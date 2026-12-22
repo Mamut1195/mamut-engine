@@ -31,6 +31,9 @@ los dos tramos y en el pico.
 
 - El test del repositorio compara contra esos dos puntos derivados.
 - Hay `provenance/ENG-*.md` y fragmento `changelog.d/`.
-- `capabilities().laws` incluye `concrete.kent_park`.
+- `capabilities().laws` incluye `concrete.kent_park` solo cuando `run` la acepte.
+  Decisión del 2026-12-22, delegada por Jonathan: la ley existe en `engine-laws`,
+  pero `run` solo conecta leyes no lineales a resortes, que trabajan con fuerzas y
+  no con tensiones. Anunciarla antes llevaría a un `ENG-E-0013`.
 - El fragmento no cierra MAM-107 ni aprueba presupuestos.
 - La bitácora deja el revisor clean-room en PENDING.

@@ -1,10 +1,10 @@
 //! Prepared linearStatic solve that returns nodal displacements only.
-use super::{assemble_members, build_members, diagnostic, validation, Failure};
+use super::{assemble_members, build_members, diagnostic, validation, Backend, Failure};
 use crate::{input, ApiError, CancelToken, Diagnostic, Status};
 use engine_assembly::LinearSystem;
 use engine_contracts::CaseRef;
 use engine_core::{DofIndex, EngineError, NodeId};
-use engine_linalg::{DMat, ReferenceBackend, SymFactorization};
+use engine_linalg::{DMat, SymFactorization};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -82,7 +82,7 @@ struct PreparedCase {
 /// as `run`. Combinations, other analyses, and nonlinear springs
 /// are rejected: those callers use `run`.
 pub struct PreparedLinear {
-    system: LinearSystem<ReferenceBackend>,
+    system: LinearSystem<Backend>,
     factor: Box<dyn SymFactorization>,
     cases: Vec<PreparedCase>,
     nodes: Vec<u32>,
@@ -160,7 +160,7 @@ impl PreparedLinear {
         )?;
         let contributions = assemble_members(&execution.model, &members)?;
         let mut system = LinearSystem::from_model_with_diaphragms(
-            ReferenceBackend,
+            Backend,
             model_for_system.as_ref(),
             &contributions,
             &execution.prescribed,

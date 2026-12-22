@@ -25,8 +25,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         return Err(EngineError::new("ENG-E-0012", "Inconsistent Newton dispatch.").into());
     };
     let options = o.options()?;
-    let linear =
-        LinearSystem::from_model(ReferenceBackend, &e.model, contributions, &e.prescribed)?;
+    let linear = LinearSystem::from_model(Backend, &e.model, contributions, &e.prescribed)?;
     let map = linear.dof_map();
     let mut elements = Vec::new();
     for spring in e.springs.iter().filter(|s| s.kind == "spring.nonlinear") {
@@ -129,7 +128,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
 }
 
 fn snapshot(
-    system: &NewtonSystem<ReferenceBackend>,
+    system: &NewtonSystem<Backend>,
     members: &[Member],
     e: &input::Execution,
     result: &engine_analysis::newton::NewtonResults,
