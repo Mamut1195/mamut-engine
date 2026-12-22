@@ -317,7 +317,7 @@ combinaciones deben estar vacíos.
 El conversor DEBE realizar estos controles sin entregar datos inválidos
 al motor:
 
-1. Leer como máximo 8 MiB (8388608 bytes), antes de parsear; el byte
+1. Leer como máximo 64 MiB (67108864 bytes), antes de parsear; el byte
    siguiente excede el límite. El documento debe ser UTF-8.
 2. Parsear con TOML 1.1.0 y rechazar claves o tablas duplicadas. No se
    permite la política de conservar la última aparición.

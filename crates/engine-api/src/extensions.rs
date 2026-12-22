@@ -325,10 +325,40 @@ pub(crate) fn invalid(message: &str) -> EngineError {
     EngineError::new("API-E-SFC-OPTIONS", message)
 }
 
+/// Rows of the results document, for the limit on its memory.
+fn result_rows(e: &Execution) -> usize {
+    use crate::analysis_input::Analysis;
+    let nodes = e.model.nodes.len();
+    let modes = |count: usize| {
+        // A count outside its own range is rejected by the method, with its message.
+        if count > crate::MAX_JSON_ARRAY_ITEMS {
+            return 0;
+        }
+        nodes.saturating_mul(count)
+    };
+    match e.analyses.first() {
+        Some(Analysis::LinearStatic {}) => (nodes + e.model.members.len() + e.springs.len())
+            .saturating_mul(e.model.cases.len() + e.model.combinations.len()),
+        Some(Analysis::Modal { options }) => modes(options.0.mode_count),
+        Some(Analysis::Spectrum { options }) => modes(options.0.mode_count),
+        Some(Analysis::Buckling { options }) => modes(options.0.mode_count),
+        _ => 0,
+    }
+}
+
 pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let method = e.methods.first().copied().unwrap_or("");
     if e.springs.len() + e.model.members.len() > crate::MAX_MEMBERS {
-        return Err(invalid("Maximum of 1024 members and springs in total."));
+        return Err(invalid(&format!(
+            "Maximum of {} members and springs in total.",
+            crate::MAX_MEMBERS
+        )));
+    }
+    if result_rows(e) > crate::MAX_RESULT_ROWS {
+        return Err(invalid(&format!(
+            "Limit MAX_RESULT_ROWS exceeded (maximum {}): request fewer cases, combinations, or modes per run.",
+            crate::MAX_RESULT_ROWS
+        )));
     }
     if !e.springs.is_empty() && !matches!(method, "linearStatic" | "nonlinearStatic") {
         return Err(EngineError::new(

@@ -21,7 +21,9 @@ mod analysis;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use engine_api::{ApiError, MAX_INPUT_BYTES};
+use engine_api::{
+    ApiError, MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_LOADS, MAX_MEMBERS, MAX_NODES,
+};
 use serde_json::{json, Number, Value as Json};
 use toml::Value as Toml;
 
@@ -30,11 +32,6 @@ use super::Failure;
 
 const MAX_SAFE: i64 = (1_i64 << 53) - 1;
 const MAX_ID_BYTES: usize = 256;
-const MAX_NODES: usize = 256;
-const MAX_MEMBERS: usize = 1024;
-const MAX_CASES: usize = 64;
-const MAX_COMBINATIONS: usize = 128;
-const MAX_LOADS: usize = 16_384;
 const NEST_LIMIT: usize = 64;
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 const LOAD_PAIRS: [(&str, &str); 6] = [

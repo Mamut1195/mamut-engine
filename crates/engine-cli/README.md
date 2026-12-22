@@ -52,8 +52,8 @@ workflow without executing engine-api. Providing only one option is usage error 
 
 `--input <path|->` is the primary engine-input/1 transport. `-` reads stdin to EOF.
 The adapter reads the document once before dispatch and all steps reuse it in
-memory. Reading stops on exceeding `engine_api::MAX_INPUT_BYTES`: **8 MiB
-(8,388,608 bytes)**; exactly that size is accepted. Oversized input, a missing
+memory. Reading stops on exceeding `engine_api::MAX_INPUT_BYTES`: **64 MiB
+(67,108,864 bytes)**; exactly that size is accepted. Oversized input, a missing
 path, a read error or invalid UTF-8 produces exit 2, empty stdout and a sanitized
 `cli-error/1` on stderr with `code: "CLI-E-DOCUMENT"`.
 
@@ -540,7 +540,7 @@ Tests use local files and the binary identified by
 `env!("CARGO_BIN_EXE_mamut-engine")`. Library tests also cover cancellation between
 stages and failing writers, without signals, shells or network access. Binary
 tests cover **0/1/2/3/4/5/6/70**, describe identity/table, stdin for input/catalog/
-workflow, the 8 MiB boundary, invalid UTF-8, stdin conflicts, flag precedence,
+workflow, the 64 MiB boundary, invalid UTF-8, stdin conflicts, flag precedence,
 byte-identical successful outputs, NDJSON, engine-api parity, manifest
 preservation, ordered multi-step results and the two validation modes. All
 terminal failure streams are checked against cli-error/1 and the code registry.

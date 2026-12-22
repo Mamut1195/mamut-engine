@@ -90,7 +90,7 @@ Backend order, determined by the project's own code:
 | LDLᵀ solve | Increasing RHS; forward substitution with increasing rows and terms; D blocks in factorization order; back substitution with decreasing rows and increasing terms |
 | Cholesky | Increasing `i`, increasing `j≤i`, subtraction of products with increasing `k<j` |
 | Jacobi | Search with increasing `i`, increasing `j<i`, first strict maximum; rotations in that order; eigenvalues with stable ascending sort (`total_cmp`), ties preserve index |
-| Sparse LDLᵀ (assembled matrices, 96 DOFs or more) | Groups of DOFs with equal neighbours by minimum degree, ties take the lowest index; blocks in elimination-tree order; original entries by increasing row, then children in increasing order; rank updates in passes of four columns, grouped `(c0+c1)+(c2+c3)`; one refinement step per RHS |
+| Sparse LDLᵀ (assembled matrices, 96 DOFs or more) | Groups of DOFs with equal neighbours by minimum degree, ties take the lowest index; blocks in elimination-tree order; original entries by increasing row, then children in increasing order; wide blocks in panels of 64 columns; rank updates in passes of four columns, grouped `(c0+c1)+(c2+c3)`; four RHS per pass with the operations of one RHS each; one refinement step per RHS |
 | Sparse modes | Fixed starting block without RNG; two orthogonalization passes in basis order; projected problem with the Jacobi above; Sturm cuts tried in a fixed order |
 | Modal normalization | Increasing columns; norm with increasing `i,j`; dominant component with max_by (last on a tie), positive sign |
 

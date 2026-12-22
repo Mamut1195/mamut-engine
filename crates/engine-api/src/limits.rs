@@ -1,21 +1,24 @@
 //! Bounded lexical inspection before serde parsing and engine work.
 use crate::ApiError;
 
-/// Maximum UTF-8 input bytes (8 MiB), including strings and whitespace.
-pub const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
-/// Maximum nodes in `model.nodes`; bounds the dense reference backend.
-pub const MAX_NODES: usize = 256;
+/// Maximum UTF-8 input bytes (64 MiB), including strings and whitespace.
+pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum nodes in `model.nodes`; the largest size measured (docs/V1.md).
+pub const MAX_NODES: usize = 10_000;
 /// Maximum members in `model.members`.
-pub const MAX_MEMBERS: usize = 1024;
+pub const MAX_MEMBERS: usize = 40_000;
 /// Maximum cases in `cases`.
 pub const MAX_CASES: usize = 64;
 /// Maximum total `loads`, `member_loads`, and `temperature_loads` records across all cases.
-pub const MAX_LOADS: usize = 16_384;
+pub const MAX_LOADS: usize = 200_000;
+/// Maximum rows in the results: nodes, members, and springs by cases and combinations
+/// in linearStatic, or nodes by modes. Bounds memory before solving.
+pub const MAX_RESULT_ROWS: usize = 250_000;
 /// Maximum combinations in `combinations`.
 pub const MAX_COMBINATIONS: usize = 128;
 /// Maximum simultaneously open objects/arrays; the root counts as one.
 pub const MAX_JSON_DEPTH: usize = 64;
-/// Maximum entries in any array, including auxiliary collections.
+/// Maximum entries in any array without its own limit above.
 pub const MAX_JSON_ARRAY_ITEMS: usize = 16_384;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,7 +43,7 @@ struct Frame {
     items: usize,
 }
 
-fn exceeded(name: &str, limit: usize) -> ApiError {
+pub(crate) fn exceeded(name: &str, limit: usize) -> ApiError {
     ApiError::InvalidInput(format!("Limit {name} exceeded (maximum {limit})"))
 }
 
@@ -94,8 +97,7 @@ pub(crate) fn preflight(input: &str) -> Result<(), ApiError> {
                     if counts[slot] > limit {
                         return Err(exceeded(name, limit));
                     }
-                }
-                if frame.items > MAX_JSON_ARRAY_ITEMS {
+                } else if frame.items > MAX_JSON_ARRAY_ITEMS {
                     return Err(exceeded("MAX_JSON_ARRAY_ITEMS", MAX_JSON_ARRAY_ITEMS));
                 }
             }

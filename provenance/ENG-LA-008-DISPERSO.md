@@ -20,7 +20,7 @@ Se escala `B = S A S` con la misma regla iterativa del backend denso y se divide
 
 **Grupos.** Dos incógnitas con el mismo vecindario cerrado siguen siendo intercambiables tras cualquier eliminación. Los GDL de un nudo cumplen esto, así que el orden se decide sobre grupos.
 
-**Orden.** Se elimina el grupo cuyo vecindario suma menos incógnitas, con el índice menor en los empates. Es el grado mínimo exacto. El diseño nombra la variante aproximada; con 256 nudos como límite de entrada, la exacta sobre filas de bits basta y no necesita la cita pendiente.
+**Orden.** Se elimina el grupo cuyo vecindario suma menos incógnitas, con el índice menor en los empates. Es el grado mínimo exacto. El diseño nombra la variante aproximada; la exacta sobre filas de bits basta (1,5 s de 17 s con 10 000 nudos) y no necesita la cita pendiente.
 
 **Árbol.** La estructura de p, sin su primer miembro q, está contenida en la de q, porque al eliminar p todos sus vecinos quedan unidos a q. Por eso lo que p aporta al resto pasa solo por q, su padre. Se renumera para que cada subárbol sea consecutivo. Si la estructura de p es exactamente q más la estructura de q, ambos comparten bloque.
 
@@ -32,7 +32,7 @@ No se altera ningún pivote. El error de la factorización sin intercambios est�
 
 Para resolver se exige `g ≤ 100`. Si g es mayor, o un pivote cae bajo `64 ε n`, se usa la ruta densa con pivotes 1×1 y 2×2, que ya emite el diagnóstico de mecanismo con nudo y GDL.
 
-**Esto se aparta del diseño.** El diseño pide que el error de la ruta dispersa se propague, sin segundo intento denso. Aquí se conserva ese segundo intento porque mantiene los diagnósticos actuales y porque la entrada sigue limitada a 256 nudos. Habrá que revisarlo cuando ese límite suba. La decisión 8 del apartado 11 del diseño lo aprueba.
+**Esto se aparta del diseño.** El diseño pide que el error de la ruta dispersa se propague, sin segundo intento denso. Aquí se conserva ese segundo intento porque mantiene los diagnósticos actuales. La decisión 8 del apartado 11 del diseño lo aprueba. Con más de 8 192 GDL libres no hay segundo intento (apartado 7).
 
 Cada solución lleva un paso de refinamiento: `x ← x + B⁻¹(b − Bx)`.
 
@@ -44,7 +44,7 @@ Se construye una base M-ortonormal V a partir de un bloque inicial fijo y de apl
 
 Las filas sin masa no necesitan condensación. Si `m_s = 0`, la fila s de `Kφ = λMφ` dice `K_ss φ_s = −K_sm φ_m`, que es la misma recuperación estática de Guyan, y `K⁻¹M` la cumple siempre.
 
-**Completitud.** Un bloque de b vectores solo garantiza b copias de un valor repetido. Por eso se cuentan los valores propios bajo un corte σ con la inercia de `K − σM`. El corte se pone entre el último modo pedido y el siguiente. Si el conteo no coincide, se repite con un bloque mayor.
+**Completitud.** Un bloque de b vectores solo garantiza b copias de un valor repetido. Por eso se cuentan los valores propios bajo un corte σ con la inercia de `K − σM`. El corte se pone entre el último modo pedido y el siguiente. Si el conteo no coincide, o la base se agota antes de converger, se repite con un bloque y una base mayores.
 
 La inercia calculada es exacta para una matriz cercana. Un error relativo δ en las entradas balanceadas mueve λ en `δ φᵀ diag(K) φ` como mucho en orden de magnitud, con `δ ≈ n ε g`. Se acepta el factor solo si ese desplazamiento es menor que un décimo de la distancia de σ al modo más cercano.
 
@@ -71,3 +71,15 @@ Ahora LDLᵀ actualiza solo el triángulo inferior por filas, y Jacobi recuerda 
 | Anterior | Nueva |
 | --- | --- |
 | `aef92054d4d8123143de78251672cedbfc9b4fe4f8402d1f0f1ed3e4b41503c2` | `16e12bbdf65bf5429479abb86b12c941d513ea6616705a2481ff781c9ddf3bfe` |
+
+## 7. Modelos de hasta 10 000 nudos
+
+**Techo anterior.** `SymMatrix::from_lower` rechazaba una matriz si su vista densa superaba 8 GiB, aunque nadie la leyera. Ahora la matriz dispersa no tiene ese límite y las rutas densas piden la vista con `try_dense`, que devuelve `ENG-E-0013` por encima de orden 8 192. A ese orden, cada copia ocupa 512 MiB y la ruta densa usa hasta cuatro. Si el factor disperso encontró un pivote nulo, el error es `ENG-E-0006` con su GDL.
+
+**Paneles.** Un frente ancho se elimina en paneles de 64 columnas: `B₂₂ ← B₂₂ − L₂₁ D₁ L₂₁ᵀ` antes de pasar al panel siguiente. El resto se actualiza por franjas de 32 columnas, para que el trozo de L que se lee quepa en la caché L1. Las franjas no cambian el orden de las sumas de cada entrada. Los paneles sí lo cambian, y con él el redondeo, solo en bloques de más de 64 incógnitas.
+
+**Varias cargas.** La sustitución resuelve cuatro columnas en cada pasada por L. Cada columna hace las mismas operaciones en el mismo orden que por separado.
+
+**Pandeo.** `−Kg` se guarda dispersa y se intenta primero la misma ruta de modos que en modal. Si `−Kg` no es definida positiva en sus filas no nulas, se usa la ruta densa de antes.
+
+**Contraste.** Una matriz de rigidez de pórtico 3D escrita aparte, resuelta con SciPy (biblioteca numérica general, no un programa de estructuras), da los mismos resultados en modelos propios de 1 000 a 6 400 nudos, con una torre de 60 pisos: desplazamientos y valores propios con diferencia relativa menor que 1e-11. El script no entra en el repositorio.

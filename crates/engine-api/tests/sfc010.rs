@@ -3,7 +3,9 @@
 #[path = "support/sfc010.rs"]
 mod fixtures;
 mod support;
-use engine_api::{canonical_json, explain, validate, CancelToken, Status};
+use engine_api::{
+    canonical_json, explain, validate, CancelToken, Status, MAX_MEMBERS, MAX_RESULT_ROWS,
+};
 use serde_json::{json, Value};
 use support::checked_run as run;
 fn input(name: &str) -> Value {
@@ -258,21 +260,42 @@ fn rejects_exact(v: &Value, code: &str, status: Status, exit_code: i32) {
 }
 
 #[test]
-fn combined_member_and_spring_limit_accepts_1024_and_rejects_1025() {
+fn combined_member_and_spring_limit_and_result_rows_are_checked_before_solving() {
     let mut v = input("release2d");
-    v["model"]["springs"] = json!((100..1123)
-        .map(|id| json!({"id":id,"nodes":[2],"kind":"spring.linear","dof":"Uy","k":1}))
-        .collect::<Vec<_>>());
-    assert_eq!(v["model"]["members"].as_array().unwrap().len(), 1);
-    assert_eq!(v["model"]["springs"].as_array().unwrap().len(), 1023);
+    let member = v["model"]["members"][0].clone();
+    v["model"]["members"] = (0..MAX_MEMBERS - 1)
+        .map(|i| {
+            let mut copy = member.clone();
+            copy["id"] = json!(i + 1);
+            copy
+        })
+        .collect();
+    let spring = |id: usize| json!({"id":id,"nodes":[2],"kind":"spring.linear","dof":"Uy","k":1});
+    v["model"]["springs"] = json!([spring(MAX_MEMBERS)]);
     assert!(validate(&v.to_string()).unwrap().is_empty());
-    let o = run(&v.to_string(), &CancelToken::new(), |_| {});
-    assert_eq!(o.status, Status::Ok, "{}", o.document);
-    v["model"]["springs"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":1123,"nodes":[2],"kind":"spring.linear","dof":"Uy","k":1}));
-    rejects_exact(&v, "API-E-SFC-OPTIONS", Status::Invalid, 2);
+
+    let mut many = v.clone();
+    many["model"]["springs"] = json!([spring(MAX_MEMBERS), spring(MAX_MEMBERS + 1)]);
+    rejects_exact(&many, "API-E-SFC-OPTIONS", Status::Invalid, 2);
+
+    // 40 002 rows per case: six cases fit in 250 000 and seven do not.
+    assert_eq!(MAX_RESULT_ROWS / (MAX_MEMBERS + 2), 6);
+    let case = v["cases"][0].clone();
+    let with_cases = |count: usize| {
+        let mut v = v.clone();
+        v["cases"] = (0..count)
+            .map(|i| {
+                let mut copy = case.clone();
+                copy["name"] = json!(format!("C{i}"));
+                copy
+            })
+            .collect();
+        v
+    };
+    assert!(validate(&with_cases(6).to_string()).unwrap().is_empty());
+    let diagnostics = validate(&with_cases(7).to_string()).unwrap();
+    assert!(diagnostics[0].cause.contains("MAX_RESULT_ROWS"));
+    rejects_exact(&with_cases(7), "API-E-SFC-OPTIONS", Status::Invalid, 2);
 }
 
 #[test]

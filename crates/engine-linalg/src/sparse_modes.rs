@@ -81,7 +81,7 @@ fn massive_rows(
         }
         let block = SparseMatrix::from_parts(massive.len(), offsets, columns, values);
         let definite = factorize(&block, MAX_GROWTH, check)?
-            .is_some_and(|f| f.info().inertia == Some((massive.len(), 0, 0)));
+            .is_ok_and(|f| f.info().inertia == Some((massive.len(), 0, 0)));
         if !definite {
             return Ok(None);
         }
@@ -251,7 +251,7 @@ pub(crate) fn lowest_modes(
     if massive.len() < 4 * (count + 1) {
         return Ok(None);
     }
-    let Some(factor) = factorize(k, MAX_GROWTH, check)? else {
+    let Ok(factor) = factorize(k, MAX_GROWTH, check)? else {
         return Ok(None);
     };
     if factor.info().inertia != Some((n, 0, 0)) {
@@ -261,8 +261,10 @@ pub(crate) fn lowest_modes(
     for (i, value) in diagonal.iter_mut().enumerate() {
         *value = row(k, i).find(|e| e.0 == i).map_or(0.0, |e| e.1);
     }
-    for block in [4, 12] {
-        let limit = massive.len().min(10 * (count + 1) + 8 * block);
+    // Wide structures have many close modes and need a larger space. The second
+    // attempt allows it: it is still far cheaper than the full spectrum.
+    for (block, per_mode) in [(4, 10), (12, 60)] {
+        let limit = massive.len().min(per_mode * (count + 1) + 8 * block);
         let Some(ritz) = krylov(&factor, m, count, count + 1, block, limit, check)? else {
             continue;
         };
@@ -306,7 +308,7 @@ pub(crate) fn lowest_modes(
                 sigma - last
             };
             let limit = 0.1 * distance / (n as Real * Real::EPSILON * sensitivity);
-            if let Some(shift) = factorize(&shifted(k, m, sigma)?, limit, check)? {
+            if let Ok(shift) = factorize(&shifted(k, m, sigma)?, limit, check)? {
                 found = shift.info().inertia.map(|inertia| (sigma, inertia.1));
                 break;
             }

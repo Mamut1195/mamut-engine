@@ -94,15 +94,14 @@ pub fn guyan_condense_with_check<B: LinAlgBackend + ?Sized>(
     check()?;
     let n = k.order();
     size(m.order(), n)?;
+    let (kd, md) = (k.try_dense()?, m.try_dense()?);
     let mut has_massless = false;
     for i in 0..n {
         check()?;
-        if m.dense().values()[i * n + i] < 0.0 {
+        if md.values()[i * n + i] < 0.0 {
             return Err(singular("Guyan: negative mass", i));
         }
-        has_massless |= m.dense().values()[i * n..(i + 1) * n]
-            .iter()
-            .all(|&v| v == 0.0);
+        has_massless |= md.values()[i * n..(i + 1) * n].iter().all(|&v| v == 0.0);
     }
     if !has_massless {
         return Ok(None);
@@ -111,10 +110,7 @@ pub fn guyan_condense_with_check<B: LinAlgBackend + ?Sized>(
     let mut massless = Vec::new();
     for i in 0..n {
         check()?;
-        if m.dense().values()[i * n..(i + 1) * n]
-            .iter()
-            .any(|&v| v != 0.0)
-        {
+        if md.values()[i * n..(i + 1) * n].iter().any(|&v| v != 0.0) {
             massive.push(i);
         } else {
             massless.push(i);
@@ -128,19 +124,19 @@ pub fn guyan_condense_with_check<B: LinAlgBackend + ?Sized>(
     }
     let block = |rows: &[usize],
                  cols: &[usize],
-                 matrix: &SymMatrix,
+                 matrix: &DMat,
                  check: &mut dyn FnMut() -> EResult<()>|
      -> EResult<DMat> {
         let mut result = DMat::zeros(rows.len(), cols.len())?;
         for (i, &row) in rows.iter().enumerate() {
             check()?;
             for (j, &col) in cols.iter().enumerate() {
-                result.values[i * cols.len() + j] = matrix.dense().values()[row * n + col];
+                result.values[i * cols.len() + j] = matrix.values()[row * n + col];
             }
         }
         Ok(result)
     };
-    let kss = SymMatrix::new(block(&massless, &massless, k, check)?)?;
+    let kss = SymMatrix::new(block(&massless, &massless, kd, check)?)?;
     let factor = backend.factorize_with_check(&kss, check).map_err(|e| {
         if e.code != "ENG-E-0006" {
             return e;
@@ -160,12 +156,12 @@ pub fn guyan_condense_with_check<B: LinAlgBackend + ?Sized>(
     if inertia != (massless.len(), 0, 0) {
         return Err(massless_mechanism(massless[0]));
     }
-    let ksm = block(&massless, &massive, k, check)?;
+    let ksm = block(&massless, &massive, kd, check)?;
     let mut recovery = factor.solve_with_check(&ksm, check)?;
     for value in &mut recovery.values {
         *value = -*value;
     }
-    let mut condensed = block(&massive, &massive, k, check)?;
+    let mut condensed = block(&massive, &massive, kd, check)?;
     let nm = massive.len();
     for i in 0..nm {
         check()?;
@@ -181,7 +177,7 @@ pub fn guyan_condense_with_check<B: LinAlgBackend + ?Sized>(
     finite(condensed.values())?;
     Ok(Some(GuyanReduction {
         stiffness: SymMatrix::new(condensed)?,
-        mass: SymMatrix::new(block(&massive, &massive, m, check)?)?,
+        mass: SymMatrix::new(block(&massive, &massive, md, check)?)?,
         massive,
         massless,
         recovery,

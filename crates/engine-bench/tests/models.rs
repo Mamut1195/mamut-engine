@@ -24,11 +24,8 @@ fn official_sizes_match_the_engine_limit() {
     assert_eq!(mesh_counts(3), (64, 120));
     assert_eq!(mesh_counts(8), (144, 320));
     assert_eq!(mesh_counts(15), (256, 600));
-    let (nodes, members) = mesh_counts(16);
-    assert!(nodes > MAX_NODES);
-    assert!(members < MAX_MEMBERS);
-    assert_eq!(MAX_NODES, 256);
-    assert_eq!(MAX_MEMBERS, 1024);
+    assert_eq!(MAX_NODES, 10_000);
+    assert_eq!(MAX_MEMBERS, 40_000);
 }
 
 #[test]
@@ -134,8 +131,8 @@ fn committed_files_match_the_index_hashes() {
     assert_eq!(text, serde_json::to_string_pretty(&index).unwrap() + "\n");
     let document: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(document["schema"], "bench-index/1");
-    assert_eq!(document["limits"]["max_nodes"], 256);
-    assert_eq!(document["limits"]["max_members"], 1024);
+    assert_eq!(document["limits"]["max_nodes"], 10_000);
+    assert_eq!(document["limits"]["max_members"], 40_000);
     assert_eq!(document["bench_model_schema"], BENCH_MODEL_SCHEMA_PATH);
     for entry in &index.models {
         assert!(!entry.path.contains('\\'));
@@ -245,8 +242,8 @@ fn published_schema_defines_vector_mass_and_si_spectrum() {
     let description = schema["$defs"]["saTable"]["description"].as_str().unwrap();
     assert!(description.contains("m/s^2"));
     assert!(description.contains("No está en g"));
-    assert_eq!(schema["properties"]["nodes"]["maxItems"], 256);
-    assert_eq!(schema["properties"]["members"]["maxItems"], 1024);
+    assert_eq!(schema["properties"]["nodes"]["maxItems"], 10_000);
+    assert_eq!(schema["properties"]["members"]["maxItems"], 40_000);
     assert_eq!(schema["x-mamut-orientation"]["not"], "angle");
     assert_eq!(schema["x-mamut-sa"]["not"], "g");
 }

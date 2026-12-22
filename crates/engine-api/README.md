@@ -154,16 +154,20 @@ a `run`, `validate`, `validate_with`, `input_sha256` y `canonical_json`:
 
 | Constante pública | Máximo | Alcance |
 | --- | --- | --- |
-| `MAX_INPUT_BYTES` | 8 388 608 (8 MiB) | Bytes UTF-8, incluidos espacios/cadenas |
-| `MAX_NODES` | 256 | Entradas de model.nodes |
-| `MAX_MEMBERS` | 1 024 | Entradas de model.members |
+| `MAX_INPUT_BYTES` | 67 108 864 (64 MiB) | Bytes UTF-8, incluidos espacios/cadenas |
+| `MAX_NODES` | 10 000 | Entradas de model.nodes |
+| `MAX_MEMBERS` | 40 000 | Entradas de model.members |
 | `MAX_CASES` | 64 | Entradas de cases |
-| `MAX_LOADS` | 16 384 | Suma de loads, member_loads y temperature_loads de todos los casos |
+| `MAX_LOADS` | 200 000 | Suma de loads, member_loads y temperature_loads de todos los casos |
 | `MAX_COMBINATIONS` | 128 | Entradas de combinations |
 | `MAX_JSON_DEPTH` | 64 | Objetos/arrays abiertos; raíz = 1 |
-| `MAX_JSON_ARRAY_ITEMS` | 16 384 | Entradas de cualquier array auxiliar |
+| `MAX_JSON_ARRAY_ITEMS` | 16 384 | Entradas de cualquier array sin límite propio en esta tabla |
 
-El límite de nodos acota el sistema denso de ReferenceBackend. La inspección
+`MAX_RESULT_ROWS` (250 000) se comprueba al validar el modelo: nudos, barras y
+resortes por casos y combinaciones en `linearStatic`, o nudos por modos. Acota la
+memoria del resultado y devuelve `API-E-SFC-OPTIONS`.
+
+El límite de nodos es el mayor tamaño medido. La inspección
 reconoce claves escapadas y omite el contenido de cadenas al contar estructura.
 Al superar un límite se obtiene `InvalidInput` con el nombre y máximo; en run,
 `API-E-INPUT`, status invalid y salida 2, sin callback de parseo ni SHA del input.
@@ -243,7 +247,7 @@ No son un `MemberLoad`. El equilibrio nodal sigue cerrando: esas fuerzas
 están en las cargas nodales y la recuperación suma el axil térmico
 `N = −(E·A·α·ΔT)`. Los kinds de pórtico elástico rechazan el registro con
 `ENG-E-0013`; no hay fórmula de αΔT para ellos. Un registro repetido en el
-mismo miembro y caso es `ENG-E-0002`. La suma de 16384 incluye `loads`,
+mismo miembro y caso es `ENG-E-0002`. La suma de 200000 incluye `loads`,
 `member_loads` y `temperature_loads`. Un modal que reconstruye el sistema
 desde el modelo original no conserva esas cargas nodales. Kg sigue el axil
 mecánico y no incluye αΔT. `buckling.linear` rechaza con `ENG-E-0013` un caso

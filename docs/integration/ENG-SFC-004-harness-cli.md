@@ -26,12 +26,12 @@ con entorno mínimo, plazo y límite de salida de la operación.
 | `mamut-engine.validate` | `validate --input -` | JSON | validate-report/1 | 30 s | 64 MiB |
 | `mamut-engine.describe` | `describe --json` | Ninguna | cli-describe/1 | 5 s | 1 MiB |
 
-`MAX_INPUT_BYTES` admite hasta **8 MiB (8 388 608 bytes)**, inclusive, para
+`MAX_INPUT_BYTES` admite hasta **64 MiB (67 108 864 bytes)**, inclusive, para
 ambas operaciones de modelo. La ficha no tiene campo para ese límite de entrada;
-el consumidor debe respetarlo. Los 64 MiB son ocho veces ese límite y el máximo
+el consumidor debe respetarlo. Los 64 MiB de salida son el máximo
 permitido por el registro. Son un presupuesto de transporte: no garantizan que
 todos los modelos admitidos por los límites del motor produzcan una respuesta
-menor. Harness debe rechazar una salida que lo exceda. El plazo también pertenece
+menor. Un estático de 5 000 nudos y dos casos ya ocupa unos 54 MB. Harness debe rechazar una salida que lo exceda. El plazo también pertenece
 al host; no añade `--timeout` a los argumentos ni equivale al código cooperativo 6
 si el host termina el proceso.
 

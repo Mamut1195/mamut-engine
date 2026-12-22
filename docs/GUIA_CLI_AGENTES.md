@@ -261,7 +261,7 @@ The engine value is within 1 % of the estimate.
 
 ### 4.1 Pipes and stdin
 
-`--input -` reads the model from stdin to end of input (limit 8 MiB). It is the
+`--input -` reads the model from stdin to end of input (limit 64 MiB). It is the
 way to chain tools without temporary files:
 
 ```sh agent-example id=pipe exit=0
@@ -511,20 +511,21 @@ limit is an input error (exit 2), not a crash.
 
 | Limit | Value | Applies to |
 | --- | --- | --- |
-| `MAX_INPUT_BYTES` | 8 388 608 (8 MiB) | The model document; exactly that size is accepted |
+| `MAX_INPUT_BYTES` | 67 108 864 (64 MiB) | The model document; exactly that size is accepted |
 | `MAX_DOCUMENT_BYTES` | 16 777 216 (16 MiB) | Catalog and workflow documents |
-| `MAX_NODES` | 256 | `model.nodes` |
-| `MAX_MEMBERS` | 1024 | `model.members` |
+| `MAX_NODES` | 10 000 | `model.nodes` |
+| `MAX_MEMBERS` | 40 000 | `model.members` |
 | `MAX_CASES` | 64 | `cases` |
 | `MAX_COMBINATIONS` | 128 | `combinations` |
-| `MAX_LOADS` | 16 384 | Loads and member loads of all cases |
+| `MAX_LOADS` | 200 000 | Loads and member loads of all cases |
+| `MAX_RESULT_ROWS` | 250 000 | Nodes and members by cases and combinations, or nodes by modes |
 | `MAX_JSON_DEPTH` | 64 | Nesting of objects and arrays |
 | `MAX_JSON_ARRAY_ITEMS` | 16 384 | Any auxiliary array |
 | `MAX_TIMEOUT_SECONDS` | 31 536 000 | Largest `--timeout` |
 | `MAX_CONSOLIDATION_*` | see `describe --json` | Work, cost, segments and substeps of `consolidation1d` |
 
 The same defect can carry a different code depending on the command: a model
-with 257 nodes is `ENG-E-0009` in the `validate` report (parse, structure and
+with 10 001 nodes is `ENG-E-0009` in the `validate` report (parse, structure and
 limit errors are normalized to that code) and `API-E-INPUT` in the `run`
 envelope. Both mention `MAX_NODES` in `cause` and both exit 2. Decide by exit
 code, then by `cause` if you need the detail.

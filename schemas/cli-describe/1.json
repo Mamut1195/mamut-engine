@@ -253,6 +253,7 @@
         "MAX_CASES",
         "MAX_COMBINATIONS",
         "MAX_LOADS",
+        "MAX_RESULT_ROWS",
         "MAX_JSON_DEPTH",
         "MAX_JSON_ARRAY_ITEMS",
         "MAX_CONSOLIDATION_WORK",
@@ -284,6 +285,10 @@
           "minimum": 0
         },
         "MAX_LOADS": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "MAX_RESULT_ROWS": {
           "type": "integer",
           "minimum": 0
         },

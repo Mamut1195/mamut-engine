@@ -9,7 +9,8 @@ from typing import Any, TypeAlias, cast
 from .errors import InvalidInputError, Unsupported
 from .types import JSONDocument, JSONValue
 
-MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES = 64 * 1024 * 1024
+MAX_LOADS = 200_000  # el mayor límite de un array; Rust aplica el de cada uno
 MAX_SAFE_INTEGER = 2**53 - 1
 
 
@@ -41,8 +42,8 @@ def check_tree(value: object, path: str = "$", depth: int = 0, *, bounded: bool 
                     raise invalid("las claves deben ser str", path)
                 check_tree(child, f"{path}.{key}", depth + 1, bounded=bounded)
         else:
-            if bounded and len(value) > 16384:
-                raise invalid("máximo 16384 elementos por array", path)
+            if bounded and len(value) > MAX_LOADS:
+                raise invalid(f"máximo {MAX_LOADS} elementos por array", path)
             for index, child in enumerate(value):
                 check_tree(child, f"{path}[{index}]", depth + 1, bounded=bounded)
     elif type(value) is float:
@@ -60,7 +61,7 @@ def parse(source: str, *, bounded: bool = True) -> JSONDocument:
         raise invalid("se requiere JSON str")
     try:
         if bounded and len(source.encode("utf-8")) > MAX_BYTES:
-            raise invalid("máximo 8 MiB de entrada")
+            raise invalid("máximo 64 MiB de entrada")
         value = json.loads(source, object_pairs_hook=_pairs, parse_constant=_constant)
         check_tree(value, bounded=bounded)
     except (ValueError, RecursionError, UnicodeError) as err:
@@ -75,7 +76,7 @@ def dumps(value: object) -> str:
     try:
         result = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         if len(result.encode("utf-8")) > MAX_BYTES:
-            raise invalid("máximo 8 MiB de entrada")
+            raise invalid("máximo 64 MiB de entrada")
         return result
     except (ValueError, UnicodeError) as err:
         raise invalid(str(err)) from None

@@ -112,9 +112,9 @@
       "type": "object", "additionalProperties": false, "required": ["name", "loads"],
       "properties": {
         "name": {"type": "string"},
-        "loads": {"type": "array", "maxItems": 16384, "description": "At most 16384 records across loads, member_loads, and temperature_loads in all cases.", "items": {"$ref": "#/$defs/load"}},
-        "member_loads": {"type": "array", "maxItems": 16384, "items": {"$ref": "#/$defs/uniformLoad"}},
-        "temperature_loads": {"type": "array", "maxItems": 16384, "description": "Uniform temperature on one member: linear expansion coefficient per kelvin and a temperature change in kelvin. No gradient. The 16384 total includes loads, member_loads, and temperature_loads. Only truss2d.linear and truss3d.linear accept a record; elastic beam-column kinds reject it.", "items": {"$ref": "#/$defs/uniform_temperature"}}
+        "loads": {"type": "array", "maxItems": 200000, "description": "At most 200000 records across loads, member_loads, and temperature_loads in all cases.", "items": {"$ref": "#/$defs/load"}},
+        "member_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/uniformLoad"}},
+        "temperature_loads": {"type": "array", "maxItems": 200000, "description": "Uniform temperature on one member: linear expansion coefficient per kelvin and a temperature change in kelvin. No gradient. The 16384 total includes loads, member_loads, and temperature_loads. Only truss2d.linear and truss3d.linear accept a record; elastic beam-column kinds reject it.", "items": {"$ref": "#/$defs/uniform_temperature"}}
       }
     },
     "combination": {
@@ -136,15 +136,15 @@
       "type": "object", "additionalProperties": false, "required": ["axes", "nodes", "members", "sections", "laws", "supports", "masses"],
       "properties": {
         "axes": {"const": "Z-up"},
-        "nodes": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/node"}},
-        "members": {"type": "array", "maxItems": 1024, "items": {"$ref": "#/$defs/member"}},
+        "nodes": {"type": "array", "maxItems": 10000, "items": {"$ref": "#/$defs/node"}},
+        "members": {"type": "array", "maxItems": 40000, "items": {"$ref": "#/$defs/member"}},
         "sections": {"type": "array", "items": {"$ref": "#/$defs/section"}},
         "laws": {"type": "array", "items": {"$ref": "#/$defs/law"}},
         "supports": {"type": "array", "items": {"$ref": "#/$defs/support"}},
         "masses": {"type": "array", "items": {"$ref": "#/$defs/mass"}},
         "prescribed": {"type": "array", "items": {"$ref": "#/$defs/prescribed"}},
         "diaphragms": {"type": "array", "items": {"$ref": "#/$defs/diaphragm"}},
-        "springs": {"type": "array", "items": {"$ref": "#/$defs/spring"}, "minItems": 0, "maxItems": 1024}
+        "springs": {"type": "array", "items": {"$ref": "#/$defs/spring"}, "minItems": 0, "maxItems": 16384}
       }
     },
     "massSource": {

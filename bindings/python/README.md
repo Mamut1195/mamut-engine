@@ -80,8 +80,8 @@ diestra X-Y horizontal y Z arriba. D2 usa el plano XY (Z=0) y Ux/Uy/Rz; D3
 admite seis GDL. Se usan m, kg, s, N, N·m, Pa y rad, sin conversión automática.
 La validación estructural previa rechaza NaN/Inf, coerciones, claves duplicadas,
 ids fuera de u32, tamaños/índices fuera de contrato y campos desconocidos de
-entrada. Los límites son los schemas del Rust instalado (además de 8 MiB de
-entrada, profundidad 64 y arrays de hasta 16384 entradas). La topología y toda
+entrada. Los límites son los schemas del Rust instalado (además de 64 MiB de
+entrada, profundidad 64 y arrays de hasta 200 000 entradas). La topología y toda
 validación/cálculo físico pertenecen a engine-api.
 
 Los enteros Python y los literales JSON sin decimal/exponente requieren el

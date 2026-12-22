@@ -216,3 +216,63 @@ fn from_lower_rejects_what_is_not_a_lower_triangle() {
         );
     }
 }
+
+#[test]
+fn orders_beyond_the_dense_limit_are_solved_or_rejected_without_dense_storage() {
+    let (p, q) = (89, 97);
+    let (k, exact) = grid(p, q);
+    let n = k.order();
+    assert_eq!(k.try_dense().unwrap_err().code, "ENG-E-0013");
+    // Five columns with different scales: a full pass of the solver plus a remainder.
+    let scales = [1.0, 1e3, 1e-6, 1e9, 1e-12];
+    let cols = scales.len();
+    let x = |i: usize, c: usize| ((i * (c + 3)) % 11) as f64 - 5.3 * (c + 1) as f64;
+    let mut b = vec![0.0; n * cols];
+    for i in 0..n {
+        for c in 0..cols {
+            let (a, along) = (i / q, i % q);
+            let mut value = 4.0 * x(i, c);
+            for (inside, j) in [
+                (a > 0, i.wrapping_sub(q)),
+                (a + 1 < p, i + q),
+                (along > 0, i.wrapping_sub(1)),
+                (along + 1 < q, i + 1),
+            ] {
+                if inside {
+                    value -= x(j, c);
+                }
+            }
+            b[i * cols + c] = value * scales[c];
+        }
+    }
+    let factor = ReferenceBackend.factorize(&k).unwrap();
+    let solution = factor.solve(&DMat::new(n, cols, b).unwrap()).unwrap();
+    for i in 0..n {
+        for (c, scale) in scales.iter().enumerate() {
+            let expected = x(i, c) * scale;
+            close(solution.values()[i * cols + c], expected, 1e-10);
+        }
+    }
+    let unit = diagonal(&vec![1.0; n]);
+    let result = ReferenceBackend
+        .sparse_lowest_modes_with_check(&k, &unit, 4, &mut || Ok(()))
+        .unwrap()
+        .expect("sparse route");
+    for (actual, expected) in result.eigenvalues.iter().zip(&exact) {
+        close(*actual, *expected, 1e-10);
+    }
+    // Without the dense fallback, a mechanism still names a DOF.
+    let error = ReferenceBackend
+        .factorize(&chains(1, n, 2.0e5, false))
+        .err()
+        .expect("mechanism");
+    assert_eq!(error.code, "ENG-E-0006");
+    assert_eq!(error.entities.len(), 1);
+    assert_eq!(
+        ReferenceBackend
+            .lowest_modes(&k, &unit, 4)
+            .unwrap_err()
+            .code,
+        "ENG-E-0013"
+    );
+}

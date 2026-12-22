@@ -137,8 +137,14 @@ impl LinAlgBackend for ReferenceBackend {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Box<dyn SymFactorization>> {
         if let Some(lower) = sparse_ldlt::candidate(a) {
-            if let Some(factor) = sparse_ldlt::factorize(lower, sparse_ldlt::MAX_GROWTH, check)? {
-                return Ok(Box::new(factor));
+            match sparse_ldlt::factorize(lower, sparse_ldlt::MAX_GROWTH, check)? {
+                Ok(factor) => return Ok(Box::new(factor)),
+                // The dense path refines this diagnosis; beyond its limit, a zero
+                // pivot is still the useful answer: it names the DOF.
+                Err(Some(dof)) if a.try_dense().is_err() => {
+                    return Err(singular("Reference sparse LDLᵀ", dof));
+                }
+                Err(_) => {}
             }
         }
         Ok(Box::new(Ldlt::build_with_check(a, false, check)?))
@@ -153,6 +159,7 @@ impl LinAlgBackend for ReferenceBackend {
     ) -> EResult<(usize, usize, usize)> {
         if let Some(lower) = sparse_ldlt::candidate(a) {
             if let Some(inertia) = sparse_ldlt::factorize(lower, sparse_ldlt::MAX_GROWTH, check)?
+                .ok()
                 .and_then(|f| f.info().inertia)
             {
                 return Ok(inertia);
@@ -176,7 +183,7 @@ impl LinAlgBackend for ReferenceBackend {
         size(k.order(), m.order())?;
         let l = cholesky_with_check(m, check)?;
         let inverse = self.solve_dense_with_check(&l, &identity(m.order())?, check)?;
-        let left = self.matmul_with_check(&inverse, k.dense(), check)?;
+        let left = self.matmul_with_check(&inverse, k.try_dense()?, check)?;
         let inverse_t = self.transpose(&inverse)?;
         let mut reduced = self.matmul_with_check(&left, &inverse_t, check)?;
         // A single half determines the symmetric congruence despite rounding.
@@ -324,9 +331,10 @@ impl Ldlt {
     ) -> EResult<Self> {
         check()?;
         let n = matrix.order();
-        let equil = equilibration(matrix.dense().values(), n);
+        let values = matrix.try_dense()?.values();
+        let equil = equilibration(values, n);
         let mut a: Vec<Real> = (0..n * n)
-            .map(|k| matrix.dense().values()[k] * equil[k / n] * equil[k % n])
+            .map(|k| values[k] * equil[k / n] * equil[k % n])
             .collect();
         let scale = magnitude(&a);
         a.iter_mut().for_each(|v| *v /= scale);
@@ -600,10 +608,11 @@ pub(crate) fn cholesky_with_check(
 ) -> EResult<DMat> {
     check()?;
     let n = m.order();
+    let values = m.try_dense()?.values();
     let mut l = DMat::zeros(n, n)?;
-    let equil = equilibration(m.dense().values(), n);
+    let equil = equilibration(values, n);
     let balanced: Vec<Real> = (0..n * n)
-        .map(|k| m.dense().values()[k] * equil[k / n] * equil[k % n])
+        .map(|k| values[k] * equil[k / n] * equil[k % n])
         .collect();
     let scale = magnitude(&balanced);
     for i in 0..n {
@@ -653,8 +662,9 @@ pub(crate) fn jacobi(
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<(Vec<Real>, DMat)> {
     let n = matrix.order();
-    let scale = magnitude(matrix.dense().values());
-    let mut a: Vec<_> = matrix.dense().values().iter().map(|v| v / scale).collect();
+    let values = matrix.try_dense()?.values();
+    let scale = magnitude(values);
+    let mut a: Vec<_> = values.iter().map(|v| v / scale).collect();
     let mut q = identity(n)?;
     let iterations = 100usize
         .checked_mul(n)
@@ -761,14 +771,13 @@ pub(crate) fn normalize_modes_with_check(
 ) -> EResult<GeneralizedEigen> {
     finite(&eigenvalues)?;
     let n = m.order();
+    let mass = m.try_dense()?.values();
     for col in 0..n {
         check()?;
         let mut norm = 0.0;
         for i in 0..n {
             for j in 0..n {
-                norm += vectors.values[i * n + col]
-                    * m.dense().values()[i * n + j]
-                    * vectors.values[j * n + col];
+                norm += vectors.values[i * n + col] * mass[i * n + j] * vectors.values[j * n + col];
             }
         }
         if norm <= 0.0 || !norm.is_finite() {

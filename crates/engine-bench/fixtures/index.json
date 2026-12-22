@@ -11,8 +11,8 @@
   },
   "limits": {
     "contract": "engine-input/1",
-    "max_nodes": 256,
-    "max_members": 1024
+    "max_nodes": 10000,
+    "max_members": 40000
   },
   "models": [
     {

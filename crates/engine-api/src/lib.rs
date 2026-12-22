@@ -27,7 +27,7 @@ mod query;
 mod run;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
-    MAX_MEMBERS, MAX_NODES,
+    MAX_MEMBERS, MAX_NODES, MAX_RESULT_ROWS,
 };
 pub use query::ResultQuery;
 pub use run::{

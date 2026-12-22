@@ -389,15 +389,16 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 .lowest_modes_with_check(&k, &metric, 0, check)
                 .map_err(|e| self.translate_solver_error(e));
         }
-        let n = metric.order();
-        if metric.dense().values().iter().all(|&value| value == 0.0) {
+        let entries = metric.lower().map_or_else(Vec::new, triplets);
+        if entries.iter().all(|t| t.value == 0.0) {
             return Err(error(
                 "ENG-E-0010",
                 "Buckling: reference Kg is zero, so K + λ Kg has no finite load factor.",
             ));
         }
-        for i in 0..n {
-            if metric.dense().values()[i * n + i] < 0.0 {
+        for t in &entries {
+            if t.row == t.col && t.value < 0.0 {
+                let i = t.row;
                 let mut rejected = error(
                     "ENG-E-0010",
                     "Buckling: -Kg has a negative diagonal. The reference geometric stiffness is not a compression metric (tension-positive N).",
@@ -415,6 +416,12 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             }
         }
         let mut solve = || -> EResult<engine_linalg::LowestModes> {
+            if let Some(spectrum) = self
+                .backend
+                .sparse_lowest_modes_with_check(&k, &metric, count, check)?
+            {
+                return Ok(spectrum);
+            }
             if let Some(reduction) =
                 engine_linalg::guyan_condense_with_check(&mut self.backend, &k, &metric, check)?
             {
@@ -968,8 +975,12 @@ fn buckling_metric_wording(mut error: EngineError) -> EngineError {
 
 fn compression_metric(kg: &SymMatrix) -> EResult<SymMatrix> {
     let n = kg.order();
-    let values = kg.dense().values().iter().map(|value| -value).collect();
-    SymMatrix::new(DMat::new(n, n, values)?)
+    let lower = kg
+        .lower()
+        .ok_or_else(|| error("ENG-E-0012", "Buckling: reduced Kg is not stored sparse."))?;
+    let mut entries = triplets(lower);
+    entries.iter_mut().for_each(|t| t.value = -t.value);
+    SymMatrix::from_lower(SparseMatrix::from_triplets(n, n, &entries)?)
 }
 
 impl<B: LinAlgBackend> SystemView for LinearSystem<B> {

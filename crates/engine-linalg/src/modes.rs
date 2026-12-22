@@ -54,13 +54,9 @@ fn count_with_valid_mass<B: LinAlgBackend + ?Sized>(
 ) -> EResult<usize> {
     check()?;
     let n = k.order();
+    let (kd, md) = (k.try_dense()?, m.try_dense()?);
     let mut shifted = DMat::zeros(n, n)?;
-    for ((entry, &ki), &mi) in shifted
-        .values
-        .iter_mut()
-        .zip(k.dense().values())
-        .zip(m.dense().values())
-    {
+    for ((entry, &ki), &mi) in shifted.values.iter_mut().zip(kd.values()).zip(md.values()) {
         // Explicit FMA: a single rounding reduces cancellation near an
         // eigenvalue. mul_add semantics are required whether implemented in hardware or
         // software; exception documented in docs/DETERMINISM.md.

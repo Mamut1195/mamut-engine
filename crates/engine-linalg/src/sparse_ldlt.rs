@@ -11,7 +11,7 @@
 //!
 //! Pivots are never altered. Without interchanges the factor is reliable only
 //! when `max_i Σ_k L_ik² |D_k|` stays small; it is at most one for a positive
-//! definite balanced matrix. [`factorize`] measures it and returns `None` when it
+//! definite balanced matrix. [`factorize`] measures it and returns `Err` when it
 //! exceeds the caller's limit or a pivot is numerically zero, and the caller uses the pivoted
 //! dense path, which also owns the singularity diagnostics.
 use crate::reference::{cutoff, magnitude, magnitude_iter, scale_back};
@@ -22,6 +22,9 @@ use std::collections::BTreeMap;
 
 /// Largest `Σ_k L_ik² |D_k|` accepted for solving, with a balanced unit maximum.
 pub(crate) const MAX_GROWTH: Real = 100.0;
+
+/// Right-hand sides solved in one pass over L.
+const LANES: usize = 4;
 
 struct Block {
     /// First eliminated unknown, in the new order; the block owns `width` of them.
@@ -205,20 +208,40 @@ fn plan_blocks(lower: &SparseMatrix) -> (Vec<usize>, Vec<Block>) {
     (permutation, blocks)
 }
 
+/// Columns eliminated together, and trailing columns updated together. A panel of
+/// L restricted to one tile takes 16 KiB, so the update reads it from the L1 cache.
+const PANEL: usize = 64;
+const TILE: usize = 32;
+
 /// Eliminates the first `d.len()` columns of a row-major `m × m` lower front.
 /// Leaves L in those columns and the Schur complement in the rest.
 fn eliminate(front: &mut [Real], m: usize, d: &mut [Real], columns: &mut Vec<Real>) {
+    let mut first = 0;
+    for panel in d.chunks_mut(PANEL) {
+        eliminate_panel(&mut front[first * m..], m, first, panel, columns);
+        first += panel.len();
+    }
+}
+
+/// One panel. `front` starts at row `first`, and so do the columns still active.
+fn eliminate_panel(
+    front: &mut [Real],
+    m: usize,
+    first: usize,
+    d: &mut [Real],
+    columns: &mut Vec<Real>,
+) {
     let w = d.len();
-    let r = m - w;
+    let r = m - first - w;
     // Row k of U = L D by forward substitution; then L = U / D.
     for k in 0..w {
         let (above, rest) = front.split_at_mut(k * m);
-        let current = &mut rest[..=k];
+        let current = &mut rest[first..=first + k];
         let mut pivot = current[k];
         for c in 0..k {
             let mut u = current[c];
             for j in 0..c {
-                u -= current[j] * above[c * m + j];
+                u -= current[j] * above[c * m + first + j];
             }
             current[c] = u;
         }
@@ -234,49 +257,59 @@ fn eliminate(front: &mut [Real], m: usize, d: &mut [Real], columns: &mut Vec<Rea
     columns.resize(w * r, 0.0);
     let (pivots, trailing) = front.split_at_mut(w * m);
     for (i, line) in trailing.chunks_exact_mut(m).enumerate() {
+        let line = &mut line[first..first + w];
         for c in 0..w {
             let mut u = line[c];
             for j in 0..c {
-                u -= line[j] * pivots[c * m + j];
+                u -= line[j] * pivots[c * m + first + j];
             }
             line[c] = u;
             columns[c * r + i] = u / d[c];
         }
-        // Rank-w update of one row, four columns per pass, fixed grouping.
-        let (u, tail) = line.split_at_mut(w);
-        let tail = &mut tail[..=i];
-        let column = |c: usize| &columns[c * r..c * r + i + 1];
-        let mut c = 0;
-        while c + 4 <= w {
-            let (u0, u1, u2, u3) = (u[c], u[c + 1], u[c + 2], u[c + 3]);
-            let lines = column(c)
-                .iter()
-                .zip(column(c + 1))
-                .zip(column(c + 2))
-                .zip(column(c + 3));
-            for (t, (((l0, l1), l2), l3)) in tail.iter_mut().zip(lines) {
-                *t -= (u0 * l0 + u1 * l1) + (u2 * l2 + u3 * l3);
+    }
+    // Rank-w update by tiles of trailing columns. Each entry still receives its
+    // columns in increasing order, four per pass, whatever the tile.
+    for start in (0..r).step_by(TILE) {
+        for (i, line) in trailing.chunks_exact_mut(m).enumerate().skip(start) {
+            let end = (i + 1).min(start + TILE);
+            let (u, tail) = line[first..].split_at_mut(w);
+            let tail = &mut tail[start..end];
+            let column = |c: usize| &columns[c * r + start..c * r + end];
+            let mut c = 0;
+            while c + 4 <= w {
+                let (u0, u1, u2, u3) = (u[c], u[c + 1], u[c + 2], u[c + 3]);
+                let lines = column(c)
+                    .iter()
+                    .zip(column(c + 1))
+                    .zip(column(c + 2))
+                    .zip(column(c + 3));
+                for (t, (((l0, l1), l2), l3)) in tail.iter_mut().zip(lines) {
+                    *t -= (u0 * l0 + u1 * l1) + (u2 * l2 + u3 * l3);
+                }
+                c += 4;
             }
-            c += 4;
-        }
-        while c < w {
-            for (t, l) in tail.iter_mut().zip(column(c)) {
-                *t -= u[c] * l;
+            while c < w {
+                for (t, l) in tail.iter_mut().zip(column(c)) {
+                    *t -= u[c] * l;
+                }
+                c += 1;
             }
-            c += 1;
         }
-        for c in 0..w {
-            u[c] = columns[c * r + i];
+    }
+    for (i, line) in trailing.chunks_exact_mut(m).enumerate() {
+        for (c, l) in line[first..first + w].iter_mut().enumerate() {
+            *l = columns[c * r + i];
         }
     }
 }
 
-/// Factorizes, or returns `None` if the matrix needs the pivoted dense path.
+/// Factorizes, or returns `Err` if the matrix needs the pivoted dense path:
+/// with the original index of a numerically zero pivot, or `None` for growth.
 pub(crate) fn factorize(
     lower: &SparseMatrix,
     max_growth: Real,
     check: &mut dyn FnMut() -> EResult<()>,
-) -> EResult<Option<SparseLdlt>> {
+) -> EResult<Result<SparseLdlt, Option<usize>>> {
     check()?;
     let n = lower.rows();
     let equil = equilibrate(lower);
@@ -340,11 +373,11 @@ pub(crate) fn factorize(
         let pivots = &mut d[first..first + w];
         eliminate(&mut front, m, pivots, &mut columns);
         // Not finite, or zero at the resolution shared with the dense path.
-        if pivots
+        if let Some(k) = pivots
             .iter()
-            .any(|p| !p.is_finite() || p.abs() <= cutoff(n))
+            .position(|p| !p.is_finite() || p.abs() <= cutoff(n))
         {
-            return Ok(None);
+            return Ok(Err(pivots[k].is_finite().then(|| permutation[first + k])));
         }
         let mut l = Vec::with_capacity(m * w);
         for i in 0..m {
@@ -368,7 +401,7 @@ pub(crate) fn factorize(
     }
     // The comparison also rejects NaN.
     if !growth.iter().all(|&g| g <= max_growth) {
-        return Ok(None);
+        return Ok(Err(None));
     }
     let positive = d.iter().filter(|&&v| v > 0.0).count();
     let smallest = d.iter().fold(Real::INFINITY, |m, v| m.min(v.abs()));
@@ -377,7 +410,7 @@ pub(crate) fn factorize(
         min_pivot_ratio: (n > 0).then(|| smallest / magnitude(&d)),
         singular_dofs: Vec::new(),
     };
-    Ok(Some(SparseLdlt {
+    Ok(Ok(SparseLdlt {
         permutation,
         blocks,
         d,
@@ -388,44 +421,89 @@ pub(crate) fn factorize(
     }))
 }
 
+/// `y ← y − l·x` in every lane.
+fn subtract<const N: usize>(y: &mut [Real; N], l: Real, x: &[Real; N]) {
+    for (y, x) in y.iter_mut().zip(x) {
+        *y -= l * x;
+    }
+}
+
 impl SparseLdlt {
-    /// Solves the balanced system in place, in original order.
-    fn substitute(&self, y: &mut [Real]) {
-        let mut x: Vec<Real> = self.permutation.iter().map(|&i| y[i]).collect();
+    /// Solves `N` balanced systems in place, in original order. The lanes share
+    /// one pass over L and round exactly as `N` separate solutions.
+    fn substitute<const N: usize>(&self, y: &mut [[Real; N]]) {
+        let mut x: Vec<[Real; N]> = self.permutation.iter().map(|&i| y[i]).collect();
         for block in &self.blocks {
             let w = block.width;
             for k in 0..w {
                 for j in 0..k {
-                    x[block.first + k] -= block.l[k * w + j] * x[block.first + j];
+                    let value = x[block.first + j];
+                    subtract(&mut x[block.first + k], block.l[k * w + j], &value);
                 }
             }
             for (line, &i) in block.l[w * w..].chunks_exact(w).zip(&block.below) {
-                let mut sum = 0.0;
+                let mut sum = [0.0; N];
                 for (l, v) in line.iter().zip(&x[block.first..block.first + w]) {
-                    sum += l * v;
+                    for (s, v) in sum.iter_mut().zip(v) {
+                        *s += l * v;
+                    }
                 }
-                x[i] -= sum;
+                subtract(&mut x[i], 1.0, &sum);
             }
         }
         for (v, d) in x.iter_mut().zip(&self.d) {
-            *v /= d;
+            v.iter_mut().for_each(|v| *v /= d);
         }
         for block in self.blocks.iter().rev() {
             let w = block.width;
             for (line, &i) in block.l[w * w..].chunks_exact(w).zip(&block.below) {
                 let value = x[i];
                 for (l, v) in line.iter().zip(&mut x[block.first..block.first + w]) {
-                    *v -= l * value;
+                    subtract(v, *l, &value);
                 }
             }
             for k in (0..w).rev() {
+                let value = x[block.first + k];
                 for j in 0..k {
-                    x[block.first + j] -= block.l[k * w + j] * x[block.first + k];
+                    subtract(&mut x[block.first + j], block.l[k * w + j], &value);
                 }
             }
         }
         for (&i, v) in self.permutation.iter().zip(x) {
             y[i] = v;
+        }
+    }
+
+    /// Solves columns `rhs..rhs + N` of `b` into `result`.
+    fn solve_columns<const N: usize>(&self, b: &DMat, rhs: usize, result: &mut DMat) {
+        let (n, cols) = (self.d.len(), b.cols());
+        let scales: [Real; N] =
+            std::array::from_fn(|c| magnitude_iter((0..n).map(|i| b.values()[i * cols + rhs + c])));
+        let balanced: Vec<[Real; N]> = (0..n)
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    (b.values()[i * cols + rhs + c] / scales[c]) * self.equil[i]
+                })
+            })
+            .collect();
+        let mut y = balanced.clone();
+        self.substitute(&mut y);
+        // One refinement step: recovers the digits lost without interchanges.
+        let mut residual = balanced;
+        for i in 0..n {
+            for (j, value) in row(&self.matrix, i) {
+                subtract(&mut residual[i], value, &y[j]);
+                if i != j {
+                    subtract(&mut residual[j], value, &y[i]);
+                }
+            }
+        }
+        self.substitute(&mut residual);
+        for (i, (v, correction)) in y.iter().zip(&residual).enumerate() {
+            for c in 0..N {
+                result.values[i * cols + rhs + c] =
+                    scale_back(v[c] + correction[c], self.equil[i], scales[c], self.scale);
+            }
         }
     }
 }
@@ -453,28 +531,15 @@ impl SymFactorization for SparseLdlt {
         }
         let cols = b.cols();
         let mut result = b.clone();
-        for rhs in 0..cols {
+        let mut rhs = 0;
+        while rhs < cols {
             check()?;
-            let rhs_scale = magnitude_iter((0..n).map(|i| b.values()[i * cols + rhs]));
-            let balanced: Vec<Real> = (0..n)
-                .map(|i| (b.values()[i * cols + rhs] / rhs_scale) * self.equil[i])
-                .collect();
-            let mut y = balanced.clone();
-            self.substitute(&mut y);
-            // One refinement step: recovers the digits lost without interchanges.
-            let mut residual = balanced;
-            for i in 0..n {
-                for (j, value) in row(&self.matrix, i) {
-                    residual[i] -= value * y[j];
-                    if i != j {
-                        residual[j] -= value * y[i];
-                    }
-                }
-            }
-            self.substitute(&mut residual);
-            for (i, (v, correction)) in y.iter().zip(&residual).enumerate() {
-                result.values[i * cols + rhs] =
-                    scale_back(v + correction, self.equil[i], rhs_scale, self.scale);
+            if rhs + LANES <= cols {
+                self.solve_columns::<LANES>(b, rhs, &mut result);
+                rhs += LANES;
+            } else {
+                self.solve_columns::<1>(b, rhs, &mut result);
+                rhs += 1;
             }
         }
         finite(&result.values)?;

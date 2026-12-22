@@ -101,7 +101,7 @@ class PublicFacadeTest(unittest.TestCase):
             data["model"]["members"][0]["nodes"] = value
             bad.append(data)
         data = json.loads(SOURCE)
-        data["model"]["nodes"] *= 129
+        data["model"]["nodes"] *= 5001
         bad.append(data)
         data = json.loads(SOURCE)
         del data["units"]
@@ -116,7 +116,7 @@ class PublicFacadeTest(unittest.TestCase):
         bad.append(data)
         cycle = {}; cycle["self"] = cycle
         bad += [cycle, 42, b"{}", "NaN", "{", '{"a":1,"a":2}',
-                SOURCE.replace('200', '1e400'), SOURCE + " " * (8 * 1024 * 1024)]
+                SOURCE.replace('200', '1e400'), SOURCE + " " * (64 * 1024 * 1024)]
         with patch.object(facade._native, "run") as native_run, \
              patch.object(facade._native, "validate") as native_validate, \
              patch.object(facade._native, "input_sha256") as fingerprint:
@@ -210,7 +210,7 @@ class PublicFacadeTest(unittest.TestCase):
         engine.run(spatial)
         document = result.to_dict()
         # Input limits do not truncate results/1 extensions.
-        document["future_optional"] = {"identity": ["a", 2], "large": [0] * 16385,
+        document["future_optional"] = {"identity": ["a", 2], "large": [0] * 200_001,
                                        "integer": 2**63}
         document["cases"][0]["future_optional"] = 3
         source = json.dumps(document)

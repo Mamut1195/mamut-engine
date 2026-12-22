@@ -1,6 +1,6 @@
 //! Modelos `bench-model/1` y su traducción a `engine-input/1`.
 //!
-//! El límite de la entrada traducida es el de `engine-input/1`: 256 nudos y 1024 barras.
+//! El límite de la entrada traducida es el de `engine-input/1`: 10 000 nudos y 40 000 barras.
 //! Los tres pórticos oficiales quedan dentro de ese límite; el de 15 pisos tiene 256 nudos.
 //! No hay azar ni calibres ajustados a una salida numérica.
 #![forbid(unsafe_code)]

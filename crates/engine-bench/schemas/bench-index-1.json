@@ -33,8 +33,8 @@
       "required": ["contract", "max_nodes", "max_members"],
       "properties": {
         "contract": {"const": "engine-input/1"},
-        "max_nodes": {"const": 256},
-        "max_members": {"const": 1024}
+        "max_nodes": {"const": 10000},
+        "max_members": {"const": 40000}
       }
     },
     "file": {
@@ -67,8 +67,8 @@
         "id": {"type": "string"},
         "path": {"type": "string"},
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "nodes": {"type": "integer", "minimum": 1, "maximum": 256},
-        "members": {"type": "integer", "minimum": 1, "maximum": 1024},
+        "nodes": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "members": {"type": "integer", "minimum": 1, "maximum": 40000},
         "engine_input": {
           "type": "object",
           "additionalProperties": false,

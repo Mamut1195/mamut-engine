@@ -156,6 +156,7 @@ fn description_is_valid_deterministic_and_has_a_versioned_digest_snapshot() {
         ("MAX_CASES", engine_api::MAX_CASES),
         ("MAX_COMBINATIONS", engine_api::MAX_COMBINATIONS),
         ("MAX_LOADS", engine_api::MAX_LOADS),
+        ("MAX_RESULT_ROWS", engine_api::MAX_RESULT_ROWS),
         ("MAX_JSON_DEPTH", engine_api::MAX_JSON_DEPTH),
         ("MAX_JSON_ARRAY_ITEMS", engine_api::MAX_JSON_ARRAY_ITEMS),
         ("MAX_DOCUMENT_BYTES", mamut_workflow_cli::MAX_DOCUMENT_BYTES),

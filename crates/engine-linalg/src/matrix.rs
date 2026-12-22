@@ -53,6 +53,9 @@ impl DMat {
     }
 }
 
+/// Largest order expanded from sparse storage: 512 MiB per dense array.
+const MAX_DENSE_VIEW_ORDER: usize = 8192;
+
 /// Symmetric matrix, supplied dense or as an assembled lower triangle.
 ///
 /// Requires exact symmetry to avoid introducing an implicit physical tolerance.
@@ -66,7 +69,21 @@ pub struct SymMatrix {
 }
 impl PartialEq for SymMatrix {
     fn eq(&self, other: &Self) -> bool {
-        self.order == other.order && self.dense() == other.dense()
+        if self.order != other.order {
+            return false;
+        }
+        match (&self.lower, &other.lower) {
+            // Explicit zeros are part of the pattern, not of the value.
+            (Some(a), Some(b)) => {
+                let entries = |m: &SparseMatrix, i| -> Vec<(usize, Real)> {
+                    crate::sparse_ldlt::row(m, i)
+                        .filter(|e| e.1 != 0.0)
+                        .collect()
+                };
+                (0..self.order).all(|i| entries(a, i) == entries(b, i))
+            }
+            _ => self.dense() == other.dense(),
+        }
     }
 }
 impl SymMatrix {
@@ -87,14 +104,11 @@ impl SymMatrix {
         })
     }
     /// Constructs from the lower triangle (column ≤ row), without dense storage.
-    /// ENG-E-0010 if it is not square, stores an entry above the diagonal, or
-    /// its dense view would exceed the allocation limit.
+    /// ENG-E-0010 if it is not square or stores an entry above the diagonal.
+    /// The order is not limited by the dense view; see [`Self::try_dense`].
     pub fn from_lower(lower: SparseMatrix) -> EResult<Self> {
         size(lower.rows(), lower.cols())?;
         let order = lower.rows();
-        if dense_bytes(order, order).is_none_or(|bytes| bytes > MAX_ALLOC_BYTES) {
-            return Err(invalid("Matrix size overflow."));
-        }
         for row in 0..order {
             let stored = lower.row_offsets()[row]..lower.row_offsets()[row + 1];
             if lower.column_indices()[stored]
@@ -124,7 +138,22 @@ impl SymMatrix {
     pub fn order(&self) -> usize {
         self.order
     }
+    /// Row-major view with both halves, or ENG-E-0013 if the matrix is stored
+    /// sparse and its order exceeds the limit of the dense routines (8192).
+    /// Those keep up to four such arrays and work in O(n³), so a larger model
+    /// is rejected here instead of exhausting the memory.
+    pub fn try_dense(&self) -> EResult<&DMat> {
+        if self.dense.get().is_none() && self.order > MAX_DENSE_VIEW_ORDER {
+            return Err(unsupported(&format!(
+                "Order {} exceeds the dense solver limit of {MAX_DENSE_VIEW_ORDER}, and the sparse solver could not guarantee this matrix (mechanism, instability, or poor conditioning).",
+                self.order
+            )));
+        }
+        Ok(self.dense())
+    }
     /// Row-major view with both halves; created on first use if stored sparse.
+    /// Allocates order² values without a limit: for matrices of unknown size
+    /// use [`Self::try_dense`] or [`Self::lower`].
     pub fn dense(&self) -> &DMat {
         self.dense.get_or_init(|| {
             let n = self.order;

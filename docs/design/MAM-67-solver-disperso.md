@@ -546,7 +546,7 @@ Estado: decidido por J0 el 2026-11-10 01:17 ECT, con delegación escrita de Jona
 5. Se retira el corte `n ≤ 2048`. El pórtico de 250 nudos tiene unos 1 500 GDL y en la ruta densa tarda 6,48 s, así que ese corte no mejora nada. El umbral se fija midiendo en la fase 10. Conservar los hashes publicados no es criterio para fijarlo: si cambian, se documenta y J4 lo audita. MAM-1056 es el perfil de la ruta densa: por qué 1 500 GDL tardan 6,48 s.
 6. El objeto opcional en `results/1` queda aprobado.
 7. Los límites de 60 s y 2 GiB valen solo para MAM-67 y no cierran MAM-107. Aprobado.
-8. Decisión del 2026-12-22, delegada por Jonathan con el criterio de rapidez y precisión: si la ruta dispersa no puede garantizar su precisión, el motor usa la ruta densa con pivotes. Sustituye al «no hay segundo intento denso» del apartado 3. No cuesta tiempo en los modelos estables y conserva el nudo y el GDL en los diagnósticos de mecanismo. Se revisa cuando suba el límite de 256 nudos.
+8. Decisión del 2026-12-22, delegada por Jonathan con el criterio de rapidez y precisión: si la ruta dispersa no puede garantizar su precisión, el motor usa la ruta densa con pivotes. Sustituye al «no hay segundo intento denso» del apartado 3. No cuesta tiempo en los modelos estables y conserva el nudo y el GDL en los diagnósticos de mecanismo. Revisada el mismo día al subir el límite a 10 000 nudos: la ruta densa solo respalda hasta 8 192 GDL libres. Por encima, el motor devuelve un error en lugar de agotar la memoria.
 
 La fase 2 se lleva en MAM-1055, con su propio PR.
 

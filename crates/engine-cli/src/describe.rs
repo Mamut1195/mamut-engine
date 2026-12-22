@@ -171,7 +171,7 @@ fn description() -> Result<Value, FailureKind> {
             "MAX_INPUT_BYTES":engine_api::MAX_INPUT_BYTES,
             "MAX_NODES":engine_api::MAX_NODES,"MAX_MEMBERS":engine_api::MAX_MEMBERS,
             "MAX_CASES":engine_api::MAX_CASES,"MAX_COMBINATIONS":engine_api::MAX_COMBINATIONS,
-            "MAX_LOADS":engine_api::MAX_LOADS,"MAX_JSON_DEPTH":engine_api::MAX_JSON_DEPTH,
+            "MAX_LOADS":engine_api::MAX_LOADS,"MAX_RESULT_ROWS":engine_api::MAX_RESULT_ROWS,"MAX_JSON_DEPTH":engine_api::MAX_JSON_DEPTH,
             "MAX_JSON_ARRAY_ITEMS":engine_api::MAX_JSON_ARRAY_ITEMS,
             "MAX_CONSOLIDATION_WORK":engine_api::MAX_CONSOLIDATION_WORK,
             "MAX_CONSOLIDATION_COST":engine_api::MAX_CONSOLIDATION_COST,

@@ -355,11 +355,12 @@ fn registered_operations_run_in_subprocesses_with_minimal_environment() {
             assert_eq!(document["engineVersion"], program["version"]);
             assert_eq!(document["engineId"], program["program_id"]);
             let max_input = document["limits"]["MAX_INPUT_BYTES"].as_u64().unwrap();
-            assert_eq!(max_input, 8 * 1024 * 1024);
+            assert_eq!(max_input, 64 * 1024 * 1024);
             for model_op in &operations[..2] {
+                // The registry does not allow a larger output.
                 assert_eq!(
                     model_op["max_output_bytes"].as_u64().unwrap(),
-                    8 * max_input
+                    64 * 1024 * 1024
                 );
             }
         }

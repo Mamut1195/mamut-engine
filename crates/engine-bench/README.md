@@ -6,7 +6,7 @@ El esquema está en [`schemas/bench-model-1.json`](schemas/bench-model-1.json).
 El índice que consume un kit externo está en [`fixtures/index.json`](fixtures/index.json)
 y su esquema en [`schemas/bench-index-1.json`](schemas/bench-index-1.json).
 
-`engine-input/1` admite como máximo 256 nudos y 1024 barras, y un solo análisis por
+`engine-input/1` admite como máximo 10 000 nudos y 40 000 barras, y un solo análisis por
 documento. Los tres pórticos tienen 64/120, 144/320 y 256/600 nudos/barras. Cada modelo
 deja versionados tres archivos traducidos: estático, modal y espectro.
 

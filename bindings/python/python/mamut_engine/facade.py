@@ -153,8 +153,8 @@ def _input(model: ModelLike) -> str:
     if sum(
         len(c["loads"]) + len(c.get("member_loads", [])) + len(c.get("temperature_loads", []))
         for c in cases
-    ) > 16384:
-        raise checks.invalid("máximo total 16384 registros de cargas", "$.cases")
+    ) > checks.MAX_LOADS:
+        raise checks.invalid(f"máximo total {checks.MAX_LOADS} registros de cargas", "$.cases")
     for analysis in cast(list[dict[str, Any]], document["analyses"]):
         options = analysis.get("options", {})
         if options.get("mode_count", 0) * len(options.get("directions", [])) > 16384:
