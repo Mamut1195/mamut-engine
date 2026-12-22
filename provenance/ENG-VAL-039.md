@@ -293,7 +293,13 @@ acero E=2e11 A=1e-2 I=1e-4 F=-1e+09 exit=2 code=ENG-E-0010 cause=Inconsistent re
 - Esperado vs recibido: solución finita con equilibrio (exit 0), o un código que
   describa la pérdida de precisión, vs `ENG-E-0010` (exit 2, «dimensiones o
   parámetros inválidos»).
-- No se corrige aquí; se reporta para decisión.
+- Corregido el 2026-12-22 (MAM-1055). El residuo se comparaba con las acciones del
+  propio nudo, y la punta libre no tiene momento: un redondeo de `k·u` parecía un
+  error grande. Ahora se compara también con la mayor acción del caso, y la barra
+  más larga relaciona fuerzas y momentos. El umbral sigue en 1e-9 y los resultados
+  aceptados no cambian. Los nueve valores de F de cada barrido resuelven. Lo
+  cubre `transverse_loads_of_any_size_are_not_rejected_by_rounding_in_recovery`.
+  El mismo defecto rechazaba torres de 60 pisos.
 
 Comando reproducible para H1–H3, sin dependencias adicionales:
 

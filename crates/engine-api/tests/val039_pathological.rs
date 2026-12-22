@@ -598,3 +598,25 @@ fn extreme_si_loads_scale_displacements_reactions_and_member_forces() {
         }
     }
 }
+
+#[test]
+fn transverse_loads_of_any_size_are_not_rejected_by_rounding_in_recovery() {
+    // Steel cantilever, L = 4 m: v = F L³/(3 E I) and M = F L at the support.
+    // The tip has no moment, so its rounding must be compared with the case.
+    let (e, i, l) = (2e11, 1e-4, 4.0);
+    let mut input = models::cantilever();
+    input["model"]["laws"][0]["parameters"][0]["value"] = json!(e);
+    input["model"]["sections"][0]["properties"] =
+        json!([{"name": "A", "value": 1e-2}, {"name": "I", "value": i}]);
+    for f in [-1e3, -3e6, -1e7, -1e8, -1e9] {
+        input["cases"][0]["loads"][0]["values"][0]["value"] = json!(f);
+        let document = success(&input);
+        equilibrium(&input, &document);
+        let nodes = &document["cases"][0]["nodes"];
+        close(
+            number(&nodes[1]["displacements"][1]) / f,
+            l * l * l / (3.0 * e * i),
+        );
+        close(number(&nodes[0]["reactions"][5]) / f, -l);
+    }
+}

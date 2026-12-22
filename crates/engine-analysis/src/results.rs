@@ -449,6 +449,11 @@ fn recover_member(
         coords: &coords,
         params: m.params,
     };
+    if let [a, b] = coords.as_slice() {
+        let length = math::hypot(math::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]);
+        finite(&[length])?;
+        balance.length = balance.length.max(length);
+    }
     let mut loads = m.loads.to_vec();
     for load in &mut loads {
         for value in load
@@ -554,11 +559,13 @@ fn recover_member(
     })
 }
 
-// Scale per DOF: does not mix forces with moments; retains the terms before
-// canceling f_int − f_carga, to allow rounding at ends with zero moment.
+// Scale per DOF: retains the terms before canceling f_int − f_carga, to allow
+// rounding at ends with zero moment. `length` is the longest member: it relates
+// forces and moments when comparing a residual with the whole case.
 struct NodalBalance {
     residual: Vec<Real>,
     scale: Vec<Real>,
+    length: Real,
 }
 
 impl NodalBalance {
@@ -566,6 +573,7 @@ impl NodalBalance {
         Self {
             residual: vec![0.0; size],
             scale: vec![0.0; size],
+            length: 0.0,
         }
     }
 
@@ -581,14 +589,37 @@ impl NodalBalance {
         case: &CaseRef,
         members: &[MemberRecovery<'_>],
     ) -> EResult<()> {
-        for (i, (&residual, &scale)) in self.residual.iter().zip(&self.scale).enumerate() {
-            let relative = residual.abs() / scale.max(1.0);
+        let mut force: Real = 0.0;
+        let mut moment: Real = 0.0;
+        let mut labels = Vec::with_capacity(self.scale.len());
+        for (i, &scale) in self.scale.iter().enumerate() {
+            let index = DofIndex(
+                u32::try_from(i).map_err(|_| error("ENG-E-0010", "Global index exceeds u32."))?,
+            );
+            let (node, dof) = map.label(index)?;
+            let largest = if dof.index() < 3 {
+                &mut force
+            } else {
+                &mut moment
+            };
+            *largest = largest.max(scale);
+            labels.push((index, node, dof));
+        }
+        // End forces come from k·u, so their rounding follows the forces of the whole
+        // case and not those of the node: a tower has nodes with almost no moment.
+        // Without a length (springs alone) forces and moments stay separate.
+        if self.length > 0.0 {
+            (force, moment) = (
+                force.max(moment / self.length),
+                moment.max(force * self.length),
+            );
+        }
+        for ((&residual, &scale), (index, node, dof)) in
+            self.residual.iter().zip(&self.scale).zip(labels)
+        {
+            let case_scale = if dof.index() < 3 { force } else { moment };
+            let relative = residual.abs() / scale.max(case_scale).max(1.0);
             if relative > 1e-9 {
-                let index = DofIndex(
-                    u32::try_from(i)
-                        .map_err(|_| error("ENG-E-0010", "Global index exceeds u32."))?,
-                );
-                let (node, dof) = map.label(index)?;
                 let mut e = error(
                     "ENG-E-0010",
                     &format!(
