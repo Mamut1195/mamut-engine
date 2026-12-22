@@ -280,6 +280,7 @@ pub(crate) fn validate(e: &Execution) -> GeoResult<()> {
             || !e.prescribed.is_empty()
             || !e.diaphragms.is_empty()
             || !e.springs.is_empty()
+            || !e.shells.is_empty()
         {
             return Err(error(
                 "ENG-E-0010",

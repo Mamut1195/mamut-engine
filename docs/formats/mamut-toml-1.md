@@ -84,13 +84,13 @@ distinto de esas opciones de análisis.
 Las colecciones omitidas se convierten en colecciones vacías: nodes,
 members, sections, laws, supports, masses, cases y combinations satisfacen
 así los campos obligatorios del JSON. Las extensiones prescribed,
-diaphragms y springs también admiten vacío. [options] omitido produce {};
+diaphragms, springs y shells también admiten vacío. [options] omitido produce {};
 allow_experimental ausente mantiene false. El export DEBE omitir
 colecciones vacías. No se inventan propiedades materiales ni opciones
 numéricas de análisis.
 
 Todas las referencias son por id o nombre; nunca por posición de array.
-En engine-input/1, los ids de nudos, miembros y springs son enteros entre
+En engine-input/1, los ids de nudos, miembros, springs y shells son enteros entre
 0 y 4294967295, ambos incluidos. Los ids de apoyos, masas, secciones y
 combinaciones, los nombres de leyes y los nombres de casos son strings.
 Para alias de texto de nudos, barras y resortes, U5 está cerrado en
@@ -110,7 +110,8 @@ Los identificadores textuales admiten "" y tienen un máximo de 256 bytes
 UTF-8, también al exportar. La longitud se mide antes de cualquier
 truncado para diagnósticos. Superar el límite produce error sin eco.
 No hay normalización NFC/NFD; las identidades se comparan por bytes.
-Los ámbitos son los del esquema; springs comparte el de members.
+Los ámbitos son los del esquema; springs y shells comparten el de members.
+shells no admite `name`: `idmap/1` no la incluye.
 
 Los GDL son Ux, Uy, Uz, Rx, Ry, Rz, con esas mayúsculas. Las cargas
 Fx, Fy, Fz, Mx, My, Mz corresponden respectivamente a esos seis GDL.
@@ -124,8 +125,8 @@ convierten implícitamente a otra unidad.
 D significa forma directa en su nivel: estructura y claves conservadas.
 R significa derivación, renombre, aplanado o valor por defecto. La raíz,
 descrita en la sección 2, no es una definición de $defs y no se cuenta.
-La tabla contiene exactamente las 37 definiciones del esquema:
-16 D y 21 R. Los hijos siguen su propio mapeo aunque el contenedor sea D.
+La tabla contiene exactamente las 41 definiciones del esquema con forma
+propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen su propio mapeo aunque el contenedor sea D.
 
 | Definición de $defs | Forma TOML | Clase | Renombres, derivaciones, valores por defecto y rechazos |
 | --- | --- | --- | --- |
@@ -146,12 +147,14 @@ La tabla contiene exactamente las 37 definiciones del esquema:
 | trapezoidal_load | [[cases.member_trapezoidal_loads]] | D | member, start y end obligatorios; start y end son x/L, 0 ≤ start < end ≤ 1. force_per_length_start y force_per_length_end son vectores de tres números; vector omitido: [0,0,0]. El export omite vectores nulos. |
 | point_load | [[cases.member_point_loads]] | D | member y position obligatorios; position es x/L, 0 < position < 1. force y moment son vectores de tres números; vector omitido: [0,0,0]. El export omite vectores nulos. |
 | uniform_temperature | [[cases.temperature_loads]] | D | member, alpha_per_kelvin y delta_t_kelvin son obligatorios y se conservan. gradient_y_kelvin_per_m y gradient_z_kelvin_per_m son opcionales y se conservan si están escritos. Un mismo member repetido en el caso es error. El export omite el array vacío. |
-| case | [[cases]] | D | name y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads y temperature_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe loads, luego member_loads, member_trapezoidal_loads, member_point_loads y temperature_loads. |
+| surface_load | [[cases.surface_loads]] | D | shell y force_per_area obligatorios; vector de tres números en N/m² y ejes globales. |
+| case | [[cases]] | D | name y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads y surface_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe loads, luego member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads y surface_loads. |
 | combination | `[combinations.<id>]` | R | Nombre de tabla → id; cada clave de caso y factor → terms. Sin casos inexistentes ni términos repetidos. |
 | term | Clave de caso = factor; tablas gravity/lateral/reference | R | En combinación, forma corta → {case,factor}. En pDelta y en buckling.linear se conserva explícitamente {case,factor}. No se inventa factor. |
 | prescribed | [[prescribed]] | D | node, dof, value obligatorios; sin valor por defecto. |
 | diaphragm | [[diaphragms]] | D | master, slaves obligatorios; identidades de nudos, sin renumeración por posición. |
 | spring | [[springs]] | D | Mismas claves del esquema, más name opcional y fuera del JSON. id, nodes, kind, dof obligatorios; condiciones de k/law y direction/rotation en sección 4. |
+| shell | [[shells]] | D | id, nodes, thickness y law obligatorios; axis opcional. Cuatro nudos distintos y espesor > 0. |
 | winkler | winkler en [[members]] | D | Exactamente {k} para D2 o {ky,kz} para D3, valores ≥ 0. Sin mezclar ramas; conserva restricciones del motor sobre liberaciones. |
 | analysis | [analysis] | R | analyses, de longitud uno, se representa por una tabla. method selecciona rama; options se aplana. Opciones de otra rama: error. |
 | massSource | [analysis.mass_source] | D | method, case, factor, direction, gravity obligatorios; opcional solo en modal y responseSpectrum. Sin suma implícita con masas nodales. |
@@ -171,7 +174,7 @@ La tabla contiene exactamente las 37 definiciones del esquema:
 
 Los rechazos adicionales de esta representación incluyen el límite de id,
 las reservas P1 y los duplicados que una tabla no puede representar.
-La cobertura de las 37 formas no promete exportabilidad de cualquier JSON
+La cobertura de las 41 formas no promete exportabilidad de cualquier JSON
 válido sin atender a esas restricciones.
 
 ## 4. Claves permitidas: ALLOWED
@@ -192,7 +195,7 @@ rotación tiene tres filas de tres números.
 
 | Tabla o ubicación | ALLOWED | Obligatorias y condiciones |
 | --- | --- | --- |
-| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, prescribed, diaphragms, cases, combinations, analysis, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
+| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, shells, prescribed, diaphragms, cases, combinations, analysis, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
 | [defaults] | dim, dofs | Ninguna; solo aporta valores a nudos que los omiten. dim: D2 o D3. |
 | [[nodes]] | id, name, x, y, z, dim, dofs | id, x, y; name opcional. dim y dofs deben resultar de la tabla o de defaults. z ausente: 0. |
 | [sections] | Nombres de sección dinámicos | Cada valor es tabla de sección. "" permitido. |
@@ -204,14 +207,16 @@ rotación tiene tres filas de tres números.
 | [[supports]] | id, node, restrained, type | node y exactamente una forma de restricción. id autoasignado si falta. |
 | [[masses]] | id, node, Ux, Uy, Uz, Rx, Ry, Rz | id, node; values se construye incluso si queda vacío. |
 | [[springs]] | id, name, nodes, kind, dof, k, law, direction, rotation | id, nodes, kind, dof; name opcional. Condiciones debajo de la tabla. |
+| [[shells]] | id, nodes, thickness, law, axis | id, nodes, thickness, law. axis: tres números. |
 | [[prescribed]] | node, dof, value | Todas. |
 | [[diaphragms]] | master, slaves | Todas. |
-| [[cases]] | name, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads | name; loads omitido: []. |
+| [[cases]] | name, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads | name; loads omitido: []. |
 | [[cases.loads]] | node, Fx, Fy, Fz, Mx, My, Mz | node; values se construye con las componentes presentes. |
 | [[cases.member_loads]] | member, force_per_length, moment_per_length | member; vectores omitidos: [0,0,0]. |
 | [[cases.member_trapezoidal_loads]] | member, start, end, force_per_length_start, force_per_length_end | member, start, end; vectores omitidos: [0,0,0]. |
 | [[cases.member_point_loads]] | member, position, force, moment | member, position; vectores omitidos: [0,0,0]. |
 | [[cases.temperature_loads]] | member, alpha_per_kelvin, delta_t_kelvin, gradient_y_kelvin_per_m, gradient_z_kelvin_per_m | Las tres primeras. Coeficiente en 1/K e incremento en K. gradient_y_kelvin_per_m y gradient_z_kelvin_per_m, opcionales, en K/m. Un member repetido en el caso es error. |
+| [[cases.surface_loads]] | shell, force_per_area | Todas. |
 | [combinations] | Ids de combinación dinámicos | Cada valor es tabla. "" permitido. |
 | `[combinations.<id>]` | Nombres de caso dinámicos | Cada valor es factor numérico de un caso existente. |
 | [options] | allow_experimental | Opcional, booleano; ausente: false. |
@@ -369,23 +374,23 @@ sigue siendo 64 y el control sigue siendo justo después de parsear.
 El export DEBE emitir las secciones de primer nivel en este orden:
 
 format, units, defaults, nodes, sections, laws, members, supports,
-masses, springs, prescribed, diaphragms, cases, combinations, analysis,
-options.
+masses, springs, shells, prescribed, diaphragms, cases, combinations,
+analysis, options.
 
 Las cargas de cada caso se escriben dentro de ese caso, en el orden
 loads, member_loads, member_trapezoidal_loads, member_point_loads,
-temperature_loads. Se omiten las
+temperature_loads, surface_loads. Se omiten las
 colecciones vacías y los vectores de carga de barra completamente nulos;
 el lector los reconstruye según las reglas anteriores.
 
 | Contenido | Orden obligatorio |
 | --- | --- |
-| nodes, members, supports, masses, springs | Por id, con orden natural de la sección 7. Para ids enteros no negativos coincide con el orden numérico. |
+| nodes, members, supports, masses, springs, shells | Por id, con orden natural de la sección 7. Para ids enteros no negativos coincide con el orden numérico. |
 | sections, laws | Por nombre, por bytes UTF-8; no por orden natural. |
 | combinations | Por id con orden natural; términos por nombre de caso, por bytes. |
 | properties, parameters | Por nombre de clave, por bytes UTF-8. |
 | Componentes de GDL | Ux, Uy, Uz, Rx, Ry, Rz; cargas en correspondencia Fx, Fy, Fz, Mx, My, Mz. |
-| cases, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, prescribed, diaphragms | Conservan el orden del documento dentro de cada colección. |
+| cases, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, prescribed, diaphragms | Conservan el orden del documento dentro de cada colección. |
 | directions, spectra, pairs, layers, history, output_times_s, load_factors | Conservan el orden del documento. No se ordenan muestras ni historia física. |
 
 Las claves con punto o que no admitan escritura simple DEBEN escribirse

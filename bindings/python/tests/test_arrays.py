@@ -24,6 +24,20 @@ class ArrayContractTest(unittest.TestCase):
         self.assertTrue(requirements[0].startswith("numpy>=1.23"))
         self.assertIn('extra == "numpy"', requirements[0].replace("'", '"'))
 
+    def test_shell_points_are_exported_with_their_identity(self):
+        result = engine.run((FIXTURES / "shell-wall-slab.json").read_text())
+        case = result.data["cases"][0]
+        matrices = result.to_arrays().blocks[0].matrices
+        table = matrices["shell_resultants"]
+        self.assertEqual(table.shape, (5 * len(result.data["shells"]), 8))
+        self.assertEqual(table.dofs[3], "Mx")
+        self.assertEqual(table.units[3], "N*m/m")
+        # Fila 7: segunda lámina, segunda esquina.
+        shell = case["shells"][1]
+        self.assertEqual((table.row_ids[7], table.row_indices[7]), (shell["id"], 2))
+        self.assertEqual(table.values[7], shell["points"][2]["resultants"])
+        self.assertEqual(matrices["shell_positions"].values[7], [1.0, -1.0])
+
     def test_lazy_import_and_typed_missing_dependency_in_fresh_process(self):
         code = '''
 import importlib.abc, sys

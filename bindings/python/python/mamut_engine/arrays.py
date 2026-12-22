@@ -13,6 +13,8 @@ DOFS = ("Ux", "Uy", "Uz", "Rx", "Ry", "Rz")
 DISPLACEMENT_UNITS = ("m", "m", "m", "rad", "rad", "rad")
 FORCE_UNITS = ("N", "N", "N", "N*m", "N*m", "N*m")
 LOCAL_FIELDS = ("N", "Vy", "Vz", "T", "My", "Mz")
+SHELL_FIELDS = ("Nx", "Ny", "Nxy", "Mx", "My", "Mxy", "Vx", "Vy")
+SHELL_UNITS = ("N/m",) * 3 + ("N*m/m",) * 3 + ("N/m",) * 2
 # Orden publicado por los elementos de engine-api; no se infiere del ancho.
 ELEMENT_DOFS = {
     "frame2d.euler_elastic": ("Ux", "Uy", "Rz"),
@@ -111,6 +113,7 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
 
     identities = {m["id"]: m for m in document["members"]}
     node_ids = {n["id"] for n in document["nodes"]}
+    shell_identities = {s["id"] for s in document.get("shells", [])}
     if (len(identities) != len(document["members"])
             or len(node_ids) != len(document["nodes"])):
         raise checks.invalid("IDs de identidad duplicados")
@@ -175,6 +178,20 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
                                              LOCAL_FIELDS, FORCE_UNITS, "local")
             matrices["positions"] = table(positions, station_ids, station_indices,
                                           ("x/L",), ("1",), "local")
+        if "shells" in data:
+            # row_indices: 0 es el centro y 1 a 4 las esquinas, en el orden de los nudos.
+            points = [(shell["id"], index, point) for shell in data["shells"]
+                      for index, point in enumerate(shell["points"])]
+            shell_ids = [i for i, _, _ in points]
+            if any(i not in shell_identities for i in shell_ids):
+                raise checks.invalid("ID de lámina sin identidad")
+            shell_indices = [index for _, index, _ in points]
+            matrices["shell_resultants"] = table(
+                [p["resultants"] for _, _, p in points], shell_ids, shell_indices,
+                SHELL_FIELDS, SHELL_UNITS, "local")
+            matrices["shell_positions"] = table(
+                [p["position"] for _, _, p in points], shell_ids, shell_indices,
+                ("r", "s"), ("1", "1"), "natural")
         blocks.append(ResultBlock(path, matrices))
 
     raw = cast(dict[str, Any], document)

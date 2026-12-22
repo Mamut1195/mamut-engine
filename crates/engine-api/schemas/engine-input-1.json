@@ -41,6 +41,27 @@
         "moment": {"$ref": "#/$defs/vector3"}
       }
     },
+    "surface_load": {
+      "type": "object", "additionalProperties": false,
+      "description": "Uniform force per area over one shell. Global axes, N/m².",
+      "required": ["shell", "force_per_area"],
+      "properties": {
+        "shell": {"$ref": "#/$defs/id"},
+        "force_per_area": {"$ref": "#/$defs/vector3"}
+      }
+    },
+    "shell": {
+      "type": "object", "additionalProperties": false,
+      "description": "Four-node elastic element for walls and slabs, with membrane and bending. linearStatic (with combinations), modal and responseSpectrum. Its law is elastic with E and G; nu = E/(2G) - 1. Loads do not include self-weight, and rho adds no mass: mass comes from nodes or from a load case. Ids share one sequence with members and springs.",
+      "required": ["id", "nodes", "thickness", "law"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "nodes": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 4, "maxItems": 4, "description": "Distinct D3 nodes with six DOFs, in order around a convex quadrilateral. The normal z follows the right-hand rule."},
+        "thickness": {"type": "number", "exclusiveMinimum": 0, "description": "Constant thickness, m."},
+        "law": {"type": "string"},
+        "axis": {"$ref": "#/$defs/vector3", "description": "Global direction whose projection on the shell is local x. Absent: from the middle of side 4-1 to the middle of side 2-3."}
+      }
+    },
     "uniform_temperature": {
       "type": "object", "additionalProperties": false,
       "required": ["member", "alpha_per_kelvin", "delta_t_kelvin"],
@@ -144,7 +165,8 @@
         "member_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/uniformLoad"}},
         "member_trapezoidal_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/trapezoidal_load"}},
         "member_point_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/point_load"}},
-        "temperature_loads": {"type": "array", "maxItems": 200000, "description": "Temperature change of one member, constant along its length: linear expansion coefficient per kelvin, change at the centroid in kelvin, and on frames an optional linear gradient over the section. At most one record per member and case.", "items": {"$ref": "#/$defs/uniform_temperature"}}
+        "temperature_loads": {"type": "array", "maxItems": 200000, "description": "Temperature change of one member, constant along its length: linear expansion coefficient per kelvin, change at the centroid in kelvin, and on frames an optional linear gradient over the section. At most one record per member and case.", "items": {"$ref": "#/$defs/uniform_temperature"}},
+        "surface_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/surface_load"}}
       }
     },
     "combination": {
@@ -174,7 +196,8 @@
         "masses": {"type": "array", "items": {"$ref": "#/$defs/mass"}},
         "prescribed": {"type": "array", "items": {"$ref": "#/$defs/prescribed"}},
         "diaphragms": {"type": "array", "items": {"$ref": "#/$defs/diaphragm"}},
-        "springs": {"type": "array", "items": {"$ref": "#/$defs/spring"}, "minItems": 0, "maxItems": 16384}
+        "springs": {"type": "array", "items": {"$ref": "#/$defs/spring"}, "minItems": 0, "maxItems": 16384},
+        "shells": {"type": "array", "maxItems": 40000, "items": {"$ref": "#/$defs/shell"}}
       }
     },
     "massSource": {

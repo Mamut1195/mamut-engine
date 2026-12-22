@@ -31,6 +31,22 @@ class InputPoint_load(TypedDict):
     force: list[float]
     moment: list[float]
 
+class InputSurface_load(TypedDict):
+    """Campos requeridos del contrato InputSurface_load."""
+    shell: InputId
+    force_per_area: list[float]
+
+class InputShellRequired(TypedDict):
+    """Campos requeridos del contrato InputShell."""
+    id: InputId
+    nodes: list[InputId]
+    thickness: float
+    law: str
+
+class InputShell(InputShellRequired, total=False):
+    """Eje local opcional; sin él lo dan los lados."""
+    axis: list[float]
+
 class InputUniform_temperatureRequired(TypedDict):
     """Campos requeridos del contrato InputUniform_temperature."""
     member: InputId
@@ -137,6 +153,7 @@ class InputCase(InputCaseRequired, total=False):
     member_trapezoidal_loads: list[InputTrapezoidal_load]
     member_point_loads: list[InputPoint_load]
     temperature_loads: list[InputUniform_temperature]
+    surface_loads: list[InputSurface_load]
 
 class InputCombination(TypedDict):
     """Campos requeridos del contrato InputCombination."""
@@ -170,6 +187,7 @@ class InputModel(InputModelRequired, total=False):
     prescribed: list[InputPrescribed]
     diaphragms: list[InputDiaphragm]
     springs: list[InputSpring]
+    shells: list[InputShell]
 
 class InputMassSource(TypedDict):
     """Campos requeridos del contrato InputMassSource."""
@@ -317,12 +335,35 @@ class ResultMember(TypedDict):
     stations: list[ResultStation]
     extremes: list[ResultFieldExtremes]
 
-class ResultCase(TypedDict):
+class ResultShell_identity(TypedDict):
+    """Campos requeridos del contrato ResultShell_identity."""
+    id: ResultId
+    nodes: list[ResultId]
+    thickness: float
+    law: str
+    kind: str
+    axes: list[list[float]]
+
+class ResultShellPoint(TypedDict):
+    """Un punto de ResultShell, con [Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy] por metro."""
+    position: list[float]
+    resultants: list[float]
+
+class ResultShell(TypedDict):
+    """Campos requeridos del contrato ResultShell."""
+    id: ResultId
+    points: list[ResultShellPoint]
+
+class ResultCaseRequired(TypedDict):
     """Campos requeridos del contrato ResultCase."""
     case: str
     factor: float
     nodes: list[ResultNode]
     members: list[ResultMember]
+
+class ResultCase(ResultCaseRequired, total=False):
+    """Presente solo si el modelo tiene láminas."""
+    shells: list[ResultShell]
 
 class ResultEntity(TypedDict):
     """Campos requeridos del contrato ResultEntity."""
@@ -428,6 +469,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     """Procedencia opcional para admitir documentos results/1 anteriores."""
     git_commit: str | None
     target: str
+    shells: list[ResultShell_identity]
     geotechnical: ResultSoil_result | ResultConsolidation_result
     buckling: ResultBuckling_result
 

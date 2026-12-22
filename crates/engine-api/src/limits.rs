@@ -5,13 +5,13 @@ use crate::ApiError;
 pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum nodes in `model.nodes`; the largest size measured (docs/V1.md).
 pub const MAX_NODES: usize = 10_000;
-/// Maximum members in `model.members`.
+/// Maximum members, springs, and shells of the model, together.
 pub const MAX_MEMBERS: usize = 40_000;
 /// Maximum cases in `cases`.
 pub const MAX_CASES: usize = 64;
-/// Maximum total load records (nodal, member, and temperature) across all cases.
+/// Maximum total load records (nodal, member, temperature, and surface) across all cases.
 pub const MAX_LOADS: usize = 200_000;
-/// Maximum rows in the results: nodes, members, and springs by cases and combinations
+/// Maximum rows in the results: nodes, members, springs, and shells by cases and combinations
 /// in linearStatic, or nodes by modes. Bounds memory before solving.
 pub const MAX_RESULT_ROWS: usize = 250_000;
 /// Maximum combinations in `combinations`.
@@ -56,14 +56,15 @@ fn child_role(parent: Option<&Frame>, array: bool) -> Role {
             (Role::Root, "cases", true) => Role::Cases,
             (Role::Root, "combinations", true) => Role::Combinations,
             (Role::Model, "nodes", true) => Role::Nodes,
-            (Role::Model, "members", true) => Role::Members,
+            (Role::Model, "members" | "shells", true) => Role::Members,
             (
                 Role::Case,
                 "loads"
                 | "member_loads"
                 | "member_trapezoidal_loads"
                 | "member_point_loads"
-                | "temperature_loads",
+                | "temperature_loads"
+                | "surface_loads",
                 true,
             ) => Role::Loads,
             _ => Role::Other,

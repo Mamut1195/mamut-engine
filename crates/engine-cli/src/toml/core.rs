@@ -18,6 +18,7 @@
 //! `spring.nonlinear` is accepted only with `nonlinearStatic`.
 
 mod analysis;
+mod shells;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,7 +50,7 @@ const KINDS: [&str; 4] = [
     "elastic.cubic",
 ];
 const MODES: [&str; 3] = ["both", "compression_only", "tension_only"];
-const ROOT_KEYS: [&str; 16] = [
+const ROOT_KEYS: [&str; 17] = [
     "format",
     "units",
     "defaults",
@@ -60,6 +61,7 @@ const ROOT_KEYS: [&str; 16] = [
     "supports",
     "masses",
     "springs",
+    "shells",
     "prescribed",
     "diaphragms",
     "cases",
@@ -229,13 +231,26 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let members = parse_members(optional_array(table, "members")?, &nodes, &sections, &laws)?;
     let supports = parse_supports(optional_array(table, "supports")?, &nodes)?;
     let masses = parse_masses(optional_array(table, "masses")?, &nodes)?;
+    // Springs are parsed later, with the law checks of the analysis.
+    let mut used: BTreeSet<u64> = members.iter().map(|member| member.id).collect();
+    if optional_array(table, "shells")?.is_some() {
+        for (index, item) in optional_array(table, "springs")?
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let pointer = format!("/springs/{index}");
+            used.insert(required_u32(as_table(item, &pointer)?, "id", &pointer)?);
+        }
+    }
+    let shells = shells::parse(optional_array(table, "shells")?, &nodes, &laws, used)?;
     let springs_empty = match optional_array(table, "springs")? {
         Some(items) => items.is_empty(),
         None => true,
     };
     let prescribed = parse_prescribed(optional_array(table, "prescribed")?, &nodes)?;
     let diaphragms = parse_diaphragms(optional_array(table, "diaphragms")?, &nodes)?;
-    let cases = parse_cases(optional_array(table, "cases")?, &nodes, &members)?;
+    let cases = parse_cases(optional_array(table, "cases")?, &nodes, &members, &shells)?;
     let combinations = parse_combinations(optional_table(table, "combinations")?, &cases.names)?;
     let analysis = analysis::from_toml(
         table,
@@ -249,6 +264,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && supports.is_empty()
                 && masses.is_empty()
                 && springs_empty
+                && shells.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && cases.bodies.is_empty()
@@ -273,6 +289,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         supports,
         masses,
         springs,
+        shells,
         prescribed,
         diaphragms,
         cases: cases.bodies,
@@ -1018,6 +1035,7 @@ fn parse_cases(
     items: Option<&Vec<Toml>>,
     nodes: &[NodeRec],
     members: &[MemberRec],
+    shells: &[shells::ShellRec],
 ) -> Result<ParsedCases, Failure> {
     let Some(items) = items else {
         return Ok(ParsedCases {
@@ -1033,6 +1051,7 @@ fn parse_cases(
     }
     let node_ids = node_id_set(nodes);
     let member_ids: BTreeSet<u64> = members.iter().map(|member| member.id).collect();
+    let shell_ids: BTreeSet<u64> = shells.iter().map(|shell| shell.id).collect();
     let mut bodies = Vec::with_capacity(items.len());
     let mut names = BTreeSet::new();
     let mut load_count = 0usize;
@@ -1073,10 +1092,16 @@ fn parse_cases(
             &pointer,
             &member_ids,
         )?;
+        let surface_loads = shells::parse_loads(
+            array_at(table, "surface_loads", &format!("{pointer}/surface_loads"))?,
+            &pointer,
+            &shell_ids,
+        )?;
         load_count = load_count
             .saturating_add(loads.len())
             .saturating_add(member_loads.len())
-            .saturating_add(temperature_loads.len());
+            .saturating_add(temperature_loads.len())
+            .saturating_add(surface_loads.len());
         if load_count > MAX_LOADS {
             return Err(Failure::validation(
                 Some(pointer),
@@ -1094,6 +1119,9 @@ fn parse_cases(
         }
         if !temperature_loads.is_empty() {
             body["temperature_loads"] = Json::Array(temperature_loads);
+        }
+        if !surface_loads.is_empty() {
+            body["surface_loads"] = Json::Array(surface_loads);
         }
         bodies.push(body);
     }
@@ -1130,13 +1158,14 @@ fn parse_loads(
     Ok(loads)
 }
 
-const CASE_KEYS: [&str; 6] = [
+const CASE_KEYS: [&str; 7] = [
     "name",
     "loads",
     "member_loads",
     "member_trapezoidal_loads",
     "member_point_loads",
     "temperature_loads",
+    "surface_loads",
 ];
 
 /// Collection, required numbers, and vectors that default to zero.
@@ -1378,6 +1407,7 @@ struct ModelParts {
     supports: Vec<SupportRec>,
     masses: Vec<MassRec>,
     springs: Vec<SpringRec>,
+    shells: Vec<shells::ShellRec>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
     cases: Vec<Json>,
@@ -1396,6 +1426,7 @@ fn assemble(parts: ModelParts) -> Json {
         supports,
         masses,
         springs,
+        shells,
         prescribed,
         diaphragms,
         cases,
@@ -1418,6 +1449,9 @@ fn assemble(parts: ModelParts) -> Json {
     });
     if !springs.is_empty() {
         model["springs"] = Json::Array(springs.into_iter().map(|spring| spring.body).collect());
+    }
+    if !shells.is_empty() {
+        model["shells"] = Json::Array(shells.into_iter().map(|shell| shell.body).collect());
     }
     if !prescribed.is_empty() {
         model["prescribed"] = Json::Array(prescribed);
@@ -2135,6 +2169,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "prescribed",
             "diaphragms",
             "springs",
+            "shells",
         ],
         "/model",
     )?;
@@ -2160,6 +2195,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let supports = required_array(model, "supports", "/model/supports")?;
     let masses = json_items(model, "masses", "/model/masses")?;
     let springs = json_items(model, "springs", "/model/springs")?;
+    let shells = json_items(model, "shells", "/model/shells")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
     let cases = json_items(root, "cases", "/cases")?;
@@ -2177,6 +2213,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && supports.is_empty()
                 && masses.is_empty()
                 && springs.is_empty()
+                && shells.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && cases.is_empty()
@@ -2195,9 +2232,12 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     write_supports(&mut out, supports, nodes)?;
     write_masses(&mut out, masses, nodes)?;
     write_springs(&mut out, springs, nodes, members, analysis.nonlinear, laws)?;
+    let mut used = ids_at(members, "/model/members")?;
+    used.extend(ids_at(springs, "/model/springs")?);
+    shells::write(&mut out, shells, nodes, laws, used)?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;
-    let case_names = write_cases(&mut out, cases, nodes, members)?;
+    let case_names = write_cases(&mut out, cases, nodes, members, shells)?;
     write_combinations(&mut out, combinations, &case_names)?;
     analysis::write(&mut out, &analysis)?;
     if let Some(value) = experimental {
@@ -2546,7 +2586,7 @@ fn write_springs(
         ));
     }
     let node_ids = node_dims(nodes)?;
-    let mut seen = member_id_set(members)?;
+    let mut seen = ids_at(members, "/model/members")?;
     let mut spring_ids = BTreeSet::new();
     let law_names = if nonlinear {
         law_records(laws)?
@@ -2748,6 +2788,7 @@ fn write_cases(
     items: &[Json],
     nodes: &[Json],
     members: &[Json],
+    shells: &[Json],
 ) -> Result<BTreeSet<String>, Failure> {
     if items.len() > MAX_CASES {
         return Err(Failure::validation(
@@ -2756,7 +2797,8 @@ fn write_cases(
         ));
     }
     let node_ids = node_dims(nodes)?;
-    let member_ids = member_id_set(members)?;
+    let member_ids = ids_at(members, "/model/members")?;
+    let shell_ids = ids_at(shells, "/model/shells")?;
     let mut names = BTreeSet::new();
     let mut load_count = 0usize;
     for (index, item) in items.iter().enumerate() {
@@ -2783,10 +2825,12 @@ fn write_cases(
             "temperature_loads",
             &format!("{pointer}/temperature_loads"),
         )?;
+        let surface_loads = json_items(case, "surface_loads", &format!("{pointer}/surface_loads"))?;
         load_count = load_count
             .saturating_add(loads.len())
             .saturating_add(member_loads.len())
-            .saturating_add(temperature_loads.len());
+            .saturating_add(temperature_loads.len())
+            .saturating_add(surface_loads.len());
         if load_count > MAX_LOADS {
             return Err(Failure::validation(
                 Some(pointer),
@@ -2891,6 +2935,7 @@ fn write_cases(
                 }
             }
         }
+        shells::write_loads(out, surface_loads, &pointer, &shell_ids)?;
     }
     Ok(names)
 }
@@ -3464,10 +3509,10 @@ fn json_nonnegative(value: &Json, pointer: &str) -> Result<f64, Failure> {
     Ok(number)
 }
 
-fn member_id_set(members: &[Json]) -> Result<BTreeSet<u64>, Failure> {
+fn ids_at(items: &[Json], parent: &str) -> Result<BTreeSet<u64>, Failure> {
     let mut ids = BTreeSet::new();
-    for (index, item) in members.iter().enumerate() {
-        let pointer = format!("/model/members/{index}");
+    for (index, item) in items.iter().enumerate() {
+        let pointer = format!("{parent}/{index}");
         let object = as_object(item, &pointer)?;
         ids.insert(json_u32_field(object, "id", &pointer)?);
     }
@@ -5411,6 +5456,71 @@ method = "linearStatic"
         assert!(!toml.contains("force_per_length_start"));
         for (from, to) in [("position = 0.5\n", ""), ("start = 0.25", "begin = 0.25")] {
             assert!(toml_to_json(&source.replace(from, to)).is_err());
+        }
+    }
+
+    #[test]
+    fn shells_round_trip_with_their_loads() {
+        let node = |id: u32, x: u32, y: u32| format!("[[nodes]]\nid = {id}\nx = {x}\ny = {y}\n");
+        let source = format!(
+            r#"
+format = "mamut-toml/1"
+units = "SI"
+[defaults]
+dim = "D3"
+dofs = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+{}{}{}{}
+[laws.concrete]
+E = 25e9
+G = 10e9
+[[springs]]
+id = 1
+nodes = [1]
+kind = "spring.linear"
+dof = "Uz"
+k = 5
+[[shells]]
+id = 7
+nodes = [1, 2, 3, 4]
+thickness = 0.25
+law = "concrete"
+axis = [0, 1, 0]
+[[cases]]
+name = "Q"
+[[cases.surface_loads]]
+shell = 7
+force_per_area = [0, 0, -5000]
+[analysis]
+method = "linearStatic"
+"#,
+            node(1, 0, 0),
+            node(2, 2, 0),
+            node(3, 2, 1),
+            node(4, 0, 1)
+        );
+        let json = toml_to_json(&source).unwrap();
+        let value: Json = serde_json::from_str(json.trim()).unwrap();
+        assert_eq!(
+            value["model"]["shells"],
+            json!([{"id": 7, "nodes": [1, 2, 3, 4], "thickness": 0.25, "law": "concrete",
+                "axis": [0, 1, 0]}])
+        );
+        assert_eq!(
+            value["cases"][0]["surface_loads"],
+            json!([{"shell": 7, "force_per_area": [0, 0, -5000]}])
+        );
+        assert_eq!(toml_to_json(&json_to_toml(&json).unwrap()).unwrap(), json);
+        for (from, to) in [
+            ("id = 7", "id = 1"),
+            ("nodes = [1, 2, 3, 4]", "nodes = [1, 2, 3, 3]"),
+            ("nodes = [1, 2, 3, 4]", "nodes = [1, 2, 3, 9]"),
+            ("thickness = 0.25", "thickness = 0"),
+            ("law = \"concrete\"", "law = \"steel\""),
+            ("shell = 7", "shell = 1"),
+            ("force_per_area = [0, 0, -5000]", ""),
+        ] {
+            assert!(source.contains(from));
+            assert!(toml_to_json(&source.replace(from, to)).is_err(), "{to}");
         }
     }
 

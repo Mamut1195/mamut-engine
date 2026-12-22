@@ -80,6 +80,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "frame3d-sparse-modal",
         include_str!("../fixtures/sparse/frame3d-modal.json"),
     ),
+    (
+        "shell-wall-slab",
+        include_str!("../../fixtures/input/valid/shell-wall-slab.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

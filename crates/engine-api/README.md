@@ -156,15 +156,15 @@ a `run`, `validate`, `validate_with`, `input_sha256` y `canonical_json`:
 | --- | --- | --- |
 | `MAX_INPUT_BYTES` | 67 108 864 (64 MiB) | Bytes UTF-8, incluidos espacios/cadenas |
 | `MAX_NODES` | 10 000 | Entradas de model.nodes |
-| `MAX_MEMBERS` | 40 000 | Entradas de model.members |
+| `MAX_MEMBERS` | 40 000 | Suma de model.members, model.springs y model.shells |
 | `MAX_CASES` | 64 | Entradas de cases |
 | `MAX_LOADS` | 200 000 | Suma de las cargas de todos los casos |
 | `MAX_COMBINATIONS` | 128 | Entradas de combinations |
 | `MAX_JSON_DEPTH` | 64 | Objetos/arrays abiertos; raíz = 1 |
 | `MAX_JSON_ARRAY_ITEMS` | 16 384 | Entradas de cualquier array sin límite propio en esta tabla |
 
-`MAX_RESULT_ROWS` (250 000) se comprueba al validar el modelo: nudos, barras y
-resortes por casos y combinaciones en `linearStatic`, o nudos por modos. Acota la
+`MAX_RESULT_ROWS` (250 000) se comprueba al validar el modelo: nudos, barras,
+resortes y láminas por casos y combinaciones en `linearStatic`, o nudos por modos. Acota la
 memoria del resultado y devuelve `API-E-SFC-OPTIONS`.
 
 El límite de nodos es el mayor tamaño medido. La inspección
@@ -259,6 +259,15 @@ nodal. Estas barras añaden estaciones donde empieza, termina o actúa una carga
 y donde N, V o M tienen un extremo. En una carga puntual hay dos estaciones: la
 suya, con los valores antes del salto, y el siguiente número `f64`, con los de
 después. Cerchas y resortes las rechazan con `ENG-E-0013`.
+
+`model.shells` opcional describe muros y losas:
+`{id, nodes: [4 ids], thickness, law, axis}`, con `axis` opcional. Los nudos son D3,
+con seis GDL y en orden alrededor de un cuadrilátero convexo. La ley es `elastic` con
+E y G, y ν = E/(2G) − 1. La carga va en `surface_loads`: `{shell, force_per_area}`,
+en N/m² y ejes globales. No se añade el peso propio. Los resultados están en `shells`
+de cada caso y combinación. Solo entran en `linearStatic`, `modal` y
+`responseSpectrum`; los demás análisis devuelven `ENG-E-0013`. Véase
+`provenance/ENG-ELM-008.md`.
 
 `temperature_loads` es un canal aparte:
 `{member, alpha_per_kelvin, delta_t_kelvin}`. En un pórtico entra como

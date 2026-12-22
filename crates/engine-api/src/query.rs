@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ResultQuery<'a> {
     /// Node IDs, also applied to `modes[].shape`.
     pub node_ids: Option<&'a [NodeId]>,
-    /// Member IDs, independent of node selection.
+    /// Member, spring, and shell IDs, independent of node selection.
     pub member_ids: Option<&'a [MemberId]>,
     /// Dot-separated paths, for example `cases.nodes.displacements` or
     /// `cases.members.stations.forces_local`. They traverse arrays without indices;
@@ -84,7 +84,7 @@ fn filter(value: &mut Value, node_ids: &Option<BTreeSet<u64>>, member_ids: &Opti
                                 });
                             }
                         }
-                        "members" => {
+                        "members" | "shells" => {
                             if let Some(ids) = member_ids {
                                 items.retain(|item| {
                                     item.get("id")

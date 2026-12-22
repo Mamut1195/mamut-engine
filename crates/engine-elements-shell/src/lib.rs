@@ -1,0 +1,214 @@
+//! Elastic four-node shell for walls and slabs, with six DOFs per node.
+//!
+//! Flat element on the mean plane of its nodes, thin or moderately thick:
+//! - membrane: bilinear displacements plus two incompatible modes per component, so a
+//!   wall one element deep bends without locking;
+//! - normal rotation: tied with modulus G to the rotation of the membrane, including the
+//!   incompatible modes, so beams can frame into the wall and there is no factor to tune;
+//! - bending: independent rotations, with the transverse shear strain interpolated from
+//!   the midpoints of the sides, so thin plates do not lock;
+//! - nodes out of the mean plane are joined to it by rigid arms along the normal.
+//!
+//! Isotropic, linear, small displacements. Derivation in `provenance/ENG-ELM-008.md`.
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
+mod geometry;
+mod matrices;
+
+use engine_contracts::{
+    Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad, SurfaceElement,
+    SurfacePoint,
+};
+use engine_core::{ContractId, Dof, EResult, EngineError, Real};
+use engine_linalg::DMat;
+use geometry::Geometry;
+use matrices::{Condensed, Vector};
+
+/// Isotropic shell of constant thickness, SI properties.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shell {
+    e: Real,
+    nu: Real,
+    thickness: Real,
+    density: Real,
+    axis: Option<[Real; 3]>,
+}
+
+impl Shell {
+    /// E > 0 (Pa), −1 < ν < 0.5, thickness > 0 (m), density ≥ 0 (kg/m³).
+    /// `axis` is a global direction whose projection on the shell is local x; without it,
+    /// local x joins the midpoints of sides 4-1 and 2-3.
+    /// ENG-E-0010 for values out of range, ENG-E-0008 for nonfinite ones.
+    pub fn new(
+        e: Real,
+        nu: Real,
+        thickness: Real,
+        density: Real,
+        axis: Option<[Real; 3]>,
+    ) -> EResult<Self> {
+        finite(&[e, nu, thickness, density])?;
+        finite(&axis.unwrap_or([0.0; 3]))?;
+        if e <= 0.0 || thickness <= 0.0 || density < 0.0 || nu <= -1.0 || nu >= 0.5 {
+            return Err(invalid(
+                "Shell: requires E > 0, -1 < nu < 0.5, thickness > 0, and rho >= 0.",
+            ));
+        }
+        Ok(Self {
+            e,
+            nu,
+            thickness,
+            density,
+            axis,
+        })
+    }
+
+    fn geometry(&self, ctx: &ElementCtx<'_>) -> EResult<Geometry> {
+        Geometry::new(ctx, self.axis)
+    }
+
+    fn matrix(rows: &matrices::Matrix) -> EResult<DMat> {
+        DMat::new(24, 24, rows.iter().flatten().copied().collect())
+    }
+}
+
+impl Element for Shell {
+    fn kind(&self) -> &'static str {
+        "shell.quad_elastic"
+    }
+    fn contract(&self) -> ContractId {
+        ContractId::new("element", 1, 0)
+    }
+    fn n_nodes(&self) -> usize {
+        4
+    }
+    fn dofs_per_node(&self) -> &'static [Dof] {
+        &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz]
+    }
+    fn respond(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+    ) -> EResult<ElementResponse> {
+        size(committed, 0)?;
+        size(u_e, 24)?;
+        let g = self.geometry(ctx)?;
+        let k = g.global_matrix(&Condensed::new(self, &g)?.stiffness);
+        let force: Vec<Real> = k
+            .iter()
+            .map(|row| row.iter().zip(u_e).map(|(k, u)| k * u).sum())
+            .collect();
+        finite(&force)?;
+        Ok(ElementResponse {
+            internal_force: force,
+            tangent: Self::matrix(&k)?,
+            trial_state: vec![],
+        })
+    }
+    fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
+        if self.density == 0.0 {
+            return Ok(None);
+        }
+        let g = self.geometry(ctx)?;
+        Self::matrix(&matrices::mass(self, &g, kind)).map(Some)
+    }
+    fn geometric_stiffness(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _u_e: &[Real],
+        _committed: &[Real],
+    ) -> EResult<Option<DMat>> {
+        Ok(None)
+    }
+    fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
+        let MemberLoad::Surface { force_per_area } = *load else {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "Shell: only surface loads are supported.",
+            ));
+        };
+        finite(&force_per_area)?;
+        let g = self.geometry(ctx)?;
+        let p = g.to_local(force_per_area);
+        let mut f = [0.0; 24];
+        for point in g.gauss() {
+            for (i, n) in point.n.iter().enumerate() {
+                for (axis, p) in p.iter().enumerate() {
+                    f[6 * i + axis] += n * p * point.area;
+                }
+            }
+        }
+        let f = g.global_vector(&f);
+        finite(&f)?;
+        Ok(f.to_vec())
+    }
+    fn recover(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _u_e: &[Real],
+        _committed: &[Real],
+        _loads: &[MemberLoad],
+        _stations: &[Real],
+    ) -> EResult<ElementOutput> {
+        Err(EngineError::new(
+            "ENG-E-0013",
+            "Shell: results are recovered at points, not at stations.",
+        ))
+    }
+}
+
+impl SurfaceElement for Shell {
+    fn axes(&self, ctx: &ElementCtx<'_>) -> EResult<[[Real; 3]; 3]> {
+        Ok(self.geometry(ctx)?.axes)
+    }
+    fn recover_surface(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<SurfacePoint>> {
+        size(u_e, 24)?;
+        let g = self.geometry(ctx)?;
+        let u: Vector = g.local_vector(u_e);
+        let sampled = Condensed::new(self, &g)?.resultants(self, &u);
+        // Bilinear field through the four Gauss points, where the values are best.
+        [
+            [0.0, 0.0],
+            [-1.0, -1.0],
+            [1.0, -1.0],
+            [1.0, 1.0],
+            [-1.0, 1.0],
+        ]
+        .into_iter()
+        .map(|natural| {
+            let weights = geometry::shape(natural.map(|x| x / geometry::GAUSS)).0;
+            let mut resultants = [0.0; 8];
+            for (values, w) in sampled.iter().zip(weights) {
+                for (sum, v) in resultants.iter_mut().zip(values) {
+                    *sum += w * v;
+                }
+            }
+            finite(&resultants)?;
+            Ok(SurfacePoint {
+                natural,
+                resultants,
+            })
+        })
+        .collect()
+    }
+}
+
+fn invalid(message: &str) -> EngineError {
+    EngineError::new("ENG-E-0010", message)
+}
+fn finite(values: &[Real]) -> EResult<()> {
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(EngineError::new(
+            "ENG-E-0008",
+            "Shell: non-finite input or result.",
+        ));
+    }
+    Ok(())
+}
+fn size(values: &[Real], expected: usize) -> EResult<()> {
+    if values.len() != expected {
+        return Err(invalid("Shell: incompatible vector size."));
+    }
+    finite(values)
+}

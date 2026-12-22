@@ -50,6 +50,7 @@ fn fixture(name: &str, value: f64) -> CaseResults {
             // This cache is ignored; the API must recompute the extremes.
             extremes: vec![],
         }],
+        surfaces: vec![],
     }
 }
 

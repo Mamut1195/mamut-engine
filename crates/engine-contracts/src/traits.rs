@@ -165,6 +165,17 @@ pub trait Element: Send + Sync {
     ) -> EResult<ElementOutput>;
 }
 
+/// Element with a surface instead of a span: its results are resultants per width at
+/// points, and [`Element::recover`] does not apply.
+pub trait SurfaceElement: Element {
+    /// Global directions of local x, y, and the normal z.
+    fn axes(&self, ctx: &ElementCtx<'_>) -> EResult<[[Real; 3]; 3]>;
+
+    /// Resultants for TOTAL global displacements `u_e`: the center first, then the
+    /// corners in node order.
+    fn recover_surface(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<SurfacePoint>>;
+}
+
 /// Thread-safe element factory, without assembly or backend access.
 ///
 /// # Inputs, outputs, and units

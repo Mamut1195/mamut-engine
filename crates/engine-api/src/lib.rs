@@ -25,6 +25,7 @@ mod methods;
 pub use methods::{method_descriptor, method_descriptors, MethodDescriptor, MethodStatus};
 mod query;
 mod run;
+mod shells;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
     MAX_MEMBERS, MAX_NODES, MAX_RESULT_ROWS,

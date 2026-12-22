@@ -79,6 +79,7 @@ dependencies = [
  "engine-core",
  "engine-elements-frame",
  "engine-elements-frame3d",
+ "engine-elements-shell",
  "engine-elements-spring",
  "engine-elements-truss",
  "engine-geo",
@@ -166,6 +167,15 @@ dependencies = [
  "engine-laws",
  "engine-linalg",
  "engine-model",
+]
+
+[[package]]
+name = "engine-elements-shell"
+version = "0.1.0"
+dependencies = [
+ "engine-contracts",
+ "engine-core",
+ "engine-linalg",
 ]
 
 [[package]]

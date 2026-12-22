@@ -1,0 +1,224 @@
+//! Walls and slabs (`model.shells`): input, construction, assembly, and results.
+use crate::{extensions, input::Execution};
+use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
+use engine_assembly::{DofMap, ElementContribution, ElementLoad};
+use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
+use engine_core::{Dim, Dof, EResult, EngineError, EntityRef, MemberId, NodeId};
+use engine_elements_shell::Shell;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) const KINDS: [&str; 1] = ["shell.quad_elastic"];
+const DOFS: [Dof; 6] = [Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Input {
+    pub id: u32,
+    pub nodes: [u32; 4],
+    pub thickness: f64,
+    pub law: String,
+    #[serde(default, deserialize_with = "extensions::optional")]
+    pub axis: Option<[f64; 3]>,
+}
+
+/// Uniform force over the whole element, in global axes.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SurfaceLoad {
+    pub shell: u32,
+    pub force_per_area: [f64; 3],
+}
+
+/// Shell ready to assemble and recover.
+pub(crate) struct Built {
+    id: MemberId,
+    nodes: [NodeId; 4],
+    coords: [[f64; 3]; 4],
+    element: Shell,
+    /// Per case, without scaling.
+    loads: Vec<Vec<MemberLoad>>,
+}
+
+impl Built {
+    fn with_ctx<T>(&self, run: impl FnOnce(&ElementCtx<'_>) -> EResult<T>) -> EResult<T> {
+        run(&ElementCtx {
+            dim: Dim::D3,
+            coords: &self.coords,
+            params: &ElementParams::default(),
+        })
+        .map_err(|e| with_id(e, self.id.0))
+    }
+}
+
+fn with_id(mut e: EngineError, id: u32) -> EngineError {
+    e.entities.push(EntityRef::Member(MemberId(id)));
+    e
+}
+
+pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
+    if e.shells.is_empty() {
+        return Ok(vec![]);
+    }
+    let nodes: BTreeMap<_, _> = e.model.nodes.iter().map(|n| (n.id.0, n)).collect();
+    let laws: BTreeMap<_, _> = e.laws.iter().map(|l| (l.name.as_str(), l)).collect();
+    let mut loads: BTreeMap<u32, Vec<Vec<MemberLoad>>> = BTreeMap::new();
+    for (case, records) in e.surface_loads.iter().enumerate() {
+        for load in records {
+            loads
+                .entry(load.shell)
+                .or_insert_with(|| vec![vec![]; e.surface_loads.len()])[case]
+                .push(MemberLoad::Surface {
+                    force_per_area: load.force_per_area,
+                });
+        }
+    }
+    e.shells
+        .iter()
+        .map(|s| {
+            let loads = loads
+                .remove(&s.id)
+                .unwrap_or_else(|| vec![vec![]; e.surface_loads.len()]);
+            let build = || {
+                let mut coords = [[0.0; 3]; 4];
+                for (point, id) in coords.iter_mut().zip(s.nodes) {
+                    let node = nodes
+                        .get(&id)
+                        .ok_or_else(|| EngineError::new("ENG-E-0003", "Shell: missing node."))?;
+                    if DOFS.iter().any(|dof| !node.dofs.contains(dof)) {
+                        return Err(EngineError::new(
+                            "ENG-E-0011",
+                            "Shell: its nodes need the six D3 DOFs.",
+                        ));
+                    }
+                    *point = node.coordinates;
+                }
+                let law = laws
+                    .get(s.law.as_str())
+                    .ok_or_else(|| EngineError::new("ENG-E-0003", "Shell: missing law."))?;
+                if !matches!(law.kind.as_str(), "" | "elastic") {
+                    return Err(EngineError::new(
+                        "ENG-E-0013",
+                        "Shells require an elastic law.",
+                    ));
+                }
+                // Rejects parameters that the law does not have.
+                law.build()?;
+                let (modulus, shear) = (law.number("E")?, law.number("G")?);
+                if modulus <= 0.0 || 3.0 * shear <= modulus {
+                    return Err(EngineError::new(
+                        "ENG-E-0010",
+                        "Shell: the law requires E > 0 and G > E/3, with G = E/(2(1+nu)).",
+                    ));
+                }
+                let density = law.number("rho").unwrap_or(0.0);
+                let nu = modulus / (2.0 * shear) - 1.0;
+                let element = Shell::new(modulus, nu, s.thickness, density, s.axis)?;
+                Ok(Built {
+                    id: MemberId(s.id),
+                    nodes: s.nodes.map(NodeId),
+                    coords,
+                    element,
+                    loads,
+                })
+            };
+            build().map_err(|error| with_id(error, s.id))
+        })
+        .collect()
+}
+
+pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
+    if e.shells.is_empty() {
+        return Ok(());
+    }
+    let method = e.methods.first().copied().unwrap_or("");
+    if !matches!(method, "linearStatic" | "modal" | "responseSpectrum") {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "Shells: supported analyses are linearStatic/modal/responseSpectrum.",
+        ));
+    }
+    if let Some(s) = e.shells.iter().find(|s| !ids.insert(s.id)) {
+        return Err(with_id(
+            EngineError::new("ENG-E-0002", "Duplicate member/spring/shell ID."),
+            s.id,
+        ));
+    }
+    for shell in build(e)? {
+        shell.with_ctx(|ctx| shell.element.axes(ctx))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn contributions(
+    shells: &[Built],
+    map: &DofMap,
+    cases: &[engine_model::LoadCase],
+) -> EResult<Vec<ElementContribution>> {
+    shells
+        .iter()
+        .map(|s| {
+            s.with_ctx(|ctx| {
+                let mut location = Vec::with_capacity(24);
+                for node in s.nodes {
+                    for &dof in s.element.dofs_per_node() {
+                        location.push(map.global_index(node, dof)?);
+                    }
+                }
+                let mut loads = Vec::new();
+                for (case, records) in cases.iter().zip(&s.loads) {
+                    for load in records {
+                        loads.push(ElementLoad {
+                            case: CaseRef(case.name.clone()),
+                            values: s.element.load_vector(ctx, load)?,
+                        });
+                    }
+                }
+                Ok(ElementContribution {
+                    stiffness: s.element.respond(ctx, &[0.0; 24], &[])?.tangent,
+                    location,
+                    // As with members, mass comes only from nodes or from a load case.
+                    mass_lumped: None,
+                    mass_consistent: None,
+                    geometric: None,
+                    loads,
+                })
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn views(shells: &[Built], case: usize) -> Vec<SurfaceRecovery<'_>> {
+    shells
+        .iter()
+        .map(|s| SurfaceRecovery {
+            id: s.id,
+            nodes: &s.nodes,
+            element: &s.element,
+            loads: &s.loads[case],
+        })
+        .collect()
+}
+
+pub(crate) fn identities(inputs: &[Input], shells: &[Built]) -> EResult<Value> {
+    let rows = inputs.iter().zip(shells).map(|(s, built)| {
+        let axes = built.with_ctx(|ctx| built.element.axes(ctx))?;
+        Ok(
+            json!({"id": s.id, "nodes": s.nodes, "thickness": s.thickness, "law": s.law,
+            "kind": built.element.kind(), "axes": axes}),
+        )
+    });
+    Ok(Value::Array(rows.collect::<EResult<_>>()?))
+}
+
+pub(crate) fn results(surfaces: &[SurfaceResult]) -> Value {
+    let rows = surfaces.iter().map(|s| {
+        let points = s
+            .points
+            .iter()
+            .map(|p| json!({"position": p.natural, "resultants": p.resultants}));
+        json!({"id": s.id.0, "points": points.collect::<Vec<_>>()})
+    });
+    Value::Array(rows.collect())
+}

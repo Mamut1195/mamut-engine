@@ -86,6 +86,7 @@ impl Outcome {
 pub(crate) struct MethodContext<'a> {
     pub execution: &'a input::Execution,
     pub members: &'a [Member],
+    pub shells: &'a [crate::shells::Built],
     pub contributions: &'a [ElementContribution],
     pub system: &'a mut LinearSystem<Backend>,
     pub cancel: &'a CancelToken,
@@ -200,6 +201,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
             // buckling is an object, not an array. A null would fail results/1.
             if let Some(object) = document.as_object_mut() {
                 object.remove("buckling");
+                object.remove("shells");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -298,7 +300,8 @@ fn execute(
     }
     let members = build_members(&execution)?;
     let model_for_system = temperature::model_for_system(model, &members, &execution.temperature)?;
-    let contributions = assemble_members(model, &members)?;
+    let shells = crate::shells::build(&execution)?;
+    let contributions = assemble_elements(model, &members, &shells)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
         Backend,
         model_for_system.as_ref(),
@@ -311,9 +314,13 @@ fn execute(
     }
     step(cancel, progress, "assembly", 3, total)?;
     identities(document, &execution, &members);
+    if !shells.is_empty() {
+        document["shells"] = crate::shells::identities(&execution.shells, &shells)?;
+    }
     method.run(MethodContext {
         execution: &execution,
         members: &members,
+        shells: &shells,
         contributions: &contributions,
         system: &mut system,
         cancel,
@@ -375,6 +382,7 @@ pub(crate) fn element_kinds() -> Vec<&'static str> {
         .iter()
         .map(|(kind, _)| *kind)
         .chain(crate::extensions::SPRING_KINDS)
+        .chain(crate::shells::KINDS)
         .collect()
 }
 
@@ -541,6 +549,17 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
     Ok(members)
 }
 
+fn assemble_elements(
+    model: &engine_model::Model,
+    members: &[Member],
+    shells: &[crate::shells::Built],
+) -> Result<Vec<ElementContribution>, Failure> {
+    let mut contributions = assemble_members(model, members)?;
+    let map = DofMap::new(&model.nodes)?;
+    contributions.extend(crate::shells::contributions(shells, &map, &model.cases)?);
+    Ok(contributions)
+}
+
 fn assemble_members(
     model: &engine_model::Model,
     members: &[Member],
@@ -617,10 +636,14 @@ fn case_json(case: &CaseResults) -> Value {
             [("stations", stations.collect()), ("extremes", extremes.collect())],
         )
     });
-    with_arrays(
+    let mut object = with_arrays(
         json!({"case": case.case.0, "factor": case.factor}),
         [("nodes", nodes.collect()), ("members", members.collect())],
-    )
+    );
+    if !case.surfaces.is_empty() {
+        object["shells"] = crate::shells::results(&case.surfaces);
+    }
+    object
 }
 
 // Historical English reference used only to verify catalog compatibility.
@@ -744,10 +767,20 @@ pub(crate) fn diagnostics_for_validate(e: &input::Execution) -> Vec<Diagnostic> 
 }
 
 pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
-    let mut diagnostics: Vec<_> = engine_model::validate(&e.model).into_iter().filter(|d| {
-        // A node attached to a spring already has boundary connectivity.
-        !(d.code == "ENG-E-0004" && d.entities.iter().any(|entity| matches!(entity, EntityRef::Node(id) if e.springs.iter().any(|s| s.nodes.contains(&id.0)))))
-    }).map(Diagnostic::from).collect();
+    let springs = e.springs.iter().flat_map(|s| &s.nodes);
+    let shells = e.shells.iter().flat_map(|s| &s.nodes);
+    let attached: std::collections::BTreeSet<_> = springs.chain(shells).copied().collect();
+    let mut diagnostics: Vec<_> = engine_model::validate(&e.model)
+        .into_iter()
+        .filter(|d| {
+            // The domain model only knows members: a spring or a shell also connects a node.
+            !(d.code == "ENG-E-0004"
+                && d.entities.iter().any(
+                    |entity| matches!(entity, EntityRef::Node(id) if attached.contains(&id.0)),
+                ))
+        })
+        .map(Diagnostic::from)
+        .collect();
     if has_error(&diagnostics) {
         return diagnostics;
     }

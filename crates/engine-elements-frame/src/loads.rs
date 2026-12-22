@@ -60,6 +60,8 @@ fn plane(g: &Geometry, load: &MemberLoad) -> EResult<Option<LocalLoad>> {
             force[2] != 0.0 || moment[0] != 0.0 || moment[1] != 0.0
         }
         MemberLoad::InitialStrain { curvature, .. } => curvature[0] != 0.0,
+        // Rejected by LocalLoad::new.
+        MemberLoad::Surface { .. } => false,
     };
     if outside {
         return Err(out_of_plane());

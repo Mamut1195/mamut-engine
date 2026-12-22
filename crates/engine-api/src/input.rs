@@ -95,6 +95,8 @@ struct Model {
     diaphragms: Vec<Object<Diaphragm>>,
     #[serde(default)]
     springs: Vec<Object<crate::extensions::Spring>>,
+    #[serde(default)]
+    shells: Vec<Object<crate::shells::Input>>,
 }
 
 #[derive(Deserialize)]
@@ -214,6 +216,8 @@ struct Case {
     member_point_loads: Vec<Object<PointLoad>>,
     #[serde(default)]
     temperature_loads: Vec<Object<UniformTemperature>>,
+    #[serde(default)]
+    surface_loads: Vec<Object<crate::shells::SurfaceLoad>>,
 }
 
 #[derive(Deserialize)]
@@ -306,6 +310,8 @@ pub(crate) struct Execution {
     pub analyses: Vec<Analysis>,
     pub elements: Vec<crate::extensions::Beam>,
     pub springs: Vec<crate::extensions::Spring>,
+    pub shells: Vec<crate::shells::Input>,
+    pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
     pub laws: Vec<crate::extensions::Law>,
     pub loads: Vec<Vec<(engine_core::MemberId, MemberLoad)>>,
     pub temperature: Vec<Vec<TemperatureLoad>>,
@@ -417,6 +423,26 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         })
         .collect();
     let springs = source.springs.into_iter().map(|Object(s)| s).collect();
+    let shells: Vec<_> = source.shells.into_iter().map(|Object(s)| s).collect();
+    let surface_loads: Vec<Vec<_>> = input
+        .cases
+        .iter()
+        .map(|Object(c)| {
+            c.surface_loads
+                .iter()
+                .map(|Object(load)| load.clone())
+                .collect()
+        })
+        .collect();
+    let shell_ids: std::collections::BTreeSet<_> = shells.iter().map(|s| s.id).collect();
+    for load in surface_loads.iter().flatten() {
+        if !shell_ids.contains(&load.shell) {
+            return Err(ApiError::InvalidInput(format!(
+                "Load: missing shell {}",
+                load.shell
+            )));
+        }
+    }
     let mut model = domain::Model::new();
     for Object(n) in source.nodes {
         let dim = match n.dim {
@@ -545,6 +571,8 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         analyses,
         elements,
         springs,
+        shells,
+        surface_loads,
         laws,
         loads,
         temperature,

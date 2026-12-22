@@ -1,5 +1,5 @@
 //! Prepared linearStatic solve that returns nodal displacements only.
-use super::{assemble_members, build_members, diagnostic, validation, Backend, Failure};
+use super::{assemble_elements, build_members, diagnostic, validation, Backend, Failure};
 use crate::{input, ApiError, CancelToken, Diagnostic, Status};
 use engine_assembly::LinearSystem;
 use engine_contracts::CaseRef;
@@ -158,7 +158,8 @@ impl PreparedLinear {
             &members,
             &execution.temperature,
         )?;
-        let contributions = assemble_members(&execution.model, &members)?;
+        let shells = crate::shells::build(&execution)?;
+        let contributions = assemble_elements(&execution.model, &members, &shells)?;
         let mut system = LinearSystem::from_model_with_diaphragms(
             Backend,
             model_for_system.as_ref(),

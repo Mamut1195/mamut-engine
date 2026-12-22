@@ -138,7 +138,7 @@ ModelLike: TypeAlias = Model | ModelDocument | str
 
 
 _MEMBER_LOADS = ("member_loads", "member_trapezoidal_loads", "member_point_loads",
-                 "temperature_loads")
+                 "temperature_loads", "surface_loads")
 
 
 def _input(model: ModelLike) -> str:

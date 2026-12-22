@@ -336,6 +336,34 @@ Examples: [linear series](../crates/engine-api/fixtures/input/valid/sfc010-sprin
 [cubic](../crates/engine-api/fixtures/input/valid/sfc010-cubic.json) and
 [steel with unloading/reversal](../crates/engine-api/fixtures/input/valid/sfc010-steel.json).
 
+### 7.2.1. Walls and slabs
+
+The optional `model.shells` collection holds four-node elements with membrane,
+bending and shear. It needs no section:
+
+```json
+{"id": 31, "nodes": [1, 2, 6, 5], "thickness": 0.2, "law": "concrete", "axis": [1, 0, 0]}
+```
+
+Nodes are D3 with six DOFs, in order around a convex quadrilateral; the normal z follows
+the right-hand rule. The law is `elastic` with `E` and `G`, the same one a 3D frame uses,
+and nu = E/(2G) − 1. `axis` is a global direction whose projection is local x; without it,
+local x joins the middles of sides 4-1 and 2-3. IDs share a namespace with
+`model.members`. Beams and shells that share nodes work together.
+
+`cases[].surface_loads` takes `{"shell": 31, "force_per_area": [0, 0, -5000]}` in N/m² and
+global axes. Self-weight is not added; mass comes from nodes or from a load case.
+
+Results are in `shells` of each case and combination: `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]`
+per meter at the center and at the corners. Tension is positive, and a positive moment
+stretches the face of the +z normal: a slab with z up and a downward load has negative
+moments at midspan. Corner values of neighboring elements differ; the difference shrinks
+with the mesh.
+
+`linearStatic`, `modal` and `responseSpectrum` accept shells. Other analyses return
+`ENG-E-0013`. Model slender beams with frames: a thin strip meshed with trapezoids is too
+stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
+
 ### 7.3. Full Newton with load control
 
 ```json

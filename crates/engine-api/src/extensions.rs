@@ -119,7 +119,7 @@ pub(crate) fn law_kinds() -> Vec<&'static str> {
 }
 
 impl Law {
-    fn number(&self, key: &str) -> EResult<f64> {
+    pub fn number(&self, key: &str) -> EResult<f64> {
         self.parameters
             .iter()
             .find(|(k, _)| k == key)
@@ -327,6 +327,10 @@ pub(crate) fn invalid(message: &str) -> EngineError {
     EngineError::new("API-E-SFC-OPTIONS", message)
 }
 
+fn elements(e: &Execution) -> usize {
+    e.model.members.len() + e.springs.len() + e.shells.len()
+}
+
 /// Rows of the results document, for the limit on its memory.
 fn result_rows(e: &Execution) -> usize {
     use crate::analysis_input::Analysis;
@@ -339,8 +343,9 @@ fn result_rows(e: &Execution) -> usize {
         nodes.saturating_mul(count)
     };
     match e.analyses.first() {
-        Some(Analysis::LinearStatic {}) => (nodes + e.model.members.len() + e.springs.len())
-            .saturating_mul(e.model.cases.len() + e.model.combinations.len()),
+        Some(Analysis::LinearStatic {}) => {
+            (nodes + elements(e)).saturating_mul(e.model.cases.len() + e.model.combinations.len())
+        }
         // The lateral case has no members; the second one has everything.
         Some(Analysis::PDelta { .. }) => 2 * nodes + e.model.members.len(),
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
@@ -352,9 +357,9 @@ fn result_rows(e: &Execution) -> usize {
 
 pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let method = e.methods.first().copied().unwrap_or("");
-    if e.springs.len() + e.model.members.len() > crate::MAX_MEMBERS {
+    if elements(e) > crate::MAX_MEMBERS {
         return Err(invalid(&format!(
-            "Maximum of {} members and springs in total.",
+            "Maximum of {} members, springs, and shells in total.",
             crate::MAX_MEMBERS
         )));
     }
@@ -391,6 +396,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             error
         })?;
     }
+    crate::shells::validate(e, &mut ids)?;
     for (member, load) in e.loads.iter().flatten() {
         load.check_positions().map_err(|mut error| {
             error.entities.push(engine_core::EntityRef::Member(*member));

@@ -514,11 +514,11 @@ limit is an input error (exit 2), not a crash.
 | `MAX_INPUT_BYTES` | 67 108 864 (64 MiB) | The model document; exactly that size is accepted |
 | `MAX_DOCUMENT_BYTES` | 16 777 216 (16 MiB) | Catalog and workflow documents |
 | `MAX_NODES` | 10 000 | `model.nodes` |
-| `MAX_MEMBERS` | 40 000 | `model.members` |
+| `MAX_MEMBERS` | 40 000 | `model.members`, `model.springs` and `model.shells`, together |
 | `MAX_CASES` | 64 | `cases` |
 | `MAX_COMBINATIONS` | 128 | `combinations` |
-| `MAX_LOADS` | 200 000 | Loads and member loads of all cases |
-| `MAX_RESULT_ROWS` | 250 000 | Nodes and members by cases and combinations, or nodes by modes |
+| `MAX_LOADS` | 200 000 | Loads of every kind, all cases |
+| `MAX_RESULT_ROWS` | 250 000 | Nodes, members, springs and shells by cases and combinations, or nodes by modes |
 | `MAX_JSON_DEPTH` | 64 | Nesting of objects and arrays |
 | `MAX_JSON_ARRAY_ITEMS` | 16 384 | Any auxiliary array |
 | `MAX_TIMEOUT_SECONDS` | 31 536 000 | Largest `--timeout` |

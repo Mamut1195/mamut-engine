@@ -130,6 +130,11 @@ pub enum MemberLoad {
         /// `[ry′, rz′]`, rotation per length about local y and z, 1/m.
         curvature: [Real; 2],
     },
+    /// Constant force over the area of a surface element.
+    Surface {
+        /// Global `[px, py, pz]` in N/m².
+        force_per_area: [Real; 3],
+    },
 }
 impl MemberLoad {
     /// Uniform intensities, for elements without other span loads.
@@ -160,7 +165,9 @@ impl MemberLoad {
                 0.0 < position && position < 1.0,
                 "Point load: requires 0 < position < 1; at an end use a nodal load.",
             ),
-            Self::Uniform { .. } | Self::InitialStrain { .. } => return Ok(()),
+            Self::Uniform { .. } | Self::InitialStrain { .. } | Self::Surface { .. } => {
+                return Ok(())
+            }
         };
         finite(&values)?;
         if !valid {
@@ -190,6 +197,7 @@ impl MemberLoad {
             Self::InitialStrain { axial, curvature } => {
                 std::iter::once(axial).chain(curvature).collect()
             }
+            Self::Surface { force_per_area } => force_per_area.iter_mut().collect(),
         };
         for value in values {
             finite(&[*value])?;
@@ -214,6 +222,15 @@ pub struct ElementOutput {
     pub end_forces_local: Vec<Real>,
     /// Stations in the requested order, with resultants per positive face.
     pub stations: Vec<StationResult>,
+}
+/// Resultants of a surface element at one point, per meter of width.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfacePoint {
+    /// Natural coordinates in `[-1, 1]`; the corners follow the node order.
+    pub natural: [Real; 2],
+    /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]` in local axes: N/m, N·m/m, and N/m.
+    /// Tension is positive; a positive moment stretches the face of the +z normal.
+    pub resultants: [Real; 8],
 }
 /// What a constant geometric stiffness adds to the recovery of an element.
 #[derive(Clone, Debug, PartialEq)]

@@ -17,6 +17,7 @@
     "status": {"enum": ["ok", "invalid", "unsupported", "cancelled", "notConverged", "unstable", "warning", "timeout", "internalError"]},
     "nodes": {"type": "array", "items": {"$ref": "#/$defs/nodeIdentity"}},
     "members": {"type": "array", "items": {"$ref": "#/$defs/memberIdentity"}},
+    "shells": {"type": "array", "items": {"$ref": "#/$defs/shell_identity"}},
     "modes": {"type": "array", "items": {"$ref": "#/$defs/mode"}},
     "cases": {"type": "array", "items": {"$ref": "#/$defs/case"}},
     "envelopes": {"type": "array", "items": {"$ref": "#/$defs/envelope"}},
@@ -30,6 +31,34 @@
     "nodeIdentity": {"type": "object", "additionalProperties": false, "required": ["id", "dim", "coordinates", "dofs"], "allOf": [{"if": {"properties": {"dim": {"const": "D2"}}}, "then": {"properties": {"coordinates": {"prefixItems": [{}, {}, {"const": 0}]}}}}], "properties": {"id": {"$ref": "#/$defs/id"}, "dim": {"enum": ["D2", "D3"]}, "coordinates": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "dofs": {"type": "array", "items": {"$ref": "#/$defs/dof"}}}},
     "dof": {"enum": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
     "memberIdentity": {"type": "object", "additionalProperties": false, "required": ["id", "nodes", "element", "section", "law"], "properties": {"id": {"$ref": "#/$defs/id"}, "nodes": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "maxItems": 2}, "element": {"type": "string"}, "section": {"type": "string"}, "law": {"type": "string"}, "end_dofs": {"type": "array", "items": {"type": "string"}, "description": "Local end_forces_local labels for springs, including moving end j connected to ground. Optional; absent from historical members."}}},
+    "shell_identity": {
+      "type": "object", "additionalProperties": false,
+      "description": "Walls and slabs of the model. Present only when it has shells.",
+      "required": ["id", "nodes", "thickness", "law", "kind", "axes"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "nodes": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 4, "maxItems": 4},
+        "thickness": {"type": "number"},
+        "law": {"type": "string"},
+        "kind": {"type": "string"},
+        "axes": {"type": "array", "description": "Global directions of local x, y and the normal z.", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3}
+      }
+    },
+    "shell": {
+      "type": "object", "additionalProperties": false,
+      "description": "Resultants per meter of width in local axes: the center first, then the corners in node order.",
+      "required": ["id", "points"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "points": {"type": "array", "minItems": 5, "maxItems": 5, "items": {
+          "type": "object", "additionalProperties": false, "required": ["position", "resultants"],
+          "properties": {
+            "position": {"type": "array", "items": {"type": "number", "minimum": -1, "maximum": 1}, "minItems": 2, "maxItems": 2, "description": "Natural coordinates of the point."},
+            "resultants": {"type": "array", "items": {"type": "number"}, "minItems": 8, "maxItems": 8, "description": "[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy] in N/m, N·m/m and N/m. Tension is positive; a positive moment stretches the face of the +z normal."}
+          }
+        }}
+      }
+    },
     "combination": {"type": "object", "additionalProperties": false, "required": ["id", "results"], "properties": {"id": {"type": "string"}, "results": {"$ref": "#/$defs/case"}}},
     "id": {"type": "integer", "minimum": 0, "maximum": 4294967295},
     "vector6": {"type": "array", "items": {"type": "number"}, "minItems": 6, "maxItems": 6},
@@ -79,7 +108,8 @@
         "case": {"type": "string"},
         "factor": {"type": "number"},
         "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}},
-        "members": {"type": "array", "items": {"$ref": "#/$defs/member"}}
+        "members": {"type": "array", "items": {"$ref": "#/$defs/member"}},
+        "shells": {"type": "array", "items": {"$ref": "#/$defs/shell"}}
       }
     },
     "entity": {

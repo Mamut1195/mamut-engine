@@ -28,7 +28,9 @@
 //! the first station (smallest x/L). Cases and combinations have distinct
 //! identities even with the same name. An envelope is not an equilibrium case.
 
-use crate::results::{station_extremes, CaseResults, Extreme, Field, MemberResult, NodeResult};
+use crate::results::{
+    station_extremes, CaseResults, Extreme, Field, MemberResult, NodeResult, SurfaceResult,
+};
 use engine_contracts::CaseRef;
 use engine_core::{EResult, EngineError, EntityRef, MemberId, NodeId, Real};
 use engine_model::Combination;
@@ -245,6 +247,7 @@ pub fn combine_with_check(
         factor: 1.0,
         nodes: first.nodes.values().map(|n| (*n).clone()).collect(),
         members: first.members.values().map(|m| (*m).clone()).collect(),
+        surfaces: first.surfaces.values().map(|s| (*s).clone()).collect(),
     };
     for n in &mut output.nodes {
         n.displacements.fill(0.0);
@@ -256,6 +259,9 @@ pub fn combine_with_check(
             s.forces_local.fill(0.0);
         }
         m.extremes.clear();
+    }
+    for point in output.surfaces.iter_mut().flat_map(|s| &mut s.points) {
+        point.resultants.fill(0.0);
     }
     for (factor, input) in &terms {
         check()?;
@@ -269,6 +275,12 @@ pub fn combine_with_check(
             add(&mut m.end_forces_local, &source.end_forces_local, *factor)?;
             for (s, source) in m.stations.iter_mut().zip(&source.stations) {
                 add(&mut s.forces_local, &source.forces_local, *factor)?;
+            }
+        }
+        for (s, source) in output.surfaces.iter_mut().zip(input.surfaces.values()) {
+            check()?;
+            for (p, source) in s.points.iter_mut().zip(&source.points) {
+                add(&mut p.resultants, &source.resultants, *factor)?;
             }
         }
     }
@@ -291,7 +303,7 @@ pub fn combine_with_check(
 /// Computes maxima/minima per component, station, and member field.
 ///
 /// ENG-E-0010 for empty/duplicate inputs or incompatible results;
-/// ENG-E-0008 for nonfinite data. Ties: first input; for equal
+/// ENG-E-0013 with walls or slabs; ENG-E-0008 for nonfinite data. Ties: first input; for equal
 /// values within a member: first station. Extrema of each input are
 /// recalculated over its stations, without relying on stored extrema.
 pub fn envelope(inputs: &[EnvelopeInput<'_>]) -> EResult<EnvelopeResults> {
@@ -311,6 +323,12 @@ pub fn envelope(inputs: &[EnvelopeInput<'_>]) -> EResult<EnvelopeResults> {
         .ok_or_else(|| invalid("Envelope has no results."))?;
     for next in &layouts {
         compatible(first, next)?;
+    }
+    if !first.surfaces.is_empty() {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "Envelope: walls and slabs are not supported.",
+        ));
     }
     let id = first_input.id();
     let mut output = EnvelopeResults {
@@ -396,6 +414,7 @@ struct Layout<'a> {
     case: &'a str,
     nodes: BTreeMap<NodeId, &'a NodeResult>,
     members: BTreeMap<MemberId, &'a MemberResult>,
+    surfaces: BTreeMap<MemberId, &'a SurfaceResult>,
 }
 
 fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
@@ -455,15 +474,29 @@ fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
             numbers(&[e.max.value, e.max.at_station, e.min.value, e.min.at_station])?;
         }
     }
+    let mut surfaces = BTreeMap::new();
+    for s in &results.surfaces {
+        if surfaces.insert(s.id, s).is_some() {
+            return Err(invalid("Duplicate member."));
+        }
+        for point in &s.points {
+            numbers(&point.natural)?;
+            numbers(&point.resultants)?;
+        }
+    }
     Ok(Layout {
         case: &results.case.0,
         nodes,
         members,
+        surfaces,
     })
 }
 
 fn compatible(a: &Layout<'_>, b: &Layout<'_>) -> EResult<()> {
-    if !a.nodes.keys().eq(b.nodes.keys()) || !a.members.keys().eq(b.members.keys()) {
+    if !a.nodes.keys().eq(b.nodes.keys())
+        || !a.members.keys().eq(b.members.keys())
+        || !a.surfaces.keys().eq(b.surfaces.keys())
+    {
         return Err(invalid("Incompatible node or member sets."));
     }
     for (a, b) in a.members.values().zip(b.members.values()) {
@@ -476,6 +509,14 @@ fn compatible(a: &Layout<'_>, b: &Layout<'_>) -> EResult<()> {
                 .all(|(a, b)| a.position == b.position)
         {
             let mut e = invalid("Incompatible end actions or stations.");
+            e.entities.push(EntityRef::Member(a.id));
+            return Err(e);
+        }
+    }
+    for (a, b) in a.surfaces.values().zip(b.surfaces.values()) {
+        let natural = |s: &SurfaceResult| s.points.iter().map(|p| p.natural).collect::<Vec<_>>();
+        if natural(a) != natural(b) {
+            let mut e = invalid("Incompatible points of a wall or slab.");
             e.entities.push(EntityRef::Member(a.id));
             return Err(e);
         }

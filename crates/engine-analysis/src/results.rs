@@ -16,7 +16,10 @@
 use crate::pdelta::PDeltaResult;
 use crate::{finite, StaticCaseResult};
 use engine_assembly::{DiaphragmForces, LinearSystem, Reaction};
-use engine_contracts::{CaseRef, Element, ElementCtx, ElementOutput, ElementParams, MemberLoad};
+use engine_contracts::{
+    CaseRef, Element, ElementCtx, ElementOutput, ElementParams, MemberLoad, SurfaceElement,
+    SurfacePoint,
+};
 use engine_core::math;
 use engine_core::{Dim, DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId, Real};
 use engine_linalg::LinAlgBackend;
@@ -46,6 +49,18 @@ pub struct MemberRecovery<'a> {
     pub loads: &'a [MemberLoad],
     /// Stations x/L; `None` uses defaults, an empty list uses only the ends.
     pub stations: Option<&'a [Real]>,
+}
+
+/// View of a solved wall or slab element, with the same rules as [`MemberRecovery`].
+pub struct SurfaceRecovery<'a> {
+    /// Unique identifier, in the same sequence as the members.
+    pub id: MemberId,
+    /// D3 nodes in the order required by the element.
+    pub nodes: &'a [NodeId],
+    /// Element that produced the assembled contribution.
+    pub element: &'a dyn SurfaceElement,
+    /// Surface loads of this case, UNSCALED.
+    pub loads: &'a [MemberLoad],
 }
 
 /// Member of a second-order recovery.
@@ -147,6 +162,15 @@ pub struct MemberResult {
     pub extremes: Vec<FieldExtremes>,
 }
 
+/// Resultants of a wall or slab element.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceResult {
+    /// Element identifier.
+    pub id: MemberId,
+    /// Center first, then the corners in node order.
+    pub points: Vec<SurfacePoint>,
+}
+
 /// Owned postprocessing data model; `results/1` serialization pending.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CaseResults {
@@ -158,6 +182,8 @@ pub struct CaseResults {
     pub nodes: Vec<NodeResult>,
     /// Recovered members, by ascending identifier.
     pub members: Vec<MemberResult>,
+    /// Recovered walls and slabs, by ascending identifier.
+    pub surfaces: Vec<SurfaceResult>,
 }
 
 /// Nodal projection of a query; `None` means an excluded field.
@@ -249,6 +275,18 @@ impl CaseResults {
         members: &[MemberRecovery<'_>],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
+        Self::recover_with_surfaces(solution, system, members, &[], check)
+    }
+
+    /// [`Self::recover_with_check`] of a model that also has walls or slabs.
+    /// Members and surfaces together must be all the elements of the system.
+    pub fn recover_with_surfaces<B: LinAlgBackend>(
+        solution: &StaticCaseResult,
+        system: &LinearSystem<B>,
+        members: &[MemberRecovery<'_>],
+        surfaces: &[SurfaceRecovery<'_>],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Self> {
         check()?;
         let map = system.dof_map();
         let global = &solution.global_displacements;
@@ -276,7 +314,7 @@ impl CaseResults {
             diaphragms: &system.diaphragm_forces(&free, &solution.case, solution.factor)?,
         };
         let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
-        recovered.results(system, &members, check)
+        recovered.results(system, &members, surfaces, check)
     }
 
     /// Recovers gravity and lateral loads acting together after a P-Delta analysis.
@@ -321,13 +359,14 @@ impl CaseResults {
                 (&m.member, Some(reference))
             })
             .collect();
-        recovered.results(system, &members, check)
+        recovered.results(system, &members, &[], check)
     }
 
     /// Filters by ids and fields. `None` selects all; `Some(&[])`, none.
     /// Retains original order and does not duplicate repeatedly requested entities/fields.
     /// ENG-E-0003 if a requested node or member is not in this result.
     /// Fields that do not apply to a block add no values to that block.
+    /// Walls and slabs are not part of the query: read [`Self::surfaces`].
     pub fn query(
         &self,
         nodes: Option<&[NodeId]>,
@@ -427,6 +466,7 @@ impl Recovered<'_> {
         &self,
         system: &LinearSystem<B>,
         members: &[(&MemberRecovery<'_>, Option<Reference<'_>>)],
+        surfaces: &[SurfaceRecovery<'_>],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<CaseResults> {
         let map = system.dof_map();
@@ -493,14 +533,77 @@ impl Recovered<'_> {
             .map_err(|e| with_member(e, member.id))?;
             recovered.insert(member.id, result);
         }
-        balance.verify(map, self.case, members)?;
+        let mut recovered_surfaces = BTreeMap::new();
+        for surface in surfaces {
+            check()?;
+            if recovered.contains_key(&surface.id) || recovered_surfaces.contains_key(&surface.id) {
+                return Err(with_member(
+                    error("ENG-E-0002", "Duplicate member."),
+                    surface.id,
+                ));
+            }
+            let result = recover_surface(surface, map, self.global, self.factor, &mut balance)
+                .map_err(|e| with_member(e, surface.id))?;
+            recovered_surfaces.insert(surface.id, result);
+        }
+        let elements: Vec<_> = members
+            .iter()
+            .map(|(m, _)| (m.id, m.nodes, m.element.dofs_per_node()))
+            .chain(
+                surfaces
+                    .iter()
+                    .map(|s| (s.id, s.nodes, s.element.dofs_per_node())),
+            )
+            .collect();
+        balance.verify(map, self.case, &elements)?;
         Ok(CaseResults {
             case: self.case.clone(),
             factor: self.factor,
             nodes: nodes.into_values().collect(),
             members: recovered.into_values().collect(),
+            surfaces: recovered_surfaces.into_values().collect(),
         })
     }
+}
+
+/// Resultants of a surface element, and its terms of the nodal balance.
+fn recover_surface(
+    s: &SurfaceRecovery<'_>,
+    map: &engine_assembly::DofMap,
+    global: &[Real],
+    factor: Real,
+    balance: &mut NodalBalance,
+) -> EResult<SurfaceResult> {
+    size(s.nodes.len(), s.element.n_nodes())?;
+    let mut coords: Vec<[Real; 3]> = Vec::new();
+    let mut u = Vec::new();
+    for &node in s.nodes {
+        let point = map.coordinates(node)?;
+        for other in &coords {
+            let d: [Real; 3] = std::array::from_fn(|i| point[i] - other[i]);
+            balance.length = balance
+                .length
+                .max(math::hypot(math::hypot(d[0], d[1]), d[2]));
+        }
+        coords.push(point);
+        for &dof in s.element.dofs_per_node() {
+            u.push(global[map.global_index(node, dof)?.0 as usize]);
+        }
+    }
+    let ctx = ElementCtx {
+        dim: Dim::D3,
+        coords: &coords,
+        params: &ElementParams::default(),
+    };
+    let points = s.element.recover_surface(&ctx, &u)?;
+    let internal = s.element.respond(&ctx, &u, &[])?.internal_force;
+    let loads = s
+        .loads
+        .iter()
+        .map(|load| s.element.load_vector(&ctx, &load.scaled(factor)?))
+        .collect::<EResult<Vec<_>>>()?;
+    balance.add_element(map, s.nodes, s.element.dofs_per_node(), &internal, &loads)?;
+    Ok(SurfaceResult { id: s.id, points })
 }
 
 fn recover_member(
@@ -666,18 +769,13 @@ fn recover_member(
         finite(&values)?;
         global_loads.push(values);
     }
-    for (i, (&node, &dof)) in m
-        .nodes
-        .iter()
-        .flat_map(|node| m.element.dofs_per_node().iter().map(move |dof| (node, dof)))
-        .enumerate()
-    {
-        let index = map.global_index(node, dof)?.0 as usize;
-        balance.add(index, -internal[i])?;
-        for load in &global_loads {
-            balance.add(index, load[i])?;
-        }
-    }
+    balance.add_element(
+        map,
+        m.nodes,
+        m.element.dofs_per_node(),
+        &internal,
+        &global_loads,
+    )?;
     Ok(MemberResult {
         id: m.id,
         end_forces_local: output.end_forces_local,
@@ -773,11 +871,33 @@ impl NodalBalance {
         finite(&[self.residual[index], self.scale[index]])
     }
 
+    /// Subtracts the end actions of an element and adds its loads.
+    fn add_element(
+        &mut self,
+        map: &engine_assembly::DofMap,
+        nodes: &[NodeId],
+        dofs: &[engine_core::Dof],
+        internal: &[Real],
+        loads: &[Vec<Real>],
+    ) -> EResult<()> {
+        let labels = nodes
+            .iter()
+            .flat_map(|node| dofs.iter().map(move |dof| (node, dof)));
+        for (i, (&node, &dof)) in labels.enumerate() {
+            let index = map.global_index(node, dof)?.0 as usize;
+            self.add(index, -internal[i])?;
+            for load in loads {
+                self.add(index, load[i])?;
+            }
+        }
+        Ok(())
+    }
+
     fn verify(
         &self,
         map: &engine_assembly::DofMap,
         case: &CaseRef,
-        members: &[(&MemberRecovery<'_>, Option<Reference<'_>>)],
+        elements: &[(MemberId, &[NodeId], &[engine_core::Dof])],
     ) -> EResult<()> {
         let mut force: Real = 0.0;
         let mut moment: Real = 0.0;
@@ -822,10 +942,9 @@ impl NodalBalance {
                     EntityRef::Node(node),
                     EntityRef::Dof(index),
                 ]);
-                for (member, _) in members {
-                    if member.nodes.contains(&node) && member.element.dofs_per_node().contains(&dof)
-                    {
-                        e.entities.push(EntityRef::Member(member.id));
+                for (id, nodes, dofs) in elements {
+                    if nodes.contains(&node) && dofs.contains(&dof) {
+                        e.entities.push(EntityRef::Member(*id));
                     }
                 }
                 return Err(e);
@@ -977,7 +1096,9 @@ fn turning_stations(
     let mut breaks = Vec::new();
     for load in loads {
         match *load {
-            MemberLoad::Uniform { .. } | MemberLoad::InitialStrain { .. } => {}
+            MemberLoad::Uniform { .. }
+            | MemberLoad::InitialStrain { .. }
+            | MemberLoad::Surface { .. } => {}
             MemberLoad::Trapezoidal { start, end, .. } => breaks.extend([start, end]),
             // Next f64: a point load is strictly inside, so its position is positive.
             MemberLoad::Point { position, .. } => {
