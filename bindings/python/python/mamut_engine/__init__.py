@@ -32,6 +32,16 @@ from .facade import (
     validate as validate,
     version as version,
 )
+from .structure import Structure as Structure
+from .views import (
+    BucklingMode as BucklingMode,
+    CaseResults as CaseResults,
+    Envelope as Envelope,
+    MemberResults as MemberResults,
+    Mode as Mode,
+    NodeResults as NodeResults,
+    ShellResults as ShellResults,
+)
 from .types import (
     Capabilities as Capabilities,
     CaseDisplacements as CaseDisplacements,
@@ -45,6 +55,8 @@ from .types import (
 
 __version__: str = version()["engine_version"]
 __all__ = [
+    "Structure", "BucklingMode", "CaseResults", "Envelope", "MemberResults", "Mode",
+    "NodeResults", "ShellResults",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",
     "EngineError", "InternalEngineError", "InvalidInputError", "NotConverged",

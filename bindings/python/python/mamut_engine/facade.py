@@ -10,6 +10,7 @@ from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
 from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
+from .views import BucklingMode, CaseResults, Envelope, Mode
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
     NotConverged, StaleResultsError, Unstable, Unsupported,
@@ -257,6 +258,42 @@ class Results:
     def to_numpy(self) -> ArrayResults:
         """Exporta copias ndarray float64 C; requiere mamut-engine[numpy]."""
         return export(self.data, numpy=True)
+
+    def case(self, name: str) -> CaseResults:
+        """Resultados de un caso de carga; KeyError si no existe."""
+        self.assert_current()
+        for case in self._data["cases"]:
+            if case["case"] == name:
+                return CaseResults(case)
+        raise KeyError(f"no hay caso {name!r}; hay {[c['case'] for c in self._data['cases']]}")
+
+    def combination(self, id: str) -> CaseResults:
+        """Resultados de una combinación; en P-Delta, "pDelta" suma gravedad y lateral."""
+        self.assert_current()
+        items = self._data["combinations"]
+        for combination in items:
+            if combination["id"] == id:
+                return CaseResults(combination["results"])
+        raise KeyError(f"no hay combinación {id!r}; hay {[c['id'] for c in items]}")
+
+    @property
+    def modes(self) -> list[Mode]:
+        """Modos de vibración, por frecuencia ascendente."""
+        self.assert_current()
+        return [Mode(mode) for mode in self._data["modes"]]
+
+    @property
+    def buckling_modes(self) -> list[BucklingMode]:
+        """Modos de pandeo, por factor ascendente."""
+        self.assert_current()
+        buckling = self._data.get("buckling")
+        return [] if buckling is None else [BucklingMode(m) for m in buckling["modes"]]
+
+    @property
+    def envelopes(self) -> list[Envelope]:
+        """Espectro: una por dirección y, al final, la combinación de todas."""
+        self.assert_current()
+        return [Envelope(envelope) for envelope in self._data["envelopes"]]
 
     @property
     def input_sha256(self) -> str | None:

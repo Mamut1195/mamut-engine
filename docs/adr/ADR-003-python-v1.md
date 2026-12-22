@@ -185,3 +185,12 @@ J0 communicated that Jonathan approved ADR-003 (MAM-75 / ENG-PY-001).
 - [ ] Verify platforms/CPython, parity and wheel CI with evidence.
 - [ ] Complete the legal gates and obtain Jonathan's express approval
       for any publication on PyPI and for the integrated release.
+
+## Amendment (2026-12-22, MAM-1055)
+
+Jonathan asked for a library from which users import only the parts they need, and
+approved this proposal in the Amp thread of MAM-1055. It changes decision 2: besides the
+facade, the binding exposes elements, laws, and solvers without a model, through
+`mamut_engine.elements`, `.materials`, `.soils`, and `.linalg`. They wrap public crates of
+the engine, still without calculations in Python. Assembly and analysis internals remain
+outside the Python API.

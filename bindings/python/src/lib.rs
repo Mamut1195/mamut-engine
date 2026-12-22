@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
-//! Python adapter for engine-api, without a numerical implementation.
+//! Python adapter for engine-api and, in `parts`, for the engine crates on their own.
+//! Without a numerical implementation.
 //!
 //! The crate is empty on wasm32 and remains outside default-members.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod unwind;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod parts;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod python {
@@ -23,7 +27,7 @@ mod python {
 
     // Also covers result conversion and callback delivery. PyO3 retains
     // its unwind barrier for the generated module entry code as well.
-    fn guarded<T>(py: Python<'_>, f: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
+    pub(super) fn guarded<T>(py: Python<'_>, f: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
         match super::unwind::boundary(f) {
             Ok(result) => result,
             Err(_) => Err(engine_error(
@@ -81,6 +85,22 @@ mod python {
         value.setattr("entities", object(py, entities)?)?;
         value.setattr("cause", cause)?;
         Ok(err)
+    }
+
+    /// Error of an engine crate used without engine-api.
+    pub(super) fn core_error(py: Python<'_>, err: &engine_core::EngineError) -> PyResult<PyErr> {
+        let mut found = engine_core::Diagnostic::new(
+            err.code,
+            engine_core::Severity::Error,
+            err.message.clone(),
+        );
+        found.entities.clone_from(&err.entities);
+        let entities = Value::Array(engine_api::Diagnostic::from(found).entities);
+        let error = match err.code {
+            "ENG-E-0006" | "ENG-E-0007" => AnalysisError::new_err(err.message.clone()),
+            _ => InvalidInputError::new_err(err.message.clone()),
+        };
+        engine_error(py, error, err.code, &entities, &err.message)
     }
 
     fn api_error(py: Python<'_>, err: ApiError) -> PyResult<PyErr> {
@@ -366,6 +386,7 @@ mod python {
         module.add_function(wrap_pyfunction!(run, module)?)?;
         module.add_function(wrap_pyfunction!(prepare, module)?)?;
         module.add_class::<NativePrepared>()?;
+        super::parts::register(module)?;
         Ok(())
     }
 }

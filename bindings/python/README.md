@@ -12,6 +12,48 @@ definitivo, texto del CLA y registro de firmas: **PENDIENTES** (ENG-GOV-004 /
 ENG-GOV-007). El inventario de licencias generado no resuelve
 estas revisiones. **Verificación local únicamente: nada se publica ni se sube.**
 
+## Modelos escritos con funciones
+
+```python
+import mamut_engine as me
+
+s = me.Structure(dim=2)          # dim=3, por defecto, para el espacio
+s.node(1, (0, 0))
+s.node(2, (4, 0))
+s.material("steel", E=200e9)
+s.section("beam", A=0.01, I=8e-5)
+s.member(1, (1, 2), "beam", "steel")
+s.fixed(1)
+s.uniform_load("dead", 1, (0, -5e3))
+s.node_load("live", 2, fy=-12e3)
+s.combination("U", {"dead": 1.2, "live": 1.6})
+
+results = s.static_linear()
+results.case("live").node(2).uy              # m
+results.combination("U").member(1).range("Mz")  # mínimo y máximo, N·m
+```
+
+`Structure` arma `engine-input/1` y llama a `run`; `s.model(analysis)` devuelve ese
+documento. `modal`, `response_spectrum`, `p_delta` y `buckling` son atajos de
+`s.run(analysis)`, que admite cualquier entrada del esquema. Los resortes no lineales
+y Winkler se escriben hoy en el documento. En Rust, `engine_api::Structure` usa los
+mismos nombres, y las pruebas exigen que los dos den la misma huella.
+
+Dos valores que `Structure` elige y el documento no: los GDL de cada nudo son los que
+usan sus elementos, y `orientation` es +Z, o +X en una barra vertical.
+
+## Partes sueltas, sin crear un modelo
+
+| Módulo | Qué da |
+| --- | --- |
+| `mamut_engine.elements` | Rigidez, masa, rigidez geométrica, fuerzas y cargas de `truss`, `frame2d`, `frame3d` y `shell` |
+| `mamut_engine.materials` | Leyes uniaxiales con historia y momento-curvatura de secciones de hormigón armado |
+| `mamut_engine.soils` | Tensiones verticales y consolidación en una dimensión |
+| `mamut_engine.linalg` | Sistemas simétricos dispersos y modos de K v = w M v |
+
+Usan los paquetes de Rust del motor, sin física en Python. Las matrices salen como listas
+de filas; `numpy.array` las convierte.
+
 ## API tipada
 
 ```python
@@ -249,8 +291,8 @@ biblioteca del adaptador.
 ## Aislamiento y verificaciones Rust
 
 Python sigue fuera de `default-members`. Ningún crate del motor depende de
-PyO3 ni del binding; las dependencias del binding son `engine-api`,
-`serde_json` y PyO3, solo para destinos nativos. En wasm32 queda vacío.
+PyO3 ni del binding; las dependencias del binding son `engine-api`, los crates de
+las partes sueltas, `serde_json` y PyO3, solo para destinos nativos. En wasm32 queda vacío.
 `pyo3/extension-module` se activa solo desde maturin; ABI estable `abi3-py310`.
 
 ```bash

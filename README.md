@@ -46,11 +46,55 @@ engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev
 | Soil profiles and consolidation | `engine-geo` |
 | Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
 | Static, modal, spectrum, P-Delta, buckling | `engine-analysis` |
-| Everything, with JSON input and output | `engine-api` |
+| Everything: models written with functions, or JSON input and output | `engine-api` |
 
-**Python, the whole engine.** It takes the `engine-input/1` document as a `dict` or
-JSON. Building from Git needs Rust. Individual parts cannot be imported from Python yet.
+`engine-api` builds and runs a model with functions:
+
+```rust
+use engine_api::Structure;
+
+let mut s = Structure::plane();
+s.node(1, [0.0, 0.0, 0.0]).node(2, [4.0, 0.0, 0.0]);
+s.material("steel", &[("E", 200e9)]);
+s.section("beam", &[("A", 0.01), ("I", 8e-5)]);
+s.member(1, [1, 2], "beam", "steel");
+s.fixed(1);
+s.node_load("Q", 2, [0.0, -12e3, 0.0, 0.0, 0.0, 0.0]);
+let results = s.static_linear()?;
+let deflection = results.case("Q").and_then(|c| c.node(2)).map(|n| n.uy());
+```
+
+**Python.** Building from Git needs Rust.
 
 ```bash
 pip install "mamut-engine @ git+https://github.com/Mamut1195/mamut-engine@<commit>#subdirectory=bindings/python"
+```
+
+The same model has the same function names:
+
+```python
+import mamut_engine as me
+
+s = me.Structure(dim=2)
+s.node(1, (0, 0))
+s.node(2, (4, 0))
+s.material("steel", E=200e9)
+s.section("beam", A=0.01, I=8e-5)
+s.member(1, (1, 2), "beam", "steel")
+s.fixed(1)
+s.node_load("Q", 2, fy=-12e3)
+deflection = s.static_linear().case("Q").node(2).uy
+```
+
+`Structure` also runs `modal`, `response_spectrum`, `p_delta`, and `buckling`; its `run`
+accepts any entry of the `engine-input/1` schema. `me.run` still takes a `dict` or JSON.
+
+Parts that work without a model: `mamut_engine.elements`, `.materials`, `.soils`, and
+`.linalg`. They come in the same package.
+
+```python
+from mamut_engine import elements, materials
+
+k = elements.frame2d(E=200e9, A=0.01, I=8e-5).stiffness([(0, 0), (4, 0)])
+stresses = materials.steel_bilinear(E=200e9, fy=420e6, b=0.01).path([0.004, -0.004])
 ```

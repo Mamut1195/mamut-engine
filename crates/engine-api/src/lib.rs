@@ -24,17 +24,26 @@ pub use geo_input::{
 mod methods;
 pub use methods::{method_descriptor, method_descriptors, MethodDescriptor, MethodStatus};
 mod query;
+mod results;
 mod run;
 mod shells;
+mod structure;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
     MAX_MEMBERS, MAX_NODES, MAX_RESULT_ROWS,
 };
 pub use query::ResultQuery;
+pub use results::{
+    BucklingMode, CaseResults, CombinationResults, Envelope, Force, MemberResults, Mode,
+    NodeResults, Participation, Results, ShellPoint, ShellResults, Station,
+};
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
     Status,
 };
+
+pub use engine_core::Dof;
+pub use structure::{MemberOptions, Spectrum, Structure};
 
 use engine_core::{EntityRef, Severity};
 use serde::Serialize;

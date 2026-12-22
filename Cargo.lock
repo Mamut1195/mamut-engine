@@ -403,6 +403,14 @@ name = "mamut-engine-py"
 version = "0.1.0"
 dependencies = [
  "engine-api",
+ "engine-contracts",
+ "engine-core",
+ "engine-elements-frame",
+ "engine-elements-frame3d",
+ "engine-elements-shell",
+ "engine-elements-truss",
+ "engine-laws",
+ "engine-linalg",
  "pyo3",
  "serde_json",
 ]

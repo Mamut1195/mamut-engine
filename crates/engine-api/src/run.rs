@@ -166,27 +166,10 @@ pub(crate) struct Member {
 /// parsing/fingerprinting with mamut-canon did not complete. Iterative methods
 /// check between steps/modes.
 pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Progress)) -> Outcome {
-    let mut document = json!({
-        "schema": "results/1", "engine_version": env!("CARGO_PKG_VERSION"),
-        "git_commit": option_env!("MAMUT_ENGINE_BUILD_COMMIT"),
-        "target": env!("MAMUT_ENGINE_TARGET"),
-        "contracts": ["engine-input/1", "results/1", "element/1", "system/1"],
-        "methods": [], "input_sha256": null, "status": "ok",
-        "nodes": [], "members": [], "cases": [], "combinations": [],
-        "modes": [], "envelopes": [], "convergence": null, "diagnostics": []
-    });
+    let mut document = empty_document();
     let result = execute(input_json, cancel, &mut progress, &mut document);
     let status = match result {
-        Ok(()) => {
-            if document["diagnostics"]
-                .as_array()
-                .is_some_and(|d| d.iter().any(|d| d["severity"] == "warning"))
-            {
-                Status::Warning
-            } else {
-                Status::Ok
-            }
-        }
+        Ok(()) => completed_status(&document),
         Err(Failure(status, diagnostics)) => {
             for key in [
                 "nodes",
@@ -221,6 +204,37 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
             document: internal_document(),
         },
     }
+}
+
+fn empty_document() -> Value {
+    json!({
+        "schema": "results/1", "engine_version": env!("CARGO_PKG_VERSION"),
+        "git_commit": option_env!("MAMUT_ENGINE_BUILD_COMMIT"),
+        "target": env!("MAMUT_ENGINE_TARGET"),
+        "contracts": ["engine-input/1", "results/1", "element/1", "system/1"],
+        "methods": [], "input_sha256": null, "status": "ok",
+        "nodes": [], "members": [], "cases": [], "combinations": [],
+        "modes": [], "envelopes": [], "convergence": null, "diagnostics": []
+    })
+}
+
+fn completed_status(document: &Value) -> Status {
+    let warned = document["diagnostics"]
+        .as_array()
+        .is_some_and(|d| d.iter().any(|d| d["severity"] == "warning"));
+    if warned {
+        Status::Warning
+    } else {
+        Status::Ok
+    }
+}
+
+/// Document of a run that completes; otherwise its failure, before serialization.
+pub(crate) fn complete(input_json: &str) -> Result<String, AnalysisFault> {
+    let mut document = empty_document();
+    execute(input_json, &CancelToken::new(), &mut |_| {}, &mut document)?;
+    document["status"] = json!(completed_status(&document));
+    Ok(crate::json::canonical_value(document)?)
 }
 
 fn internal_document() -> String {

@@ -54,6 +54,11 @@ API pública:
   idéntica a `results/1.input_sha256`, con el parseo y límites de `run`, sin
   ejecutar análisis. Permite comprobar procedencia desde los adaptadores.
 
+- `Structure`: el mismo documento escrito con funciones. `document()` lo devuelve;
+  `static_linear()`, `modal()`, `response_spectrum()`, `p_delta()`, `buckling()` y
+  `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
+  caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
+
 `engine-input/1` exige los campos de su [esquema](schemas/engine-input-1.json):
 `schema`, `units: "SI"`, `model`, `cases`, `combinations`, `analyses`, `options`.
 Colecciones vacías: `[]`; `options`: `{}` por defecto.
@@ -224,7 +229,7 @@ se rechazan claves duplicadas y parámetros desconocidos según la fábrica prop
 | --- | --- | --- |
 | frame2d.euler_elastic | E, A, I, rho; opcional Asy, que exige G | — |
 | frame3d.euler_elastic | E, G, A, J, Iy, Iz, rho; opcionales Asy y Asz | orientation: [x,y,z] |
-| truss2d.linear / truss3d.linear | E, A, rho | — |
+| truss2d.linear / truss3d.linear | E, A, rho; admite G y no la usa | — |
 
 `Asy` y `Asz` son las áreas de cortante en y y z locales, en m². Con ellas la barra
 se deforma por cortante (Timoshenko) en ese plano; sin ellas es rígida a cortante.

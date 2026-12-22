@@ -27,7 +27,7 @@ impl ElementFactory for TrussFactory {
         }
     }
     fn params_schema(&self) -> String {
-        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Módulo de Young (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"rho":{"type":"number","minimum":0,"description":"Densidad (kg/m³)"}},"required":["E","A","rho"],"additionalProperties":false}"#.into()
+        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Módulo de Young (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"rho":{"type":"number","minimum":0,"description":"Densidad (kg/m³)"},"G":{"type":"number","exclusiveMinimum":0,"description":"Corte (Pa); no interviene"}},"required":["E","A","rho"],"additionalProperties":false}"#.into()
     }
     fn build(&self, params: &JsonValue, model: &ModelView<'_>) -> EResult<Box<dyn Element>> {
         if self.dim != model.dim {
@@ -51,8 +51,14 @@ impl ElementFactory for TrussFactory {
         let JsonValue::Object(fields) = params else {
             return Err(invalid("Truss: expected an E, A, rho object."));
         };
-        if fields.len() != 3 {
-            return Err(invalid("Truss: only E, A, rho are required."));
+        // G lets frames and trusses share a material; the truss does not use it.
+        if fields
+            .keys()
+            .any(|k| !["E", "A", "rho", "G"].contains(&k.as_str()))
+        {
+            return Err(invalid(
+                "Truss: only E, A, rho, and an unused G are allowed.",
+            ));
         }
         let number = |key| match fields.get(key) {
             Some(JsonValue::Number(value)) => Ok(*value),

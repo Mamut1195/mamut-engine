@@ -233,3 +233,21 @@ Verification in this implementation session, offline locked Cargo, Windows:
   y ejecutó `beam-combination.json`. Los otros 14 paquetes de cálculo compilan por separado
   desde Git, con `libm` como única dependencia ajena al motor.
 - Terceros copiados: ninguno. Oráculos externos: ninguno.
+
+## MAM-1055 · modelos con funciones y partes sueltas · 2026-12-22
+
+- `engine_api::Structure` arma `engine-input/1` y usa la misma ejecución que `run`, sin
+  otro cálculo. `mamut_engine.Structure` arma el mismo documento: una prueba en cada
+  lenguaje escribe un modelo con todos los tipos de entrada y exige la misma huella.
+- Elecciones propias: los GDL de un nudo son la unión de los que usan sus elementos,
+  resortes, diafragmas y restricciones; la orientación es +Z, o +X si las dos
+  proyecciones horizontales no pasan de un milésimo de la vertical.
+- Los tests comparan con soluciones cerradas: voladizo P L³/(3 E I) en los dos planos;
+  dos barras a 45 grados; un grado de libertad T = 2π√(m/k), u = Sa/ω² y V = m Sa;
+  columna en voladizo con Pcr = π² E I/(4 L²) y desplome 3(tan a − a)/a³.
+- `mamut_engine` da además elementos, leyes, suelos y solver sin modelo. Comprobados con
+  12 E I/L³, 6 N/(5 L), la descarga del acero bilineal, la sección fisurada elástica, los
+  valores 2 − 2 cos(iπ/(n+1)) de una cadena y la serie de Terzaghi.
+- Las cerchas admiten G y no la usan; sus matrices no cambian.
+- Terceros copiados: ninguno. Oráculos externos: ninguno.
+- Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
