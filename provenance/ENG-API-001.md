@@ -221,3 +221,15 @@ Verification in this implementation session, offline locked Cargo, Windows:
 - Not run here: workspace clippy, workspace tests, `cargo doc`, wasm32, and `cargo-deny`.
 - `bash clean-room/check.sh origin/main`: OK on the staged diff, including new files.
 - Human clean-room review remains PENDING (J4).
+
+## MAM-1055 · requisitos de serde para consumidores externos · 2026-12-22
+
+- `engine-api` pedía `serde =1.0.229` y `serde_json =1.0.154`. La primera está retirada
+  en crates.io: un proyecto sin el `Cargo.lock` de este repositorio no resolvía.
+- Ahora pide `serde 1.0.228` y `serde_json 1.0.154` o posteriores compatibles. El
+  `Cargo.lock` no cambia, así que este repositorio compila las mismas versiones.
+  `libm` sigue exacta porque fija los bits de los resultados.
+- Comprobado con un proyecto externo: resolvió `serde` 1.0.230 y `serde_json` 1.0.157
+  y ejecutó `beam-combination.json`. Los otros 14 paquetes de cálculo compilan por separado
+  desde Git, con `libm` como única dependencia ajena al motor.
+- Terceros copiados: ninguno. Oráculos externos: ninguno.

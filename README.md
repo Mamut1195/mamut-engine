@@ -24,3 +24,33 @@ input SHA-256 and cooperative cancellation. The limitations tracked in
 [#85](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/85) and
 [#86](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/86)
 in the private archive are documented in the crate README.
+
+## Use as a library
+
+Nothing is published on crates.io or PyPI yet; install from Git. Replace `<commit>`
+with a commit of `main`.
+
+**Rust, only the parts you need.** Each crate can be a dependency on its own. Every
+crate below except `engine-api` has `libm` as its only dependency outside the engine.
+
+```toml
+[dependencies]
+engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev = "<commit>" }
+```
+
+| You need | Crate |
+| --- | --- |
+| Sparse and dense solvers, vibration modes | `engine-linalg` |
+| One element | `engine-elements-truss`, `-frame`, `-frame3d`, `-spring`, `-shell` |
+| Material and section laws | `engine-laws` |
+| Soil profiles and consolidation | `engine-geo` |
+| Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
+| Static, modal, spectrum, P-Delta, buckling | `engine-analysis` |
+| Everything, with JSON input and output | `engine-api` |
+
+**Python, the whole engine.** It takes the `engine-input/1` document as a `dict` or
+JSON. Building from Git needs Rust. Individual parts cannot be imported from Python yet.
+
+```bash
+pip install "mamut-engine @ git+https://github.com/Mamut1195/mamut-engine@<commit>#subdirectory=bindings/python"
+```
