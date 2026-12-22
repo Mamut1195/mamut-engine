@@ -20,6 +20,9 @@ use std::collections::BTreeMap;
 
 use crate::{EResult, EngineError, Real};
 
+mod system;
+pub use system::{Dimension, UnitExpression, UnitSystem, QUANTITIES};
+
 // Explicit decimal factors, without runtime power calculations.
 const CENTI: Real = 1e-2;
 const MILLI: Real = 1e-3;

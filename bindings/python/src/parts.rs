@@ -3,6 +3,7 @@
 //! Only converts arguments and results; the calculations are those of the engine crates.
 use super::python::{core_error, guarded};
 use engine_contracts::{ElementCtx, ElementParams, MassKind, MemberLoad, UniaxialLaw};
+use engine_core::units::{Dimension, UnitExpression, UnitSystem, QUANTITIES};
 use engine_core::{Dim, Dof, EResult, EngineError, Real};
 use engine_elements_frame::EulerFrame2D;
 use engine_elements_frame3d::EulerFrame3D;
@@ -447,6 +448,42 @@ pub fn lowest_modes(
     })
 }
 
+/// Name, symbol, and ratio to SI of each quantity in a system.
+#[pyfunction]
+pub fn unit_system(
+    py: Python<'_>,
+    system: &str,
+) -> PyResult<Vec<(&'static str, String, f64, f64)>> {
+    call(py, || {
+        let system = UnitSystem::parse(system)?;
+        Ok(QUANTITIES
+            .iter()
+            .map(|(name, dimension)| {
+                let (numerator, denominator) = system.unit(*dimension).ratio();
+                (*name, system.symbol(*dimension), numerator, denominator)
+            })
+            .collect())
+    })
+}
+
+/// Reads a value such as `200 GPa` and returns it in the system.
+#[pyfunction]
+pub fn read_quantity(py: Python<'_>, text: &str, quantity: &str, system: &str) -> PyResult<f64> {
+    call(py, || {
+        let dimension = Dimension::named(quantity)
+            .ok_or_else(|| invalid(&format!("Unknown quantity «{quantity}».")))?;
+        UnitSystem::parse(system)?.read(text, dimension)
+    })
+}
+
+/// Converts between two units of the same quantity.
+#[pyfunction]
+pub fn convert_units(py: Python<'_>, value: f64, unit: &str, to: &str) -> PyResult<f64> {
+    call(py, || {
+        UnitExpression::parse(unit)?.convert(value, UnitExpression::parse(to)?)
+    })
+}
+
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Element>()?;
     module.add_class::<Law>()?;
@@ -462,5 +499,8 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(moment_curvature, module)?)?;
     module.add_function(wrap_pyfunction!(solve, module)?)?;
     module.add_function(wrap_pyfunction!(lowest_modes, module)?)?;
+    module.add_function(wrap_pyfunction!(unit_system, module)?)?;
+    module.add_function(wrap_pyfunction!(read_quantity, module)?)?;
+    module.add_function(wrap_pyfunction!(convert_units, module)?)?;
     Ok(())
 }

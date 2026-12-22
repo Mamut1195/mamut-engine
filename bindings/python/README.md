@@ -42,6 +42,45 @@ mismos nombres, y las pruebas exigen que los dos den la misma huella.
 Dos valores que `Structure` elige y el documento no: los GDL de cada nudo son los que
 usan sus elementos, y `orientation` es +Z, o +X en una barra vertical.
 
+### Unidades
+
+Sin `units`, todo va en SI. Con `units`, los números que recibe `Structure` y los
+resultados van en ese sistema:
+
+| `units` | Fuerza | Longitud | Tensión | Masa | Densidad |
+| --- | --- | --- | --- | --- | --- |
+| `"SI"` | N | m | Pa | kg | kg/m³ |
+| `"kN-m"` | kN | m | kPa | t | t/m³ |
+| `"N-mm"` | N | mm | MPa | t | t/mm³ |
+| `"tonf-m"` | tonf | m | tonf/m² | tonf·s²/m | tonf·s²/m⁴ |
+| `"kip-in"` | kip | in | ksi | kip·s²/in | kip·s²/in⁴ |
+
+```python
+from mamut_engine import units
+
+s = me.Structure(dim=2, units="kN-m")
+s.material("steel", E="200 GPa")       # cualquier valor admite su propia unidad
+s.node_load("live", 2, fy=-12)         # kN
+
+units.table("kN-m")                    # la unidad de cada magnitud
+units.convert(250, "kgf/cm2", "MPa")   # 24.516625
+```
+
+- Una unidad de otra magnitud, como `E="200 kN"`, lanza `InvalidInputError`.
+- `kg` y `t` son masas; `kgf` y `tonf` (métrica) son fuerzas.
+- El tiempo va en s, los ángulos en rad y los cambios de temperatura en K. Un texto en
+  `°C` o `°F` es un cambio, no una temperatura.
+- El motor calcula siempre en SI. `s.model()`, `s.run(analysis)`, `results.to_json()`,
+  `to_dict()`, `to_arrays()`, `to_numpy()` y `data` usan SI con cualquier sistema.
+- `elements`, `materials` y `linalg` no convierten: use unidades de una misma fila de la
+  tabla, o `units.read("200 GPa", "stress")`. `concrete_kent_park` y
+  `moment_curvature` exigen SI, y `soils`, kN y m.
+
+`run` avisa cuando un valor parece tener otra unidad (`API-W-INPUT-SCALE`) y cuando un
+nudo se mueve más que el tamaño del modelo (`API-W-LARGE-DISPLACEMENT`). El resultado no
+cambia y su estado es `warning`; `Structure` lanza además un `UnitsWarning` de Python. Una
+carga en kN en lugar de N no se puede detectar: es una carga pequeña válida.
+
 ## Partes sueltas, sin crear un modelo
 
 | Módulo | Qué da |
@@ -50,6 +89,7 @@ usan sus elementos, y `orientation` es +Z, o +X en una barra vertical.
 | `mamut_engine.materials` | Leyes uniaxiales con historia y momento-curvatura de secciones de hormigón armado |
 | `mamut_engine.soils` | Tensiones verticales y consolidación en una dimensión |
 | `mamut_engine.linalg` | Sistemas simétricos dispersos y modos de K v = w M v |
+| `mamut_engine.units` | Sistemas de unidades compatibles, conversión y lectura de valores con unidad |
 
 Usan los paquetes de Rust del motor, sin física en Python. Las matrices salen como listas
 de filas; `numpy.array` las convierte.

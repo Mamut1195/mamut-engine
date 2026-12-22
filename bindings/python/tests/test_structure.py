@@ -1,6 +1,7 @@
 """Modelos escritos con funciones, contra Rust y contra soluciones cerradas."""
 import math
 import unittest
+import warnings
 
 import mamut_engine as engine
 
@@ -35,6 +36,37 @@ def building() -> engine.Structure:
     return s
 
 
+def building_in_millimeters() -> engine.Structure:
+    """building() escrito a mano en N y mm, con algunos valores en su propia unidad."""
+    s = engine.Structure(units="N-mm")
+    for id, *xyz in ((1, 0, 0, 0), (2, 6000, 0, 0), (3, "6 m", 5000, 0), (4, 0, 5000, 0),
+                     (5, 0, 0, 3000), (6, 6000, 0, 3000), (7, 6000, 5000, "300 cm"),
+                     (8, 0, 5000, 3000), (9, 9000, 0, 0)):
+        s.node(id, xyz)
+    s.material("concrete", E="25 GPa", G=10e3)
+    s.section("column", A=160e3, J="360000 cm4", Iy=2.1e9, Iz=2.2e9)
+    s.section("brace", A="20 cm2")
+    for i in range(1, 5):
+        s.member(i, (i, i + 4), "column", "concrete")
+    s.member(5, (5, 6), "column", "concrete", offset_i=(200, 0), offset_j=("-20 cm", 0),
+             release_j=(False, True, True))
+    s.member(6, (8, 7), "column", "concrete", orientation=(0, 1, 1))
+    s.truss(7, (9, 6), "brace", "concrete")
+    s.shell(8, (5, 6, 7, 8), 200, "concrete", axis=(1, 0))
+    s.spring(9, (3,), "Rz", 1e9)
+    s.fixed(1, 2)
+    s.pinned(4, 9)
+    s.support(3, ("Ux", "Uy", "Uz"))
+    s.node_load("dead", 7, fz=-5e4, my="1 kN·m")
+    s.uniform_load("dead", 5, (0, 0, -8))
+    s.surface_load("dead", 8, (0, 0, "-4 kPa"))
+    s.trapezoidal_load("live", 6, (0.25, 0.75), (0, 0, 0), (0, 0, -6))
+    s.point_load("live", 5, 0.5, fz="-20 kN", my=3e6)
+    s.temperature_load("live", 6, 1e-5, 20, gradient=(0, 0.015))
+    s.combination("U", {"dead": 1.25, "live": 1.5})
+    return s
+
+
 class StructureTest(unittest.TestCase):
     def close(self, actual, expected, tolerance=1e-9):
         self.assertLessEqual(abs(actual - expected), tolerance * abs(expected))
@@ -53,6 +85,122 @@ class StructureTest(unittest.TestCase):
                          tuple(case.data["shells"][0]["points"][0]["resultants"]))
         self.close(results.combination("U").node(7).uz,
                    1.25 * case.node(7).uz + 1.5 * results.case("live").node(7).uz)
+
+    def test_other_units_give_the_same_model_and_convert_the_results(self):
+        s, si = building_in_millimeters(), building()
+        static = {"method": "linearStatic"}
+        self.assertEqual(s.model(static).input_sha256, si.model(static).input_sha256)
+        results, expected = s.static_linear(), si.static_linear()
+        self.assertEqual((results.units, expected.units), ("N-mm", "SI"))
+        self.assertEqual(results.to_json(), expected.to_json())
+        case, reference = results.combination("U"), expected.combination("U")
+        end = (1, 1, 1, 1e3, 1e3, 1e3)
+        for member, factors in ((5, end * 2), (7, (1,) * 6), (9, (1e3,))):
+            self.close_all(case.member(member).end_forces, reference.member(member).end_forces,
+                           factors)
+        for a, b in zip(case.nodes, reference.nodes):
+            self.close_all(a.displacements, b.displacements, (1e3, 1e3, 1e3, 1, 1, 1))
+            self.close_all(a.reactions, b.reactions, end)
+            self.assertEqual((a.ux, a.uy, a.uz, a.rx, a.ry, a.rz), a.displacements)
+        for a, b in zip(case.member(5).stations, reference.member(5).stations):
+            self.assertEqual(a[0], b[0])
+            self.close_all(a[1], b[1], end)
+        for force, factor in (("Vz", 1), ("My", 1e3)):
+            self.close_all(case.member(5).range(force), reference.member(5).range(force),
+                           (factor,) * 2)
+        for a, b in zip(case.shell(8).points, reference.shell(8).points):
+            self.close_all(a, b, (1e-3,) * 3 + (1,) * 3 + (1e-3,) * 2)
+
+    def close_all(self, actual, expected, factors):
+        self.assertEqual(len(actual), len(expected))
+        self.assertEqual(len(actual), len(factors))
+        for a, e, factor in zip(actual, expected, factors):
+            self.close(a, e * factor)
+
+    def test_dynamics_and_buckling_in_other_units(self):
+        # Voladizo de 4 m, EI = 2000 kN·m², con 0.5 t y 0.02 t·m² en la punta.
+        def column(units, meter, newton, kilogram):
+            s = engine.Structure(dim=2, units=units)
+            s.node(1, (0, 0))
+            s.node(2, (0, 4 * meter))
+            s.material("m", E=2e10 * newton / meter**2)
+            s.section("s", A=meter**2, I=1e-4 * meter**4)
+            s.member(1, (1, 2), "s", "m")
+            s.fixed(1)
+            if kilogram:
+                s.mass(2, ux=500 * kilogram, rz=20 * kilogram * meter**2)
+            s.node_load("G", 2, fy=-1e3 * newton)
+            s.allow_experimental()
+            return s
+        si = column("SI", 1, 1, 1)
+        table = [(0, 3.0), (10, 3.0)]
+        for units, meter, newton in (("kN-m", 1, 1e-3), ("N-mm", 1e3, 1),
+                                     ("tonf-m", 1, 1 / 9806.65),
+                                     ("kip-in", 1 / 0.0254, 1 / 4448.2216152605)):
+            kilogram = newton / meter  # 1 N = 1 kg·m/s²
+            s = column(units, meter, newton, kilogram)
+            for mode, reference in zip(s.modal(2).modes, si.modal(2).modes):
+                self.close(mode.period, reference.period)
+                tip = mode.shape[-1]
+                self.close(500 * kilogram * tip.ux**2
+                           + 20 * kilogram * meter**2 * tip.rz**2, 1.0)
+                self.close(tip.rz / tip.ux * meter,
+                           reference.shape[-1].rz / reference.shape[-1].ux)
+                share, whole = mode.participation[0], reference.participation[0]
+                self.close(share["effective_mass"], whole["effective_mass"] * kilogram)
+                self.close(share["factor"]**2, share["effective_mass"])
+            last = s.response_spectrum(2, [((1, 0), [(t, a * meter) for t, a in table])],
+                                       damping=0.05).envelopes[-1]
+            whole = si.response_spectrum(2, [((1, 0), table)], damping=0.05).envelopes[-1]
+            self.close(last.base_shear, whole.base_shear * newton)
+            self.close(last.nodes[-1].ux, whole.nodes[-1].ux * meter)
+            mode, whole = s.buckling("G", 1).buckling_modes[0], si.buckling("G", 1).buckling_modes[0]
+            self.close(mode.factor, whole.factor)
+            self.close(mode.shape[-1].ux, whole.shape[-1].ux)
+            self.close(mode.shape[-1].rz * meter, whole.shape[-1].rz)
+            by_case = column(units, meter, newton, 0)
+            by_case.mass_from_case("G", gravity=9.81 * meter)
+            self.close(by_case.modal(1).modes[0].participation[0]["total_mass"],
+                       1e3 / 9.81 * kilogram)
+
+    def test_wrong_units_are_errors(self):
+        s = engine.Structure(units="kN-m")
+        for call, part in (
+                (lambda: s.material("m", E="200 kN"), "stress"),
+                (lambda: s.material("m", E="2.1e6 kg/cm2"), "kgf"),
+                (lambda: s.material("m", E="200e9 Pa", rho="24 kN/m3"), "weight"),
+                (lambda: s.node(1, ("4", 0)), "no unit"),
+                (lambda: s.settlement(1, "Rx", "1 mm"), "rad"),
+                (lambda: s.spring(1, (1,), "Ux", "5 kN*m/rad"), "kN/m"),
+                (lambda: s.temperature_load("Q", 1, "1e-5 K", 10), "1/K"),
+                (lambda: engine.Structure(units="kN-mm"), "tonf-m")):
+            with self.assertRaises(engine.InvalidInputError) as caught:
+                call()
+            self.assertIn(part, str(caught.exception))
+
+    def test_likely_unit_mistakes_warn(self):
+        def beam(E=200e9, L=4.0, I=8e-5, rho=7850, P=12e3):
+            s = engine.Structure(dim=2)
+            s.node(1, (0, 0))
+            s.node(2, (L, 0))
+            s.material("steel", E=E, rho=rho)
+            s.section("beam", A=0.01, I=I)
+            s.member(1, (1, 2), "beam", "steel")
+            s.fixed(1)
+            s.node_load("Q", 2, fy=-P)
+            return s
+        scale, large = "API-W-INPUT-SCALE", "API-W-LARGE-DISPLACEMENT"
+        for wrong, codes in (({}, []), ({"E": 200e6, "P": 12}, [scale]),
+                             ({"E": 200e3}, [scale, large]), ({"E": 200}, [large]),
+                             ({"I": 8000}, [scale]),
+                             ({"L": 4000}, [large]), ({"rho": 78500}, [scale])):
+            with self.subTest(wrong), warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                results = beam(**wrong).static_linear()
+                self.assertEqual([d["code"] for d in results.diagnostics], codes)
+                self.assertEqual(results.status, "warning" if codes else "ok")
+                self.assertEqual([w.category for w in caught], [engine.UnitsWarning] * len(codes))
+                self.assertTrue(all(w.filename == __file__ for w in caught))
 
     def test_beam_in_the_plane(self):
         load, length, modulus, inertia = 12e3, 4.0, 200e9, 8e-5

@@ -57,7 +57,10 @@ fn execute(document: Value) -> Value {
             .map(|item| item["code"].as_str().unwrap_or(""))
             .collect();
         assert!(
-            codes.iter().all(|code| *code == "API-W-PDELTA-INERTIA"),
+            // MODULUS is low for a structural material.
+            codes
+                .iter()
+                .all(|code| ["API-W-PDELTA-INERTIA", "API-W-INPUT-SCALE"].contains(code)),
             "unexpected warning {codes:?}; {CITATION}"
         );
     }

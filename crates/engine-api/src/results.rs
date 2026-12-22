@@ -1,8 +1,11 @@
 //! Typed reading of `results/1`.
 use crate::ApiError;
+use engine_core::math;
+use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 use serde::Deserialize;
 
-/// Complete results of an analysis. Lists that the method does not produce are empty.
+/// Complete results of an analysis, in the units of the structure. Lists that the method
+/// does not produce are empty.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Results {
     /// One entry per load case.
@@ -18,8 +21,34 @@ pub struct Results {
     /// Causes of the warnings.
     #[serde(rename = "diagnostics")]
     warnings: Vec<Warning>,
+    #[serde(default, rename = "members")]
+    identities: Vec<Identity>,
+    #[serde(skip)]
+    units: UnitSystem,
     #[serde(skip)]
     document: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct Identity {
+    id: u32,
+    element: String,
+    #[serde(default)]
+    end_dofs: Vec<String>,
+}
+
+impl Identity {
+    /// Whether an entry of the end forces is a moment.
+    fn is_moment(&self, entry: usize) -> bool {
+        if let Some(label) = self.end_dofs.get(entry) {
+            return label.contains(".R");
+        }
+        if self.element.starts_with("frame2d") {
+            entry % 3 == 2
+        } else {
+            self.element.starts_with("frame3d") && entry % 6 >= 3
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -61,22 +90,22 @@ pub struct CombinationResults {
 pub struct NodeResults {
     /// Node identifier.
     pub id: u32,
-    /// `[Ux, Uy, Uz, Rx, Ry, Rz]`, m and rad.
+    /// `[Ux, Uy, Uz, Rx, Ry, Rz]`: length and rad.
     pub displacements: [f64; 6],
-    /// `[Fx, Fy, Fz, Mx, My, Mz]`, N and N·m.
+    /// `[Fx, Fy, Fz, Mx, My, Mz]`: force and moment.
     pub reactions: [f64; 6],
 }
 
 impl NodeResults {
-    /// Displacement along X, m.
+    /// Displacement along X.
     pub fn ux(&self) -> f64 {
         self.displacements[0]
     }
-    /// Displacement along Y, m.
+    /// Displacement along Y.
     pub fn uy(&self) -> f64 {
         self.displacements[1]
     }
-    /// Displacement along Z, m.
+    /// Displacement along Z.
     pub fn uz(&self) -> f64 {
         self.displacements[2]
     }
@@ -129,7 +158,7 @@ pub struct MemberResults {
 pub struct Station {
     /// x/L from the first node.
     pub position: f64,
-    /// `[N, Vy, Vz, T, My, Mz]`, N and N·m.
+    /// `[N, Vy, Vz, T, My, Mz]`.
     #[serde(rename = "forces_local")]
     pub forces: [f64; 6],
 }
@@ -165,12 +194,12 @@ pub struct ShellResults {
     pub points: Vec<ShellPoint>,
 }
 
-/// Forces per meter of width at a point of a shell.
+/// Forces per width at a point of a shell.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ShellPoint {
     /// Natural coordinates, from -1 to 1.
     pub position: [f64; 2],
-    /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]`, N/m and N·m/m.
+    /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]`: force and moment per length.
     pub resultants: [f64; 8],
 }
 
@@ -181,7 +210,7 @@ pub struct Mode {
     pub period: Option<f64>,
     /// Frequency, Hz.
     pub frequency_hz: f64,
-    /// Shape normalized to unit modal mass.
+    /// Shape normalized to unit modal mass, in the mass unit of the system.
     pub shape: Vec<NodeResults>,
     /// One entry per direction.
     pub participation: Vec<Participation>,
@@ -192,7 +221,7 @@ pub struct Mode {
 pub struct Participation {
     /// Global direction.
     pub direction: [f64; 3],
-    /// Effective mass, kg.
+    /// Effective mass.
     pub effective_mass: f64,
     /// Effective mass of this mode and the previous ones over the total.
     pub cumulative_mass_fraction: Option<f64>,
@@ -215,7 +244,7 @@ pub struct Envelope {
     pub direction: Option<[f64; 3]>,
     /// Nodes.
     pub nodes: Vec<NodeResults>,
-    /// Base shear, N.
+    /// Base shear.
     pub base_shear: f64,
 }
 
@@ -242,12 +271,126 @@ impl CaseResults {
     }
 }
 
+/// Units to convert the SI values of the engine.
+struct Scale {
+    length: UnitExpression,
+    force: UnitExpression,
+    moment: UnitExpression,
+    per_length: UnitExpression,
+    mass: UnitExpression,
+}
+
+fn six(values: &mut [f64; 6], first: UnitExpression, last: UnitExpression) {
+    for (i, value) in values.iter_mut().enumerate() {
+        *value = if i < 3 { first } else { last }.from_si(*value);
+    }
+}
+
+impl Scale {
+    fn new(units: UnitSystem) -> Self {
+        Self {
+            length: units.unit(Dimension::LENGTH),
+            force: units.unit(Dimension::FORCE),
+            moment: units.unit(Dimension::MOMENT),
+            per_length: units.unit(Dimension::FORCE_PER_LENGTH),
+            mass: units.unit(Dimension::MASS),
+        }
+    }
+
+    fn action(&self, moment: bool) -> UnitExpression {
+        if moment {
+            self.moment
+        } else {
+            self.force
+        }
+    }
+
+    fn nodes(&self, nodes: &mut [NodeResults]) {
+        let radian = UnitSystem::Si.unit(Dimension::ANGLE);
+        for node in nodes {
+            six(&mut node.displacements, self.length, radian);
+            six(&mut node.reactions, self.force, self.moment);
+        }
+    }
+
+    /// A shape has no fixed size: translations times `factor`, and the rest in proportion.
+    fn shape(&self, nodes: &mut [NodeResults], factor: f64) {
+        self.nodes(nodes);
+        let factor = self.length.to_si(factor);
+        for value in nodes
+            .iter_mut()
+            .flat_map(|n| n.displacements.iter_mut().chain(&mut n.reactions))
+        {
+            *value *= factor;
+        }
+    }
+
+    fn case(&self, case: &mut CaseResults, identities: &[Identity]) {
+        self.nodes(&mut case.nodes);
+        for member in &mut case.members {
+            let identity = find(identities, member.id, |i| i.id);
+            for (entry, value) in member.end_forces.iter_mut().enumerate() {
+                let moment = identity.is_some_and(|i| i.is_moment(entry));
+                *value = self.action(moment).from_si(*value);
+            }
+            for station in &mut member.stations {
+                six(&mut station.forces, self.force, self.moment);
+            }
+            for extremes in &mut member.extremes {
+                let moment = matches!(extremes.field, Force::T | Force::My | Force::Mz);
+                for extreme in [&mut extremes.min, &mut extremes.max] {
+                    extreme.value = self.action(moment).from_si(extreme.value);
+                }
+            }
+        }
+        for point in case.shells.iter_mut().flat_map(|s| &mut s.points) {
+            for (i, value) in point.resultants.iter_mut().enumerate() {
+                // A moment per length is a force.
+                let moment = (3..6).contains(&i);
+                *value = if moment { self.force } else { self.per_length }.from_si(*value);
+            }
+        }
+    }
+}
+
 impl Results {
-    pub(crate) fn read(document: String) -> Result<Self, ApiError> {
+    pub(crate) fn read(document: String, units: UnitSystem) -> Result<Self, ApiError> {
         let mut results: Self =
             serde_json::from_str(&document).map_err(|e| ApiError::InvalidInput(e.to_string()))?;
         results.document = document;
+        if units != UnitSystem::Si {
+            results.convert(units);
+        }
         Ok(results)
+    }
+
+    fn convert(&mut self, units: UnitSystem) {
+        self.units = units;
+        let scale = Scale::new(units);
+        let combined = self.combinations.iter_mut().map(|c| &mut c.results);
+        for case in self.cases.iter_mut().chain(combined) {
+            scale.case(case, &self.identities);
+        }
+        // The modal mass keeps being one: the shape grows with the root of the mass unit.
+        let normalized = math::sqrt(scale.mass.to_si(1.0));
+        for mode in &mut self.modes {
+            scale.shape(&mut mode.shape, normalized);
+            for participation in &mut mode.participation {
+                participation.effective_mass = scale.mass.from_si(participation.effective_mass);
+            }
+        }
+        for mode in self.buckling.iter_mut().flat_map(|b| &mut b.modes) {
+            scale.shape(&mut mode.shape, 1.0);
+        }
+        for envelope in &mut self.envelopes {
+            scale.nodes(&mut envelope.nodes);
+            envelope.base_shear = scale.force.from_si(envelope.base_shear);
+        }
+    }
+
+    /// Units of these results, except [`Self::to_json`], which is always in SI.
+    pub fn units(&self) -> UnitSystem {
+        self.units
     }
 
     /// Finds a load case.
@@ -275,7 +418,7 @@ impl Results {
             .map(|w| format!("{}: {}", w.code, w.cause))
     }
 
-    /// The original `results/1` document.
+    /// The original `results/1` document, in SI.
     pub fn to_json(&self) -> &str {
         &self.document
     }

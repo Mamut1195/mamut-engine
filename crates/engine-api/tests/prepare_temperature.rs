@@ -170,7 +170,8 @@ fn free_bar_elongation_matches_the_closed_form_and_run() {
     assert_eq!(elongation, 3.0);
     let input = bar(json!([thermal("T", json!([]))]), json!([]));
     let (outcome, document) = run_document(&input);
-    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+    // δ is greater than L: API-W-LARGE-DISPLACEMENT.
+    assert_eq!(outcome.status, Status::Warning, "{}", outcome.document);
     within(ux(&document["cases"][0], 2), elongation, "run Ux");
     assert_prepare_matches_run(&input);
     let prepared = PreparedLinear::prepare(&input, &CancelToken::new())
@@ -207,7 +208,7 @@ fn mechanical_load_plus_temperature_matches_run() {
         json!([]),
     );
     let (outcome, document) = run_document(&input);
-    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+    assert_eq!(outcome.status, Status::Warning, "{}", outcome.document);
     within(
         ux(&document["cases"][0], 2),
         mechanical,

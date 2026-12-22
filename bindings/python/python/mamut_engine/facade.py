@@ -10,7 +10,7 @@ from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
 from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
-from .views import BucklingMode, CaseResults, Envelope, Mode
+from .views import BucklingMode, CaseResults, Envelope, Mode, Scale
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
     NotConverged, StaleResultsError, Unstable, Unsupported,
@@ -19,6 +19,7 @@ from .types import (
     Capabilities, CaseDisplacements, JSONDocument, JSONValue, ModelDocument, Progress,
     ResultDiagnostic, ResultsDocument, ValidationReport, VersionInfo,
 )
+from .units import Units, UnitSystem
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -182,12 +183,16 @@ class Results:
     Los accesos comprueban stale; las copias exportadas son independientes.
     Los documentos incompletos pueden inspeccionarse desde EngineError.results,
     con partial=True, pero run nunca los devuelve como éxito.
+
+    case, combination, modes, buckling_modes y envelopes usan las unidades de units;
+    data, to_json, to_dict, to_arrays y to_numpy dan el documento, siempre en SI.
     """
 
     _document: str = field(repr=False)
     _data: ResultsDocument = field(repr=False)
     _source: ModelLike | None = field(default=None, repr=False, compare=False)
     _fingerprint: str | None = field(default=None, repr=False, compare=False)
+    _units: Units | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_json(cls, source: str, *, model: ModelLike | None = None) -> Results:
@@ -259,12 +264,21 @@ class Results:
         """Exporta copias ndarray float64 C; requiere mamut-engine[numpy]."""
         return export(self.data, numpy=True)
 
+    @property
+    def units(self) -> UnitSystem:
+        """Sistema de unidades de los resultados: el de la Structure, o SI."""
+        return "SI" if self._units is None else self._units.system
+
+    @property
+    def _scale(self) -> Scale | None:
+        return None if self._units is None else Scale(self._units, self._data["members"])
+
     def case(self, name: str) -> CaseResults:
         """Resultados de un caso de carga; KeyError si no existe."""
         self.assert_current()
         for case in self._data["cases"]:
             if case["case"] == name:
-                return CaseResults(case)
+                return CaseResults(case, self._scale)
         raise KeyError(f"no hay caso {name!r}; hay {[c['case'] for c in self._data['cases']]}")
 
     def combination(self, id: str) -> CaseResults:
@@ -273,27 +287,30 @@ class Results:
         items = self._data["combinations"]
         for combination in items:
             if combination["id"] == id:
-                return CaseResults(combination["results"])
+                return CaseResults(combination["results"], self._scale)
         raise KeyError(f"no hay combinación {id!r}; hay {[c['id'] for c in items]}")
 
     @property
     def modes(self) -> list[Mode]:
         """Modos de vibración, por frecuencia ascendente."""
         self.assert_current()
-        return [Mode(mode) for mode in self._data["modes"]]
+        scale = self._scale
+        return [Mode(mode, scale) for mode in self._data["modes"]]
 
     @property
     def buckling_modes(self) -> list[BucklingMode]:
         """Modos de pandeo, por factor ascendente."""
         self.assert_current()
         buckling = self._data.get("buckling")
-        return [] if buckling is None else [BucklingMode(m) for m in buckling["modes"]]
+        scale = self._scale
+        return [] if buckling is None else [BucklingMode(m, scale) for m in buckling["modes"]]
 
     @property
     def envelopes(self) -> list[Envelope]:
         """Espectro: una por dirección y, al final, la combinación de todas."""
         self.assert_current()
-        return [Envelope(envelope) for envelope in self._data["envelopes"]]
+        scale = self._scale
+        return [Envelope(envelope, scale) for envelope in self._data["envelopes"]]
 
     @property
     def input_sha256(self) -> str | None:

@@ -3,6 +3,7 @@
 //! [`Structure`] adds no calculations: every analysis goes through [`crate::run`] with
 //! the document that [`Structure::document`] returns.
 use crate::{run::complete, AnalysisFault, Results};
+use engine_core::units::{Dimension, UnitSystem};
 use engine_core::{Dim, Dof};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,14 +30,28 @@ struct Case {
 pub struct Spectrum {
     /// Global direction.
     pub direction: [f64; 3],
-    /// `(period in s, acceleration in m/s²)`, by ascending period. Linear between points;
-    /// a period outside the table is an error.
+    /// `(period in s, acceleration)`, by ascending period, with the acceleration in the
+    /// length unit of the structure per s². Linear between points; a period outside the
+    /// table is an error.
     pub points: Vec<(f64, f64)>,
     /// Damping ratio of the table, also used by the CQC combination.
     pub damping: f64,
 }
 
-/// A model written with functions, in SI units and with Z upward.
+/// A model written with functions, with Z upward.
+///
+/// Values and results are in SI, or in the system given to [`Self::with_units`]:
+///
+/// | System | Force | Length | Stress | Mass |
+/// | --- | --- | --- | --- | --- |
+/// | `Si` | N | m | Pa | kg |
+/// | `KilonewtonMeter` | kN | m | kPa | t |
+/// | `NewtonMillimeter` | N | mm | MPa | t |
+/// | `TonneForceMeter` | tonf | m | tonf/m² | tonf·s²/m |
+/// | `KipInch` | kip | in | ksi | kip·s²/in |
+///
+/// The other quantities follow from these, such as density in t/mm³ with N and mm. Time is
+/// in s, angles in rad, and changes of temperature in K. The engine always computes in SI.
 ///
 /// Nodes get the DOFs that their elements use, so nodes with only trusses do not
 /// rotate. Errors in the model are reported by the analysis, not by these functions.
@@ -58,6 +73,7 @@ pub struct Spectrum {
 #[derive(Clone, Debug)]
 pub struct Structure {
     dim: Dim,
+    units: UnitSystem,
     nodes: Vec<(u32, [f64; 3])>,
     /// Positions in [`ALL`] of the DOFs that something uses.
     active: BTreeMap<u32, BTreeSet<usize>>,
@@ -77,7 +93,7 @@ pub struct Structure {
 }
 
 /// Options of the member just added. The defaults are none of them.
-pub struct MemberOptions<'a>(&'a mut Value);
+pub struct MemberOptions<'a>(&'a mut Value, UnitSystem);
 
 impl MemberOptions<'_> {
     fn set(self, key: &str, value: Value) -> Self {
@@ -96,16 +112,40 @@ impl MemberOptions<'_> {
     pub fn release_j(self, released: [bool; 3]) -> Self {
         self.set("release_j", json!(released))
     }
-    /// Rigid arms: global vectors from each node to the deformable part, m.
+    /// Rigid arms: global vectors from each node to the deformable part.
     pub fn offsets(self, i: [f64; 3], j: [f64; 3]) -> Self {
+        let [i, j] = [i, j].map(|v| si(self.1, v, Dimension::LENGTH));
         self.set("offset_i", json!(i)).set("offset_j", json!(j))
     }
 }
 
-fn parameters(values: &[(&str, f64)]) -> Vec<Value> {
+fn si<const N: usize>(units: UnitSystem, values: [f64; N], quantity: Dimension) -> [f64; N] {
+    let unit = units.unit(quantity);
+    values.map(|value| unit.to_si(value))
+}
+
+/// Global `[Fx, Fy, Fz, Mx, My, Mz]`, or six values with other quantities.
+fn si6(units: UnitSystem, values: [f64; 6], quantities: [Dimension; 2]) -> [f64; 6] {
+    let [a, b, c, d, e, f] = values;
+    let [a, b, c] = si(units, [a, b, c], quantities[0]);
+    let [d, e, f] = si(units, [d, e, f], quantities[1]);
+    [a, b, c, d, e, f]
+}
+
+fn parameters(units: UnitSystem, values: &[(&str, f64)]) -> Vec<Value> {
     values
         .iter()
-        .map(|(name, value)| json!({"name": name, "value": value}))
+        .map(|(name, value)| {
+            // The analysis rejects any other name.
+            let quantity = match *name {
+                "E" | "G" => Dimension::STRESS,
+                "rho" => Dimension::DENSITY,
+                "A" | "Asy" | "Asz" => Dimension::AREA,
+                "I" | "J" | "Iy" | "Iz" => Dimension::INERTIA,
+                _ => Dimension::NONE,
+            };
+            json!({"name": name, "value": units.unit(quantity).to_si(*value)})
+        })
         .collect()
 }
 
@@ -125,6 +165,7 @@ impl Structure {
     fn new(dim: Dim) -> Self {
         Self {
             dim,
+            units: UnitSystem::Si,
             nodes: vec![],
             active: BTreeMap::new(),
             members: vec![],
@@ -153,6 +194,29 @@ impl Structure {
         Self::new(Dim::D3)
     }
 
+    /// Chooses the units of the values that follow and of the results.
+    ///
+    /// ```
+    /// use engine_api::{Dimension, Structure, UnitSystem};
+    /// let units = UnitSystem::KilonewtonMeter;
+    /// let mut s = Structure::plane().with_units(units);
+    /// s.node(1, [0.0; 3]).node(2, [4.0, 0.0, 0.0]);
+    /// // Values with their unit are converted; another quantity is an error.
+    /// s.material("steel", &[("E", units.read("200 GPa", Dimension::STRESS)?)]);
+    /// s.section("beam", &[("A", 0.01), ("I", units.read("8000 cm4", Dimension::INERTIA)?)]);
+    /// s.member(1, [1, 2], "beam", "steel");
+    /// s.fixed(1);
+    /// s.node_load("Q", 2, [0.0, -12.0, 0.0, 0.0, 0.0, 0.0]); // kN
+    /// let results = s.static_linear()?;
+    /// let moment = results.case("Q").and_then(|c| c.node(1)).map(|n| n.reactions[5]);
+    /// assert!((moment.unwrap_or(0.0) - 48.0).abs() < 1e-9); // kN·m
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn with_units(mut self, units: UnitSystem) -> Self {
+        self.units = units;
+        self
+    }
+
     fn dofs(&self) -> &'static [Dof] {
         match self.dim {
             Dim::D2 => &PLANE,
@@ -174,16 +238,17 @@ impl Structure {
         }
     }
 
-    /// Adds a node, m.
+    /// Adds a node.
     pub fn node(&mut self, id: u32, coordinates: [f64; 3]) -> &mut Self {
+        let coordinates = si(self.units, coordinates, Dimension::LENGTH);
         self.nodes.push((id, coordinates));
         self
     }
 
-    /// Adds an elastic material: E and G in Pa, rho in kg/m³ (0 if missing). Frames in
-    /// space and shells need G.
+    /// Adds an elastic material: E, G, and rho, the mass per volume (0 if missing). Frames
+    /// in space and shells need G.
     pub fn material(&mut self, name: &str, values: &[(&str, f64)]) -> &mut Self {
-        let mut list = parameters(values);
+        let mut list = parameters(self.units, values);
         if !values.iter().any(|(key, _)| *key == "rho") {
             list.push(json!({"name": "rho", "value": 0.0}));
         }
@@ -191,11 +256,12 @@ impl Structure {
         self
     }
 
-    /// Adds a section, in m² and m⁴: A for trusses; A and I in the plane; A, J, Iy, and Iz
+    /// Adds a section: A for trusses; A and I in the plane; A, J, Iy, and Iz
     /// in space. Asy and Asz, optional, are shear areas.
     pub fn section(&mut self, name: &str, values: &[(&str, f64)]) -> &mut Self {
+        let properties = parameters(self.units, values);
         self.sections
-            .push(json!({"id": name, "properties": parameters(values)}));
+            .push(json!({"id": name, "properties": properties}));
         self
     }
 
@@ -211,7 +277,7 @@ impl Structure {
         self.members
             .push(json!({"id": id, "nodes": nodes, "section": section, "law": material}));
         let last = self.members.len() - 1;
-        MemberOptions(&mut self.members[last])
+        MemberOptions(&mut self.members[last], self.units)
     }
 
     /// Adds a member with axial force only.
@@ -238,6 +304,7 @@ impl Structure {
         axis: Option<[f64; 3]>,
     ) -> &mut Self {
         self.activate(&nodes, &ALL);
+        let [thickness] = si(self.units, [thickness], Dimension::LENGTH);
         let mut shell = json!({"id": id, "nodes": nodes, "thickness": thickness, "law": material});
         if let Some(axis) = axis {
             shell["axis"] = json!(axis);
@@ -246,10 +313,16 @@ impl Structure {
         self
     }
 
-    /// Adds a linear spring in one global DOF, N/m or N·m/rad: to the ground with one
-    /// node, or between two.
+    /// Adds a linear spring in one global DOF, force per length or moment per rad: to the
+    /// ground with one node, or between two.
     pub fn spring(&mut self, id: u32, nodes: &[u32], dof: Dof, stiffness: f64) -> &mut Self {
         self.activate(nodes, &[dof]);
+        let quantity = if TRANSLATIONS.contains(&dof) {
+            Dimension::FORCE_PER_LENGTH
+        } else {
+            Dimension::ROTATIONAL_STIFFNESS
+        };
+        let [stiffness] = si(self.units, [stiffness], quantity);
         self.springs
             .push(json!({"id": id, "nodes": nodes, "kind": "spring.linear",
             "dof": format!("{dof:?}"), "k": stiffness}));
@@ -275,9 +348,15 @@ impl Structure {
         self
     }
 
-    /// Imposes a displacement, m or rad, in every load case and without load factors.
+    /// Imposes a displacement or a rotation in rad, in every load case and without load factors.
     pub fn settlement(&mut self, node: u32, dof: Dof, value: f64) -> &mut Self {
         self.activate(&[node], &[dof]);
+        let quantity = if TRANSLATIONS.contains(&dof) {
+            Dimension::LENGTH
+        } else {
+            Dimension::ANGLE
+        };
+        let [value] = si(self.units, [value], quantity);
         self.prescribed
             .push(json!({"node": node, "dof": format!("{dof:?}"), "value": value}));
         self
@@ -292,21 +371,27 @@ impl Structure {
         self
     }
 
-    /// Adds nodal mass per DOF, `[Ux, Uy, Uz, Rx, Ry, Rz]`, kg and kg·m².
+    /// Adds nodal mass per DOF, `[Ux, Uy, Uz, Rx, Ry, Rz]`: mass and mass by length².
     pub fn mass(&mut self, node: u32, values: [f64; 6]) -> &mut Self {
         let id = format!("m{}", self.masses.len() + 1);
+        let values = si6(
+            self.units,
+            values,
+            [Dimension::MASS, Dimension::ROTATIONAL_MASS],
+        );
         self.masses
             .push(json!({"id": id, "node": node, "values": components(values)}));
         self
     }
 
     /// Takes the mass from the downward loads of a case, including those on elements:
-    /// `factor` times the load over `gravity`, m/s². Excludes [`Self::mass`].
+    /// `factor` times the load over `gravity`, an acceleration. Excludes [`Self::mass`].
     pub fn mass_from_case(&mut self, case: &str, factor: f64, gravity: f64) -> &mut Self {
         let down = match self.dim {
             Dim::D2 => [0.0, -1.0, 0.0],
             Dim::D3 => [0.0, 0.0, -1.0],
         };
+        let [gravity] = si(self.units, [gravity], Dimension::ACCELERATION);
         self.mass_source = Some(json!({"method": "system_case", "case": case,
             "factor": factor, "direction": down, "gravity": gravity}));
         self
@@ -339,14 +424,19 @@ impl Structure {
         self
     }
 
-    /// Loads a node with global `[Fx, Fy, Fz, Mx, My, Mz]`, N and N·m.
+    /// Loads a node with global `[Fx, Fy, Fz, Mx, My, Mz]`.
     pub fn node_load(&mut self, case: &str, node: u32, force: [f64; 6]) -> &mut Self {
-        let values = components(force);
+        let values = components(si6(
+            self.units,
+            force,
+            [Dimension::FORCE, Dimension::MOMENT],
+        ));
         self.load(case, "loads", json!({"node": node, "values": values}))
     }
 
-    /// Loads a whole member with a constant global force, N/m.
+    /// Loads a whole member with a constant global force per length.
     pub fn uniform_load(&mut self, case: &str, member: u32, force: [f64; 3]) -> &mut Self {
+        let force = si(self.units, force, Dimension::FORCE_PER_LENGTH);
         self.load(
             case,
             "member_loads",
@@ -355,8 +445,8 @@ impl Structure {
         )
     }
 
-    /// Loads a member from x/L = `span[0]` to `span[1]` with a global force that varies
-    /// from `start` to `end`, N/m.
+    /// Loads a member from x/L = `span[0]` to `span[1]` with a global force per
+    /// length that varies from `start` to `end`.
     pub fn trapezoidal_load(
         &mut self,
         case: &str,
@@ -365,6 +455,8 @@ impl Structure {
         start: [f64; 3],
         end: [f64; 3],
     ) -> &mut Self {
+        let [start, end] =
+            [start, end].map(|force| si(self.units, force, Dimension::FORCE_PER_LENGTH));
         self.load(
             case,
             "member_trapezoidal_loads",
@@ -374,7 +466,7 @@ impl Structure {
     }
 
     /// Loads a member at x/L = `position`, strictly inside it, with global
-    /// `[Fx, Fy, Fz, Mx, My, Mz]`, N and N·m.
+    /// `[Fx, Fy, Fz, Mx, My, Mz]`.
     pub fn point_load(
         &mut self,
         case: &str,
@@ -382,7 +474,8 @@ impl Structure {
         position: f64,
         force: [f64; 6],
     ) -> &mut Self {
-        let [fx, fy, fz, mx, my, mz] = force;
+        let [fx, fy, fz, mx, my, mz] =
+            si6(self.units, force, [Dimension::FORCE, Dimension::MOMENT]);
         self.load(
             case,
             "member_point_loads",
@@ -391,7 +484,8 @@ impl Structure {
         )
     }
 
-    /// Heats a member by `change` kelvin, with `gradient` in K/m along local y and z.
+    /// Heats a member by `change` kelvin, with `gradient` in K per length along
+    /// local y and z. `expansion` is in 1/K.
     pub fn temperature_load(
         &mut self,
         case: &str,
@@ -400,6 +494,7 @@ impl Structure {
         change: f64,
         gradient: [f64; 2],
     ) -> &mut Self {
+        let gradient = si(self.units, gradient, Dimension::TEMPERATURE_GRADIENT);
         let mut load =
             json!({"member": member, "alpha_per_kelvin": expansion, "delta_t_kelvin": change});
         for (key, value) in ["gradient_y_kelvin_per_m", "gradient_z_kelvin_per_m"]
@@ -413,8 +508,9 @@ impl Structure {
         self.load(case, "temperature_loads", load)
     }
 
-    /// Loads a shell with a constant global force per area, N/m².
+    /// Loads a shell with a constant global force per area.
     pub fn surface_load(&mut self, case: &str, shell: u32, force: [f64; 3]) -> &mut Self {
+        let force = si(self.units, force, Dimension::STRESS);
         self.load(
             case,
             "surface_loads",
@@ -474,7 +570,7 @@ impl Structure {
         member
     }
 
-    /// Complete `engine-input/1` document for one entry of `analyses`, such as
+    /// Complete `engine-input/1` document, always in SI, for one entry of `analyses`, such as
     /// `{"method": "linearStatic"}`.
     pub fn document(&self, analysis: Value) -> Value {
         let coordinates: BTreeMap<_, _> = self.nodes.iter().copied().collect();
@@ -544,11 +640,11 @@ impl Structure {
             "combinations": combinations, "analyses": [analysis], "options": options})
     }
 
-    /// Runs one entry of `analyses`, with the options of the `engine-input/1` schema.
+    /// Runs one entry of `analyses`, with the options of the `engine-input/1` schema, in SI.
     /// The other methods are shortcuts for this one.
     pub fn run(&self, analysis: Value) -> Result<Results, AnalysisFault> {
         let document = self.document(analysis).to_string();
-        Ok(Results::read(complete(&document)?)?)
+        Ok(Results::read(complete(&document)?, self.units)?)
     }
 
     /// Linear static analysis of every case and combination.
@@ -575,10 +671,16 @@ impl Structure {
         modes: usize,
         spectra: &[Spectrum],
     ) -> Result<Results, AnalysisFault> {
+        let acceleration = self.units.unit(Dimension::ACCELERATION);
         let directions: Vec<_> = spectra
             .iter()
             .map(|s| {
-                json!({"direction": s.direction, "spectra": [{"pairs": s.points,
+                let pairs: Vec<_> = s
+                    .points
+                    .iter()
+                    .map(|(period, value)| (period, acceleration.to_si(*value)))
+                    .collect();
+                json!({"direction": s.direction, "spectra": [{"pairs": pairs,
                     "units": "periodSecondsAccelerationMetersPerSecondSquared",
                     "damping": s.damping, "interpolation": "linear",
                     "extrapolation": "error"}]})

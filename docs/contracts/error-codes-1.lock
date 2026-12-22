@@ -58,6 +58,22 @@
       "messageKey": "errors.API-W-DIAPHRAGM-RECOVERY"
     },
     {
+      "id": "API-W-INPUT-SCALE",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "A material or section value suggests a unit mistake.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-INPUT-SCALE"
+    },
+    {
+      "id": "API-W-LARGE-DISPLACEMENT",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "Displacements exceed the size of the model.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-LARGE-DISPLACEMENT"
+    },
+    {
       "id": "API-W-MASS-PROJECTION",
       "exitCode": 1,
       "outcome": "warning",

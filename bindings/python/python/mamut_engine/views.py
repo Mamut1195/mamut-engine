@@ -1,31 +1,74 @@
-"""Lectura de results/1 por caso, nudo y elemento, sin copiar ni recalcular."""
+"""Lectura de results/1 por caso, nudo y elemento, sin copiar ni recalcular.
+
+Los valores salen en las unidades de los resultados; data es el documento, en SI."""
 from __future__ import annotations
 
+import math
 from typing import Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultEnvelope, ResultMember, ResultMode, ResultNode,
-    ResultParticipation, ResultShell,
+    ResultBuckling_mode, ResultCase, ResultEnvelope, ResultMember, ResultMemberIdentity,
+    ResultMode, ResultNode, ResultParticipation, ResultShell,
 )
+from .units import Quantity, Units
 
 _D = TypeVar("_D")
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
+_MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
+_ACTION: tuple[Quantity, ...] = ("force",) * 3 + ("moment",) * 3
+# Un momento por ancho es una fuerza.
+_SHELL: tuple[Quantity, ...] = (("force_per_length",) * 3 + ("force",) * 3
+                                + ("force_per_length",) * 2)
+
+
+class Scale:
+    """Pasa los valores del motor, en SI, a las unidades de los resultados."""
+
+    def __init__(self, units: Units, members: Sequence[ResultMemberIdentity]) -> None:
+        self.units = units
+        self._members = members
+        self._identities: dict[int, ResultMemberIdentity] | None = None
+
+    def end_forces(self, id: int, count: int) -> Sequence[Quantity]:
+        """Magnitud de cada valor de end_forces de una barra o un resorte."""
+        if self._identities is None:
+            self._identities = {member["id"]: member for member in self._members}
+        member = self._identities[id]
+        if "end_dofs" in member:
+            return ["moment" if ".R" in label else "force" for label in member["end_dofs"]]
+        node: tuple[Quantity, ...] = ("force",)
+        if member["element"].startswith("frame2d"):
+            node = ("force", "force", "moment")
+        elif member["element"].startswith("frame3d"):
+            node = _ACTION
+        return node * (count // len(node))
+
+
+def _values(scale: Scale | None, values: Sequence[float],
+            quantities: Sequence[Quantity]) -> tuple[float, ...]:
+    if scale is None:
+        return tuple(values)
+    return tuple(scale.units.from_si(v, q) for v, q in zip(values, quantities))
 
 
 class _View(Generic[_D]):
     """Vista de un objeto del documento, disponible en data."""
 
-    __slots__ = ("data",)
+    __slots__ = ("data", "_scale")
 
-    def __init__(self, data: _D) -> None:
+    def __init__(self, data: _D, scale: Scale | None = None) -> None:
         self.data = data
+        self._scale = scale
+
+    def _value(self, value: float, quantity: Quantity) -> float:
+        return value if self._scale is None else self._scale.units.from_si(value, quantity)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.data!r})"
 
 
 class NodeResults(_View[ResultNode]):
-    """Desplazamientos (m, rad) y reacciones (N, N·m) de un nudo, en ejes globales."""
+    """Desplazamientos (longitud, rad) y reacciones de un nudo, en ejes globales."""
 
     __slots__ = ()
 
@@ -36,24 +79,24 @@ class NodeResults(_View[ResultNode]):
     @property
     def displacements(self) -> tuple[float, ...]:
         """(Ux, Uy, Uz, Rx, Ry, Rz)."""
-        return tuple(self.data["displacements"])
+        return _values(self._scale, self.data["displacements"], _MOTION)
 
     @property
     def reactions(self) -> tuple[float, ...]:
         """(Fx, Fy, Fz, Mx, My, Mz)."""
-        return tuple(self.data["reactions"])
+        return _values(self._scale, self.data["reactions"], _ACTION)
 
     @property
     def ux(self) -> float:
-        return self.data["displacements"][0]
+        return self._value(self.data["displacements"][0], "length")
 
     @property
     def uy(self) -> float:
-        return self.data["displacements"][1]
+        return self._value(self.data["displacements"][1], "length")
 
     @property
     def uz(self) -> float:
-        return self.data["displacements"][2]
+        return self._value(self.data["displacements"][2], "length")
 
     @property
     def rx(self) -> float:
@@ -80,23 +123,28 @@ class MemberResults(_View[ResultMember]):
     @property
     def end_forces(self) -> tuple[float, ...]:
         """Acciones en los dos extremos, por nudo y GDL del elemento."""
-        return tuple(self.data["end_forces_local"])
+        forces = self.data["end_forces_local"]
+        quantities = () if self._scale is None else self._scale.end_forces(self.id, len(forces))
+        return _values(self._scale, forces, quantities)
 
     @property
     def stations(self) -> list[tuple[float, tuple[float, ...]]]:
         """Secciones: (x/L, (N, Vy, Vz, T, My, Mz))."""
-        return [(s["position"], tuple(s["forces_local"])) for s in self.data["stations"]]
+        return [(s["position"], _values(self._scale, s["forces_local"], _ACTION))
+                for s in self.data["stations"]]
 
     def range(self, force: Force) -> tuple[float, float]:
         """Mínimo y máximo de "N", "Vy", "Vz", "T", "My" o "Mz" a lo largo de la barra."""
         for extremes in self.data["extremes"]:
             if extremes["field"] == force:
-                return extremes["min"]["value"], extremes["max"]["value"]
+                quantity: Quantity = "force" if force in ("N", "Vy", "Vz") else "moment"
+                return (self._value(extremes["min"]["value"], quantity),
+                        self._value(extremes["max"]["value"], quantity))
         raise KeyError(f"sin extremos de {force!r}; use N, Vy, Vz, T, My o Mz")
 
 
 class ShellResults(_View[ResultShell]):
-    """Fuerzas por metro de ancho de un elemento de muro o losa."""
+    """Fuerzas por unidad de ancho de un elemento de muro o losa."""
 
     __slots__ = ()
 
@@ -107,14 +155,16 @@ class ShellResults(_View[ResultShell]):
     @property
     def points(self) -> list[tuple[float, ...]]:
         """(Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy) en el centro y en las esquinas."""
-        return [tuple(point["resultants"]) for point in self.data["points"]]
+        return [_values(self._scale, point["resultants"], _SHELL)
+                for point in self.data["points"]]
 
 
 class CaseResults:
     """Resultados de un caso o combinación, buscados por id."""
 
-    def __init__(self, data: ResultCase) -> None:
+    def __init__(self, data: ResultCase, scale: Scale | None = None) -> None:
         self.data = data
+        self._scale = scale
         self._indices: dict[str, dict[int, object]] = {}
 
     def _find(self, key: str, id: int) -> object:
@@ -129,31 +179,45 @@ class CaseResults:
 
     def node(self, id: int) -> NodeResults:
         """Resultados de un nudo; KeyError si no existe."""
-        return NodeResults(cast(ResultNode, self._find("nodes", id)))
+        return NodeResults(cast(ResultNode, self._find("nodes", id)), self._scale)
 
     def member(self, id: int) -> MemberResults:
         """Resultados de una barra o un resorte; KeyError si no existe."""
-        return MemberResults(cast(ResultMember, self._find("members", id)))
+        return MemberResults(cast(ResultMember, self._find("members", id)), self._scale)
 
     def shell(self, id: int) -> ShellResults:
         """Resultados de un elemento de muro o losa; KeyError si no existe."""
-        return ShellResults(cast(ResultShell, self._find("shells", id)))
+        return ShellResults(cast(ResultShell, self._find("shells", id)), self._scale)
 
     @property
     def nodes(self) -> list[NodeResults]:
-        return [NodeResults(node) for node in self.data["nodes"]]
+        return [NodeResults(node, self._scale) for node in self.data["nodes"]]
 
     @property
     def members(self) -> list[MemberResults]:
-        return [MemberResults(member) for member in self.data["members"]]
+        return [MemberResults(member, self._scale) for member in self.data["members"]]
 
     @property
     def shells(self) -> list[ShellResults]:
-        return [ShellResults(shell) for shell in self.data.get("shells", [])]
+        return [ShellResults(shell, self._scale) for shell in self.data.get("shells", [])]
+
+
+def _shape(nodes: Sequence[ResultNode], scale: Scale | None, factor: float) -> list[NodeResults]:
+    """Una forma no tiene tamaño propio: traslaciones por factor y el resto en proporción."""
+    if scale is None:
+        return [NodeResults(node) for node in nodes]
+    factor = scale.units.to_si(factor, "length")
+
+    def scaled(values: Sequence[float], quantities: Sequence[Quantity]) -> list[float]:
+        return [value * factor for value in _values(scale, values, quantities)]
+
+    # Copias ya convertidas, sin otra escala.
+    return [NodeResults({**node, "displacements": scaled(node["displacements"], _MOTION),
+                         "reactions": scaled(node["reactions"], _ACTION)}) for node in nodes]
 
 
 class Mode(_View[ResultMode]):
-    """Modo de vibración, con forma normalizada a masa modal unitaria."""
+    """Modo de vibración, con masa modal unitaria en la unidad de masa de los resultados."""
 
     __slots__ = ()
 
@@ -168,12 +232,23 @@ class Mode(_View[ResultMode]):
 
     @property
     def shape(self) -> list[NodeResults]:
-        return [NodeResults(node) for node in self.data["shape"]]
+        return _shape(self.data["shape"], self._scale, self._mass_root)
+
+    @property
+    def _mass_root(self) -> float:
+        return 1.0 if self._scale is None else math.sqrt(self._scale.units.to_si(1.0, "mass"))
 
     @property
     def participation(self) -> list[ResultParticipation]:
         """Masa efectiva y acumulada, una entrada por dirección."""
-        return self.data["participation"]
+        if self._scale is None:
+            return self.data["participation"]
+        return [{**p, "total_mass": self._value(p["total_mass"], "mass"),
+                 "free_mass": self._value(p["free_mass"], "mass"),
+                 "factor": p["factor"] / self._mass_root,
+                 "effective_mass": self._value(p["effective_mass"], "mass"),
+                 "cumulative_effective_mass": self._value(p["cumulative_effective_mass"], "mass")}
+                for p in self.data["participation"]]
 
 
 class BucklingMode(_View[ResultBuckling_mode]):
@@ -189,7 +264,7 @@ class BucklingMode(_View[ResultBuckling_mode]):
     @property
     def shape(self) -> list[NodeResults]:
         """Forma, sin magnitud física."""
-        return [NodeResults(node) for node in self.data["shape"]]
+        return _shape(self.data["shape"], self._scale, 1.0)
 
 
 class Envelope(_View[ResultEnvelope]):
@@ -204,9 +279,9 @@ class Envelope(_View[ResultEnvelope]):
 
     @property
     def nodes(self) -> list[NodeResults]:
-        return [NodeResults(node) for node in self.data["nodes"]]
+        return [NodeResults(node, self._scale) for node in self.data["nodes"]]
 
     @property
     def base_shear(self) -> float:
-        """Cortante basal, N."""
-        return self.data["base_shear"]
+        """Cortante basal."""
+        return self._value(self.data["base_shear"], "force")

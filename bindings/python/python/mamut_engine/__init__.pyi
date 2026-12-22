@@ -33,6 +33,7 @@ from .facade import (
     version as version,
 )
 from .structure import Structure as Structure
+from .units import UnitsWarning as UnitsWarning
 from .views import (
     BucklingMode as BucklingMode,
     CaseResults as CaseResults,
@@ -56,7 +57,7 @@ from .types import (
 __version__: str
 __all__ = [
     "Structure", "BucklingMode", "CaseResults", "Envelope", "MemberResults", "Mode",
-    "NodeResults", "ShellResults",
+    "NodeResults", "ShellResults", "UnitsWarning",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",
     "EngineError", "InternalEngineError", "InvalidInputError", "NotConverged",

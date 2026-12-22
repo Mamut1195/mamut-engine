@@ -128,7 +128,7 @@ class PrepareTemperatureTest(unittest.TestCase):
         self.assertEqual(elongation, 3.0)
         model = bar([thermal("T", [])], [])
         results = engine.run(model)
-        self.assertEqual(results.status, "ok")
+        self.assertEqual(results.status, "warning")  # El alargamiento supera la barra.
         self.assert_within(ux_of(results.data["cases"][0], 2), elongation, "run Ux")
         self.assert_prepare_matches_run(model)
         prepared = engine.prepare(model).displacements()
@@ -153,7 +153,7 @@ class PrepareTemperatureTest(unittest.TestCase):
             [],
         )
         results = engine.run(model)
-        self.assertEqual(results.status, "ok")
+        self.assertEqual(results.status, "warning")  # El alargamiento supera la barra.
         self.assert_within(ux_of(results.data["cases"][0], 2), mechanical, "run mechanical Ux")
         self.assert_within(ux_of(results.data["cases"][1], 2), combined, "run combined Ux")
         self.assert_prepare_matches_run(model)

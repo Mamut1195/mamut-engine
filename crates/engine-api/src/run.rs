@@ -3,6 +3,7 @@ pub(crate) mod advanced;
 pub(crate) mod geo;
 pub(crate) mod nonlinear;
 mod prepared;
+mod scale;
 pub(crate) mod static_linear;
 mod temperature;
 use crate::analysis_input::Analysis;
@@ -343,6 +344,9 @@ fn execute(
         total,
         cases: &[],
     })?;
+    if let Some(warning) = scale::displacements(&execution, document) {
+        push_diagnostic(document, warning);
+    }
     step(cancel, progress, "serialization", total, total)
 }
 
@@ -671,6 +675,8 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-I-CANCELLED" => Some("Cooperative cancellation requested between stages, before combine/factorize for each consolidation interval, between blocks of up to 16 columns in its reference factorization, or before each substep. Partial responses are not emitted."),
         "API-W-COMBINED-PRESCRIBED" => Some("Follow-up #85: prescribed displacements in a combination are the sum of factor·δ, including a single weighted settlement. Check the explicit factor; multiple nonzero settlement cases are rejected."),
         "API-W-DIAPHRAGM-RECOVERY" => Some("Follow-up #84: recovery with diaphragms lacks domain test coverage. Check equilibrium and results before using them."),
+        "API-W-INPUT-SCALE" => Some("A material or a section has a value that no structure has, almost always because of its units: E below 1e9 Pa, rho above 22600 kg/m³, or an inertia too large for the size of the model. The input is SI: N, m, Pa, and kg. The results are those of the values received."),
+        "API-W-LARGE-DISPLACEMENT" => Some("A node moves more than the size of the whole model, so a linear analysis does not describe it. Check the units of E, inertias, and loads, which are Pa, m⁴, and N, and then the supports."),
         "API-W-MASS-PROJECTION" => Some("#86: load-to-mass conversion rejects any negative projection, without tolerance; gravity not aligned with the axes may cause rejection due to rounding."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
         _ => None,
@@ -830,5 +836,6 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
             Ok(_) => {}
         }
     }
+    diagnostics.extend(scale::inputs(e));
     diagnostics
 }

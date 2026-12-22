@@ -58,6 +58,10 @@ API pública:
   `static_linear()`, `modal()`, `response_spectrum()`, `p_delta()`, `buckling()` y
   `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
   caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
+  `with_units(UnitSystem)` elige las unidades de los números y de `Results`; el
+  documento y `to_json()` siguen en SI. `UnitSystem::read("200 GPa", Dimension::STRESS)`
+  lee un valor con su unidad y rechaza otra magnitud con ENG-E-0010. El catálogo está
+  en `engine_core::units`.
 
 `engine-input/1` exige los campos de su [esquema](schemas/engine-input-1.json):
 `schema`, `units: "SI"`, `model`, `cases`, `combinations`, `analyses`, `options`.
@@ -315,6 +319,16 @@ estaciones, como define engine-analysis; no se prometen nuevos extremos crítico
 interiores propios de la combinación. No hay declaraciones de envolventes en
 engine-input/1 para linearStatic; en ese método `envelopes` y `modes` son `[]`
 y `convergence` es null.
+
+Dos avisos señalan posibles errores de unidades, en cualquier entrada. Dan status
+warning y salida 1, y no cambian los resultados:
+
+- `API-W-INPUT-SCALE`, también en `validate`: ley de una barra o lámina con E entre 1e4
+  y 1e9 Pa o rho mayor que 22600 kg/m³, o sección con un radio de giro mayor que el
+  modelo. E menor que 1e4 Pa no avisa, porque es usual en ejemplos sin unidades.
+- `API-W-LARGE-DISPLACEMENT`: un nudo se traslada más que la diagonal del modelo en un
+  caso, combinación o envolvente. No se comprueba en `nonlinearStatic`, `modal` ni
+  `buckling.linear`.
 
 Los seguimientos de J4 permanecen abiertos:
 

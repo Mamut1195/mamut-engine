@@ -1,5 +1,5 @@
 //! Models written with functions, against closed solutions.
-use engine_api::{input_sha256, Dof, Force, Spectrum, Structure};
+use engine_api::{input_sha256, Dimension, Dof, Force, Spectrum, Structure, UnitSystem};
 use engine_core::math;
 use serde_json::json;
 use std::f64::consts::PI;
@@ -78,6 +78,208 @@ fn document_is_the_one_that_python_builds() -> Checked {
         1e-9,
     );
     assert_eq!(results.case("dead").map(|c| c.shells.len()), Some(1));
+    Ok(())
+}
+
+/// `building` written by hand in N and mm.
+fn building_in_millimeters() -> Structure {
+    let mut s = Structure::space().with_units(UnitSystem::NewtonMillimeter);
+    for (id, x, y, z) in [
+        (1, 0.0, 0.0, 0.0),
+        (2, 6e3, 0.0, 0.0),
+        (3, 6e3, 5e3, 0.0),
+        (4, 0.0, 5e3, 0.0),
+        (5, 0.0, 0.0, 3e3),
+        (6, 6e3, 0.0, 3e3),
+        (7, 6e3, 5e3, 3e3),
+        (8, 0.0, 5e3, 3e3),
+        (9, 9e3, 0.0, 0.0),
+    ] {
+        s.node(id, [x, y, z]);
+    }
+    s.material("concrete", &[("E", 25e3), ("G", 10e3)]);
+    s.section(
+        "column",
+        &[("A", 160e3), ("J", 3.6e9), ("Iy", 2.1e9), ("Iz", 2.2e9)],
+    );
+    s.section("brace", &[("A", 2e3)]);
+    for i in 1..=4 {
+        s.member(i, [i, i + 4], "column", "concrete");
+    }
+    s.member(5, [5, 6], "column", "concrete")
+        .offsets([200.0, 0.0, 0.0], [-200.0, 0.0, 0.0])
+        .release_j([false, true, true]);
+    s.member(6, [8, 7], "column", "concrete")
+        .orientation([0.0, 1.0, 1.0]);
+    s.truss(7, [9, 6], "brace", "concrete");
+    s.shell(8, [5, 6, 7, 8], 200.0, "concrete", Some([1.0, 0.0, 0.0]));
+    s.spring(9, &[3], Dof::Rz, 1e9);
+    s.fixed(1).fixed(2).pinned(4).pinned(9);
+    s.support(3, &[Dof::Ux, Dof::Uy, Dof::Uz]);
+    s.node_load("dead", 7, [0.0, 0.0, -5e4, 0.0, 1e6, 0.0]);
+    s.uniform_load("dead", 5, [0.0, 0.0, -8.0]);
+    s.surface_load("dead", 8, [0.0, 0.0, -4e-3]);
+    s.trapezoidal_load("live", 6, [0.25, 0.75], [0.0; 3], [0.0, 0.0, -6.0]);
+    s.point_load("live", 5, 0.5, [0.0, 0.0, -2e4, 0.0, 3e6, 0.0]);
+    s.temperature_load("live", 6, 1e-5, 20.0, [0.0, 0.015]);
+    s.combination("U", &[("dead", 1.25), ("live", 1.5)]);
+    s
+}
+
+fn proportional(actual: &[f64], expected: &[f64], factors: &[f64]) {
+    assert_eq!(
+        (actual.len(), expected.len()),
+        (factors.len(), factors.len())
+    );
+    for ((actual, expected), factor) in actual.iter().zip(expected).zip(factors) {
+        close(Some(*actual), expected * factor, 1e-12);
+    }
+}
+
+#[test]
+fn other_units_give_the_same_document_and_convert_the_results() -> Checked {
+    let (s, reference) = (building_in_millimeters(), building());
+    let analysis = json!({"method": "linearStatic"});
+    assert_eq!(
+        input_sha256(&s.document(analysis.clone()).to_string())?,
+        input_sha256(&reference.document(analysis).to_string())?
+    );
+    let (results, si) = (s.static_linear()?, reference.static_linear()?);
+    assert_eq!(results.units(), UnitSystem::NewtonMillimeter);
+    assert_eq!(results.to_json(), si.to_json());
+    let (case, si) = results
+        .combination("U")
+        .zip(si.combination("U"))
+        .ok_or("U")?;
+    let forces = [1.0, 1.0, 1.0, 1e3, 1e3, 1e3];
+    for (a, b) in case.nodes.iter().zip(&si.nodes) {
+        proportional(
+            &a.displacements,
+            &b.displacements,
+            &[1e3, 1e3, 1e3, 1.0, 1.0, 1.0],
+        );
+        proportional(&a.reactions, &b.reactions, &forces);
+    }
+    for (id, factors) in [
+        (5, [forces, forces].concat()),
+        (7, vec![1.0; 6]),
+        (9, vec![1e3]),
+    ] {
+        let (a, b) = case.member(id).zip(si.member(id)).ok_or("member")?;
+        proportional(&a.end_forces, &b.end_forces, &factors);
+    }
+    let (a, b) = case.member(5).zip(si.member(5)).ok_or("member")?;
+    for (a, b) in a.stations.iter().zip(&b.stations) {
+        proportional(&a.forces, &b.forces, &forces);
+    }
+    for (force, factor) in [(Force::Vz, 1.0), (Force::My, 1e3)] {
+        let (a, b) = a.range(force).zip(b.range(force)).ok_or("range")?;
+        proportional(&[a.0, a.1], &[b.0, b.1], &[factor; 2]);
+    }
+    let (a, b) = case.shell(8).zip(si.shell(8)).ok_or("shell")?;
+    for (a, b) in a.points.iter().zip(&b.points) {
+        proportional(
+            &a.resultants,
+            &b.resultants,
+            &[1e-3, 1e-3, 1e-3, 1.0, 1.0, 1.0, 1e-3, 1e-3],
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn dynamics_and_buckling_in_other_units() -> Checked {
+    // Cantilever of 4 m, EI = 2000 kN·m², with 500 kg and 20 kg·m² at the tip.
+    let column = |units: UnitSystem, meter: f64, newton: f64| {
+        let kilogram = newton / meter; // 1 N = 1 kg·m/s²
+        let mut s = Structure::plane().with_units(units);
+        s.node(1, [0.0; 3]).node(2, [0.0, 4.0 * meter, 0.0]);
+        s.material("m", &[("E", 2e10 * newton / (meter * meter))]);
+        let square = meter * meter;
+        s.section("s", &[("A", square), ("I", 1e-4 * square * square)]);
+        s.member(1, [1, 2], "s", "m");
+        s.fixed(1).allow_experimental();
+        s.node_load("G", 2, [0.0, -1e3 * newton, 0.0, 0.0, 0.0, 0.0]);
+        let mut by_case = s.clone();
+        by_case.mass_from_case("G", 1.0, 9.81 * meter);
+        let (mass, inertia) = (500.0 * kilogram, 20.0 * kilogram * square);
+        s.mass(2, [mass, 0.0, 0.0, 0.0, 0.0, inertia]);
+        (s, by_case, mass, inertia)
+    };
+    let spectrum = |meter: f64| {
+        [Spectrum {
+            direction: [1.0, 0.0, 0.0],
+            points: vec![(0.0, 3.0 * meter), (10.0, 3.0 * meter)],
+            damping: 0.05,
+        }]
+    };
+    let (si, ..) = column(UnitSystem::Si, 1.0, 1.0);
+    for (units, meter, newton) in [
+        (UnitSystem::NewtonMillimeter, 1e3, 1.0),
+        (UnitSystem::TonneForceMeter, 1.0, 1.0 / 9806.65),
+        (UnitSystem::KipInch, 1.0 / 0.0254, 1.0 / 4448.2216152605),
+    ] {
+        let (s, by_case, mass, inertia) = column(units, meter, newton);
+        for (mode, si) in s.modal(2)?.modes.iter().zip(&si.modal(2)?.modes) {
+            let (tip, reference) = (&mode.shape[1], &si.shape[1]);
+            close(mode.period, si.period.ok_or("period")?, 1e-9);
+            let modal_mass = mass * tip.ux() * tip.ux() + inertia * tip.rz() * tip.rz();
+            close(Some(modal_mass), 1.0, 1e-9);
+            close(
+                Some(tip.rz() / tip.ux() * meter),
+                reference.rz() / reference.ux(),
+                1e-9,
+            );
+            close(
+                Some(mode.participation[0].effective_mass),
+                si.participation[0].effective_mass * newton / meter,
+                1e-9,
+            );
+        }
+        let total = by_case.modal(1)?.modes[0].participation[0].effective_mass;
+        close(Some(total), 1e3 / 9.81 * newton / meter, 1e-9);
+        let (a, b) = (
+            s.response_spectrum(2, &spectrum(meter))?,
+            si.response_spectrum(2, &spectrum(1.0))?,
+        );
+        let (a, b) = a.envelopes.last().zip(b.envelopes.last()).ok_or("last")?;
+        close(Some(a.base_shear), b.base_shear * newton, 1e-9);
+        close(Some(a.nodes[1].ux()), b.nodes[1].ux() * meter, 1e-9);
+        let (a, b) = (s.buckling(("G", 1.0), 1)?, si.buckling(("G", 1.0), 1)?);
+        let (a, b) = (&a.buckling_modes()[0], &b.buckling_modes()[0]);
+        close(Some(a.factor), b.factor, 1e-9);
+        close(Some(a.shape[1].rz() * meter), b.shape[1].rz(), 1e-9);
+    }
+    Ok(())
+}
+
+#[test]
+fn likely_unit_mistakes_warn_without_changing_the_results() -> Checked {
+    let units = UnitSystem::Si;
+    let (gpa, mm4) = (Dimension::STRESS, Dimension::INERTIA);
+    for (modulus, inertia, density, expected) in [
+        ("200 GPa", "8e7 mm4", 7850.0, vec![]),
+        ("1 GPa", "8e7 mm4", 22_500.0, vec![]),
+        ("200 MPa", "8e7 mm4", 0.0, vec!["SCALE", "LARGE"]),
+        ("200 Pa", "8e7 mm4", 0.0, vec!["LARGE"]),
+        ("200 GPa", "8000 m4", 78_500.0, vec!["SCALE", "SCALE"]),
+    ] {
+        let mut s = Structure::plane();
+        s.node(1, [0.0; 3]).node(2, [4.0, 0.0, 0.0]).fixed(1);
+        let (e, i) = (units.read(modulus, gpa)?, units.read(inertia, mm4)?);
+        s.material("m", &[("E", e), ("rho", density)]);
+        s.section("s", &[("A", 0.01), ("I", i)]);
+        s.member(1, [1, 2], "s", "m");
+        s.node_load("Q", 2, [0.0, -12e3, 0.0, 0.0, 0.0, 0.0]);
+        let results = s.static_linear()?;
+        let warnings: Vec<_> = results.warnings().collect();
+        assert_eq!(warnings.len(), expected.len(), "{warnings:?}");
+        for (warning, part) in warnings.iter().zip(expected) {
+            assert!(warning.contains(part), "{warning}");
+        }
+        let tip = results.case("Q").and_then(|c| c.node(2)).map(|n| n.uy());
+        close(tip, -12e3 * 64.0 / (3.0 * e * i), 1e-9);
+    }
     Ok(())
 }
 

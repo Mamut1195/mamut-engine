@@ -1,9 +1,10 @@
 """Partes del motor usadas sin crear un modelo, contra soluciones cerradas."""
 import math
+import typing
 import unittest
 
 import mamut_engine as engine
-from mamut_engine import elements, linalg, materials, soils
+from mamut_engine import elements, linalg, materials, soils, units
 
 
 def entries(dense):
@@ -97,6 +98,18 @@ class PartsTest(unittest.TestCase):
                          * math.exp(-((2 * i + 1) * math.pi / 2)**2 * 0.2) for i in range(50))
         self.close(middle.degree, degree, 0.01)
         self.close(last.settlement, mv * 100 * height, 1e-6)
+
+    def test_units(self):
+        for system in typing.get_args(units.UnitSystem):
+            self.assertEqual(tuple(units.table(system)), typing.get_args(units.Quantity))
+        self.assertEqual(units.table("N-mm")["density"], "t/mm³")
+        self.close(units.convert(250, "kgf/cm2", "MPa"), 24.516625)
+        self.close(units.convert(units.read("1 kip", "force", "tonf-m"), "tonf", "lbf"), 1000)
+        self.close(elements.frame2d(E=units.read("200 GPa", "stress"), A=1, I=1)
+                   .stiffness([(0, 0), (4, 0)])[0][0], 50e9)
+        for call in (lambda: units.convert(1, "kN", "kPa"), lambda: units.convert(1, "x", "m"),
+                     lambda: units.read("1 m", "force")):
+            self.assertRaises(engine.InvalidInputError, call)
 
 
 if __name__ == "__main__":

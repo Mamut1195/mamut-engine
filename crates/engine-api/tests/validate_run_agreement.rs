@@ -198,11 +198,11 @@ fn disconnect(mut model: Value) -> Value {
 }
 
 #[test]
-fn error_registry_keeps_thirty_two_codes() {
+fn error_registry_keeps_thirty_four_codes() {
     let registry: Value =
         serde_json::from_str(include_str!("../../../docs/contracts/error-codes-1.json"))
             .expect("error-codes-1");
-    assert_eq!(registry["codes"].as_array().unwrap().len(), 32);
+    assert_eq!(registry["codes"].as_array().unwrap().len(), 34);
 }
 
 #[test]

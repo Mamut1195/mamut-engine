@@ -94,11 +94,23 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
+/// Extreme values solve, with no other warning than those of their size.
+fn solved(outcome: &Outcome, document: &Value) -> bool {
+    let warnings = document["diagnostics"].as_array().unwrap();
+    let expected = if warnings.is_empty() {
+        Status::Ok
+    } else {
+        Status::Warning
+    };
+    outcome.status == expected
+        && warnings
+            .iter()
+            .all(|w| w["code"] == "API-W-INPUT-SCALE" || w["code"] == "API-W-LARGE-DISPLACEMENT")
+}
+
 fn success(input: &Value) -> Value {
     let (outcome, document) = solve(&input.to_string());
-    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
-    assert_eq!(outcome.exit_code(), 0);
-    assert_eq!(document["diagnostics"], json!([]));
+    assert!(solved(&outcome, &document), "{}", outcome.document);
     document
 }
 
@@ -421,7 +433,7 @@ fn extreme_moduli_in_series_have_balanced_response_or_clean_rejection() {
         let input = series_bars(e1, e2);
         let raw = input.to_string();
         let (outcome, document) = solve(&raw);
-        if outcome.status == Status::Ok {
+        if solved(&outcome, &document) {
             equilibrium(&input, &document);
             close(
                 number(&document["cases"][0]["nodes"][2]["displacements"][0]),
@@ -481,7 +493,7 @@ fn h4_reclassification_threshold_is_pinned_on_both_sides() {
 
 #[test]
 fn true_mechanism_still_reports_singular_system() {
-    for (e1, e2) in [(200.0, 200.0), (200.0, 2e6)] {
+    for (e1, e2) in [(200.0, 200.0), (2e10, 2e14)] {
         let mut input = series_bars(e1, e2);
         // Node 3 has no transverse stiffness and its Uy remains free. The
         // positive axial diagonals retain both contributions at these contrasts.

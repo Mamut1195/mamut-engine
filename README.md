@@ -86,11 +86,34 @@ s.node_load("Q", 2, fy=-12e3)
 deflection = s.static_linear().case("Q").node(2).uy
 ```
 
+**Units.** `Structure` uses SI unless you choose another system. Inputs and results are
+then in that system, and the engine still computes in SI:
+
+| Python | Rust `UnitSystem` | Force | Length | Stress | Mass |
+| --- | --- | --- | --- | --- | --- |
+| `"SI"` | `Si` | N | m | Pa | kg |
+| `"kN-m"` | `KilonewtonMeter` | kN | m | kPa | t |
+| `"N-mm"` | `NewtonMillimeter` | N | mm | MPa | t |
+| `"tonf-m"` | `TonneForceMeter` | tonf | m | tonf/m² | tonf·s²/m |
+| `"kip-in"` | `KipInch` | kip | in | ksi | kip·s²/in |
+
+A value can also carry its own unit. A unit of another quantity is an error:
+
+```python
+s = me.Structure(dim=2, units="kN-m")
+s.material("steel", E="200 GPa")           # E="200 kN" raises InvalidInputError
+s.section("beam", A=0.01, I="8000 cm4")
+```
+
+In Rust: `Structure::plane().with_units(units)` and `units.read("200 GPa", Dimension::STRESS)?`.
+JSON and TOML are always in SI. Every input, including those two, warns about values that
+suggest a unit mistake, such as E in MPa or a displacement larger than the structure.
+
 `Structure` also runs `modal`, `response_spectrum`, `p_delta`, and `buckling`; its `run`
 accepts any entry of the `engine-input/1` schema. `me.run` still takes a `dict` or JSON.
 
-Parts that work without a model: `mamut_engine.elements`, `.materials`, `.soils`, and
-`.linalg`. They come in the same package.
+Parts that work without a model: `mamut_engine.elements`, `.materials`, `.soils`,
+`.linalg`, and `.units`. They come in the same package.
 
 ```python
 from mamut_engine import elements, materials

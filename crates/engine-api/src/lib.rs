@@ -42,6 +42,7 @@ pub use run::{
     Status,
 };
 
+pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
 pub use structure::{MemberOptions, Spectrum, Structure};
 
