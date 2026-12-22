@@ -77,7 +77,9 @@
         "orientation": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
         "release_i": {"oneOf": [{"type": "boolean"}, {"type": "array", "items": {"type": "boolean"}, "minItems": 3, "maxItems": 3}], "description": "Local z moment in D2; local [T,My,Mz] in D3. Euler only."},
         "release_j": {"oneOf": [{"type": "boolean"}, {"type": "array", "items": {"type": "boolean"}, "minItems": 3, "maxItems": 3}]},
-        "winkler": {"$ref": "#/$defs/winkler"}
+        "winkler": {"$ref": "#/$defs/winkler"},
+        "offset_i": {"$ref": "#/$defs/vector3", "description": "Rigid arm: global vector from the first node to the start of the deformable part, m. Z must be 0 in D2. Frames only. Loads, stations and end forces refer to the deformable part."},
+        "offset_j": {"$ref": "#/$defs/vector3", "description": "Rigid arm at the second node, from the node to the end of the deformable part, m."}
       }
     },
     "parameter": {

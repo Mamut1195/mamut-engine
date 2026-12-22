@@ -622,6 +622,8 @@ fn parse_members(
                 "release_i",
                 "release_j",
                 "winkler",
+                "offset_i",
+                "offset_j",
             ],
             &pointer,
         )?;
@@ -717,6 +719,11 @@ fn parse_members(
         }
         if let Some(winkler) = winkler {
             body["winkler"] = winkler;
+        }
+        for key in ["offset_i", "offset_j"] {
+            if let Some(value) = table.get(key) {
+                body[key] = expect_vec3(value, &pointer)?;
+            }
         }
         members.push(MemberRec { id, body });
     }
@@ -2351,6 +2358,8 @@ fn write_members(
                 "release_i",
                 "release_j",
                 "winkler",
+                "offset_i",
+                "offset_j",
             ],
             &pointer,
         )?;
@@ -2431,6 +2440,11 @@ fn write_members(
                 ));
             }
             out.entry("winkler", &json_winkler(winkler, from_dim, &pointer)?);
+        }
+        for key in ["offset_i", "offset_j"] {
+            if let Some(value) = member.get(key) {
+                out.entry(key, &format_vec3_text(json_vec3(value, &pointer)?)?);
+            }
         }
     }
     out.aliases.covers(AliasKind::Member, &seen)?;
@@ -5345,6 +5359,7 @@ from = 1
 to = 2
 section = "s"
 law = "elastic"
+offset_i = [0.25, 0, 0]
 [sections.s]
 A = 2
 I = 3
@@ -5389,6 +5404,10 @@ method = "linearStatic"
         assert_eq!(case["temperature_loads"][0]["gradient_y_kelvin_per_m"], 2.5);
         let toml = json_to_toml(&json).unwrap();
         assert_eq!(toml_to_json(&toml).unwrap(), json);
+        assert_eq!(
+            value["model"]["members"][0]["offset_i"],
+            json!([0.25, 0, 0])
+        );
         assert!(!toml.contains("force_per_length_start"));
         for (from, to) in [("position = 0.5\n", ""), ("start = 0.25", "begin = 0.25")] {
             assert!(toml_to_json(&source.replace(from, to)).is_err());

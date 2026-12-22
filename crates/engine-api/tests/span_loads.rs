@@ -339,6 +339,102 @@ fn shear_lowers_the_buckling_load_of_a_cantilever() {
 }
 
 #[test]
+fn rigid_arms_match_statics_and_a_shorter_beam() {
+    let (e, inertia, tip, arm) = (2e11, 3e-4, -30_000.0, 0.6);
+    for (spatial, dof, axis, turn) in [(false, "Uy", 1, 5), (true, "Uz", 2, 4)] {
+        let case = json!({"name": "T", "loads": [
+            {"node": 2, "values": [{"dof": dof, "value": tip}]}]});
+        let mut input = beam(spatial, [true, false], false, case);
+        input["model"]["supports"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(1);
+        input["model"]["supports"][0]["restrained"] = input["model"]["nodes"][0]["dofs"].clone();
+        input["model"]["members"][0]["offset_i"] = json!([arm, 0, 0]);
+        let document = solve(&input);
+        let case = &document["cases"][0];
+        let free = L - arm;
+        let deflection = case["nodes"][1]["displacements"][axis].as_f64().unwrap();
+        let expected = tip * free * free * free / (3.0 * e * inertia);
+        assert!((deflection / expected - 1.0).abs() < 1e-12);
+        // The support takes the moment at the node; the member, the one at its end.
+        close(
+            case["nodes"][0]["reactions"][turn].as_f64().unwrap().abs(),
+            -tip * L,
+        );
+        let stations = &case["members"][0]["stations"];
+        close(moment(spatial, &stations[0]).abs(), -tip * free);
+    }
+    // Uniform load between eccentric ends: the zero of shear is at the middle of the free part.
+    let mut input = beam(
+        false,
+        [true, true],
+        false,
+        json!({"name": "W", "loads": [],
+        "member_loads": [{"member": 1, "force_per_length": [0, Q, 0], "moment_per_length": [0, 0, 0]}]}),
+    );
+    input["model"]["members"][0]["offset_i"] = json!([arm, 0.3, 0]);
+    input["model"]["members"][0]["offset_j"] = json!([-arm, 0.3, 0]);
+    let document = solve(&input);
+    let free = L - 2.0 * arm;
+    let (max, at) = extreme(&document["cases"][0]["members"][0], "Mz", "max");
+    close(max, -Q * free * free / 24.0);
+    close(at, 0.5);
+}
+
+#[test]
+fn a_rigid_arm_on_top_of_a_column_lowers_its_buckling_load() {
+    let (e, inertia, arm) = (2e11, 3e-4, 1.0);
+    let parts = 16;
+    let free = L - arm;
+    let mut input = beam(
+        false,
+        [true, false],
+        false,
+        json!({"name": "N", "loads": [
+        {"node": parts + 1, "values": [{"dof": "Ux", "value": -1000.0}]}]}),
+    );
+    let dofs = json!(["Ux", "Uy", "Rz"]);
+    input["model"]["nodes"] = (0..=parts)
+        .map(|i| {
+            let x = if i == parts {
+                L
+            } else {
+                free * f64::from(i) / f64::from(parts)
+            };
+            json!({"id": i + 1, "dim": "D2", "dofs": dofs, "coordinates": [x, 0, 0]})
+        })
+        .collect();
+    input["model"]["members"] = (1..=parts)
+        .map(|i| json!({"id": i, "nodes": [i, i + 1], "section": "s", "law": "m"}))
+        .collect();
+    input["model"]["members"][parts as usize - 1]["offset_j"] = json!([-arm, 0, 0]);
+    input["model"]["supports"] = json!([{"id": "a", "node": 1, "restrained": dofs}]);
+    input["analyses"] = json!([{"method": "buckling.linear", "options":
+        {"mode_count": 1, "reference": {"case": "N", "factor": 1.0}}}]);
+    input["options"]["allow_experimental"] = json!(true);
+    let factor = solve(&input)["buckling"]["modes"][0]["eigenvalue"]
+        .as_f64()
+        .unwrap();
+    // y = δ(1 − cos kx) and y + a·y′ = δ at the arm: k·a·sin(k·l) = cos(k·l).
+    let (mut low, mut high) = (0.0, std::f64::consts::FRAC_PI_2 / free);
+    for _ in 0..60 {
+        let k = (low + high) / 2.0;
+        let (sin, cos) = math::sin_cos(k * free);
+        if k * arm * sin < cos {
+            low = k
+        } else {
+            high = k
+        }
+    }
+    let expected = e * inertia * low * low / 1000.0;
+    assert!(
+        (factor / expected - 1.0).abs() < 1e-5,
+        "{factor} != {expected}"
+    );
+}
+
+#[test]
 fn invalid_positions_members_and_elements_are_rejected_not_omitted() {
     let rejected = |input: &Value, code: &str| {
         let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
@@ -365,4 +461,7 @@ fn invalid_positions_members_and_elements_are_rejected_not_omitted() {
         .remove("release_j");
     input["model"]["sections"][0]["properties"] = json!([{"name": "A", "value": 0.02}]);
     rejected(&input, "ENG-E-0013");
+    input["cases"][0] = json!({"name": "P", "loads": []});
+    input["model"]["members"][0]["offset_i"] = json!([0.1, 0, 0]);
+    rejected(&input, "Rigid offsets need a frame");
 }

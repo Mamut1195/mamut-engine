@@ -233,6 +233,12 @@ no se incorpora automáticamente rho a la matriz de masa). `orientation` es el v
 local, explícito para frame3d, no nulo ni paralelo al miembro. La fachada no
 expone liberaciones ni elementos no lineales en este incremento.
 
+`offset_i` y `offset_j` son brazos rígidos opcionales: el vector global, en m, desde
+cada nudo hasta el extremo de la parte que se deforma. Sirven para el tamaño real de
+los nudos y para uniones desplazadas. Las cargas, las estaciones, las liberaciones y
+las fuerzas de extremo se refieren a la parte deformable; sobre el brazo no actúa
+carga. Las cerchas los rechazan con `ENG-E-0013`.
+
 Cada caso tiene `loads` nodales y, opcionalmente, `member_loads` uniformes:
 `{member, force_per_length: [qx,qy,qz], moment_per_length: [mx,my,mz]}` en ejes
 globales, N/m y N·m/m. Se suman múltiples cargas sobre un miembro. La misma

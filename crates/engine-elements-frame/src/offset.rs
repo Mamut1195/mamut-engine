@@ -1,0 +1,235 @@
+//! Rigid arms between the nodes and the ends of a two-node frame member.
+use crate::{finite, invalid, vector};
+use engine_contracts::{Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad};
+use engine_core::math;
+use engine_core::{ContractId, Dof, EResult, Real};
+use engine_linalg::DMat;
+
+/// Member whose deformable part starts and ends away from its nodes.
+///
+/// Each arm is the global vector from the node to the end of the deformable part, in
+/// meters. It moves as a rigid body with its node: u_end = u + θ×d. The kind, the
+/// loads, the stations, and the end actions are those of the inner element, so they
+/// refer to the deformable part; no load acts on the arms. Works for D2 and D3 frames.
+/// Derivation in provenance/ENG-ELM-007.md.
+pub struct RigidOffsets {
+    inner: Box<dyn Element>,
+    arms: [[Real; 3]; 2],
+}
+
+impl RigidOffsets {
+    /// ENG-E-0010 unless the element has two nodes with all the DOFs of its dimension;
+    /// ENG-E-0008 for nonfinite arms.
+    pub fn new(inner: Box<dyn Element>, arms: [[Real; 3]; 2]) -> EResult<Self> {
+        for arm in &arms {
+            vector(arm, 3, "Rigid arm (m)")?;
+        }
+        match (inner.n_nodes(), inner.dofs_per_node().len()) {
+            (2, 3) if arms[0][2] != 0.0 || arms[1][2] != 0.0 => {
+                Err(invalid("Rigid arm: D2 requires Z=0."))
+            }
+            (2, 3 | 6) => Ok(Self { inner, arms }),
+            _ => Err(invalid("Rigid arms require a two-node frame.")),
+        }
+    }
+
+    fn ends(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<[Real; 3]>> {
+        if ctx.coords.len() != 2 {
+            return Err(invalid("Rigid arms require two coordinates."));
+        }
+        let mut ends = ctx.coords.to_vec();
+        for (end, arm) in ends.iter_mut().zip(self.arms) {
+            for (x, d) in end.iter_mut().zip(arm) {
+                *x = finite(*x + d, "End of the rigid arm (m)")?;
+            }
+        }
+        Ok(ends)
+    }
+
+    /// `[row, column, coefficient]` of u_end = u + θ×d, besides the identity.
+    fn couplings(&self) -> Vec<(usize, usize, Real)> {
+        let n = self.inner.dofs_per_node().len();
+        let mut out = Vec::new();
+        for (start, [x, y, z]) in [0, n].into_iter().zip(self.arms) {
+            let local: &[(usize, usize, Real)] = if n == 3 {
+                &[(0, 2, -y), (1, 2, x)]
+            } else {
+                &[
+                    (0, 4, z),
+                    (0, 5, -y),
+                    (1, 5, x),
+                    (1, 3, -z),
+                    (2, 3, y),
+                    (2, 4, -x),
+                ]
+            };
+            out.extend(local.iter().map(|&(r, c, v)| (start + r, start + c, v)));
+        }
+        out
+    }
+
+    fn at_ends(&self, u: &[Real]) -> EResult<Vec<Real>> {
+        vector(u, 2 * self.inner.dofs_per_node().len(), "u_e (m/rad)")?;
+        let mut out = u.to_vec();
+        for (r, c, v) in self.couplings() {
+            out[r] = finite(out[r] + v * u[c], "End displacement")?;
+        }
+        Ok(out)
+    }
+
+    fn at_nodes(&self, f: &[Real]) -> EResult<Vec<Real>> {
+        let mut out = f.to_vec();
+        for (r, c, v) in self.couplings() {
+            out[c] = finite(out[c] + v * f[r], "Nodal moment")?;
+        }
+        Ok(out)
+    }
+
+    /// Tᵀ M T, mirrored so that rounding keeps it exactly symmetric.
+    fn project(&self, m: &DMat) -> EResult<Vec<Real>> {
+        let n = m.rows();
+        let mut out = m.values().to_vec();
+        for (r, c, v) in self.couplings() {
+            for i in 0..n {
+                out[n * i + c] += v * m.values()[n * i + r];
+            }
+        }
+        let half = out.clone();
+        for (r, c, v) in self.couplings() {
+            for j in 0..n {
+                out[n * c + j] += v * half[n * r + j];
+            }
+        }
+        for i in 0..n {
+            for j in 0..i {
+                out[n * i + j] = out[n * j + i];
+            }
+        }
+        Ok(out)
+    }
+
+    fn matrix(m: &DMat, values: Vec<Real>) -> EResult<DMat> {
+        DMat::new(m.rows(), m.rows(), values)
+    }
+}
+
+impl Element for RigidOffsets {
+    fn kind(&self) -> &'static str {
+        self.inner.kind()
+    }
+    fn contract(&self) -> ContractId {
+        self.inner.contract()
+    }
+    fn n_nodes(&self) -> usize {
+        self.inner.n_nodes()
+    }
+    fn dofs_per_node(&self) -> &'static [Dof] {
+        self.inner.dofs_per_node()
+    }
+    fn state_len(&self) -> usize {
+        self.inner.state_len()
+    }
+    fn initial_state(&self) -> Vec<Real> {
+        self.inner.initial_state()
+    }
+    fn span(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<[Real; 3]>> {
+        self.ends(ctx)
+    }
+    fn respond(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+    ) -> EResult<ElementResponse> {
+        let coords = self.ends(ctx)?;
+        let mut response = self.inner.respond(
+            &ElementCtx {
+                coords: &coords,
+                ..*ctx
+            },
+            &self.at_ends(u_e)?,
+            committed,
+        )?;
+        response.internal_force = self.at_nodes(&response.internal_force)?;
+        let values = self.project(&response.tangent)?;
+        response.tangent = Self::matrix(&response.tangent, values)?;
+        Ok(response)
+    }
+    fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        self.inner
+            .mass(&ctx, kind)?
+            .map(|m| Self::matrix(&m, self.project(&m)?))
+            .transpose()
+    }
+    fn geometric_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+    ) -> EResult<Option<DMat>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        let u = self.at_ends(u_e)?;
+        let Some(m) = self.inner.geometric_stiffness(&ctx, &u, committed)? else {
+            return Ok(None);
+        };
+        let mut values = self.project(&m)?;
+        // Axial force on the deformable part, as a global vector at end j.
+        let force = self.inner.respond(&ctx, &u, committed)?.internal_force;
+        let n = self.inner.dofs_per_node().len();
+        let axes = if n == 3 { 2 } else { 3 };
+        let delta: [Real; 3] = std::array::from_fn(|a| coords[1][a] - coords[0][a]);
+        let length = math::hypot(math::hypot(delta[0], delta[1]), delta[2]);
+        let axis = delta.map(|d| d / length);
+        let axial: Real = (0..axes).map(|a| force[n + a] * axis[a]).sum();
+        // The arm turns with its node: its end moves ½θ×(θ×d) more, against that force.
+        for (end, (sign, d)) in [-1.0, 1.0].into_iter().zip(self.arms).enumerate() {
+            let f = axis.map(|a| sign * axial * a);
+            let dot: Real = f.iter().zip(d).map(|(f, d)| f * d).sum();
+            let start = end * n + axes;
+            for i in 0..n - axes {
+                for j in 0..n - axes {
+                    let mut value = if i == j { -dot } else { 0.0 };
+                    if n == 6 {
+                        value += 0.5 * (f[i] * d[j] + f[j] * d[i]);
+                    }
+                    let cell = &mut values[2 * n * (start + i) + start + j];
+                    *cell = finite(*cell + value, "Kg of the rigid arm")?;
+                }
+            }
+        }
+        Ok(Some(Self::matrix(&m, values)?))
+    }
+    fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        self.at_nodes(&self.inner.load_vector(&ctx, load)?)
+    }
+    fn recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+        stations: &[Real],
+    ) -> EResult<ElementOutput> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        self.inner
+            .recover(&ctx, &self.at_ends(u_e)?, committed, loads, stations)
+    }
+}

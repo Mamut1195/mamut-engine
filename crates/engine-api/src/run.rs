@@ -478,6 +478,14 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
                 &JsonValue::Object(fields),
                 &ModelView { dim, nodes: &nodes },
             )?;
+            let element = if beam.offsets == [[0.0; 3]; 2] {
+                element
+            } else {
+                Box::new(engine_elements_frame::RigidOffsets::new(
+                    element,
+                    beam.offsets,
+                )?)
+            };
             let mut loads: Vec<Vec<_>> = execution
                 .loads
                 .iter()
@@ -749,6 +757,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     if has_temperature
         || e.elements.iter().any(|b| {
             b.winkler.is_some()
+                || b.offsets != [[0.0; 3]; 2]
                 || b.release_i.is_some()
                 || b.release_j.is_some()
                 || matches!(b.kind.as_str(), "frame2d.winkler" | "frame3d.winkler")

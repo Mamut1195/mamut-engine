@@ -96,6 +96,11 @@ pub trait Element: Send + Sync {
     fn initial_state(&self) -> Vec<Real> {
         Vec::new()
     }
+    /// Coordinates between which the element deforms and stations are measured.
+    /// The nodes, unless rigid arms separate them from the ends.
+    fn span(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<[Real; 3]>> {
+        Ok(ctx.coords.to_vec())
+    }
     /// Evaluates TOTAL u_e and COMMITTED state; returns force, tangent, and trial.
     fn respond(
         &self,

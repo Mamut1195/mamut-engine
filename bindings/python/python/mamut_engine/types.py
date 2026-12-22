@@ -80,6 +80,8 @@ class InputMember(InputMemberRequired, total=False):
     release_i: bool | list[bool]
     release_j: bool | list[bool]
     winkler: InputWinkler
+    offset_i: list[float]
+    offset_j: list[float]
 
 class InputParameter(TypedDict):
     """Campos requeridos del contrato InputParameter."""

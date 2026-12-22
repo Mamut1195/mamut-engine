@@ -123,6 +123,10 @@ struct Member {
     release_j: Option<crate::extensions::Release>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     winkler: Option<Object<crate::extensions::Winkler>>,
+    #[serde(default)]
+    offset_i: [f64; 3],
+    #[serde(default)]
+    offset_j: [f64; 3],
 }
 
 // Absence is allowed; explicit null is outside the vector schema.
@@ -331,6 +335,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             release_i: m.release_i.clone(),
             release_j: m.release_j.clone(),
             winkler: m.winkler.as_ref().map(|Object(w)| w.clone()),
+            offsets: [m.offset_i, m.offset_j],
         })
         .collect();
     let loads: Vec<Vec<_>> = input

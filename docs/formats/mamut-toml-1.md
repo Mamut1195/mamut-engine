@@ -134,7 +134,7 @@ La tabla contiene exactamente las 37 definiciones del esquema:
 | method | analysis.method | D | Ocho valores literales del esquema; no se traducen. |
 | model | Hijos en la raíz | R | Se reconstruye model; axes se deriva como Z-up. Sin tabla model ni axes escrito. Colecciones omitidas: vacías. |
 | node | [[nodes]] | R | id, x, y; name opcional y fuera del JSON. coordinates = [x,y,z], z = 0 si falta. dim y dofs locales prevalecen sobre [defaults]; ambos deben quedar definidos. D2 exige z = 0. |
-| member | [[members]] | R | id obligatorio; name opcional y fuera del JSON. from y to forman nodes = [from,to]; section y law son referencias textuales. element, orientation, release_i, release_j y winkler se conservan. element ausente deja al motor sus valores frame2d.euler_elastic o frame3d.euler_elastic según dimensión. |
+| member | [[members]] | R | id obligatorio; name opcional y fuera del JSON. from y to forman nodes = [from,to]; section y law son referencias textuales. element, orientation, release_i, release_j, winkler, offset_i y offset_j se conservan. element ausente deja al motor sus valores frame2d.euler_elastic o frame3d.euler_elastic según dimensión. |
 | parameter | Clave numérica en sección o ley | R | Cada par clave = valor forma {name,value}; no hay lista TOML de parámetros ni sobrescritura de duplicados. Reservas P1 en leyes. |
 | section | `[sections.<nombre>]` | R | El nombre de tabla forma id; sus entradas numéricas forman properties, incluso si la tabla está vacía. |
 | law | `[laws.<nombre>]` | R | El nombre forma name; las entradas numéricas forman parameters. kind, points y mode son metadatos conservados y están prohibidos como nombres de parámetro (P1). Sin kind se conserva la semántica histórica del motor. |
@@ -199,7 +199,7 @@ rotación tiene tres filas de tres números.
 | `[sections.<nombre>]` | Nombres de propiedades dinámicos | Valores numéricos; forman properties. No existe clave envolvente properties. |
 | [laws] | Nombres de ley dinámicos | Cada valor es tabla de ley. "" permitido. |
 | `[laws.<nombre>]` | kind, points, mode y nombres dinámicos de parámetros numéricos | kind, points y mode nunca son parámetros. No existe subtabla params ni parameters. |
-| [[members]] | id, name, from, to, section, law, element, orientation, release_i, release_j, winkler | id, from, to, section, law; name opcional. orientation: tres números. release_i/j: booleano o tres booleanos, según esquema y dimensión. |
+| [[members]] | id, name, from, to, section, law, element, orientation, release_i, release_j, winkler, offset_i, offset_j | id, from, to, section, law; name opcional. orientation, offset_i y offset_j: tres números. release_i/j: booleano o tres booleanos, según esquema y dimensión. |
 | members.winkler | k; o ky, kz | Exactamente una rama: k para D2; ky y kz para D3. Todos ≥ 0. |
 | [[supports]] | id, node, restrained, type | node y exactamente una forma de restricción. id autoasignado si falta. |
 | [[masses]] | id, node, Ux, Uy, Uz, Rx, Ry, Rz | id, node; values se construye incluso si queda vacío. |

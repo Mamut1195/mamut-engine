@@ -49,6 +49,8 @@ pub(crate) struct Beam {
     pub release_i: Option<Release>,
     pub release_j: Option<Release>,
     pub winkler: Option<Winkler>,
+    /// Global vectors from each node to the end of the deformable part, m.
+    pub offsets: [[f64; 3]; 2],
 }
 
 pub(crate) struct Law {
@@ -420,6 +422,12 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             )
         {
             return Err(invalid("Releases are allowed only on elastic Euler beams."));
+        }
+        if beam.offsets != [[0.0; 3]; 2] && beam.kind.starts_with("truss") {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "Rigid offsets need a frame: a truss end cannot turn its arm.",
+            ));
         }
     }
     if let Some(Analysis::Nonlinear { options: Object(o) }) = e.analyses.first() {

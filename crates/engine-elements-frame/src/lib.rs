@@ -57,6 +57,7 @@ mod geometric;
 mod geometry;
 mod loads;
 mod mass;
+mod offset;
 mod recover;
 mod release;
 pub mod span;
@@ -71,6 +72,7 @@ pub use factory::{FrameFactory, WinklerFactory};
 pub use fiber_stations::{
     FiberStationBar, FIBER_STATIONS_EXPERIMENTAL, FIBER_STATION_COUNT, MAX_RECOVER_STATIONS,
 };
+pub use offset::RigidOffsets;
 pub use release::MomentReleases;
 pub use winkler::WinklerFrame2D;
 type Matrix = [[Real; 6]; 6];

@@ -449,7 +449,8 @@ fn recover_member(
         coords: &coords,
         params: m.params,
     };
-    if let [a, b] = coords.as_slice() {
+    let span = m.element.span(&ctx)?;
+    if let [a, b] = span.as_slice() {
         let length = math::hypot(math::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]);
         finite(&[length])?;
         balance.length = balance.length.max(length);
@@ -476,7 +477,7 @@ fn recover_member(
             .first()
             .ok_or_else(|| error("ENG-E-0012", "Recovery has no ends."))?;
         let v_i = first.forces_local[1];
-        let [a, b] = coords.as_slice() else {
+        let [a, b] = span.as_slice() else {
             return Err(error("ENG-E-0012", "Frame2d must have two nodes."));
         };
         let dx = b[0] - a[0];
@@ -731,7 +732,8 @@ pub fn critical_stations(
             }
         }
     }
-    let [a, b] = ctx.coords else {
+    let span = element.span(ctx)?;
+    let [a, b] = span.as_slice() else {
         return Ok(vec![]);
     };
     if breaks.is_empty() {
