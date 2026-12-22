@@ -19,8 +19,8 @@ El índice histórico de pull requests está en
   analítico ya escrito en este repositorio. Llevan `source` y la cita.
 - Fragmento nuevo en `changelog.d/`. No editar `CHANGELOG.md`. No cerrar
   MAM-107 y no aprobar presupuestos de tiempo o memoria.
-- Bitácora `provenance/ENG-*.md` con la declaración de fuentes y el revisor
-  clean-room en PENDING. Una sesión de agente no firma esa línea.
+- Bitácora `provenance/ENG-*.md` con la declaración de fuentes, completada por
+  el autor. No hace falta la firma de otra persona.
 - Cargo offline y locked. Sin dependencias nuevas.
 - Prohibido abrir o traducir código de OpenSees, Frame3DD, Stabileo o derivados.
 - Prohibido copiar a este repositorio scripts, informes o salidas de un

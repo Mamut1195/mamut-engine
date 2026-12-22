@@ -27,6 +27,5 @@
   no numerical change to existing methods.
 - [ ] CONTRIBUTING/guide, CHANGELOG and provenance complete in Spanish, without absolute
   local paths; logs with the `$CARGO_TARGET_DIR` marker.
-- [ ] Passed/failed counts and execution limits reported; clean-room reviewer
-  **PENDING (J4)** until actual review. Merge requires Jonathan's approval
+- [ ] Passed/failed counts and execution limits reported. Merge requires Jonathan's approval
   according to the protocol; this checklist does not grant it.

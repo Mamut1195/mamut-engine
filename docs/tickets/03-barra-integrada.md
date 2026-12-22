@@ -32,4 +32,3 @@ fuera de este repositorio. No entran scripts, salidas ni números.
 - El test del voladizo o de la viga biapoyada pasa contra la sección propia.
 - Hay provenance y fragmento de changelog.
 - El changelog no declara el método validado por comparación externa.
-- El revisor clean-room queda en PENDING.

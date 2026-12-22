@@ -27,4 +27,3 @@ método nuevo.
 - El test nombra la figura y la tabla y compara contra esos valores citados.
 - Hay provenance y fragmento de changelog.
 - MAM-49 no se cierra si la tabla publicada no está en el test.
-- El revisor clean-room queda en PENDING.

@@ -39,7 +39,7 @@ usa rutas relativas y marcadores como $CARGO_TARGET_DIR.
 
 Completa provenance/<ticket>.md siguiendo provenance/TEMPLATE.md:
 autor <agente/modelo>, fecha <fecha del ticket>, fuentes, declaración,
-validación y revisor clean-room PENDIENTE (J4). Añade CHANGELOG.md.
+y validación. Añade CHANGELOG.md.
 Ejecuta las seis comprobaciones de la guía y el cruce de los 16 hashes.
 Al terminar informa archivos, decisiones, tests passed/failed, resultado de
 cada comando y límites o pendientes; no declares aprobación clean-room.

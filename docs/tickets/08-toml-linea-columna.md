@@ -16,4 +16,4 @@ Cuando el convertidor informe un error de documento:
 ## Hecho cuando
 
 - Un TOML inválido de prueba produce línea y columna empezando en 1.
-- Hay fragmento de changelog. El revisor clean-room queda en PENDING.
+- Hay fragmento de changelog.

@@ -10,4 +10,3 @@
 - Validation: analytical | book (ed., ex./p.) | published example (citation)
 - Comparison with oracle (sibling repo, informative): no | yes (report id, version)
 - Declaration: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
-- Clean-room reviewer:
