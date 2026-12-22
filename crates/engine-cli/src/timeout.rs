@@ -128,9 +128,17 @@ impl Timer {
                 }
             })
             .map_err(|_| FailureKind::Internal)?;
+        // A deadline already in the past must stop the run before it starts,
+        // however long the system takes to schedule the thread.
+        let mut thread = Some(thread);
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            if let Some(thread) = thread.take() {
+                let _ = thread.join();
+            }
+        }
         Ok(Self {
             stop,
-            thread: Some(thread),
+            thread,
             expired,
         })
     }
