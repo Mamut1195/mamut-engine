@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any, cast
+from typing import Any, TypeAlias, cast
 
 from .errors import InvalidInputError, Unsupported
 from .types import JSONDocument, JSONValue
@@ -88,17 +88,31 @@ def contract(value: JSONDocument, expected: str) -> None:
         raise Unsupported(f"Contrato no soportado: {value['schema']}", code="ENG-E-0009")
 
 
+_TYPES: dict[str, tuple[type, ...]] = {
+    "object": (dict,), "array": (list,), "string": (str,), "integer": (int,),
+    "number": (int, float), "boolean": (bool,), "null": (type(None),),
+}
+# Ruta como (padre, sufijo): el texto solo se arma si hay un error.
+_Path: TypeAlias = "str | tuple[_Path, str | int]"
+
+
+def _render(path: _Path) -> str:
+    parts: list[str] = []
+    while not isinstance(path, str):
+        path, key = path
+        parts.append(f"[{key}]" if isinstance(key, int) else f".{key}")
+    return path + "".join(reversed(parts))
+
+
 def structure(value: Any, spec: dict[str, Any], root: dict[str, Any],
-              path: str = "$", *, extensions: bool = False) -> None:
+              path: _Path = "$", *, extensions: bool = False) -> None:
     """Subconjunto estructural de los schemas propios; sin resolver referencias externas.
 
     La versión instalada publica la forma de los argumentos, de modo que los
     campos opcionales nuevos no requieren otra lista rígida en la fachada.
     """
-    if "$ref" in spec:
-        structure(value, root["$defs"][spec["$ref"].rsplit("/", 1)[1]], root,
-                  path, extensions=extensions)
-        return
+    while "$ref" in spec:
+        spec = root["$defs"][spec["$ref"].rsplit("/", 1)[1]]
     if "oneOf" in spec:
         for branch in spec["oneOf"]:
             try:
@@ -106,45 +120,48 @@ def structure(value: Any, spec: dict[str, Any], root: dict[str, Any],
                 return
             except InvalidInputError:
                 pass
-        raise invalid("ninguna variante del contrato coincide", path)
+        raise invalid("ninguna variante del contrato coincide", _render(path))
     kind = spec.get("type")
-    kinds = kind if isinstance(kind, list) else [kind]
-    valid = {"object": type(value) is dict, "array": type(value) is list,
-             "string": type(value) is str, "integer": type(value) is int,
-             "number": type(value) in (int, float), "boolean": type(value) is bool,
-             "null": value is None, None: True}
-    if not any(valid[k] for k in kinds):
-        raise invalid(f"tipo requerido: {kind}", path)
+    # type() exacto: bool no se acepta como entero.
+    got = type(value)
+    if kind is not None and not (
+        got in _TYPES[kind] if isinstance(kind, str) else any(got in _TYPES[k] for k in kind)
+    ):
+        raise invalid(f"tipo requerido: {kind}", _render(path))
     if "const" in spec and value != spec["const"]:
-        raise invalid(f"valor requerido: {spec['const']}", path)
+        raise invalid(f"valor requerido: {spec['const']}", _render(path))
     if "enum" in spec and value not in spec["enum"]:
-        raise invalid(f"valor fuera de {spec['enum']}", path)
-    if isinstance(value, str) and "pattern" in spec and re.search(spec["pattern"], value) is None:
-        raise invalid("texto fuera del patrón del contrato", path)
-    if type(value) in (int, float):
-        for key, fails in (("minimum", lambda n: value < n),
-                           ("maximum", lambda n: value > n),
-                           ("exclusiveMinimum", lambda n: value <= n),
-                           ("exclusiveMaximum", lambda n: value >= n)):
-            if key in spec and fails(spec[key]):
-                raise invalid(f"límite {key}: {spec[key]}", path)
-    if isinstance(value, list):
+        raise invalid(f"valor fuera de {spec['enum']}", _render(path))
+    if got is float or got is int:
+        if "minimum" in spec and value < spec["minimum"]:
+            raise invalid(f"límite minimum: {spec['minimum']}", _render(path))
+        if "maximum" in spec and value > spec["maximum"]:
+            raise invalid(f"límite maximum: {spec['maximum']}", _render(path))
+        if "exclusiveMinimum" in spec and value <= spec["exclusiveMinimum"]:
+            raise invalid(f"límite exclusiveMinimum: {spec['exclusiveMinimum']}", _render(path))
+        if "exclusiveMaximum" in spec and value >= spec["exclusiveMaximum"]:
+            raise invalid(f"límite exclusiveMaximum: {spec['exclusiveMaximum']}", _render(path))
+    elif got is str:
+        if "pattern" in spec and re.search(spec["pattern"], value) is None:
+            raise invalid("texto fuera del patrón del contrato", _render(path))
+    elif got is list:
         if len(value) < spec.get("minItems", 0) or len(value) > spec.get("maxItems", len(value)):
-            raise invalid("tamaño de array fuera del contrato", path)
+            raise invalid("tamaño de array fuera del contrato", _render(path))
+        prefix = spec.get("prefixItems", [])
+        items = spec.get("items", {})
         for i, child in enumerate(value):
-            prefix = spec.get("prefixItems", [])
-            child_spec = prefix[i] if i < len(prefix) else spec.get("items", {})
-            structure(child, child_spec, root, f"{path}[{i}]", extensions=extensions)
-    if isinstance(value, dict):
+            structure(child, prefix[i] if i < len(prefix) else items, root, (path, i),
+                      extensions=extensions)
+    elif got is dict:
         for key in spec.get("required", []):
             if key not in value:
-                raise invalid(f"falta campo requerido: {key}", path)
+                raise invalid(f"falta campo requerido: {key}", _render(path))
         props = spec.get("properties", {})
         for key, child in value.items():
             if key in props:
-                structure(child, props[key], root, f"{path}.{key}", extensions=extensions)
+                structure(child, props[key], root, (path, key), extensions=extensions)
             elif spec.get("additionalProperties") is False and not extensions:
-                raise invalid(f"campo desconocido: {key}", path)
+                raise invalid(f"campo desconocido: {key}", _render(path))
         for branch in spec.get("allOf", []):
             condition = branch.get("if", {}).get("properties", {})
             if all(value.get(k) == s.get("const") for k, s in condition.items()):

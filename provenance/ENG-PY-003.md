@@ -339,3 +339,23 @@ of other interpreters/platforms and mypy/pyright retains the already documented
 pending items; existing stub/annotation regressions are run.
 Independent clean-room review **PENDING (J4)**. No changes to protected
 paths, workflows, vendor or numerical results.
+
+## Seguimiento 2026-12-22: coste de leer resultados
+
+- Autor: Amp (claude-opus-5-6), implementador. Fuentes: archivos de este repositorio.
+- `run` lee con `json.loads` el documento que emite la misma biblioteca y comprueba
+  schema y huella. `test_all_fixtures_match_independent_rust_and_roundtrip` sigue
+  pasando cada resultado por `Results.from_json`, que valida el contrato entero.
+- `is_stale` compara la huella JCS sin revalidar: una huella igual identifica la
+  entrada ya validada. Un `str` es inmutable y no se vuelve a comprobar.
+- `structure` arma la ruta del error solo cuando falla. Comparado con la versión
+  anterior en 21 600 documentos alterados al azar: mismo veredicto, mensaje y ruta.
+- No cambia código numérico. Revisor clean-room: **PENDING (J4)**.
+
+Pórtico propio de 250 nudos, mediana de 7, en ms:
+
+| Operación | Estático antes | Estático ahora | Modal antes | Modal ahora |
+| --- | --- | --- | --- | --- |
+| `run` | 431 | 127 | 313 | 148 |
+| `run` y `to_numpy` | 615 | 190 | 430 | 170 |
+| `Results.from_json` | 355 | 167 | 158 | 71 |
