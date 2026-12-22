@@ -186,7 +186,7 @@ fn cantilever(factors: [f64; 2], with_uniform: bool) -> EResult<Vec<CaseResults>
     let q = if with_uniform { -24.0 } else { 0.0 };
     let loads: Vec<_> = [0.0, q, factors[1] * q]
         .into_iter()
-        .map(|q| MemberLoad {
+        .map(|q| MemberLoad::Uniform {
             force_per_length: [0.0, q, 0.0],
             moment_per_length: [0.0; 3],
         })

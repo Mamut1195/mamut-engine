@@ -2,22 +2,58 @@
 use crate::{finite, geometry::Geometry};
 use engine_contracts::MemberLoad;
 use engine_core::{EResult, Real};
+use engine_elements_frame::span::LocalLoad;
 
-pub(crate) fn components(g: &Geometry, load: &MemberLoad) -> EResult<[Real; 6]> {
-    let q = g.local_triplet(load.force_per_length)?;
-    let m = g.local_triplet(load.moment_per_length)?;
+/// Loads of one member: uniform intensities `[q, m]` and the rest, in local axes.
+#[derive(Default)]
+pub(crate) struct Loads {
+    pub uniform: [Real; 6],
+    others: Vec<LocalLoad>,
+}
+impl Loads {
+    pub fn new(g: &Geometry, loads: &[MemberLoad]) -> EResult<Self> {
+        let mut out = Self::default();
+        for load in loads {
+            match LocalLoad::new(load, |v| g.local_triplet(v))? {
+                Some(other) => out.others.push(other),
+                None => {
+                    for (sum, value) in out.uniform.iter_mut().zip(components(g, load)?) {
+                        *sum = finite(*sum + value, "Sum of uniform loads")?;
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+    /// Equivalent nodal forces of all the loads, before releases.
+    /// `rigidity` is `[EA, EIy, EIz]`.
+    pub fn vector(&self, l: Real, rigidity: [Real; 3]) -> EResult<[Real; 12]> {
+        let mut f = local_vector(l, self.uniform)?;
+        for load in &self.others {
+            for (f, value) in f.iter_mut().zip(load.equivalent(l, rigidity)?) {
+                *f = finite(*f + value, "Sum of span loads")?;
+            }
+        }
+        Ok(f)
+    }
+    /// Change of `[N,Vy,Vz,T,My,Mz]` at a station due to the nonuniform loads before it.
+    pub fn before(&self, l: Real, station: Real) -> EResult<[Real; 6]> {
+        let mut sum = [0.0; 6];
+        for load in &self.others {
+            for (sum, value) in sum.iter_mut().zip(load.before(l, station)?) {
+                *sum += value;
+            }
+        }
+        Ok(sum)
+    }
+}
+fn components(g: &Geometry, load: &MemberLoad) -> EResult<[Real; 6]> {
+    let (force, moment) = load.uniform()?;
+    let q = g.local_triplet(force)?;
+    let m = g.local_triplet(moment)?;
     Ok([q[0], q[1], q[2], m[0], m[1], m[2]])
 }
-pub(crate) fn sum(g: &Geometry, loads: &[MemberLoad]) -> EResult<[Real; 6]> {
-    let mut q = [0.0; 6];
-    for load in loads {
-        for (sum, value) in q.iter_mut().zip(components(g, load)?) {
-            *sum = finite(*sum + value, "Sum of uniform loads")?;
-        }
-    }
-    Ok(q)
-}
-pub(crate) fn local_vector(l: Real, [qx, qy, qz, mx, my, mz]: [Real; 6]) -> EResult<[Real; 12]> {
+fn local_vector(l: Real, [qx, qy, qz, mx, my, mz]: [Real; 6]) -> EResult<[Real; 12]> {
     let axial = finite(qx * (l / 2.0), "qx L/2")?;
     let vy = finite(qy * (l / 2.0), "qy L/2")?;
     let vz = finite(qz * (l / 2.0), "qz L/2")?;

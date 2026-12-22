@@ -683,7 +683,7 @@ pub fn check_element(
             }
         }
     }
-    let load = MemberLoad {
+    let load = MemberLoad::Uniform {
         force_per_length: [0.0; 3],
         moment_per_length: [0.0; 3],
     };

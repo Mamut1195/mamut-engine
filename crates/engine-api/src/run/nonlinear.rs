@@ -184,28 +184,21 @@ fn snapshot(
                 &response.internal_force,
             )?;
         }
-        let mut loads = m.loads[case_index].clone();
-        for l in &mut loads {
-            for v in l
-                .force_per_length
-                .iter_mut()
-                .chain(&mut l.moment_per_length)
-            {
-                *v *= factor;
-            }
-        }
+        let loads = m.loads[case_index]
+            .iter()
+            .map(|load| load.scaled(factor))
+            .collect::<Result<Vec<_>, _>>()?;
         let heated = super::temperature::recovery_bar(m, case_index, factor)?;
         let element: &dyn Element = match &heated {
             Some(bar) => bar,
             None => m.element.as_ref(),
         };
-        let out = element.recover(
-            &ctx,
-            &u,
-            state,
-            &loads,
-            &engine_analysis::results::DEFAULT_STATIONS,
-        )?;
+        let mut stations =
+            engine_analysis::results::critical_stations(element, &ctx, &u, state, &loads)?;
+        stations.extend(engine_analysis::results::DEFAULT_STATIONS);
+        stations.sort_by(f64::total_cmp);
+        stations.dedup();
+        let out = element.recover(&ctx, &u, state, &loads, &stations)?;
         let fields = ["N", "Vy", "Vz", "T", "My", "Mz"];
         let mut extremes = Vec::new();
         for (field, name) in fields.iter().enumerate() {

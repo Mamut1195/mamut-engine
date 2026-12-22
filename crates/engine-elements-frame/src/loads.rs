@@ -1,36 +1,95 @@
 //! ∫ Hᵀq + H′ᵀmz dx; local f_eq, fully restrained ends = −f_eq.
-use crate::{finite, geometry::Geometry, unsupported, vector};
+use crate::{finite, geometry::Geometry, span::LocalLoad, unsupported, vector};
 use engine_contracts::MemberLoad;
 use engine_core::{EResult, Real};
 
-pub(crate) fn components(g: &Geometry, load: &MemberLoad) -> EResult<[Real; 3]> {
-    vector(&load.force_per_length, 3, "q global (N/m)")?;
-    vector(&load.moment_per_length, 3, "m global (N)")?;
-    if load.force_per_length[2] != 0.0
-        || load.moment_per_length[0] != 0.0
-        || load.moment_per_length[1] != 0.0
-    {
-        return Err(unsupported(
-            "D2 beam: out-of-plane loads are not supported.",
-        ));
+/// Loads of one member: uniform intensities `[qx,qy,mz]` and the rest, in local axes.
+#[derive(Default)]
+pub(crate) struct Loads {
+    pub uniform: [Real; 3],
+    others: Vec<LocalLoad>,
+}
+impl Loads {
+    pub fn new(g: &Geometry, loads: &[MemberLoad]) -> EResult<Self> {
+        let mut out = Self::default();
+        for load in loads {
+            match plane(g, load)? {
+                Some(other) => out.others.push(other),
+                None => {
+                    for (sum, value) in out.uniform.iter_mut().zip(components(g, load)?) {
+                        *sum = finite(*sum + value, "Sum of uniform loads")?;
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
-    let [qx, qy, _] = load.force_per_length;
+    /// Equivalent nodal forces of all the loads, before releases.
+    pub fn vector(&self, l: Real, [ea, ei]: [Real; 2]) -> EResult<[Real; 6]> {
+        let mut f = local_vector(l, self.uniform)?;
+        for load in &self.others {
+            let all = load.equivalent(l, [ea, 0.0, ei])?;
+            for (f, i) in f.iter_mut().zip([0, 1, 5, 6, 7, 11]) {
+                *f = finite(*f + all[i], "Sum of span loads")?;
+            }
+        }
+        Ok(f)
+    }
+    /// Change of `[N,Vy,Mz]` at a station due to the nonuniform loads before it.
+    pub fn before(&self, l: Real, station: Real) -> EResult<[Real; 3]> {
+        let mut sum = [0.0; 3];
+        for load in &self.others {
+            let all = load.before(l, station)?;
+            for (sum, i) in sum.iter_mut().zip([0, 1, 5]) {
+                *sum += all[i];
+            }
+        }
+        Ok(sum)
+    }
+}
+fn plane(g: &Geometry, load: &MemberLoad) -> EResult<Option<LocalLoad>> {
+    let outside = match load {
+        MemberLoad::Uniform { .. } => return Ok(None),
+        MemberLoad::Trapezoidal {
+            force_per_length_start: a,
+            force_per_length_end: b,
+            ..
+        } => a[2] != 0.0 || b[2] != 0.0,
+        MemberLoad::Point { force, moment, .. } => {
+            force[2] != 0.0 || moment[0] != 0.0 || moment[1] != 0.0
+        }
+        MemberLoad::InitialStrain { curvature, .. } => curvature[0] != 0.0,
+    };
+    if outside {
+        return Err(out_of_plane());
+    }
+    LocalLoad::new(load, |v| {
+        vector(&v, 3, "Span load")?;
+        Ok([
+            finite(g.c * v[0] + g.s * v[1], "x local")?,
+            finite(-g.s * v[0] + g.c * v[1], "y local")?,
+            v[2],
+        ])
+    })
+}
+fn out_of_plane() -> engine_core::EngineError {
+    unsupported("D2 beam: out-of-plane loads are not supported.")
+}
+fn components(g: &Geometry, load: &MemberLoad) -> EResult<[Real; 3]> {
+    let (force, moment) = load.uniform()?;
+    vector(&force, 3, "q global (N/m)")?;
+    vector(&moment, 3, "m global (N)")?;
+    if force[2] != 0.0 || moment[0] != 0.0 || moment[1] != 0.0 {
+        return Err(out_of_plane());
+    }
+    let [qx, qy, _] = force;
     Ok([
         finite(g.c * qx + g.s * qy, "qx local")?,
         finite(-g.s * qx + g.c * qy, "qy local")?,
-        load.moment_per_length[2],
+        moment[2],
     ])
 }
-pub(crate) fn sum(g: &Geometry, loads: &[MemberLoad]) -> EResult<[Real; 3]> {
-    let mut q = [0.0; 3];
-    for load in loads {
-        for (sum, value) in q.iter_mut().zip(components(g, load)?) {
-            *sum = finite(*sum + value, "Sum of uniform loads")?;
-        }
-    }
-    Ok(q)
-}
-pub(crate) fn local_vector(l: Real, [qx, qy, mz]: [Real; 3]) -> EResult<[Real; 6]> {
+fn local_vector(l: Real, [qx, qy, mz]: [Real; 3]) -> EResult<[Real; 6]> {
     let axial = finite(qx * (l / 2.0), "qx L/2")?;
     let shear = finite(qy * (l / 2.0), "qy L/2")?;
     let moment = finite((qy * (l / 12.0)) * l, "qy L²/12")?;

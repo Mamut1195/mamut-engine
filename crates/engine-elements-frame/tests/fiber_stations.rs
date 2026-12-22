@@ -215,7 +215,7 @@ fn zero_displacement_has_zero_force_and_repeat_is_pure() {
         element
             .load_vector(
                 &context,
-                &MemberLoad {
+                &MemberLoad::Uniform {
                     force_per_length: [0.0; 3],
                     moment_per_length: [0.0; 3],
                 },
@@ -264,7 +264,7 @@ fn rejects_bad_history_geometry_stations_and_span_load() {
         element.recover(&context, &[0.0; 6], &state, &[], &[-0.01]),
         "ENG-E-0010",
     );
-    let load = MemberLoad {
+    let load = MemberLoad::Uniform {
         force_per_length: [0.0, -1.0, 0.0],
         moment_per_length: [0.0; 3],
     };

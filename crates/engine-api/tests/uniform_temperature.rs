@@ -97,42 +97,148 @@ fn combination_keeps_the_recovered_thermal_axial() {
     assert_eq!(axial(combined, 0), -48.0);
 }
 
-#[test]
-fn elastic_frame_rejects_uniform_temperature_without_a_formula() {
-    for kind in ["frame2d.euler_elastic", ""] {
-        let mut model = restrained();
-        model["model"]["members"][0]["element"] = json!(kind);
-        model["model"]["members"][1]["element"] = json!(kind);
-        model["model"]["sections"][0]["properties"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"name": "I", "value": 1.0}));
-        model["model"]["nodes"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .for_each(|node| {
-                node["dofs"] = json!(["Ux", "Uy", "Rz"]);
-            });
-        for support in model["model"]["supports"].as_array_mut().unwrap() {
-            if support["node"] != 3 {
-                support["restrained"] = json!(["Ux", "Uy", "Rz"]);
-            }
+/// Heated frame member along X with `held` DOFs at node 2; node 1 is fixed.
+fn heated_frame(dim: &str, held: &[&str], change: Value) -> Value {
+    let spatial = dim == "D3";
+    let dofs = if spatial {
+        json!(["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"])
+    } else {
+        json!(["Ux", "Uy", "Rz"])
+    };
+    let mut member = json!({"id": 1, "nodes": [1, 2], "section": "s", "law": "m"});
+    let mut section = vec![json!({"name": "A", "value": 0.02})];
+    let mut law = vec![
+        json!({"name": "E", "value": 2e11}),
+        json!({"name": "rho", "value": 0}),
+    ];
+    if spatial {
+        member["orientation"] = json!([0, 0, 1]);
+        for (name, value) in [("J", 1e-4), ("Iy", 3e-4), ("Iz", 1e-4)] {
+            section.push(json!({"name": name, "value": value}));
         }
+        law.push(json!({"name": "G", "value": 8e10}));
+    } else {
+        section.push(json!({"name": "I", "value": 1e-4}));
+    }
+    json!({
+        "schema": "engine-input/1", "units": "SI",
+        "model": {
+            "axes": "Z-up",
+            "nodes": [
+                {"id": 1, "dim": dim, "coordinates": [0, 0, 0], "dofs": dofs},
+                {"id": 2, "dim": dim, "coordinates": [4, 0, 0], "dofs": dofs}],
+            "members": [member],
+            "sections": [{"id": "s", "properties": section}],
+            "laws": [{"name": "m", "parameters": law}],
+            "supports": [
+                {"id": "a", "node": 1, "restrained": dofs},
+                {"id": "b", "node": 2, "restrained": held}],
+            "masses": []},
+        "cases": [{"name": "T", "loads": [], "temperature_loads": [change]}],
+        "combinations": [], "analyses": [{"method": "linearStatic"}], "options": {}
+    })
+}
+
+fn near(actual: &Value, expected: f64) {
+    let actual = actual.as_f64().unwrap();
+    assert!(
+        (actual - expected).abs() <= 1e-10 * expected.abs().max(1.0),
+        "{actual} != {expected}"
+    );
+}
+
+#[test]
+fn heated_frames_expand_curve_and_react() {
+    let (alpha, dt, gy, gz, l) = (1.2e-5, 25.0, 40.0, -30.0, 4.0);
+    let change = |z: f64| {
+        json!({"member": 1, "alpha_per_kelvin": alpha, "delta_t_kelvin": dt,
+            "gradient_y_kelvin_per_m": gy, "gradient_z_kelvin_per_m": z})
+    };
+    // Free end: no force. The hot face is the convex one, so the tip moves away from it.
+    let (outcome, document) = document_of(&heated_frame("D3", &[], change(gz)));
+    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+    let u = &document["cases"][0]["nodes"][1]["displacements"];
+    for (axis, expected) in [
+        (0, alpha * dt * l),
+        (1, -alpha * gy * l * l / 2.0),
+        (2, -alpha * gz * l * l / 2.0),
+        (4, alpha * gz * l),
+        (5, -alpha * gy * l),
+    ] {
+        let actual = u[axis].as_f64().unwrap();
+        assert!(
+            (actual - expected).abs() <= 1e-12 * l,
+            "{axis}: {actual} != {expected}"
+        );
+    }
+    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+    for station in document["cases"][0]["members"][0]["stations"]
+        .as_array()
+        .unwrap()
+    {
+        for force in station["forces_local"].as_array().unwrap() {
+            assert!(force.as_f64().unwrap().abs() < 1e-6, "{station}");
+        }
+    }
+    // One free rotation about x only: N = −EAαΔT and M = EI·α·gradient, constant.
+    let held = ["Ux", "Uy", "Uz", "Ry", "Rz"];
+    let (outcome, document) = document_of(&heated_frame("D3", &held, change(gz)));
+    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+    for station in document["cases"][0]["members"][0]["stations"]
+        .as_array()
+        .unwrap()
+    {
+        let forces = &station["forces_local"];
+        near(&forces[0], -2e11 * 0.02 * alpha * dt);
+        near(&forces[4], -2e11 * 3e-4 * alpha * gz);
+        near(&forces[5], 2e11 * 1e-4 * alpha * gy);
+        near(&forces[1], 0.0);
+        near(&forces[2], 0.0);
+    }
+    // Plane frame, propped: M(0) = 1.5·EI·α·gradient.
+    let (outcome, document) = document_of(&heated_frame("D2", &["Uy"], change(0.0)));
+    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+    let stations = &document["cases"][0]["members"][0]["stations"];
+    near(
+        &stations[0]["forces_local"][5],
+        1.5 * 2e11 * 1e-4 * alpha * gy,
+    );
+}
+
+#[test]
+fn a_gradient_needs_a_section_that_bends_in_its_plane() {
+    let mut truss = restrained();
+    truss["cases"][0]["temperature_loads"][0]["gradient_y_kelvin_per_m"] = json!(1.0);
+    let plane = heated_frame(
+        "D2",
+        &["Uy"],
+        json!({"member": 1, "alpha_per_kelvin": 1e-5, "delta_t_kelvin": 1.0,
+            "gradient_z_kelvin_per_m": 1.0}),
+    );
+    for model in [truss, plane] {
         let diagnostics = validate(&model.to_string()).unwrap();
         assert!(
             diagnostics.iter().any(|d| d.code == "ENG-E-0013"),
             "{diagnostics:?}"
         );
-        let (outcome, document) = document_of(&model);
+        let (outcome, _) = document_of(&model);
         assert_eq!(outcome.status, Status::Unsupported, "{}", outcome.document);
-        assert!(document["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|d| d["code"] == "ENG-E-0013"));
-        assert!(document["cases"].as_array().unwrap().is_empty());
     }
+}
+
+#[test]
+fn temperature_is_not_taken_as_mass() {
+    let mut model = heated_frame(
+        "D2",
+        &[],
+        json!({"member": 1, "alpha_per_kelvin": 1e-5, "delta_t_kelvin": 1.0}),
+    );
+    model["cases"][0]["loads"] = json!([{"node": 2, "values": [{"dof": "Uy", "value": -1000.0}]}]);
+    model["analyses"] = json!([{"method": "modal", "options": {
+        "mode_count": 1, "mass_kind": "lumped", "directions": [[0, 1, 0]], "mass_source": {"method": "system_case", "case": "T", "factor": 1.0,
+            "direction": [0, -1, 0], "gravity": 10.0}}}]);
+    let (outcome, _) = document_of(&model);
+    assert_eq!(outcome.status, Status::Unsupported, "{}", outcome.document);
 }
 
 #[test]

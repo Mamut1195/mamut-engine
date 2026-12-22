@@ -2,7 +2,9 @@
 use crate::{
     finite,
     geometry::{multiply, Geometry},
-    invalid, loads, release, stiffness, EulerFrame2D,
+    invalid,
+    loads::Loads,
+    release, stiffness, EulerFrame2D,
 };
 use engine_contracts::{ElementOutput, MemberLoad, StationResult};
 use engine_core::{EResult, Real};
@@ -15,8 +17,9 @@ pub(crate) fn output(
     stations: &[Real],
 ) -> EResult<ElementOutput> {
     let u = g.local_vector(u)?;
-    let q = loads::sum(g, member_loads)?;
-    let f = loads::local_vector(g.length, q)?;
+    let loads = Loads::new(g, member_loads)?;
+    let q = loads.uniform;
+    let f = loads.vector(g.length, [beam.ea, beam.ei])?;
     let recovered = release::displacements(beam, g, &u, &f)?;
     let mut elastic = multiply(&stiffness::local_matrix(beam, g)?, &recovered)?;
     // Double release: condensed bending is EXACTLY zero; the product
@@ -48,10 +51,11 @@ pub(crate) fn output(
             return Err(invalid("Station is outside [0,1]."));
         }
         let x = position * g.length;
-        let n = finite(-ends[0] - q[0] * x, "Station N")?;
-        let v = finite(-ends[1] - q[1] * x, "Station Vy")?;
+        let [dn, dv, dm] = loads.before(g.length, position)?;
+        let n = finite(-ends[0] - q[0] * x + dn, "Station N")?;
+        let v = finite(-ends[1] - q[1] * x + dv, "Station Vy")?;
         let m = finite(
-            -ends[2] + ends[1] * x + (q[1] * (x / 2.0)) * x - q[2] * x,
+            -ends[2] + ends[1] * x + (q[1] * (x / 2.0)) * x - q[2] * x + dm,
             "Station Mz",
         )?;
         out.push(StationResult {

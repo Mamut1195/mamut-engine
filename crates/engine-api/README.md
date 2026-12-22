@@ -158,7 +158,7 @@ a `run`, `validate`, `validate_with`, `input_sha256` y `canonical_json`:
 | `MAX_NODES` | 10 000 | Entradas de model.nodes |
 | `MAX_MEMBERS` | 40 000 | Entradas de model.members |
 | `MAX_CASES` | 64 | Entradas de cases |
-| `MAX_LOADS` | 200 000 | Suma de loads, member_loads y temperature_loads de todos los casos |
+| `MAX_LOADS` | 200 000 | Suma de las cargas de todos los casos |
 | `MAX_COMBINATIONS` | 128 | Entradas de combinations |
 | `MAX_JSON_DEPTH` | 64 | Objetos/arrays abiertos; raíz = 1 |
 | `MAX_JSON_ARRAY_ITEMS` | 16 384 | Entradas de cualquier array sin límite propio en esta tabla |
@@ -238,17 +238,31 @@ colección sin escalar produce `Element::load_vector` para el ensamblado y las
 vistas `MemberRecovery` de **todos** los miembros para `CaseResults::recover`.
 Así se conserva la coherencia exigida por el equilibrio nodal de #69.
 
+Las barras de pórtico, también las Winkler, aceptan además:
+
+- `member_trapezoidal_loads`: `{member, start, end, force_per_length_start,
+  force_per_length_end}`, fuerza que varía linealmente entre dos secciones.
+- `member_point_loads`: `{member, position, force, moment}`, fuerza y momento
+  concentrados.
+
+Las posiciones son x/L desde el nudo i; las fuerzas y momentos van en ejes
+globales. Una carga puntual exige 0 < position < 1: en el extremo es una carga
+nodal. Estas barras añaden estaciones donde empieza, termina o actúa una carga
+y donde N, V o M tienen un extremo. En una carga puntual hay dos estaciones: la
+suya, con los valores antes del salto, y el siguiente número `f64`, con los de
+después. Cerchas y resortes las rechazan con `ENG-E-0013`.
+
 `temperature_loads` es un canal aparte:
-`{member, alpha_per_kelvin, delta_t_kelvin}`, sin gradiente. Solo lo aceptan
-`truss2d.linear` y `truss3d.linear`. Las fuerzas de nudo equivalentes se
-agregan como cargas nodales del caso en el modelo que ensambla el sistema.
+`{member, alpha_per_kelvin, delta_t_kelvin}`. En un pórtico entra como
+deformación inicial y admite `gradient_y_kelvin_per_m` y, en 3D,
+`gradient_z_kelvin_per_m`, en K/m y ejes locales. En `truss2d.linear` y
+`truss3d.linear` las fuerzas de nudo equivalentes se agregan como cargas nodales del caso en el modelo que ensambla el sistema.
 `run` y `PreparedLinear::prepare` usan ese mismo modelo.
-No son un `MemberLoad`. El equilibrio nodal sigue cerrando: esas fuerzas
+En la cercha no son un `MemberLoad`. El equilibrio nodal sigue cerrando: esas fuerzas
 están en las cargas nodales y la recuperación suma el axil térmico
-`N = −(E·A·α·ΔT)`. Los kinds de pórtico elástico rechazan el registro con
-`ENG-E-0013`; no hay fórmula de αΔT para ellos. Un registro repetido en el
-mismo miembro y caso es `ENG-E-0002`. La suma de 200000 incluye `loads`,
-`member_loads` y `temperature_loads`. Un modal que reconstruye el sistema
+`N = −(E·A·α·ΔT)`. Un registro repetido en el
+mismo miembro y caso es `ENG-E-0002`. La suma de 200000 incluye todas las
+cargas. Un modal que reconstruye el sistema
 desde el modelo original no conserva esas cargas nodales. Kg sigue el axil
 mecánico y no incluye αΔT. `buckling.linear` rechaza con `ENG-E-0013` un caso
 de referencia con `temperature_loads` no vacío. pDelta rechaza igual el caso

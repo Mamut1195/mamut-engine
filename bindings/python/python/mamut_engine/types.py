@@ -16,11 +16,31 @@ class InputUniformLoad(TypedDict):
     force_per_length: list[float]
     moment_per_length: list[float]
 
-class InputUniform_temperature(TypedDict):
+class InputTrapezoidal_load(TypedDict):
+    """Campos requeridos del contrato InputTrapezoidal_load."""
+    member: InputId
+    start: float
+    end: float
+    force_per_length_start: list[float]
+    force_per_length_end: list[float]
+
+class InputPoint_load(TypedDict):
+    """Campos requeridos del contrato InputPoint_load."""
+    member: InputId
+    position: float
+    force: list[float]
+    moment: list[float]
+
+class InputUniform_temperatureRequired(TypedDict):
     """Campos requeridos del contrato InputUniform_temperature."""
     member: InputId
     alpha_per_kelvin: float
     delta_t_kelvin: float
+
+class InputUniform_temperature(InputUniform_temperatureRequired, total=False):
+    """Gradiente opcional en los ejes locales; solo en pórticos."""
+    gradient_y_kelvin_per_m: float
+    gradient_z_kelvin_per_m: float
 
 class InputPrescribed(TypedDict):
     """Campos requeridos del contrato InputPrescribed."""
@@ -112,6 +132,8 @@ class InputCaseRequired(TypedDict):
 class InputCase(InputCaseRequired, total=False):
     """Campos opcionales, sin valores físicos implícitos."""
     member_loads: list[InputUniformLoad]
+    member_trapezoidal_loads: list[InputTrapezoidal_load]
+    member_point_loads: list[InputPoint_load]
     temperature_loads: list[InputUniform_temperature]
 
 class InputCombination(TypedDict):

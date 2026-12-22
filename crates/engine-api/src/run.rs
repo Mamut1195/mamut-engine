@@ -478,7 +478,7 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
                 &JsonValue::Object(fields),
                 &ModelView { dim, nodes: &nodes },
             )?;
-            let loads = execution
+            let mut loads: Vec<Vec<_>> = execution
                 .loads
                 .iter()
                 .map(|loads| {
@@ -489,8 +489,13 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
                         .collect()
                 })
                 .collect();
-            let temperature =
-                temperature::for_member(m.id, element.kind(), &execution.temperature)?;
+            let temperature = temperature::for_member(
+                m.id,
+                dim,
+                element.kind(),
+                &execution.temperature,
+                &mut loads,
+            )?;
             Ok(Member {
                 id: m.id,
                 nodes: m.nodes.to_vec(),

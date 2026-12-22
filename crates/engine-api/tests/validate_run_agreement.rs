@@ -387,7 +387,7 @@ fn reference_temperature_precedes_member_loads() {
     let framed_causes = cause_list(&framed);
     assert_eq!(framed_causes.len(), 1, "{framed_causes:?}");
     assert!(
-        framed_causes[0].contains("has no formula"),
+        framed_causes[0].contains("gravity case has uniform temperature"),
         "{framed_causes:?}"
     );
     assert_same_diagnostics(&framed, Status::Unsupported);

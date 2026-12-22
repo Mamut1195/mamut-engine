@@ -1032,11 +1032,7 @@ fn parse_cases(
     for (index, item) in items.iter().enumerate() {
         let pointer = format!("/cases/{index}");
         let table = as_table(item, &pointer)?;
-        reject_toml_keys(
-            table,
-            &["name", "loads", "member_loads", "temperature_loads"],
-            &pointer,
-        )?;
+        reject_toml_keys(table, &CASE_KEYS, &pointer)?;
         let name = required_text(table, "name", &pointer)?;
         if !names.insert(name.clone()) {
             return Err(Failure::validation(
@@ -1054,6 +1050,13 @@ fn parse_cases(
             &pointer,
             &member_ids,
         )?;
+        let mut span_loads = Vec::with_capacity(SPAN_LOADS.len());
+        for kind in &SPAN_LOADS {
+            let items = array_at(table, kind.key, &format!("{pointer}/{}", kind.key))?;
+            let items = parse_span_loads(kind, items, &pointer, &member_ids)?;
+            load_count = load_count.saturating_add(items.len());
+            span_loads.push((kind.key, items));
+        }
         let temperature_loads = parse_temperature_loads(
             array_at(
                 table,
@@ -1076,6 +1079,11 @@ fn parse_cases(
         let mut body = json!({"name": name, "loads": loads});
         if !member_loads.is_empty() {
             body["member_loads"] = Json::Array(member_loads);
+        }
+        for (key, items) in span_loads {
+            if !items.is_empty() {
+                body[key] = Json::Array(items);
+            }
         }
         if !temperature_loads.is_empty() {
             body["temperature_loads"] = Json::Array(temperature_loads);
@@ -1115,6 +1123,108 @@ fn parse_loads(
     Ok(loads)
 }
 
+const CASE_KEYS: [&str; 6] = [
+    "name",
+    "loads",
+    "member_loads",
+    "member_trapezoidal_loads",
+    "member_point_loads",
+    "temperature_loads",
+];
+
+/// Collection, required numbers, and vectors that default to zero.
+struct SpanLoads {
+    key: &'static str,
+    numbers: &'static [&'static str],
+    vectors: [&'static str; 2],
+}
+impl SpanLoads {
+    fn fields(&self) -> Vec<&'static str> {
+        [&["member"], self.numbers, &self.vectors].concat()
+    }
+}
+const SPAN_LOADS: [SpanLoads; 2] = [
+    SpanLoads {
+        key: "member_trapezoidal_loads",
+        numbers: &["start", "end"],
+        vectors: ["force_per_length_start", "force_per_length_end"],
+    },
+    SpanLoads {
+        key: "member_point_loads",
+        numbers: &["position"],
+        vectors: ["force", "moment"],
+    },
+];
+
+fn parse_span_loads(
+    kind: &SpanLoads,
+    items: Option<&Vec<Toml>>,
+    parent: &str,
+    member_ids: &BTreeSet<u64>,
+) -> Result<Vec<Json>, Failure> {
+    let items = items.map(Vec::as_slice).unwrap_or_default();
+    let mut loads = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let pointer = format!("{parent}/{}/{index}", kind.key);
+        let table = as_table(item, &pointer)?;
+        reject_toml_keys(table, &kind.fields(), &pointer)?;
+        let member = required_u32(table, "member", &pointer)?;
+        if !member_ids.contains(&member) {
+            return Err(Failure::validation(
+                Some(pointer),
+                "A reference does not exist.",
+            ));
+        }
+        let mut load = json!({"member": member});
+        for &key in kind.numbers {
+            load[key] = json_scalar(required_scalar(table, key, &pointer)?)?;
+        }
+        for key in kind.vectors {
+            load[key] = optional_vec3(table, key, &pointer)?;
+        }
+        loads.push(load);
+    }
+    Ok(loads)
+}
+
+fn write_span_loads(
+    out: &mut Out,
+    kind: &SpanLoads,
+    items: &[Json],
+    parent: &str,
+    member_ids: &BTreeSet<u64>,
+) -> Result<(), Failure> {
+    for (index, load) in items.iter().enumerate() {
+        let pointer = format!("{parent}/{}/{index}", kind.key);
+        let load = as_object(load, &pointer)?;
+        reject_json_keys(load, &kind.fields(), &pointer)?;
+        let member = json_u32_field(load, "member", &pointer)?;
+        if !member_ids.contains(&member) {
+            return Err(Failure::validation(
+                Some(pointer),
+                "A reference does not exist.",
+            ));
+        }
+        let field = |key: &str| {
+            load.get(key).ok_or_else(|| {
+                Failure::validation(Some(pointer.clone()), "A required field is missing.")
+            })
+        };
+        out.header(&format!("[[cases.{}]]", kind.key));
+        out.entry("member", &member.to_string());
+        for &key in kind.numbers {
+            out.entry(key, &format_f64(json_f64(field(key)?)?)?);
+        }
+        for key in kind.vectors {
+            let vector = json_vec3(field(key)?, &pointer)?;
+            if !is_zero_vec(vector) {
+                out.entry(key, &format_vec3_text(vector)?);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn parse_member_loads(
     items: Option<&Vec<Toml>>,
     parent: &str,
@@ -1150,6 +1260,14 @@ fn parse_member_loads(
     Ok(loads)
 }
 
+const TEMPERATURE_KEYS: [&str; 5] = [
+    "member",
+    "alpha_per_kelvin",
+    "delta_t_kelvin",
+    "gradient_y_kelvin_per_m",
+    "gradient_z_kelvin_per_m",
+];
+
 fn parse_temperature_loads(
     items: Option<&Vec<Toml>>,
     parent: &str,
@@ -1163,11 +1281,7 @@ fn parse_temperature_loads(
     for (index, item) in items.iter().enumerate() {
         let pointer = format!("{parent}/temperature_loads/{index}");
         let table = as_table(item, &pointer)?;
-        reject_toml_keys(
-            table,
-            &["member", "alpha_per_kelvin", "delta_t_kelvin"],
-            &pointer,
-        )?;
+        reject_toml_keys(table, &TEMPERATURE_KEYS, &pointer)?;
         let member = required_u32(table, "member", &pointer)?;
         if !member_ids.contains(&member) {
             return Err(Failure::validation(
@@ -1183,11 +1297,17 @@ fn parse_temperature_loads(
         }
         let alpha = json_scalar(required_scalar(table, "alpha_per_kelvin", &pointer)?)?;
         let delta = json_scalar(required_scalar(table, "delta_t_kelvin", &pointer)?)?;
-        loads.push(json!({
+        let mut load = json!({
             "member": member,
             "alpha_per_kelvin": alpha,
             "delta_t_kelvin": delta,
-        }));
+        });
+        for key in &TEMPERATURE_KEYS[3..] {
+            if table.contains_key(*key) {
+                load[*key] = json_scalar(required_scalar(table, key, &pointer)?)?;
+            }
+        }
+        loads.push(load);
     }
     Ok(loads)
 }
@@ -2628,11 +2748,7 @@ fn write_cases(
     for (index, item) in items.iter().enumerate() {
         let pointer = format!("/cases/{index}");
         let case = as_object(item, &pointer)?;
-        reject_json_keys(
-            case,
-            &["name", "loads", "member_loads", "temperature_loads"],
-            &pointer,
-        )?;
+        reject_json_keys(case, &CASE_KEYS, &pointer)?;
         let name = json_text_field(case, "name", &pointer)?;
         if !names.insert(name.clone()) {
             return Err(Failure::validation(
@@ -2642,6 +2758,12 @@ fn write_cases(
         }
         let loads = required_array(case, "loads", &format!("{pointer}/loads"))?;
         let member_loads = json_items(case, "member_loads", &format!("{pointer}/member_loads"))?;
+        let mut span_loads = Vec::with_capacity(SPAN_LOADS.len());
+        for kind in &SPAN_LOADS {
+            let items = json_items(case, kind.key, &format!("{pointer}/{}", kind.key))?;
+            load_count = load_count.saturating_add(items.len());
+            span_loads.push((kind, items));
+        }
         let temperature_loads = json_items(
             case,
             "temperature_loads",
@@ -2718,15 +2840,14 @@ fn write_cases(
                 out.entry("moment_per_length", &format_vec3_text(moment)?);
             }
         }
+        for (kind, items) in &span_loads {
+            write_span_loads(out, kind, items, &pointer, &member_ids)?;
+        }
         let mut seen_temperature = BTreeSet::new();
         for (load_index, load) in temperature_loads.iter().enumerate() {
             let load_pointer = format!("{pointer}/temperature_loads/{load_index}");
             let load = as_object(load, &load_pointer)?;
-            reject_json_keys(
-                load,
-                &["member", "alpha_per_kelvin", "delta_t_kelvin"],
-                &load_pointer,
-            )?;
+            reject_json_keys(load, &TEMPERATURE_KEYS, &load_pointer)?;
             let member = json_u32_field(load, "member", &load_pointer)?;
             if !member_ids.contains(&member) {
                 return Err(Failure::validation(
@@ -2750,6 +2871,11 @@ fn write_cases(
             out.entry("member", &member.to_string());
             out.entry("alpha_per_kelvin", &format_f64(alpha)?);
             out.entry("delta_t_kelvin", &format_f64(delta)?);
+            for key in &TEMPERATURE_KEYS[3..] {
+                if let Some(value) = load.get(*key) {
+                    out.entry(key, &format_f64(json_f64(value)?)?);
+                }
+            }
         }
     }
     Ok(names)
@@ -5192,6 +5318,81 @@ mod tests {
 
         let again = json_to_toml(&toml_to_json(&first).unwrap()).unwrap();
         assert_eq!(again.as_bytes(), first.as_bytes());
+    }
+
+    #[test]
+    fn span_loads_and_gradients_survive_the_round_trip() {
+        let source = r#"
+format = "mamut-toml/1"
+units = "SI"
+[[nodes]]
+id = 1
+x = 0
+y = 0
+z = 0
+dim = "D2"
+dofs = ["Ux", "Uy", "Rz"]
+[[nodes]]
+id = 2
+x = 4
+y = 0
+z = 0
+dim = "D2"
+dofs = ["Ux", "Uy", "Rz"]
+[[members]]
+id = 1
+from = 1
+to = 2
+section = "s"
+law = "elastic"
+[sections.s]
+A = 2
+I = 3
+[laws.elastic]
+E = 200
+rho = 0
+[[supports]]
+id = "a"
+node = 1
+restrained = ["Ux", "Uy", "Rz"]
+[[cases]]
+name = "N"
+[[cases.member_trapezoidal_loads]]
+member = 1
+start = 0.25
+end = 1
+force_per_length_end = [0, -3, 0]
+[[cases.member_point_loads]]
+member = 1
+position = 0.5
+force = [1, -2, 0]
+[[cases.temperature_loads]]
+member = 1
+alpha_per_kelvin = 0.5
+delta_t_kelvin = 0
+gradient_y_kelvin_per_m = 2.5
+[analysis]
+method = "linearStatic"
+"#;
+        let json = toml_to_json(source).unwrap();
+        let value: Json = serde_json::from_str(json.trim()).unwrap();
+        let case = &value["cases"][0];
+        assert_eq!(
+            case["member_trapezoidal_loads"],
+            json!([{"member": 1, "start": 0.25, "end": 1,
+                "force_per_length_start": [0, 0, 0], "force_per_length_end": [0, -3, 0]}])
+        );
+        assert_eq!(
+            case["member_point_loads"],
+            json!([{"member": 1, "position": 0.5, "force": [1, -2, 0], "moment": [0, 0, 0]}])
+        );
+        assert_eq!(case["temperature_loads"][0]["gradient_y_kelvin_per_m"], 2.5);
+        let toml = json_to_toml(&json).unwrap();
+        assert_eq!(toml_to_json(&toml).unwrap(), json);
+        assert!(!toml.contains("force_per_length_start"));
+        for (from, to) in [("position = 0.5\n", ""), ("start = 0.25", "begin = 0.25")] {
+            assert!(toml_to_json(&source.replace(from, to)).is_err());
+        }
     }
 
     fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {

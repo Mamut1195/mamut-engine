@@ -108,7 +108,7 @@ impl Problem {
     }
 }
 fn uniform(w: f64, angle: f64) -> MemberLoad {
-    MemberLoad {
+    MemberLoad::Uniform {
         force_per_length: [w * math::sin(angle), -w * math::cos(angle), 0.0],
         moment_per_length: [0.0; 3],
     }
@@ -474,11 +474,12 @@ fn equilibrium(problem: &Problem, r: &CaseResults, c: &Check) -> EResult<()> {
             .coordinates;
         let l = math::hypot(b[0] - a[0], b[1] - a[1]);
         for (_, q) in e.loads.iter().filter(|(name, _)| name == &r.case.0) {
-            let x = q.force_per_length[0] * l;
-            let y = q.force_per_length[1] * l;
+            let (force, moment) = q.uniform().unwrap();
+            let x = force[0] * l;
+            let y = force[1] * l;
             fx += x;
             fy += y;
-            mz += (a[0] + b[0]) / 2.0 * y - (a[1] + b[1]) / 2.0 * x + q.moment_per_length[2] * l;
+            mz += (a[0] + b[0]) / 2.0 * y - (a[1] + b[1]) / 2.0 * x + moment[2] * l;
         }
     }
     c.close("ΣFx físico", fx, 0.0)?;

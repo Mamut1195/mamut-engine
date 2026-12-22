@@ -9,7 +9,7 @@
 //! always including the ends.
 //! The default is `[0, 0.25, 0.5, 0.75, 1]`. For `frame2d.euler_elastic`,
 //! exact roots of shear and of the moment derivative under uniform loads
-//! are added; for other elements, extrema are those of the recovered
+//! are added; for any member with trapezoidal or point loads, [`critical_stations`]; for other elements, extrema are those of the recovered
 //! stations (without promising interior extrema of arbitrary fields).
 //! Local signs are those of `Element::recover`: ends as actions
 //! on the member, stations on the positive face `[N,Vy,Vz,T,My,Mz]`.
@@ -42,7 +42,7 @@ pub struct MemberRecovery<'a> {
     pub params: &'a ElementParams,
     /// Accepted history, never trial history.
     pub committed: &'a [Real],
-    /// Uniform loads of this case and member, UNSCALED.
+    /// Span loads of this case and member, UNSCALED.
     pub loads: &'a [MemberLoad],
     /// Stations x/L; `None` uses defaults, an empty list uses only the ends.
     pub stations: Option<&'a [Real]>,
@@ -454,27 +454,23 @@ fn recover_member(
         finite(&[length])?;
         balance.length = balance.length.max(length);
     }
-    let mut loads = m.loads.to_vec();
-    for load in &mut loads {
-        for value in load
-            .force_per_length
-            .iter_mut()
-            .chain(&mut load.moment_per_length)
-        {
-            finite(&[*value])?;
-            *value *= factor;
-            finite(&[*value])?;
-        }
-    }
+    let loads = m
+        .loads
+        .iter()
+        .map(|load| load.scaled(factor))
+        .collect::<EResult<Vec<_>>>()?;
     let mut stations = m.stations.unwrap_or(&DEFAULT_STATIONS).to_vec();
     finite(&stations)?;
     if stations.iter().any(|s| !(0.0..=1.0).contains(s)) {
         return Err(error("ENG-E-0010", "Station is outside [0,1]."));
     }
     stations.extend([0.0, 1.0]);
+    let critical = critical_stations(m.element, &ctx, &u, m.committed, &loads)?;
+    let uniform = critical.is_empty();
+    stations.extend(critical);
     sort_stations(&mut stations);
     let mut output = recover_output(m, &ctx, &u, &loads, &stations)?;
-    if m.element.kind() == "frame2d.euler_elastic" {
+    if uniform && m.element.kind() == "frame2d.euler_elastic" {
         let first = output
             .stations
             .first()
@@ -493,9 +489,16 @@ fn recover_member(
         let mut qy = 0.0;
         let mut mz = 0.0;
         for load in &loads {
-            qy += -(dy / length) * load.force_per_length[0]
-                + (dx / length) * load.force_per_length[1];
-            mz += load.moment_per_length[2];
+            // An initial strain applies no force along the member.
+            let MemberLoad::Uniform {
+                force_per_length: force,
+                moment_per_length: moment,
+            } = load
+            else {
+                continue;
+            };
+            qy += -(dy / length) * force[0] + (dx / length) * force[1];
+            mz += moment[2];
             finite(&[qy, mz])?;
         }
         if qy != 0.0 {
@@ -700,6 +703,109 @@ fn recover_output(
         }
     }
     Ok(output)
+}
+
+/// Stations where a diagram can jump or turn under trapezoidal or point loads.
+///
+/// Empty when every load is uniform or an initial strain. Otherwise: the ends, the
+/// sections where a load starts, ends, or acts, and the interior extrema of N, V and M.
+/// A point load adds two sections: its own, with the values before the jump, and the
+/// next `f64`, with the values after it. Between loads N and V are quadratic in x and
+/// M′ is V plus a constant, so three samples per interval locate every extremum;
+/// on an elastic foundation that is an approximation of the location only.
+pub fn critical_stations(
+    element: &dyn Element,
+    ctx: &ElementCtx<'_>,
+    u: &[Real],
+    committed: &[Real],
+    loads: &[MemberLoad],
+) -> EResult<Vec<Real>> {
+    let mut breaks = Vec::new();
+    for load in loads {
+        match *load {
+            MemberLoad::Uniform { .. } | MemberLoad::InitialStrain { .. } => {}
+            MemberLoad::Trapezoidal { start, end, .. } => breaks.extend([start, end]),
+            // Next f64: a point load is strictly inside, so its position is positive.
+            MemberLoad::Point { position, .. } => {
+                breaks.extend([position, Real::from_bits(position.to_bits() + 1)]);
+            }
+        }
+    }
+    let [a, b] = ctx.coords else {
+        return Ok(vec![]);
+    };
+    if breaks.is_empty() {
+        return Ok(vec![]);
+    }
+    let length = math::hypot(math::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]);
+    breaks.extend([0.0, 1.0]);
+    finite(&breaks)?;
+    sort_stations(&mut breaks);
+    let samples: Vec<_> = breaks
+        .windows(2)
+        .flat_map(|w| [w[0], w[0] + (w[1] - w[0]) / 2.0, w[1]])
+        .collect();
+    let output = element.recover(ctx, u, committed, loads, &samples)?;
+    output_size(output.stations.len(), samples.len())?;
+    let largest = |fields: [usize; 3]| {
+        output
+            .stations
+            .iter()
+            .flat_map(|s| fields.map(|i| s.forces_local[i].abs()))
+            .fold(0.0_f64, Real::max)
+    };
+    let scale = largest([0, 1, 2]).max(largest([3, 4, 5]) / length);
+    let mut found = breaks.clone();
+    for part in output.stations.chunks_exact(3) {
+        let (start, width) = (part[0].position, part[2].position - part[0].position);
+        if part[1].position <= start || part[1].position >= part[2].position {
+            continue;
+        }
+        // Moment paired with each force: Mz′ = −Vy − mz, My′ = Vz − my.
+        for (force, moment) in [(0, None), (1, Some((5, -1.0))), (2, Some((4, 1.0)))] {
+            let [v0, vm, v1] = [0, 1, 2].map(|i| part[i].forces_local[force]);
+            let c = 2.0 * (v0 - 2.0 * vm + v1);
+            let b = v1 - v0 - c;
+            // Rounding of the samples must not pass for curvature.
+            let c = if c.abs() <= 1e-12 * scale { 0.0 } else { c };
+            let mut roots = Vec::new();
+            if c != 0.0 {
+                roots.push(-b / (2.0 * c));
+            }
+            if let Some((moment, sign)) = moment {
+                roots.extend(quadratic_roots(c, b, v0));
+                let rise = part[2].forces_local[moment] - part[0].forces_local[moment];
+                let shift = sign * rise / (width * length) - (v0 + 4.0 * vm + v1) / 6.0;
+                if shift.abs() > 1e-9 * scale {
+                    roots.extend(quadratic_roots(c, b, v0 + shift));
+                }
+            }
+            for t in roots {
+                let position = start + t * width;
+                if position > start && position < part[2].position {
+                    found.push(position);
+                }
+            }
+        }
+    }
+    sort_stations(&mut found);
+    Ok(found)
+}
+
+/// Real roots of `c t² + b t + a`, without canceling the small one.
+fn quadratic_roots(c: Real, b: Real, a: Real) -> Vec<Real> {
+    if c == 0.0 {
+        return if b == 0.0 { vec![] } else { vec![-a / b] };
+    }
+    let square = b * b - 4.0 * a * c;
+    if square < 0.0 {
+        return vec![];
+    }
+    let q = -0.5 * (b + math::sqrt(square).copysign(b));
+    if q == 0.0 {
+        return vec![0.0];
+    }
+    vec![q / c, a / q]
 }
 
 fn sort_stations(stations: &mut Vec<Real>) {

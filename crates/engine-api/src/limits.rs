@@ -9,7 +9,7 @@ pub const MAX_NODES: usize = 10_000;
 pub const MAX_MEMBERS: usize = 40_000;
 /// Maximum cases in `cases`.
 pub const MAX_CASES: usize = 64;
-/// Maximum total `loads`, `member_loads`, and `temperature_loads` records across all cases.
+/// Maximum total load records (nodal, member, and temperature) across all cases.
 pub const MAX_LOADS: usize = 200_000;
 /// Maximum rows in the results: nodes, members, and springs by cases and combinations
 /// in linearStatic, or nodes by modes. Bounds memory before solving.
@@ -57,7 +57,15 @@ fn child_role(parent: Option<&Frame>, array: bool) -> Role {
             (Role::Root, "combinations", true) => Role::Combinations,
             (Role::Model, "nodes", true) => Role::Nodes,
             (Role::Model, "members", true) => Role::Members,
-            (Role::Case, "loads" | "member_loads" | "temperature_loads", true) => Role::Loads,
+            (
+                Role::Case,
+                "loads"
+                | "member_loads"
+                | "member_trapezoidal_loads"
+                | "member_point_loads"
+                | "temperature_loads",
+                true,
+            ) => Role::Loads,
             _ => Role::Other,
         },
         _ => Role::Other,

@@ -62,7 +62,7 @@ fn array(v: [f64; 3]) -> JsonValue {
     JsonValue::Array(v.into_iter().map(JsonValue::Number).collect())
 }
 fn zero_load() -> MemberLoad {
-    MemberLoad {
+    MemberLoad::Uniform {
         force_per_length: [0.0; 3],
         moment_per_length: [0.0; 3],
     }
@@ -462,7 +462,12 @@ fn invalid_context_state_stations_and_loads_are_never_silently_ignored() {
         code(s.geometric_stiffness(&c, &[0.0, value], &[]), "ENG-E-0008");
         code(s.recover(&c, &[0.0; 2], &[], &[], &[value]), "ENG-E-0008");
         let mut load = zero_load();
-        load.force_per_length[0] = value;
+        if let MemberLoad::Uniform {
+            force_per_length, ..
+        } = &mut load
+        {
+            force_per_length[0] = value;
+        }
         code(s.load_vector(&c, &load), "ENG-E-0008");
         code(s.recover(&c, &[0.0; 2], &[], &[load], &[]), "ENG-E-0008");
     }
@@ -471,11 +476,21 @@ fn invalid_context_state_stations_and_loads_are_never_silently_ignored() {
     }
     for axis in 0..3 {
         let mut load = zero_load();
-        load.force_per_length[axis] = 1e-300;
+        if let MemberLoad::Uniform {
+            force_per_length, ..
+        } = &mut load
+        {
+            force_per_length[axis] = 1e-300;
+        }
         code(s.load_vector(&c, &load), "ENG-E-0010");
         code(s.recover(&c, &[0.0; 2], &[], &[load], &[]), "ENG-E-0010");
         let mut load = zero_load();
-        load.moment_per_length[axis] = 1e-300;
+        if let MemberLoad::Uniform {
+            moment_per_length, ..
+        } = &mut load
+        {
+            moment_per_length[axis] = 1e-300;
+        }
         code(s.load_vector(&c, &load), "ENG-E-0010");
     }
 }

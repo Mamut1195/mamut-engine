@@ -272,12 +272,12 @@ fn add_tangent(
 
 fn reject_loads(loads: &[MemberLoad]) -> EResult<()> {
     for load in loads {
-        vector(&load.force_per_length, 3, "q (N/m)")?;
-        vector(&load.moment_per_length, 3, "m (N)")?;
-        let nonzero = load
-            .force_per_length
+        let (force, moment) = load.uniform()?;
+        vector(&force, 3, "q (N/m)")?;
+        vector(&moment, 3, "m (N)")?;
+        let nonzero = force
             .iter()
-            .chain(load.moment_per_length.iter())
+            .chain(moment.iter())
             .any(|component| *component != 0.0);
         if nonzero {
             return Err(unsupported(

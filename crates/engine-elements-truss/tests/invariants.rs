@@ -242,7 +242,7 @@ fn uniform_axial_load_recovery_and_vertical_self_weight() {
         let c = ctx(dim, &coordinates, &p);
         let element = bar(dim);
         let axes = element.dofs_per_node().len();
-        let load = MemberLoad {
+        let load = MemberLoad::Uniform {
             force_per_length: [4.0, 0.0, 0.0],
             moment_per_length: [0.0; 3],
         };
@@ -269,7 +269,7 @@ fn uniform_axial_load_recovery_and_vertical_self_weight() {
     let element = bar(Dim::D3);
     let coordinates = [[0.0; 3], [0.0, 0.0, 2.0]];
     let c = ctx(Dim::D3, &coordinates, &p);
-    let weight = MemberLoad {
+    let weight = MemberLoad::Uniform {
         force_per_length: [0.0, 0.0, -60.0],
         moment_per_length: [0.0; 3],
     };
@@ -383,11 +383,16 @@ fn loads_reject_unsupported_components_even_small_and_nonfinite() {
         let n = 2 * element.dofs_per_node().len();
         for axis in 1..3 {
             for magnitude in [1.0, 1e-30] {
-                let mut load = MemberLoad {
+                let mut load = MemberLoad::Uniform {
                     force_per_length: [0.0; 3],
                     moment_per_length: [0.0; 3],
                 };
-                load.force_per_length[axis] = magnitude;
+                if let MemberLoad::Uniform {
+                    force_per_length, ..
+                } = &mut load
+                {
+                    force_per_length[axis] = magnitude;
+                }
                 code(element.load_vector(&c, &load), "ENG-E-0010");
                 code(
                     element.recover(&c, &vec![0.0; n], &[], &[load], &[]),
@@ -396,19 +401,44 @@ fn loads_reject_unsupported_components_even_small_and_nonfinite() {
             }
         }
         for axis in 0..3 {
-            let mut load = MemberLoad {
+            let mut load = MemberLoad::Uniform {
                 force_per_length: [0.0; 3],
                 moment_per_length: [0.0; 3],
             };
-            load.moment_per_length[axis] = 1e-30;
+            if let MemberLoad::Uniform {
+                moment_per_length, ..
+            } = &mut load
+            {
+                moment_per_length[axis] = 1e-30;
+            }
             code(element.load_vector(&c, &load), "ENG-E-0010");
             for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-                load.moment_per_length[axis] = bad;
+                if let MemberLoad::Uniform {
+                    moment_per_length, ..
+                } = &mut load
+                {
+                    moment_per_length[axis] = bad;
+                }
                 code(element.load_vector(&c, &load), "ENG-E-0008");
-                load.moment_per_length = [0.0; 3];
-                load.force_per_length[axis] = bad;
+                if let MemberLoad::Uniform {
+                    moment_per_length, ..
+                } = &mut load
+                {
+                    *moment_per_length = [0.0; 3];
+                }
+                if let MemberLoad::Uniform {
+                    force_per_length, ..
+                } = &mut load
+                {
+                    force_per_length[axis] = bad;
+                }
                 code(element.load_vector(&c, &load), "ENG-E-0008");
-                load.force_per_length = [0.0; 3];
+                if let MemberLoad::Uniform {
+                    force_per_length, ..
+                } = &mut load
+                {
+                    *force_per_length = [0.0; 3];
+                }
             }
         }
     }
@@ -448,7 +478,7 @@ fn overflowing_geometry_stiffness_mass_force_and_recovery_fail() {
     );
     let long = [[0.0; 3], [4.0, 0.0, 0.0]];
     let longctx = ctx(Dim::D2, &long, &p);
-    let load = MemberLoad {
+    let load = MemberLoad::Uniform {
         force_per_length: [f64::MAX, 0.0, 0.0],
         moment_per_length: [0.0; 3],
     };
@@ -602,11 +632,11 @@ fn geometric_and_load_covariance_and_endpoint_reversal() {
         }
         // q parallel to the geometric difference; computing d is unnecessary.
         let force = std::array::from_fn(|a| 3.0 * (coords[1][a] - coords[0][a]));
-        let load = MemberLoad {
+        let load = MemberLoad::Uniform {
             force_per_length: force,
             moment_per_length: [0.0; 3],
         };
-        let rload = MemberLoad {
+        let rload = MemberLoad::Uniform {
             force_per_length: rotate(force),
             moment_per_length: [0.0; 3],
         };

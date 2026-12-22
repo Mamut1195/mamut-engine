@@ -55,6 +55,14 @@ fn prepare_mass(
             "Declare nodal masses or mass_source, without mixing sources",
         ));
     }
+    if case_has_temperature(execution, &source.case) {
+        // Its equivalent forces are self-balanced: they are not weight.
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "Mass from loads: the source case has temperature, which has no mass.",
+        )
+        .into());
+    }
     push_warning(document, "API-W-MASS-PROJECTION", "#86: mass from loads has no tolerance for negative projection; gravity not aligned with the axes may cause rejection due to rounding. Suction is rejected with ENG-E-0010.".into());
     let mut model = execution.model.clone();
     model.masses = match source.method.as_str() {
@@ -105,7 +113,7 @@ fn reject_combinations(execution: &input::Execution) -> Result<(), Failure> {
     Ok(())
 }
 
-/// `true` when `case` carries a non-empty uniform temperature list.
+/// `true` when `case` carries a non-empty temperature list.
 ///
 /// Kg recovers the mechanical axial only. A thermal term αΔT is not part of
 /// that axial, so the geometric reference must not carry `temperature_loads`.

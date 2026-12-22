@@ -53,7 +53,7 @@ fn params(r: MomentReleases) -> JsonValue {
     ]))
 }
 fn uniform(q: [f64; 3], m: f64) -> MemberLoad {
-    MemberLoad {
+    MemberLoad::Uniform {
         force_per_length: q,
         moment_per_length: [0.0, 0.0, m],
     }
@@ -392,7 +392,7 @@ fn rotated_geometric_load_and_recovery_and_self_weight() {
             close(*v, *e);
         }
         let load = uniform([4.0, -6.0, 0.0], 2.0);
-        let rload = uniform(rotate(load.force_per_length), 2.0);
+        let rload = uniform(rotate(load.uniform().unwrap().0), 2.0);
         let f = b.load_vector(&c, &load).unwrap();
         let rf = b.load_vector(&rotated, &rload).unwrap();
         for (v, e) in rf.iter().zip(multiply(&q, &f)) {
@@ -408,7 +408,7 @@ fn rotated_geometric_load_and_recovery_and_self_weight() {
             }
         }
         let weight = b.self_weight([0.0, -10.0, 0.0]).unwrap();
-        assert_eq!(weight.force_per_length, [0.0, -60.0, 0.0]);
+        assert_eq!(weight.uniform().unwrap().0, [0.0, -60.0, 0.0]);
         let f = b.load_vector(&c, &weight).unwrap();
         close(f[0] + f[3], 0.0);
         close(f[1] + f[4], -60.0 * math::sqrt(2.0_f64) * 2.0);
@@ -554,11 +554,11 @@ fn unsupported_loads_nonfinite_loads_and_numeric_overflows() {
         for v in [1.0, 1e-30] {
             for load in [
                 uniform([0.0, 0.0, v], 0.0),
-                MemberLoad {
+                MemberLoad::Uniform {
                     force_per_length: [0.0; 3],
                     moment_per_length: [v, 0.0, 0.0],
                 },
-                MemberLoad {
+                MemberLoad::Uniform {
                     force_per_length: [0.0; 3],
                     moment_per_length: [0.0, v, 0.0],
                 },
@@ -574,11 +574,21 @@ fn unsupported_loads_nonfinite_loads_and_numeric_overflows() {
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             for axis in 0..3 {
                 let mut load = uniform([0.0; 3], 0.0);
-                load.force_per_length[axis] = bad;
+                if let MemberLoad::Uniform {
+                    force_per_length, ..
+                } = &mut load
+                {
+                    force_per_length[axis] = bad;
+                }
                 code(b.load_vector(&c, &load), "ENG-E-0008");
                 code(b.recover(&c, &[0.0; 6], &[], &[load], &[]), "ENG-E-0008");
                 let mut load = uniform([0.0; 3], 0.0);
-                load.moment_per_length[axis] = bad;
+                if let MemberLoad::Uniform {
+                    moment_per_length, ..
+                } = &mut load
+                {
+                    moment_per_length[axis] = bad;
+                }
                 code(b.load_vector(&c, &load), "ENG-E-0008");
                 let mut g = [0.0; 3];
                 g[axis] = bad;

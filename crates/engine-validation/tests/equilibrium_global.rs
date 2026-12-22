@@ -95,15 +95,9 @@ fn uniform_input(applied: &mut Actions, a: [f64; 3], b: [f64; 3], q: &MemberLoad
     let delta: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
     let length = math::sqrt(delta.into_iter().map(|v| v * v).sum());
     assert!(length.is_finite() && length > 0.0);
+    let (force, moment) = q.uniform().unwrap();
     let midpoint = std::array::from_fn(|i| (a[i] + b[i]) / 2.0);
-    let values = std::array::from_fn(|i| {
-        length
-            * if i < 3 {
-                q.force_per_length[i]
-            } else {
-                q.moment_per_length[i - 3]
-            }
-    });
+    let values = std::array::from_fn(|i| length * if i < 3 { force[i] } else { moment[i - 3] });
     // Integral q dx = q L; integral r cross q dx = r_mid cross q L.
     // This never calls load_vector or reads the assembled solver force.
     applied.add(midpoint, values);
@@ -138,7 +132,7 @@ fn linear_input(f: &Fixture, model: &Model, case: &str) -> Actions {
         | Kind::Settlement
         | Kind::PortalLateral => (&[], 0.0),
     };
-    let q = MemberLoad {
+    let q = MemberLoad::Uniform {
         force_per_length: [
             intensity * math::sin(p.angle),
             -intensity * math::cos(p.angle),
@@ -390,7 +384,7 @@ fn json_rows(rows: &mut Vec<Row>) {
                         &mut applied,
                         json_position(nodes, &ends[0]),
                         json_position(nodes, &ends[1]),
-                        &MemberLoad {
+                        &MemberLoad::Uniform {
                             force_per_length: array(&load["force_per_length"]),
                             moment_per_length: array(&load["moment_per_length"]),
                         },

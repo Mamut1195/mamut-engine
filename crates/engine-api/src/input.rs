@@ -1,5 +1,6 @@
 //! Private DTOs: no serde dependency crosses engine-model.
 use crate::ApiError;
+use engine_contracts::MemberLoad;
 use engine_core::{Dim, Dof, MemberId, NodeId};
 use engine_model as domain;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
@@ -204,6 +205,10 @@ struct Case {
     #[serde(default)]
     member_loads: Vec<Object<UniformLoad>>,
     #[serde(default)]
+    member_trapezoidal_loads: Vec<Object<TrapezoidalLoad>>,
+    #[serde(default)]
+    member_point_loads: Vec<Object<PointLoad>>,
+    #[serde(default)]
     temperature_loads: Vec<Object<UniformTemperature>>,
 }
 
@@ -239,17 +244,42 @@ struct UniformLoad {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct TrapezoidalLoad {
+    member: u32,
+    start: f64,
+    end: f64,
+    force_per_length_start: [f64; 3],
+    force_per_length_end: [f64; 3],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PointLoad {
+    member: u32,
+    position: f64,
+    force: [f64; 3],
+    moment: [f64; 3],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UniformTemperature {
     member: u32,
     alpha_per_kelvin: f64,
     delta_t_kelvin: f64,
+    #[serde(default)]
+    gradient_y_kelvin_per_m: f64,
+    #[serde(default)]
+    gradient_z_kelvin_per_m: f64,
 }
 
-/// One uniform temperature change on a member, without a gradient.
+/// One temperature change on a member, constant along its length.
 pub(crate) struct TemperatureLoad {
     pub member: MemberId,
     pub alpha_per_kelvin: f64,
     pub delta_t_kelvin: f64,
+    /// Change per meter along local y and z.
+    pub gradient_kelvin_per_m: [f64; 2],
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -273,7 +303,7 @@ pub(crate) struct Execution {
     pub elements: Vec<crate::extensions::Beam>,
     pub springs: Vec<crate::extensions::Spring>,
     pub laws: Vec<crate::extensions::Law>,
-    pub loads: Vec<Vec<(engine_core::MemberId, engine_contracts::MemberLoad)>>,
+    pub loads: Vec<Vec<(engine_core::MemberId, MemberLoad)>>,
     pub temperature: Vec<Vec<TemperatureLoad>>,
     pub prescribed: Vec<engine_assembly::PrescribedDof>,
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
@@ -307,18 +337,31 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         .cases
         .iter()
         .map(|Object(c)| {
-            c.member_loads
-                .iter()
-                .map(|Object(l)| {
-                    (
-                        engine_core::MemberId(l.member),
-                        engine_contracts::MemberLoad {
-                            force_per_length: l.force_per_length,
-                            moment_per_length: l.moment_per_length,
-                        },
-                    )
-                })
-                .collect()
+            let uniform = c.member_loads.iter().map(|Object(l)| {
+                let load = MemberLoad::Uniform {
+                    force_per_length: l.force_per_length,
+                    moment_per_length: l.moment_per_length,
+                };
+                (MemberId(l.member), load)
+            });
+            let trapezoidal = c.member_trapezoidal_loads.iter().map(|Object(l)| {
+                let load = MemberLoad::Trapezoidal {
+                    start: l.start,
+                    end: l.end,
+                    force_per_length_start: l.force_per_length_start,
+                    force_per_length_end: l.force_per_length_end,
+                };
+                (MemberId(l.member), load)
+            });
+            let point = c.member_point_loads.iter().map(|Object(l)| {
+                let load = MemberLoad::Point {
+                    position: l.position,
+                    force: l.force,
+                    moment: l.moment,
+                };
+                (MemberId(l.member), load)
+            });
+            uniform.chain(trapezoidal).chain(point).collect()
         })
         .collect();
     let temperature: Vec<Vec<_>> = input
@@ -331,6 +374,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
                     member: MemberId(t.member),
                     alpha_per_kelvin: t.alpha_per_kelvin,
                     delta_t_kelvin: t.delta_t_kelvin,
+                    gradient_kelvin_per_m: [t.gradient_y_kelvin_per_m, t.gradient_z_kelvin_per_m],
                 })
                 .collect()
         })

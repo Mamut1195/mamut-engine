@@ -128,7 +128,7 @@ fn distributed_load_recovery_satisfies_equilibrium_and_signs() {
         params: &params,
     };
     let bar = LinearBar2D::new(200.0, 3.0, 0.0).unwrap();
-    let load = MemberLoad {
+    let load = MemberLoad::Uniform {
         force_per_length: [4.0, 0.0, 0.0],
         moment_per_length: [0.0; 3],
     };
@@ -504,11 +504,11 @@ fn examples_reject_nonfinite_overflow_wrong_shapes_geometry_and_loads() {
         params: &params,
     };
     for load in [
-        MemberLoad {
+        MemberLoad::Uniform {
             force_per_length: [0.0, 1.0, 0.0],
             moment_per_length: [0.0; 3],
         },
-        MemberLoad {
+        MemberLoad::Uniform {
             force_per_length: [0.0; 3],
             moment_per_length: [0.0, 0.0, 1.0],
         },

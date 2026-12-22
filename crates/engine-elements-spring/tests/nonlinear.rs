@@ -69,7 +69,7 @@ fn context<'a>(dim: Dim, coords: &'a [[Real; 3]], params: &'a ElementParams) -> 
     }
 }
 fn zero_load() -> MemberLoad {
-    MemberLoad {
+    MemberLoad::Uniform {
         force_per_length: [0.0; 3],
         moment_per_length: [0.0; 3],
     }
@@ -544,14 +544,24 @@ fn invalid_inputs_and_wrong_history_lengths_return_diagnostics() {
             "ENG-E-0008",
         );
         let mut load = zero_load();
-        load.force_per_length[0] = 1.0;
+        if let MemberLoad::Uniform {
+            force_per_length, ..
+        } = &mut load
+        {
+            force_per_length[0] = 1.0;
+        }
         code(s.load_vector(&ctx, &load), "ENG-E-0010");
         code(
             s.recover(&ctx, &[0.1], &accepted, &[load], &[]),
             "ENG-E-0010",
         );
         let mut load = zero_load();
-        load.moment_per_length[2] = Real::NAN;
+        if let MemberLoad::Uniform {
+            moment_per_length, ..
+        } = &mut load
+        {
+            moment_per_length[2] = Real::NAN;
+        }
         code(s.load_vector(&ctx, &load), "ENG-E-0008");
     }
     let s = spring(SpringConnection::BetweenNodes, bilinear());

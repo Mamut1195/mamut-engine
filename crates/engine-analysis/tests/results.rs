@@ -129,7 +129,7 @@ fn beam() -> EResult<EulerFrame2D> {
 }
 
 fn uniform() -> MemberLoad {
-    MemberLoad {
+    MemberLoad::Uniform {
         force_per_length: [0.0, -W, 0.0],
         moment_per_length: [0.0; 3],
     }
@@ -483,11 +483,11 @@ fn rotated_uniform_beam_sum_loads_and_positive_negative_zero_factors() -> EResul
     let beam = beam()?;
     let params = ElementParams::default();
     let loads = [
-        MemberLoad {
+        MemberLoad::Uniform {
             force_per_length: [W / 3.0, 0.0, 0.0],
             moment_per_length: [0.0; 3],
         },
-        MemberLoad {
+        MemberLoad::Uniform {
             force_per_length: [2.0 * W / 3.0, 0.0, 0.0],
             moment_per_length: [0.0; 3],
         },
@@ -531,7 +531,12 @@ fn distributed_couple_adds_shear_zero_and_true_moment_extreme() -> EResult<()> {
     let beam = beam()?;
     let params = ElementParams::default();
     let mut load = uniform();
-    load.moment_per_length[2] = 3.0;
+    if let MemberLoad::Uniform {
+        moment_per_length, ..
+    } = &mut load
+    {
+        moment_per_length[2] = 3.0;
+    }
     let loads = [load];
     let (system, solution) = solve(&m, &[contribution(&m, &beam, &IDS, &loads)?], &[], 1.0)?;
     let r = CaseResults::recover(
@@ -639,7 +644,12 @@ fn invalid_inputs_catalog_diagnostics_without_panics() -> EResult<()> {
     v.committed = &[0.0];
     assert_code(CaseResults::recover(&solution, &system, &[v]), "ENG-E-0010");
     let mut invalid_load = uniform();
-    invalid_load.force_per_length[0] = f64::NAN;
+    if let MemberLoad::Uniform {
+        force_per_length, ..
+    } = &mut invalid_load
+    {
+        force_per_length[0] = f64::NAN;
+    }
     assert_code(
         CaseResults::recover(
             &solution,
@@ -649,7 +659,12 @@ fn invalid_inputs_catalog_diagnostics_without_panics() -> EResult<()> {
         "ENG-E-0008",
     );
     let mut invalid_load = uniform();
-    invalid_load.force_per_length[2] = 1.0;
+    if let MemberLoad::Uniform {
+        force_per_length, ..
+    } = &mut invalid_load
+    {
+        force_per_length[2] = 1.0;
+    }
     assert_code(
         CaseResults::recover(
             &solution,
@@ -694,7 +709,7 @@ fn recovery_rejects_omitted_or_changed_loads_and_members() -> EResult<()> {
     let params = ElementParams::default();
     let loads = [uniform()];
     let (system, solution) = solve(&m, &[contribution(&m, &beam, &IDS, &loads)?], &[], 1.0)?;
-    let changed = [MemberLoad {
+    let changed = [MemberLoad::Uniform {
         force_per_length: [0.0, -W / 2.0, 0.0],
         moment_per_length: [0.0; 3],
     }];

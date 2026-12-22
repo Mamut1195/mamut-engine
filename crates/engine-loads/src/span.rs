@@ -255,7 +255,7 @@ pub fn to_member_load(beam: &Beam2D, load: &SpanLoad) -> EResult<MemberLoad> {
         ],
     };
     finite(&force_per_length)?;
-    Ok(MemberLoad {
+    Ok(MemberLoad::Uniform {
         force_per_length,
         moment_per_length: [0.0; 3],
     })

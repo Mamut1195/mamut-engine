@@ -17,13 +17,39 @@
   },
   "$defs": {
     "uniformLoad": {"type": "object", "additionalProperties": false, "required": ["member", "force_per_length", "moment_per_length"], "properties": {"member": {"$ref": "#/$defs/id"}, "force_per_length": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "moment_per_length": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}}},
+    "vector3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "trapezoidal_load": {
+      "type": "object", "additionalProperties": false,
+      "description": "Force per length that varies linearly between two sections and is zero outside. Global axes, N/m. Elastic and Winkler frames only.",
+      "required": ["member", "start", "end", "force_per_length_start", "force_per_length_end"],
+      "properties": {
+        "member": {"$ref": "#/$defs/id"},
+        "start": {"type": "number", "minimum": 0, "exclusiveMaximum": 1, "description": "Start section x/L from node i, less than end."},
+        "end": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "End section x/L."},
+        "force_per_length_start": {"$ref": "#/$defs/vector3"},
+        "force_per_length_end": {"$ref": "#/$defs/vector3"}
+      }
+    },
+    "point_load": {
+      "type": "object", "additionalProperties": false,
+      "description": "Concentrated force (N) and moment (N·m) inside a member. Global axes. Elastic and Winkler frames only. At an end, use a nodal load.",
+      "required": ["member", "position", "force", "moment"],
+      "properties": {
+        "member": {"$ref": "#/$defs/id"},
+        "position": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "Section x/L from node i."},
+        "force": {"$ref": "#/$defs/vector3"},
+        "moment": {"$ref": "#/$defs/vector3"}
+      }
+    },
     "uniform_temperature": {
       "type": "object", "additionalProperties": false,
       "required": ["member", "alpha_per_kelvin", "delta_t_kelvin"],
       "properties": {
         "member": {"$ref": "#/$defs/id"},
         "alpha_per_kelvin": {"type": "number", "description": "Linear expansion coefficient, 1/K."},
-        "delta_t_kelvin": {"type": "number", "description": "Uniform temperature change, K. No gradient."}
+        "delta_t_kelvin": {"type": "number", "description": "Temperature change at the centroid, K."},
+        "gradient_y_kelvin_per_m": {"type": "number", "default": 0, "description": "Linear change along local y, K/m. Frames only."},
+        "gradient_z_kelvin_per_m": {"type": "number", "default": 0, "description": "Linear change along local z, K/m. frame3d kinds only."}
       }
     },
     "prescribed": {"type": "object", "additionalProperties": false, "required": ["node", "dof", "value"], "properties": {"node": {"$ref": "#/$defs/id"}, "dof": {"$ref": "#/$defs/dof"}, "value": {"type": "number"}}},
@@ -112,9 +138,11 @@
       "type": "object", "additionalProperties": false, "required": ["name", "loads"],
       "properties": {
         "name": {"type": "string"},
-        "loads": {"type": "array", "maxItems": 200000, "description": "At most 200000 records across loads, member_loads, and temperature_loads in all cases.", "items": {"$ref": "#/$defs/load"}},
+        "loads": {"type": "array", "maxItems": 200000, "description": "At most 200000 load records of any kind in all cases.", "items": {"$ref": "#/$defs/load"}},
         "member_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/uniformLoad"}},
-        "temperature_loads": {"type": "array", "maxItems": 200000, "description": "Uniform temperature on one member: linear expansion coefficient per kelvin and a temperature change in kelvin. No gradient. The 16384 total includes loads, member_loads, and temperature_loads. Only truss2d.linear and truss3d.linear accept a record; elastic beam-column kinds reject it.", "items": {"$ref": "#/$defs/uniform_temperature"}}
+        "member_trapezoidal_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/trapezoidal_load"}},
+        "member_point_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/point_load"}},
+        "temperature_loads": {"type": "array", "maxItems": 200000, "description": "Temperature change of one member, constant along its length: linear expansion coefficient per kelvin, change at the centroid in kelvin, and on frames an optional linear gradient over the section. At most one record per member and case.", "items": {"$ref": "#/$defs/uniform_temperature"}}
       }
     },
     "combination": {

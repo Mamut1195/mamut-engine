@@ -89,16 +89,115 @@ pub enum MassKind {
     /// Mass consistent with the element interpolation.
     Consistent,
 }
-/// Uniform span load expressed in global axes.
+/// Load applied between the ends of a member.
 ///
-/// Minimal v1 type: forces per length in N/m and moments per length in N.
-/// Implementations must reject unsupported components, never omit them.
+/// Forces and moments use global axes; positions are x/L in `[0, 1]`.
+/// An enum, so that adding a variant forces every element to decide:
+/// implementations must reject what they do not support, never omit it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct MemberLoad {
-    /// Global [qx, qy, qz] in N/m.
-    pub force_per_length: [Real; 3],
-    /// Global [mx, my, mz] in N·m/m.
-    pub moment_per_length: [Real; 3],
+pub enum MemberLoad {
+    /// Constant intensity over the whole length.
+    Uniform {
+        /// Global `[qx, qy, qz]` in N/m.
+        force_per_length: [Real; 3],
+        /// Global `[mx, my, mz]` in N·m/m.
+        moment_per_length: [Real; 3],
+    },
+    /// Force that varies linearly from `start` to `end`; zero outside.
+    Trapezoidal {
+        /// Start x/L; requires 0 ≤ start < end ≤ 1.
+        start: Real,
+        /// End x/L.
+        end: Real,
+        /// Global intensity at `start`, N/m.
+        force_per_length_start: [Real; 3],
+        /// Global intensity at `end`, N/m.
+        force_per_length_end: [Real; 3],
+    },
+    /// Concentrated force and moment at an interior section.
+    Point {
+        /// Section x/L; requires 0 < position < 1. At an end, use a nodal load.
+        position: Real,
+        /// Global force, N.
+        force: [Real; 3],
+        /// Global moment, N·m.
+        moment: [Real; 3],
+    },
+    /// Stress-free strain, constant along the member, in LOCAL axes.
+    InitialStrain {
+        /// Elongation per length.
+        axial: Real,
+        /// `[ry′, rz′]`, rotation per length about local y and z, 1/m.
+        curvature: [Real; 2],
+    },
+}
+impl MemberLoad {
+    /// Uniform intensities, for elements without other span loads.
+    /// ENG-E-0013 for any other variant.
+    pub fn uniform(&self) -> EResult<([Real; 3], [Real; 3])> {
+        match *self {
+            Self::Uniform {
+                force_per_length,
+                moment_per_length,
+            } => Ok((force_per_length, moment_per_length)),
+            _ => Err(EngineError::new(
+                "ENG-E-0013",
+                "This element accepts only uniform span loads.",
+            )),
+        }
+    }
+    /// Checks that the positions are finite and in the range of each variant.
+    /// ENG-E-0008 for nonfinite, ENG-E-0010 for out of range.
+    pub fn check_positions(&self) -> EResult<()> {
+        let (values, valid, message) = match *self {
+            Self::Trapezoidal { start, end, .. } => (
+                [start, end],
+                0.0 <= start && start < end && end <= 1.0,
+                "Trapezoidal load: requires 0 ≤ start < end ≤ 1.",
+            ),
+            Self::Point { position, .. } => (
+                [position; 2],
+                0.0 < position && position < 1.0,
+                "Point load: requires 0 < position < 1; at an end use a nodal load.",
+            ),
+            Self::Uniform { .. } | Self::InitialStrain { .. } => return Ok(()),
+        };
+        finite(&values)?;
+        if !valid {
+            return Err(EngineError::new("ENG-E-0010", message));
+        }
+        Ok(())
+    }
+    /// Same load with every magnitude multiplied by `factor`; positions stay.
+    /// ENG-E-0008 for a nonfinite input or product.
+    pub fn scaled(&self, factor: Real) -> EResult<Self> {
+        let mut out = self.clone();
+        let values: Vec<&mut Real> = match &mut out {
+            Self::Uniform {
+                force_per_length: a,
+                moment_per_length: b,
+            }
+            | Self::Trapezoidal {
+                force_per_length_start: a,
+                force_per_length_end: b,
+                ..
+            }
+            | Self::Point {
+                force: a,
+                moment: b,
+                ..
+            } => a.iter_mut().chain(b).collect(),
+            Self::InitialStrain { axial, curvature } => {
+                std::iter::once(axial).chain(curvature).collect()
+            }
+        };
+        for value in values {
+            finite(&[*value])?;
+            *value *= factor;
+            finite(&[*value])?;
+        }
+        Ok(out)
+    }
 }
 /// Resultants at an interior station, local positive face.
 #[derive(Clone, Debug, PartialEq)]

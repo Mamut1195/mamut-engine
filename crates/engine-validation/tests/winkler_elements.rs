@@ -225,7 +225,7 @@ fn zero_bed_reproduces_every_frame_operation_in_2d_and_3d() {
         };
         let n = 2 * a.dofs_per_node().len();
         let u: Vec<_> = (0..n).map(|i| 0.001 * (i as f64 - 3.0)).collect();
-        let q = MemberLoad {
+        let q = MemberLoad::Uniform {
             force_per_length: [1.0, -3.0, if spatial { 2.0 } else { 0.0 }],
             moment_per_length: if spatial {
                 [0.3, 0.4, 0.5]
@@ -590,7 +590,7 @@ fn recovery_with_distributed_loads_matches_independent_quadrature_of_soil_force(
         };
         let stride = beam.dofs_per_node().len();
         let u: Vec<_> = (0..2 * stride).map(|i| 0.002 * (i as f64 - 2.0)).collect();
-        let load = MemberLoad {
+        let load = MemberLoad::Uniform {
             force_per_length: [1.0, -3.0, if spatial { 2.0 } else { 0.0 }],
             moment_per_length: if spatial {
                 [0.3, 0.4, 0.5]
@@ -642,16 +642,16 @@ fn recovery_with_distributed_loads_matches_independent_quadrature_of_soil_force(
                 }
                 close(
                     station.forces_local[shear],
-                    -out.end_forces_local[shear] - load.force_per_length[plane + 1] * x + force,
+                    -out.end_forces_local[shear] - load.uniform().unwrap().0[plane + 1] * x + force,
                 );
                 close(
                     station.forces_local[moment],
                     -out.end_forces_local[rotation]
                         + sign
                             * (out.end_forces_local[shear] * x
-                                + load.force_per_length[plane + 1] * x * x / 2.0
+                                + load.uniform().unwrap().0[plane + 1] * x * x / 2.0
                                 - torque)
-                        - load.moment_per_length[moment - 3] * x,
+                        - load.uniform().unwrap().1[moment - 3] * x,
                 );
             }
         }

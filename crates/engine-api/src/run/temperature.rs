@@ -1,17 +1,19 @@
-//! Public uniform temperature on a linear truss.
+//! Public temperature change of a member.
 //!
-//! The closed form stays in `engine-elements-truss`. This module rejects any
-//! other kind, turns the equivalent joint forces into nodal loads on a cloned
-//! model, and builds a per-case bar so recovery can report the thermal axial.
-//! A gradient is not accepted. Elastic beam-column kinds have no αΔT formula.
+//! On a frame it becomes a `MemberLoad::InitialStrain`, with an optional linear
+//! gradient over the section. On a linear truss the closed form stays in
+//! `engine-elements-truss`: this module turns the equivalent joint forces into
+//! nodal loads on a cloned model, and builds a per-case bar so recovery can
+//! report the thermal axial.
 //! `run` and `PreparedLinear::prepare` both assemble from [`model_for_system`].
 //!
-//! `respond` and geometric stiffness stay mechanical. The joint forces are
+//! `respond` and geometric stiffness stay mechanical. The truss joint forces are
 //! nodal loads of the assembled model, not a `MemberLoad`, so nodal
 //! equilibrium still closes. A later modal rebuild from the original model
 //! drops those injected loads; this module does not invent a thermal mass.
 
 use super::*;
+use engine_contracts::MemberLoad;
 use engine_elements_truss::LinearTruss;
 use std::borrow::Cow;
 
@@ -26,37 +28,52 @@ pub(crate) struct Change {
 
 /// Per-case change for `id`. A repeated member in one case is ENG-E-0002.
 ///
-/// Any record on a kind other than `truss2d.linear` or `truss3d.linear` is
-/// ENG-E-0013. An empty element kind has already been resolved by the caller.
+/// A bar keeps the change and [`with_joint_forces`] applies it. A frame receives
+/// it as an initial strain in `loads`, so its vector and its diagrams share one
+/// path with every other span load. A gradient on a bar is ENG-E-0013: a truss
+/// has no bending.
 pub(crate) fn for_member(
     id: engine_core::MemberId,
+    dim: Dim,
     kind: &str,
     cases: &[Vec<input::TemperatureLoad>],
+    loads: &mut [Vec<MemberLoad>],
 ) -> Result<Vec<Option<Change>>, EngineError> {
+    let truss = matches!(kind, "truss2d.linear" | "truss3d.linear");
     let mut changes = Vec::with_capacity(cases.len());
-    for case in cases {
-        let mut found = None;
-        for record in case.iter().filter(|record| record.member == id) {
-            if found.is_some() {
-                return Err(EngineError::new(
-                    "ENG-E-0002",
-                    format!("Uniform temperature is repeated on member {}.", id.0),
-                ));
-            }
-            found = Some(Change {
-                alpha_per_kelvin: record.alpha_per_kelvin,
-                delta_t_kelvin: record.delta_t_kelvin,
-            });
-        }
-        if found.is_some() && !matches!(kind, "truss2d.linear" | "truss3d.linear") {
+    for (case, loads) in cases.iter().zip(loads) {
+        let mut records = case.iter().filter(|record| record.member == id);
+        let found = records.next();
+        if records.next().is_some() {
             return Err(EngineError::new(
-                "ENG-E-0013",
-                format!(
-                    "Uniform temperature has no formula on {kind}. Only truss2d.linear and truss3d.linear accept it."
-                ),
+                "ENG-E-0002",
+                format!("Temperature is repeated on member {}.", id.0),
             ));
         }
-        changes.push(found);
+        let mut change = None;
+        if let Some(record) = found {
+            let [y, z] = record.gradient_kelvin_per_m;
+            if (truss && y != 0.0) || ((truss || dim == Dim::D2) && z != 0.0) {
+                return Err(EngineError::new(
+                    "ENG-E-0013",
+                    format!("Temperature gradient has no bending to act on in {kind}."),
+                ));
+            }
+            if truss {
+                change = Some(Change {
+                    alpha_per_kelvin: record.alpha_per_kelvin,
+                    delta_t_kelvin: record.delta_t_kelvin,
+                });
+            } else {
+                // ε = α(ΔT + Gy y + Gz z) = ε₀ − y rz′ + z ry′.
+                let alpha = record.alpha_per_kelvin;
+                loads.push(MemberLoad::InitialStrain {
+                    axial: alpha * record.delta_t_kelvin,
+                    curvature: [alpha * z, -alpha * y],
+                });
+            }
+        }
+        changes.push(change);
     }
     Ok(changes)
 }

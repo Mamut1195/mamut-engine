@@ -387,6 +387,12 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             error
         })?;
     }
+    for (member, load) in e.loads.iter().flatten() {
+        load.check_positions().map_err(|mut error| {
+            error.entities.push(engine_core::EntityRef::Member(*member));
+            error
+        })?;
+    }
     for l in &e.laws {
         // Legacy laws without kind retain exactly the previous validation.
         if !l.kind.is_empty() || !l.points.is_empty() || !l.mode.is_empty() {

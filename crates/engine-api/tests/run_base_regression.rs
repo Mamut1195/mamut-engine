@@ -301,11 +301,11 @@ fn representative_run_cases_keep_the_base_result() {
             stages_exclude: &["model", "assembly"],
         },
         Expectation {
-            name: "frame temperature has no second geometric diagnostic",
+            name: "frame temperature reaches the geometric reference once",
             model: frame_buckling(false, true, true),
             status: Status::Unsupported,
             exit_code: 3,
-            cause_has: "has no formula",
+            cause_has: "reference case has uniform temperature",
             code: "ENG-E-0013",
             extra_codes: &[],
             stages_include: &["parse"],

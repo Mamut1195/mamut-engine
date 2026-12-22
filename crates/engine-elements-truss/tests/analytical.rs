@@ -267,7 +267,7 @@ fn distributed_axial_load_assembly_reactions_and_geometric_snapshot() {
             coords: fixtures::AXIAL.coords,
             params: &params,
         };
-        let load = MemberLoad {
+        let load = MemberLoad::Uniform {
             force_per_length: [4.0, 0.0, 0.0],
             moment_per_length: [0.0; 3],
         };

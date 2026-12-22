@@ -137,6 +137,10 @@ class Model:
 ModelLike: TypeAlias = Model | ModelDocument | str
 
 
+_MEMBER_LOADS = ("member_loads", "member_trapezoidal_loads", "member_point_loads",
+                 "temperature_loads")
+
+
 def _input(model: ModelLike) -> str:
     if isinstance(model, str):
         source = model
@@ -151,7 +155,7 @@ def _input(model: ModelLike) -> str:
     checks.structure(document, spec, spec)
     cases = cast(list[dict[str, Any]], document["cases"])
     if sum(
-        len(c["loads"]) + len(c.get("member_loads", [])) + len(c.get("temperature_loads", []))
+        len(c["loads"]) + sum(len(c.get(key, [])) for key in _MEMBER_LOADS)
         for c in cases
     ) > checks.MAX_LOADS:
         raise checks.invalid(f"máximo total {checks.MAX_LOADS} registros de cargas", "$.cases")

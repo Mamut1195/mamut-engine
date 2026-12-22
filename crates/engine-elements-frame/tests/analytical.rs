@@ -18,7 +18,7 @@ fn beam(releases: MomentReleases) -> EulerFrame2D {
     EulerFrame2D::new(E, A, I, RHO, releases).unwrap()
 }
 fn uniform(q: f64) -> MemberLoad {
-    MemberLoad {
+    MemberLoad::Uniform {
         force_per_length: [0.0, q, 0.0],
         moment_per_length: [0.0; 3],
     }
@@ -135,13 +135,13 @@ fn solve(
     if let Some(load) = distributed {
         for &(a, b, _) in members {
             let l = math::hypot(coords[b][0] - coords[a][0], coords[b][1] - coords[a][1]);
-            let q = load.force_per_length;
+            let q = load.uniform().unwrap().0;
             equilibrium[0] += q[0] * l;
             equilibrium[1] += q[1] * l;
             equilibrium[2] += l
                 * ((coords[a][0] + coords[b][0]) * q[1] / 2.0
                     - (coords[a][1] + coords[b][1]) * q[0] / 2.0
-                    + load.moment_per_length[2]);
+                    + load.uniform().unwrap().1[2]);
         }
     }
     for residual in equilibrium {

@@ -164,15 +164,13 @@ impl LinearBar2D {
     }
     fn axial_load(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Real> {
         let (_, n) = self.geometry(ctx)?; // Obtiene dirección axial válida.
-        finite(&load.force_per_length)?; // Valida carga distribuida.
-        finite(&load.moment_per_length)?; // Valida momentos aunque no se admitan.
-        let q = n[0] * load.force_per_length[0] + n[1] * load.force_per_length[1]; // Proyecta la fuerza axial.
-        let transverse = -n[1] * load.force_per_length[0] + n[0] * load.force_per_length[1]; // Mide parte no axial.
+        let (force, moment) = load.uniform()?; // Rechaza las demás cargas de tramo.
+        finite(&force)?; // Valida carga distribuida.
+        finite(&moment)?; // Valida momentos aunque no se admitan.
+        let q = n[0] * force[0] + n[1] * force[1]; // Proyecta la fuerza axial.
+        let transverse = -n[1] * force[0] + n[0] * force[1]; // Mide parte no axial.
         finite(&[q, transverse])?; // Impide proyecciones desbordadas.
-        if transverse.abs() > 1e-12 * q.abs().max(1.0)
-            || load.force_per_length[2] != 0.0
-            || load.moment_per_length != [0.0; 3]
-        {
+        if transverse.abs() > 1e-12 * q.abs().max(1.0) || force[2] != 0.0 || moment != [0.0; 3] {
             return Err(invalid(
                 "Truss supports only uniform axial load without moments.",
             )); // Evita omitir cargas.

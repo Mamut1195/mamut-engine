@@ -37,7 +37,7 @@ pub fn ctx<'a>(coords: &'a [[f64; 3]], params: &'a ElementParams) -> ElementCtx<
     }
 }
 pub fn load(q: [f64; 3], m: [f64; 3]) -> MemberLoad {
-    MemberLoad {
+    MemberLoad::Uniform {
         force_per_length: q,
         moment_per_length: m,
     }

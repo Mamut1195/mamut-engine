@@ -16,10 +16,9 @@
 //! Immutable properties in self; ctx supplies coordinates, not properties:
 //! ctx.params is unused, following the internal element template.
 //! `respond` is elastic: Kg is returned separately with N obtained from u_e.
-//! Global uniform XY loads and distributed moment about Z;
+//! Global XY span loads (uniform, trapezoidal, point) and moments about Z;
 //! self-weight requires explicit gravity; Y is never assumed vertical.
-//! A uniform temperature change is not implemented: this element has no
-//! αΔT formula, and the public temperature load is rejected for this kind.
+//! An initial strain (temperature) enters as a span load, EA ε₀ and EI κ₀.
 //! Recovered ends are K u minus equivalent loads (actions on
 //! the member); stations `[N,Vy,0,0,0,Mz]` on the local positive face.
 //!
@@ -60,6 +59,7 @@ mod loads;
 mod mass;
 mod recover;
 mod release;
+pub mod span;
 mod stiffness;
 mod winkler;
 
@@ -149,13 +149,13 @@ impl EulerFrame2D {
         for (q, g) in force_per_length.iter_mut().zip(acceleration) {
             *q = finite(line_mass * g, "Self-weight (N/m)")?;
         }
-        Ok(MemberLoad {
+        Ok(MemberLoad::Uniform {
             force_per_length,
             moment_per_length: [0.0; 3],
         })
     }
     /// Local `[u_i,v_i,theta_i,u_j,v_j,theta_j]`, m/rad; recovers released
-    /// rotations through K equilibrium, including all uniform loads.
+    /// rotations through K equilibrium, including all span loads.
     /// Supplied nodal rotations at released ends are unused.
     /// Errors for geometry, sizes, loads, and finiteness as documented for the crate.
     pub fn local_displacements(
@@ -166,8 +166,8 @@ impl EulerFrame2D {
     ) -> EResult<[Real; 6]> {
         let g = geometry::Geometry::new(ctx)?;
         let u = g.local_vector(u_e)?;
-        let q = loads::sum(&g, loads)?;
-        release::displacements(self, &g, &u, &loads::local_vector(g.length, q)?)
+        let f = loads::Loads::new(&g, loads)?.vector(g.length, [self.ea, self.ei])?;
+        release::displacements(self, &g, &u, &f)
     }
 }
 impl Element for EulerFrame2D {
@@ -222,7 +222,8 @@ impl Element for EulerFrame2D {
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx)?;
-        let f = loads::local_vector(g.length, loads::components(&g, load)?)?;
+        let f = loads::Loads::new(&g, std::slice::from_ref(load))?
+            .vector(g.length, [self.ea, self.ei])?;
         let f = release::force(&f, &self.releases.transform(g.length)?)?;
         Ok(g.global_vector(&f)?.to_vec())
     }

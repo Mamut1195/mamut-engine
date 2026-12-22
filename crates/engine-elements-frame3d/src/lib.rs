@@ -179,18 +179,22 @@ impl EulerFrame3D {
         for (q, g) in force_per_length.iter_mut().zip(acceleration) {
             *q = finite(line_mass * g, "Self-weight")?;
         }
-        Ok(MemberLoad {
+        Ok(MemberLoad::Uniform {
             force_per_length,
             moment_per_length: [0.0; 3],
         })
     }
-    /// Converts local force and moment intensities to a global MemberLoad.
+    fn rigidity(&self) -> [Real; 3] {
+        [self.ea, self.eiy, self.eiz]
+    }
+    /// Converts local uniform force and moment intensities to a global MemberLoad.
     /// Uses the same triad as K; rejects invalid geometry and loads.
     pub fn global_load(&self, ctx: &ElementCtx<'_>, local: &MemberLoad) -> EResult<MemberLoad> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
-        Ok(MemberLoad {
-            force_per_length: g.global_triplet(local.force_per_length)?,
-            moment_per_length: g.global_triplet(local.moment_per_length)?,
+        let (force, moment) = local.uniform()?;
+        Ok(MemberLoad::Uniform {
+            force_per_length: g.global_triplet(force)?,
+            moment_per_length: g.global_triplet(moment)?,
         })
     }
     /// Member displacements in local order of 12 DOFs, m/rad.
@@ -203,8 +207,8 @@ impl EulerFrame3D {
     ) -> EResult<[Real; 12]> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
         let u = g.local_vector(u_e)?;
-        let q = loads::sum(&g, loads)?;
-        release::displacements(self, &g, &u, &loads::local_vector(g.length, q)?)
+        let f = loads::Loads::new(&g, loads)?.vector(g.length, self.rigidity())?;
+        release::displacements(self, &g, &u, &f)
     }
 }
 impl Element for EulerFrame3D {
@@ -256,7 +260,8 @@ impl Element for EulerFrame3D {
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
-        let f = loads::local_vector(g.length, loads::components(&g, load)?)?;
+        let f =
+            loads::Loads::new(&g, std::slice::from_ref(load))?.vector(g.length, self.rigidity())?;
         let f = release::load(self, &g, &f)?;
         Ok(g.global_vector(&f)?.to_vec())
     }

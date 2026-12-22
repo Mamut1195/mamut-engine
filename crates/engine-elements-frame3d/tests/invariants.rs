@@ -2,7 +2,7 @@
 mod fixtures;
 use engine_contracts::{
     conformance::{check_element, check_element_factory},
-    Element, ElementFactory, ElementParams, JsonValue, MassKind, ModelView,
+    Element, ElementFactory, ElementParams, JsonValue, MassKind, MemberLoad, ModelView,
 };
 use engine_core::math;
 use engine_core::{Dim, DofIndex, EResult, NodeId};
@@ -218,7 +218,7 @@ fn rigid_rotation_of_complete_model_k_force_load_mass_kg_and_recovery() {
             [1.0, 2.0, -3.0]
         };
         let loading = load([4.0, -6.0, 7.0], moments);
-        let lr = load(rotate(r, loading.force_per_length), rotate(r, moments));
+        let lr = load(rotate(r, loading.uniform().unwrap().0), rotate(r, moments));
         let f = b.load_vector(&c, &loading).unwrap();
         let fr = br.load_vector(&cr, &lr).unwrap();
         for (a, b) in fr.into_iter().zip(rotate_vector(r, &f)) {
@@ -277,7 +277,7 @@ fn local_load_conversion_and_self_weight() {
         }
     }
     let weight = b.self_weight([0.0, 0.0, -10.0]).unwrap();
-    assert_eq!(weight.force_per_length, [0.0, 0.0, -60.0]);
+    assert_eq!(weight.uniform().unwrap().0, [0.0, 0.0, -60.0]);
     let f = b.load_vector(&c, &weight).unwrap();
     close(f[2] + f[8], -240.0);
 }
@@ -554,9 +554,19 @@ fn invalid_properties_geometry_orientation_vectors_history_and_loads() {
         for axis in 0..6 {
             let mut q = load([0.0; 3], [0.0; 3]);
             if axis < 3 {
-                q.force_per_length[axis] = bad;
+                if let MemberLoad::Uniform {
+                    force_per_length, ..
+                } = &mut q
+                {
+                    force_per_length[axis] = bad;
+                }
             } else {
-                q.moment_per_length[axis - 3] = bad;
+                if let MemberLoad::Uniform {
+                    moment_per_length, ..
+                } = &mut q
+                {
+                    moment_per_length[axis - 3] = bad;
+                }
             }
             code(b.load_vector(&c, &q), "ENG-E-0008");
             code(b.global_load(&c, &q), "ENG-E-0008");

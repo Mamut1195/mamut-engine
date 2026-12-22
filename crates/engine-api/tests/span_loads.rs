@@ -1,0 +1,283 @@
+//! Trapezoidal and point loads through `run`, against closed forms of beam theory.
+use engine_api::{run, validate, CancelToken, Status};
+use engine_core::math;
+use serde_json::{json, Value};
+
+const L: f64 = 5.0;
+const P: f64 = -12_000.0;
+const Q: f64 = -9_000.0;
+
+/// One horizontal member along X; the load acts along `Uy` in D2 and `Uz` in D3.
+fn beam(spatial: bool, fixed: [bool; 2], release_j: bool, case: Value) -> Value {
+    let dofs = if spatial {
+        vec!["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+    } else {
+        vec!["Ux", "Uy", "Rz"]
+    };
+    let support = |end: usize| {
+        let held: Vec<_> = dofs
+            .iter()
+            .filter(|d| match **d {
+                "Ux" => end == 0,
+                "Ry" | "Rz" => fixed[end] || (release_j && end == 1),
+                _ => true,
+            })
+            .collect();
+        json!({"id": format!("s{end}"), "node": end + 1, "restrained": held})
+    };
+    let mut member = json!({"id": 1, "nodes": [1, 2], "section": "s", "law": "m"});
+    let (section, law) = if spatial {
+        member["orientation"] = json!([0, 0, 1]);
+        member["release_j"] = json!([false, release_j, false]);
+        (
+            json!({"A": 0.02, "J": 1e-4, "Iy": 3e-4, "Iz": 1e-4}),
+            json!({"E": 2e11, "G": 8e10, "rho": 0}),
+        )
+    } else {
+        member["release_j"] = json!(release_j);
+        (json!({"A": 0.02, "I": 3e-4}), json!({"E": 2e11, "rho": 0}))
+    };
+    let list = |v: &Value| -> Vec<Value> {
+        v.as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| json!({"name": k, "value": v}))
+            .collect()
+    };
+    let dim = if spatial { "D3" } else { "D2" };
+    json!({
+        "schema": "engine-input/1", "units": "SI",
+        "model": {
+            "axes": "Z-up",
+            "nodes": [
+                {"id": 1, "dim": dim, "coordinates": [0, 0, 0], "dofs": dofs},
+                {"id": 2, "dim": dim, "coordinates": [L, 0, 0], "dofs": dofs}],
+            "members": [member],
+            "sections": [{"id": "s", "properties": list(&section)}],
+            "laws": [{"name": "m", "parameters": list(&law)}],
+            "supports": [support(0), support(1)],
+            "masses": []},
+        "cases": [case], "combinations": [], "analyses": [{"method": "linearStatic"}],
+        "options": {}
+    })
+}
+
+fn along(spatial: bool, value: f64) -> Value {
+    if spatial {
+        json!([0, 0, value])
+    } else {
+        json!([0, value, 0])
+    }
+}
+
+fn point(spatial: bool, position: f64) -> Value {
+    json!({"name": "P", "loads": [], "member_point_loads": [
+        {"member": 1, "position": position, "force": along(spatial, P), "moment": [0, 0, 0]}]})
+}
+
+fn solve(input: &Value) -> Value {
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    // Combinations of supported models carry the informative #85 warning.
+    assert!(
+        matches!(outcome.status, Status::Ok | Status::Warning),
+        "{}",
+        outcome.document
+    );
+    serde_json::from_str(&outcome.document).unwrap()
+}
+
+fn close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() <= 1e-9 * (P * L).abs(),
+        "{actual} != {expected}"
+    );
+}
+
+/// Bending moment as Mz of the plane beam: My has the opposite sign for a load along z.
+fn moment(spatial: bool, station: &Value) -> f64 {
+    let forces = &station["forces_local"];
+    if spatial {
+        -forces[4].as_f64().unwrap()
+    } else {
+        forces[5].as_f64().unwrap()
+    }
+}
+
+fn extreme(member: &Value, field: &str, side: &str) -> (f64, f64) {
+    let entry = member["extremes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["field"] == field)
+        .unwrap();
+    (
+        entry[side]["value"].as_f64().unwrap(),
+        entry[side]["at_station"].as_f64().unwrap(),
+    )
+}
+
+#[test]
+fn point_load_matches_fixed_pinned_and_released_beams() {
+    let position = 0.3;
+    let (a, b) = (position * L, L - position * L);
+    let w = -P;
+    // (ends, release, moment at i, moment at j)
+    let cases = [
+        (
+            [true, true],
+            false,
+            -w * a * b * b / (L * L),
+            -w * a * a * b / (L * L),
+        ),
+        ([false, false], false, 0.0, 0.0),
+        (
+            [true, false],
+            false,
+            -w * a * b * (L + b) / (2.0 * L * L),
+            0.0,
+        ),
+        (
+            [true, false],
+            true,
+            -w * a * b * (L + b) / (2.0 * L * L),
+            0.0,
+        ),
+    ];
+    for spatial in [false, true] {
+        for (fixed, release, mi, mj) in cases {
+            let document = solve(&beam(spatial, fixed, release, point(spatial, position)));
+            let member = &document["cases"][0]["members"][0];
+            let stations = member["stations"].as_array().unwrap();
+            let shear = if spatial { 2 } else { 1 };
+            let ri = w * b / L + (mj - mi) / L;
+            close(moment(spatial, &stations[0]), mi);
+            close(moment(spatial, stations.last().unwrap()), mj);
+            let at = stations
+                .iter()
+                .position(|s| s["position"] == position)
+                .unwrap();
+            // Positive face: V = −Ri before the load; the next section is right after the jump.
+            for (station, v) in [(&stations[at], -ri), (&stations[at + 1], w - ri)] {
+                close(station["forces_local"][shear].as_f64().unwrap(), v);
+                close(moment(spatial, station), mi + ri * a);
+            }
+            let (value, found) = extreme(
+                member,
+                if spatial { "My" } else { "Mz" },
+                if spatial { "min" } else { "max" },
+            );
+            close(value.abs(), mi + ri * a);
+            assert!((found - position).abs() < 1e-12);
+            let reaction = &document["cases"][0]["nodes"][0]["reactions"];
+            close(reaction[shear].as_f64().unwrap(), ri);
+        }
+    }
+}
+
+#[test]
+fn point_moment_makes_the_diagram_jump() {
+    let m0 = 7_000.0;
+    let case = json!({"name": "M", "loads": [], "member_point_loads": [
+        {"member": 1, "position": 0.4, "force": [0, 0, 0], "moment": [0, 0, m0]}]});
+    let document = solve(&beam(false, [false, false], false, case));
+    let member = &document["cases"][0]["members"][0];
+    let (max, _) = extreme(member, "Mz", "max");
+    let (min, _) = extreme(member, "Mz", "min");
+    // Counterclockwise couple: reactions ±m0/L, moment m0·a/L before and −m0·b/L after.
+    close(max, m0 * 0.4);
+    close(min, -m0 * 0.6);
+}
+
+#[test]
+fn triangular_and_partial_loads_find_the_true_maximum() {
+    for spatial in [false, true] {
+        let load = |start: f64, end: f64, qi: f64, qj: f64| {
+            json!({"name": "Q", "loads": [], "member_trapezoidal_loads": [
+                {"member": 1, "start": start, "end": end,
+                 "force_per_length_start": along(spatial, qi),
+                 "force_per_length_end": along(spatial, qj)}]})
+        };
+        let (field, side) = if spatial {
+            ("My", "min")
+        } else {
+            ("Mz", "max")
+        };
+        let q = -Q;
+        // Triangle 0→q: maximum qL²/(9√3) at L/√3.
+        let document = solve(&beam(
+            spatial,
+            [false, false],
+            false,
+            load(0.0, 1.0, 0.0, Q),
+        ));
+        let (value, at) = extreme(&document["cases"][0]["members"][0], field, side);
+        close(value.abs(), q * L * L / (9.0 * math::sqrt(3.0)));
+        assert!((at - 1.0 / math::sqrt(3.0)).abs() < 1e-9, "{at}");
+        // Uniform on [0.2, 0.6]: zero shear at a + Ri/q.
+        let document = solve(&beam(spatial, [false, false], false, load(0.2, 0.6, Q, Q)));
+        let ri = q * 0.4 * L * 0.6;
+        let (value, at) = extreme(&document["cases"][0]["members"][0], field, side);
+        close(value.abs(), ri * 0.2 * L + ri * ri / (2.0 * q));
+        assert!((at - (0.2 + ri / q / L)).abs() < 1e-9, "{at}");
+        // Fixed ends, triangle: qL²/30 and qL²/20.
+        let document = solve(&beam(spatial, [true, true], false, load(0.0, 1.0, 0.0, Q)));
+        let stations = document["cases"][0]["members"][0]["stations"]
+            .as_array()
+            .unwrap()
+            .clone();
+        close(moment(spatial, &stations[0]), -q * L * L / 30.0);
+        close(moment(spatial, stations.last().unwrap()), -q * L * L / 20.0);
+    }
+}
+
+#[test]
+fn combinations_evaluate_every_case_at_the_sections_of_the_others() {
+    let mut input = beam(false, [false, false], false, point(false, 0.3));
+    input["cases"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "W", "loads": [], "member_loads": [
+        {"member": 1, "force_per_length": [0, Q, 0], "moment_per_length": [0, 0, 0]}]}));
+    input["combinations"] = json!([{"id": "c", "terms": [
+        {"case": "P", "factor": 1.5}, {"case": "W", "factor": 1.2}]}]);
+    let document = solve(&input);
+    let stations = document["combinations"][0]["results"]["members"][0]["stations"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let at = stations.iter().find(|s| s["position"] == 0.3).unwrap();
+    let a = 0.3 * L;
+    close(
+        moment(false, at),
+        1.5 * -P * a * 0.7 + 1.2 * -Q * a * (L - a) / 2.0,
+    );
+}
+
+#[test]
+fn invalid_positions_members_and_elements_are_rejected_not_omitted() {
+    let rejected = |input: &Value, code: &str| {
+        let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+        assert_ne!(outcome.status, Status::Ok);
+        assert!(outcome.document.contains(code), "{}", outcome.document);
+    };
+    for position in [0.0, 1.0, -0.1, 1.5] {
+        let input = beam(false, [true, false], false, point(false, position));
+        rejected(&input, "ENG-E-0010");
+        let found = validate(&input.to_string()).unwrap();
+        assert!(found.iter().any(|d| d.code == "ENG-E-0010"));
+    }
+    let mut input = beam(false, [true, false], false, point(false, 0.5));
+    input["cases"][0]["member_point_loads"][0]["member"] = json!(9);
+    rejected(&input, "missing member 9");
+    let mut input = beam(false, [true, false], false, point(false, 0.5));
+    input["cases"][0]["member_point_loads"][0]["force"] = json!([0, 0, 1]);
+    rejected(&input, "ENG-E-0013");
+    let mut input = beam(false, [true, false], false, point(false, 0.5));
+    input["model"]["members"][0]["element"] = json!("truss2d.linear");
+    input["model"]["members"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("release_j");
+    input["model"]["sections"][0]["properties"] = json!([{"name": "A", "value": 0.02}]);
+    rejected(&input, "ENG-E-0013");
+}

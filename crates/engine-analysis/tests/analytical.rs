@@ -242,7 +242,7 @@ fn beam_model() -> (Model, Vec<ElementContribution>) {
         2,
         &[(
             CaseRef("q".into()),
-            MemberLoad {
+            MemberLoad::Uniform {
                 force_per_length: [0.0, -6.0, 0.0],
                 moment_per_length: [0.0; 3],
             },
