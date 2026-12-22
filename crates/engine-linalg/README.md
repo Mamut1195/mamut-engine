@@ -75,8 +75,9 @@ of the final feature verifies the stub, not a functional faer adapter.
 
 Reintroduction requires resolving that documentary scope and retesting
 the optional dependency with the exact previous configuration and the same suite.
-The direct sparse solver with AMD and symbolic/numerical separation remains in
-ENG-LA-008. Sparse eigenvalues remain pending; massless DOF
+`ReferenceBackend` includes an own direct sparse LDLᵀ and sparse lowest modes
+(MAM-67, ENG-LA-008), used from 96 free DOFs; derivation in
+[ENG-LA-008-DISPERSO](../../provenance/ENG-LA-008-DISPERSO.md). Massless DOF
 condensation is implemented in ENG-LA-009 (#184).
 Dense Sturm and missing-mode checks are implemented in ENG-LA-009.
 **Nalgebra PENDING**, without a dependency

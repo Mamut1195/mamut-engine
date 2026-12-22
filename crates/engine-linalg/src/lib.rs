@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 //! Internal numerical boundary with custom types and core errors.
 //!
-//! `ReferenceBackend` is a simple implementation for tests and small
-//! problems: cubic work and quadratic memory, without performance promises.
+//! `ReferenceBackend` uses a sparse LDLᵀ and block Krylov modes from 96 free
+//! DOFs. Smaller systems, and those the sparse route cannot certify, use dense
+//! routines with cubic work and quadratic memory.
 //! The `faer` feature reserves a stub: integration PENDING verification of the
 //! 0.24.4 package license notices; see this crate's README.md.
 //! Quantities retain the SI units of their rows and columns; this crate
@@ -30,6 +31,8 @@ mod matrix;
 mod modes;
 mod reference;
 mod sparse;
+mod sparse_ldlt;
+mod sparse_modes;
 pub use budget::{dense_bytes, eigen_working_bytes, factor_bytes, sparse_bytes, MemoryBudget};
 pub use guyan::{guyan_condense, guyan_condense_with_check, GuyanReduction};
 pub use matrix::{DMat, SparsityPattern, SymMatrix};
@@ -220,6 +223,23 @@ pub trait LinAlgBackend {
     /// See [`lowest_modes`] and [`LowestModes`] for tolerances and diagnostics.
     fn lowest_modes(&mut self, k: &SymMatrix, m: &SymMatrix, count: usize) -> EResult<LowestModes> {
         lowest_modes(self, k, m, count)
+    }
+    /// Lowest modes without the full spectrum, for matrices stored sparse.
+    ///
+    /// K must be positive definite; M may have zero rows, whose DOFs follow the
+    /// others statically as in [`guyan_condense`]. Same normalization and Sturm
+    /// completeness check as [`Self::lowest_modes`]. `None` means that the backend
+    /// has no such path or cannot guarantee the result: the caller then uses the
+    /// dense path, which owns the diagnostics.
+    fn sparse_lowest_modes_with_check(
+        &mut self,
+        _k: &SymMatrix,
+        _m: &SymMatrix,
+        _count: usize,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Option<LowestModes>> {
+        check()?;
+        Ok(None)
     }
     /// Cooperative mode selection, including normalization and the Sturm check.
     fn lowest_modes_with_check(

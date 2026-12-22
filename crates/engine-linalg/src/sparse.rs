@@ -1,6 +1,5 @@
 //! Deterministic assembly without intermediate dense storage.
 use crate::*;
-use std::collections::BTreeMap;
 
 /// Numerical contribution to an entry; indices counted from zero.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,7 +22,7 @@ pub struct SparseMatrix {
     cols: usize,
     offsets: Vec<usize>,
     columns: Vec<usize>,
-    values: Vec<Real>,
+    pub(crate) values: Vec<Real>,
 }
 impl SparseMatrix {
     /// Validates indices/finiteness and sums duplicates; ENG-E-0010/0008 on violation.
@@ -31,32 +30,59 @@ impl SparseMatrix {
         let len = rows
             .checked_add(1)
             .ok_or_else(|| invalid("Row count overflow."))?;
-        let mut sums = BTreeMap::new();
+        let mut starts = alloc_vec(len, 0usize)?;
         for t in entries {
             if t.row >= rows || t.col >= cols {
                 return Err(invalid("Triplet is outside assembly dimensions."));
             }
             finite(&[t.value])?;
-            let sum = sums.entry((t.row, t.col)).or_insert(0.0);
-            *sum += t.value;
-            finite(&[*sum])?;
+            starts[t.row + 1] += 1;
+        }
+        for row in 0..rows {
+            starts[row + 1] += starts[row];
+        }
+        // Stable distribution by row and stable sort by column: duplicates stay
+        // in input order, so their sums round as in a sequential accumulation.
+        let mut next = starts.clone();
+        let mut sorted = alloc_vec(entries.len(), (0usize, 0.0))?;
+        for t in entries {
+            sorted[next[t.row]] = (t.col, t.value);
+            next[t.row] += 1;
         }
         let mut result = Self {
             rows,
             cols,
             offsets: alloc_vec(len, 0usize)?,
-            columns: Vec::with_capacity(sums.len()),
-            values: Vec::with_capacity(sums.len()),
+            columns: Vec::new(),
+            values: Vec::new(),
         };
-        for ((row, col), value) in sums {
-            result.offsets[row + 1] += 1;
-            result.columns.push(col);
-            result.values.push(value);
-        }
         for row in 0..rows {
-            result.offsets[row + 1] += result.offsets[row];
+            let entries = &mut sorted[starts[row]..starts[row + 1]];
+            entries.sort_by_key(|&(col, _)| col);
+            for same in entries.chunk_by(|a, b| a.0 == b.0) {
+                let sum = same.iter().fold(0.0, |sum, &(_, value)| sum + value);
+                finite(&[sum])?;
+                result.columns.push(same[0].0);
+                result.values.push(sum);
+            }
+            result.offsets[row + 1] = result.columns.len();
         }
         Ok(result)
+    }
+    /// Square matrix from storage already sorted by row and column.
+    pub(crate) fn from_parts(
+        order: usize,
+        offsets: Vec<usize>,
+        columns: Vec<usize>,
+        values: Vec<Real>,
+    ) -> Self {
+        Self {
+            rows: order,
+            cols: order,
+            offsets,
+            columns,
+            values,
+        }
     }
     /// Number of rows.
     pub fn rows(&self) -> usize {

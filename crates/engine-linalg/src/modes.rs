@@ -1,5 +1,6 @@
 //! Dense modes and completeness checking by inertia, without regularization.
-use crate::{finite, invalid, size, DMat, LinAlgBackend, SymMatrix};
+use crate::sparse_ldlt::row;
+use crate::{finite, invalid, size, DMat, LinAlgBackend, SparseMatrix, SymMatrix};
 use engine_core::{EResult, EngineError, Real};
 
 /// Lowest modes of `Kφ=λMφ`, with positive definite mass.
@@ -78,6 +79,37 @@ fn count_with_valid_mass<B: LinAlgBackend + ?Sized>(
         ));
     }
     Ok(negative)
+}
+
+/// Lower triangle of `K − σM` over the union of both patterns.
+pub(crate) fn shifted(k: &SparseMatrix, m: &SparseMatrix, sigma: Real) -> EResult<SparseMatrix> {
+    let n = k.rows();
+    let mut offsets = vec![0];
+    let (mut columns, mut values) = (Vec::new(), Vec::new());
+    for i in 0..n {
+        let (mut a, mut b) = (row(k, i).peekable(), row(m, i).peekable());
+        loop {
+            let col = match (a.peek(), b.peek()) {
+                (Some(x), Some(y)) => x.0.min(y.0),
+                (Some(x), None) | (None, Some(x)) => x.0,
+                (None, None) => break,
+            };
+            let ki = a.next_if(|x| x.0 == col).map_or(0.0, |x| x.1);
+            let mi = b.next_if(|x| x.0 == col).map_or(0.0, |x| x.1);
+            columns.push(col);
+            // Same explicit FMA as in `count_with_valid_mass`.
+            values.push((-sigma).mul_add(mi, ki));
+        }
+        offsets.push(columns.len());
+    }
+    finite(&values)?;
+    Ok(SparseMatrix::from_parts(n, offsets, columns, values))
+}
+
+pub(crate) fn missing_modes(sigma: Real, found: usize, count: usize) -> EngineError {
+    incomplete(&format!(
+        "MISSING MODES / multiplicity cutoff: Sturm(σ={sigma})={found}, requested/returned modes={count}. Request the complete group or check backend convergence."
+    ))
 }
 
 fn incomplete(message: &str) -> EngineError {
@@ -163,9 +195,7 @@ pub(crate) fn lowest_modes_with_check<B: LinAlgBackend + ?Sized>(
     finite(&[sigma, zero_tol])?;
     let found = count_with_valid_mass(backend, k, m, sigma, check)?;
     if found != count {
-        return Err(incomplete(&format!(
-            "MISSING MODES / multiplicity cutoff: Sturm(σ={sigma})={found}, requested/returned modes={count}. Request the complete group or check backend convergence."
-        )));
+        return Err(missing_modes(sigma, found, count));
     }
     // Reapplies the backend normalization contract before selecting.
     let all = crate::reference::normalize_modes_with_check(all.eigenvalues, all.vectors, m, check)?;

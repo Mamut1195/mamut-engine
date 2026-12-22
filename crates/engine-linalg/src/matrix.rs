@@ -53,12 +53,22 @@ impl DMat {
     }
 }
 
-/// Row-major dense symmetric matrix for small problems.
+/// Symmetric matrix, supplied dense or as an assembled lower triangle.
 ///
-/// Stores both halves;
-/// requires exact symmetry to avoid introducing an implicit physical tolerance.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SymMatrix(DMat);
+/// Requires exact symmetry to avoid introducing an implicit physical tolerance.
+/// A matrix built from its lower triangle keeps only the stored entries; the
+/// row-major dense view with both halves is created the first time it is read.
+#[derive(Clone, Debug)]
+pub struct SymMatrix {
+    order: usize,
+    lower: Option<SparseMatrix>,
+    dense: std::sync::OnceLock<DMat>,
+}
+impl PartialEq for SymMatrix {
+    fn eq(&self, other: &Self) -> bool {
+        self.order == other.order && self.dense() == other.dense()
+    }
+}
 impl SymMatrix {
     /// Validates squareness and exact symmetry; ENG-E-0010 on violation.
     pub fn new(matrix: DMat) -> EResult<Self> {
@@ -70,7 +80,41 @@ impl SymMatrix {
                 }
             }
         }
-        Ok(Self(matrix))
+        Ok(Self {
+            order: matrix.rows(),
+            lower: None,
+            dense: std::sync::OnceLock::from(matrix),
+        })
+    }
+    /// Constructs from the lower triangle (column ≤ row), without dense storage.
+    /// ENG-E-0010 if it is not square, stores an entry above the diagonal, or
+    /// its dense view would exceed the allocation limit.
+    pub fn from_lower(lower: SparseMatrix) -> EResult<Self> {
+        size(lower.rows(), lower.cols())?;
+        let order = lower.rows();
+        if dense_bytes(order, order).is_none_or(|bytes| bytes > MAX_ALLOC_BYTES) {
+            return Err(invalid("Matrix size overflow."));
+        }
+        for row in 0..order {
+            let stored = lower.row_offsets()[row]..lower.row_offsets()[row + 1];
+            if lower.column_indices()[stored]
+                .last()
+                .is_some_and(|&c| c > row)
+            {
+                return Err(invalid(
+                    "Lower triangle stores an entry above the diagonal.",
+                ));
+            }
+        }
+        Ok(Self {
+            order,
+            lower: Some(lower),
+            dense: std::sync::OnceLock::new(),
+        })
+    }
+    /// Stored lower triangle, or None if the matrix was supplied dense.
+    pub fn lower(&self) -> Option<&SparseMatrix> {
+        self.lower.as_ref()
     }
     /// Constructs an n × n zero matrix; ENG-E-0010 on overflow.
     pub fn zeros(n: usize) -> EResult<Self> {
@@ -78,11 +122,28 @@ impl SymMatrix {
     }
     /// Matrix order.
     pub fn order(&self) -> usize {
-        self.0.rows()
+        self.order
     }
-    /// Immutable view of dense storage.
+    /// Row-major view with both halves; created on first use if stored sparse.
     pub fn dense(&self) -> &DMat {
-        &self.0
+        self.dense.get_or_init(|| {
+            let n = self.order;
+            let mut values = vec![0.0; n * n];
+            if let Some(lower) = &self.lower {
+                for row in 0..n {
+                    for p in lower.row_offsets()[row]..lower.row_offsets()[row + 1] {
+                        let col = lower.column_indices()[p];
+                        values[row * n + col] = lower.values()[p];
+                        values[col * n + row] = lower.values()[p];
+                    }
+                }
+            }
+            DMat {
+                rows: n,
+                cols: n,
+                values,
+            }
+        })
     }
 }
 
