@@ -130,3 +130,19 @@ acceptance remains pending, along with budget confirmation.
 
 No changes to `docs/CLEAN_ROOM.md`, `.github/**`, `clean-room/**` or
 `vendor/**`. No subagents, push or committed .wasm/pkg artifacts.
+
+## Follow-up 2026-12-22: `scripts/build-wasm.sh` completes again
+
+- Author(s): Amp (claude-opus-5-6), 2026-12-22 (America/Guayaquil). Role: implementer.
+- `pkg/node/package.json` now declares `commonjs`. Since ENG-SFC-005 the crate's
+  `package.json` declares `module`, so Node loaded the CommonJS output as an ES
+  module and failed.
+- `examples/v1_native.rs` writes `wasm32-unknown-unknown` as the `target` of each
+  native `results/1`. That field names the compilation target, so the native and
+  wasm documents always differ in it. All other bytes are still compared.
+- Permitted sources used: files of this repository. Third-party code copied: none.
+- Validation: `bash scripts/build-wasm.sh` exits 0; 28 fixtures pass in the nodejs
+  target, the web ES module and the `worker_threads` adapter. Browsers: not run.
+- No numerical code changed.
+- Declaration: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
+- Clean-room reviewer: **PENDING (J4)**.

@@ -70,6 +70,8 @@ Genera en `crates/engine-wasm/pkg/` (ignorado por Git):
 - `node/engine_wasm.js`, `.wasm` y declaraciones: CommonJS de prueba.
 - `v1.json`: oráculo generado por `examples/v1_native.rs` directamente con
   `engine-api` nativo, con entradas, resultados, validación y progreso.
+  Su `target` se fija en `wasm32-unknown-unknown`, el valor que debe emitir
+  el wasm; los demás bytes son los del motor nativo.
 - `size-report.md`: bytes wasm originales y de ambos targets wasm-bindgen,
   crudos y gzip `-9 -n`, frente a **1.000.000 bytes gzip propuestos,
   PENDIENTES de confirmación**. Incluye herramienta y procedimiento.

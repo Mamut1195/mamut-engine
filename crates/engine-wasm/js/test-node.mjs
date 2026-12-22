@@ -8,7 +8,7 @@ const inventory = ['valid', 'invalid'].flatMap(category =>
   readdirSync(new URL(`../../engine-api/fixtures/input/${category}/`, import.meta.url))
     .filter(name => name.endsWith('.json')).sort().map(name => `${category}/${name}`));
 equal(JSON.stringify(native.cases.map(c => c.name)), JSON.stringify(inventory), 'complete fixture inventory');
-console.log(`PASS Node V1: ${suite(api, native)} fixtures, results/1 byte-identical to native`);
+console.log(`PASS Node V1: ${suite(api, native)} fixtures, results/1 byte-identical to native except target`);
 
 // Exercise the generated ES module too, then the real worker/client with a Node host adapter.
 const web = await import('../pkg/web/engine_wasm.js');

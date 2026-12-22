@@ -228,3 +228,12 @@ incluidas las estaciones, es **DESCONOCIDO** aunque sus bytes coincidan.
 Todo lo no validado por esta matriz queda **experimental** a efectos de
 esta evidencia; no se cambian las clasificaciones públicas del registro.
 Esta tarea no acredita distribución, compatibilidad de wheels ni V1 completa.
+
+## Seguimiento 2026-12-22: referencias en `scripts/build-python-wheel.sh`
+
+El script de la wheel ejecutaba `test_parity_matrix.py` sin definir
+`MAMUT_PARITY_REFERENCES`, así que terminaba con error. Ahora exporta esas
+referencias con el test Rust `parity_matrix` antes de probar la wheel instalada.
+Autor: Amp (claude-opus-5-6), implementador. No cambia código numérico ni tests.
+Validación: el script termina con código 0; pasan 98 tests, con 7 omitidos
+(3 por NumPy y 4 por `MAMUT_EXPERIMENT_CLI`). Revisor clean-room: **PENDING (J4)**.

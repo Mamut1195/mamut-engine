@@ -8,6 +8,14 @@ fn canonical(value: &impl Serialize) -> Result<String, Box<dyn Error>> {
     Ok(engine_api::canonical_json(&serde_json::to_string(value)?)?)
 }
 
+/// Native `results/1` as the wasm build must emit it: only `target` differs.
+fn for_wasm(document: &str) -> Result<String, Box<dyn Error>> {
+    let mut value: Value = serde_json::from_str(document)?;
+    let target = value.get_mut("target").ok_or("results/1 without target")?;
+    *target = json!("wasm32-unknown-unknown");
+    canonical(&value)
+}
+
 fn validation(
     input: &str,
     token: &CancelToken,
@@ -60,7 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .ok_or("fixture name")?;
             cases.push(json!({"name": format!("{category}/{name}"), "input": input,
                 "validate": validate, "validateProgress": validate_progress,
-                "run": outcome.document, "runProgress": run_progress,
+                "run": for_wasm(&outcome.document)?, "runProgress": run_progress,
                 "exitCode": outcome.exit_code(), "expected": expected}));
         }
     }
@@ -80,7 +88,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "schemas": {"engine-input/1": engine_api::schema("engine-input/1")?,
             "results/1": engine_api::schema("results/1")?},
         "explain": canonical(&engine_api::explain("API-I-CANCELLED")?)?,
-        "preCancelled": pre_cancelled, "checkpointCancelled": at_checkpoint,
+        "preCancelled": for_wasm(&pre_cancelled)?,
+        "checkpointCancelled": for_wasm(&at_checkpoint)?,
         "validationCancelled": validation_cancelled});
     println!("{}", serde_json::to_string(&output)?);
     Ok(())
