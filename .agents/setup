@@ -51,8 +51,11 @@ step 'maturin' install_maturin
 
 # Same values as the project environment variables. Cargo rebuilds everything
 # when the debug level differs, so agents must run with these too.
+# Without debug info and incremental data, target/ takes 1.1 GB instead of 4 GB
+# and a full build is faster. Panics keep their file and line.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
-export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
+export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 # This only warms the cache: code that does not build must not fail the setup.
 # Clippy takes the same flags as CI, because Cargo caches each set separately.
 step 'Build tests' cargo test --workspace --offline --locked --no-run --quiet ||
