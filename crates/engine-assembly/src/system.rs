@@ -122,14 +122,7 @@ fn reduced<B: LinAlgBackend>(
         }
     }
     let n = constraints.free_dofs().len();
-    let dense = backend.assemble(n, n, &entries)?.to_dense()?;
-    let mut values = dense.values().to_vec();
-    for r in 0..n {
-        for c in 0..r {
-            values[c * n + r] = values[r * n + c];
-        }
-    }
-    SymMatrix::new(DMat::new(n, n, values)?)
+    SymMatrix::from_lower(backend.assemble(n, n, &entries)?)
 }
 
 impl<B: LinAlgBackend> LinearSystem<B> {
@@ -265,10 +258,19 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             MassKind::Lumped => &self.lumped_free,
             MassKind::Consistent => &self.consistent_free,
         };
-        mass.dense()
-            .values()
-            .chunks_exact(mass.order().max(1))
-            .any(|row| row.iter().all(|&v| v == 0.0))
+        let Some(lower) = mass.lower() else {
+            return mass
+                .dense()
+                .values()
+                .chunks_exact(mass.order().max(1))
+                .any(|row| row.iter().all(|&v| v == 0.0));
+        };
+        let mut present = vec![false; lower.rows()];
+        for t in triplets(lower).iter().filter(|t| t.value != 0.0) {
+            present[t.row] = true;
+            present[t.col] = true;
+        }
+        present.contains(&false)
     }
 
     /// Lowest modes of K_ff and M_ff, with the system's own backend.
@@ -299,6 +301,12 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             MassKind::Consistent => &self.consistent_free,
         };
         let mut solve = || -> EResult<engine_linalg::LowestModes> {
+            if let Some(spectrum) =
+                self.backend
+                    .sparse_lowest_modes_with_check(&self.k_free, mass, count, check)?
+            {
+                return Ok(spectrum);
+            }
             if let Some(reduction) = engine_linalg::guyan_condense_with_check(
                 &mut self.backend,
                 &self.k_free,

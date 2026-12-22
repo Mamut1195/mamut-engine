@@ -40,6 +40,7 @@ for (const required of [
   'spectrum-log-cqc', 'modal-inclined', 'pdelta-inclined', 'spectrum-inclined',
   'scalar-trig', 'scalar-exp-log', 'scalar-powers-norm', 'load-rotation-bits',
   'scalar-sin-cos', 'frame3d-inclined-static', 'frame3d-inclined-modal',
+  'frame3d-sparse-static', 'frame3d-sparse-modal',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

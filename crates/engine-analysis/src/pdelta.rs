@@ -395,14 +395,7 @@ fn reduce<B: LinAlgBackend>(system: &LinearSystem<B>, matrix: &SparseMatrix) -> 
         }
     }
     let n = system.n_free_dofs();
-    let dense = SparseMatrix::from_triplets(n, n, &entries)?.to_dense()?;
-    let mut values = dense.values().to_vec();
-    for row in 0..n {
-        for col in 0..row {
-            values[col * n + row] = values[row * n + col];
-        }
-    }
-    SymMatrix::new(DMat::new(n, n, values)?)
+    SymMatrix::from_lower(SparseMatrix::from_triplets(n, n, &entries)?)
 }
 
 fn multiply(matrix: &SparseMatrix, u: &[Real]) -> EResult<Vec<Real>> {

@@ -582,12 +582,31 @@ fn assemble_members(
         .collect()
 }
 
+/// Moves each part into its parent: nesting `json!` would copy the whole tree per level.
+fn with_arrays<const N: usize>(mut object: Value, arrays: [(&str, Vec<Value>); N]) -> Value {
+    for (key, values) in arrays {
+        object[key] = Value::Array(values);
+    }
+    object
+}
+
 fn case_json(case: &CaseResults) -> Value {
-    json!({"case": case.case.0, "factor": case.factor,
-        "nodes": case.nodes.iter().map(|n| json!({"id": n.id.0, "displacements": n.displacements, "prescribed_displacements": n.prescribed_displacements, "reactions": n.reactions})).collect::<Vec<_>>(),
-        "members": case.members.iter().map(|m| json!({"id": m.id.0, "end_forces_local": m.end_forces_local,
-            "stations": m.stations.iter().map(|s| json!({"position": s.position, "forces_local": s.forces_local})).collect::<Vec<_>>(),
-            "extremes": m.extremes.iter().map(|e| json!({"field": format!("{:?}", e.field), "max": {"value": e.max.value, "at_station": e.max.at_station}, "min": {"value": e.min.value, "at_station": e.min.at_station}})).collect::<Vec<_>>() })).collect::<Vec<_>>()})
+    let nodes = case.nodes.iter().map(|n| json!({"id": n.id.0, "displacements": n.displacements, "prescribed_displacements": n.prescribed_displacements, "reactions": n.reactions}));
+    let members = case.members.iter().map(|m| {
+        let stations = m
+            .stations
+            .iter()
+            .map(|s| json!({"position": s.position, "forces_local": s.forces_local}));
+        let extremes = m.extremes.iter().map(|e| json!({"field": format!("{:?}", e.field), "max": {"value": e.max.value, "at_station": e.max.at_station}, "min": {"value": e.min.value, "at_station": e.min.at_station}}));
+        with_arrays(
+            json!({"id": m.id.0, "end_forces_local": m.end_forces_local}),
+            [("stations", stations.collect()), ("extremes", extremes.collect())],
+        )
+    });
+    with_arrays(
+        json!({"case": case.case.0, "factor": case.factor}),
+        [("nodes", nodes.collect()), ("members", members.collect())],
+    )
 }
 
 // Historical English reference used only to verify catalog compatibility.

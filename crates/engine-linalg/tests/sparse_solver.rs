@@ -1,0 +1,218 @@
+//! Sparse path of the reference backend against closed-form solutions.
+//!
+//! Own derivations, in `provenance/ENG-LA-008-DISPERSO.md`:
+//! - Chain of `n` springs `k`, fixed at one end, with a tip load `P`: `u_i = i P/k`.
+//! - Same chain with equal masses `m`: `λ_j = 4 (k/m) sin²((2j−1)π / (4n+2))`.
+//! - Five-point grid `p × q` with fixed boundary:
+//!   `λ_ab = 4 − 2 cos(aπ/(p+1)) − 2 cos(bπ/(q+1))`.
+use engine_core::math;
+use engine_linalg::{
+    sturm_count, DMat, LinAlgBackend, LowestModes, ReferenceBackend, SparseMatrix, SymMatrix,
+    Triplet,
+};
+use std::f64::consts::PI;
+
+fn symmetric(n: usize, lower: &[(usize, usize, f64)]) -> SymMatrix {
+    let entries: Vec<_> = lower
+        .iter()
+        .map(|&(row, col, value)| Triplet { row, col, value })
+        .collect();
+    SymMatrix::from_lower(SparseMatrix::from_triplets(n, n, &entries).unwrap()).unwrap()
+}
+
+/// `copies` separate chains of `n` unit-mass DOFs; `fixed` ties each to the ground.
+fn chains(copies: usize, n: usize, k: f64, fixed: bool) -> SymMatrix {
+    let mut entries = Vec::new();
+    for c in 0..copies {
+        for i in 0..n {
+            let at = c * n + i;
+            if i > 0 {
+                entries.extend([(at, at, k), (at - 1, at - 1, k), (at, at - 1, -k)]);
+            } else if fixed {
+                entries.push((at, at, k));
+            }
+        }
+    }
+    symmetric(copies * n, &entries)
+}
+
+fn chain_eigenvalue(n: usize, k: f64, j: usize) -> f64 {
+    let s = math::sin((2 * j - 1) as f64 * PI / (4 * n + 2) as f64);
+    4.0 * k * s * s
+}
+
+fn diagonal(values: &[f64]) -> SymMatrix {
+    let entries: Vec<_> = values.iter().enumerate().map(|(i, &v)| (i, i, v)).collect();
+    symmetric(values.len(), &entries)
+}
+
+fn grid(p: usize, q: usize) -> (SymMatrix, Vec<f64>) {
+    let mut entries = Vec::new();
+    for a in 0..p {
+        for b in 0..q {
+            let at = a * q + b;
+            entries.push((at, at, 4.0));
+            if b > 0 {
+                entries.push((at, at - 1, -1.0));
+            }
+            if a > 0 {
+                entries.push((at, at - q, -1.0));
+            }
+        }
+    }
+    let angle = |i: usize, n: usize| 2.0 * math::cos(i as f64 * PI / (n + 1) as f64);
+    let mut exact: Vec<_> = (1..=p)
+        .flat_map(|a| (1..=q).map(move |b| 4.0 - angle(a, p) - angle(b, q)))
+        .collect();
+    exact.sort_by(f64::total_cmp);
+    (symmetric(p * q, &entries), exact)
+}
+
+fn close(actual: f64, expected: f64, tolerance: f64) {
+    assert!(
+        (actual - expected).abs() <= tolerance * expected.abs(),
+        "{actual} != {expected}"
+    );
+}
+
+/// The sparse route itself; `None` would silently exercise the dense one.
+fn modes(k: &SymMatrix, m: &SymMatrix, count: usize) -> LowestModes {
+    let result = ReferenceBackend
+        .sparse_lowest_modes_with_check(k, m, count, &mut || Ok(()))
+        .unwrap()
+        .expect("sparse route");
+    let (n, phi) = (k.order(), result.vectors.values());
+    let times = |a: &SymMatrix, col: usize| -> Vec<f64> {
+        a.dense()
+            .values()
+            .chunks_exact(n)
+            .map(|row| (0..n).map(|j| row[j] * phi[j * count + col]).sum())
+            .collect()
+    };
+    for col in 0..count {
+        let (kx, mx) = (times(k, col), times(m, col));
+        let lambda = result.eigenvalues[col];
+        let scale = k.dense().values().iter().fold(0.0_f64, |s, v| s.max(*v));
+        for i in 0..n {
+            assert!((kx[i] - lambda * mx[i]).abs() < 1e-9 * scale, "mode {col}");
+        }
+        for other in 0..count {
+            let product: f64 = (0..n).map(|i| phi[i * count + other] * mx[i]).sum();
+            let expected = if other == col { 1.0 } else { 0.0 };
+            assert!(
+                (product - expected).abs() < 1e-10,
+                "{other}·{col}={product}"
+            );
+        }
+    }
+    result
+}
+
+#[test]
+fn chain_displacements_match_the_closed_form_for_several_loads() {
+    let (n, k) = (250, 8.0e6);
+    let factor = ReferenceBackend.factorize(&chains(1, n, k, true)).unwrap();
+    assert_eq!(factor.info().inertia, Some((n, 0, 0)));
+    // Column 0: tip load. Column 1: load at DOF 99, constant beyond it.
+    let mut b = vec![0.0; 2 * n];
+    b[2 * (n - 1)] = 3.0e4;
+    b[2 * 99 + 1] = -5.0e4;
+    let u = factor.solve(&DMat::new(n, 2, b).unwrap()).unwrap();
+    for i in 0..n {
+        close(u.values()[2 * i], (i + 1) as f64 * 3.0e4 / k, 1e-12);
+        let reached = (i + 1).min(100) as f64;
+        close(u.values()[2 * i + 1], -reached * 5.0e4 / k, 1e-12);
+    }
+}
+
+#[test]
+fn grid_solution_and_inertia_match_the_exact_spectrum() {
+    let (k, exact) = grid(13, 17);
+    let n = k.order();
+    let x: Vec<_> = (0..n).map(|i| (i % 7) as f64 - 2.5).collect();
+    let b: Vec<_> = k
+        .dense()
+        .values()
+        .chunks_exact(n)
+        .map(|row| row.iter().zip(&x).map(|(a, x)| a * x).sum())
+        .collect();
+    let factor = ReferenceBackend.factorize(&k).unwrap();
+    let solution = factor.solve(&DMat::new(n, 1, b).unwrap()).unwrap();
+    for (actual, expected) in solution.values().iter().zip(&x) {
+        close(*actual, *expected, 1e-12);
+    }
+    let unit = diagonal(&vec![1.0; n]);
+    for below in [1, 40, 150, n - 1] {
+        // A cut between two distinct eigenvalues.
+        let Some(at) = (below..n).find(|&i| exact[i] - exact[i - 1] > 1e-3) else {
+            continue;
+        };
+        let sigma = 0.5 * (exact[at - 1] + exact[at]);
+        assert_eq!(
+            sturm_count(&mut ReferenceBackend, &k, &unit, sigma).unwrap(),
+            at
+        );
+    }
+    let result = modes(&k, &unit, 9);
+    for (actual, expected) in result.eigenvalues.iter().zip(&exact) {
+        close(*actual, *expected, 1e-11);
+    }
+}
+
+#[test]
+fn repeated_modes_beyond_the_block_size_are_all_found() {
+    // Six equal chains: every eigenvalue has multiplicity six.
+    let (n, k) = (40, 1.0e5);
+    let stiffness = chains(6, n, k, true);
+    let mass = diagonal(&vec![1.0; 6 * n]);
+    let result = modes(&stiffness, &mass, 12);
+    for (i, &actual) in result.eigenvalues.iter().enumerate() {
+        close(actual, chain_eigenvalue(n, k, i / 6 + 1), 1e-11);
+    }
+    // A request that splits a group is an error, never a silent partial answer.
+    let error = ReferenceBackend
+        .lowest_modes(&stiffness, &mass, 8)
+        .unwrap_err();
+    assert_eq!(error.code, "ENG-E-0007");
+}
+
+#[test]
+fn massless_dofs_follow_the_others_statically() {
+    // Mass only at every second DOF: two springs in series act as one of k/2.
+    let (n, k) = (120, 6.0e4);
+    let masses: Vec<_> = (0..2 * n).map(|i| (i % 2) as f64).collect();
+    let result = modes(&chains(1, 2 * n, k, true), &diagonal(&masses), 5);
+    for (i, &actual) in result.eigenvalues.iter().enumerate() {
+        close(actual, chain_eigenvalue(n, k / 2.0, i + 1), 1e-11);
+    }
+}
+
+#[test]
+fn mechanisms_keep_their_diagnostic() {
+    let free = chains(1, 150, 2.0e5, false);
+    let error = ReferenceBackend.factorize(&free).err().expect("mechanism");
+    assert_eq!(error.code, "ENG-E-0006");
+    // A free chain has one rigid mode; the dense path reports it.
+    let result = ReferenceBackend
+        .lowest_modes(&free, &diagonal(&[1.0; 150]), 3)
+        .unwrap();
+    assert_eq!(result.rigid_mode_count, 1);
+}
+
+#[test]
+fn from_lower_rejects_what_is_not_a_lower_triangle() {
+    let upper = [Triplet {
+        row: 0,
+        col: 1,
+        value: 1.0,
+    }];
+    for matrix in [
+        SparseMatrix::from_triplets(2, 2, &upper).unwrap(),
+        SparseMatrix::from_triplets(2, 3, &[]).unwrap(),
+    ] {
+        assert_eq!(
+            SymMatrix::from_lower(matrix).unwrap_err().code,
+            "ENG-E-0010"
+        );
+    }
+}

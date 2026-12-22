@@ -2,12 +2,13 @@
 use crate::*;
 use engine_core::math;
 
-/// Second minimal backend to demonstrate interchangeability and validate contracts.
+/// Default backend: sparse for frame-sized systems, dense for small ones.
 ///
-/// Dense LDLᵀ factorization with symmetric 1×1/2×2 pivots; eigenvalues through
-/// Jacobi and Cholesky mass reduction. O(n²) memory, O(n³) elimination work,
-/// and up to O(n⁴) Jacobi search work. Intended for reference and
-/// tests, without AMD ordering or a production sparse solver.
+/// From 96 rows it factors with a sparse LDLᵀ in minimum-degree order and
+/// finds the lowest modes by block Krylov iteration with a Sturm count. Below
+/// that size, or when the sparse route cannot certify its result, it uses dense
+/// LDLᵀ with symmetric 1×1/2×2 pivots and Jacobi with Cholesky mass reduction:
+/// O(n²) memory and O(n³) elimination work.
 /// V1 is sequential: `i,j,k` products, reductions by increasing index, and
 /// back substitution by decreasing row. No explicit SIMD or CPU-based
 /// selection; tie-breaking and portable scope are in docs/DETERMINISM.md.
@@ -32,10 +33,13 @@ impl LinAlgBackend for ReferenceBackend {
         let mut c = DMat::zeros(a.rows(), b.cols())?;
         for i in 0..a.rows() {
             check()?;
-            for j in 0..b.cols() {
-                for k in 0..a.cols() {
-                    c.values[i * b.cols() + j] +=
-                        a.values()[i * a.cols() + k] * b.values()[k * b.cols() + j];
+            // Row-wise traversal: each c_ij still accumulates in increasing k from +0.
+            let width = b.cols();
+            let row = &mut c.values[i * width..(i + 1) * width];
+            for k in 0..a.cols() {
+                let factor = a.values()[i * a.cols() + k];
+                for (out, &v) in row.iter_mut().zip(&b.values()[k * width..(k + 1) * width]) {
+                    *out += factor * v;
                 }
             }
         }
@@ -125,13 +129,18 @@ impl LinAlgBackend for ReferenceBackend {
         Ok(x)
     }
     fn factorize(&mut self, a: &SymMatrix) -> EResult<Box<dyn SymFactorization>> {
-        Ok(Box::new(Ldlt::new(a)?))
+        self.factorize_with_check(a, &mut || Ok(()))
     }
     fn factorize_with_check(
         &mut self,
         a: &SymMatrix,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Box<dyn SymFactorization>> {
+        if let Some(lower) = sparse_ldlt::candidate(a) {
+            if let Some(factor) = sparse_ldlt::factorize(lower, sparse_ldlt::MAX_GROWTH, check)? {
+                return Ok(Box::new(factor));
+            }
+        }
         Ok(Box::new(Ldlt::build_with_check(a, false, check)?))
     }
     fn symmetric_inertia(&mut self, a: &SymMatrix) -> EResult<(usize, usize, usize)> {
@@ -142,6 +151,13 @@ impl LinAlgBackend for ReferenceBackend {
         a: &SymMatrix,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<(usize, usize, usize)> {
+        if let Some(lower) = sparse_ldlt::candidate(a) {
+            if let Some(inertia) = sparse_ldlt::factorize(lower, sparse_ldlt::MAX_GROWTH, check)?
+                .and_then(|f| f.info().inertia)
+            {
+                return Ok(inertia);
+            }
+        }
         Ldlt::build_with_check(a, true, check)?
             .info
             .inertia
@@ -173,6 +189,15 @@ impl LinAlgBackend for ReferenceBackend {
         let vectors = self.matmul_with_check(&inverse_t, &q, check)?;
         normalize_modes_with_check(eigenvalues, vectors, m, check)
     }
+    fn sparse_lowest_modes_with_check(
+        &mut self,
+        k: &SymMatrix,
+        m: &SymMatrix,
+        count: usize,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Option<LowestModes>> {
+        sparse_modes::lowest_modes(k, m, count, check)
+    }
 }
 
 pub(crate) fn identity(n: usize) -> EResult<DMat> {
@@ -182,7 +207,7 @@ pub(crate) fn identity(n: usize) -> EResult<DMat> {
     }
     Ok(a)
 }
-fn magnitude_iter(values: impl Iterator<Item = Real>) -> Real {
+pub(crate) fn magnitude_iter(values: impl Iterator<Item = Real>) -> Real {
     let scale = values.fold(0.0_f64, |a, v| a.max(v.abs()));
     if scale == 0.0 {
         1.0
@@ -210,7 +235,7 @@ fn rescale(v: Real, num: Real, den: Real) -> Real {
         candidates[1]
     }
 }
-fn magnitude(values: &[Real]) -> Real {
+pub(crate) fn magnitude(values: &[Real]) -> Real {
     let scale = values.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
     if scale == 0.0 {
         1.0
@@ -251,7 +276,7 @@ fn equilibration(values: &[Real], n: usize) -> Vec<Real> {
 }
 /// Undoes balancing and normalizations: `x = s · (y · rs / scale)` avoiding
 /// intermediate overflows and underflows (several evaluation orders are tried).
-fn scale_back(y: Real, equil: Real, rs: Real, scale: Real) -> Real {
+pub(crate) fn scale_back(y: Real, equil: Real, rs: Real, scale: Real) -> Real {
     let exact_zero = y == 0.0;
     let good = |x: Real| x.is_finite() && (exact_zero || x.abs() >= Real::MIN_POSITIVE);
     let candidates = [
@@ -271,7 +296,7 @@ fn scale_back(y: Real, equil: Real, rs: Real, scale: Real) -> Real {
         candidates[1]
     }
 }
-fn cutoff(n: usize) -> Real {
+pub(crate) fn cutoff(n: usize) -> Real {
     64.0 * f64::EPSILON * (n.max(1) as Real)
 }
 
@@ -291,13 +316,7 @@ struct Ldlt {
 pub(crate) const FACTOR_HEADER_BYTES: usize = std::mem::size_of::<Ldlt>();
 
 impl Ldlt {
-    fn new(matrix: &SymMatrix) -> EResult<Self> {
-        Self::build(matrix, false)
-    }
     // `allow_null` is only used for inertia; never to provide a solvable factor.
-    fn build(matrix: &SymMatrix, allow_null: bool) -> EResult<Self> {
-        Self::build_with_check(matrix, allow_null, &mut || Ok(()))
-    }
     fn build_with_check(
         matrix: &SymMatrix,
         allow_null: bool,
@@ -306,11 +325,11 @@ impl Ldlt {
         check()?;
         let n = matrix.order();
         let equil = equilibration(matrix.dense().values(), n);
-        let balanced: Vec<Real> = (0..n * n)
+        let mut a: Vec<Real> = (0..n * n)
             .map(|k| matrix.dense().values()[k] * equil[k / n] * equil[k % n])
             .collect();
-        let scale = magnitude(&balanced);
-        let mut a: Vec<_> = balanced.iter().map(|v| v / scale).collect();
+        let scale = magnitude(&a);
+        a.iter_mut().for_each(|v| *v /= scale);
         let mut f = Self {
             equil,
             n,
@@ -344,10 +363,10 @@ impl Ldlt {
             let mut pair = (k, k);
             let mut offmax = 0.0;
             for i in k..n {
-                for j in k..i {
-                    if a[i * n + j].abs() > offmax {
-                        offmax = a[i * n + j].abs();
-                        pair = (j, i);
+                for (j, v) in a[i * n + k..i * n + i].iter().enumerate() {
+                    if v.abs() > offmax {
+                        offmax = v.abs();
+                        pair = (k + j, i);
                     }
                 }
             }
@@ -410,20 +429,31 @@ impl Ldlt {
                     f.l[i * n + k + 1] = (w * d - v * e) / det;
                 }
             }
-            for i in k + block..n {
-                for j in k + block..=i {
-                    let mut update = f.l[i * n + k] * f.d[k] * f.l[j * n + k];
-                    if block == 2 {
-                        update += f.off[k]
-                            * (f.l[i * n + k] * f.l[j * n + k + 1]
-                                + f.l[i * n + k + 1] * f.l[j * n + k])
-                            + f.l[i * n + k + 1] * f.d[k + 1] * f.l[j * n + k + 1];
+            // Only the lower triangle is updated, one contiguous row at a time.
+            // The pivot columns are copied so that the inner loop has unit stride.
+            let start = k + block;
+            let first: Vec<Real> = (start..n).map(|j| f.l[j * n + k]).collect();
+            if block == 1 {
+                for (r, i) in (start..n).enumerate() {
+                    let scaled = first[r] * f.d[k];
+                    let row = &mut a[i * n + start..=i * n + i];
+                    for (v, &lj) in row.iter_mut().zip(&first) {
+                        *v -= scaled * lj;
                     }
-                    a[i * n + j] -= update;
-                    a[j * n + i] = a[i * n + j];
+                    finite(row)?;
+                }
+            } else {
+                let second: Vec<Real> = (start..n).map(|j| f.l[j * n + k + 1]).collect();
+                let (d0, e, d1) = (f.d[k], f.off[k], f.d[k + 1]);
+                for (r, i) in (start..n).enumerate() {
+                    let (li, mi) = (first[r], second[r]);
+                    let row = &mut a[i * n + start..=i * n + i];
+                    for ((v, &lj), &mj) in row.iter_mut().zip(&first).zip(&second) {
+                        *v -= li * d0 * lj + (e * (li * mj + mi * lj) + mi * d1 * mj);
+                    }
+                    finite(row)?;
                 }
             }
-            finite(&a)?;
             f.blocks.push(block);
             k += block;
         }
@@ -436,12 +466,30 @@ impl Ldlt {
         }
         Ok(f)
     }
+    /// Symmetric exchange of rows/columns `i ≤ j`, with `done` columns eliminated.
     fn swap(&mut self, a: &mut [Real], i: usize, j: usize, done: usize) {
-        for col in 0..self.n {
-            a.swap(i * self.n + col, j * self.n + col);
-        }
-        for row in 0..self.n {
-            a.swap(row * self.n + i, row * self.n + j);
+        let n = self.n;
+        if done == 0 {
+            // Balancing may leave the halves one ulp apart, and nothing has been
+            // updated yet: exchange both so that the lower half stays the one read.
+            for col in 0..n {
+                a.swap(i * n + col, j * n + col);
+            }
+            for row in 0..n {
+                a.swap(row * n + i, row * n + j);
+            }
+        } else if i != j {
+            // Afterwards only the lower triangle of the active block is live.
+            for col in done..i {
+                a.swap(i * n + col, j * n + col);
+            }
+            a.swap(i * n + i, j * n + j);
+            for t in i + 1..j {
+                a.swap(t * n + i, j * n + t);
+            }
+            for t in j + 1..n {
+                a.swap(t * n + i, t * n + j);
+            }
         }
         for col in 0..done {
             self.l.swap(i * self.n + col, j * self.n + col);
@@ -600,7 +648,7 @@ pub(crate) fn cholesky_with_check(
     Ok(l)
 }
 
-fn jacobi(
+pub(crate) fn jacobi(
     matrix: &SymMatrix,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<(Vec<Real>, DMat)> {
@@ -613,18 +661,29 @@ fn jacobi(
         .and_then(|v| v.checked_mul(n))
         .ok_or_else(|| invalid("Jacobi iteration count overflow."))?;
     let mut converged = n < 2;
+    // First strict maximum of each lower row. A rotation only touches rows and
+    // columns p and r, so the global search costs O(n) and picks the same pivot
+    // as a full scan.
+    let row_max = |a: &[Real], i: usize| {
+        let mut best = (0.0, 0);
+        for (j, v) in a[i * n..i * n + i].iter().enumerate() {
+            if v.abs() > best.0 {
+                best = (v.abs(), j);
+            }
+        }
+        best
+    };
+    let mut best: Vec<(Real, usize)> = (0..n).map(|i| row_max(&a, i)).collect();
     for _ in 0..iterations {
         check()?;
         let mut p = 0;
         let mut r = 0;
         let mut max = 0.0;
-        for i in 0..n {
-            for j in 0..i {
-                if a[i * n + j].abs() > max {
-                    max = a[i * n + j].abs();
-                    p = j;
-                    r = i;
-                }
+        for (i, &(value, j)) in best.iter().enumerate() {
+            if value > max {
+                max = value;
+                p = j;
+                r = i;
             }
         }
         if max <= 4.0 * f64::EPSILON * (n.max(1) as Real) {
@@ -653,6 +712,21 @@ fn jacobi(
             let (v, w) = (q.values[i * n + p], q.values[i * n + r]);
             q.values[i * n + p] = c * v - s * w;
             q.values[i * n + r] = s * v + c * w;
+        }
+        // Rows before p do not store columns p or r (p < r).
+        for i in p..n {
+            let stored = best[i].1;
+            if i == p || i == r || stored == p || (stored == r && i > r) {
+                best[i] = row_max(&a, i);
+                continue;
+            }
+            for col in [p, r] {
+                let value = a[i * n + col].abs();
+                // A tie keeps the lowest column, as the full scan does.
+                if col < i && (value > best[i].0 || (value == best[i].0 && col < best[i].1)) {
+                    best[i] = (value, col);
+                }
+            }
         }
     }
     if !converged {

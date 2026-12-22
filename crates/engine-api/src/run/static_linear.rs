@@ -25,24 +25,18 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     }
     let mut cases = Vec::new();
     let mut solutions = Vec::new();
-    for (index, case) in model.cases.iter().enumerate() {
+    let requested: Vec<_> = model
+        .cases
+        .iter()
+        .map(|case| (CaseRef(case.name.clone()), 1.0))
+        .collect();
+    // One factorization serves every load case.
+    let solved = StaticLinear::run_about_with_check(system, &requested, [0.0; 3], &mut || {
+        check_cancel(cancel)
+    });
+    cancel.check()?;
+    for (index, solution) in solved?.cases.into_iter().enumerate() {
         cancel.check()?;
-        let solution = StaticLinear::run_about_with_check(
-            system,
-            &[(CaseRef(case.name.clone()), 1.0)],
-            [0.0; 3],
-            &mut || {
-                cancel.check().map_err(|_| {
-                    EngineError::new("ENG-E-0012", "Cancellation requested by the facade")
-                })
-            },
-        );
-        cancel.check()?;
-        let solution = solution?
-            .cases
-            .into_iter()
-            .next()
-            .ok_or_else(|| EngineError::new("ENG-E-0012", "Solver has no case result"))?;
         let heated = super::temperature::recovery_bars(members, index)?;
         let views = member_views(members, &heated, index, None);
         let recovered = CaseResults::recover_with_check(&solution, system, &views, &mut || {
@@ -82,7 +76,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             cases[index] = recovered?;
         }
     }
-    document["cases"] = json!(cases.iter().map(case_json).collect::<Vec<_>>());
+    document["cases"] = Value::Array(cases.iter().map(case_json).collect());
     if !model.combinations.is_empty() {
         let method = crate::methods::resolve(
             "combinations",

@@ -71,6 +71,15 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "frame3d-inclined-modal",
         include_str!("../fixtures/determinism/frame3d-inclined-modal.json"),
     ),
+    // 120 free DOFs: large enough for the sparse LDLᵀ and sparse modes.
+    (
+        "frame3d-sparse-static",
+        include_str!("../fixtures/sparse/frame3d-static.json"),
+    ),
+    (
+        "frame3d-sparse-modal",
+        include_str!("../fixtures/sparse/frame3d-modal.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {
