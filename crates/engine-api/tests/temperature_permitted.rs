@@ -258,9 +258,12 @@ fn buckling_temperature_outside_the_reference_keeps_the_factor() {
 }
 
 #[test]
-fn validate_rejects_reference_and_gravity_temperature() {
-    assert_validate_code(&pdelta(true, false), Some("ENG-E-0013"));
-    assert_validate_code(&buckling(true, false), Some("ENG-E-0013"));
+fn temperature_of_a_free_bar_in_the_reference_changes_nothing() {
+    // La barra 1 se alarga libremente en X: su axil sigue siendo la carga.
+    assert_validate_code(&pdelta(true, false), None);
+    let heated = buckling(true, false);
+    assert_validate_code(&heated, None);
+    within(eigenvalue(&heated), buckling_factor(), "heated reference");
 }
 
 fn disconnect(mut model: Value) -> Value {

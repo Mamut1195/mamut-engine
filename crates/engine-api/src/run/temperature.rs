@@ -7,7 +7,8 @@
 //! report the thermal axial.
 //! `run` and `PreparedLinear::prepare` both assemble from [`model_for_system`].
 //!
-//! `respond` and geometric stiffness stay mechanical. The truss joint forces are
+//! `respond` stays mechanical. P-Delta and buckling pass the change of a truss to its
+//! geometric stiffness as an initial strain. The truss joint forces are
 //! nodal loads of the assembled model, not a `MemberLoad`, so nodal
 //! equilibrium still closes. A later modal rebuild from the original model
 //! drops those injected loads; this module does not invent a thermal mass.

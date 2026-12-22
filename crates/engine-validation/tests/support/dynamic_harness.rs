@@ -116,7 +116,7 @@ pub fn contribution(
         geometric: None,
         loads: vec![],
     };
-    let producer = geometric_producer(element, &ctx, location, vec![])?;
+    let producer = geometric_producer(element, &ctx, location, vec![], vec![])?;
     Ok((entry, producer))
 }
 pub fn shear(

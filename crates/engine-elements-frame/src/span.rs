@@ -37,6 +37,14 @@ pub enum LocalLoad {
 }
 
 impl LocalLoad {
+    /// Uniform axial load of intensity `qx` over the whole member.
+    pub fn along(qx: Real) -> Self {
+        Self::Linear {
+            range: [0.0, 1.0],
+            q: [[qx, 0.0, 0.0]; 2],
+        }
+    }
+
     /// Validates positions and rotates the vectors with `to_local`.
     /// `None` for a uniform load, which each element integrates in closed form.
     /// ENG-E-0010 for positions out of range; ENG-E-0008 for nonfinite values.
@@ -166,6 +174,37 @@ impl LocalLoad {
         }
         Ok(out)
     }
+
+    /// ∫ΔN(x) v′ᵀv′ dx for unit `[v_i, θ_i, v_j, θ_j]`, where ΔN is the change of axial
+    /// force that [`Self::before`] reports: what this load adds to Kg besides N(0).
+    pub fn axial_stiffness(&self, l: Real, phi: Real) -> EResult<[[Real; 4]; 4]> {
+        let pieces = match *self {
+            Self::Point { position, .. } => [[position, 1.0], [1.0, 1.0]],
+            Self::Linear { range: [a, b], .. } => [[a, b], [b, 1.0]],
+            Self::Strain { .. } => return Ok([[0.0; 4]; 4]),
+        };
+        let mut out = [[0.0; 4]; 4];
+        for [a, b] in pieces {
+            if a >= b {
+                continue;
+            }
+            // Degree 6: quadratic axial force by the square of a quadratic slope.
+            for (t, w) in gauss4() {
+                let r = a * (1.0 - t) + b * t;
+                let n = self.before(l, r)?[0] * ((b - a) * l * w);
+                let slope = slope(l, r, phi);
+                for i in 0..4 {
+                    for j in 0..4 {
+                        out[i][j] += n * (slope[i] * slope[j]);
+                    }
+                }
+            }
+        }
+        for &value in out.iter().flatten() {
+            finite(value, "Kg of a span load")?;
+        }
+        Ok(out)
+    }
 }
 
 /// Shear flexibility ratio Φ = 12 EI/(G As L²) of one bending plane.
@@ -188,6 +227,33 @@ fn deflection(l: Real, r: Real, phi: Real) -> [Real; 4] {
     ]
 }
 
+/// Derivative v′ of [`deflection`]; equal to [`rotation`] when Φ = 0.
+fn slope(l: Real, r: Real, phi: Real) -> [Real; 4] {
+    let (t, s) = (1.0 - r, 1.0 + phi);
+    let side = (6.0 * r * t + phi) / l / s;
+    let shear = phi / 2.0 * (1.0 - 2.0 * r);
+    [
+        -side,
+        (t * (1.0 - 3.0 * r) + shear) / s,
+        side,
+        (r * (3.0 * r - 2.0) - shear) / s,
+    ]
+}
+
+/// Four Gauss points `(x/L, weight)` on [0, 1]; exact up to degree 7.
+fn gauss4() -> [(Real, Real); 4] {
+    let root = 2.0 / 7.0 * math::sqrt(6.0 / 5.0);
+    let weight = math::sqrt(30.0) / 72.0;
+    let inner = math::sqrt(3.0 / 7.0 - root);
+    let outer = math::sqrt(3.0 / 7.0 + root);
+    [
+        (0.5 * (1.0 - inner), 0.25 + weight),
+        (0.5 * (1.0 + inner), 0.25 + weight),
+        (0.5 * (1.0 - outer), 0.25 - weight),
+        (0.5 * (1.0 + outer), 0.25 - weight),
+    ]
+}
+
 /// Rotation of the section for the same unit displacements; v′ when Φ = 0.
 fn rotation(l: Real, r: Real, phi: Real) -> [Real; 4] {
     let (t, s) = (1.0 - r, 1.0 + phi);
@@ -202,19 +268,12 @@ fn rotation(l: Real, r: Real, phi: Real) -> [Real; 4] {
 /// ∫NᵀN dx/L of the deflections, for the consistent mass of a beam flexible in shear.
 pub fn deflection_products(l: Real, phi: Real) -> [[Real; 4]; 4] {
     let mut out = [[0.0; 4]; 4];
-    // Four Gauss points integrate degree 7; the product has degree 6.
-    let root = 2.0 / 7.0 * math::sqrt(6.0 / 5.0);
-    let weight = math::sqrt(30.0) / 72.0;
-    for (x, w) in [
-        (math::sqrt(3.0 / 7.0 - root), 0.25 + weight),
-        (math::sqrt(3.0 / 7.0 + root), 0.25 - weight),
-    ] {
-        for r in [0.5 * (1.0 - x), 0.5 * (1.0 + x)] {
-            let n = deflection(l, r, phi);
-            for i in 0..4 {
-                for j in 0..4 {
-                    out[i][j] += w * n[i] * n[j];
-                }
+    // The product has degree 6.
+    for (r, w) in gauss4() {
+        let n = deflection(l, r, phi);
+        for i in 0..4 {
+            for j in 0..4 {
+                out[i][j] += w * n[i] * n[j];
             }
         }
     }

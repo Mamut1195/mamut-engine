@@ -1,7 +1,7 @@
 //! Elastic P-Delta with axial forces from the linear gravity case, without code factors.
 //!
 //! Kg is held constant at u_g: producers recover each member's axial force using
-//! its original geometry. The lateral case is solved by Picard
+//! its original geometry and its span loads. The lateral case is solved by Picard
 //! iteration `K_red q_{i+1} = T_fᵀ(F − K u_0 − Kg u_i)`, equivalent to
 //! `T_fᵀ(K + Kg)(T_f q + u_0) = T_fᵀF`. Axes, materials, and axial forces are not updated by the
 //! lateral load; this is an initial-prestress approximation, not large-deformation analysis.
@@ -14,7 +14,7 @@
 
 use crate::{finite, StaticCaseResult, StaticLinear};
 use engine_assembly::{GeometricProducer, LinearSystem, Reaction};
-use engine_contracts::{CaseRef, Element, ElementCtx, SystemView};
+use engine_contracts::{CaseRef, Element, ElementCtx, MemberLoad, SystemView};
 use engine_core::{DofIndex, EResult, EngineError, Real};
 use engine_linalg::{DMat, LinAlgBackend, SparseMatrix, SymMatrix, Triplet};
 use std::{collections::BTreeSet, sync::Arc};
@@ -299,8 +299,9 @@ impl PDelta {
 
 /// Owned adapter for frame2d, bars, or other elements that provide Kg.
 /// Captures coordinates, parameters, and accepted history without accepting new trials.
-/// Each evaluation delegates to Element::geometric_stiffness, using the element's own
-/// axial forces (positive in tension). Does not estimate N from the total model load.
+/// Each evaluation delegates to Element::loaded_geometric_stiffness, using the element's
+/// own axial forces (positive in tension). Does not estimate N from the total model load.
+/// `loads` are the span loads of the reference case, already scaled by its factor.
 /// ENG-E-0010 for sizes; ENG-E-0002 for repeated DOFs; ENG-E-0008 for nonfinite
 /// values; ENG-E-0013 if the element does not support Kg. The system validates the
 /// global range upon registration through set_geometric_producers.
@@ -309,6 +310,7 @@ pub fn geometric_producer(
     ctx: &ElementCtx<'_>,
     location: Vec<DofIndex>,
     committed: Vec<Real>,
+    loads: Vec<MemberLoad>,
 ) -> EResult<GeometricProducer> {
     if element.n_nodes().checked_mul(element.dofs_per_node().len()) != Some(location.len())
         || committed.len() != element.state_len()
@@ -327,7 +329,7 @@ pub fn geometric_producer(
     finite(&committed)?;
     let evaluate = |ctx: &ElementCtx<'_>, u: &[Real]| {
         element
-            .geometric_stiffness(ctx, u, &committed)?
+            .loaded_geometric_stiffness(ctx, u, &committed, &loads)?
             .ok_or_else(|| EngineError::new("ENG-E-0013", "P-Delta: element does not provide Kg."))
     };
     evaluate(ctx, &vec![0.0; location.len()])?;
@@ -343,7 +345,7 @@ pub fn geometric_producer(
                 params: &params,
             };
             element
-                .geometric_stiffness(&ctx, u, &committed)?
+                .loaded_geometric_stiffness(&ctx, u, &committed, &loads)?
                 .ok_or_else(|| {
                     EngineError::new("ENG-E-0013", "P-Delta: element does not provide Kg.")
                 })

@@ -1,49 +1,23 @@
-//! Temperatura uniforme en la referencia geométrica.
+//! Temperatura uniforme en la referencia geométrica de una cercha.
 //!
-//! Kg recupera el axil mecánico y no resta αΔT. `buckling.linear` y pDelta
-//! rechazan ese caso con ENG-E-0013, el código de capacidad no soportada,
-//! antes de publicar un factor. El modelo de pandeo es una cercha: el pórtico
-//! ya rechaza la temperatura por no tener fórmula, y aquí el rechazo es el de Kg.
-//!
-//! Con temperatura en la referencia, este modelo de pandeo no debe publicar un
-//! factor. El factor incorrecto que salía al ignorar αΔT era 300.
-use engine_api::{run, CancelToken, Status};
+//! Kg usa el axil N = EA(Δu/L − αΔT). En el modelo de pandeo la barra 2 se calienta y
+//! empuja a la 1: con k₁ = 32, k₂ = 32/3 y EAαΔT = 0,16, el nudo se mueve −0,00375 y las
+//! dos quedan con N = −0,12. Entonces −Kg_y = 0,12/1 + 0,12/3 = 0,16, K_y = 32 y el
+//! factor es 200. Sin restar αΔT saldría 300.
+use engine_api::{run, validate, CancelToken, Status};
 use serde_json::{json, Value};
 
-fn publishes_number(value: &Value, target: f64) -> bool {
-    match value {
-        Value::Number(number) => number.as_f64() == Some(target),
-        Value::Array(items) => items.iter().any(|item| publishes_number(item, target)),
-        Value::Object(map) => map.values().any(|item| publishes_number(item, target)),
-        Value::Null | Value::Bool(_) | Value::String(_) => false,
-    }
-}
-
-fn assert_rejected_without_numbers(document: &str) {
-    let outcome = run(document, &CancelToken::new(), |_| {});
-    assert_eq!(outcome.status, Status::Unsupported, "{}", outcome.document);
-    assert_eq!(outcome.exit_code(), 3);
-    let value: Value = serde_json::from_str(&outcome.document).expect("results json");
+fn solve(model: &Value) -> Value {
+    let input = model.to_string();
+    let errors = validate(&input).unwrap();
+    assert!(errors.iter().all(|d| d.severity != "error"), "{errors:?}");
+    let outcome = run(&input, &CancelToken::new(), |_| {});
     assert!(
-        value["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["code"] == "ENG-E-0013"),
+        matches!(outcome.status, Status::Ok | Status::Warning),
         "{}",
         outcome.document
     );
-    assert_eq!(value["cases"], json!([]));
-    assert_eq!(value["modes"], json!([]));
-    assert_eq!(value["combinations"], json!([]));
-    assert_eq!(value["envelopes"], json!([]));
-    assert!(value["convergence"].is_null());
-    assert!(value.get("buckling").is_none(), "{}", outcome.document);
-    assert!(
-        !publishes_number(&value, 300.0),
-        "published the incorrect factor 300: {}",
-        outcome.document
-    );
+    serde_json::from_str(&outcome.document).expect("results json")
 }
 
 fn probe_buckling() -> Value {
@@ -150,11 +124,35 @@ fn pdelta_gravity() -> Value {
 }
 
 #[test]
-fn buckling_reference_temperature_is_unsupported_and_publishes_no_factor() {
-    assert_rejected_without_numbers(&probe_buckling().to_string());
+fn buckling_reference_includes_the_thermal_axial() {
+    let document = solve(&probe_buckling());
+    let factor = document["buckling"]["modes"][0]["eigenvalue"]
+        .as_f64()
+        .unwrap();
+    assert!((factor - 200.0).abs() < 1e-9, "{factor}");
 }
 
 #[test]
-fn pdelta_gravity_temperature_is_unsupported_and_publishes_no_factor() {
-    assert_rejected_without_numbers(&pdelta_gravity().to_string());
+fn pdelta_gravity_temperature_includes_the_thermal_axial() {
+    // El nudo 2 se sujeta en X y queda libre en Y: solo Kg lo sostiene de lado, junto con
+    // una barra vertical de rigidez 32. N = −EAαΔT = −0,16 y Kg_y = N/L = −0,08.
+    let mut model = pdelta_gravity();
+    model["model"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": 3, "dim": "D2", "coordinates": [2.0, 1.0, 0.0], "dofs": ["Ux", "Uy"]}));
+    model["model"]["members"].as_array_mut().unwrap().push(
+        json!({"id": 2, "nodes": [2, 3], "section": "s", "law": "elastic",
+            "element": "truss2d.linear"}),
+    );
+    model["model"]["supports"] = json!([
+        {"id": "a", "node": 1, "restrained": ["Ux", "Uy"]},
+        {"id": "b", "node": 2, "restrained": ["Ux"]},
+        {"id": "c", "node": 3, "restrained": ["Ux", "Uy"]}
+    ]);
+    let document = solve(&model);
+    let uy = document["cases"][0]["nodes"][1]["displacements"][1]
+        .as_f64()
+        .unwrap();
+    assert!((uy - 1.0 / (32.0 - 0.08)).abs() < 1e-10, "{uy}");
 }

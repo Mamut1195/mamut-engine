@@ -183,9 +183,12 @@ class TemperaturePermittedTest(unittest.TestCase):
         self.assert_within(plain_factor, expected, "reference factor")
         self.assert_within(heated_factor, plain_factor, "factor with temperature off the reference")
 
-    def test_validate_rejects_reference_and_gravity_temperature(self):
-        self.assert_validate(pdelta(True, False), "ENG-E-0013")
-        self.assert_validate(buckling(True, False), "ENG-E-0013")
+    def test_temperature_of_a_free_bar_in_the_reference_changes_nothing(self):
+        self.assert_validate(pdelta(True, False), None)
+        heated = buckling(True, False)
+        self.assert_validate(heated, None)
+        factor = engine.run(heated).data["buckling"]["modes"][0]["eigenvalue"]
+        self.assert_within(factor, buckling_factor(), "heated reference")
 
     def test_invalid_model_with_reference_temperature_stays_invalid(self):
         for model in (pdelta(True, False), buckling(True, False)):
@@ -203,30 +206,6 @@ class TemperaturePermittedTest(unittest.TestCase):
             self.assertFalse(any(item["code"] == "ENG-E-0013" for item in validated))
             document = json.loads(caught.exception.document)
             self.assertEqual(document["status"], "invalid")
-            self.assertEqual(
-                json.dumps(validated, sort_keys=True, separators=(",", ":")),
-                json.dumps(document["diagnostics"], sort_keys=True, separators=(",", ":")),
-            )
-
-    def test_axial_member_loads_on_the_reference_match_run(self):
-        gravity = pdelta(False, False)
-        gravity["cases"][0]["member_loads"] = [{
-            "member": 1,
-            "force_per_length": [-1.0, 0.0, 0.0],
-            "moment_per_length": [0.0, 0.0, 0.0],
-        }]
-        reference = buckling(False, False)
-        reference["cases"][0]["member_loads"] = [{
-            "member": 1,
-            "force_per_length": [-1.0, 0.0, 0.0],
-            "moment_per_length": [0.0, 0.0, 0.0],
-        }]
-        for model in (gravity, reference):
-            with self.assertRaises(engine.Unsupported) as caught:
-                engine.run(model)
-            self.assertEqual(caught.exception.code, "ENG-E-0013")
-            validated = engine.validate(model)["diagnostics"]
-            document = json.loads(caught.exception.document)
             self.assertEqual(
                 json.dumps(validated, sort_keys=True, separators=(",", ":")),
                 json.dumps(document["diagnostics"], sort_keys=True, separators=(",", ":")),

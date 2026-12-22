@@ -224,17 +224,6 @@ fn representative_run_cases_keep_the_base_result() {
 
     let cases = [
         Expectation {
-            name: "axial member load on pDelta gravity",
-            model: truss(Some([-1.0, 0.0, 0.0]), false, false),
-            status: Status::Unsupported,
-            exit_code: 3,
-            cause_has: "gravity requires nodal loads",
-            code: "ENG-E-0013",
-            extra_codes: &[],
-            stages_include: &["model", "assembly"],
-            stages_exclude: &[],
-        },
-        Expectation {
             name: "transverse truss member load",
             model: truss(Some([0.0, -1.0, 0.0]), false, false),
             status: Status::Invalid,
@@ -279,17 +268,6 @@ fn representative_run_cases_keep_the_base_result() {
             stages_exclude: &[],
         },
         Expectation {
-            name: "truss reference temperature",
-            model: truss(None, true, false),
-            status: Status::Unsupported,
-            exit_code: 3,
-            cause_has: "gravity case has uniform temperature",
-            code: "ENG-E-0013",
-            extra_codes: &[],
-            stages_include: &["parse"],
-            stages_exclude: &["model", "assembly"],
-        },
-        Expectation {
             name: "disconnected node with reference temperature",
             model: disconnected,
             status: Status::Invalid,
@@ -297,17 +275,6 @@ fn representative_run_cases_keep_the_base_result() {
             cause_has: "not connected",
             code: "ENG-E-0004",
             extra_codes: &["ENG-E-0013"],
-            stages_include: &["parse"],
-            stages_exclude: &["model", "assembly"],
-        },
-        Expectation {
-            name: "frame temperature reaches the geometric reference once",
-            model: frame_buckling(false, true, true),
-            status: Status::Unsupported,
-            exit_code: 3,
-            cause_has: "reference case has uniform temperature",
-            code: "ENG-E-0013",
-            extra_codes: &[],
             stages_include: &["parse"],
             stages_exclude: &["model", "assembly"],
         },
@@ -344,19 +311,7 @@ fn representative_run_cases_keep_the_base_result() {
             stages_include: &[],
             stages_exclude: &["parse"],
         },
-        Expectation {
-            name: "temperature and member loads on a truss",
-            model: truss(Some([-1.0, 0.0, 0.0]), true, false),
-            status: Status::Unsupported,
-            exit_code: 3,
-            cause_has: "gravity case has uniform temperature",
-            code: "ENG-E-0013",
-            extra_codes: &[],
-            stages_include: &["parse"],
-            stages_exclude: &["model", "assembly"],
-        },
     ];
-    assert!(cases.len() >= 10 && cases.len() <= 15);
     for expectation in cases {
         check(expectation);
     }

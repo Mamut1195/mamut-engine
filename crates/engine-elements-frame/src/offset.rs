@@ -172,34 +172,53 @@ impl Element for RigidOffsets {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<Option<DMat>> {
+        self.loaded_geometric_stiffness(ctx, u_e, committed, &[])
+    }
+    fn loaded_geometric_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Option<DMat>> {
         let coords = self.ends(ctx)?;
         let ctx = ElementCtx {
             coords: &coords,
             ..*ctx
         };
         let u = self.at_ends(u_e)?;
-        let Some(m) = self.inner.geometric_stiffness(&ctx, &u, committed)? else {
+        let Some(m) = self
+            .inner
+            .loaded_geometric_stiffness(&ctx, &u, committed, loads)?
+        else {
             return Ok(None);
         };
         let mut values = self.project(&m)?;
-        // Axial force on the deformable part, as a global vector at end j.
-        let force = self.inner.respond(&ctx, &u, committed)?.internal_force;
+        // Global forces on both ends of the deformable part, K u − f.
+        let mut forces = self.inner.respond(&ctx, &u, committed)?.internal_force;
+        for load in loads {
+            let equivalent = self.inner.load_vector(&ctx, load)?;
+            for (force, value) in forces.iter_mut().zip(equivalent) {
+                *force = finite(*force - value, "End force")?;
+            }
+        }
         let n = self.inner.dofs_per_node().len();
         let axes = if n == 3 { 2 } else { 3 };
-        let delta: [Real; 3] = std::array::from_fn(|a| coords[1][a] - coords[0][a]);
-        let length = math::hypot(math::hypot(delta[0], delta[1]), delta[2]);
-        let axis = delta.map(|d| d / length);
-        let axial: Real = (0..axes).map(|a| force[n + a] * axis[a]).sum();
-        // The arm turns with its node: its end moves ½θ×(θ×d) more, against that force.
-        for (end, (sign, d)) in [-1.0, 1.0].into_iter().zip(self.arms).enumerate() {
-            let f = axis.map(|a| sign * axial * a);
-            let dot: Real = f.iter().zip(d).map(|(f, d)| f * d).sum();
+        // The arm is the limit of a stiff bar: its own axial force is the part of the end
+        // force along it, which includes shear of the member if they are not aligned.
+        for (end, d) in self.arms.into_iter().enumerate() {
+            let length = d.iter().fold(0.0_f64, |sum, d| math::hypot(sum, *d));
+            if length == 0.0 {
+                continue;
+            }
+            let axis = d.map(|d| d / length);
+            let along: Real = (0..axes).map(|a| forces[end * n + a] * d[a]).sum();
             let start = end * n + axes;
             for i in 0..n - axes {
                 for j in 0..n - axes {
-                    let mut value = if i == j { -dot } else { 0.0 };
+                    let mut value = if i == j { -along } else { 0.0 };
                     if n == 6 {
-                        value += 0.5 * (f[i] * d[j] + f[j] * d[i]);
+                        value += along * (axis[i] * axis[j]);
                     }
                     let cell = &mut values[2 * n * (start + i) + start + j];
                     *cell = finite(*cell + value, "Kg of the rigid arm")?;

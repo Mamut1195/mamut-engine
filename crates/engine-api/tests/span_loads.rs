@@ -465,3 +465,106 @@ fn invalid_positions_members_and_elements_are_rejected_not_omitted() {
     input["model"]["members"][0]["offset_i"] = json!([0.1, 0, 0]);
     rejected(&input, "Rigid offsets need a frame");
 }
+
+#[test]
+fn a_combination_reports_the_maximum_of_its_own_diagram() {
+    // Simply supported. M(x) = R x − q x²/2 up to the point load at 0.3 L; the maximum
+    // of the sum is at neither the point load nor the middle, where each case has its own.
+    for spatial in [false, true] {
+        let mut input = beam(spatial, [false, false], false, point(spatial, 0.3));
+        input["cases"].as_array_mut().unwrap().push(json!({
+            "name": "U", "loads": [], "member_loads": [
+            {"member": 1, "force_per_length": along(spatial, Q), "moment_per_length": [0, 0, 0]}]}));
+        input["combinations"] = json!([{"id": "c", "terms": [
+            {"case": "P", "factor": 1.5}, {"case": "U", "factor": 1.2}]}]);
+        let document = solve(&input);
+        let member = &document["combinations"][0]["results"]["members"][0];
+        let (p, q) = (-1.5 * P, -1.2 * Q);
+        // From the right end: V = 0 at y = R_j/q, with R_j = q L/2 + 0.3 p.
+        let reaction = q * L / 2.0 + 0.3 * p;
+        let (value, at) = if spatial {
+            let (value, at) = extreme(member, "My", "min");
+            (-value, at)
+        } else {
+            extreme(member, "Mz", "max")
+        };
+        close(value, reaction * reaction / (2.0 * q));
+        close(at, 1.0 - reaction / q / L);
+        // Each case keeps only the sections shared by all of them.
+        let shared = document["cases"][0]["members"][0]["stations"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert_eq!(member["stations"].as_array().unwrap().len(), shared + 1);
+    }
+}
+
+#[test]
+fn a_uniform_load_on_a_spatial_beam_finds_the_true_maximum() {
+    // Fixed and pinned: 9 q L²/128 at 5/8 of the span.
+    let case = json!({"name": "U", "loads": [], "member_loads": [
+        {"member": 1, "force_per_length": along(true, Q), "moment_per_length": [0, 0, 0]}]});
+    let document = solve(&beam(true, [true, false], false, case));
+    let (value, at) = extreme(&document["cases"][0]["members"][0], "My", "min");
+    close(-value, 9.0 * -Q * L * L / 128.0);
+    close(at, 0.625);
+}
+
+#[test]
+fn oblique_rigid_arms_buckle_like_very_stiff_bars() {
+    // The member is inclined and its arms are not aligned with it, so its shear also
+    // compresses them. The stiff bars are 10⁴ times stiffer than the member.
+    let dofs = json!(["Ux", "Uy", "Rz"]);
+    let factor = |stiff: bool| {
+        let (from, to) = ([0.2, 0.3], [0.05, 4.5]);
+        let mut points: Vec<[f64; 2]> = (0..=8)
+            .map(|i| {
+                let t = f64::from(i) / 8.0;
+                [0, 1].map(|a| from[a] + (to[a] - from[a]) * t)
+            })
+            .collect();
+        let (base, top) = ([0.0, 0.0], [0.4, 5.0]);
+        if stiff {
+            points.insert(0, base);
+            points.push(top);
+        } else {
+            points[0] = base;
+            points[8] = top;
+        }
+        let count = points.len();
+        let mut input = beam(
+            false,
+            [true, false],
+            false,
+            json!({"name": "N", "loads": [
+            {"node": count, "values": [{"dof": "Uy", "value": -1000.0}]}]}),
+        );
+        input["model"]["nodes"] = points
+            .iter()
+            .enumerate()
+            .map(|(i, x)| json!({"id": i + 1, "dim": "D2", "dofs": dofs, "coordinates": [x[0], x[1], 0]}))
+            .collect();
+        input["model"]["members"] = (1..count)
+            .map(|i| {
+                let arm = stiff && (i == 1 || i == count - 1);
+                json!({"id": i, "nodes": [i, i + 1], "section": if arm {"r"} else {"s"}, "law": "m"})
+            })
+            .collect();
+        if stiff {
+            input["model"]["sections"].as_array_mut().unwrap().push(json!(
+                {"id": "r", "properties": [{"name": "A", "value": 200}, {"name": "I", "value": 3}]}));
+        } else {
+            input["model"]["members"][0]["offset_i"] = json!([0.2, 0.3, 0]);
+            input["model"]["members"][7]["offset_j"] = json!([-0.35, -0.5, 0]);
+        }
+        input["model"]["supports"] = json!([{"id": "a", "node": 1, "restrained": dofs}]);
+        input["analyses"] = json!([{"method": "buckling.linear", "options":
+            {"mode_count": 1, "reference": {"case": "N", "factor": 1.0}}}]);
+        input["options"]["allow_experimental"] = json!(true);
+        solve(&input)["buckling"]["modes"][0]["eigenvalue"]
+            .as_f64()
+            .unwrap()
+    };
+    let (arms, bars) = (factor(false), factor(true));
+    assert!((arms / bars - 1.0).abs() < 1e-4, "{arms} != {bars}");
+}

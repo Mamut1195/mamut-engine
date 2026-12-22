@@ -8,7 +8,7 @@ use engine_elements_frame::span::LocalLoad;
 #[derive(Default)]
 pub(crate) struct Loads {
     pub uniform: [Real; 6],
-    others: Vec<LocalLoad>,
+    pub others: Vec<LocalLoad>,
 }
 impl Loads {
     pub fn new(g: &Geometry, loads: &[MemberLoad]) -> EResult<Self> {

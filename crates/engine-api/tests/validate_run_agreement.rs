@@ -1,6 +1,6 @@
 //! `validate` repeats the diagnostics `run` already emits, in the same order.
 //! `run` itself stays on the base path: it does not reject earlier.
-use engine_api::{canonical_json, run, validate, CancelToken, Progress, Status};
+use engine_api::{canonical_json, run, validate, CancelToken, Status};
 use serde_json::{json, Value};
 
 fn diagnostics_bytes(value: &Value) -> String {
@@ -220,20 +220,6 @@ fn one_analysis_rejection_matches_run_byte_for_byte() {
 }
 
 #[test]
-fn axial_member_loads_on_the_reference_match_run_byte_for_byte() {
-    let gravity =
-        "P-Delta: gravity requires nodal loads; Kg does not support member load correction";
-    let reference =
-        "Buckling: the reference case requires nodal loads; Kg does not include member-load correction";
-    let pdelta_model = truss(pdelta(), true, false);
-    let buckling_model = truss(buckling(), true, false);
-    assert_eq!(cause_list(&pdelta_model), vec![gravity.to_string()]);
-    assert_eq!(cause_list(&buckling_model), vec![reference.to_string()]);
-    assert_same_diagnostics(&pdelta_model, Status::Unsupported);
-    assert_same_diagnostics(&buckling_model, Status::Unsupported);
-}
-
-#[test]
 fn transverse_truss_member_load_matches_the_assembly_diagnostic() {
     let model = truss(pdelta(), false, true);
     let causes = cause_list(&model);
@@ -370,27 +356,6 @@ fn model_error_blocks_member_loads_and_reference_temperature() {
         !item.cause.contains("nodal loads") && !item.cause.contains("uniform temperature")
     }));
     assert_same_diagnostics(&model, Status::Invalid);
-}
-
-#[test]
-fn reference_temperature_precedes_member_loads() {
-    let heated = with_temperature(truss(pdelta(), true, false));
-    let causes = cause_list(&heated);
-    assert_eq!(causes.len(), 1, "{causes:?}");
-    assert!(
-        causes[0].contains("gravity case has uniform temperature"),
-        "{causes:?}"
-    );
-    assert_same_diagnostics(&heated, Status::Unsupported);
-
-    let framed = with_temperature(frame());
-    let framed_causes = cause_list(&framed);
-    assert_eq!(framed_causes.len(), 1, "{framed_causes:?}");
-    assert!(
-        framed_causes[0].contains("gravity case has uniform temperature"),
-        "{framed_causes:?}"
-    );
-    assert_same_diagnostics(&framed, Status::Unsupported);
 }
 
 fn incline(mut model: Value) -> Value {
@@ -572,57 +537,16 @@ fn spatial_diaphragm() -> Value {
     })
 }
 
-fn run_diagnostic_rows(model: &Value) -> (Status, Vec<(String, String)>) {
-    let outcome = run(&model.to_string(), &CancelToken::new(), |_| {});
-    let document: Value = serde_json::from_str(&outcome.document).expect("results json");
-    let rows = document["diagnostics"]
-        .as_array()
-        .expect("diagnostics")
-        .iter()
-        .map(|item| {
-            (
-                item["code"].as_str().expect("code").to_string(),
-                item["cause"].as_str().expect("cause").to_string(),
-            )
-        })
-        .collect();
-    (outcome.status, rows)
-}
-
 #[test]
-fn valid_diaphragm_warning_precedes_reference_member_loads() {
+fn a_valid_diaphragm_warns_in_validate_as_in_run() {
     let model = spatial_diaphragm();
-    let (status, rows) = run_diagnostic_rows(&model);
-    assert_eq!(status, Status::Unsupported, "{rows:?}");
-    let warnings: Vec<usize> = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, (code, _))| code == "API-W-DIAPHRAGM-RECOVERY")
-        .map(|(index, _)| index)
-        .collect();
-    let error = rows
-        .iter()
-        .position(|(code, cause)| code == "ENG-E-0013" && cause.contains("member load"))
-        .expect("error de member_loads");
+    let validated = validate(&model.to_string()).unwrap();
+    let codes: Vec<&str> = validated.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["API-W-DIAPHRAGM-RECOVERY"]);
+    let outcome = run(&model.to_string(), &CancelToken::new(), |_| {});
     assert!(
-        !warnings.is_empty(),
-        "el aviso falta en el documento de run: {rows:?}"
+        outcome.document.contains("API-W-DIAPHRAGM-RECOVERY"),
+        "{}",
+        outcome.document
     );
-    assert!(
-        warnings.iter().all(|index| *index < error),
-        "el aviso quedó detrás del error: {rows:?}"
-    );
-    assert_same_diagnostics(&model, Status::Unsupported);
-}
-
-#[test]
-fn plain_member_loads_still_report_model_and_assembly_progress() {
-    let input = frame().to_string();
-    let mut stages = Vec::new();
-    let outcome = run(&input, &CancelToken::new(), |event: Progress| {
-        stages.push(event.stage);
-    });
-    assert_eq!(outcome.status, Status::Unsupported, "{}", outcome.document);
-    assert!(stages.contains(&"model"), "{stages:?}");
-    assert!(stages.contains(&"assembly"), "{stages:?}");
 }

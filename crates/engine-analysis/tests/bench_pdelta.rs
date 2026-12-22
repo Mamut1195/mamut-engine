@@ -87,7 +87,7 @@ fn member(
         .respond(&ctx, &vec![0.0; location.len()], &[])
         .unwrap()
         .tangent;
-    let producer = geometric_producer(el, &ctx, location.clone(), vec![]).unwrap();
+    let producer = geometric_producer(el, &ctx, location.clone(), vec![], vec![]).unwrap();
     (
         ElementContribution {
             location,

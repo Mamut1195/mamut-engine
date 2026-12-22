@@ -7,7 +7,7 @@ use engine_core::{EResult, Real};
 #[derive(Default)]
 pub(crate) struct Loads {
     pub uniform: [Real; 3],
-    others: Vec<LocalLoad>,
+    pub others: Vec<LocalLoad>,
 }
 impl Loads {
     pub fn new(g: &Geometry, loads: &[MemberLoad]) -> EResult<Self> {

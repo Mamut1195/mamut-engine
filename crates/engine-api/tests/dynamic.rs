@@ -362,10 +362,6 @@ fn mass_projection_off_axis_warns_and_ambiguous_sources_are_invalid() {
         .contains("rounding"));
     v["analyses"][0]["options"]["mass_source"] = Value::Null;
     assert_eq!(solve(&v).0.exit_code(), 2);
-    let mut p = column(2, 0.2);
-    p["cases"][0]["member_loads"] =
-        json!([{"member":1,"force_per_length":[1.0,0.0,0.0],"moment_per_length":[0.0,0.0,0.0]}]);
-    assert_eq!(solve(&p).0.exit_code(), 3);
 }
 
 #[test]

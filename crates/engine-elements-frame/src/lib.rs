@@ -225,19 +225,33 @@ impl Element for EulerFrame2D {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<Option<DMat>> {
+        self.loaded_geometric_stiffness(ctx, u_e, committed, &[])
+    }
+    fn loaded_geometric_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Option<DMat>> {
         vector(committed, 0, "Historia")?;
         let g = geometry::Geometry::new(ctx)?;
         let u = g.local_vector(u_e)?;
-        let n = stiffness::axial(self, &g, &u)?;
-        let kg = geometric::local_matrix(g.length, n, self.shear_ratio(g.length)?)?;
-        Ok(Some(
-            g.global_matrix(&release::project(
-                &kg,
-                &self
-                    .releases
-                    .transform(g.length, self.shear_ratio(g.length)?)?,
-            )?)?,
-        ))
+        let phi = self.shear_ratio(g.length)?;
+        let mut n = stiffness::axial(self, &g, &u)?;
+        let loads = (!loads.is_empty())
+            .then(|| loads::Loads::new(&g, loads))
+            .transpose()?;
+        if let Some(loads) = &loads {
+            // N(0) = −(K u − f)_i: the span loads act on the first section too.
+            n = finite(n + loads.vector(g.length, self)?[0], "N at end i (N)")?;
+        }
+        let mut kg = geometric::local_matrix(g.length, n, phi)?;
+        if let Some(loads) = &loads {
+            geometric::add_varying(&mut kg, loads, g.length, phi)?;
+        }
+        let h = self.releases.transform(g.length, phi)?;
+        Ok(Some(g.global_matrix(&release::project(&kg, &h)?)?))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx)?;

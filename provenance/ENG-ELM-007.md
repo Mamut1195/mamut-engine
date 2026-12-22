@@ -33,10 +33,8 @@ Con Φ = 0 son los polinomios de Hermite y θ = v′. Las reacciones de esos cam
 
 El extremo deformable está en x + d y se mueve con su nudo: u_ext = u + θ×d. Si T reúne esa relación, la rigidez, la masa y las cargas son TᵀKT, TᵀMT y Tᵀf.
 
-En segundo orden el extremo se desplaza además ½θ×(θ×d). La fuerza axial N de la barra trabaja en ese desplazamiento: con f la fuerza sobre la barra en ese extremo, el término es ½f·[θ(θ·d) − d|θ|²] y su matriz, ½(f dᵀ + d fᵀ) − (f·d)I, se suma a los giros del nudo. Sin él, P-Delta y pandeo ignorarían la inclinación del brazo.
+En segundo orden el extremo se desplaza además ½θ×(θ×d) contra la fuerza de la barra. Su matriz se suma a los giros del nudo; sin ella, P-Delta y pandeo ignorarían la inclinación del brazo. La expresión, válida también para brazos no alineados con la barra, está en `ENG-ANL-007`, sección 3.
 
 La envoltura no conoce el elemento que contiene: recibe cualquier pórtico de dos nudos. `Element::span` dice entre qué puntos se miden las estaciones; por defecto son los nudos.
 
 **Comprobación 3D.** Una columna vertical con brazos axiales de 0,3 y 0,5 m, y la misma columna con barras 10⁴ veces más rígidas en su lugar, dan las tres primeras cargas de pandeo con 2e-5 de diferencia relativa. En estático, con brazos oblicuos, los desplazamientos difieren 3e-5. La diferencia viene de la rigidez finita de esas barras.
-
-**Límite previo que no cambia.** `buckling.linear` rechaza con `ENG-E-0006` una columna 3D inclinada con pocos nudos, también sin brazos ni cortante. Por eso la comprobación de pandeo usa una columna vertical.

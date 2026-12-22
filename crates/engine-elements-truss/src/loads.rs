@@ -3,7 +3,7 @@
 //! Uniform temperature on a bar fixed at both ends is a separate axial resultant.
 //! It is not a `MemberLoad`: a force per length cannot keep N constant and
 //! independent of L. A thermal gradient is not represented.
-use crate::{finite, geometry::Geometry, invalid, vector as check_vector};
+use crate::{finite, geometry::Geometry, invalid, vector as check_vector, LinearTruss};
 use engine_contracts::MemberLoad;
 use engine_core::{EResult, Real};
 
@@ -32,6 +32,21 @@ pub(crate) fn axial(g: &Geometry, load: &MemberLoad) -> EResult<Real> {
         }
     }
     Ok(q)
+}
+/// What a span load adds to the mean of N over the bar, besides EA(uj−ui)/L.
+///
+/// The bar stays straight, so Kg depends only on that mean. A uniform load adds
+/// qL/2 at end i and −qL/2 at end j, whose mean is zero; a stress-free elongation
+/// adds −EA ε₀ everywhere.
+pub(crate) fn mean_axial(bar: &LinearTruss, g: &Geometry, load: &MemberLoad) -> EResult<Real> {
+    match *load {
+        MemberLoad::InitialStrain {
+            axial,
+            curvature: [0.0, 0.0],
+        } => fixed_end_uniform_temperature(bar.ea, axial, 1.0),
+        MemberLoad::InitialStrain { .. } => Err(invalid("Truss: no curvature is allowed.")),
+        _ => self::axial(g, load).map(|_| 0.0),
+    }
 }
 pub(crate) fn vector(g: &Geometry, load: &MemberLoad) -> EResult<Vec<Real>> {
     let half = finite(axial(g, load)? * (g.length / 2.0), "Equivalent load (N)")?;

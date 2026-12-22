@@ -107,6 +107,16 @@ impl Element for WinklerFrame3D {
     ) -> EResult<Option<DMat>> {
         self.beam.geometric_stiffness(ctx, u, committed)
     }
+    fn loaded_geometric_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Option<DMat>> {
+        self.beam
+            .loaded_geometric_stiffness(ctx, u, committed, loads)
+    }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         self.beam.load_vector(ctx, load)
     }

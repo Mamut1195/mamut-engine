@@ -3,7 +3,8 @@ use super::*;
 use crate::analysis_input::{Analysis, MassSource, Table};
 use engine_analysis::buckling::BucklingLinear;
 use engine_analysis::{modal::Modal, pdelta, spectrum};
-use engine_contracts::MassKind;
+use engine_assembly::GeometricProducer;
+use engine_contracts::{MassKind, MemberLoad};
 use engine_core::DofIndex;
 
 fn invalid(message: impl Into<String>) -> Failure {
@@ -114,9 +115,6 @@ fn reject_combinations(execution: &input::Execution) -> Result<(), Failure> {
 }
 
 /// `true` when `case` carries a non-empty temperature list.
-///
-/// Kg recovers the mechanical axial only. A thermal term αΔT is not part of
-/// that axial, so the geometric reference must not carry `temperature_loads`.
 fn case_has_temperature(execution: &input::Execution, case: &str) -> bool {
     execution
         .model
@@ -126,67 +124,54 @@ fn case_has_temperature(execution: &input::Execution, case: &str) -> bool {
         .any(|(item, loads)| item.name == case && !loads.is_empty())
 }
 
-/// Case name plus the two ENG-E-0013 messages `run` already emits.
-///
-/// pDelta uses the gravity case. `buckling.linear` uses `reference`. Other
-/// analyses are not this rejection. `validate` and `run` share the result.
-fn geometric_reference(analysis: &Analysis) -> Option<(&str, &'static str, &'static str)> {
-    let (case, temperature, member_loads) = match analysis {
-        Analysis::PDelta {
-            options: input::Object(options),
-        } => (
-            options.gravity.0.case.as_str(),
-            "P-Delta: the gravity case has uniform temperature; Kg does not include the thermal axial",
-            "P-Delta: gravity requires nodal loads; Kg does not support member load correction",
-        ),
-        Analysis::Buckling {
-            options: input::Object(options),
-        } => (
-            options.reference.0.case.as_str(),
-            "Buckling: the reference case has uniform temperature; Kg does not include the thermal axial",
-            "Buckling: the reference case requires nodal loads; Kg does not include member-load correction",
-        ),
-        Analysis::LinearStatic {}
-        | Analysis::Nonlinear { .. }
-        | Analysis::SoilProfile { .. }
-        | Analysis::Consolidation { .. }
-        | Analysis::Modal { .. }
-        | Analysis::Spectrum { .. } => return None,
-    };
-    Some((case, temperature, member_loads))
-}
-
-/// ENG-E-0013 when the geometric reference carries uniform temperature.
-///
-/// A lateral case, or any case that is not that reference, is not this rejection.
-pub(crate) fn geometric_temperature_rejection(execution: &input::Execution) -> Option<EngineError> {
-    let analysis = execution.analyses.first()?;
-    let (case, message, _) = geometric_reference(analysis)?;
-    if case_has_temperature(execution, case) {
-        Some(EngineError::new("ENG-E-0013", message))
-    } else {
-        None
+/// Kg producers of every member, with the span loads and temperature of the
+/// reference `case` at its `factor`: both change the axial force along the member.
+fn geometric_producers(
+    members: &[Member],
+    contributions: &[ElementContribution],
+    system: &LinearSystem<Backend>,
+    execution: &input::Execution,
+    (case, factor): (&str, f64),
+    cancel: &CancelToken,
+) -> Result<Vec<GeometricProducer>, Failure> {
+    // An unknown case has no loads here; the analysis reports it with ENG-E-0003.
+    let case = execution.model.cases.iter().position(|c| c.name == case);
+    let mut producers = Vec::with_capacity(members.len());
+    for (m, contribution) in members.iter().zip(contributions) {
+        cancel.check()?;
+        let coords = m
+            .nodes
+            .iter()
+            .map(|n| system.dof_map().coordinates(*n))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut loads = Vec::new();
+        if let Some(case) = case {
+            loads.extend(m.loads.get(case).into_iter().flatten().cloned());
+            // A frame already holds its temperature among its span loads.
+            if let Some(Some(change)) = m.temperature.get(case) {
+                loads.push(MemberLoad::InitialStrain {
+                    axial: change.alpha_per_kelvin * change.delta_t_kelvin,
+                    curvature: [0.0; 2],
+                });
+            }
+        }
+        let loads = loads
+            .iter()
+            .map(|load| load.scaled(factor))
+            .collect::<Result<Vec<_>, _>>()?;
+        producers.push(pdelta::geometric_producer(
+            m.element.clone(),
+            &ElementCtx {
+                dim: m.dim,
+                coords: &coords,
+                params: &m.params,
+            },
+            contribution.location.clone(),
+            vec![0.0; m.element.state_len()],
+            loads,
+        )?);
     }
-}
-
-/// ENG-E-0013 when the geometric reference carries member loads.
-///
-/// `geometric_producer` recovers the axial from displacement and does not
-/// receive the end-action correction. `validate` and `run` share this check.
-pub(crate) fn member_load_rejection(execution: &input::Execution) -> Option<EngineError> {
-    let analysis = execution.analyses.first()?;
-    let (case, _, message) = geometric_reference(analysis)?;
-    let present = execution
-        .model
-        .cases
-        .iter()
-        .zip(&execution.loads)
-        .any(|(item, loads)| item.name == case && !loads.is_empty());
-    if present {
-        Some(EngineError::new("ENG-E-0013", message))
-    } else {
-        None
-    }
+    Ok(producers)
 }
 
 /// Same `API-E-INPUT` diagnostic `run` returns unless the job has one analysis.
@@ -244,11 +229,10 @@ pub(crate) fn spectrum_budget(execution: &input::Execution) -> usize {
     }
 }
 
-/// Combinations, step bounds, member loads, then reference temperature.
+/// Combinations, then step bounds, of pDelta and `buckling.linear`.
 ///
-/// This is the order `run` already uses inside pDelta and `buckling.linear`.
-/// Temperature is checked after member loads. `validate` calls the same gate
-/// only once earlier errors, including assembly, have not already rejected.
+/// `validate` calls the same gate, once earlier errors, including assembly,
+/// have not already rejected.
 pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure> {
     reject_combinations(execution)?;
     match execution.analyses.first() {
@@ -275,12 +259,6 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
         )
         | None => return Ok(()),
     }
-    if let Some(error) = member_load_rejection(execution) {
-        return Err(error.into());
-    }
-    if let Some(error) = geometric_temperature_rejection(execution) {
-        return Err(error.into());
-    }
     Ok(())
 }
 
@@ -302,28 +280,16 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
     else {
         return Err(invalid("Inconsistent analysis adapter"));
     };
-    // geometric_producer recovers N from deformations; it does not receive member
-    // loads to correct end actions for the gravity case.
     geometric_gate(execution)?;
-    let mut producers = Vec::new();
-    for (m, contribution) in members.iter().zip(contributions) {
-        cancel.check()?;
-        let coords = m
-            .nodes
-            .iter()
-            .map(|n| system.dof_map().coordinates(*n))
-            .collect::<Result<Vec<_>, _>>()?;
-        producers.push(pdelta::geometric_producer(
-            m.element.clone(),
-            &ElementCtx {
-                dim: m.dim,
-                coords: &coords,
-                params: &m.params,
-            },
-            contribution.location.clone(),
-            vec![0.0; m.element.state_len()],
-        )?);
-    }
+    let reference = &o.gravity.0;
+    let producers = geometric_producers(
+        members,
+        contributions,
+        system,
+        execution,
+        (&reference.case, reference.factor),
+        cancel,
+    )?;
     system.set_geometric_producers(producers)?;
     let result = pdelta::PDelta::run_with_check(
         system,
@@ -409,28 +375,16 @@ pub(crate) fn buckling(context: MethodContext<'_>) -> Result<(), Failure> {
     else {
         return Err(invalid("Inconsistent analysis adapter"));
     };
-    // geometric_producer recovers N from the reference displacement. A member
-    // load would change the end actions without appearing in that displacement.
     geometric_gate(execution)?;
-    let mut producers = Vec::new();
-    for (m, contribution) in members.iter().zip(contributions) {
-        cancel.check()?;
-        let coords = m
-            .nodes
-            .iter()
-            .map(|n| system.dof_map().coordinates(*n))
-            .collect::<Result<Vec<_>, _>>()?;
-        producers.push(pdelta::geometric_producer(
-            m.element.clone(),
-            &ElementCtx {
-                dim: m.dim,
-                coords: &coords,
-                params: &m.params,
-            },
-            contribution.location.clone(),
-            vec![0.0; m.element.state_len()],
-        )?);
-    }
+    let reference = &o.reference.0;
+    let producers = geometric_producers(
+        members,
+        contributions,
+        system,
+        execution,
+        (&reference.case, reference.factor),
+        cancel,
+    )?;
     system.set_geometric_producers(producers)?;
     let solved = StaticLinear::run_about_with_check(
         system,

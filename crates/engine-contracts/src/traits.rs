@@ -119,6 +119,24 @@ pub trait Element: Send + Sync {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<Option<DMat>>;
+    /// Same Kg with the axial force that also balances the span `loads`, which may
+    /// vary along the element. Span loads keep their global direction.
+    /// ENG-E-0013 with loads unless the element implements it.
+    fn loaded_geometric_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Option<DMat>> {
+        if !loads.is_empty() {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                format!("{}: Kg does not support span loads.", self.kind()),
+            ));
+        }
+        self.geometric_stiffness(ctx, u_e, committed)
+    }
     /// Converts a span load to global nodal forces/moments;
     /// vector length equal to respond; rejects unsupported components.
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>>;

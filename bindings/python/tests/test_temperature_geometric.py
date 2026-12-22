@@ -1,46 +1,10 @@
-"""buckling.linear y pDelta rechazan temperatura en la referencia de Kg.
+"""buckling.linear y pDelta incluyen la temperatura de la referencia en Kg.
 
-Kg usa el axil mecánico y no resta αΔT. El código es ENG-E-0013, capacidad
-no soportada. Con temperatura en la referencia de pandeo no se publica un
-factor; el factor incorrecto de ese modelo era 300.
+La derivación del factor 200 está en crates/engine-api/tests/temperature_geometric.rs.
 """
-import json
 import unittest
 
 import mamut_engine as engine
-
-INCORRECT_FACTOR = 300.0
-
-
-def publishes_number(value, target):
-    if isinstance(value, bool) or value is None:
-        return False
-    if isinstance(value, (int, float)):
-        return value == target
-    if isinstance(value, list):
-        return any(publishes_number(item, target) for item in value)
-    if isinstance(value, dict):
-        return any(publishes_number(item, target) for item in value.values())
-    return False
-
-
-def assert_rejected(test, model):
-    with test.assertRaises(engine.Unsupported) as caught:
-        engine.run(model)
-    error = caught.exception
-    test.assertEqual(error.code, "ENG-E-0013")
-    document = json.loads(error.document)
-    test.assertEqual(document["status"], "unsupported")
-    test.assertTrue(any(item["code"] == "ENG-E-0013" for item in document["diagnostics"]))
-    test.assertEqual(document["cases"], [])
-    test.assertEqual(document["modes"], [])
-    test.assertEqual(document["combinations"], [])
-    test.assertEqual(document["envelopes"], [])
-    test.assertIsNone(document["convergence"])
-    test.assertNotIn("buckling", document)
-    test.assertFalse(publishes_number(document, INCORRECT_FACTOR))
-    test.assertTrue(error.results.partial)
-    test.assertEqual(error.results.data["cases"], [])
 
 
 def probe_buckling():
@@ -138,8 +102,9 @@ def pdelta_gravity():
 
 
 class TemperatureGeometricTest(unittest.TestCase):
-    def test_buckling_reference_temperature_publishes_no_factor(self):
-        assert_rejected(self, probe_buckling())
+    def test_buckling_reference_includes_the_thermal_axial(self):
+        factor = engine.run(probe_buckling()).data["buckling"]["modes"][0]["eigenvalue"]
+        self.assertAlmostEqual(factor, 200.0, delta=1e-9)
 
-    def test_pdelta_gravity_temperature_publishes_no_factor(self):
-        assert_rejected(self, pdelta_gravity())
+    def test_pdelta_gravity_accepts_temperature(self):
+        self.assertIn(engine.run(pdelta_gravity()).status, ("ok", "warning"))

@@ -97,7 +97,8 @@ pub struct LinearTruss {
     /// Tension-positive axial from one uniform fixed-end temperature change.
     ///
     /// Zero leaves recovery mechanical. This is not prestress: `respond` and
-    /// geometric stiffness keep the displacement axial only.
+    /// geometric stiffness keep the displacement axial only; Kg takes the change as an
+    /// initial strain in [`Element::loaded_geometric_stiffness`].
     fixed_end_temperature_axial: Real,
 }
 
@@ -281,8 +282,20 @@ impl Element for LinearTruss {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<Option<DMat>> {
+        self.loaded_geometric_stiffness(ctx, u_e, committed, &[])
+    }
+    fn loaded_geometric_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Option<DMat>> {
         let g = self.geometry(ctx)?;
-        let n = stiffness::axial(self, &g, u_e, committed)?;
+        let mut n = stiffness::axial(self, &g, u_e, committed)?;
+        for load in loads {
+            n = finite(n + loads::mean_axial(self, &g, load)?, "Mean N (N)")?;
+        }
         Ok(Some(geometric::matrix(&g, n)?))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {

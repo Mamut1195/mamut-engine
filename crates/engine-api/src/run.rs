@@ -5,6 +5,7 @@ pub(crate) mod nonlinear;
 mod prepared;
 pub(crate) mod static_linear;
 mod temperature;
+use crate::analysis_input::Analysis;
 use crate::{input, ApiError, CancelToken, Diagnostic, Progress};
 use engine_analysis::{results::CaseResults, results::MemberRecovery, StaticLinear};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, LinearSystem};
@@ -645,12 +646,12 @@ fn has_error(diagnostics: &[Diagnostic]) -> bool {
 }
 
 fn append_extension_error(diagnostics: &mut Vec<Diagnostic>, error: EngineError) {
-    // `run` stops at this error. A reference temperature is not added after it.
+    // `run` stops at this error.
     diagnostics.extend(Failure::from(error).1);
 }
 
 fn append_geo_input_error(diagnostics: &mut Vec<Diagnostic>, error: impl Into<Diagnostic>) {
-    // `run` stops at this error. A reference temperature is not added after it.
+    // `run` stops at this error.
     diagnostics.push(error.into());
 }
 
@@ -669,15 +670,20 @@ fn experimental_diagnostics(e: &input::Execution) -> Option<Vec<Diagnostic>> {
     }
 }
 
-/// Member-load rejection in the order `run` reaches it.
+/// Diagnostics of pDelta and `buckling.linear` in the order `run` reaches them.
 ///
-/// Absent when the reference has no member loads. The steps before the method
-/// are `build_members`, `model_for_system`, `assemble_members`, and
+/// Absent for the other analyses. The steps before the method are
+/// `build_members`, `model_for_system`, `assemble_members`, and
 /// `LinearSystem::from_model_with_diaphragms`. A prescribed node or a diaphragm
-/// that fails there is returned instead of the member-load diagnostic. A valid
+/// that fails there is returned before the method's own rejections. A valid
 /// diaphragm keeps the same recovery warning `run` records before the method.
-fn anticipate_reference_member_loads(e: &input::Execution) -> Option<Vec<Diagnostic>> {
-    advanced::member_load_rejection(e)?;
+fn anticipate_geometric(e: &input::Execution) -> Option<Vec<Diagnostic>> {
+    if !matches!(
+        e.analyses.first(),
+        Some(Analysis::PDelta { .. } | Analysis::Buckling { .. })
+    ) {
+        return None;
+    }
     let members = match build_members(e) {
         Err(failure) => return Some(failure.1),
         Ok(members) => members,
@@ -725,13 +731,13 @@ pub(crate) fn diagnostics_for_validate(e: &input::Execution) -> Vec<Diagnostic> 
         return found;
     }
     let mut diagnostics = validation(e);
-    // A model, extension, or geo error blocks member loads and a second
-    // temperature diagnostic. That is the guard `run` already has by stopping.
+    // A model, extension, or geo error blocks the checks of the method. That is
+    // the guard `run` already has by stopping.
     let blocked = has_error(&diagnostics);
     if blocked {
         return diagnostics;
     }
-    if let Some(more) = anticipate_reference_member_loads(e) {
+    if let Some(more) = anticipate_geometric(e) {
         diagnostics.extend(more);
     }
     diagnostics
@@ -771,11 +777,6 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
                 }
             }
             Ok(_) => {}
-        }
-    }
-    if !has_error(&diagnostics) {
-        if let Some(error) = advanced::geometric_temperature_rejection(e) {
-            diagnostics.extend(Failure::from(error).1);
         }
     }
     diagnostics

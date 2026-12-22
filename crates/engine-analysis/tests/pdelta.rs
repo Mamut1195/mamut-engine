@@ -91,7 +91,7 @@ fn member(
         .respond(&ctx, &vec![0.0; location.len()], &[])
         .unwrap()
         .tangent;
-    let producer = geometric_producer(element, &ctx, location.clone(), vec![]).unwrap();
+    let producer = geometric_producer(element, &ctx, location.clone(), vec![], vec![]).unwrap();
     (
         ElementContribution {
             location,
@@ -1016,24 +1016,30 @@ fn producer_adapter_invalid_inputs_and_static_reference_guard() {
         params: &params,
     };
     assert_eq!(
-        geometric_producer(element.clone(), &ctx, vec![], vec![])
+        geometric_producer(element.clone(), &ctx, vec![], vec![], vec![])
             .err()
             .unwrap()
             .code,
         "ENG-E-0010"
     );
     assert_eq!(
-        geometric_producer(element.clone(), &ctx, vec![DofIndex(0); 6], vec![])
+        geometric_producer(element.clone(), &ctx, vec![DofIndex(0); 6], vec![], vec![])
             .err()
             .unwrap()
             .code,
         "ENG-E-0002"
     );
     assert_eq!(
-        geometric_producer(element, &ctx, (0..6).map(DofIndex).collect(), vec![1.0])
-            .err()
-            .unwrap()
-            .code,
+        geometric_producer(
+            element,
+            &ctx,
+            (0..6).map(DofIndex).collect(),
+            vec![1.0],
+            vec![]
+        )
+        .err()
+        .unwrap()
+        .code,
         "ENG-E-0010"
     );
     let mut s = cantilever(ReferenceBackend, 1, 0.2 * pcr(), &[]);
