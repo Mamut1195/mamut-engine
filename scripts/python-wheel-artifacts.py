@@ -21,12 +21,14 @@ import zipfile
 # UNC requires a server name to avoid confusing binary instructions.
 SYSTEM_PATH_PREFIX = (
     rb"/(?:workspace|home|tmp|root|opt|Users|var)\b"
-    rb"|(?<![A-Za-z0-9+.-])[A-Za-z]:[\\/]"
     rb"|(?<![A-Za-z0-9+.:/\\-])(?:\\\\[\w.-]+\\|//[\w.-]+/)[^\\/\s\x00]+"
     rb"|file://|path\+"
 )
-SYSTEM_PATH = re.compile(SYSTEM_PATH_PREFIX + rb"|~/")
-# Only ~/ needs additional context: these two bytes are common in machine code.
+DRIVE = rb"|(?<![A-Za-z0-9+.-])[A-Za-z]:[\\/]"
+SYSTEM_PATH = re.compile(SYSTEM_PATH_PREFIX + DRIVE + rb"|~/")
+# ~/ and drives need additional context: their bytes are common in machine code.
+# A drive needs at least 2 path bytes after it: the address 0x2f3a48 is stored as "H:/\0".
+# For ~/:
 # Left: start, space, single/double quote, =, :, or a byte outside printable ASCII
 # (0x20..0x7e). Right: at least 2 bytes from [A-Za-z0-9._/-],
 # terminated by end of data, NUL, or an explicit ASCII text separator.
@@ -34,6 +36,7 @@ SYSTEM_PATH = re.compile(SYSTEM_PATH_PREFIX + rb"|~/")
 # The other patterns retain their boundaries and existing strict rejection.
 BINARY_SYSTEM_PATH = re.compile(
     SYSTEM_PATH_PREFIX
+    + DRIVE + rb"(?=[A-Za-z0-9._-]{2})"
     + rb"|(?:^|(?<=[ '\"=:\x00-\x1f\x7f-\xff]))~/"
     rb"(?=[A-Za-z0-9._/-]{2,}(?:$|[\x00\t\r\n '\"=:;,()\[\]{}]))"
 )

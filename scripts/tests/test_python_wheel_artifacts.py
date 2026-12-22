@@ -249,6 +249,17 @@ class WheelPortabilityTest(unittest.TestCase):
                         archive.writestr("pkg/_native.abi3.so", window)
                     artifacts.check_wheel_portable(wheel)
 
+    def test_binary_drive_context(self):
+        # Consecutive 8-byte addresses of a relocation table: 0x2f3a48, 0x2f3a50.
+        table = bytes.fromhex("483a2f0000000000" "0800000000000000" "503a2f0000000000")
+        self.assertEqual(table[:3], b"H:/")
+        artifacts.check_portable(table)
+        for data in (b"\x00H:/build\x00", b"\x00c:\\Users\x00", b"\xffD:/ab"):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                artifacts.check_portable(data)
+        with self.assertRaises(ValueError):
+            artifacts.check_portable("H:/")  # Text keeps the strict rule.
+
     def test_reject_home_relative_c_string_in_binary(self):
         with tempfile.TemporaryDirectory() as directory:
             wheel = Path(directory) / "synthetic.whl"

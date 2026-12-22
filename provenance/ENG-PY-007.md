@@ -321,3 +321,7 @@ and `/tmp/eng-py-007-r4x-geo6-{wheel,cross-check}.log`.
 The local reproducibility scope described in r37 is preserved.
 No network, license changes or changes to `docs/CLEAN_ROOM.md`, `.github/**`,
 `clean-room/**` or `vendor/**`. No publication or push; only the local commit.
+
+## Direcciones del binario tomadas por rutas (MAM-1055, 2026-12-22)
+
+El binario nuevo contiene la dirección `0x2f3a48`, que se guarda como `H:/\0`. `scripts/python-wheel-artifacts.py` la tomaba por una ruta de Windows y rechazaba el wheel. En binarios, una letra de unidad exige ahora dos caracteres de ruta detrás, el mismo criterio que ya tenía `~/`. En texto la regla no cambia.
