@@ -520,17 +520,24 @@ fn combinations_share_stations_when_individual_critical_points_differ() {
             .map(|s| &s["position"])
             .collect::<Vec<_>>()
     );
-    for (index, station) in d["combinations"][0]["results"]["members"][0]["stations"]
+    let find = |stations: &[Value], at: &Value| {
+        stations
+            .iter()
+            .find(|s| s["position"] == *at)
+            .map(|s| number(&s["forces_local"][5]))
+    };
+    let combined = d["combinations"][0]["results"]["members"][0]["stations"]
         .as_array()
-        .unwrap()
-        .iter()
-        .enumerate()
-    {
-        close(
-            &station["forces_local"][5],
-            1.2 * number(&stations_a[index]["forces_local"][5])
-                + 1.6 * number(&stations_b[index]["forces_local"][5]),
-        );
+        .unwrap();
+    // The combination adds only the section where its own shear vanishes.
+    assert_eq!(combined.len(), stations_a.len() + 1);
+    for station in combined {
+        let at = &station["position"];
+        if let (Some(a), Some(b)) = (find(stations_a, at), find(stations_b, at)) {
+            close(&station["forces_local"][5], 1.2 * a + 1.6 * b);
+        } else {
+            close(&station["forces_local"][1], 0.0);
+        }
     }
 }
 

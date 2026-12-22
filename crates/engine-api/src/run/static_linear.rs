@@ -1,5 +1,6 @@
 //! Registered adapters for static analysis and its linear postprocessing.
 use super::*;
+use engine_contracts::MemberLoad;
 
 pub(crate) fn budget(execution: &input::Execution) -> usize {
     execution.model.cases.len() + 5
@@ -103,6 +104,8 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
 pub(crate) fn combinations(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution,
+        members,
+        system,
         cancel,
         progress,
         document,
@@ -125,7 +128,30 @@ pub(crate) fn combinations(context: MethodContext<'_>) -> Result<(), Failure> {
                 check_cancel(cancel)
             });
         cancel.check()?;
-        let combined = combined?;
+        let mut combined = combined?;
+        let loads = combined_loads(execution, members, combination)?;
+        let views: Vec<_> = members
+            .iter()
+            .zip(&loads)
+            .map(|(member, loads)| MemberRecovery {
+                id: member.id,
+                nodes: &member.nodes,
+                element: member.element.as_ref(),
+                dim: member.dim,
+                params: &member.params,
+                committed: &[],
+                loads,
+                stations: None,
+            })
+            .collect();
+        let added = engine_analysis::results::add_critical_stations(
+            &mut combined.results,
+            system.dof_map(),
+            &views,
+            &mut || check_cancel(cancel),
+        );
+        cancel.check()?;
+        added?;
         if combined
             .results
             .nodes
@@ -142,6 +168,27 @@ pub(crate) fn combinations(context: MethodContext<'_>) -> Result<(), Failure> {
     }
     document["combinations"] = json!(combinations);
     step(cancel, progress, "combinations", total - 1, total)
+}
+
+/// Span loads of every member under a combination, multiplied by its factors.
+fn combined_loads(
+    execution: &input::Execution,
+    members: &[Member],
+    combination: &engine_model::Combination,
+) -> Result<Vec<Vec<MemberLoad>>, Failure> {
+    let mut out = vec![Vec::new(); members.len()];
+    for term in &combination.terms {
+        let cases = &execution.model.cases;
+        let Some(case) = cases.iter().position(|case| case.name == term.case) else {
+            continue;
+        };
+        for (loads, member) in out.iter_mut().zip(members) {
+            for load in &member.loads[case] {
+                loads.push(load.scaled(term.factor)?);
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn member_views<'a>(

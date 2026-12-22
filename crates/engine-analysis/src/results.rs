@@ -9,8 +9,7 @@
 //! always including the ends.
 //! The default is `[0, 0.25, 0.5, 0.75, 1]`. For `frame2d.euler_elastic`,
 //! exact roots of shear and of the moment derivative under uniform loads
-//! are added; for any member with trapezoidal or point loads, [`critical_stations`]; for other elements, extrema are those of the recovered
-//! stations (without promising interior extrema of arbitrary fields).
+//! are added; for any other member with span loads, [`critical_stations`].
 //! Local signs are those of `Element::recover`: ends as actions
 //! on the member, stations on the positive face `[N,Vy,Vz,T,My,Mz]`.
 
@@ -466,12 +465,20 @@ fn recover_member(
         return Err(error("ENG-E-0010", "Station is outside [0,1]."));
     }
     stations.extend([0.0, 1.0]);
-    let critical = critical_stations(m.element, &ctx, &u, m.committed, &loads)?;
-    let uniform = critical.is_empty();
-    stations.extend(critical);
+    // The closed form of a plane beam under uniform loads.
+    let closed = m.element.kind() == "frame2d.euler_elastic"
+        && loads.iter().all(|load| {
+            matches!(
+                load,
+                MemberLoad::Uniform { .. } | MemberLoad::InitialStrain { .. }
+            )
+        });
+    if !closed {
+        stations.extend(critical_stations(m.element, &ctx, &u, m.committed, &loads)?);
+    }
     sort_stations(&mut stations);
     let mut output = recover_output(m, &ctx, &u, &loads, &stations)?;
-    if uniform && m.element.kind() == "frame2d.euler_elastic" {
+    if closed {
         let first = output
             .stations
             .first()
@@ -561,6 +568,69 @@ fn recover_member(
         extremes: station_extremes(&stations)?,
         stations,
     })
+}
+
+/// Adds to every member of a combination the stations where its own diagrams turn.
+///
+/// The extrema of a sum are not at those of its terms. `results` holds the combined
+/// displacements; `members` the same elements with the loads of all the terms, each
+/// one already multiplied by its factor. Existing stations keep their values, and the
+/// extrema are taken again over all of them.
+/// ENG-E-0010 if the members do not match the results; propagates element errors.
+pub fn add_critical_stations(
+    results: &mut CaseResults,
+    map: &engine_assembly::DofMap,
+    members: &[MemberRecovery<'_>],
+    check: &mut dyn FnMut() -> EResult<()>,
+) -> EResult<()> {
+    let nodes: BTreeMap<_, _> = results.nodes.iter().map(|n| (n.id, n)).collect();
+    let loaded: BTreeMap<_, _> = members
+        .iter()
+        .filter(|m| !m.loads.is_empty())
+        .map(|m| (m.id, m))
+        .collect();
+    for result in &mut results.members {
+        check()?;
+        let Some(m) = loaded.get(&result.id) else {
+            continue;
+        };
+        let mut coords = Vec::new();
+        let mut u = Vec::new();
+        for node in m.nodes {
+            coords.push(map.coordinates(*node)?);
+            let node = nodes
+                .get(node)
+                .ok_or_else(|| error("ENG-E-0010", "Combined results lack a member node."))?;
+            u.extend(
+                m.element
+                    .dofs_per_node()
+                    .iter()
+                    .map(|dof| node.displacements[dof.index()]),
+            );
+        }
+        let ctx = ElementCtx {
+            dim: m.dim,
+            coords: &coords,
+            params: m.params,
+        };
+        let mut added = critical_stations(m.element, &ctx, &u, m.committed, m.loads)?;
+        added.retain(|p| result.stations.iter().all(|s| s.position != *p));
+        if added.is_empty() {
+            continue;
+        }
+        let output = recover_output(m, &ctx, &u, m.loads, &added)?;
+        result
+            .stations
+            .extend(output.stations.into_iter().map(|s| StationResult {
+                position: s.position,
+                forces_local: s.forces_local,
+            }));
+        result
+            .stations
+            .sort_by(|a, b| a.position.total_cmp(&b.position));
+        result.extremes = station_extremes(&result.stations)?;
+    }
+    Ok(())
 }
 
 // Scale per DOF: retains the terms before canceling f_int − f_carga, to allow
@@ -706,9 +776,9 @@ fn recover_output(
     Ok(output)
 }
 
-/// Stations where a diagram can jump or turn under trapezoidal or point loads.
+/// Stations where a diagram can jump or turn under the span loads.
 ///
-/// Empty when every load is uniform or an initial strain. Otherwise: the ends, the
+/// Empty without loads or with initial strains only. Otherwise: the ends, the
 /// sections where a load starts, ends, or acts, and the interior extrema of N, V and M.
 /// A point load adds two sections: its own, with the values before the jump, and the
 /// next `f64`, with the values after it. Between loads N and V are quadratic in x and
@@ -721,6 +791,12 @@ pub fn critical_stations(
     committed: &[Real],
     loads: &[MemberLoad],
 ) -> EResult<Vec<Real>> {
+    if loads
+        .iter()
+        .all(|load| matches!(load, MemberLoad::InitialStrain { .. }))
+    {
+        return Ok(vec![]);
+    }
     let mut breaks = Vec::new();
     for load in loads {
         match *load {
@@ -736,9 +812,6 @@ pub fn critical_stations(
     let [a, b] = span.as_slice() else {
         return Ok(vec![]);
     };
-    if breaks.is_empty() {
-        return Ok(vec![]);
-    }
     let length = math::hypot(math::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]);
     breaks.extend([0.0, 1.0]);
     finite(&breaks)?;
@@ -784,6 +857,12 @@ pub fn critical_stations(
             }
             for t in roots {
                 let position = start + t * width;
+                // At a turning point 1e-9 of the span changes nothing: rounding must
+                // not add a second station next to a default one.
+                let position = DEFAULT_STATIONS
+                    .into_iter()
+                    .find(|s| (s - position).abs() < 1e-9)
+                    .unwrap_or(position);
                 if position > start && position < part[2].position {
                     found.push(position);
                 }

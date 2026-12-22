@@ -19,8 +19,9 @@
 //! Entities are matched by identifier, even if their order differs. Each
 //! member requires identical station positions and end-action sizes.
 //! Diagrams are the summed stations. Extrema are recalculated over
-//! those stations, without using the maxima/minima stored in each input or
-//! inferring new critical interior stations from samples.
+//! those stations, without using the maxima/minima stored in each input.
+//! [`crate::results::add_critical_stations`] then adds the sections where the
+//! combined diagrams turn, which this module cannot infer from samples.
 //!
 //! The envelope retains identifier, value, and, for member extrema,
 //! position. An exact tie retains the first input; within a member,
