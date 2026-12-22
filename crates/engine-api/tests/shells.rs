@@ -195,21 +195,133 @@ fn slab_period_uses_the_mass_of_its_weight() {
 }
 
 #[test]
+fn slab_buckles_at_the_load_of_a_plate_with_shear_strain() {
+    // Unit compression along y, where the slab buckles in one half wave of N shells.
+    let mut model = slab();
+    model["cases"][0]["surface_loads"] = json!([]);
+    let mut loads = Vec::new();
+    for i in 0..=N {
+        let edge = if i % N == 0 { 0.5 } else { 1.0 } * SIDES[0] / N as f64;
+        for (j, sign) in [(0, 1.0), (N, -1.0)] {
+            loads.push(json!({"node": j * (N + 1) + i + 1,
+                "values": [{"dof": "Uy", "value": sign * edge}]}));
+        }
+    }
+    model["cases"][0]["loads"] = json!(loads);
+    // The compressed slab would otherwise turn as a whole around the held corner.
+    let supports = model["model"]["supports"].as_array_mut().unwrap();
+    supports.push(json!({"id": "turn", "node": N * (N + 1) + 1, "restrained": ["Ux"]}));
+    model["options"] = json!({"allow_experimental": true});
+    model["analyses"] = json!([{"method": "buckling.linear", "options": {
+        "mode_count": 1, "reference": {"case": "live", "factor": 1}}}]);
+    let d = E * T * T * T / 12.0 / (1.0 - NU * NU);
+    let shear = 5.0 / 6.0 * E / 2.0 / (1.0 + NU) * T;
+    let expected = (1..5)
+        .map(|half_waves| {
+            let a = f64::from(half_waves) * PI / SIDES[1];
+            let b = PI / SIDES[0];
+            let k = a * a + b * b;
+            d * k * k / (a * a) / (1.0 + d * k / shear)
+        })
+        .fold(f64::INFINITY, f64::min);
+    let document = solve(&model);
+    near(
+        number(&document["buckling"]["modes"][0]["eigenvalue"]),
+        expected,
+        3e-2,
+    );
+}
+
+#[test]
+fn wall_under_gravity_and_lateral_load_matches_a_beam_column() {
+    // Cantilever wall 1 m wide in the XZ plane, two shells wide.
+    let (height, width, thickness) = (12.0, 1.0, 0.3);
+    let (gravity, lateral) = (2e6, 1000.0);
+    let rows = 24;
+    let mut model = slab();
+    let id = |i: usize, j: usize| 3 * j + i + 1;
+    let mut nodes = Vec::new();
+    let mut supports = Vec::new();
+    let mut shells = Vec::new();
+    for j in 0..=rows {
+        for i in 0..3 {
+            nodes.push(json!({"id": id(i, j), "dim": "D3",
+                "coordinates": [width * i as f64 / 2.0, 0, height * j as f64 / rows as f64],
+                "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]}));
+            let held = if j == 0 {
+                json!(["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"])
+            } else {
+                json!(["Uy", "Rx", "Rz"])
+            };
+            supports.push(json!({"id": format!("w{}", id(i, j)), "node": id(i, j),
+                "restrained": held}));
+            if i < 2 && j < rows {
+                shells.push(
+                    json!({"id": 2 * j + i + 1, "thickness": thickness, "law": "concrete",
+                    "nodes": [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)]}),
+                );
+            }
+        }
+    }
+    let top = |dof: &str, total: f64| -> Value {
+        [0.25, 0.5, 0.25]
+            .iter()
+            .enumerate()
+            .map(|(i, share)| {
+                json!({"node": id(i, rows), "values": [{"dof": dof, "value": share * total}]})
+            })
+            .collect()
+    };
+    model["model"]["nodes"] = json!(nodes);
+    model["model"]["supports"] = json!(supports);
+    model["model"]["shells"] = json!(shells);
+    model["cases"] = json!([
+        {"name": "G", "loads": top("Uz", -gravity)}, {"name": "H", "loads": top("Ux", lateral)}]);
+    // nu = 0, so that the clamped base does not stiffen the wall.
+    model["model"]["laws"][0]["parameters"][1]["value"] = json!(E / 2.0);
+    model["analyses"] = json!([{"method": "pDelta", "options": {
+        "gravity": {"case": "G", "factor": 1}, "lateral": {"case": "H", "factor": 1},
+        "tolerance": 1e-9, "max_iterations": 100,
+        "displacement_scale": 1, "rotation_scale": 1}}]);
+    let document = solve(&model);
+    let results = &document["combinations"][0]["results"];
+    // EI y'' = (1 - N/GA)·M, with M from the deformed axis.
+    let stiffness = E * thickness * width * width * width / 12.0;
+    let reduction = 1.0 - gravity / (5.0 / 6.0 * E / 2.0 * thickness * width);
+    let k = math::sqrt(gravity / stiffness / reduction);
+    let (sin, cos) = math::sin_cos(k * height);
+    let moment = lateral * sin / cos / (k * reduction);
+    let nodes = results["nodes"].as_array().unwrap();
+    let top = number(&nodes[id(1, rows) - 1]["displacements"][0]);
+    near(top, (moment - lateral * height) / gravity, 5e-3);
+    let base: f64 = (0..3)
+        .map(|i| {
+            let r = &nodes[i]["reactions"];
+            number(&r[4]) - (i as f64 / 2.0 - 0.5) * width * number(&r[2])
+        })
+        .sum();
+    near(base.abs(), moment, 5e-3);
+    assert_eq!(results["shells"].as_array().unwrap().len(), 2 * rows);
+}
+
+#[test]
 fn invalid_shells_have_the_same_diagnostic_in_validate_and_run() {
     let edit = |change: &dyn Fn(&mut Value)| {
         let mut model = slab();
         change(&mut model);
         model
     };
-    let pdelta = json!([{"method": "pDelta", "options": {
-        "gravity": {"case": "weight", "factor": 1}, "lateral": {"case": "live", "factor": 1},
-        "tolerance": 1e-8, "max_iterations": 10,
-        "displacement_scale": 1, "rotation_scale": 1}}]);
+    let newton = json!([{"method": "nonlinearStatic", "options": {
+        "case": "live", "load_factors": [1], "tolerance": 1e-8, "max_iterations": 5,
+        "force_scale": 1}}]);
     for (code, status, model) in [
         (
             "ENG-E-0013",
             Status::Unsupported,
-            edit(&|m| m["analyses"] = pdelta.clone()),
+            edit(&|m| {
+                m["analyses"] = newton.clone();
+                m["options"]["allow_experimental"] = json!(true);
+            }),
         ),
         (
             "ENG-E-0002",

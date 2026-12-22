@@ -360,8 +360,8 @@ stretches the face of the +z normal: a slab with z up and a downward load has ne
 moments at midspan. Corner values of neighboring elements differ; the difference shrinks
 with the mesh.
 
-`linearStatic`, `modal` and `responseSpectrum` accept shells. Other analyses return
-`ENG-E-0013`. Model slender beams with frames: a thin strip meshed with trapezoids is too
+Every analysis of members accepts shells except `nonlinearStatic`, which returns
+`ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
 ### 7.3. Full Newton with load control

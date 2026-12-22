@@ -115,18 +115,37 @@ impl Element for Shell {
     }
     fn geometric_stiffness(
         &self,
-        _ctx: &ElementCtx<'_>,
-        _u_e: &[Real],
-        _committed: &[Real],
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
     ) -> EResult<Option<DMat>> {
-        Ok(None)
+        size(committed, 0)?;
+        size(u_e, 24)?;
+        let g = self.geometry(ctx)?;
+        let kg = g.global_matrix(&matrices::geometric(self, &g, &g.local_vector(u_e))?);
+        finite(kg.as_flattened())?;
+        Self::matrix(&kg).map(Some)
+    }
+    /// The membrane forces come from the displacements alone: a load on the surface only
+    /// changes them through the mesh.
+    fn loaded_geometric_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Option<DMat>> {
+        if loads
+            .iter()
+            .any(|l| !matches!(l, MemberLoad::Surface { .. }))
+        {
+            return Err(unsupported_load());
+        }
+        self.geometric_stiffness(ctx, u_e, committed)
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let MemberLoad::Surface { force_per_area } = *load else {
-            return Err(EngineError::new(
-                "ENG-E-0013",
-                "Shell: only surface loads are supported.",
-            ));
+            return Err(unsupported_load());
         };
         finite(&force_per_area)?;
         let g = self.geometry(ctx)?;
@@ -194,6 +213,9 @@ impl SurfaceElement for Shell {
     }
 }
 
+fn unsupported_load() -> EngineError {
+    EngineError::new("ENG-E-0013", "Shell: only surface loads are supported.")
+}
 fn invalid(message: &str) -> EngineError {
     EngineError::new("ENG-E-0010", message)
 }

@@ -52,7 +52,7 @@
     },
     "shell": {
       "type": "object", "additionalProperties": false,
-      "description": "Four-node elastic element for walls and slabs, with membrane and bending. linearStatic (with combinations), modal and responseSpectrum. Its law is elastic with E and G; nu = E/(2G) - 1. Loads do not include self-weight, and rho adds no mass: mass comes from nodes or from a load case. Ids share one sequence with members and springs.",
+      "description": "Four-node elastic element for walls and slabs, with membrane and bending. Every analysis of members except nonlinearStatic. Its law is elastic with E and G; nu = E/(2G) - 1. Loads do not include self-weight, and rho adds no mass: mass comes from nodes or from a load case. Ids share one sequence with members and springs.",
       "required": ["id", "nodes", "thickness", "law"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},

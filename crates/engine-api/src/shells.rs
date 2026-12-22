@@ -1,13 +1,15 @@
 //! Walls and slabs (`model.shells`): input, construction, assembly, and results.
 use crate::{extensions, input::Execution};
+use engine_analysis::pdelta::geometric_producer;
 use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
-use engine_assembly::{DofMap, ElementContribution, ElementLoad};
+use engine_assembly::{DofMap, ElementContribution, ElementLoad, GeometricProducer};
 use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
 use engine_core::{Dim, Dof, EResult, EngineError, EntityRef, MemberId, NodeId};
 use engine_elements_shell::Shell;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub(crate) const KINDS: [&str; 1] = ["shell.quad_elastic"];
 const DOFS: [Dof; 6] = [Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz];
@@ -133,10 +135,13 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
         return Ok(());
     }
     let method = e.methods.first().copied().unwrap_or("");
-    if !matches!(method, "linearStatic" | "modal" | "responseSpectrum") {
+    if !matches!(
+        method,
+        "linearStatic" | "modal" | "responseSpectrum" | "pDelta" | "buckling.linear"
+    ) {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Shells: supported analyses are linearStatic/modal/responseSpectrum.",
+            "Shells: nonlinearStatic is not supported.",
         ));
     }
     if let Some(s) = e.shells.iter().find(|s| !ids.insert(s.id)) {
@@ -189,14 +194,60 @@ pub(crate) fn contributions(
         .collect()
 }
 
-pub(crate) fn views(shells: &[Built], case: usize) -> Vec<SurfaceRecovery<'_>> {
+/// Kg producers, in the order of [`contributions`].
+pub(crate) fn geometric_producers(
+    shells: &[Built],
+    contributions: &[ElementContribution],
+) -> EResult<Vec<GeometricProducer>> {
     shells
         .iter()
-        .map(|s| SurfaceRecovery {
+        .zip(contributions)
+        .map(|(s, contribution)| {
+            s.with_ctx(|ctx| {
+                let location = contribution.location.clone();
+                geometric_producer(Arc::new(s.element), ctx, location, vec![], vec![])
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn views(shells: &[Built], case: usize) -> Vec<SurfaceRecovery<'_>> {
+    views_with(shells, shells.iter().map(|s| s.loads[case].as_slice()))
+}
+
+pub(crate) fn views_with<'a>(
+    shells: &'a [Built],
+    loads: impl Iterator<Item = &'a [MemberLoad]>,
+) -> Vec<SurfaceRecovery<'a>> {
+    shells
+        .iter()
+        .zip(loads)
+        .map(|(s, loads)| SurfaceRecovery {
             id: s.id,
             nodes: &s.nodes,
             element: &s.element,
-            loads: &s.loads[case],
+            loads,
+        })
+        .collect()
+}
+
+/// Loads of several cases together, each one multiplied by its factor.
+pub(crate) fn scaled_loads(
+    shells: &[Built],
+    cases: &[engine_model::LoadCase],
+    terms: [(&str, f64); 2],
+) -> EResult<Vec<Vec<MemberLoad>>> {
+    let terms = terms.map(|(name, factor)| (cases.iter().position(|c| c.name == name), factor));
+    shells
+        .iter()
+        .map(|s| {
+            let mut out = Vec::new();
+            for (case, factor) in terms {
+                for load in case.map_or(&[][..], |case| s.loads[case].as_slice()) {
+                    out.push(load.scaled(factor)?);
+                }
+            }
+            Ok(out)
         })
         .collect()
 }

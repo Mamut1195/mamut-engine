@@ -715,7 +715,11 @@ fn anticipate_geometric(e: &input::Execution) -> Option<Vec<Diagnostic>> {
         Err(error) => return Some(Failure::from(error).1),
         Ok(model) => model,
     };
-    let contributions = match assemble_members(&e.model, &members) {
+    let shells = match crate::shells::build(e) {
+        Err(error) => return Some(Failure::from(error).1),
+        Ok(shells) => shells,
+    };
+    let contributions = match assemble_elements(&e.model, &members, &shells) {
         Err(failure) => return Some(failure.1),
         Ok(contributions) => contributions,
     };

@@ -136,6 +136,60 @@ fn a_distorted_patch_reproduces_constant_strain_and_curvature_in_any_plane() {
 }
 
 #[test]
+fn geometric_stiffness_is_the_work_of_the_membrane_forces_on_the_gradients() {
+    // A trapezoid of area 1.5·1 in the oblique plane of the patch test.
+    let turn = |v: [f64; 3]| -> [f64; 3] {
+        let axes = [[2.0, 1.0, 2.0], [1.0, 2.0, -2.0], [-2.0, 2.0, 1.0]];
+        std::array::from_fn(|i| (0..3).map(|k| v[k] * axes[k][i]).sum::<f64>() / 3.0)
+    };
+    let nodes = [[0.0, 0.0], [2.0, 0.0], [1.5, 1.0], [0.5, 1.0]];
+    let area = 1.5;
+    let coords = nodes.map(|[x, y]| turn([x, y, 0.0]));
+    let s = shell(Some(turn([1.0, 0.0, 0.0])));
+    // Linear displacement: row c is the gradient of the component c, plus a translation.
+    let linear = |g: [[f64; 2]; 3]| -> Vec<f64> {
+        let spin = [g[2][1], -g[2][0], (g[1][0] - g[0][1]) / 2.0];
+        nodes
+            .iter()
+            .flat_map(|[x, y]| {
+                let u = g.map(|row| 0.7 + row[0] * x + row[1] * y);
+                [turn(u), turn(spin)].concat()
+            })
+            .collect()
+    };
+    let (ex, ey, shear) = (-3e-3, 1e-3, 2e-3);
+    let reference = linear([[ex, shear], [0.0, ey], [0.0, 0.0]]);
+    let plane = E * T / (1.0 - NU * NU);
+    let nx = plane * (ex + NU * ey);
+    let ny = plane * (ey + NU * ex);
+    let nxy = E * T / (2.0 * (1.0 + NU)) * shear;
+    let kg = with(&coords, |c| s.geometric_stiffness(c, &reference, &[]))
+        .unwrap()
+        .unwrap();
+    for gradient in [
+        [[0.0, 0.0], [0.0, 0.0], [1.0, 2.0]],
+        [[0.0, 3.0], [-3.0, 0.0], [0.0, 0.0]],
+        [[1.0, -2.0], [0.5, 4.0], [0.3, -1.0]],
+    ] {
+        let u = linear(gradient);
+        let work: f64 = kg
+            .values()
+            .chunks_exact(24)
+            .zip(&u)
+            .map(|(row, v)| v * row.iter().zip(&u).map(|(k, u)| k * u).sum::<f64>())
+            .sum();
+        let expected: f64 = gradient
+            .iter()
+            .map(|[a, b]| area * (nx * a * a + 2.0 * nxy * a * b + ny * b * b))
+            .sum();
+        assert!(
+            (work - expected).abs() < 1e-10 * expected.abs(),
+            "{work} != {expected}"
+        );
+    }
+}
+
+#[test]
 fn a_warped_shell_has_six_rigid_motions_and_only_those() {
     let s = shell(None);
     let k = with(&WARPED, |c| s.respond(c, &[0.0; 24], &[]).unwrap().tangent);

@@ -265,9 +265,8 @@ después. Cerchas y resortes las rechazan con `ENG-E-0013`.
 con seis GDL y en orden alrededor de un cuadrilátero convexo. La ley es `elastic` con
 E y G, y ν = E/(2G) − 1. La carga va en `surface_loads`: `{shell, force_per_area}`,
 en N/m² y ejes globales. No se añade el peso propio. Los resultados están en `shells`
-de cada caso y combinación. Solo entran en `linearStatic`, `modal` y
-`responseSpectrum`; los demás análisis devuelven `ENG-E-0013`. Véase
-`provenance/ENG-ELM-008.md`.
+de cada caso y combinación; en `pDelta`, en la combinación. `nonlinearStatic` las
+rechaza con `ENG-E-0013`. Véanse `provenance/ENG-ELM-008.md` y `ENG-ELM-009.md`.
 
 `temperature_loads` es un canal aparte:
 `{member, alpha_per_kelvin, delta_t_kelvin}`. En un pórtico entra como

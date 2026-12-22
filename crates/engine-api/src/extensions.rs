@@ -347,7 +347,7 @@ fn result_rows(e: &Execution) -> usize {
             (nodes + elements(e)).saturating_mul(e.model.cases.len() + e.model.combinations.len())
         }
         // The lateral case has no members; the second one has everything.
-        Some(Analysis::PDelta { .. }) => 2 * nodes + e.model.members.len(),
+        Some(Analysis::PDelta { .. }) => 2 * nodes + elements(e),
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
         Some(Analysis::Spectrum { options }) => modes(options.0.mode_count),
         Some(Analysis::Buckling { options }) => modes(options.0.mode_count),

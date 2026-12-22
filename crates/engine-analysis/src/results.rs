@@ -22,7 +22,7 @@ use engine_contracts::{
 };
 use engine_core::math;
 use engine_core::{Dim, DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId, Real};
-use engine_linalg::LinAlgBackend;
+use engine_linalg::{DMat, LinAlgBackend};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Dimensionless stations used when no list is provided.
@@ -314,7 +314,7 @@ impl CaseResults {
             diaphragms: &system.diaphragm_forces(&free, &solution.case, solution.factor)?,
         };
         let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
-        recovered.results(system, &members, surfaces, check)
+        recovered.results(system, &members, surfaces, None, check)
     }
 
     /// Recovers gravity and lateral loads acting together after a P-Delta analysis.
@@ -323,12 +323,15 @@ impl CaseResults {
     /// the axes of the undeformed member, and the moments include the axial force acting
     /// on the deflection, with the interpolation of Kg. The nodal balance of
     /// [`Self::recover`] is checked with K + Kg.
+    /// Walls and slabs take the loads of both cases, already multiplied by their factors.
+    /// Their resultants are elastic: they follow the axes of the deformed surface.
     /// ENG-E-0010 without a stable solution; ENG-E-0013 if an element does not implement
     /// `Element::geometric_recover`; otherwise the errors of [`Self::recover`].
     pub fn recover_second_order<B: LinAlgBackend>(
         solution: &PDeltaResult,
         system: &LinearSystem<B>,
         members: &[SecondOrderMember<'_>],
+        surfaces: &[SurfaceRecovery<'_>],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
         check()?;
@@ -359,7 +362,13 @@ impl CaseResults {
                 (&m.member, Some(reference))
             })
             .collect();
-        recovered.results(system, &members, &[], check)
+        recovered.results(
+            system,
+            &members,
+            surfaces,
+            Some(&gravity.global_displacements),
+            check,
+        )
     }
 
     /// Filters by ids and fields. `None` selects all; `Some(&[])`, none.
@@ -467,6 +476,7 @@ impl Recovered<'_> {
         system: &LinearSystem<B>,
         members: &[(&MemberRecovery<'_>, Option<Reference<'_>>)],
         surfaces: &[SurfaceRecovery<'_>],
+        surface_reference: Option<&[Real]>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<CaseResults> {
         let map = system.dof_map();
@@ -542,8 +552,15 @@ impl Recovered<'_> {
                     surface.id,
                 ));
             }
-            let result = recover_surface(surface, map, self.global, self.factor, &mut balance)
-                .map_err(|e| with_member(e, surface.id))?;
+            let result = recover_surface(
+                surface,
+                map,
+                self.global,
+                self.factor,
+                surface_reference,
+                &mut balance,
+            )
+            .map_err(|e| with_member(e, surface.id))?;
             recovered_surfaces.insert(surface.id, result);
         }
         let elements: Vec<_> = members
@@ -572,11 +589,13 @@ fn recover_surface(
     map: &engine_assembly::DofMap,
     global: &[Real],
     factor: Real,
+    reference: Option<&[Real]>,
     balance: &mut NodalBalance,
 ) -> EResult<SurfaceResult> {
     size(s.nodes.len(), s.element.n_nodes())?;
     let mut coords: Vec<[Real; 3]> = Vec::new();
     let mut u = Vec::new();
+    let mut u_ref = Vec::new();
     for &node in s.nodes {
         let point = map.coordinates(node)?;
         for other in &coords {
@@ -587,7 +606,11 @@ fn recover_surface(
         }
         coords.push(point);
         for &dof in s.element.dofs_per_node() {
-            u.push(global[map.global_index(node, dof)?.0 as usize]);
+            let index = map.global_index(node, dof)?.0 as usize;
+            u.push(global[index]);
+            if let Some(reference) = reference {
+                u_ref.push(reference[index]);
+            }
         }
     }
     let ctx = ElementCtx {
@@ -596,7 +619,14 @@ fn recover_surface(
         params: &ElementParams::default(),
     };
     let points = s.element.recover_surface(&ctx, &u)?;
-    let internal = s.element.respond(&ctx, &u, &[])?.internal_force;
+    let mut internal = s.element.respond(&ctx, &u, &[])?.internal_force;
+    if reference.is_some() {
+        let kg = s
+            .element
+            .geometric_stiffness(&ctx, &u_ref, &[])?
+            .ok_or_else(no_geometric)?;
+        add_product(&mut internal, &kg, &u)?;
+    }
     let loads = s
         .loads
         .iter()
@@ -756,10 +786,7 @@ fn recover_member(
             .element
             .loaded_geometric_stiffness(&ctx, u_ref, m.committed, loads)?
             .ok_or_else(no_geometric)?;
-        output_size(kg.values().len(), u.len() * u.len())?;
-        for (force, row) in internal.iter_mut().zip(kg.values().chunks_exact(u.len())) {
-            *force += row.iter().zip(&u).map(|(k, u)| k * u).sum::<Real>();
-        }
+        add_product(&mut internal, &kg, &u)?;
     }
     finite(&internal)?;
     let mut global_loads = Vec::new();
@@ -1009,6 +1036,15 @@ fn recover_output(
         }
     }
     Ok(output)
+}
+
+/// `force += matrix u`.
+fn add_product(force: &mut [Real], matrix: &DMat, u: &[Real]) -> EResult<()> {
+    output_size(matrix.values().len(), u.len() * u.len())?;
+    for (force, row) in force.iter_mut().zip(matrix.values().chunks_exact(u.len())) {
+        *force += row.iter().zip(u).map(|(k, u)| k * u).sum::<Real>();
+    }
+    finite(force)
 }
 
 fn no_geometric() -> EngineError {

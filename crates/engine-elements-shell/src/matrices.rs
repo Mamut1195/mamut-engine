@@ -33,6 +33,16 @@ fn side_shear(g: &Geometry, natural: [Real; 2], direction: usize) -> Vector {
     row
 }
 
+/// Gradients `[∂x, ∂y]` of the two incompatible modes.
+///
+/// With the Jacobian of the center they integrate to zero, so a constant strain does no
+/// work on these modes: the patch test holds for any quadrilateral.
+fn mode_gradients(p: &Point, center: &Point) -> [[Real; 2]; 2] {
+    let ratio = center.area / p.area;
+    let slopes = p.natural.map(|x| -2.0 * x);
+    std::array::from_fn(|m| center.inverse.map(|row| ratio * row[m] * slopes[m]))
+}
+
 fn rows(p: &Point, center: &Point, sides: &[Vector; 4]) -> Rows {
     let mut nodal = [[0.0; 24]; 9];
     for i in 0..4 {
@@ -57,12 +67,8 @@ fn rows(p: &Point, center: &Point, sides: &[Vector; 4]) -> Rows {
         nodal[6][k] = p.inverse[0][0] * along_r + p.inverse[0][1] * along_s;
         nodal[7][k] = p.inverse[1][0] * along_r + p.inverse[1][1] * along_s;
     }
-    // Gradients with the Jacobian of the center integrate to zero, so a constant strain
-    // does no work on these modes: the patch test holds for any quadrilateral.
-    let ratio = center.area / p.area;
     let mut modes = [[0.0; 4]; 9];
-    for (m, slope) in [-2.0 * r, -2.0 * s].into_iter().enumerate() {
-        let [dx, dy] = center.inverse.map(|row| ratio * row[m] * slope);
+    for (m, [dx, dy]) in mode_gradients(p, center).into_iter().enumerate() {
         modes[0][2 * m] = dx;
         modes[1][2 * m + 1] = dy;
         modes[2][2 * m] = dy;
@@ -163,6 +169,43 @@ impl Condensed {
             std::array::from_fn(|i| dot(&d[i], &strain))
         })
     }
+}
+
+/// Local Kg for the membrane forces that `reference` produces: the work of N on the
+/// products of the gradients of the three displacements.
+pub(crate) fn geometric(shell: &Shell, g: &Geometry, reference: &Vector) -> EResult<Matrix> {
+    let condensed = Condensed::new(shell, g)?;
+    let forces = condensed.resultants(shell, reference);
+    let center = g.point([0.0, 0.0]);
+    let mut kg = [[0.0; 24]; 24];
+    for (p, force) in g.gauss().iter().zip(&forces) {
+        let [nx, ny, nxy] = [force[0], force[1], force[2]].map(|n| n * p.area);
+        let bubbles = mode_gradients(p, &center);
+        for axis in 0..3 {
+            let [dx, dy]: [Vector; 2] = std::array::from_fn(|along| {
+                let mut row = [0.0; 24];
+                for i in 0..4 {
+                    row[6 * i + axis] = p.dx[along][i];
+                }
+                // The modes only move the shell in its plane.
+                if axis < 2 {
+                    for (m, gradient) in bubbles.iter().enumerate() {
+                        for (sum, a) in row.iter_mut().zip(&condensed.modes[2 * m + axis]) {
+                            *sum += gradient[along] * a;
+                        }
+                    }
+                }
+                row
+            });
+            for (i, row) in kg.iter_mut().enumerate() {
+                let (a, b) = (nx * dx[i] + nxy * dy[i], nxy * dx[i] + ny * dy[i]);
+                for (j, sum) in row.iter_mut().enumerate() {
+                    *sum += a * dx[j] + b * dy[j];
+                }
+            }
+        }
+    }
+    Ok(kg)
 }
 
 /// Global mass. Lumped: translations only. Consistent: also the rotary inertia of the

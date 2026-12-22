@@ -150,6 +150,7 @@ fn scaled_loads(
 /// reference case at its factor: both change the axial force along the member.
 fn geometric_producers(
     members: &[Member],
+    shells: &[crate::shells::Built],
     contributions: &[ElementContribution],
     system: &LinearSystem<Backend>,
     execution: &input::Execution,
@@ -176,6 +177,8 @@ fn geometric_producers(
             scaled_loads(m, execution, reference)?,
         )?);
     }
+    let rest = &contributions[members.len()..];
+    producers.extend(crate::shells::geometric_producers(shells, rest)?);
     Ok(producers)
 }
 
@@ -184,6 +187,7 @@ fn second_order_results(
     result: &pdelta::PDeltaResult,
     system: &LinearSystem<Backend>,
     members: &[Member],
+    shells: &[crate::shells::Built],
     execution: &input::Execution,
     cancel: &CancelToken,
 ) -> Result<CaseResults, Failure> {
@@ -221,8 +225,13 @@ fn second_order_results(
             reference,
         })
         .collect();
+    let surface_loads =
+        crate::shells::scaled_loads(shells, &execution.model.cases, [gravity, lateral])?;
+    let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
     let recovered =
-        CaseResults::recover_second_order(result, system, &views, &mut || check_cancel(cancel));
+        CaseResults::recover_second_order(result, system, &views, &surfaces, &mut || {
+            check_cancel(cancel)
+        });
     cancel.check()?;
     Ok(recovered?)
 }
@@ -319,6 +328,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution,
         members,
+        shells,
         contributions,
         system,
         cancel,
@@ -337,6 +347,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
     let reference = &o.gravity.0;
     let producers = geometric_producers(
         members,
+        shells,
         contributions,
         system,
         execution,
@@ -407,7 +418,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta has no displacements"))?;
     document["cases"] = json!([{"case":o.lateral.0.case,"factor":o.lateral.0.factor,
         "nodes":nodes(system, global, &result.reactions, false)?,"members":[]}]);
-    let mut total = second_order_results(&result, system, members, execution, cancel)?;
+    let mut total = second_order_results(&result, system, members, shells, execution, cancel)?;
     // The public method name, not the one of the analysis crate.
     total.case = CaseRef(execution.methods[0].into());
     document["combinations"] = json!([{"id": total.case.0.clone(), "results": case_json(&total)}]);
@@ -418,6 +429,7 @@ pub(crate) fn buckling(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution,
         members,
+        shells,
         contributions,
         system,
         cancel,
@@ -436,6 +448,7 @@ pub(crate) fn buckling(context: MethodContext<'_>) -> Result<(), Failure> {
     let reference = &o.reference.0;
     let producers = geometric_producers(
         members,
+        shells,
         contributions,
         system,
         execution,

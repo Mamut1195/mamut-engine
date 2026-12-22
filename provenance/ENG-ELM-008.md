@@ -60,6 +60,6 @@ No hay bloqueo al reducir el espesor.
 ## 4. Límites
 
 - Una tira muy esbelta doblada en su plano se bloquea si sus elementos son trapecios. Con 30:1 y 6 elementos rectos el error es −0,7 %; con los lados inclinados 0,1 del largo es −87 % y no baja de 7 % hasta 24×4. Para vigas y dinteles esbeltos hay que usar barras o rectángulos.
-- No tiene rigidez geométrica: `pDelta` y `buckling.linear` rechazan modelos con láminas con `ENG-E-0013`. `nonlinearStatic` también.
+- `nonlinearStatic` la rechaza con `ENG-E-0013`. La rigidez geométrica está en `ENG-ELM-009`.
 - Es isótropa, lineal y de espesor constante. No admite temperatura, presión variable ni triángulos.
 - El espectro no combina resultantes de láminas, como tampoco fuerzas de barra: da desplazamientos y reacciones.
