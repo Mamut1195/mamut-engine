@@ -782,3 +782,26 @@ fn double_release_shear_is_exact_for_ei_1e12_and_1e30() {
     }
     assert_eq!(cases_checked, 36);
 }
+
+#[test]
+fn consistent_mass_with_shear_keeps_the_total_and_tends_to_hermite() {
+    let p = ElementParams::default();
+    let coordinates = [[0.0; 3], [4.0, 0.0, 0.0]];
+    let c = ctx(&coordinates, &p);
+    let rigid = beam(MomentReleases::default());
+    let mass = |b: &EulerFrame2D| b.mass(&c, MassKind::Consistent).unwrap().unwrap();
+    let total = rigid.density() * rigid.area() * 4.0;
+    let entries = |m: &DMat, rows: [usize; 2]| -> f64 {
+        rows.iter()
+            .flat_map(|&i| rows.iter().map(move |&j| (i, j)))
+            .map(|(i, j)| m.values()[6 * i + j])
+            .sum()
+    };
+    let soft = mass(&rigid.with_shear(50.0, 0.3).unwrap());
+    close(entries(&soft, [1, 4]), total);
+    // A rigid section uses the closed form and an almost rigid one the quadrature.
+    let almost = mass(&rigid.with_shear(1e12, 1e3).unwrap());
+    for (a, b) in almost.values().iter().zip(mass(&rigid).values()) {
+        close(*a, *b);
+    }
+}

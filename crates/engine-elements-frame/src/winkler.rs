@@ -25,6 +25,9 @@ impl WinklerFrame2D {
         if beam.releases != crate::MomentReleases::default() {
             return Err(invalid("Winkler: end releases are not allowed."));
         }
+        if beam.shear.is_some() {
+            return Err(invalid("Winkler: shear areas are not supported."));
+        }
         Ok(Self { beam, k })
     }
     /// Foundation matrix in local axes and frame nodal order, without EI.

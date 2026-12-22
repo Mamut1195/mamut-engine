@@ -16,14 +16,21 @@ pub struct MomentReleases {
     pub j: [bool; 3],
 }
 impl MomentReleases {
-    pub(crate) fn transform(self, l: Real) -> EResult<Matrix> {
+    pub(crate) fn transform(self, l: Real, phi: [Real; 2]) -> EResult<Matrix> {
         let mut h = [[0.0; 12]; 12];
         for (i, row) in h.iter_mut().enumerate() {
             row[i] = 1.0;
         }
-        for ((ids, sign), axis) in PLANES.into_iter().zip([2, 1]) {
+        for (((ids, sign), axis), phi) in PLANES.into_iter().zip([2, 1]).zip(phi) {
             let both = self.i[axis] && self.j[axis];
-            let coefficient = finite(if both { 1.0 / l } else { 1.5 / l }, "Condensation 1/L")?;
+            let coefficient = finite(
+                if both {
+                    1.0 / l
+                } else {
+                    1.5 / l / (1.0 + phi / 4.0)
+                },
+                "Condensation 1/L",
+            )?;
             for (released, r, other) in [
                 (self.i[axis], ids[1], ids[3]),
                 (self.j[axis], ids[3], ids[1]),
@@ -33,7 +40,7 @@ impl MomentReleases {
                     h[r][ids[0]] = -sign * coefficient;
                     h[r][ids[2]] = sign * coefficient;
                     if !both {
-                        h[r][other] = -0.5;
+                        h[r][other] = -(2.0 - phi) / (4.0 + phi);
                     }
                 }
             }
@@ -79,7 +86,12 @@ fn torsion_equilibrium(beam: &EulerFrame3D, length: Real, f: &[Real; 12]) -> ERe
 }
 pub(crate) fn load(beam: &EulerFrame3D, g: &Geometry, f: &[Real; 12]) -> EResult<[Real; 12]> {
     torsion_equilibrium(beam, g.length, f)?;
-    force(f, &beam.releases.transform(g.length)?)
+    force(
+        f,
+        &beam
+            .releases
+            .transform(g.length, beam.shear_ratios(g.length)?)?,
+    )
 }
 pub(crate) fn displacements(
     beam: &EulerFrame3D,
@@ -88,8 +100,14 @@ pub(crate) fn displacements(
     f: &[Real; 12],
 ) -> EResult<[Real; 12]> {
     torsion_equilibrium(beam, g.length, f)?;
-    let mut d = multiply(&beam.releases.transform(g.length)?, u)?;
-    for ((ids, _), ei) in PLANES.into_iter().zip([beam.eiz, beam.eiy]) {
+    let mut d = multiply(
+        &beam
+            .releases
+            .transform(g.length, beam.shear_ratios(g.length)?)?,
+        u,
+    )?;
+    let planes = PLANES.into_iter().zip([beam.eiz, beam.eiy]);
+    for (((ids, _), ei), phi) in planes.zip(beam.shear_ratios(g.length)?) {
         let axis = ids[1] - 3;
         let ri = beam.releases.i[axis];
         let rj = beam.releases.j[axis];
@@ -100,12 +118,20 @@ pub(crate) fn displacements(
         if ri && rj {
             let fi = finite(f[ids[1]] / b, "fi/(EI/L)")?;
             let fj = finite(f[ids[3]] / b, "fj/(EI/L)")?;
-            d[ids[1]] = finite(d[ids[1]] + fi / 3.0 - fj / 6.0, "Recovered rotation i")?;
-            d[ids[3]] = finite(d[ids[3]] + fj / 3.0 - fi / 6.0, "Recovered rotation j")?;
+            // Shear adds Φ/12 to the four entries of the inverse.
+            let shear = (fi + fj) * (phi / 12.0);
+            d[ids[1]] = finite(
+                d[ids[1]] + fi / 3.0 - fj / 6.0 + shear,
+                "Recovered rotation i",
+            )?;
+            d[ids[3]] = finite(
+                d[ids[3]] + fj / 3.0 - fi / 6.0 + shear,
+                "Recovered rotation j",
+            )?;
         } else {
             let r = if ri { ids[1] } else { ids[3] };
             d[r] = finite(
-                d[r] + f[r] / positive(4.0 * b, "4EI/L")?,
+                d[r] + f[r] / positive((4.0 + phi) * b / (1.0 + phi), "4EI/L")?,
                 "Recovered released rotation",
             )?;
         }

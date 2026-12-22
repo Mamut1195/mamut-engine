@@ -254,6 +254,91 @@ fn combinations_evaluate_every_case_at_the_sections_of_the_others() {
 }
 
 #[test]
+fn shear_areas_add_the_timoshenko_deflection_in_their_own_plane() {
+    let (e, g, tip) = (2e11, 8e10, -30_000.0);
+    // (spatial, loaded DOF, area property, shear area, inertia)
+    for (spatial, dof, area, shear, inertia) in [
+        (false, "Uy", "Asy", 0.002, 3e-4),
+        (true, "Uy", "Asy", 0.002, 1e-4),
+        (true, "Uz", "Asz", 0.005, 3e-4),
+    ] {
+        let case = json!({"name": "T", "loads": [
+            {"node": 2, "values": [{"dof": dof, "value": tip}]}]});
+        let mut input = beam(spatial, [true, false], false, case);
+        input["model"]["supports"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(1);
+        input["model"]["supports"][0]["restrained"] = input["model"]["nodes"][0]["dofs"].clone();
+        let axis = if dof == "Uy" { 1 } else { 2 };
+        let deflection = |input: &Value| {
+            solve(input)["cases"][0]["nodes"][1]["displacements"][axis]
+                .as_f64()
+                .unwrap()
+        };
+        let bending = tip * L * L * L / (3.0 * e * inertia);
+        assert!((deflection(&input) / bending - 1.0).abs() < 1e-12);
+        let properties = input["model"]["sections"][0]["properties"]
+            .as_array_mut()
+            .unwrap();
+        properties.push(json!({"name": area, "value": shear}));
+        if !spatial {
+            let law = input["model"]["laws"][0]["parameters"]
+                .as_array_mut()
+                .unwrap();
+            law.push(json!({"name": "G", "value": g}));
+        }
+        let expected = bending + tip * L / (g * shear);
+        assert!((deflection(&input) / expected - 1.0).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn shear_lowers_the_buckling_load_of_a_cantilever() {
+    let (e, g, inertia, shear) = (2e11, 8e10, 3e-4, 0.002);
+    let parts = 16;
+    let mut input = beam(
+        false,
+        [true, false],
+        false,
+        json!({"name": "N", "loads": [
+        {"node": parts + 1, "values": [{"dof": "Ux", "value": -1000.0}]}]}),
+    );
+    let dofs = json!(["Ux", "Uy", "Rz"]);
+    input["model"]["nodes"] = (0..=parts)
+        .map(|i| {
+            json!({"id": i + 1, "dim": "D2", "dofs": dofs,
+            "coordinates": [L * f64::from(i) / f64::from(parts), 0, 0]})
+        })
+        .collect();
+    input["model"]["members"] = (1..=parts)
+        .map(|i| json!({"id": i, "nodes": [i, i + 1], "section": "s", "law": "m"}))
+        .collect();
+    input["model"]["supports"] = json!([{"id": "a", "node": 1, "restrained": dofs}]);
+    input["model"]["sections"][0]["properties"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "Asy", "value": shear}));
+    input["model"]["laws"][0]["parameters"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "G", "value": g}));
+    input["analyses"] = json!([{"method": "buckling.linear", "options":
+        {"mode_count": 1, "reference": {"case": "N", "factor": 1.0}}}]);
+    input["options"]["allow_experimental"] = json!(true);
+    let factor = solve(&input)["buckling"]["modes"][0]["eigenvalue"]
+        .as_f64()
+        .unwrap();
+    let pi = std::f64::consts::PI;
+    let euler = pi * pi * e * inertia / (4.0 * L * L);
+    let expected = euler / (1.0 + euler / (g * shear)) / 1000.0;
+    assert!(
+        (factor / expected - 1.0).abs() < 5e-5,
+        "{factor} != {expected}"
+    );
+}
+
+#[test]
 fn invalid_positions_members_and_elements_are_rejected_not_omitted() {
     let rejected = |input: &Value, code: &str| {
         let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});

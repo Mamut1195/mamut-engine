@@ -6,8 +6,8 @@
 //! at three stations and does not replace [`EulerFrame2D`]. The notes below
 //! describe [`EulerFrame2D`].
 //!
-//! Homogeneous, infinitesimal Euler–Bernoulli, without shear deformation, section
-//! rotary inertia, or history. D2 is in horizontal X-Y, Z=0; local x
+//! Homogeneous, infinitesimal Euler–Bernoulli, without section rotary inertia or
+//! history. [`EulerFrame2D::with_shear`] adds Timoshenko shear deformation. D2 is in horizontal X-Y, Z=0; local x
 //! from i to j, y=(-sin,cos), z=+Z. Order `[ux,uy,rz]` per node; positive N in
 //! tension and counterclockwise rotations. E in Pa, A in m², I=Iz in m⁴, rho in kg/m³;
 //! coordinates/translations in m, rotations in rad, forces in N, moments in N·m. K and Kg
@@ -84,6 +84,7 @@ pub struct EulerFrame2D {
     density: Real,
     ea: Real,
     ei: Real,
+    shear: Option<Real>,
     releases: MomentReleases,
 }
 impl EulerFrame2D {
@@ -110,8 +111,20 @@ impl EulerFrame2D {
             density,
             ea: positive(e * area, "EA (N)")?,
             ei: positive(e * inertia, "EI (N·m²)")?,
+            shear: None,
             releases,
         })
+    }
+    /// Same beam, flexible in shear with G (Pa) and shear area Asy (m²), both positive.
+    /// Without it the section is rigid in shear.
+    pub fn with_shear(mut self, g: Real, shear_area: Real) -> EResult<Self> {
+        positive(g, "G (Pa)")?;
+        positive(shear_area, "Asy (m²)")?;
+        self.shear = Some(positive(g * shear_area, "G Asy (N)")?);
+        Ok(self)
+    }
+    fn shear_ratio(&self, l: Real) -> EResult<Real> {
+        span::shear_ratio(self.ei, self.shear, l)
     }
     /// Uniaxial elastic material, modulus E in Pa.
     pub fn material(&self) -> &Elastic {
@@ -166,7 +179,7 @@ impl EulerFrame2D {
     ) -> EResult<[Real; 6]> {
         let g = geometry::Geometry::new(ctx)?;
         let u = g.local_vector(u_e)?;
-        let f = loads::Loads::new(&g, loads)?.vector(g.length, [self.ea, self.ei])?;
+        let f = loads::Loads::new(&g, loads)?.vector(g.length, self)?;
         release::displacements(self, &g, &u, &f)
     }
 }
@@ -214,17 +227,25 @@ impl Element for EulerFrame2D {
         let g = geometry::Geometry::new(ctx)?;
         let u = g.local_vector(u_e)?;
         let n = stiffness::axial(self, &g, &u)?;
-        let kg = geometric::local_matrix(g.length, n)?;
-        Ok(Some(g.global_matrix(&release::project(
-            &kg,
-            &self.releases.transform(g.length)?,
-        )?)?))
+        let kg = geometric::local_matrix(g.length, n, self.shear_ratio(g.length)?)?;
+        Ok(Some(
+            g.global_matrix(&release::project(
+                &kg,
+                &self
+                    .releases
+                    .transform(g.length, self.shear_ratio(g.length)?)?,
+            )?)?,
+        ))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx)?;
-        let f = loads::Loads::new(&g, std::slice::from_ref(load))?
-            .vector(g.length, [self.ea, self.ei])?;
-        let f = release::force(&f, &self.releases.transform(g.length)?)?;
+        let f = loads::Loads::new(&g, std::slice::from_ref(load))?.vector(g.length, self)?;
+        let f = release::force(
+            &f,
+            &self
+                .releases
+                .transform(g.length, self.shear_ratio(g.length)?)?,
+        )?;
         Ok(g.global_vector(&f)?.to_vec())
     }
     fn recover(

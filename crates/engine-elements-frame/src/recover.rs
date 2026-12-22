@@ -19,7 +19,7 @@ pub(crate) fn output(
     let u = g.local_vector(u)?;
     let loads = Loads::new(g, member_loads)?;
     let q = loads.uniform;
-    let f = loads.vector(g.length, [beam.ea, beam.ei])?;
+    let f = loads.vector(g.length, beam)?;
     let recovered = release::displacements(beam, g, &u, &f)?;
     let mut elastic = multiply(&stiffness::local_matrix(beam, g)?, &recovered)?;
     // Double release: condensed bending is EXACTLY zero; the product

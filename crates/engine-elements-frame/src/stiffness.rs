@@ -14,10 +14,12 @@ pub(crate) fn local_matrix(beam: &EulerFrame2D, g: &Geometry) -> EResult<Matrix>
     let l = g.length;
     let a = positive(beam.ea / l, "EA/L")?;
     let b = positive(beam.ei / l, "EI/L")?;
-    let c = positive(6.0 * b / l, "6EI/L²")?;
+    let phi = beam.shear_ratio(l)?;
+    let s = 1.0 + phi;
+    let c = positive(6.0 * b / l / s, "6EI/L²")?;
     let d = positive(2.0 * c / l, "12EI/L³")?;
-    let b4 = positive(4.0 * b, "4EI/L")?;
-    let b2 = positive(2.0 * b, "2EI/L")?;
+    let b4 = positive((4.0 + phi) * b / s, "4EI/L")?;
+    let b2 = finite((2.0 - phi) * b / s, "2EI/L")?;
     Ok([
         [a, 0.0, 0.0, -a, 0.0, 0.0],
         [0.0, d, c, 0.0, -d, c],
@@ -43,6 +45,7 @@ pub(crate) fn condensed(beam: &EulerFrame2D, g: &Geometry) -> EResult<Matrix> {
         return Ok(k);
     }
     let b = positive(beam.ei / g.length, "EI/L")?;
+    let b = positive(b / (1.0 + beam.shear_ratio(g.length)? / 4.0), "EI/L")?;
     let c = positive(3.0 * b / g.length, "3EI/L²")?;
     let d = positive(c / g.length, "3EI/L³")?;
     let theta = if beam.releases.i { 5 } else { 2 };

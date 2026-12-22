@@ -41,7 +41,8 @@ pub(crate) fn condensed(beam: &EulerFrame3D, g: &Geometry) -> EResult<Matrix> {
     if !beam.releases.i[0] && !beam.releases.j[0] {
         pair(&mut k, [3, 9], positive(beam.gj / l, "GJ/L")?);
     }
-    for ((ids, sign), ei) in PLANES.into_iter().zip([beam.eiz, beam.eiy]) {
+    let planes = PLANES.into_iter().zip([beam.eiz, beam.eiy]);
+    for (((ids, sign), ei), phi) in planes.zip(beam.shear_ratios(l)?) {
         let axis = ids[1] - 3;
         let ri = beam.releases.i[axis];
         let rj = beam.releases.j[axis];
@@ -50,6 +51,7 @@ pub(crate) fn condensed(beam: &EulerFrame3D, g: &Geometry) -> EResult<Matrix> {
         }
         let b = positive(ei / l, "EI/L")?;
         if ri || rj {
+            let b = positive(b / (1.0 + phi / 4.0), "EI/L")?;
             let c = positive(3.0 * b / l, "3EI/L²")?;
             let d = positive(c / l, "3EI/L³")?;
             let theta = if ri { ids[3] } else { ids[1] };
@@ -60,10 +62,11 @@ pub(crate) fn condensed(beam: &EulerFrame3D, g: &Geometry) -> EResult<Matrix> {
             k[theta][ids[2]] = -sign * c;
             k[theta][theta] = positive(3.0 * b, "3EI/L")?;
         } else {
-            let c = positive(6.0 * b / l, "6EI/L²")?;
+            let s = 1.0 + phi;
+            let c = positive(6.0 * b / l / s, "6EI/L²")?;
             let d = positive(2.0 * c / l, "12EI/L³")?;
-            let b4 = positive(4.0 * b, "4EI/L")?;
-            let b2 = positive(2.0 * b, "2EI/L")?;
+            let b4 = positive((4.0 + phi) * b / s, "4EI/L")?;
+            let b2 = finite((2.0 - phi) * b / s, "2EI/L")?;
             block(
                 &mut k,
                 ids,

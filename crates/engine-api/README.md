@@ -222,11 +222,13 @@ se rechazan claves duplicadas y parámetros desconocidos según la fábrica prop
 
 | Elemento | Parámetros escalares SI requeridos | Campo de miembro |
 | --- | --- | --- |
-| frame2d.euler_elastic | E, A, I, rho | — |
-| frame3d.euler_elastic | E, G, A, J, Iy, Iz, rho | orientation: [x,y,z] |
+| frame2d.euler_elastic | E, A, I, rho; opcional Asy, que exige G | — |
+| frame3d.euler_elastic | E, G, A, J, Iy, Iz, rho; opcionales Asy y Asz | orientation: [x,y,z] |
 | truss2d.linear / truss3d.linear | E, A, rho | — |
 
-E/G en Pa, A en m², I/J/Iy/Iz en m⁴, rho en kg/m³ (cero permitido; en esta fachada la fuente de masa es nodal o desde cargas,
+`Asy` y `Asz` son las áreas de cortante en y y z locales, en m². Con ellas la barra
+se deforma por cortante (Timoshenko) en ese plano; sin ellas es rígida a cortante.
+Las barras Winkler las rechazan. E/G en Pa, A en m², I/J/Iy/Iz en m⁴, rho en kg/m³ (cero permitido; en esta fachada la fuente de masa es nodal o desde cargas,
 no se incorpora automáticamente rho a la matriz de masa). `orientation` es el vector global de referencia del z
 local, explícito para frame3d, no nulo ni paralelo al miembro. La fachada no
 expone liberaciones ni elementos no lineales en este incremento.

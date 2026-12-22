@@ -1,5 +1,5 @@
 //! ∫ Hᵀq + H′ᵀmz dx; local f_eq, fully restrained ends = −f_eq.
-use crate::{finite, geometry::Geometry, span::LocalLoad, unsupported, vector};
+use crate::{finite, geometry::Geometry, span::LocalLoad, unsupported, vector, EulerFrame2D};
 use engine_contracts::MemberLoad;
 use engine_core::{EResult, Real};
 
@@ -25,10 +25,11 @@ impl Loads {
         Ok(out)
     }
     /// Equivalent nodal forces of all the loads, before releases.
-    pub fn vector(&self, l: Real, [ea, ei]: [Real; 2]) -> EResult<[Real; 6]> {
-        let mut f = local_vector(l, self.uniform)?;
+    pub fn vector(&self, l: Real, beam: &EulerFrame2D) -> EResult<[Real; 6]> {
+        let phi = beam.shear_ratio(l)?;
+        let mut f = local_vector(l, self.uniform, phi)?;
         for load in &self.others {
-            let all = load.equivalent(l, [ea, 0.0, ei])?;
+            let all = load.equivalent(l, [beam.ea, 0.0, beam.ei], [phi, 0.0])?;
             for (f, i) in f.iter_mut().zip([0, 1, 5, 6, 7, 11]) {
                 *f = finite(*f + all[i], "Sum of span loads")?;
             }
@@ -89,16 +90,19 @@ fn components(g: &Geometry, load: &MemberLoad) -> EResult<[Real; 3]> {
         moment[2],
     ])
 }
-fn local_vector(l: Real, [qx, qy, mz]: [Real; 3]) -> EResult<[Real; 6]> {
+fn local_vector(l: Real, [qx, qy, mz]: [Real; 3], phi: Real) -> EResult<[Real; 6]> {
     let axial = finite(qx * (l / 2.0), "qx L/2")?;
     let shear = finite(qy * (l / 2.0), "qy L/2")?;
     let moment = finite((qy * (l / 12.0)) * l, "qy L²/12")?;
+    // ∫θᵀmz dx: with shear, part of a distributed moment stays in the end rotations.
+    let couple = mz / (1.0 + phi);
+    let rest = couple * phi * (l / 2.0);
     Ok([
         axial,
-        finite(shear - mz, "f_y i")?,
-        moment,
+        finite(shear - couple, "f_y i")?,
+        finite(moment + rest, "m_z i")?,
         axial,
-        finite(shear + mz, "f_y j")?,
-        -moment,
+        finite(shear + couple, "f_y j")?,
+        finite(-moment + rest, "m_z j")?,
     ])
 }

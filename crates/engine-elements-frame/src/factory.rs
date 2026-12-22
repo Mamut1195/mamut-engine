@@ -4,7 +4,7 @@ use engine_contracts::{Element, ElementFactory, JsonValue, ModelView};
 use engine_core::{Dim, EResult, EngineError};
 use std::collections::BTreeSet;
 
-/// frame2d.euler_elastic factory; E,A,I,rho required, release_i/j optional.
+/// frame2d.euler_elastic factory; E,A,I,rho required; release_i/j, and Asy with G, optional.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameFactory;
 impl ElementFactory for FrameFactory {
@@ -12,7 +12,7 @@ impl ElementFactory for FrameFactory {
         "frame2d.euler_elastic"
     }
     fn params_schema(&self) -> String {
-        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Young (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"I":{"type":"number","exclusiveMinimum":0,"description":"Iz (m⁴)"},"rho":{"type":"number","minimum":0,"description":"Densidad (kg/m³)"},"release_i":{"type":"boolean","default":false},"release_j":{"type":"boolean","default":false}},"required":["E","A","I","rho"],"additionalProperties":false}"#.into()
+        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Young (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"I":{"type":"number","exclusiveMinimum":0,"description":"Iz (m⁴)"},"rho":{"type":"number","minimum":0,"description":"Densidad (kg/m³)"},"G":{"type":"number","exclusiveMinimum":0,"description":"Corte (Pa), solo con Asy"},"Asy":{"type":"number","exclusiveMinimum":0,"description":"Área de cortante en y local (m²); sin ella no hay deformación por cortante"},"release_i":{"type":"boolean","default":false},"release_j":{"type":"boolean","default":false}},"required":["E","A","I","rho"],"additionalProperties":false}"#.into()
     }
     fn build(&self, params: &JsonValue, model: &ModelView<'_>) -> EResult<Box<dyn Element>> {
         Ok(Box::new(build_frame(params, model)?))
@@ -38,10 +38,9 @@ fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame2
     let JsonValue::Object(fields) = params else {
         return Err(invalid("Beam: expected an SI object."));
     };
-    if fields
-        .keys()
-        .any(|k| !["E", "A", "I", "rho", "release_i", "release_j"].contains(&k.as_str()))
-    {
+    if fields.keys().any(|k| {
+        !["E", "A", "I", "rho", "G", "Asy", "release_i", "release_j"].contains(&k.as_str())
+    }) {
         return Err(invalid("Beam: unknown property."));
     }
     let number = |key| match fields.get(key) {
@@ -53,7 +52,7 @@ fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame2
         Some(JsonValue::Bool(v)) => Ok(*v),
         _ => Err(invalid("Release must be boolean.")),
     };
-    EulerFrame2D::new(
+    let beam = EulerFrame2D::new(
         number("E")?,
         number("A")?,
         number("I")?,
@@ -62,7 +61,11 @@ fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame2
             i: boolean("release_i")?,
             j: boolean("release_j")?,
         },
-    )
+    )?;
+    if fields.contains_key("Asy") {
+        return beam.with_shear(number("G")?, number("Asy")?);
+    }
+    Ok(beam)
 }
 
 /// `frame2d.winkler` factory: Euler properties and k≥0 in N/m².

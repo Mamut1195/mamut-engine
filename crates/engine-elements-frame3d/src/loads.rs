@@ -27,10 +27,10 @@ impl Loads {
     }
     /// Equivalent nodal forces of all the loads, before releases.
     /// `rigidity` is `[EA, EIy, EIz]`.
-    pub fn vector(&self, l: Real, rigidity: [Real; 3]) -> EResult<[Real; 12]> {
-        let mut f = local_vector(l, self.uniform)?;
+    pub fn vector(&self, l: Real, rigidity: [Real; 3], phi: [Real; 2]) -> EResult<[Real; 12]> {
+        let mut f = local_vector(l, self.uniform, phi)?;
         for load in &self.others {
-            for (f, value) in f.iter_mut().zip(load.equivalent(l, rigidity)?) {
+            for (f, value) in f.iter_mut().zip(load.equivalent(l, rigidity, phi)?) {
                 *f = finite(*f + value, "Sum of span loads")?;
             }
         }
@@ -53,25 +53,32 @@ fn components(g: &Geometry, load: &MemberLoad) -> EResult<[Real; 6]> {
     let m = g.local_triplet(moment)?;
     Ok([q[0], q[1], q[2], m[0], m[1], m[2]])
 }
-fn local_vector(l: Real, [qx, qy, qz, mx, my, mz]: [Real; 6]) -> EResult<[Real; 12]> {
+fn local_vector(
+    l: Real,
+    [qx, qy, qz, mx, my, mz]: [Real; 6],
+    phi: [Real; 2],
+) -> EResult<[Real; 12]> {
     let axial = finite(qx * (l / 2.0), "qx L/2")?;
     let vy = finite(qy * (l / 2.0), "qy L/2")?;
     let vz = finite(qz * (l / 2.0), "qz L/2")?;
     let t = finite(mx * (l / 2.0), "mx L/2")?;
     let by = finite((qz * (l / 12.0)) * l, "qz L²/12")?;
     let bz = finite((qy * (l / 12.0)) * l, "qy L²/12")?;
+    // ∫θᵀm dx: with shear, part of a distributed moment stays in the end rotations.
+    let [mz, my] = [mz / (1.0 + phi[0]), my / (1.0 + phi[1])];
+    let [rz, ry] = [mz * phi[0] * (l / 2.0), my * phi[1] * (l / 2.0)];
     Ok([
         axial,
         finite(vy - mz, "fy i")?,
         finite(vz + my, "fz i")?,
         t,
-        -by,
-        bz,
+        finite(ry - by, "my i")?,
+        finite(rz + bz, "mz i")?,
         axial,
         finite(vy + mz, "fy j")?,
         finite(vz - my, "fz j")?,
         t,
-        by,
-        -bz,
+        finite(ry + by, "my j")?,
+        finite(rz - bz, "mz j")?,
     ])
 }

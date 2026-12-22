@@ -90,6 +90,7 @@ pub struct EulerFrame3D {
     gj: Real,
     eiy: Real,
     eiz: Real,
+    shear: [Option<Real>; 2],
     releases: MomentReleases,
 }
 impl EulerFrame3D {
@@ -132,6 +133,7 @@ impl EulerFrame3D {
             gj: positive(g * j, "GJ")?,
             eiy: positive(e * iy, "EIy")?,
             eiz: positive(e * iz, "EIz")?,
+            shear: [None; 2],
             releases,
         })
     }
@@ -139,7 +141,7 @@ impl EulerFrame3D {
     pub fn material(&self) -> &Elastic {
         &self.material
     }
-    /// Shear modulus G in Pa, used only in torsion.
+    /// Shear modulus G in Pa, used in torsion and in shear with shear areas.
     pub fn shear_modulus(&self) -> Real {
         self.shear_modulus
     }
@@ -184,6 +186,28 @@ impl EulerFrame3D {
             moment_per_length: [0.0; 3],
         })
     }
+    /// Same beam, flexible in shear with areas `[Asy, Asz]` in m², both optional.
+    /// Asy acts on shear along local y, Asz along z. `None` keeps that plane rigid in shear.
+    pub fn with_shear_areas(mut self, areas: [Option<Real>; 2]) -> EResult<Self> {
+        for (shear, area) in self.shear.iter_mut().zip(areas) {
+            *shear = match area {
+                None => None,
+                Some(area) => {
+                    positive(area, "Shear area (m²)")?;
+                    Some(positive(self.shear_modulus * area, "G As (N)")?)
+                }
+            };
+        }
+        Ok(self)
+    }
+    /// Φ of the planes xy and xz, in the order of [`PLANES`].
+    fn shear_ratios(&self, l: Real) -> EResult<[Real; 2]> {
+        let ratio = engine_elements_frame::span::shear_ratio;
+        Ok([
+            ratio(self.eiz, self.shear[0], l)?,
+            ratio(self.eiy, self.shear[1], l)?,
+        ])
+    }
     fn rigidity(&self) -> [Real; 3] {
         [self.ea, self.eiy, self.eiz]
     }
@@ -207,7 +231,11 @@ impl EulerFrame3D {
     ) -> EResult<[Real; 12]> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
         let u = g.local_vector(u_e)?;
-        let f = loads::Loads::new(&g, loads)?.vector(g.length, self.rigidity())?;
+        let f = loads::Loads::new(&g, loads)?.vector(
+            g.length,
+            self.rigidity(),
+            self.shear_ratios(g.length)?,
+        )?;
         release::displacements(self, &g, &u, &f)
     }
 }
@@ -253,15 +281,22 @@ impl Element for EulerFrame3D {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
         let u = g.local_vector(u_e)?;
         let n = stiffness::axial(self, &g, &u)?;
-        Ok(Some(g.global_matrix(&release::project(
-            &geometric::local_matrix(g.length, n)?,
-            &self.releases.transform(g.length)?,
-        )?)?))
+        Ok(Some(
+            g.global_matrix(&release::project(
+                &geometric::local_matrix(g.length, n, self.shear_ratios(g.length)?)?,
+                &self
+                    .releases
+                    .transform(g.length, self.shear_ratios(g.length)?)?,
+            )?)?,
+        ))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
-        let f =
-            loads::Loads::new(&g, std::slice::from_ref(load))?.vector(g.length, self.rigidity())?;
+        let f = loads::Loads::new(&g, std::slice::from_ref(load))?.vector(
+            g.length,
+            self.rigidity(),
+            self.shear_ratios(g.length)?,
+        )?;
         let f = release::load(self, &g, &f)?;
         Ok(g.global_vector(&f)?.to_vec())
     }

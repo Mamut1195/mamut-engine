@@ -19,7 +19,11 @@ pub(crate) fn output(
     let u = g.local_vector(u)?;
     let loads = Loads::new(g, member_loads)?;
     let q = loads.uniform;
-    let f = release::load(beam, g, &loads.vector(g.length, beam.rigidity())?)?;
+    let f = release::load(
+        beam,
+        g,
+        &loads.vector(g.length, beam.rigidity(), beam.shear_ratios(g.length)?)?,
+    )?;
     // Kc u−fc is algebraically equal to K u_rec−f at retained DOFs.
     // Avoids subtracting huge forces from internal rotations; released rows are zero.
     let elastic = multiply(&stiffness::condensed(beam, g)?, &u)?;

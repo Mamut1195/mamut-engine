@@ -16,13 +16,17 @@ pub struct MomentReleases {
     pub j: bool,
 }
 impl MomentReleases {
-    pub(crate) fn transform(self, l: Real) -> EResult<Matrix> {
+    pub(crate) fn transform(self, l: Real, phi: Real) -> EResult<Matrix> {
         let mut h = [[0.0; 6]; 6];
         for (i, row) in h.iter_mut().enumerate() {
             row[i] = 1.0;
         }
         let coefficient = finite(
-            if self.i && self.j { 1.0 / l } else { 1.5 / l },
+            if self.i && self.j {
+                1.0 / l
+            } else {
+                1.5 / l / (1.0 + phi / 4.0)
+            },
             "Condensation 1/L",
         )?;
         for (released, r, other) in [(self.i, 2, 5), (self.j, 5, 2)] {
@@ -31,7 +35,7 @@ impl MomentReleases {
                 h[r][1] = -coefficient;
                 h[r][4] = coefficient;
                 if !(self.i && self.j) {
-                    h[r][other] = -0.5;
+                    h[r][other] = -(2.0 - phi) / (4.0 + phi);
                 }
             }
         }
@@ -44,18 +48,27 @@ pub(crate) fn displacements(
     u: &[Real; 6],
     f: &[Real; 6],
 ) -> EResult<[Real; 6]> {
-    let mut internal = multiply(&beam.releases.transform(g.length)?, u)?;
+    let phi = beam.shear_ratio(g.length)?;
+    let mut internal = multiply(&beam.releases.transform(g.length, phi)?, u)?;
     if !beam.releases.i && !beam.releases.j {
         return Ok(internal);
     }
     let b = positive(beam.ei / g.length, "EI/L")?;
-    let b4 = positive(4.0 * b, "4EI/L")?;
+    let b4 = positive((4.0 + phi) * b / (1.0 + phi), "4EI/L")?;
     if beam.releases.i && beam.releases.j {
         // Normalized inverse of [[4,2],[2,4]]: [[1/3,-1/6],[-1/6,1/3]].
         let ri = finite(f[2] / b, "f_i/(EI/L)")?;
         let rj = finite(f[5] / b, "f_j/(EI/L)")?;
-        internal[2] = finite(internal[2] + ri / 3.0 - rj / 6.0, "Recovered theta_i")?;
-        internal[5] = finite(internal[5] + rj / 3.0 - ri / 6.0, "Recovered theta_j")?;
+        // Shear adds Φ/12 to the four entries.
+        let shear = (ri + rj) * (phi / 12.0);
+        internal[2] = finite(
+            internal[2] + ri / 3.0 - rj / 6.0 + shear,
+            "Recovered theta_i",
+        )?;
+        internal[5] = finite(
+            internal[5] + rj / 3.0 - ri / 6.0 + shear,
+            "Recovered theta_j",
+        )?;
     } else {
         let r = if beam.releases.i { 2 } else { 5 };
         internal[r] = finite(internal[r] + f[r] / b4, "Recovered released theta")?;

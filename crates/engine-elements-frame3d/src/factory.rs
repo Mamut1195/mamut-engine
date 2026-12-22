@@ -5,7 +5,7 @@ use engine_core::{Dim, EResult, EngineError};
 use std::collections::BTreeSet;
 
 /// frame3d.euler_elastic factory; E,G,A,J,Iy,Iz,rho and orientation required.
-/// Optional release_i/j: arrays of three local booleans `[T,My,Mz]`.
+/// Optional Asy, Asz: shear areas. Optional release_i/j: arrays of three local booleans `[T,My,Mz]`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameFactory;
 impl ElementFactory for FrameFactory {
@@ -13,7 +13,7 @@ impl ElementFactory for FrameFactory {
         "frame3d.euler_elastic"
     }
     fn params_schema(&self) -> String {
-        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Young (Pa)"},"G":{"type":"number","exclusiveMinimum":0,"description":"Corte (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"J":{"type":"number","exclusiveMinimum":0,"description":"Saint-Venant (m⁴)"},"Iy":{"type":"number","exclusiveMinimum":0},"Iz":{"type":"number","exclusiveMinimum":0},"rho":{"type":"number","minimum":0},"orientation":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"Referencia global de z local, no nula ni paralela al miembro"},"release_i":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]},"release_j":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]}},"required":["E","G","A","J","Iy","Iz","rho","orientation"],"additionalProperties":false}"#.into()
+        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Young (Pa)"},"G":{"type":"number","exclusiveMinimum":0,"description":"Corte (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"J":{"type":"number","exclusiveMinimum":0,"description":"Saint-Venant (m⁴)"},"Iy":{"type":"number","exclusiveMinimum":0},"Iz":{"type":"number","exclusiveMinimum":0},"rho":{"type":"number","minimum":0},"Asy":{"type":"number","exclusiveMinimum":0,"description":"Área de cortante en y local (m²); sin ella ese plano no se deforma por cortante"},"Asz":{"type":"number","exclusiveMinimum":0,"description":"Área de cortante en z local (m²)"},"orientation":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"Referencia global de z local, no nula ni paralela al miembro"},"release_i":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]},"release_j":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]}},"required":["E","G","A","J","Iy","Iz","rho","orientation"],"additionalProperties":false}"#.into()
     }
     fn build(&self, params: &JsonValue, model: &ModelView<'_>) -> EResult<Box<dyn Element>> {
         Ok(Box::new(build_frame(params, model)?))
@@ -45,6 +45,8 @@ fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame3
             "Iy",
             "Iz",
             "rho",
+            "Asy",
+            "Asz",
             "orientation",
             "release_i",
             "release_j",
@@ -56,6 +58,10 @@ fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame3
     let number = |key| match fields.get(key) {
         Some(JsonValue::Number(v)) => Ok(*v),
         _ => Err(invalid(&format!("Beam: numeric {key} is required."))),
+    };
+    let area = |key| match fields.contains_key(key) {
+        true => number(key).map(Some),
+        false => Ok(None),
     };
     let Some(JsonValue::Array(values)) = fields.get("orientation") else {
         return Err(invalid("orientation requires an array of three numbers."));
@@ -101,7 +107,8 @@ fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame3
             i: releases("release_i")?,
             j: releases("release_j")?,
         },
-    )
+    )?
+    .with_shear_areas([area("Asy")?, area("Asz")?])
 }
 
 /// `frame3d.winkler` factory: Euler properties and ky, kz≥0 in N/m².

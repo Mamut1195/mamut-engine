@@ -78,15 +78,16 @@ impl LocalLoad {
     }
 
     /// Equivalent nodal forces ∫Hᵀq dx, Hᵀ(x)P or ∫BᵀDε₀ dx of a member of length `l`.
-    /// `rigidity` is `[EA, EIy, EIz]`, used only by an initial strain.
-    pub fn equivalent(&self, l: Real, rigidity: [Real; 3]) -> EResult<[Real; 12]> {
+    /// `rigidity` is `[EA, EIy, EIz]`, used only by an initial strain; `phi` holds the
+    /// [`shear_ratio`] of the planes xy and xz.
+    pub fn equivalent(&self, l: Real, rigidity: [Real; 3], phi: [Real; 2]) -> EResult<[Real; 12]> {
         let mut out = [0.0; 12];
         match *self {
             Self::Point {
                 position,
                 force,
                 moment,
-            } => add_point(&mut out, l, position, force, moment),
+            } => add_point(&mut out, l, position, phi, force, moment),
             Self::Linear {
                 range: [a, b],
                 q: [qa, qb],
@@ -100,7 +101,7 @@ impl LocalLoad {
                 ] {
                     let dx = (b - a) * l * weight;
                     let force = std::array::from_fn(|i| (qa[i] * (1.0 - t) + qb[i] * t) * dx);
-                    add_point(&mut out, l, a * (1.0 - t) + b * t, force, [0.0; 3]);
+                    add_point(&mut out, l, a * (1.0 - t) + b * t, phi, force, [0.0; 3]);
                 }
             }
             Self::Strain { axial, curvature } => {
@@ -167,29 +168,72 @@ impl LocalLoad {
     }
 }
 
-/// Adds H(r)ᵀP + H′(r)ᵀM: linear in u and rx, cubic in v and w.
-fn add_point(out: &mut [Real; 12], l: Real, r: Real, p: [Real; 3], m: [Real; 3]) {
+/// Shear flexibility ratio Φ = 12 EI/(G As L²) of one bending plane.
+/// `None` is a section rigid in shear, Φ = 0.
+pub fn shear_ratio(ei: Real, shear_rigidity: Option<Real>, l: Real) -> EResult<Real> {
+    match shear_rigidity {
+        None => Ok(0.0),
+        Some(ga) => finite(12.0 * (ei / ga) / l / l, "Shear ratio"),
+    }
+}
+
+/// Exact static deflection for unit `[v_i, θ_i, v_j, θ_j]`; Hermite when Φ = 0.
+fn deflection(l: Real, r: Real, phi: Real) -> [Real; 4] {
+    let (t, s) = (1.0 - r, 1.0 + phi);
+    [
+        t * (t * (1.0 + 2.0 * r) + phi) / s,
+        r * t * (t + phi / 2.0) * l / s,
+        r * (r * (1.0 + 2.0 * t) + phi) / s,
+        -r * t * (r + phi / 2.0) * l / s,
+    ]
+}
+
+/// Rotation of the section for the same unit displacements; v′ when Φ = 0.
+fn rotation(l: Real, r: Real, phi: Real) -> [Real; 4] {
+    let (t, s) = (1.0 - r, 1.0 + phi);
+    [
+        -6.0 * r * t / l / s,
+        t * (1.0 - 3.0 * r + phi) / s,
+        6.0 * r * t / l / s,
+        r * (3.0 * r - 2.0 + phi) / s,
+    ]
+}
+
+/// ∫NᵀN dx/L of the deflections, for the consistent mass of a beam flexible in shear.
+pub fn deflection_products(l: Real, phi: Real) -> [[Real; 4]; 4] {
+    let mut out = [[0.0; 4]; 4];
+    // Four Gauss points integrate degree 7; the product has degree 6.
+    let root = 2.0 / 7.0 * math::sqrt(6.0 / 5.0);
+    let weight = math::sqrt(30.0) / 72.0;
+    for (x, w) in [
+        (math::sqrt(3.0 / 7.0 - root), 0.25 + weight),
+        (math::sqrt(3.0 / 7.0 + root), 0.25 - weight),
+    ] {
+        for r in [0.5 * (1.0 - x), 0.5 * (1.0 + x)] {
+            let n = deflection(l, r, phi);
+            for i in 0..4 {
+                for j in 0..4 {
+                    out[i][j] += w * n[i] * n[j];
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Adds NᵀP + θᵀM: linear in u and rx, exact beam deflections in v and w.
+fn add_point(out: &mut [Real; 12], l: Real, r: Real, phi: [Real; 2], p: [Real; 3], m: [Real; 3]) {
     let t = 1.0 - r;
-    let shape = [
-        t * t * (1.0 + 2.0 * r),
-        r * t * t * l,
-        r * r * (1.0 + 2.0 * t),
-        -(r * r * t) * l,
-    ];
-    let slope = [
-        -6.0 * r * t / l,
-        t * (1.0 - 3.0 * r),
-        6.0 * r * t / l,
-        r * (3.0 * r - 2.0),
-    ];
     out[0] += p[0] * t;
     out[6] += p[0] * r;
     out[3] += m[0] * t;
     out[9] += m[0] * r;
+    let (shape, slope) = (deflection(l, r, phi[0]), rotation(l, r, phi[0]));
     for (i, dof) in [1, 5, 7, 11].into_iter().enumerate() {
         out[dof] += p[1] * shape[i] + m[2] * slope[i];
     }
     // w uses −ry: the rotation entries and the work of my change sign.
+    let (shape, slope) = (deflection(l, r, phi[1]), rotation(l, r, phi[1]));
     for (i, (dof, sign)) in [(2, 1.0), (4, -1.0), (8, 1.0), (10, -1.0)]
         .into_iter()
         .enumerate()

@@ -1,5 +1,5 @@
 //! rho A ∫ HᵀH dx: linear axial, cubic Hermite transverse; without rho I.
-use crate::{geometry::Geometry, positive, release, EulerFrame2D, Matrix};
+use crate::{geometry::Geometry, positive, release, span, EulerFrame2D, Matrix};
 use engine_contracts::MassKind;
 use engine_core::EResult;
 use engine_linalg::DMat;
@@ -36,6 +36,12 @@ pub(crate) fn matrix(beam: &EulerFrame2D, g: &Geometry, kind: MassKind) -> EResu
                 [54.0 * a, 13.0 * b, 156.0 * a, -22.0 * b],
                 [-13.0 * b, -3.0 * c, -22.0 * b, 4.0 * c],
             ];
+            let phi = beam.shear_ratio(g.length)?;
+            let bending = if phi == 0.0 {
+                bending
+            } else {
+                span::deflection_products(g.length, phi).map(|row| row.map(|v| v * total))
+            };
             let ids = [1, 2, 4, 5];
             for (i, &r) in ids.iter().enumerate() {
                 for (j, &s) in ids.iter().enumerate() {
@@ -44,8 +50,12 @@ pub(crate) fn matrix(beam: &EulerFrame2D, g: &Geometry, kind: MassKind) -> EResu
             }
         }
     }
-    Ok(Some(g.global_matrix(&release::project(
-        &m,
-        &beam.releases.transform(g.length)?,
-    )?)?))
+    Ok(Some(
+        g.global_matrix(&release::project(
+            &m,
+            &beam
+                .releases
+                .transform(g.length, beam.shear_ratio(g.length)?)?,
+        )?)?,
+    ))
 }
