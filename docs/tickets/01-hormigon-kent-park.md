@@ -36,4 +36,3 @@ los dos tramos y en el pico.
   pero `run` solo conecta leyes no lineales a resortes, que trabajan con fuerzas y
   no con tensiones. Anunciarla antes llevaría a un `ENG-E-0013`.
 - El fragmento no cierra MAM-107 ni aprueba presupuestos.
-- La bitácora deja el revisor clean-room en PENDING.

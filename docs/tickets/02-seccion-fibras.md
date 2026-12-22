@@ -24,5 +24,5 @@ son los esperados del test. No se ajusta la malla para parecerse a otro programa
 ## Hecho cuando
 
 - El test compara axil y momento con esa suma.
-- Hay provenance, fragmento de changelog y revisor clean-room en PENDING.
+- Hay provenance y fragmento de changelog.
 - El ticket 03 puede empezar.

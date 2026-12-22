@@ -24,4 +24,4 @@ No volver a abrirlo.
 - Un archivo con nombres repetidos entre tipos distintos convierte, y el JSON del motor no contiene esos nombres.
 - Sin `idmap/1`, el export no reintroduce nombres.
 - Con `idmap/1`, el export devuelve los nombres escritos.
-- Hay tests en `engine-cli` y fragmento de changelog. El revisor clean-room queda en PENDING.
+- Hay tests en `engine-cli` y fragmento de changelog.

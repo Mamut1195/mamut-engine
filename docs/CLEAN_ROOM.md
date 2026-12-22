@@ -86,7 +86,9 @@ Background (does not constitute approval under §5.1; relayed messages alone do 
 
 ## 7. Provenance record
 
-For each ticket, `provenance/ENG-XXX.md` based on `provenance/TEMPLATE.md`. CI (ENG-GOV-005, under development) will reject a PR that touches `crates/` without a log; until it is active and protected, the reviewer checks this manually.
+For each ticket, `provenance/ENG-XXX.md` based on `provenance/TEMPLATE.md`. CI (ENG-GOV-005, under development) will reject a PR that touches `crates/` without a log; until it is active and protected, the author checks this manually.
+
+The author completes and signs the log. No second person has to sign it: Jonathan removed that requirement on 2026-12-22, and his merge of this change records the approval. "Clean-room reviewer: PENDING" lines in earlier logs and method specifications no longer block a merge or a method status. The rest of this protocol is unchanged, including the source prohibitions (§5), the separation of the oracle operator (§5.1) and the similarity audit before each release (§9).
 
 ## 8. Verification against free oracles
 
@@ -132,7 +134,7 @@ When finished, complete provenance/ENG-XXX.md with sources, derivations and decl
 
 The template is in `.github/PULL_REQUEST_TEMPLATE.md`. Summary:
 
-- [ ] Log completed and signed by a reviewer
+- [ ] Log completed by the author
 - [ ] No prohibited paths in the diff or session history
 - [ ] Prohibited names test passing (ENG-GOV-005)
 - [ ] `cargo-deny` passing

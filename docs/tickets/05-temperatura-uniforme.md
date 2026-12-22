@@ -33,4 +33,4 @@ en este ticket. Primero la cercha, que ya está derivada.
 - Un modelo de cercha impedida, leído por `run` y por el convertidor TOML, recupera la axial del test existente.
 - Python acepta el mismo campo.
 - Hay provenance y fragmento de changelog.
-- MAM-972 y MAM-107 no se cierran. El revisor clean-room queda en PENDING.
+- MAM-972 y MAM-107 no se cierran.

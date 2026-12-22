@@ -23,4 +23,4 @@ bytes, no solo el valor parseado.
 
 - El test escribe dos veces el mismo modelo y los bytes coinciden.
 - Un valor escrito por la persona sigue presente.
-- Hay fragmento de changelog. El revisor clean-room queda en PENDING.
+- Hay fragmento de changelog.

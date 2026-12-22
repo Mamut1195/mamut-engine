@@ -14,7 +14,6 @@ Complete according to the [canonical template](../../provenance/TEMPLATE.md).
 - Declaration: "I did not consult source code from OpenSees, Stabileo or their derivatives for this ticket."
   No code, results or reports from CalculiX, code_aster,
   LAPACK or derivatives were consulted. No network access or external sources.
-- Clean-room reviewer: **PENDING (J4)**.
 
 ## Decisions and evidence
 
@@ -25,4 +24,4 @@ local paths or present wasm compilation as execution.>
 
 ## Pending work
 
-<J4 review and any check or validation not performed, with reason.>
+<Any check or validation not performed, with reason.>

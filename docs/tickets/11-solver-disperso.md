@@ -1,7 +1,7 @@
 # 11 · Solver directo disperso simétrico
 
 - Estado: diseño escrito. Decisiones de J0 registradas. La implementación no empieza en este archivo.
-- Relación: MAM-67, ENG-LA-008. La bitácora es `provenance/ENG-LA-008-DISENO.md`. El revisor clean-room queda en PENDING. Este ticket no cierra MAM-107 y no aprueba un presupuesto de release.
+- Relación: MAM-67, ENG-LA-008. La bitácora es `provenance/ENG-LA-008-DISENO.md`. Este ticket no cierra MAM-107 y no aprueba un presupuesto de release.
 - Diseño: [MAM-67-solver-disperso.md](../design/MAM-67-solver-disperso.md).
 - Reglas comunes: [README.md](README.md).
 
@@ -37,7 +37,7 @@ La implementación vendrá en los PR de abajo. Decidido por J0 el 2026-11-10 01:
 
 ## Fases
 
-Cada fase es un PR pequeño, con ensayos, fragmento de changelog y bitácora. El revisor queda en PENDING. Cargo sigue `--offline --locked`. Ninguna fase añade una dependencia por su cuenta.
+Cada fase es un PR pequeño, con ensayos, fragmento de changelog y bitácora. Cargo sigue `--offline --locked`. Ninguna fase añade una dependencia por su cuenta.
 
 1. Este PR: documentos. Sin código.
 2. MAM-1055, en su propio PR: matriz simétrica dispersa, triangular, y su construcción desde tripletas. Rechazo de tamaño antes de reservar. Sin factorizar.
@@ -54,7 +54,6 @@ Cada fase es un PR pequeño, con ensayos, fragmento de changelog y bitácora. El
 
 - Están el diseño, la bitácora y el fragmento de changelog.
 - No hay cambios de código, de manifiestos ni de `error-codes-1.json`.
-- El revisor clean-room queda en PENDING.
 - MAM-107 permanece abierto.
 
 ## Riesgos

@@ -32,4 +32,3 @@ otro esquema de pandeo.
 - Un modelo pequeño del repositorio pasa por `run`, por Python y por TOML y devuelve los factores del test de biblioteca.
 - La cita de página que siga desconocida permanece escrita como desconocida.
 - Hay fragmento de changelog. MAM-11 y MAM-107 no se cierran.
-- El revisor clean-room queda en PENDING.
