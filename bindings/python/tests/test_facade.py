@@ -323,6 +323,8 @@ class PublicFacadeTest(unittest.TestCase):
         other["model"]["nodes"][1]["coordinates"][0] *= 2
         with self.assertRaises(engine.StaleResultsError):
             engine.Results.from_json(result.to_json(), model=other)
+        with self.assertRaises(engine.StaleResultsError):
+            engine.Results.from_json(result.to_json(), model=json.dumps(other))
         imported = engine.Results.from_json(result.to_json())
         self.assertEqual(imported.input_sha256, result.input_sha256)
         with self.assertRaises(engine.StaleResultsError):

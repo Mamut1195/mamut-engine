@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+import json
 from functools import lru_cache
 from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
 
@@ -200,16 +201,19 @@ class Results:
             raise checks.invalid("input_sha256 debe ser SHA-256 hexadecimal o null")
         result = cls(source, cast(ResultsDocument, document), model,
                      cast(str | None, digest))
-        result.assert_current()
+        result.assert_current(model)
         return result
 
     @property
     def is_stale(self) -> bool:
         """True si cambió el input original, incluso si ahora es inválido."""
-        if self._source is None:
-            return False
+        source = self._source
+        if source is None or isinstance(source, str):
+            return False  # Un str es inmutable: run y from_json ya comprobaron su huella.
+        # La huella igual identifica el input que ya se validó.
+        data = source.data if isinstance(source, Model) else source
         try:
-            return _fingerprint(_input(self._source)) != self._fingerprint
+            return _fingerprint(checks.dumps(data)) != self._fingerprint
         except EngineError:
             return True
 
@@ -230,7 +234,8 @@ class Results:
     def data(self) -> ResultsDocument:
         """Copia tipada del documento completo, tras verificar stale."""
         self.assert_current()
-        return deepcopy(self._data)
+        # Releer el JSON da otra copia independiente y cuesta menos que deepcopy.
+        return cast(ResultsDocument, json.loads(self._document))
 
     def to_dict(self) -> ResultsDocument:
         """Exporta todos los campos y su orden sin alterar el snapshot."""
@@ -333,11 +338,13 @@ def run(model: ModelLike, *, lang: str = "en", cancel: CancelToken | None = None
     fingerprint = _fingerprint(source)
     document = _call(_native.run, source, progress=progress,
                      cancel=cancel._token if cancel is not None else None, lang=lang)
-    result = Results.from_json(document)
-    if result.input_sha256 != fingerprint:
+    # El motor emite JSON estricto conforme al schema que publica esta misma
+    # biblioteca; from_json conserva la validación completa para otros orígenes.
+    data = cast(ResultsDocument, json.loads(document))
+    if data["schema"] != "results/1" or data["input_sha256"] != fingerprint:
         raise InternalEngineError("input_sha256 no coincide con el input ejecutado",
                                   code="ENG-E-0012")
-    return Results(document, result._data, model, fingerprint)
+    return Results(document, data, model, fingerprint)
 
 
 class PreparedLinear:

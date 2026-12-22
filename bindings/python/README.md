@@ -65,6 +65,7 @@ canonización compacta propia del motor. `Results.from_json(source, model=...)`
 valida el contrato, conserva bytes, orden, ids y campos opcionales y comprueba
 la procedencia si se proporciona modelo. Sin modelo conserva la procedencia
 declarada, sin autenticarla. Mayores desconocidos se rechazan.
+`run` no repite esa validación: el motor ya emite el contrato que publica.
 
 `Model.input_sha256` y la detección de estados stale usan la huella RFC 8785/JCS
 calculada en Rust, igual que `results/1.input_sha256`. No es el hash de
