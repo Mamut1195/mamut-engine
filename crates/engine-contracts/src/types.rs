@@ -215,6 +215,17 @@ pub struct ElementOutput {
     /// Stations in the requested order, with resultants per positive face.
     pub stations: Vec<StationResult>,
 }
+/// What a constant geometric stiffness adds to the recovery of an element.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeometricOutput {
+    /// Terms to add to the end actions and stations of `Element::recover`. Forces keep
+    /// the axes of the undeformed element; moments include the axial force acting on
+    /// the deflection.
+    pub added: ElementOutput,
+    /// `[N v′, N w′]` per station, in N: the transverse force minus this is the shear
+    /// normal to the deflected axis, which is the slope of the moment.
+    pub inclined_axial: Vec<[Real; 2]>,
+}
 /// Nominal case reference, without normalization or an implicit case.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaseRef(pub String);

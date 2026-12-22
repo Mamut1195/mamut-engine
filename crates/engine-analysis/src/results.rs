@@ -13,8 +13,9 @@
 //! Local signs are those of `Element::recover`: ends as actions
 //! on the member, stations on the positive face `[N,Vy,Vz,T,My,Mz]`.
 
+use crate::pdelta::PDeltaResult;
 use crate::{finite, StaticCaseResult};
-use engine_assembly::LinearSystem;
+use engine_assembly::{DiaphragmForces, LinearSystem, Reaction};
 use engine_contracts::{CaseRef, Element, ElementCtx, ElementOutput, ElementParams, MemberLoad};
 use engine_core::math;
 use engine_core::{Dim, DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId, Real};
@@ -45,6 +46,15 @@ pub struct MemberRecovery<'a> {
     pub loads: &'a [MemberLoad],
     /// Stations x/L; `None` uses defaults, an empty list uses only the ends.
     pub stations: Option<&'a [Real]>,
+}
+
+/// Member of a second-order recovery.
+pub struct SecondOrderMember<'a> {
+    /// Member with the span loads of gravity and lateral TOGETHER, each one already
+    /// multiplied by its factor.
+    pub member: MemberRecovery<'a>,
+    /// Loads that form its Kg, as given to `pdelta::geometric_producer`.
+    pub reference: &'a [MemberLoad],
 }
 
 /// Selectable field; local resultants retain both D3 directions.
@@ -257,73 +267,61 @@ impl CaseResults {
             .map(|i| global[i.0 as usize])
             .collect();
         let reactions = system.reactions(&free, &solution.case, solution.factor)?;
-        let mut balance = NodalBalance::new(map.len());
-        for (i, value) in system
-            .global_nodal_force(&solution.case, solution.factor)?
-            .into_iter()
-            .enumerate()
-        {
-            balance.add(i, value)?;
-        }
-        for r in &reactions {
-            balance.add(map.global_index(r.node, r.dof)?.0 as usize, r.value)?;
-        }
-        for diaphragm in system.diaphragm_forces(&free, &solution.case, solution.factor)? {
-            for action in std::iter::once(diaphragm.master).chain(diaphragm.slaves) {
-                for (dof, value) in [
-                    engine_core::Dof::Ux,
-                    engine_core::Dof::Uy,
-                    engine_core::Dof::Rz,
-                ]
-                .into_iter()
-                .zip(action.values)
-                {
-                    balance.add(map.global_index(action.node, dof)?.0 as usize, value)?;
-                }
-            }
-        }
-        let mut nodes = BTreeMap::new();
-        for (i, &value) in global.iter().enumerate() {
-            check()?;
-            let index =
-                u32::try_from(i).map_err(|_| error("ENG-E-0010", "Global index exceeds u32."))?;
-            let (id, dof) = map.label(DofIndex(index))?;
-            let node = nodes.entry(id).or_insert(NodeResult {
-                id,
-                displacements: [0.0; 6],
-                prescribed_displacements: [None; 6],
-                reactions: [0.0; 6],
-            });
-            node.displacements[dof.index()] = value;
-            node.prescribed_displacements[dof.index()] =
-                system.constraints().prescribed_values()[i];
-        }
-        for r in reactions {
-            let node = nodes
-                .get_mut(&r.node)
-                .ok_or_else(|| error("ENG-E-0012", "Reaction has no node."))?;
-            node.reactions[r.dof.index()] = r.value;
-        }
-        let mut recovered = BTreeMap::new();
-        for member in members {
-            check()?;
-            if recovered.contains_key(&member.id) {
-                return Err(with_member(
-                    error("ENG-E-0002", "Duplicate member."),
-                    member.id,
-                ));
-            }
-            let result = recover_member(member, map, global, solution.factor, &mut balance)
-                .map_err(|e| with_member(e, member.id))?;
-            recovered.insert(member.id, result);
-        }
-        balance.verify(map, &solution.case, members)?;
-        Ok(Self {
-            case: solution.case.clone(),
+        let recovered = Recovered {
+            case: &solution.case,
             factor: solution.factor,
-            nodes: nodes.into_values().collect(),
-            members: recovered.into_values().collect(),
-        })
+            global,
+            nodal: system.global_nodal_force(&solution.case, solution.factor)?,
+            reactions: &reactions,
+            diaphragms: &system.diaphragm_forces(&free, &solution.case, solution.factor)?,
+        };
+        let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
+        recovered.results(system, &members, check)
+    }
+
+    /// Recovers gravity and lateral loads acting together after a P-Delta analysis.
+    ///
+    /// The case is named `pdelta::PDelta::KIND` with factor 1. End actions are `(K+Kg)u−f` in
+    /// the axes of the undeformed member, and the moments include the axial force acting
+    /// on the deflection, with the interpolation of Kg. The nodal balance of
+    /// [`Self::recover`] is checked with K + Kg.
+    /// ENG-E-0010 without a stable solution; ENG-E-0013 if an element does not implement
+    /// `Element::geometric_recover`; otherwise the errors of [`Self::recover`].
+    pub fn recover_second_order<B: LinAlgBackend>(
+        solution: &PDeltaResult,
+        system: &LinearSystem<B>,
+        members: &[SecondOrderMember<'_>],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Self> {
+        check()?;
+        let total = solution
+            .total
+            .as_ref()
+            .ok_or_else(|| error("ENG-E-0010", "P-Delta has no stable solution."))?;
+        let gravity = &solution.gravity;
+        size(total.global_displacements.len(), system.dof_map().len())?;
+        size(gravity.global_displacements.len(), system.dof_map().len())?;
+        let mut nodal = system.global_nodal_force(&gravity.case, gravity.factor)?;
+        let lateral = system.global_nodal_force(&solution.lateral_case, solution.lateral_factor)?;
+        for (sum, value) in nodal.iter_mut().zip(lateral) {
+            *sum += value;
+        }
+        let recovered = Recovered {
+            case: &CaseRef(crate::pdelta::PDelta::KIND.into()),
+            factor: 1.0,
+            global: &total.global_displacements,
+            nodal,
+            reactions: &total.reactions,
+            diaphragms: &total.diaphragms,
+        };
+        let members: Vec<_> = members
+            .iter()
+            .map(|m| {
+                let reference = (gravity.global_displacements.as_slice(), m.reference);
+                (&m.member, Some(reference))
+            })
+            .collect();
+        recovered.results(system, &members, check)
     }
 
     /// Filters by ids and fields. `None` selects all; `Some(&[])`, none.
@@ -411,11 +409,106 @@ impl CaseResults {
     }
 }
 
+/// Displacements and loads of the state whose axial force forms Kg: global and per member.
+type Reference<'a> = (&'a [Real], &'a [MemberLoad]);
+
+/// Solved global state, with what its nodal equilibrium needs.
+struct Recovered<'a> {
+    case: &'a CaseRef,
+    factor: Real,
+    global: &'a [Real],
+    nodal: Vec<Real>,
+    reactions: &'a [Reaction],
+    diaphragms: &'a [DiaphragmForces],
+}
+
+impl Recovered<'_> {
+    fn results<B: LinAlgBackend>(
+        &self,
+        system: &LinearSystem<B>,
+        members: &[(&MemberRecovery<'_>, Option<Reference<'_>>)],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<CaseResults> {
+        let map = system.dof_map();
+        let mut balance = NodalBalance::new(map.len());
+        for (i, &value) in self.nodal.iter().enumerate() {
+            balance.add(i, value)?;
+        }
+        for r in self.reactions {
+            balance.add(map.global_index(r.node, r.dof)?.0 as usize, r.value)?;
+        }
+        for diaphragm in self.diaphragms {
+            for action in std::iter::once(&diaphragm.master).chain(&diaphragm.slaves) {
+                for (dof, value) in [
+                    engine_core::Dof::Ux,
+                    engine_core::Dof::Uy,
+                    engine_core::Dof::Rz,
+                ]
+                .into_iter()
+                .zip(action.values)
+                {
+                    balance.add(map.global_index(action.node, dof)?.0 as usize, value)?;
+                }
+            }
+        }
+        let mut nodes = BTreeMap::new();
+        for (i, &value) in self.global.iter().enumerate() {
+            check()?;
+            let index =
+                u32::try_from(i).map_err(|_| error("ENG-E-0010", "Global index exceeds u32."))?;
+            let (id, dof) = map.label(DofIndex(index))?;
+            let node = nodes.entry(id).or_insert(NodeResult {
+                id,
+                displacements: [0.0; 6],
+                prescribed_displacements: [None; 6],
+                reactions: [0.0; 6],
+            });
+            node.displacements[dof.index()] = value;
+            node.prescribed_displacements[dof.index()] =
+                system.constraints().prescribed_values()[i];
+        }
+        for r in self.reactions {
+            let node = nodes
+                .get_mut(&r.node)
+                .ok_or_else(|| error("ENG-E-0012", "Reaction has no node."))?;
+            node.reactions[r.dof.index()] = r.value;
+        }
+        let mut recovered = BTreeMap::new();
+        for &(member, reference) in members {
+            check()?;
+            if recovered.contains_key(&member.id) {
+                return Err(with_member(
+                    error("ENG-E-0002", "Duplicate member."),
+                    member.id,
+                ));
+            }
+            let result = recover_member(
+                member,
+                map,
+                self.global,
+                self.factor,
+                reference,
+                &mut balance,
+            )
+            .map_err(|e| with_member(e, member.id))?;
+            recovered.insert(member.id, result);
+        }
+        balance.verify(map, self.case, members)?;
+        Ok(CaseResults {
+            case: self.case.clone(),
+            factor: self.factor,
+            nodes: nodes.into_values().collect(),
+            members: recovered.into_values().collect(),
+        })
+    }
+}
+
 fn recover_member(
     m: &MemberRecovery<'_>,
     map: &engine_assembly::DofMap,
     global: &[Real],
     factor: Real,
+    reference: Option<Reference<'_>>,
     balance: &mut NodalBalance,
 ) -> EResult<MemberResult> {
     size(m.nodes.len(), m.element.n_nodes())?;
@@ -426,6 +519,7 @@ fn recover_member(
     }
     let mut coords = Vec::new();
     let mut u = Vec::new();
+    let mut u_ref = Vec::new();
     let mut seen = BTreeSet::new();
     for &node in m.nodes {
         coords.push(map.coordinates(node)?);
@@ -441,8 +535,12 @@ fn recover_member(
                 .get(index.0 as usize)
                 .ok_or_else(|| error("ENG-E-0010", "Element DOF is outside the global vector."))?;
             u.push(*value);
+            if let Some((global, _)) = reference {
+                u_ref.push(global[index.0 as usize]);
+            }
         }
     }
+    let reference = reference.map(|(_, loads)| (u_ref.as_slice(), loads));
     let ctx = ElementCtx {
         dim: m.dim,
         coords: &coords,
@@ -466,7 +564,8 @@ fn recover_member(
     }
     stations.extend([0.0, 1.0]);
     // The closed form of a plane beam under uniform loads.
-    let closed = m.element.kind() == "frame2d.euler_elastic"
+    let closed = reference.is_none()
+        && m.element.kind() == "frame2d.euler_elastic"
         && loads.iter().all(|load| {
             matches!(
                 load,
@@ -474,10 +573,15 @@ fn recover_member(
             )
         });
     if !closed {
-        stations.extend(critical_stations(m.element, &ctx, &u, m.committed, &loads)?);
+        stations.extend(match reference {
+            None => critical_stations(m.element, &ctx, &u, m.committed, &loads)?,
+            Some(_) => turning_stations(m.element, &ctx, &loads, |samples| {
+                second_order_output(m, &ctx, &u, &loads, reference, samples)
+            })?,
+        });
     }
     sort_stations(&mut stations);
-    let mut output = recover_output(m, &ctx, &u, &loads, &stations)?;
+    let (mut output, _) = second_order_output(m, &ctx, &u, &loads, reference, &stations)?;
     if closed {
         let first = output
             .stations
@@ -540,8 +644,20 @@ fn recover_member(
             forces_local: s.forces_local,
         })
         .collect();
-    let internal = m.element.respond(&ctx, &u, m.committed)?.internal_force;
+    let mut internal = m.element.respond(&ctx, &u, m.committed)?.internal_force;
     output_size(internal.len(), u.len())?;
+    if let Some((u_ref, loads)) = reference {
+        // From the matrix that was assembled, not from the recovered actions: the balance
+        // compares both.
+        let kg = m
+            .element
+            .loaded_geometric_stiffness(&ctx, u_ref, m.committed, loads)?
+            .ok_or_else(no_geometric)?;
+        output_size(kg.values().len(), u.len() * u.len())?;
+        for (force, row) in internal.iter_mut().zip(kg.values().chunks_exact(u.len())) {
+            *force += row.iter().zip(&u).map(|(k, u)| k * u).sum::<Real>();
+        }
+    }
     finite(&internal)?;
     let mut global_loads = Vec::new();
     for load in &loads {
@@ -661,7 +777,7 @@ impl NodalBalance {
         &self,
         map: &engine_assembly::DofMap,
         case: &CaseRef,
-        members: &[MemberRecovery<'_>],
+        members: &[(&MemberRecovery<'_>, Option<Reference<'_>>)],
     ) -> EResult<()> {
         let mut force: Real = 0.0;
         let mut moment: Real = 0.0;
@@ -706,7 +822,7 @@ impl NodalBalance {
                     EntityRef::Node(node),
                     EntityRef::Dof(index),
                 ]);
-                for member in members {
+                for (member, _) in members {
                     if member.nodes.contains(&node) && member.element.dofs_per_node().contains(&dof)
                     {
                         e.entities.push(EntityRef::Member(member.id));
@@ -776,6 +892,49 @@ fn recover_output(
     Ok(output)
 }
 
+fn no_geometric() -> EngineError {
+    error("ENG-E-0013", "Element does not recover its Kg.")
+}
+
+/// [`recover_output`] plus what Kg adds, and the `[N v′, N w′]` of each station.
+fn second_order_output(
+    m: &MemberRecovery<'_>,
+    ctx: &ElementCtx<'_>,
+    u: &[Real],
+    loads: &[MemberLoad],
+    reference: Option<Reference<'_>>,
+    stations: &[Real],
+) -> EResult<Sampled> {
+    let mut output = recover_output(m, ctx, u, loads, stations)?;
+    let Some(reference) = reference else {
+        return Ok((output, vec![[0.0; 2]; stations.len()]));
+    };
+    let geometric = m
+        .element
+        .geometric_recover(ctx, reference, u, m.committed, stations)?
+        .ok_or_else(no_geometric)?;
+    let added = geometric.added;
+    output_size(added.end_forces_local.len(), u.len())?;
+    output_size(added.stations.len(), stations.len())?;
+    output_size(geometric.inclined_axial.len(), stations.len())?;
+    for (sum, value) in output
+        .end_forces_local
+        .iter_mut()
+        .zip(added.end_forces_local)
+    {
+        *sum += value;
+    }
+    for (sum, value) in output.stations.iter_mut().zip(added.stations) {
+        for (sum, value) in sum.forces_local.iter_mut().zip(value.forces_local) {
+            *sum += value;
+        }
+        finite(&sum.forces_local)?;
+    }
+    finite(&output.end_forces_local)?;
+    finite(geometric.inclined_axial.as_flattened())?;
+    Ok((output, geometric.inclined_axial))
+}
+
 /// Stations where a diagram can jump or turn under the span loads.
 ///
 /// Empty without loads or with initial strains only. Otherwise: the ends, the
@@ -797,6 +956,24 @@ pub fn critical_stations(
     {
         return Ok(vec![]);
     }
+    turning_stations(element, ctx, loads, |samples| {
+        let output = element.recover(ctx, u, committed, loads, samples)?;
+        output_size(output.stations.len(), samples.len())?;
+        Ok((output, vec![[0.0; 2]; samples.len()]))
+    })
+}
+
+/// Recovery at some stations and the `[N v′, N w′]` of each one.
+type Sampled = (ElementOutput, Vec<[Real; 2]>);
+
+/// Body of [`critical_stations`] for any recovery. The moment turns where the shear
+/// normal to the deflected axis vanishes: the transverse force minus N v′.
+fn turning_stations(
+    element: &dyn Element,
+    ctx: &ElementCtx<'_>,
+    loads: &[MemberLoad],
+    recover: impl Fn(&[Real]) -> EResult<Sampled>,
+) -> EResult<Vec<Real>> {
     let mut breaks = Vec::new();
     for load in loads {
         match *load {
@@ -820,8 +997,7 @@ pub fn critical_stations(
         .windows(2)
         .flat_map(|w| [w[0], w[0] + (w[1] - w[0]) / 2.0, w[1]])
         .collect();
-    let output = element.recover(ctx, u, committed, loads, &samples)?;
-    output_size(output.stations.len(), samples.len())?;
+    let (output, inclined) = recover(&samples)?;
     let largest = |fields: [usize; 3]| {
         output
             .stations
@@ -831,23 +1007,26 @@ pub fn critical_stations(
     };
     let scale = largest([0, 1, 2]).max(largest([3, 4, 5]) / length);
     let mut found = breaks.clone();
-    for part in output.stations.chunks_exact(3) {
+    for (part, inclined) in output
+        .stations
+        .chunks_exact(3)
+        .zip(inclined.chunks_exact(3))
+    {
         let (start, width) = (part[0].position, part[2].position - part[0].position);
         if part[1].position <= start || part[1].position >= part[2].position {
             continue;
         }
         // Moment paired with each force: Mz′ = −Vy − mz, My′ = Vz − my.
         for (force, moment) in [(0, None), (1, Some((5, -1.0))), (2, Some((4, 1.0)))] {
-            let [v0, vm, v1] = [0, 1, 2].map(|i| part[i].forces_local[force]);
-            let c = 2.0 * (v0 - 2.0 * vm + v1);
-            let b = v1 - v0 - c;
-            // Rounding of the samples must not pass for curvature.
-            let c = if c.abs() <= 1e-12 * scale { 0.0 } else { c };
+            let transverse = [0, 1, 2].map(|i| part[i].forces_local[force]);
+            let (c, b) = parabola(transverse, scale);
             let mut roots = Vec::new();
             if c != 0.0 {
                 roots.push(-b / (2.0 * c));
             }
             if let Some((moment, sign)) = moment {
+                let [v0, vm, v1] = [0, 1, 2].map(|i| transverse[i] - inclined[i][force - 1]);
+                let (c, b) = parabola([v0, vm, v1], scale);
                 roots.extend(quadratic_roots(c, b, v0));
                 let rise = part[2].forces_local[moment] - part[0].forces_local[moment];
                 let shift = sign * rise / (width * length) - (v0 + 4.0 * vm + v1) / 6.0;
@@ -871,6 +1050,14 @@ pub fn critical_stations(
     }
     sort_stations(&mut found);
     Ok(found)
+}
+
+/// `(c, b)` of `v0 + b t + c t²` through samples at t = 0, 1/2, 1.
+fn parabola([v0, vm, v1]: [Real; 3], scale: Real) -> (Real, Real) {
+    let c = 2.0 * (v0 - 2.0 * vm + v1);
+    let b = v1 - v0 - c;
+    // Rounding of the samples must not pass for curvature.
+    (if c.abs() <= 1e-12 * scale { 0.0 } else { c }, b)
 }
 
 /// Real roots of `c t² + b t + a`, without canceling the small one.

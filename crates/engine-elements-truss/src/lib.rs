@@ -54,7 +54,10 @@ mod producer;
 mod recover;
 mod stiffness;
 
-use engine_contracts::{Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad};
+use engine_contracts::{
+    Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+    StationResult,
+};
 use engine_core::{ContractId, Dim, Dof, EResult, EngineError, Real};
 use engine_laws::uniaxial::Elastic;
 use engine_linalg::DMat;
@@ -297,6 +300,31 @@ impl Element for LinearTruss {
             n = finite(n + loads::mean_axial(self, &g, load)?, "Mean N (N)")?;
         }
         Ok(Some(geometric::matrix(&g, n)?))
+    }
+    /// The bar carries no bending: its actions stay along its own axis, which rotates.
+    /// The transverse part Kg u only projects that axial force on the undeformed axes.
+    fn geometric_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        _reference: (&[Real], &[MemberLoad]),
+        _u_e: &[Real],
+        _committed: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<GeometricOutput>> {
+        let g = self.geometry(ctx)?;
+        Ok(Some(GeometricOutput {
+            added: ElementOutput {
+                end_forces_local: vec![0.0; 2 * g.axes],
+                stations: stations
+                    .iter()
+                    .map(|&position| StationResult {
+                        position,
+                        forces_local: [0.0; 6],
+                    })
+                    .collect(),
+            },
+            inclined_axial: vec![[0.0; 2]; stations.len()],
+        }))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         loads::vector(&self.geometry(ctx)?, load)

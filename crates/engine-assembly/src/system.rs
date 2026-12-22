@@ -825,13 +825,17 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         case: &CaseRef,
         factor: Real,
     ) -> EResult<Vec<Reaction>> {
-        reactions::recover(
-            &self.map,
-            &self.constraints,
-            &self.k,
-            u_free,
-            &self.global_force(case, factor)?,
-        )
+        self.reactions_of(&self.k, u_free, &self.global_force(case, factor)?)
+    }
+
+    /// Same reactions for another global stiffness, such as K + Kg, and its global force.
+    pub fn reactions_of(
+        &self,
+        stiffness: &SparseMatrix,
+        u_free: &[Real],
+        force: &[Real],
+    ) -> EResult<Vec<Reaction>> {
+        reactions::recover(&self.map, &self.constraints, stiffness, u_free, force)
     }
 
     /// Recovers actions of each diaphragm on slaves and master.
@@ -843,10 +847,20 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         case: &CaseRef,
         factor: Real,
     ) -> EResult<Vec<DiaphragmForces>> {
+        self.diaphragm_forces_of(&self.k, u_free, &self.global_force(case, factor)?)
+    }
+
+    /// Same actions for another global stiffness, such as K + Kg, and its global force.
+    pub fn diaphragm_forces_of(
+        &self,
+        stiffness: &SparseMatrix,
+        u_free: &[Real],
+        force: &[Real],
+    ) -> EResult<Vec<DiaphragmForces>> {
+        size(force.len(), self.map.len())?;
         let u = self.constraints.expand(u_free)?;
-        let internal = multiply(&self.k, &u)?;
-        let external = self.global_force(case, factor)?;
-        let residual: Vec<_> = internal.iter().zip(external).map(|(k, f)| k - f).collect();
+        let internal = multiply(stiffness, &u)?;
+        let residual: Vec<_> = internal.iter().zip(force).map(|(k, f)| k - f).collect();
         finite(&residual)?;
         let mut result = Vec::new();
         for d in self.constraints.diaphragms() {

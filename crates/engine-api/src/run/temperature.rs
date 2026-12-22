@@ -192,6 +192,28 @@ pub(crate) fn recovery_bar(
     )?))
 }
 
+/// Moves the initial strains of a truss from `loads` to a bar that recovers them.
+/// `None` for the other elements, which take them as a span load.
+pub(crate) fn strained_bar(
+    member: &Member,
+    loads: &mut Vec<MemberLoad>,
+) -> Result<Option<LinearTruss>, EngineError> {
+    if member.temperature.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+    let mut strain = 0.0;
+    loads.retain(|load| match load {
+        MemberLoad::InitialStrain { axial, .. } => {
+            strain += axial;
+            false
+        }
+        _ => true,
+    });
+    truss_from(member)?
+        .with_fixed_end_uniform_temperature(1.0, strain)
+        .map(Some)
+}
+
 /// One optional heated bar per member, at load factor 1.
 pub(crate) fn recovery_bars(
     members: &[Member],

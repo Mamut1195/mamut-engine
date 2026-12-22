@@ -137,6 +137,19 @@ pub trait Element: Send + Sync {
         }
         self.geometric_stiffness(ctx, u_e, committed)
     }
+    /// Terms that `loaded_geometric_stiffness(ctx, reference, committed, reference_loads)`
+    /// adds to [`Self::recover`] at the displacements `u_e`: the end actions Kg u_e in
+    /// local axes and the stations that balance them. None if not implemented.
+    fn geometric_recover(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _reference: (&[Real], &[MemberLoad]),
+        _u_e: &[Real],
+        _committed: &[Real],
+        _stations: &[Real],
+    ) -> EResult<Option<GeometricOutput>> {
+        Ok(None)
+    }
     /// Converts a span load to global nodal forces/moments;
     /// vector length equal to respond; rejects unsupported components.
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>>;

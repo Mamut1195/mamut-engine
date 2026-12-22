@@ -64,7 +64,9 @@ pub mod span;
 mod stiffness;
 mod winkler;
 
-use engine_contracts::{Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad};
+use engine_contracts::{
+    Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+};
 use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_laws::uniaxial::Elastic;
 use engine_linalg::DMat;
@@ -236,22 +238,22 @@ impl Element for EulerFrame2D {
     ) -> EResult<Option<DMat>> {
         vector(committed, 0, "Historia")?;
         let g = geometry::Geometry::new(ctx)?;
-        let u = g.local_vector(u_e)?;
-        let phi = self.shear_ratio(g.length)?;
-        let mut n = stiffness::axial(self, &g, &u)?;
-        let loads = (!loads.is_empty())
-            .then(|| loads::Loads::new(&g, loads))
-            .transpose()?;
-        if let Some(loads) = &loads {
-            // N(0) = −(K u − f)_i: the span loads act on the first section too.
-            n = finite(n + loads.vector(g.length, self)?[0], "N at end i (N)")?;
-        }
-        let mut kg = geometric::local_matrix(g.length, n, phi)?;
-        if let Some(loads) = &loads {
-            geometric::add_varying(&mut kg, loads, g.length, phi)?;
-        }
-        let h = self.releases.transform(g.length, phi)?;
-        Ok(Some(g.global_matrix(&release::project(&kg, &h)?)?))
+        let kg = geometric::Reference::new(self, &g, u_e, loads)?.stiffness(self, &g)?;
+        Ok(Some(g.global_matrix(&kg)?))
+    }
+    fn geometric_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        (reference, loads): (&[Real], &[MemberLoad]),
+        u_e: &[Real],
+        committed: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<GeometricOutput>> {
+        vector(committed, 0, "Historia")?;
+        let g = geometry::Geometry::new(ctx)?;
+        geometric::Reference::new(self, &g, reference, loads)?
+            .output(self, &g, &g.local_vector(u_e)?, stations)
+            .map(Some)
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx)?;

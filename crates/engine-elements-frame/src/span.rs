@@ -205,6 +205,55 @@ impl LocalLoad {
         }
         Ok(out)
     }
+
+    /// ∫ΔN v′ dx from end i to `station`, for the end displacements `[v_i, θ_i, v_j, θ_j]`.
+    /// Same ΔN, slopes, and quadrature as [`Self::axial_stiffness`].
+    fn axial_moment(&self, l: Real, phi: Real, u: [Real; 4], station: Real) -> EResult<Real> {
+        let pieces = match *self {
+            Self::Point { position, .. } => [[position, 1.0], [1.0, 1.0]],
+            Self::Linear { range: [a, b], .. } => [[a, b], [b, 1.0]],
+            Self::Strain { .. } => return Ok(0.0),
+        };
+        let mut sum = 0.0;
+        for [a, b] in pieces {
+            let b = b.min(station);
+            if a >= b {
+                continue;
+            }
+            for (t, w) in gauss4() {
+                let r = a * (1.0 - t) + b * t;
+                sum += self.before(l, r)?[0] * dot(slope(l, r, phi), u) * ((b - a) * l * w);
+            }
+        }
+        Ok(sum)
+    }
+}
+
+/// `[N v′, ∫N v′ dx from end i]` at `station` of one bending plane, for the end
+/// displacements `[v_i, θ_i, v_j, θ_j]`: the inclined axial force and the moment of N(x)
+/// on the deflection. `n` is N at end i and `loads` make it vary.
+pub fn axial_on_deflection(
+    l: Real,
+    phi: Real,
+    n: Real,
+    loads: &[LocalLoad],
+    u: [Real; 4],
+    station: Real,
+) -> EResult<[Real; 2]> {
+    let mut axial = n;
+    let mut moment = n * (dot(deflection(l, station, phi), u) - u[0]);
+    for load in loads {
+        axial += load.before(l, station)?[0];
+        moment += load.axial_moment(l, phi, u, station)?;
+    }
+    Ok([
+        finite(axial * dot(slope(l, station, phi), u), "N v' (N)")?,
+        finite(moment, "Moment of N on the deflection (N·m)")?,
+    ])
+}
+
+fn dot(shape: [Real; 4], u: [Real; 4]) -> Real {
+    shape.iter().zip(u).map(|(a, b)| a * b).sum()
 }
 
 /// Shear flexibility ratio Φ = 12 EI/(G As L²) of one bending plane.

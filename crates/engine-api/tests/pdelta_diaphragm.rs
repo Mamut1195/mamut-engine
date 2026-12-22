@@ -161,5 +161,63 @@ fn e3_pdelta_converges_and_matches_consistent_geometric_reference() {
         );
     }
     assert_eq!(meshes[0]["floors"].as_array().unwrap().len(), 5);
+    overturning_includes_the_displaced_weight(input, &result);
     eprintln!("E3-pdelta converge: {} iteraciones", iterations.len());
+}
+
+/// Gravity and lateral loads together: the reactions balance the moments of the loads
+/// about the base, with the vertical ones acting on the displaced nodes.
+fn overturning_includes_the_displaced_weight(input: &Value, result: &Value) {
+    let vector = |v: &Value| -> Vec<f64> {
+        let items = v.as_array().unwrap().iter();
+        items.map(|x| x.as_f64().unwrap()).collect()
+    };
+    let total = &result["combinations"][0]["results"];
+    let mut nodes = std::collections::BTreeMap::new();
+    for (model, solved) in input["model"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(total["nodes"].as_array().unwrap())
+    {
+        assert_eq!(model["id"], solved["id"]);
+        let id = model["id"].as_u64().unwrap();
+        nodes.insert(id, (vector(&model["coordinates"]), solved));
+    }
+    let (mut moment, mut displaced) = ([0.0; 2], 0.0_f64);
+    let mut add = |x: &[f64], f: &[f64]| {
+        moment[0] += x[1] * f[2] - x[2] * f[1] + f[3];
+        moment[1] += x[2] * f[0] - x[0] * f[2] + f[4];
+    };
+    for (x, solved) in nodes.values() {
+        add(x, &vector(&solved["reactions"]));
+    }
+    let options = &input["analyses"][0]["options"];
+    for role in ["gravity", "lateral"] {
+        let factor = options[role]["factor"].as_f64().unwrap();
+        let cases = input["cases"].as_array().unwrap();
+        let case = cases.iter().find(|c| c["name"] == options[role]["case"]);
+        for load in case.unwrap()["loads"].as_array().unwrap() {
+            let (x, solved) = &nodes[&load["node"].as_u64().unwrap()];
+            let u = vector(&solved["displacements"]);
+            let mut f = [0.0; 6];
+            for item in load["values"].as_array().unwrap() {
+                let dofs = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
+                let i = dofs.iter().position(|d| item["dof"] == *d).unwrap();
+                f[i] += factor * item["value"].as_f64().unwrap();
+            }
+            add(x, &f);
+            add(&[u[0], u[1], 0.0], &[0.0, 0.0, f[2], 0.0, 0.0, 0.0]);
+            displaced += u[0] * f[2];
+        }
+    }
+    assert!(displaced.abs() > 1e4, "{displaced}");
+    assert!(
+        moment.iter().all(|m| m.abs() < 1e-6 * displaced.abs()),
+        "{moment:?} against {displaced}"
+    );
+    assert_eq!(
+        total["members"].as_array().unwrap().len(),
+        input["model"]["members"].as_array().unwrap().len()
+    );
 }

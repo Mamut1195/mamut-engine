@@ -315,9 +315,10 @@ Los seguimientos de J4 permanecen abiertos:
 - **#84:** resultados con diafragmas añaden `API-W-DIAPHRAGM-RECOVERY` y status
   warning: la recuperación con diafragmas carece de cobertura de pruebas del
   dominio. La prueba smoke de esta fachada no cierra ese seguimiento.
-- **#84(c):** P-Delta expone solo desplazamientos/reacciones laterales;
-  `cases[].members` queda vacío. No se llama a `CaseResults::recover` con esos
-  resultados, cuya validez no está confirmada. La identidad de miembros sí se conserva.
+- **#84(c):** P-Delta expone en `cases` solo los desplazamientos y reacciones del
+  caso lateral, con `members` vacío. Gravedad y lateral juntos están en
+  `combinations[0]`, con id `pDelta`: nudos, acciones de extremo y diagramas de
+  cada barra, recuperados con K + Kg.
 - **#78:** `API-W-PDELTA-INERTIA` cuando la factorización de rigidez total
   informa bloques 2×2 (o no publica ese dato). El cálculo de inercia usa copysign
   sin prueba confirmada en ese seguimiento. El aviso se conserva si el resultado

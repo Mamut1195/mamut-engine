@@ -1,6 +1,8 @@
 //! Euler–Bernoulli + consistent Hermite subgrade composition.
 use crate::{finite, geometry, invalid, EulerFrame2D, Matrix};
-use engine_contracts::{Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad};
+use engine_contracts::{
+    Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+};
 use engine_core::{ContractId, Dof, EResult, Real};
 use engine_geo::winkler;
 use engine_linalg::DMat;
@@ -111,6 +113,18 @@ impl Element for WinklerFrame2D {
     ) -> EResult<Option<DMat>> {
         self.beam
             .loaded_geometric_stiffness(ctx, u, committed, loads)
+    }
+    fn geometric_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: (&[Real], &[MemberLoad]),
+        u: &[Real],
+        committed: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<GeometricOutput>> {
+        // The bed has no geometric stiffness; its reaction is already in `recover`.
+        self.beam
+            .geometric_recover(ctx, reference, u, committed, stations)
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         self.beam.load_vector(ctx, load)

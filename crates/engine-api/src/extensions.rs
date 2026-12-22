@@ -341,6 +341,8 @@ fn result_rows(e: &Execution) -> usize {
     match e.analyses.first() {
         Some(Analysis::LinearStatic {}) => (nodes + e.model.members.len() + e.springs.len())
             .saturating_mul(e.model.cases.len() + e.model.combinations.len()),
+        // The lateral case has no members; the second one has everything.
+        Some(Analysis::PDelta { .. }) => 2 * nodes + e.model.members.len(),
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
         Some(Analysis::Spectrum { options }) => modes(options.0.mode_count),
         Some(Analysis::Buckling { options }) => modes(options.0.mode_count),

@@ -1,6 +1,8 @@
 //! Rigid arms between the nodes and the ends of a two-node frame member.
 use crate::{finite, invalid, vector};
-use engine_contracts::{Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad};
+use engine_contracts::{
+    Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+};
 use engine_core::math;
 use engine_core::{ContractId, Dof, EResult, Real};
 use engine_linalg::DMat;
@@ -226,6 +228,28 @@ impl Element for RigidOffsets {
             }
         }
         Ok(Some(Self::matrix(&m, values)?))
+    }
+    fn geometric_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        (reference, loads): (&[Real], &[MemberLoad]),
+        u_e: &[Real],
+        committed: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<GeometricOutput>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        // Actions on the ends of the deformable part, like `recover`: without the arms.
+        self.inner.geometric_recover(
+            &ctx,
+            (&self.at_ends(reference)?, loads),
+            &self.at_ends(u_e)?,
+            committed,
+            stations,
+        )
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let coords = self.ends(ctx)?;

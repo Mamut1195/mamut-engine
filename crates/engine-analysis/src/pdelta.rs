@@ -8,15 +8,16 @@
 //! The LDLᵀ inertia of `T_fᵀ(K + Kg)T_f` is checked before iteration; a mechanism
 //! still yields ENG-E-0006. A stable matrix may fail to converge with Picard iteration
 //! (e.g. very large tension): this is reported without changing strategy or retrying.
+//! The same factor solves both cases together, `(K + Kg)u = F_g + F_l`: see [`PDeltaTotal`].
 //! The cases are independent: lateral u excludes u_g; prescribed displacements are not
 //! scaled. The system state is neither accepted nor modified. See the derivation
 //! and analytical tolerances in `provenance/ENG-ANL-003.md`.
 
 use crate::{finite, StaticCaseResult, StaticLinear};
-use engine_assembly::{GeometricProducer, LinearSystem, Reaction};
+use engine_assembly::{DiaphragmForces, GeometricProducer, LinearSystem, Reaction};
 use engine_contracts::{CaseRef, Element, ElementCtx, MemberLoad, SystemView};
 use engine_core::{DofIndex, EResult, EngineError, Real};
-use engine_linalg::{DMat, LinAlgBackend, SparseMatrix, SymMatrix, Triplet};
+use engine_linalg::{DMat, LinAlgBackend, SparseMatrix, SymFactorization, SymMatrix, Triplet};
 use std::{collections::BTreeSet, sync::Arc};
 
 /// Explicit Picard iteration settings, without code-based values or retries.
@@ -106,6 +107,22 @@ pub struct PDeltaResult {
     /// Reactions `(K+Kg)u−F` at prescribed DOFs from the last trial.
     /// Empty for Unstable. These are not reactions from the gravity+lateral combination.
     pub reactions: Vec<Reaction>,
+    /// Gravity and lateral loads acting together, or None for Unstable.
+    pub total: Option<PDeltaTotal>,
+}
+
+/// Solution of `(K + Kg)u = F_g + F_l`: both cases at once, on the prestressed structure.
+///
+/// Unlike the lateral case, it includes the deflections of the gravity loads and their
+/// amplification. Prescribed displacements enter once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PDeltaTotal {
+    /// Global displacements, m/rad.
+    pub global_displacements: Vec<Real>,
+    /// Reactions `(K+Kg)u−F` at prescribed DOFs.
+    pub reactions: Vec<Reaction>,
+    /// Actions of each diaphragm.
+    pub diaphragms: Vec<DiaphragmForces>,
 }
 
 /// P-Delta analysis with initial prestress and explicit Picard iteration.
@@ -225,11 +242,20 @@ impl PDelta {
             iterations: Vec::new(),
             global_displacements: None,
             reactions: Vec::new(),
+            total: None,
         };
         if inertia.1 > 0 {
             return Ok(result);
         }
-        // This factor only diagnosed stability; an eigensolver is never used.
+        result.total = Some(combined(
+            system,
+            &total,
+            total_factor.as_ref(),
+            &result.gravity,
+            &force,
+            &mut check,
+        )?);
+        // Diagnosed stability and solved both cases together; the lateral case iterates.
         drop(total_factor);
         let elastic = system.reduced_stiffness().clone();
         let factor = system.factorize_reduced_with_check(&elastic, &mut check)?;
@@ -284,7 +310,7 @@ impl PDelta {
                 relative_free_residual: relative,
                 residual_convergence_ratio: residual_ratio,
             });
-            result.reactions = reactions(system, &internal, &force)?;
+            result.reactions = system.reactions_of(&total, &current, &force)?;
             result.global_displacements = Some(global);
             checkpoint(iteration)?;
             if change <= options.tolerance && residual_ratio <= 1.0 {
@@ -499,21 +525,45 @@ fn residual<B: LinAlgBackend>(
     Ok((norm, norm / scale, convergence_ratio))
 }
 
-fn reactions<B: LinAlgBackend>(
+fn combined<B: LinAlgBackend>(
     system: &LinearSystem<B>,
-    internal: &[Real],
-    force: &[Real],
-) -> EResult<Vec<Reaction>> {
-    let mut result = Vec::new();
-    for (i, prescribed) in system.constraints().prescribed_values().iter().enumerate() {
-        if prescribed.is_some() {
-            let (node, dof) = system.dof_map().label(DofIndex(i as u32))?;
-            let value = internal[i] - force[i];
-            finite(&[value])?;
-            result.push(Reaction { node, dof, value });
+    matrix: &SparseMatrix,
+    factor: &dyn SymFactorization,
+    gravity: &StaticCaseResult,
+    lateral: &[Real],
+    check: &mut dyn FnMut() -> EResult<()>,
+) -> EResult<PDeltaTotal> {
+    let force = system
+        .global_force(&gravity.case, gravity.factor)?
+        .iter()
+        .zip(lateral)
+        .map(|(g, l)| g + l)
+        .collect::<Vec<_>>();
+    finite(&force)?;
+    let n = system.n_free_dofs();
+    let mut free = vec![0.0; n];
+    // The second pass removes the rounding of the first one near buckling.
+    for _ in 0..2 {
+        let internal = multiply(matrix, &system.constraints().expand(&free)?)?;
+        let residual: Vec<_> = force.iter().zip(&internal).map(|(f, k)| f - k).collect();
+        let rhs = DMat::new(n, 1, system.constraints().project_force(&residual)?)?;
+        let step = factor.solve_with_check(&rhs, check)?;
+        if step.rows() != n || step.cols() != 1 {
+            return Err(EngineError::new(
+                "ENG-E-0012",
+                "P-Delta: invalid solution size.",
+            ));
         }
+        for (u, du) in free.iter_mut().zip(step.values()) {
+            *u += du;
+        }
+        finite(&free)?;
     }
-    Ok(result)
+    Ok(PDeltaTotal {
+        global_displacements: system.constraints().expand(&free)?,
+        reactions: system.reactions_of(matrix, &free, &force)?,
+        diaphragms: system.diaphragm_forces_of(matrix, &free, &force)?,
+    })
 }
 
 #[cfg(test)]

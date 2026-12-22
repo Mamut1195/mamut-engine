@@ -130,11 +130,19 @@ fn pdelta_projects_stability_geometric_force_and_residual_through_diaphragm() ->
                     continue;
                 }
                 assert_eq!(result.outcome, PDeltaOutcome::Completed);
-                let expected = system.solve(&lateral.0, lateral.1 / (1.0 + alpha))?;
-                let expected = system.constraints().expand(&expected)?;
+                let linear = system.solve(&lateral.0, lateral.1 / (1.0 + alpha))?;
+                let expected = system.constraints().expand(&linear)?;
                 for (actual, expected) in result.global_displacements.unwrap().iter().zip(expected)
                 {
                     assert!((actual - expected).abs() <= 1e-11 * expected.abs().max(1.0));
+                }
+                // K + Kg = (1+alpha)K: the reactions are those of the linear solution,
+                // with what the slaves transfer to a prescribed master.
+                let linear = system.reactions(&linear, &lateral.0, lateral.1 / (1.0 + alpha))?;
+                assert_eq!(result.reactions.len(), linear.len());
+                for (actual, expected) in result.reactions.iter().zip(linear) {
+                    let expected = (1.0 + alpha) * expected.value;
+                    assert!((actual.value - expected).abs() <= 1e-9 * expected.abs().max(1.0));
                 }
                 let last = result.iterations.last().unwrap();
                 assert!(last.residual_convergence_ratio <= 1.0);

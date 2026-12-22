@@ -1,7 +1,8 @@
-//! Adapters for domain methods, without P-Delta member recovery.
+//! Adapters for domain methods.
 use super::*;
 use crate::analysis_input::{Analysis, MassSource, Table};
 use engine_analysis::buckling::BucklingLinear;
+use engine_analysis::results::SecondOrderMember;
 use engine_analysis::{modal::Modal, pdelta, spectrum};
 use engine_assembly::GeometricProducer;
 use engine_contracts::{MassKind, MemberLoad};
@@ -124,18 +125,37 @@ fn case_has_temperature(execution: &input::Execution, case: &str) -> bool {
         .any(|(item, loads)| item.name == case && !loads.is_empty())
 }
 
+/// Span loads and temperature of `case`, multiplied by its `factor`.
+fn scaled_loads(
+    m: &Member,
+    execution: &input::Execution,
+    (case, factor): (&str, f64),
+) -> Result<Vec<MemberLoad>, EngineError> {
+    // An unknown case has no loads here; the analysis reports it with ENG-E-0003.
+    let Some(case) = execution.model.cases.iter().position(|c| c.name == case) else {
+        return Ok(Vec::new());
+    };
+    let mut loads: Vec<_> = m.loads.get(case).into_iter().flatten().cloned().collect();
+    // A frame already holds its temperature among its span loads.
+    if let Some(Some(change)) = m.temperature.get(case) {
+        loads.push(MemberLoad::InitialStrain {
+            axial: change.alpha_per_kelvin * change.delta_t_kelvin,
+            curvature: [0.0; 2],
+        });
+    }
+    loads.iter().map(|load| load.scaled(factor)).collect()
+}
+
 /// Kg producers of every member, with the span loads and temperature of the
-/// reference `case` at its `factor`: both change the axial force along the member.
+/// reference case at its factor: both change the axial force along the member.
 fn geometric_producers(
     members: &[Member],
     contributions: &[ElementContribution],
     system: &LinearSystem<Backend>,
     execution: &input::Execution,
-    (case, factor): (&str, f64),
+    reference: (&str, f64),
     cancel: &CancelToken,
 ) -> Result<Vec<GeometricProducer>, Failure> {
-    // An unknown case has no loads here; the analysis reports it with ENG-E-0003.
-    let case = execution.model.cases.iter().position(|c| c.name == case);
     let mut producers = Vec::with_capacity(members.len());
     for (m, contribution) in members.iter().zip(contributions) {
         cancel.check()?;
@@ -143,21 +163,6 @@ fn geometric_producers(
             .nodes
             .iter()
             .map(|n| system.dof_map().coordinates(*n))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut loads = Vec::new();
-        if let Some(case) = case {
-            loads.extend(m.loads.get(case).into_iter().flatten().cloned());
-            // A frame already holds its temperature among its span loads.
-            if let Some(Some(change)) = m.temperature.get(case) {
-                loads.push(MemberLoad::InitialStrain {
-                    axial: change.alpha_per_kelvin * change.delta_t_kelvin,
-                    curvature: [0.0; 2],
-                });
-            }
-        }
-        let loads = loads
-            .iter()
-            .map(|load| load.scaled(factor))
             .collect::<Result<Vec<_>, _>>()?;
         producers.push(pdelta::geometric_producer(
             m.element.clone(),
@@ -168,10 +173,58 @@ fn geometric_producers(
             },
             contribution.location.clone(),
             vec![0.0; m.element.state_len()],
-            loads,
+            scaled_loads(m, execution, reference)?,
         )?);
     }
     Ok(producers)
+}
+
+/// Gravity and lateral loads acting together: nodes, end actions, and diagrams.
+fn second_order_results(
+    result: &pdelta::PDeltaResult,
+    system: &LinearSystem<Backend>,
+    members: &[Member],
+    execution: &input::Execution,
+    cancel: &CancelToken,
+) -> Result<CaseResults, Failure> {
+    let gravity = (result.gravity.case.0.as_str(), result.gravity.factor);
+    let lateral = (result.lateral_case.0.as_str(), result.lateral_factor);
+    let mut loads = Vec::with_capacity(members.len());
+    let mut heated = Vec::with_capacity(members.len());
+    for m in members {
+        let reference = scaled_loads(m, execution, gravity)?;
+        let mut all = reference.clone();
+        all.extend(scaled_loads(m, execution, lateral)?);
+        // A bar takes its temperature in its own recovery, not as a span load.
+        let bar = super::temperature::strained_bar(m, &mut all)?;
+        heated.push(bar);
+        loads.push((reference, all));
+    }
+    let views: Vec<_> = members
+        .iter()
+        .zip(&heated)
+        .zip(&loads)
+        .map(|((m, bar), (reference, all))| SecondOrderMember {
+            member: MemberRecovery {
+                id: m.id,
+                nodes: &m.nodes,
+                element: match bar {
+                    Some(bar) => bar,
+                    None => m.element.as_ref(),
+                },
+                dim: m.dim,
+                params: &m.params,
+                committed: &[],
+                loads: all,
+                stations: None,
+            },
+            reference,
+        })
+        .collect();
+    let recovered =
+        CaseResults::recover_second_order(result, system, &views, &mut || check_cancel(cancel));
+    cancel.check()?;
+    Ok(recovered?)
 }
 
 /// Same `API-E-INPUT` diagnostic `run` returns unless the job has one analysis.
@@ -354,6 +407,10 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta has no displacements"))?;
     document["cases"] = json!([{"case":o.lateral.0.case,"factor":o.lateral.0.factor,
         "nodes":nodes(system, global, &result.reactions, false)?,"members":[]}]);
+    let mut total = second_order_results(&result, system, members, execution, cancel)?;
+    // The public method name, not the one of the analysis crate.
+    total.case = CaseRef(execution.methods[0].into());
+    document["combinations"] = json!([{"id": total.case.0.clone(), "results": case_json(&total)}]);
     Ok(())
 }
 

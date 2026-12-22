@@ -145,8 +145,9 @@ as a workspace member, with `CARGO_TARGET_DIR=/workspace/.cargo-target`,
   gravity not aligned with axes. #78 emits API-W-PDELTA-INERTIA when reporting
   2×2 blocks in the inertia (or unknown metadata), also in unstable.
   Pivot metadata is published without changing copysign or certifying its test.
-  #84(c): does not use CaseResults::recover with P-Delta; only independent lateral
-  displacements and reactions, without member forces. Retains
+  #84(c): `cases` keeps only independent lateral displacements and reactions,
+  without member forces. Since ENG-ANL-008, `combinations` holds gravity and
+  lateral loads together, with member forces. Retains
   previous warnings #84/#85. No follow-up is declared closed.
 - P-Delta: registers geometric producers per member; gravity with member
   loads is rejected as Unsupported because the producer recovers N from

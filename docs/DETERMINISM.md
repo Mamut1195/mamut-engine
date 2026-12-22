@@ -382,6 +382,10 @@ MAM-67, 2026-12-22: `frame3d-sparse-static` and `frame3d-sparse-modal` are added
 other 16 hashes remain identical. Rust 1.99.0, Node v26.15.1: 18 native=wasm cases in
 debug and release, ten runs per case; debug/release `cmp` OK.
 
+MAM-1055, 2026-12-22: P-Delta results add the `pDelta` entry of `combinations`, with
+gravity and lateral loads together. Only `pdelta` and `pdelta-inclined` change; the
+other 16 hashes remain identical. Same versions and checks as MAM-67.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -391,10 +395,10 @@ native/wasm and debug/release:
 | cantilever | `dc3e62defc8012b55ceba0108b76930bc73f9d805329f272631233d80a1ea153` |
 | inclined-cantilever | `d28509b76b283de84be528b593295c2fc735c62aa222c53d8374bcfb256a2492` |
 | modal-1dof | `bf52691f1eafd4c963e6f3947b141d8210faace668533b5673343d1926073da3` |
-| pdelta | `d0f5475fbd1123cb33699ae7f6fc41828907629c0bb0ac55fe29561e8b9b2b53` |
+| pdelta | `dfda50d4295783eeb957d8900643d092b8294093cc17d63703e5e91cf771005b` |
 | modal-coupled | `5e7f69005b39e8f4e93189aef46895770b5d1c1d4fe99d14d95b9a6ea9d8a86b` |
 | spectrum-log-cqc | `f68278ad240accbbc99bd58d0db43b161d74884af9d4cce05fab0b408c6f7dd2` |
-| pdelta-inclined | `8ca08c230d5f8888a46bd60d7e5acf988267dab57d3da86a6ea3763304c3df06` |
+| pdelta-inclined | `f93aec8187727716b2b5ae87f6c4d6c0d5eedb717e9ec853a20eac25c90e926e` |
 | modal-inclined | `d0ba8d1aefa2287fa6f7c2361864958aba0b1db89d68ec6e39583bf0d20913d7` |
 | spectrum-inclined | `aac5433acbe9f3a22fa5b610b1aac1d7842508503b30c8bc369c81e03b7d8baf` |
 | frame3d-inclined-static | `44e60765807c2dd654fb3f018cc11993c510d61f86da737cc29387e96c2c8da1` |

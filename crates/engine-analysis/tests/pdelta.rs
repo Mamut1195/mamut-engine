@@ -567,7 +567,8 @@ fn fixed_point_iteration_count_history_residual_and_no_hidden_retry() {
     assert_eq!(r.outcome, PDeltaOutcome::Completed);
     assert_eq!(r.iterations.len(), 10);
     assert_eq!(factors.get(), 3); // gravity, total inertia, K at the fixed point
-    assert_eq!(solves.get(), 1 + r.iterations.len());
+                                  // Gravity, both cases together with one refinement, and one per step.
+    assert_eq!(solves.get(), 3 + r.iterations.len());
     assert_eq!(s.accepted_displacement(), &[0.7]);
     assert_eq!(s.trial_displacement(), &[0.8]);
     for (i, report) in r.iterations.iter().enumerate() {
@@ -601,7 +602,7 @@ fn fixed_point_iteration_count_history_residual_and_no_hidden_retry() {
     .unwrap();
     assert_eq!(limited.outcome, PDeltaOutcome::NotConverged);
     assert_eq!(limited.iterations.len(), 3);
-    assert_eq!(solves.get(), 15);
+    assert_eq!(solves.get(), 19);
     assert_eq!(factors.get(), 6);
     assert_eq!(s.accepted_displacement(), &[0.7]);
     assert_eq!(s.trial_displacement(), &[0.8]);
