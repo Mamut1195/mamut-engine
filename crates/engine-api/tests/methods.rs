@@ -129,11 +129,6 @@ fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
         assert_eq!(a["methods"][id], json!({"engine": true, "run": true}));
     }
     assert_eq!(a["combinations"], json!({"run": true}));
-    assert!(a["laws"]
-        .as_array()
-        .expect("laws")
-        .iter()
-        .any(|law| law == "concrete.kent_park"));
     // Historical camelCase method keys are preserved; every new extension
     // uses the approved naming grammar, without expanding LEGACY_DEFS.
     ascii_keys(&a["method_descriptors"]);
@@ -162,6 +157,51 @@ fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
         .as_array()
         .unwrap()
         .contains(&json!("Stable")));
+}
+
+#[test]
+fn capabilities_announce_exactly_what_the_input_schema_accepts() {
+    fn sorted(values: impl IntoIterator<Item = Value>) -> Vec<String> {
+        let mut names: Vec<_> = values
+            .into_iter()
+            .map(|v| v.as_str().expect("name").to_owned())
+            .collect();
+        names.sort();
+        names
+    }
+    let input: Value = serde_json::from_str(schema("engine-input/1").unwrap()).unwrap();
+    let accepted = |pointer: &str| {
+        input
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("enum at {pointer}"))
+            .clone()
+    };
+    let announced = capabilities();
+    let list = |key: &str| announced[key].as_array().expect("list").clone();
+
+    assert_eq!(
+        sorted(list("laws")),
+        sorted(accepted("/$defs/law/properties/kind/enum"))
+    );
+    // The schema leaves members[].element open; only springs have a closed list.
+    let springs = list("elements")
+        .into_iter()
+        .filter(|kind| kind.as_str().is_some_and(|k| k.starts_with("spring.")));
+    assert_eq!(
+        sorted(springs),
+        sorted(accepted("/$defs/spring/properties/kind/enum"))
+    );
+    assert_eq!(
+        sorted(
+            announced["methods"]
+                .as_object()
+                .expect("methods")
+                .keys()
+                .map(|key| json!(key))
+        ),
+        sorted(accepted("/$defs/method/enum"))
+    );
 }
 
 #[path = "support/sfc010.rs"]

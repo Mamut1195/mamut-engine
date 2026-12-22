@@ -87,9 +87,11 @@ Invoke scalar functions through `engine_core::math`; preserve the
 operation/reduction order of existing methods.
 
 Expose `mod mi_metodo; pub use mi_metodo::{...};` from `uniaxial.rs` and update
-the `lib.rs` documentation. This is the current law registration mechanism: descriptor,
-factory and public exports, without a global registry. It does not imply JSON support
-in engine-api or turn linear analysis into nonlinear analysis. An API
+the `lib.rs` documentation. This publishes the law in Rust: descriptor, factory and
+public exports. To accept it in `engine-input/1`, add one entry to `LAWS` in
+`crates/engine-api/src/extensions.rs` and its `kind` to the schema; `capabilities`
+reads that table. Member elements work the same way through `MEMBER_ELEMENTS` in
+`crates/engine-api/src/run.rs`. The TOML input keeps its own lists. An API
 extension requires its own explicit contract and validation.
 
 If a contract requires another crate, first justify that separation; use the workspace

@@ -12,7 +12,8 @@ use engine_contracts::{
     CaseRef, Element, ElementCtx, ElementFactory, ElementParams, JsonValue, ModelView,
 };
 use engine_core::{Dim, EngineError, EntityRef, Severity};
-use engine_linalg::ReferenceBackend;
+// The only place where the facade chooses its linear solver.
+pub(crate) use engine_linalg::ReferenceBackend as Backend;
 pub use prepared::{AnalysisFault, CaseDisplacements, NodeDisplacement, PreparedLinear};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -85,7 +86,7 @@ pub(crate) struct MethodContext<'a> {
     pub execution: &'a input::Execution,
     pub members: &'a [Member],
     pub contributions: &'a [ElementContribution],
-    pub system: &'a mut LinearSystem<ReferenceBackend>,
+    pub system: &'a mut LinearSystem<Backend>,
     pub cancel: &'a CancelToken,
     pub progress: &'a mut dyn FnMut(Progress),
     pub document: &'a mut Value,
@@ -298,7 +299,7 @@ fn execute(
     let model_for_system = temperature::model_for_system(model, &members, &execution.temperature)?;
     let contributions = assemble_members(model, &members)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
-        ReferenceBackend,
+        Backend,
         model_for_system.as_ref(),
         &contributions,
         &execution.prescribed,
@@ -345,6 +346,37 @@ fn push_diagnostic(document: &mut Value, diagnostic: Diagnostic) {
     }
 }
 
+type ElementBuilder = fn() -> Box<dyn ElementFactory>;
+// Single registry: adding an element here makes it runnable and publishes it in capabilities().
+const MEMBER_ELEMENTS: &[(&str, ElementBuilder)] = &[
+    ("frame2d.euler_elastic", || {
+        Box::new(engine_elements_frame::FrameFactory)
+    }),
+    ("frame3d.euler_elastic", || {
+        Box::new(engine_elements_frame3d::FrameFactory)
+    }),
+    ("truss2d.linear", || {
+        Box::new(engine_elements_truss::TrussFactory::new(Dim::D2))
+    }),
+    ("truss3d.linear", || {
+        Box::new(engine_elements_truss::TrussFactory::new(Dim::D3))
+    }),
+    ("frame2d.winkler", || {
+        Box::new(engine_elements_frame::WinklerFactory)
+    }),
+    ("frame3d.winkler", || {
+        Box::new(engine_elements_frame3d::WinklerFactory)
+    }),
+];
+
+pub(crate) fn element_kinds() -> Vec<&'static str> {
+    MEMBER_ELEMENTS
+        .iter()
+        .map(|(kind, _)| *kind)
+        .chain(crate::extensions::SPRING_KINDS)
+        .collect()
+}
+
 fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
     let model = &execution.model;
     let map = DofMap::new(&model.nodes)?;
@@ -373,20 +405,13 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
             } else {
                 kind.as_str()
             };
-            let factory: Box<dyn ElementFactory> = match kind {
-                "frame2d.euler_elastic" => Box::new(engine_elements_frame::FrameFactory),
-                "frame3d.euler_elastic" => Box::new(engine_elements_frame3d::FrameFactory),
-                "frame2d.winkler" => Box::new(engine_elements_frame::WinklerFactory),
-                "frame3d.winkler" => Box::new(engine_elements_frame3d::WinklerFactory),
-                "truss2d.linear" => Box::new(engine_elements_truss::TrussFactory::new(Dim::D2)),
-                "truss3d.linear" => Box::new(engine_elements_truss::TrussFactory::new(Dim::D3)),
-                _ => {
-                    return Err(EngineError::new(
-                        "ENG-E-0013",
-                        format!("Unsupported element {kind}"),
-                    ))
-                }
-            };
+            let factory = MEMBER_ELEMENTS
+                .iter()
+                .find(|(name, _)| *name == kind)
+                .map(|(_, factory)| factory())
+                .ok_or_else(|| {
+                    EngineError::new("ENG-E-0013", format!("Unsupported element {kind}"))
+                })?;
             let section = model
                 .sections
                 .iter()
@@ -605,14 +630,8 @@ fn experimental_diagnostics(e: &input::Execution) -> Option<Vec<Diagnostic>> {
     if e.allow_experimental || e.methods.len() != 1 {
         return None;
     }
-    let method = e.methods[0];
-    if !matches!(
-        method,
-        "buckling.linear" | "nonlinearStatic" | "soilProfile" | "consolidation1d"
-    ) {
-        return None;
-    }
-    match crate::methods::resolve(method, crate::methods::INPUT_CONTRACT, false) {
+    // The registry decides which methods are experimental; no second list here.
+    match crate::methods::resolve(e.methods[0], crate::methods::INPUT_CONTRACT, false) {
         Ok(_) => None,
         Err(error) => Some(Failure::from(error).1),
     }
@@ -640,7 +659,7 @@ fn anticipate_reference_member_loads(e: &input::Execution) -> Option<Vec<Diagnos
         Ok(contributions) => contributions,
     };
     if let Err(error) = LinearSystem::from_model_with_diaphragms(
-        ReferenceBackend,
+        Backend,
         model_for_system.as_ref(),
         &contributions,
         &e.prescribed,

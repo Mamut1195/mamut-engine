@@ -58,21 +58,92 @@ pub(crate) struct Law {
     pub points: Vec<[f64; 2]>,
     pub mode: String,
 }
+
+/// One law the facade can run: accepted parameters and constructor.
+struct LawEntry {
+    kind: &'static str,
+    parameters: &'static [&'static str],
+    build: fn(&Law) -> EResult<Arc<dyn UniaxialLaw>>,
+}
+
+// Single registry: adding a law here makes it runnable and publishes it in capabilities().
+const LAWS: &[LawEntry] = &[
+    LawEntry {
+        kind: "elastic",
+        parameters: &["E", "rho", "G"],
+        build: |law| Ok(Arc::new(Elastic::new(law.number("E")?)?)),
+    },
+    LawEntry {
+        kind: "steel.bilinear_kinematic",
+        parameters: &["E", "fy", "b"],
+        build: |law| {
+            Ok(Arc::new(SteelBilinearKinematic::new(
+                law.number("E")?,
+                law.number("fy")?,
+                law.number("b")?,
+            )?))
+        },
+    },
+    LawEntry {
+        kind: "multilinear_elastic",
+        parameters: &[],
+        build: |law| {
+            let mode = match law.mode.as_str() {
+                "" | "both" => MultilinearMode::Both,
+                "compression_only" => MultilinearMode::CompressionOnly,
+                "tension_only" => MultilinearMode::TensionOnly,
+                _ => return Err(invalid("Unknown multilinear mode.")),
+            };
+            Ok(Arc::new(MultilinearElastic::new(
+                law.points.iter().map(|p| (p[0], p[1])).collect(),
+                mode,
+            )?))
+        },
+    },
+    LawEntry {
+        kind: "elastic.cubic",
+        parameters: &["E", "C"],
+        build: |law| {
+            Ok(Arc::new(CubicElastic::new(
+                law.number("E")?,
+                law.number("C")?,
+            )?))
+        },
+    },
+];
+
+pub(crate) fn law_kinds() -> Vec<&'static str> {
+    LAWS.iter().map(|entry| entry.kind).collect()
+}
+
 impl Law {
+    fn number(&self, key: &str) -> EResult<f64> {
+        self.parameters
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| *v)
+            .ok_or_else(|| {
+                EngineError::new("ENG-E-0003", format!("Law {}: missing {key}.", self.name))
+            })
+    }
+
     pub fn build(&self) -> EResult<Arc<dyn UniaxialLaw>> {
-        let allowed: &[&str] = match self.kind.as_str() {
-            "" | "elastic" => &["E", "rho", "G"],
-            "elastic.cubic" => &["E", "C"],
-            "steel.bilinear_kinematic" => &["E", "fy", "b"],
-            "multilinear_elastic" => &[],
-            _ => return Err(EngineError::new("ENG-E-0013", "Unsupported law type.")),
+        // Historical inputs omit kind for the elastic law.
+        let kind = if self.kind.is_empty() {
+            "elastic"
+        } else {
+            self.kind.as_str()
         };
+        let entry = LAWS
+            .iter()
+            .find(|entry| entry.kind == kind)
+            .ok_or_else(|| EngineError::new("ENG-E-0013", "Unsupported law type."))?;
         let mut seen = BTreeSet::new();
         for (key, _) in &self.parameters {
             if !seen.insert(key) {
                 return Err(EngineError::new("ENG-E-0002", "Duplicate law parameter."));
             }
-            if !allowed.contains(&key.as_str()) {
+            if !entry.parameters.contains(&key.as_str()) {
                 return Err(invalid("Law parameter is not allowed."));
             }
         }
@@ -80,37 +151,7 @@ impl Law {
         {
             return Err(invalid("points/mode apply only to multilinear_elastic."));
         }
-        let number = |key| {
-            self.parameters
-                .iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| *v)
-                .ok_or_else(|| {
-                    EngineError::new("ENG-E-0003", format!("Law {}: missing {key}.", self.name))
-                })
-        };
-        Ok(match self.kind.as_str() {
-            "" | "elastic" => Arc::new(Elastic::new(number("E")?)?),
-            "elastic.cubic" => Arc::new(CubicElastic::new(number("E")?, number("C")?)?),
-            "steel.bilinear_kinematic" => Arc::new(SteelBilinearKinematic::new(
-                number("E")?,
-                number("fy")?,
-                number("b")?,
-            )?),
-            "multilinear_elastic" => {
-                let mode = match self.mode.as_str() {
-                    "" | "both" => MultilinearMode::Both,
-                    "compression_only" => MultilinearMode::CompressionOnly,
-                    "tension_only" => MultilinearMode::TensionOnly,
-                    _ => return Err(invalid("Unknown multilinear mode.")),
-                };
-                Arc::new(MultilinearElastic::new(
-                    self.points.iter().map(|p| (p[0], p[1])).collect(),
-                    mode,
-                )?)
-            }
-            _ => return Err(invalid("Unresolved law.")),
-        })
+        (entry.build)(self)
     }
 }
 
@@ -130,6 +171,9 @@ pub(crate) struct Spring {
     #[serde(default, deserialize_with = "optional")]
     pub rotation: Option<[[f64; 3]; 3]>,
 }
+/// Spring kinds that `Spring::build` resolves, in publication order.
+pub(crate) const SPRING_KINDS: [&str; 2] = ["spring.linear", "spring.nonlinear"];
+
 impl Spring {
     pub fn build(&self, execution: &Execution) -> EResult<(Dim, Box<dyn Element>)> {
         let connection = match self.nodes.len() {

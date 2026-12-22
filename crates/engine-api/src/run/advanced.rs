@@ -45,7 +45,7 @@ fn check_cancel(cancel: &CancelToken) -> engine_core::EResult<()> {
 fn prepare_mass(
     execution: &input::Execution,
     contributions: &[ElementContribution],
-    system: &mut LinearSystem<ReferenceBackend>,
+    system: &mut LinearSystem<Backend>,
     source: Option<&MassSource>,
     document: &mut Value,
 ) -> Result<(), Failure> {
@@ -89,7 +89,7 @@ fn prepare_mass(
     // forces live only on the system built for the case, so this rebuild drops
     // them. There is no thermal mass formula.
     *system = LinearSystem::from_model_with_diaphragms(
-        ReferenceBackend,
+        Backend,
         &model,
         contributions,
         &execution.prescribed,
@@ -631,7 +631,7 @@ fn table(t: &Table) -> Result<spectrum::TabulatedSpectrum, Failure> {
     )?)
 }
 fn nodes(
-    system: &LinearSystem<ReferenceBackend>,
+    system: &LinearSystem<Backend>,
     global: &[f64],
     reactions: &[engine_assembly::Reaction],
     perturbation: bool,
@@ -658,7 +658,7 @@ fn nodes(
     Ok(by_node.into_iter().map(|(id,(u,p,r))| json!({"id":id.0,"displacements":u,"prescribed_displacements":p,"reactions":r})).collect())
 }
 fn modes_json(
-    system: &LinearSystem<ReferenceBackend>,
+    system: &LinearSystem<Backend>,
     result: &engine_analysis::modal::ModalResults,
 ) -> Result<Vec<Value>, Failure> {
     result.modes.iter().enumerate().map(|(index,m)| Ok(json!({"mode":index+1,

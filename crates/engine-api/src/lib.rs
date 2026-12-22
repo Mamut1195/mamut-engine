@@ -180,22 +180,21 @@ pub fn capabilities() -> Value {
             "validate-report/1": {"emit": true}},
         "validation": "topology",
         "combinations": {"run": true},
-        "elements": ["frame2d.euler_elastic", "frame3d.euler_elastic", "truss2d.linear", "truss3d.linear", "frame2d.winkler", "frame3d.winkler", "spring.linear", "spring.nonlinear"],
-        "laws": ["elastic", "steel.bilinear_kinematic", "multilinear_elastic", "elastic.cubic", "concrete.kent_park"],
+        "elements": run::element_kinds(),
+        "laws": extensions::law_kinds(),
         "end_releases": ["frame2d.euler_elastic", "frame3d.euler_elastic"],
-        "methods": {
-            "linearStatic": {"engine": true, "run": true},
-            "nonlinearStatic": {"engine": true, "run": true},
-            "soilProfile": {"engine": true, "run": true},
-            "consolidation1d": {"engine": true, "run": true},
-            "pDelta": {"engine": true, "run": true},
-            "modal": {"engine": true, "run": true},
-            "responseSpectrum": {"engine": true, "run": true},
-            "buckling.linear": {"engine": true, "run": true}
-        }
+        "methods": {}
     });
     match method_descriptors() {
         Ok(descriptors) => {
+            // Methods selectable in analyses[]; combinations consumes results/1 instead.
+            for descriptor in descriptors
+                .iter()
+                .filter(|d| d.input_schema == "engine-input/1")
+            {
+                capabilities["methods"][&descriptor.workflow.method_id] =
+                    json!({"engine": true, "run": true});
+            }
             capabilities["method_descriptors"] = json!(descriptors);
         }
         Err(error) => {
