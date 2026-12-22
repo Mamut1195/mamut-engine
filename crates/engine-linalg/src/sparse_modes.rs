@@ -9,10 +9,17 @@
 //! M may have zero rows (massless DOFs): `K⁻¹M` recovers their static
 //! displacement, so no condensation is needed.
 //!
+//! In buckling −Kg takes the place of M and may be singular or indefinite. The
+//! operator is also self-adjoint in the K inner product, which needs nothing from
+//! −Kg, and its positive eigenvalues are the positive load factors `1/λ`. A large
+//! frame has many close factors; if the first space does not separate them, K is
+//! replaced with `K + σKg`, still definite for σ below the first factor, which turns
+//! `1/λ` into `1/(λ−σ)`.
+//!
 //! The count of eigenvalues below a cut after the last requested mode comes from
 //! the inertia of `K − σM` and must match. Whatever cannot be guaranteed returns
 //! `None`, and the caller uses the dense path with its diagnostics.
-use crate::modes::{missing_modes, shifted};
+use crate::modes::{missing_modes, refine_load_factors, shifted};
 use crate::reference::jacobi;
 use crate::sparse_ldlt::{candidate, factorize, row, MAX_GROWTH};
 use crate::{finite, DMat, LowestModes, SparseMatrix, SymFactorization, SymMatrix};
@@ -41,52 +48,69 @@ fn dot(a: &[Real], b: &[Real]) -> Real {
     a.iter().zip(b).fold(0.0, |sum, (x, y)| sum + x * y)
 }
 
-/// Indices of rows with mass, or `None` unless M is positive definite on them.
-fn massive_rows(
-    m: &SparseMatrix,
-    check: &mut dyn FnMut() -> EResult<()>,
-) -> EResult<Option<Vec<usize>>> {
-    let n = m.rows();
-    let mut coupled = false;
-    let mut present = vec![false; n];
-    let mut diagonal = vec![0.0; n];
-    for i in 0..n {
-        for (j, value) in row(m, i).filter(|e| e.1 != 0.0) {
+/// Inner product in which the Krylov space is orthonormal.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Metric {
+    /// M, which must be positive definite on its nonzero rows.
+    Mass,
+    /// K: M may be any symmetric matrix, and only its positive side is sought.
+    Stiffness,
+}
+
+/// Indices of the nonzero rows, in ascending order.
+pub(crate) fn nonzero_rows(m: &SparseMatrix) -> Vec<usize> {
+    let mut present = vec![false; m.rows()];
+    for i in 0..m.rows() {
+        for (j, _) in row(m, i).filter(|e| e.1 != 0.0) {
             present[i] = true;
             present[j] = true;
+        }
+    }
+    (0..m.rows()).filter(|&i| present[i]).collect()
+}
+
+/// `true` if M is positive definite on its nonzero rows `massive`.
+fn definite(
+    m: &SparseMatrix,
+    massive: &[usize],
+    check: &mut dyn FnMut() -> EResult<()>,
+) -> EResult<bool> {
+    let n = m.rows();
+    let mut coupled = false;
+    let mut diagonal = vec![0.0; n];
+    for (i, entry) in diagonal.iter_mut().enumerate() {
+        for (j, value) in row(m, i).filter(|e| e.1 != 0.0) {
             if i == j {
-                diagonal[i] = value;
+                *entry = value;
             } else {
                 coupled = true;
             }
         }
     }
-    let massive: Vec<usize> = (0..n).filter(|&i| present[i]).collect();
     if massive.iter().any(|&i| diagonal[i] <= 0.0) {
-        return Ok(None);
+        return Ok(false);
     }
     if coupled {
-        let mut local = vec![0; n];
+        let mut local = vec![None; n];
         for (at, &i) in massive.iter().enumerate() {
-            local[i] = at;
+            local[i] = Some(at);
         }
         let mut offsets = vec![0];
         let (mut columns, mut values) = (Vec::new(), Vec::new());
-        for &i in &massive {
-            for (j, value) in row(m, i).filter(|e| present[e.0]) {
-                columns.push(local[j]);
-                values.push(value);
+        for &i in massive {
+            for (j, value) in row(m, i) {
+                if let Some(at) = local[j] {
+                    columns.push(at);
+                    values.push(value);
+                }
             }
             offsets.push(columns.len());
         }
         let block = SparseMatrix::from_parts(massive.len(), offsets, columns, values);
-        let definite = factorize(&block, MAX_GROWTH, check)?
-            .is_ok_and(|f| f.info().inertia == Some((massive.len(), 0, 0)));
-        if !definite {
-            return Ok(None);
-        }
+        return Ok(factorize(&block, MAX_GROWTH, check)?
+            .is_ok_and(|f| f.info().inertia == Some((massive.len(), 0, 0))));
     }
-    Ok(Some(massive))
+    Ok(true)
 }
 
 /// Ritz pairs in descending `θ`, with their vectors as rows.
@@ -95,16 +119,20 @@ struct Ritz {
     vectors: Vec<Vec<Real>>,
 }
 
-/// Largest `wanted` eigenpairs of `K⁻¹M`; `None` if the space is exhausted first.
+/// Largest `wanted` eigenpairs of `K⁻¹M`. If the space is exhausted first, the
+/// error is the best estimate of the largest one, when there is any.
+/// The basis is orthonormal in `metric`, or in M if absent.
+#[allow(clippy::too_many_arguments)] // One internal caller; the limits are plain numbers.
 fn krylov(
     factor: &dyn SymFactorization,
     m: &SparseMatrix,
+    metric: Option<&SparseMatrix>,
     count: usize,
     wanted: usize,
     block: usize,
     limit: usize,
     check: &mut dyn FnMut() -> EResult<()>,
-) -> EResult<Option<Ritz>> {
+) -> EResult<Result<Ritz, Option<Real>>> {
     let n = m.rows();
     let apply = |mass: &[Vec<Real>], check: &mut dyn FnMut() -> EResult<()>| {
         let cols = mass.len();
@@ -131,23 +159,26 @@ fn krylov(
             product(m, &v)
         })
         .collect();
+    let inner = metric.unwrap_or(m);
     let mut basis: Vec<Vec<Real>> = Vec::new();
-    let mut mass_basis: Vec<Vec<Real>> = Vec::new();
+    // Metric times each basis vector.
+    let mut dual: Vec<Vec<Real>> = Vec::new();
     // Column q of the projection: coefficients of K⁻¹M v_q on the basis.
     let mut projection: Vec<Vec<Real>> = Vec::new();
     let mut candidates = apply(&start, check)?;
     let mut expanded = 0;
     // The small eigenproblem is solved at a geometric sequence of sizes.
     let mut next_check = wanted + block;
+    let mut estimate = None;
     loop {
         let begin = basis.len();
         for (c, mut w) in candidates.into_iter().enumerate() {
             check()?;
-            let original = math::sqrt(dot(&w, &product(m, &w)).max(0.0));
+            let original = math::sqrt(dot(&w, &product(inner, &w)).max(0.0));
             let mut coefficients = vec![0.0; basis.len()];
             // Two passes keep orthogonality at rounding level.
             for _ in 0..2 {
-                for (q, (v, mv)) in basis.iter().zip(&mass_basis).enumerate() {
+                for (q, (v, mv)) in basis.iter().zip(&dual).enumerate() {
                     let h = dot(&w, mv);
                     coefficients[q] += h;
                     for (x, y) in w.iter_mut().zip(v) {
@@ -155,16 +186,16 @@ fn krylov(
                     }
                 }
             }
-            let mass = product(m, &w);
-            let norm = math::sqrt(dot(&w, &mass).max(0.0));
+            let image = product(inner, &w);
+            let norm = math::sqrt(dot(&w, &image).max(0.0));
             if !norm.is_finite() {
-                return Ok(None);
+                return Ok(Err(estimate));
             }
             // A dependent direction adds nothing: the space is already invariant in it.
             if norm > 1e-12 * original {
                 coefficients.push(norm);
                 basis.push(w.iter().map(|x| x / norm).collect());
-                mass_basis.push(mass.iter().map(|x| x / norm).collect());
+                dual.push(image.iter().map(|x| x / norm).collect());
             }
             if begin > 0 {
                 projection[expanded + c] = coefficients;
@@ -181,6 +212,7 @@ fn krylov(
                 }
             }
             let (theta, y) = jacobi(&SymMatrix::new(DMat::new(begin, begin, t)?)?, check)?;
+            estimate = theta.last().copied().filter(|&t| t > 0.0);
             let converged = begin >= wanted
                 && (0..wanted).all(|mode| {
                     let at = begin - 1 - mode;
@@ -215,18 +247,23 @@ fn krylov(
                         x
                     })
                     .collect();
-                return Ok(Some(Ritz {
+                return Ok(Ok(Ritz {
                     theta: theta.into_iter().rev().take(wanted).collect(),
                     vectors,
                 }));
             }
         }
         if basis.len() == begin || basis.len() + block > limit {
-            return Ok(None);
+            return Ok(Err(estimate));
         }
         expanded = begin;
         projection.resize(basis.len(), Vec::new());
-        candidates = apply(&mass_basis[begin..], check)?;
+        candidates = if metric.is_some() {
+            let mass: Vec<_> = basis[begin..].iter().map(|v| product(m, v)).collect();
+            apply(&mass, check)?
+        } else {
+            apply(&dual[begin..], check)?
+        };
     }
 }
 
@@ -235,8 +272,10 @@ pub(crate) fn lowest_modes(
     k: &SymMatrix,
     m: &SymMatrix,
     count: usize,
+    metric: Metric,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<Option<LowestModes>> {
+    let product_matrix = m;
     let (Some(k), Some(m)) = (candidate(k), m.lower()) else {
         return Ok(None);
     };
@@ -244,9 +283,10 @@ pub(crate) fn lowest_modes(
     if count == 0 || m.rows() != n {
         return Ok(None);
     }
-    let Some(massive) = massive_rows(m, check)? else {
+    let massive = nonzero_rows(m);
+    if metric == Metric::Mass && !definite(m, &massive, check)? {
         return Ok(None);
-    };
+    }
     // The projection must stay well below the full space to be worthwhile.
     if massive.len() < 4 * (count + 1) {
         return Ok(None);
@@ -263,11 +303,63 @@ pub(crate) fn lowest_modes(
     }
     // Wide structures have many close modes and need a larger space. The second
     // attempt allows it: it is still far cheaper than the full spectrum.
-    for (block, per_mode) in [(4, 10), (12, 60)] {
+    let attempts: &[(usize, usize)] = match metric {
+        Metric::Mass => &[(4, 10), (12, 60)],
+        Metric::Stiffness => &[(4, 10), (4, 40), (12, 60)],
+    };
+    let mut factor = factor;
+    // Shift σ and `K − σM`, whose factor is `factor`.
+    let mut moved: Option<(Real, SparseMatrix)> = None;
+    for &(block, per_mode) in attempts {
         let limit = massive.len().min(per_mode * (count + 1) + 8 * block);
-        let Some(ritz) = krylov(&factor, m, count, count + 1, block, limit, check)? else {
-            continue;
+        let (shift, matrix) = moved.as_ref().map_or((0.0, k), |(shift, m)| (*shift, m));
+        let found = krylov(
+            &factor,
+            m,
+            (metric == Metric::Stiffness).then_some(matrix),
+            count,
+            count + 1,
+            block,
+            limit,
+            check,
+        )?;
+        let mut ritz = match found {
+            Ok(ritz) => ritz,
+            Err(estimate) => {
+                if let (Metric::Stiffness, None, Some(theta)) = (metric, &moved, estimate) {
+                    // A Ritz value never exceeds the largest 1/λ, so 1/θ is not below
+                    // the first factor: the inertia decides whether σ is.
+                    for fraction in [0.9, 0.7, 0.4] {
+                        let sigma = fraction / theta;
+                        let matrix = shifted(k, m, sigma)?;
+                        if let Ok(f) = factorize(&matrix, MAX_GROWTH, check)? {
+                            if f.info().inertia == Some((n, 0, 0)) {
+                                factor = f;
+                                moved = Some((sigma, matrix));
+                                break;
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
         };
+        if metric == Metric::Stiffness {
+            let mut start = DMat::zeros(n, count)?;
+            for (col, x) in ritz.vectors.iter().enumerate() {
+                for (i, &value) in x.iter().enumerate() {
+                    start.values[i * count + col] = value;
+                }
+            }
+            let (values, shapes) = refine_load_factors(&factor, product_matrix, start, check)?;
+            for (col, value) in values.iter().enumerate() {
+                ritz.theta[col] = 1.0 / value;
+                for (i, x) in ritz.vectors[col].iter_mut().enumerate() {
+                    *x = shapes.values()[i * count + col];
+                }
+            }
+        }
+        let factors: Vec<Real> = ritz.theta.iter().map(|t| shift + 1.0 / t).collect();
         let mut vectors = DMat::zeros(n, count)?;
         // Largest φᵀ diag(K) φ: converts a relative error of K into one of λ.
         let mut sensitivity: Real = 0.0;
@@ -289,8 +381,7 @@ pub(crate) fn lowest_modes(
             sensitivity = sensitivity.max(weighted);
         }
         finite(&vectors.values)?;
-        let last = 1.0 / ritz.theta[count - 1];
-        let next = 1.0 / ritz.theta[count];
+        let (last, next) = (factors[count - 1], factors[count]);
         let separated = next > last * (1.0 + 2e-7);
         let cuts = if separated {
             [0.5, 0.35, 0.65, 0.2, 0.8].map(|f| last + f * (next - last))
@@ -324,7 +415,7 @@ pub(crate) fn lowest_modes(
             return Err(missing_modes(sigma, found, count));
         }
         return Ok(Some(LowestModes {
-            eigenvalues: ritz.theta[..count].iter().map(|t| 1.0 / t).collect(),
+            eigenvalues: factors[..count].to_vec(),
             vectors,
             rigid_mode_count: 0,
         }));

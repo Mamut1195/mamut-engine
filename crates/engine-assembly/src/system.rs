@@ -347,23 +347,21 @@ impl<B: LinAlgBackend> LinearSystem<B> {
     ///
     /// Kg is the assembled reference matrix, or the producer evaluation at
     /// [`Self::set_geometric_reference`], without changing accepted or trial
-    /// state. The dense solver requires a positive definite metric, so the
-    /// problem is rewritten `K φ = λ (−Kg) φ`. Identically zero rows of −Kg
-    /// (axial DOFs, members without geometric stiffness) are condensed with
-    /// the same Guyan path as zero-mass rows. Diagnostics stay
-    /// ENG-E-0006 and ENG-E-0014. The shared solver text says "mass" for the
-    /// modal problem and is left unchanged; this call replaces that wording
-    /// and names the metric −Kg. The same replacement applies to the Cholesky
-    /// sentence ENG-E-0010 that says the mass is not positive definite.
-    /// A negative diagonal of −Kg, or a zero Kg when `count > 0`, is
-    /// ENG-E-0010: the reference load is not a compression metric.
-    /// An indefinite −Kg with no negative diagonal still fails in the
-    /// Cholesky of that metric (ENG-E-0010 or ENG-E-0006). No shift and no
-    /// second eigensolver are introduced. `count = 0` returns an empty
-    /// spectrum and does not require a definite metric.
-    /// Returned λ are ascending. A numerically zero factor is a mechanism or
-    /// rigid mode of K, counted in [`engine_linalg::LowestModes::rigid_mode_count`].
-    /// Shapes are orthonormal in −Kg and live in the free reduced coordinates.
+    /// state. The problem is `K φ = λ (−Kg) φ`. With K positive definite, K is the
+    /// metric and −Kg may be singular or indefinite: an inclined column, whose axial
+    /// direction is in no single row, or a frame with some members in tension.
+    /// ENG-E-0010 if fewer than `count` factors are positive.
+    ///
+    /// If K has mechanisms, −Kg is the metric and must be definite. Its identically
+    /// zero rows are condensed with the same Guyan path as zero-mass rows, and a
+    /// negative diagonal is ENG-E-0010. The shared solver text says "mass" for the
+    /// modal problem; this call replaces that wording and names −Kg. A numerically
+    /// zero factor is a mechanism or rigid mode of K, counted in
+    /// [`engine_linalg::LowestModes::rigid_mode_count`].
+    ///
+    /// A zero Kg with `count > 0` is ENG-E-0010. `count = 0` returns an empty
+    /// spectrum. Returned λ are ascending. Shapes are orthonormal in −Kg and live in
+    /// the free reduced coordinates.
     pub fn buckling_modes(&mut self, count: usize) -> EResult<engine_linalg::LowestModes> {
         self.buckling_modes_with_check(count, &mut || Ok(()))
     }
@@ -396,6 +394,17 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 "Buckling: reference Kg is zero, so K + λ Kg has no finite load factor.",
             ));
         }
+        // With K positive definite nothing is asked of −Kg: a direction it does not
+        // load, or a member in tension, has no positive factor of its own.
+        match self
+            .backend
+            .lowest_load_factors_with_check(&k, &metric, count, check)
+        {
+            Ok(Some(spectrum)) => return Ok(spectrum),
+            Ok(None) => {}
+            Err(e) => return Err(self.translate_solver_error(e)),
+        }
+        // K has mechanisms: its zero factors are found with −Kg as the metric.
         for t in &entries {
             if t.row == t.col && t.value < 0.0 {
                 let i = t.row;
@@ -416,12 +425,6 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             }
         }
         let mut solve = || -> EResult<engine_linalg::LowestModes> {
-            if let Some(spectrum) = self
-                .backend
-                .sparse_lowest_modes_with_check(&k, &metric, count, check)?
-            {
-                return Ok(spectrum);
-            }
             if let Some(reduction) =
                 engine_linalg::guyan_condense_with_check(&mut self.backend, &k, &metric, check)?
             {

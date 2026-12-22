@@ -9,10 +9,11 @@
 //! free DOFs. Global shapes are homogeneous perturbations `u = T_f φ`, with
 //! zeros at prescribed DOFs, including settlements.
 //!
-//! Zero rows of `−Kg` are condensed. A negative diagonal of `−Kg`, a zero
-//! reference `Kg`, or an indefinite metric is rejected. There is no load
-//! shift and no second eigensolver. Mechanisms of `K` remain explicit zero
-//! factors. The accepted and trial states are left unchanged.
+//! With `K` positive definite, `−Kg` may be singular or indefinite: only the
+//! positive factors are returned. If `K` has mechanisms they remain explicit zero
+//! factors, and `−Kg` must then be definite on its nonzero rows. A zero reference
+//! `Kg`, or one that compresses nothing, is rejected. There is no load shift.
+//! The accepted and trial states are left unchanged.
 //!
 //! Derivation and the four Euler cases: `provenance/ENG-ANL-006.md`.
 
@@ -51,7 +52,7 @@ impl BucklingLinear {
     ///
     /// Does not modify accepted or trial state. `count = 0` returns an empty
     /// list and does not require a definite geometric metric.
-    /// ENG-E-0010: zero Kg, a tension metric, or `count` above the free order.
+    /// ENG-E-0010: zero Kg, or fewer than `count` positive factors.
     /// ENG-E-0006, ENG-E-0010, and ENG-E-0014 that come from the shared metric
     /// solver name −Kg. The modal wording that says "mass" is not reused.
     /// ENG-E-0007: incomplete spectrum. ENG-E-0008:

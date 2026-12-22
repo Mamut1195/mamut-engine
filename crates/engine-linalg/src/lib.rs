@@ -241,6 +241,21 @@ pub trait LinAlgBackend {
         check()?;
         Ok(None)
     }
+    /// Lowest positive `λ` of `Kφ=λBφ`, with K positive definite and B any symmetric
+    /// matrix, as in buckling with B = −Kg. Same completeness check as
+    /// [`Self::lowest_modes`]; shapes satisfy `φᵢᵀBφⱼ=δᵢⱼ`.
+    ///
+    /// `None` if K is not positive definite. ENG-E-0010 for different orders or if
+    /// fewer than `count` positive values exist; ENG-E-0007 for an incomplete group.
+    fn lowest_load_factors_with_check(
+        &mut self,
+        k: &SymMatrix,
+        b: &SymMatrix,
+        count: usize,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Option<LowestModes>> {
+        modes::lowest_load_factors(self, k, b, count, check)
+    }
     /// Cooperative mode selection, including normalization and the Sturm check.
     fn lowest_modes_with_check(
         &mut self,

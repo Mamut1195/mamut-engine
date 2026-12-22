@@ -1,6 +1,8 @@
 //! Dense modes and completeness checking by inertia, without regularization.
 use crate::sparse_ldlt::row;
-use crate::{finite, invalid, size, DMat, LinAlgBackend, SparseMatrix, SymMatrix};
+use crate::{
+    finite, invalid, size, DMat, LinAlgBackend, SparseMatrix, SymFactorization, SymMatrix,
+};
 use engine_core::{EResult, EngineError, Real};
 
 /// Lowest modes of `Kφ=λMφ`, with positive definite mass.
@@ -214,4 +216,188 @@ pub(crate) fn lowest_modes_with_check<B: LinAlgBackend + ?Sized>(
         vectors,
         rigid_mode_count,
     })
+}
+
+/// Dense path of [`LinAlgBackend::lowest_load_factors_with_check`].
+///
+/// Solves `Bφ=μKφ`, whose metric K is the definite matrix, and keeps `λ=1/μ` for
+/// the largest μ. A direction without geometric stiffness gives μ=0, not an error.
+pub(crate) fn lowest_load_factors<B: LinAlgBackend + ?Sized>(
+    backend: &mut B,
+    k: &SymMatrix,
+    b: &SymMatrix,
+    count: usize,
+    check: &mut dyn FnMut() -> EResult<()>,
+) -> EResult<Option<LowestModes>> {
+    check()?;
+    let n = k.order();
+    size(n, b.order())?;
+    match backend.symmetric_inertia_with_check(k, check) {
+        Ok(inertia) if inertia == (n, 0, 0) => {}
+        Ok(_) => return Ok(None),
+        Err(error) if error.code == "ENG-E-0006" => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let all = backend.generalized_eigen_with_check(b, k, check)?;
+    if all.eigenvalues.len() != n || all.vectors.rows() != n || all.vectors.cols() != n {
+        return Err(incomplete(
+            "MISSING MODES: backend did not return the complete dense spectrum.",
+        ));
+    }
+    let scale = all.eigenvalues.iter().fold(0.0_f64, |s, v| s.max(v.abs()));
+    let zero_tol = 128.0 * Real::EPSILON * (n as Real) * scale;
+    let positive = all.eigenvalues.iter().filter(|&&v| v > zero_tol).count();
+    if positive < count {
+        return Err(invalid(&format!(
+            "Load factors: {count} requested, but only {positive} are positive."
+        )));
+    }
+    // One more factor, when it exists, places the Sturm cut away from the last one.
+    let taken = positive.min(count + 1);
+    let mut start = DMat::zeros(n, taken)?;
+    for row in 0..n {
+        for mode in 0..taken {
+            start.values[row * taken + mode] = all.vectors.values()[row * n + n - 1 - mode];
+        }
+    }
+    let factor = backend.factorize_with_check(k, check)?;
+    let (mut eigenvalues, shapes) = refine_load_factors(factor.as_ref(), b, start, check)?;
+    if let Some(&last) = count.checked_sub(1).and_then(|i| eigenvalues.get(i)) {
+        let sigma = match eigenvalues.get(count) {
+            Some(&next) if next > last * (1.0 + 2e-7) => last + 0.5 * (next - last),
+            Some(_) => last * (1.0 + 1e-7),
+            None => 2.0 * last,
+        };
+        let found = count_with_valid_mass(backend, k, b, sigma, check)?;
+        if found != count {
+            return Err(missing_modes(sigma, found, count));
+        }
+    }
+    eigenvalues.truncate(count);
+    let mut vectors = DMat::zeros(n, count)?;
+    for row in 0..n {
+        let from = row * taken;
+        vectors.values[row * count..(row + 1) * count]
+            .copy_from_slice(&shapes.values()[from..from + count]);
+    }
+    Ok(Some(LowestModes {
+        eigenvalues,
+        vectors,
+        rigid_mode_count: 0,
+    }))
+}
+
+/// Two steps of subspace iteration with `K⁻¹B` on approximate shapes, as columns.
+///
+/// The K inner product cancels large terms, so it loses the digits that separate K
+/// from its softest mode. Here K only enters through its solve, and each value is a
+/// quotient in B, `(Bφ)ᵀK⁻¹(Bφ)/φᵀBφ`, whose error is quadratic in that of φ.
+/// Returns ascending `λ` and shapes with `φᵢᵀBφⱼ=δᵢⱼ`, whose dominant component
+/// among the nonzero rows of B is positive, the last one on ties.
+pub(crate) fn refine_load_factors(
+    factor: &dyn SymFactorization,
+    b: &SymMatrix,
+    mut shapes: DMat,
+    check: &mut dyn FnMut() -> EResult<()>,
+) -> EResult<(Vec<Real>, DMat)> {
+    let (n, count) = (shapes.rows(), shapes.cols());
+    let mut eigenvalues = crate::alloc_vec(count, 0.0)?;
+    if count == 0 {
+        return Ok((eigenvalues, shapes));
+    }
+    // Lower triangle of the projection aᵀc, mirrored.
+    let project = |a: &DMat, c: &DMat| -> EResult<SymMatrix> {
+        let mut out = DMat::zeros(count, count)?;
+        for i in 0..count {
+            for j in 0..=i {
+                let sum = (0..n).fold(0.0, |sum, row| {
+                    sum + a.values()[row * count + i] * c.values()[row * count + j]
+                });
+                out.values[i * count + j] = sum;
+                out.values[j * count + i] = sum;
+            }
+        }
+        finite(&out.values)?;
+        SymMatrix::new(out)
+    };
+    for _ in 0..2 {
+        check()?;
+        let loads = columns_product(b, &shapes)?;
+        let solved = factor.solve_with_check(&loads, check)?;
+        let small = crate::ReferenceBackend.generalized_eigen_with_check(
+            &project(&loads, &solved)?,
+            &project(&loads, &shapes)?,
+            check,
+        )?;
+        for row in 0..n {
+            for mode in 0..count {
+                let at = count - 1 - mode;
+                shapes.values[row * count + mode] = (0..count).fold(0.0, |sum, j| {
+                    sum + solved.values()[row * count + j] * small.vectors.values()[j * count + at]
+                });
+            }
+        }
+        for (mode, value) in eigenvalues.iter_mut().enumerate() {
+            *value = 1.0 / small.eigenvalues[count - 1 - mode];
+        }
+    }
+    finite(&eigenvalues)?;
+    let loads = columns_product(b, &shapes)?;
+    let loaded = match b.lower() {
+        Some(lower) => crate::sparse_modes::nonzero_rows(lower),
+        None => (0..n).collect(),
+    };
+    for mode in 0..count {
+        let at = |row: usize| row * count + mode;
+        let norm = (0..n).fold(0.0, |sum, row| {
+            sum + shapes.values[at(row)] * loads.values()[at(row)]
+        });
+        let dominant = loaded.iter().fold(0.0_f64, |best, &row| {
+            let value = shapes.values[at(row)];
+            if value.abs() >= best.abs() {
+                value
+            } else {
+                best
+            }
+        });
+        let root = engine_core::math::sqrt(norm);
+        let divisor = if dominant < 0.0 { -root } else { root };
+        for row in 0..n {
+            shapes.values[at(row)] /= divisor;
+        }
+    }
+    finite(&shapes.values)?;
+    Ok((eigenvalues, shapes))
+}
+
+fn columns_product(b: &SymMatrix, x: &DMat) -> EResult<DMat> {
+    let (n, count) = (x.rows(), x.cols());
+    let mut out = DMat::zeros(n, count)?;
+    let mut add = |i: usize, j: usize, value: Real| {
+        for c in 0..count {
+            out.values[i * count + c] += value * x.values()[j * count + c];
+        }
+    };
+    match b.lower() {
+        Some(lower) => {
+            for i in 0..n {
+                for (j, value) in row(lower, i) {
+                    add(i, j, value);
+                    if i != j {
+                        add(j, i, value);
+                    }
+                }
+            }
+        }
+        None => {
+            let values = b.try_dense()?.values();
+            for i in 0..n {
+                for j in 0..n {
+                    add(i, j, values[i * n + j]);
+                }
+            }
+        }
+    }
+    finite(&out.values)?;
+    Ok(out)
 }

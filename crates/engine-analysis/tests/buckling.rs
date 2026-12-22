@@ -387,9 +387,9 @@ fn zero_metric_row_names_geometric_stiffness_not_mass() {
 }
 
 #[test]
-fn indefinite_geometric_metric_names_minus_kg_not_mass() {
+fn indefinite_geometric_metric_returns_the_positive_factor() -> EResult<()> {
     // -Kg = [[1, 2], [2, 1]] has positive diagonals and a negative eigenvalue.
-    // Cholesky rejects it. The shared sentence names mass; buckling must name -Kg.
+    // det(K − λ(−Kg)) = 6 − 5λ − 3λ² has one positive root.
     let element = ElementContribution {
         location: vec![DofIndex(1), DofIndex(2)],
         stiffness: DMat::new(2, 2, vec![2.0, 0.0, 0.0, 3.0]).unwrap(),
@@ -398,12 +398,15 @@ fn indefinite_geometric_metric_names_minus_kg_not_mass() {
         geometric: Some(DMat::new(2, 2, vec![-1.0, -2.0, -2.0, -1.0]).unwrap()),
         loads: vec![],
     };
-    let mut system =
-        LinearSystem::from_model(ReferenceBackend, &free_uy_rz(), &[element], &[]).unwrap();
-    let error = BucklingLinear::run(&mut system, 1).unwrap_err();
+    let mut system = LinearSystem::from_model(ReferenceBackend, &free_uy_rz(), &[element], &[])?;
+    let found = BucklingLinear::run(&mut system, 1)?;
+    let expected = (engine_core::math::sqrt(97.0) - 5.0) / 6.0;
+    assert!((found.modes[0].eigenvalue / expected - 1.0).abs() < 1e-14);
+    // φᵀ(−Kg)φ = 1.
+    let [a, b] = [found.modes[0].free_shape[0], found.modes[0].free_shape[1]];
+    assert!((a * a + 4.0 * a * b + b * b - 1.0).abs() < 1e-14);
+    let error = BucklingLinear::run(&mut system, 2).unwrap_err();
     assert_eq!(error.code, "ENG-E-0010");
-    assert!(error
-        .message
-        .starts_with("Buckling: -Kg is not positive definite, DOF "));
-    names_geometric_metric(&error);
+    assert!(error.message.contains("only 1 are positive"));
+    Ok(())
 }
