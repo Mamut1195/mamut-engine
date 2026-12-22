@@ -284,7 +284,8 @@ impl EngineCli {
         if stderr.failed() {
             return report_failure(FailureKind::Internal, operation, None, &mut stderr);
         }
-        let state = state.borrow();
+        let mut state = state.borrow_mut();
+        let results = std::mem::take(&mut state.results);
         let (result, document) = match result {
             Ok(()) => (Ok(()), None),
             Err(error) => {
@@ -324,7 +325,14 @@ impl EngineCli {
         };
         envelope["exitCode"] = json!(code);
         // The sealed manifest and its recordFingerprint are not changed.
-        envelope["engineResults"] = json!(state.results);
+        let results: Result<Vec<Value>, _> = results
+            .into_iter()
+            .map(|text| serde_json::from_str(&text))
+            .collect();
+        let Ok(results) = results else {
+            return report_failure(FailureKind::Internal, operation, None, &mut stderr);
+        };
+        envelope["engineResults"] = Value::Array(results);
         if writeln!(stdout, "{envelope}").is_err() {
             return report_failure(FailureKind::Internal, operation, None, &mut stderr);
         }
@@ -586,7 +594,8 @@ fn identity() -> CliIdentity {
 struct State {
     // MCP supplies its own frames: do not retain documents between calls.
     capture_results: bool,
-    results: Vec<Value>,
+    // Text, not trees: a tree takes several times the memory of the document.
+    results: Vec<String>,
     warning: bool,
     failure: Option<(FailureKind, Option<Value>)>,
 }
@@ -642,7 +651,7 @@ struct EngineMethod<'a> {
 }
 
 impl EngineMethod<'_> {
-    fn execute(&self) -> Result<(Status, Value), FailureKind> {
+    fn execute(&self) -> Result<(Status, Value, String), FailureKind> {
         if self.control.sync() {
             return Err(FailureKind::Cancelled);
         }
@@ -659,16 +668,16 @@ impl EngineMethod<'_> {
                 .map_err(api_failure)?;
             let diagnostics = engine_api::localize_diagnostics(diagnostics, self.lang);
             let status = diagnostic_status(&diagnostics);
-            Ok((
-                status,
-                json!({"operation":"validate", "status":status, "diagnostics":diagnostics}),
-            ))
+            let report =
+                json!({"operation":"validate", "status":status, "diagnostics":diagnostics});
+            let text = report.to_string();
+            Ok((status, report, text))
         } else {
             let outcome =
                 engine_api::run(&input, &self.control.token, progress).localized(self.lang);
             let document =
                 serde_json::from_str(&outcome.document).map_err(|_| FailureKind::Internal)?;
-            Ok((outcome.status, document))
+            Ok((outcome.status, document, outcome.document))
         }
     }
 }
@@ -678,7 +687,7 @@ impl Method for EngineMethod<'_> {
         let result = self.execute();
         let mut state = self.state.borrow_mut();
         match result {
-            Ok((status, document)) => {
+            Ok((status, document, text)) => {
                 if let Some(kind) = failure_kind(status) {
                     if state.capture_results {
                         state.failure = Some((kind, Some(document)));
@@ -687,7 +696,7 @@ impl Method for EngineMethod<'_> {
                 } else {
                     if state.capture_results {
                         state.warning |= status == Status::Warning;
-                        state.results.push(document.clone());
+                        state.results.push(text);
                     }
                     // Workflow fingerprints cover codes and data, excluding message text.
                     // Keep the complete localized document in state.results for engineResults.
