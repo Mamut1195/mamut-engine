@@ -76,6 +76,9 @@ for fixture in crates/engine-api/fixtures/input/valid/*.json \
     cargo run --offline --locked --quiet -p mamut-engine-py --example facade_reference -- \
         "$fixture" > "$scratch/references/${fixture##*/}"
 done
+# The Rust parity test exports the references test_parity_matrix.py requires.
+MAMUT_PARITY_REFERENCES="$scratch/parity-references" \
+    cargo test --offline --locked --quiet -p engine-wasm --test parity_matrix
 
 "$python" -I -m venv "$scratch/consumer"
 venv="$scratch/consumer"
@@ -85,6 +88,7 @@ venv="$scratch/consumer"
     export PATH="$venv/bin"
     unset PYTHONPATH PYTHONHOME
     export MAMUT_RUST_REFERENCES="$scratch/references"
+    export MAMUT_PARITY_REFERENCES="$scratch/parity-references"
     export MAMUT_RUST_REFERENCE="$scratch/references/cantilever-linear-static.json"
     "$venv/bin/python" -I -m pip install --no-index --no-deps --no-cache-dir \
         "$scratch/dist/$wheel_name"

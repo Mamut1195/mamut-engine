@@ -15,6 +15,8 @@ raw="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/engine_wasm.wasm"
 "$wasm_bindgen" "$raw" --target web --out-dir "$pkg/web"
 "$wasm_bindgen" "$raw" --target nodejs --out-dir "$pkg/node"
 printf '{"type":"module"}\n' > "$pkg/web/package.json"
+# The nodejs output is CommonJS; the crate's package.json declares ES modules.
+printf '{"type":"commonjs"}\n' > "$pkg/node/package.json"
 cargo run --offline --locked --release -p engine-wasm --example v1_native > "$pkg/v1.json"
 "$node_bin" crates/engine-wasm/js/test-node.mjs
 report="$pkg/size-report.md"
