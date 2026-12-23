@@ -83,3 +83,17 @@ Ahora LDLᵀ actualiza solo el triángulo inferior por filas, y Jacobi recuerda 
 **Pandeo.** `−Kg` se guarda dispersa y se intenta primero la misma ruta de modos que en modal. Si `−Kg` no es definida positiva en sus filas no nulas, se usa la ruta densa de antes.
 
 **Contraste.** Una matriz de rigidez de pórtico 3D escrita aparte, resuelta con SciPy (biblioteca numérica general, no un programa de estructuras), da los mismos resultados en modelos propios de 1 000 a 6 400 nudos, con una torre de 60 pisos: desplazamientos y valores propios con diferencia relativa menor que 1e-11. El script no entra en el repositorio.
+
+## 8. Grupos de modos casi iguales
+
+En un edificio de plantas iguales, cada modo de una losa se repite casi igual en todas ellas. El espacio de `K⁻¹M` no separa un grupo así: con 20 pisos y 3 405 nudos, 20 modos tardaban 3 s y 24 no habían terminado a los 13 s, casi todo en el problema proyectado.
+
+**Tramos.** Se guardan los modos ya convergidos. En σ, un poco por encima de la primera estimación que falta, se factoriza `K − σM` y se itera con `(K − σM)⁻¹M`. Sus valores `1/(λ−σ)` separan los modos próximos a σ aunque entre sí sean casi iguales. El espacio se mantiene M-ortogonal a los modos guardados, así que solo aparecen los que faltan, también si están repetidos.
+
+**Cuándo termina.** La inercia de `K − σM` da cuántos modos hay por debajo de σ. Se sigue hasta tener todos esos, y tantos como se piden. Después se aplica el mismo recuento de siempre, con otra matriz, en un corte tras el último modo. Si algo no cuadra se vuelve al camino anterior.
+
+**Factor indefinido.** `K − σM` se factoriza sin intercambios. Se acepta un crecimiento de hasta 1e4, porque la solución se refina y el recuento final no usa ese factor. Los crecimientos medidos fueron de 19 a 3 300. Con más, se prueba otro σ.
+
+**Comprobación.** Plantas iguales de `p × q` unidas por muelles blandos `s`: `λ = μ_ab + s (2 − 2 cos(cπ/(N+1)))`, grupos de N modos exactos. Con N = 60 y cortes dentro del grupo, 1e-11 relativo. El edificio de 20 pisos da ahora 24 modos en 6 s, 40 en 14 s y 60 en 24 s.
+
+Los modelos que ya convergían en el primer espacio no cambian.

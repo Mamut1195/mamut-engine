@@ -16,6 +16,11 @@
 //! replaced with `K + σKg`, still definite for σ below the first factor, which turns
 //! `1/λ` into `1/(λ−σ)`.
 //!
+//! Equal stories give the mass problem the same trouble: the modes of their floors are
+//! almost repeated, by the dozen. [`Slices`] keeps the modes already found, moves to
+//! `(K − σM)⁻¹M` with σ at the first one that is missing, and looks for the nearest ones
+//! M-orthogonal to those. The inertia of `K − σM` says how many there are below σ.
+//!
 //! The count of eigenvalues below a cut after the last requested mode comes from
 //! the inertia of `K − σM` and must match. Whatever cannot be guaranteed returns
 //! `None`, and the caller uses the dense path with its diagnostics.
@@ -26,6 +31,9 @@ use crate::{finite, DMat, LowestModes, SparseMatrix, SymFactorization, SymMatrix
 use engine_core::math;
 use engine_core::{EResult, Real};
 
+/// Growth accepted in the indefinite `K − σM`. Its solutions are refined, and the count of
+/// modes is checked again with another matrix.
+const SHIFTED_GROWTH: Real = 1e4;
 /// Accepted `‖K⁻¹Mφ − θφ‖_M / θ` for each requested mode.
 const TOLERANCE: Real = 1e-11;
 /// The mode after the last one only locates the Sturm cut.
@@ -113,26 +121,63 @@ fn definite(
     Ok(true)
 }
 
-/// Ritz pairs in descending `θ`, with their vectors as rows.
+/// Ritz pairs of a Krylov space, in ascending `θ`.
 struct Ritz {
     theta: Vec<Real>,
-    vectors: Vec<Vec<Real>>,
+    /// `‖Aφ − θφ‖` of each pair.
+    residuals: Vec<Real>,
+    basis: Vec<Vec<Real>>,
+    /// Coefficients on the basis, one pair per column.
+    coefficients: DMat,
 }
 
-/// Largest `wanted` eigenpairs of `K⁻¹M`. If the space is exhausted first, the
-/// error is the best estimate of the largest one, when there is any.
-/// The basis is orthonormal in `metric`, or in M if absent.
+impl Ritz {
+    fn converged(&self, at: usize, tolerance: Real) -> bool {
+        self.residuals[at] <= tolerance * self.theta[at].abs()
+    }
+
+    fn vector(&self, at: usize) -> Vec<Real> {
+        let mut x = vec![0.0; self.basis[0].len()];
+        for (q, v) in self.basis.iter().enumerate().take(self.theta.len()) {
+            let factor = self.coefficients.values()[q * self.theta.len() + at];
+            for (out, value) in x.iter_mut().zip(v) {
+                *out += factor * value;
+            }
+        }
+        x
+    }
+
+    /// Whether the `count` pairs of largest `θ`, and roughly the next one, have converged.
+    fn has_largest(&self, count: usize) -> bool {
+        let size = self.theta.len();
+        size > count
+            && (0..=count).all(|mode| {
+                let at = size - 1 - mode;
+                let tolerance = if mode < count {
+                    TOLERANCE
+                } else {
+                    NEXT_TOLERANCE
+                };
+                self.theta[at] > 0.0 && self.converged(at, tolerance)
+            })
+    }
+}
+
+/// Eigenpairs of `K⁻¹M` until `done`, or the last ones computed before `limit`; none if they
+/// are not finite. The basis is orthonormal in `metric`, or in M if absent, and M-orthogonal
+/// to `locked`: vectors and their products with M.
 #[allow(clippy::too_many_arguments)] // One internal caller; the limits are plain numbers.
 fn krylov(
     factor: &dyn SymFactorization,
     m: &SparseMatrix,
     metric: Option<&SparseMatrix>,
-    count: usize,
-    wanted: usize,
+    locked: &[(Vec<Real>, Vec<Real>)],
+    first_check: usize,
     block: usize,
     limit: usize,
+    done: &dyn Fn(&Ritz) -> bool,
     check: &mut dyn FnMut() -> EResult<()>,
-) -> EResult<Result<Ritz, Option<Real>>> {
+) -> EResult<Option<Ritz>> {
     let n = m.rows();
     let apply = |mass: &[Vec<Real>], check: &mut dyn FnMut() -> EResult<()>| {
         let cols = mass.len();
@@ -168,8 +213,8 @@ fn krylov(
     let mut candidates = apply(&start, check)?;
     let mut expanded = 0;
     // The small eigenproblem is solved at a geometric sequence of sizes.
-    let mut next_check = wanted + block;
-    let mut estimate = None;
+    let mut next_check = first_check;
+    let mut last = None;
     loop {
         let begin = basis.len();
         for (c, mut w) in candidates.into_iter().enumerate() {
@@ -178,6 +223,12 @@ fn krylov(
             let mut coefficients = vec![0.0; basis.len()];
             // Two passes keep orthogonality at rounding level.
             for _ in 0..2 {
+                for (v, mv) in locked {
+                    let h = dot(&w, mv);
+                    for (x, y) in w.iter_mut().zip(v) {
+                        *x -= h * y;
+                    }
+                }
                 for (q, (v, mv)) in basis.iter().zip(&dual).enumerate() {
                     let h = dot(&w, mv);
                     coefficients[q] += h;
@@ -189,7 +240,7 @@ fn krylov(
             let image = product(inner, &w);
             let norm = math::sqrt(dot(&w, &image).max(0.0));
             if !norm.is_finite() {
-                return Ok(Err(estimate));
+                return Ok(last);
             }
             // A dependent direction adds nothing: the space is already invariant in it.
             if norm > 1e-12 * original {
@@ -212,10 +263,8 @@ fn krylov(
                 }
             }
             let (theta, y) = jacobi(&SymMatrix::new(DMat::new(begin, begin, t)?)?, check)?;
-            estimate = theta.last().copied().filter(|&t| t > 0.0);
-            let converged = begin >= wanted
-                && (0..wanted).all(|mode| {
-                    let at = begin - 1 - mode;
+            let residuals = (0..begin)
+                .map(|at| {
                     let mut residual = 0.0;
                     for p in begin..basis.len() {
                         let mut r = 0.0;
@@ -226,35 +275,26 @@ fn krylov(
                         }
                         residual += r * r;
                     }
-                    let tolerance = if mode < count {
-                        TOLERANCE
-                    } else {
-                        NEXT_TOLERANCE
-                    };
-                    theta[at] > 0.0 && math::sqrt(residual) <= tolerance * theta[at]
-                });
-            if converged {
-                let vectors = (0..count)
-                    .map(|mode| {
-                        let at = begin - 1 - mode;
-                        let mut x = vec![0.0; n];
-                        for (q, v) in basis.iter().enumerate().take(begin) {
-                            let factor = y.values()[q * begin + at];
-                            for (out, value) in x.iter_mut().zip(v) {
-                                *out += factor * value;
-                            }
-                        }
-                        x
-                    })
-                    .collect();
-                return Ok(Ok(Ritz {
-                    theta: theta.into_iter().rev().take(wanted).collect(),
-                    vectors,
-                }));
+                    math::sqrt(residual)
+                })
+                .collect();
+            let mut ritz = Ritz {
+                theta,
+                residuals,
+                basis: Vec::new(),
+                coefficients: y,
+            };
+            if done(&ritz) || basis.len() == begin || basis.len() + block > limit {
+                ritz.basis = basis;
+                return Ok(Some(ritz));
             }
+            last = Some(ritz);
         }
         if basis.len() == begin || basis.len() + block > limit {
-            return Ok(Err(estimate));
+            return Ok(last.map(|mut ritz| {
+                ritz.basis = basis;
+                ritz
+            }));
         }
         expanded = begin;
         projection.resize(basis.len(), Vec::new());
@@ -264,6 +304,127 @@ fn krylov(
         } else {
             apply(&dual[begin..], check)?
         };
+    }
+}
+
+/// Modes found around several shifts, for groups that one Krylov space cannot separate.
+struct Slices<'a> {
+    k: &'a SparseMatrix,
+    m: &'a SparseMatrix,
+    /// Eigenvalues found, and their unit vectors with their products with M.
+    values: Vec<Real>,
+    locked: Vec<(Vec<Real>, Vec<Real>)>,
+}
+
+impl Slices<'_> {
+    /// Keeps the converged pairs of a space about `sigma`, and returns the eigenvalue
+    /// estimates of the others.
+    fn keep(&mut self, ritz: &Ritz, sigma: Real) -> Vec<Real> {
+        let mut pending = Vec::new();
+        for (at, &theta) in ritz.theta.iter().enumerate() {
+            let value = sigma + 1.0 / theta;
+            if !value.is_finite() || value <= 0.0 {
+                continue;
+            }
+            if ritz.converged(at, TOLERANCE) {
+                let x = ritz.vector(at);
+                let image = product(self.m, &x);
+                self.values.push(value);
+                self.locked.push((x, image));
+            } else {
+                pending.push(value);
+            }
+        }
+        pending
+    }
+
+    /// Eigenvalues found below `sigma`.
+    fn below(&self, sigma: Real) -> usize {
+        self.values.iter().filter(|&&v| v < sigma).count()
+    }
+
+    /// Goes on until the lowest `wanted` modes are found, from the space without a shift.
+    /// `false` if it cannot.
+    fn complete(
+        &mut self,
+        first: &Ritz,
+        wanted: usize,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<bool> {
+        let mut pending = self.keep(first, 0.0);
+        for _ in 0..wanted.max(8) {
+            // The lowest estimate that is not a mode yet: there is one at or below it.
+            let Some(target) = pending.iter().copied().reduce(Real::min) else {
+                return Ok(false);
+            };
+            let mut found = None;
+            // A little aside, so that σ is not an eigenvalue.
+            for fraction in [1e-3, 2e-3, 5e-3, 1e-2, 2e-2] {
+                let sigma = target * (1.0 + fraction);
+                let matrix = shifted(self.k, self.m, sigma)?;
+                if let Ok(factor) = factorize(&matrix, SHIFTED_GROWTH, check)? {
+                    if let Some((_, below, 0)) = factor.info().inertia {
+                        found = Some((sigma, factor, below));
+                        break;
+                    }
+                }
+            }
+            let Some((sigma, factor, below)) = found else {
+                return Ok(false);
+            };
+            // Those missing below σ and, if they are not enough, the nearest above.
+            let missing = below.saturating_sub(self.below(sigma));
+            let above = wanted.saturating_sub(below).min(24);
+            let done = |ritz: &Ritz| {
+                let converged = |side: Real| {
+                    let pairs = ritz.theta.iter().enumerate();
+                    pairs
+                        .filter(|(at, t)| *t * side > 0.0 && ritz.converged(*at, TOLERANCE))
+                        .count()
+                };
+                converged(-1.0) >= missing && converged(1.0) >= above
+            };
+            let size = 6 * (missing + above) + 96;
+            let ritz = krylov(
+                &factor,
+                self.m,
+                None,
+                &self.locked,
+                missing + above + 4,
+                4,
+                size,
+                &done,
+                check,
+            )?;
+            let Some(ritz) = ritz else {
+                return Ok(false);
+            };
+            let left = self.keep(&ritz, sigma);
+            if self.below(sigma) == below {
+                if below >= wanted {
+                    return Ok(true);
+                }
+                // Above σ, a mode found counts only if none before it is pending.
+                pending = left.into_iter().filter(|&v| v > sigma).collect();
+                let reached = pending.iter().copied().fold(Real::INFINITY, Real::min);
+                if self.below(reached) >= wanted {
+                    return Ok(true);
+                }
+            } else {
+                pending = left;
+            }
+        }
+        Ok(false)
+    }
+
+    /// The lowest `count` vectors and one eigenvalue more, in ascending order.
+    fn lowest(self, count: usize) -> (Vec<Real>, Vec<Vec<Real>>) {
+        let mut modes: Vec<_> = self.values.into_iter().zip(self.locked).collect();
+        modes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        modes.truncate(count + 1);
+        let values = modes.iter().map(|m| m.0).collect();
+        let vectors = modes.into_iter().take(count).map(|(_, (x, _))| x);
+        (values, vectors.collect())
     }
 }
 
@@ -317,53 +478,76 @@ pub(crate) fn lowest_modes(
             &factor,
             m,
             (metric == Metric::Stiffness).then_some(matrix),
-            count,
-            count + 1,
+            &[],
+            count + 1 + block,
             block,
             limit,
+            &|ritz| ritz.has_largest(count),
             check,
         )?;
-        let mut ritz = match found {
-            Ok(ritz) => ritz,
-            Err(estimate) => {
-                if let (Metric::Stiffness, None, Some(theta)) = (metric, &moved, estimate) {
-                    // A Ritz value never exceeds the largest 1/λ, so 1/θ is not below
-                    // the first factor: the inertia decides whether σ is.
-                    for fraction in [0.9, 0.7, 0.4] {
-                        let sigma = fraction / theta;
-                        let matrix = shifted(k, m, sigma)?;
-                        if let Ok(f) = factorize(&matrix, MAX_GROWTH, check)? {
-                            if f.info().inertia == Some((n, 0, 0)) {
-                                factor = f;
-                                moved = Some((sigma, matrix));
-                                break;
-                            }
+        let Some(ritz) = found else {
+            continue;
+        };
+        let (mut factors, mut vectors);
+        if ritz.has_largest(count) {
+            let largest = (ritz.theta.len() - 1 - count..ritz.theta.len()).rev();
+            factors = largest
+                .clone()
+                .map(|at| shift + 1.0 / ritz.theta[at])
+                .collect::<Vec<_>>();
+            vectors = largest
+                .take(count)
+                .map(|at| ritz.vector(at))
+                .collect::<Vec<_>>();
+        } else if metric == Metric::Mass {
+            let mut slices = Slices {
+                k,
+                m,
+                values: Vec::new(),
+                locked: Vec::new(),
+            };
+            if !slices.complete(&ritz, count + 1, check)? {
+                continue;
+            }
+            (factors, vectors) = slices.lowest(count);
+        } else {
+            let largest = ritz.theta.last().copied().filter(|&t| t > 0.0);
+            if let (None, Some(theta)) = (&moved, largest) {
+                // A Ritz value never exceeds the largest 1/λ, so 1/θ is not below
+                // the first factor: the inertia decides whether σ is.
+                for fraction in [0.9, 0.7, 0.4] {
+                    let sigma = fraction / theta;
+                    let matrix = shifted(k, m, sigma)?;
+                    if let Ok(f) = factorize(&matrix, MAX_GROWTH, check)? {
+                        if f.info().inertia == Some((n, 0, 0)) {
+                            factor = f;
+                            moved = Some((sigma, matrix));
+                            break;
                         }
                     }
                 }
-                continue;
             }
-        };
+            continue;
+        }
         if metric == Metric::Stiffness {
             let mut start = DMat::zeros(n, count)?;
-            for (col, x) in ritz.vectors.iter().enumerate() {
+            for (col, x) in vectors.iter().enumerate() {
                 for (i, &value) in x.iter().enumerate() {
                     start.values[i * count + col] = value;
                 }
             }
             let (values, shapes) = refine_load_factors(&factor, product_matrix, start, check)?;
             for (col, value) in values.iter().enumerate() {
-                ritz.theta[col] = 1.0 / value;
-                for (i, x) in ritz.vectors[col].iter_mut().enumerate() {
+                factors[col] = shift + value;
+                for (i, x) in vectors[col].iter_mut().enumerate() {
                     *x = shapes.values()[i * count + col];
                 }
             }
         }
-        let factors: Vec<Real> = ritz.theta.iter().map(|t| shift + 1.0 / t).collect();
-        let mut vectors = DMat::zeros(n, count)?;
+        let mut shapes = DMat::zeros(n, count)?;
         // Largest φᵀ diag(K) φ: converts a relative error of K into one of λ.
         let mut sensitivity: Real = 0.0;
-        for (col, x) in ritz.vectors.iter().enumerate() {
+        for (col, x) in vectors.iter().enumerate() {
             let norm = math::sqrt(dot(x, &product(m, x)));
             // Same sign rule as the dense path: dominant massive component, last on ties.
             let dominant =
@@ -375,12 +559,12 @@ pub(crate) fn lowest_modes(
             let mut weighted = 0.0;
             for (i, value) in x.iter().enumerate() {
                 let value = value / divisor;
-                vectors.values[i * count + col] = value;
+                shapes.values[i * count + col] = value;
                 weighted += value * value * diagonal[i];
             }
             sensitivity = sensitivity.max(weighted);
         }
-        finite(&vectors.values)?;
+        finite(&shapes.values)?;
         let (last, next) = (factors[count - 1], factors[count]);
         let separated = next > last * (1.0 + 2e-7);
         let cuts = if separated {
@@ -416,7 +600,7 @@ pub(crate) fn lowest_modes(
         }
         return Ok(Some(LowestModes {
             eigenvalues: factors[..count].to_vec(),
-            vectors,
+            vectors: shapes,
             rigid_mode_count: 0,
         }));
     }

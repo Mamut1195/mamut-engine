@@ -3,6 +3,7 @@
 //! Own derivations, in `provenance/ENG-LA-008-DISPERSO.md`:
 //! - Chain of `n` springs `k`, fixed at one end, with a tip load `P`: `u_i = i P/k`.
 //! - Same chain with equal masses `m`: `λ_j = 4 (k/m) sin²((2j−1)π / (4n+2))`.
+//! - Equal floors joined by soft springs, whose modes come in groups of almost equal ones.
 //! - Five-point grid `p × q` with fixed boundary:
 //!   `λ_ab = 4 − 2 cos(aπ/(p+1)) − 2 cos(bπ/(q+1))`.
 use engine_core::math;
@@ -174,6 +175,48 @@ fn repeated_modes_beyond_the_block_size_are_all_found() {
         .lowest_modes(&stiffness, &mass, 8)
         .unwrap_err();
     assert_eq!(error.code, "ENG-E-0007");
+}
+
+#[test]
+fn groups_of_almost_equal_modes_are_all_found() {
+    // Equal floors joined by soft springs: each mode of a floor becomes a group of as many
+    // close modes as floors, `λ = μ_ab + s (2 − 2 cos(cπ/(floors+1)))`.
+    let (floors, p, q, soft) = (60, 1, 4, 1e-3);
+    let (floor, _) = grid(p, q);
+    let size = p * q;
+    let mut entries = Vec::new();
+    for c in 0..floors {
+        for i in 0..size {
+            let at = c * size + i;
+            for j in 0..=i {
+                let value = floor.dense().values()[i * size + j];
+                if value != 0.0 {
+                    entries.push((at, c * size + j, value));
+                }
+            }
+            entries.push((at, at, 2.0 * soft));
+            if c > 0 {
+                entries.push((at, at - size, -soft));
+            }
+        }
+    }
+    let wave = |a: usize, n: usize| 2.0 - 2.0 * math::cos(a as f64 * PI / (n + 1) as f64);
+    let mut exact = Vec::new();
+    for c in 1..=floors {
+        for a in 1..=p {
+            exact.extend((1..=q).map(|b| wave(a, p) + wave(b, q) + soft * wave(c, floors)));
+        }
+    }
+    exact.sort_by(f64::total_cmp);
+    let k = symmetric(floors * size, &entries);
+    let m = diagonal(&vec![1.0; floors * size]);
+    // Both cuts are inside the first group, of 60 modes.
+    for count in [12, 17] {
+        let result = modes(&k, &m, count);
+        for (actual, expected) in result.eigenvalues.iter().zip(&exact) {
+            close(*actual, *expected, 1e-11);
+        }
+    }
 }
 
 #[test]
