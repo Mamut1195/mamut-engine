@@ -479,6 +479,11 @@ Derivation: [ENG-ELM-011](../provenance/ENG-ELM-011.md).
 
 ### 7.2.3. Response spectrum
 
+A symmetric plan has its modes in pairs of the same frequency. If `mode_count` ends inside a
+pair, or a larger group, `modal`, `responseSpectrum`, and `timeHistory` add the rest of it and
+warn with `API-W-MODES-ADDED`: one mode of a pair has only part of their mass. With a table
+per mode, the added ones use the last table.
+
 `responseSpectrum` solves each mode, recovers every displacement, force, and drift with its
 sign, and only then combines them: between modes with `srss` or `cqc`, and between directions
 with `directional_combination`:

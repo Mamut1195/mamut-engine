@@ -14,7 +14,9 @@ use engine_laws::uniaxial::{
     CubicElastic, Elastic, KentPark, KentParkParams, MultilinearElastic, MultilinearMode,
     SteelBilinearKinematic, SteelBilinearKinematicParams,
 };
-use engine_linalg::{DMat, LinAlgBackend, ReferenceBackend, SparseMatrix, SymMatrix, Triplet};
+use engine_linalg::{
+    DMat, LinAlgBackend, ModeCount, ReferenceBackend, SparseMatrix, SymMatrix, Triplet,
+};
 use pyo3::prelude::*;
 
 type Rows = Vec<Vec<Real>>;
@@ -437,7 +439,12 @@ pub fn lowest_modes(
         let m = symmetric(order, &mass)?;
         let mut backend = ReferenceBackend;
         // As in the engine: the sparse route first, and the dense one if it cannot certify.
-        let found = match backend.sparse_lowest_modes_with_check(&k, &m, count, &mut || Ok(()))? {
+        let found = match backend.sparse_lowest_modes_with_check(
+            &k,
+            &m,
+            ModeCount::Exactly(count),
+            &mut || Ok(()),
+        )? {
             Some(found) => found,
             None => backend.lowest_modes(&k, &m, count)?,
         };

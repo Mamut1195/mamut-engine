@@ -117,7 +117,7 @@ Una planta simétrica tiene modos por parejas. Si el último modo pedido es el p
 
 Ahora, si no hay hueco, se buscan 4, 12, 28… modos más y el corte va en el hueco relativo más ancho que siga a los pedidos. La inercia debe dar todos los que hay hasta ahí. Si hay hueco y aun así se rechaza el factor, se deja de ampliar en 28.
 
-- **Vibración.** Pedir un grupo a medias sigue siendo `ENG-E-0007`: sin su pareja falta masa efectiva.
+- **Vibración.** Sin su pareja falta masa efectiva. `ModeCount::Exactly` da `ENG-E-0007`; `ModeCount::WithEquals`, que usan modal, espectro y sismo en el tiempo, devuelve también los iguales al último, a `1e-7` relativo. El recuento por inercia es el mismo en los dos.
 - **Pandeo.** Se devuelven los factores pedidos. Cada uno es correcto aunque otro lo repita. La ruta densa aplica la misma regla.
 
 **Comprobación.** Seis cadenas iguales, con cortes dentro de un grupo de seis: 1e-11 relativo en las dos rutas. Pórtico de 324 nudos con 20 modos, donde el 21 es igual al 20: 1,1 s con una parte y 6 s con cuatro. Antes no había terminado a los 25 s, y con cuatro partes daba error. Con 60 modos y una parte, 2 s; en 1 183 nudos, 6 s.

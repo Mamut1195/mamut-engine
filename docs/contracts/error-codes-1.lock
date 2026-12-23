@@ -82,6 +82,14 @@
       "messageKey": "errors.API-W-MASS-PROJECTION"
     },
     {
+      "id": "API-W-MODES-ADDED",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "More modes than requested complete a group of equal ones.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-MODES-ADDED"
+    },
+    {
       "id": "API-W-PDELTA-INERTIA",
       "exitCode": 1,
       "outcome": "warning",

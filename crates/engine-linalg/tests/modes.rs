@@ -2,7 +2,7 @@
 use engine_core::math;
 use engine_core::EResult;
 use engine_linalg::{
-    lowest_modes, sturm_count, DMat, GeneralizedEigen, LinAlgBackend, LowestModes,
+    lowest_modes, sturm_count, DMat, GeneralizedEigen, LinAlgBackend, LowestModes, ModeCount,
     ReferenceBackend, SymFactorization, SymMatrix,
 };
 
@@ -105,7 +105,7 @@ fn modal_kernel_control_interrupts_every_checkpoint_without_changing_bits() {
     let expected = ReferenceBackend.lowest_modes(&k, &m, 4).unwrap();
     let mut checks = 0;
     let actual = ReferenceBackend
-        .lowest_modes_with_check(&k, &m, 4, &mut || {
+        .lowest_modes_with_check(&k, &m, ModeCount::Exactly(4), &mut || {
             checks += 1;
             Ok(())
         })
@@ -140,7 +140,7 @@ fn modal_kernel_control_interrupts_every_checkpoint_without_changing_bits() {
     for stop in 1..=checks {
         let mut calls = 0;
         let error = ReferenceBackend
-            .lowest_modes_with_check(&k, &m, 4, &mut || {
+            .lowest_modes_with_check(&k, &m, ModeCount::Exactly(4), &mut || {
                 calls += 1;
                 if calls == stop {
                     Err(engine_core::EngineError::new("TEST-CANCEL", "Cancelado"))
@@ -269,6 +269,15 @@ fn cutting_repeated_eigenvalues_reports_missing_modes() {
     for count in [1, 3, 4] {
         let modes = ReferenceBackend.lowest_modes(&k, &m, count).unwrap();
         check_modes(&k, &m, &modes);
+    }
+    // The rest of the group on request, also for rigid modes.
+    let rigid = diagonal(&[0.0, 0.0, 0.0, 4.0]);
+    for (k, asked, given) in [(&k, 1, 1), (&k, 2, 3), (&k, 4, 4), (&rigid, 1, 3)] {
+        let modes = ReferenceBackend
+            .lowest_modes_with_check(k, &m, ModeCount::WithEquals(asked), &mut || Ok(()))
+            .unwrap();
+        assert_eq!(modes.eigenvalues.len(), given);
+        check_modes(k, &m, &modes);
     }
 }
 

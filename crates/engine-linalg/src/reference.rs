@@ -215,7 +215,7 @@ impl LinAlgBackend for ReferenceBackend {
         &mut self,
         k: &SymMatrix,
         m: &SymMatrix,
-        count: usize,
+        count: ModeCount,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Option<LowestModes>> {
         sparse_modes::lowest_modes(k, m, count, sparse_modes::Metric::Mass, check)
@@ -228,7 +228,7 @@ impl LinAlgBackend for ReferenceBackend {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Option<LowestModes>> {
         let metric = sparse_modes::Metric::Stiffness;
-        match sparse_modes::lowest_modes(k, b, count, metric, check)? {
+        match sparse_modes::lowest_modes(k, b, ModeCount::Exactly(count), metric, check)? {
             Some(modes) => Ok(Some(modes)),
             None => crate::modes::lowest_load_factors(self, k, b, count, check),
         }

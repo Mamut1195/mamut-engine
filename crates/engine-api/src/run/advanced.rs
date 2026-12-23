@@ -41,13 +41,24 @@ fn checkpoint(
     completed: usize,
     total: usize,
 ) -> engine_core::EResult<()> {
-    step(cancel, progress, stage, completed, total)
+    // Modes added to those requested do not count: the last event is of the document.
+    step(cancel, progress, stage, completed.min(total - 1), total)
         .map_err(|_| EngineError::new("ENG-E-0012", "Cancellation requested by the facade"))
 }
 pub(super) fn check_cancel(cancel: &CancelToken) -> engine_core::EResult<()> {
     cancel
         .check()
         .map_err(|_| EngineError::new("ENG-E-0012", "Cancellation requested by the facade"))
+}
+/// Warns if the modes of `document` are more than the `requested` ones.
+fn added_modes(document: &mut Value, requested: usize, modes: usize) -> Result<(), Failure> {
+    bounded_steps(modes)?;
+    if modes > requested {
+        push_warning(document, "API-W-MODES-ADDED", format!(
+            "Modes requested: {requested}. Modes returned: {modes}. Mode {requested} has others with the same frequency, and all of them are needed for their mass."
+        ));
+    }
+    Ok(())
 }
 fn prepare_mass(
     execution: &input::Execution,
@@ -671,7 +682,9 @@ pub(crate) fn modal(context: MethodContext<'_>) -> Result<(), Failure> {
         || check_cancel(cancel),
     );
     cancel.check()?;
-    document["modes"] = json!(modes_json(system, &result?)?);
+    let result = result?;
+    added_modes(document, o.mode_count, result.modes.len())?;
+    document["modes"] = json!(modes_json(system, &result)?);
     Ok(())
 }
 
@@ -766,6 +779,9 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     );
     cancel.check()?;
     let result = result?;
+    let count = result.modal.modes.len();
+    bounded_steps(count.saturating_mul(o.directions.len()))?;
+    added_modes(document, o.mode_count, count)?;
     let mut modes = modes_json(system, &result.modal)?;
     for (n, mode) in modes.iter_mut().enumerate() {
         mode["spectrum_responses"] = json!(result.directions.iter().map(|d| {
@@ -967,6 +983,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     let result = TimeHistory::run_with_check(system, &motions, &options, &mut check);
     cancel.check()?;
     let result = result?;
+    added_modes(document, o.mode_count, result.periods.len())?;
     step(cancel, progress, "timeHistory", 4, total)?;
     // The ground moves; loads and temperature are in the static state.
     let views: Vec<_> = members.iter().map(unloaded_view).collect();

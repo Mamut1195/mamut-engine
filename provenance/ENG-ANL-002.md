@@ -190,16 +190,16 @@ u_f=0.7: φ at the support remains zero and the states remain intact.
   original diagnostic is retained; nonexistent index gives ENG-E-0012. In the frame with
   lumped mass the massless free rotation indicates node 2, Rz, global 5.
   Condensation/reduction of those DOFs remains pending in ENG-LA-009/ASM.
-- ENG-E-0007: nonconvergence, incomplete spectrum or multiplicity cut;
-  it is propagated without returning fewer modes. A cut of two zero modes is tested.
+- ENG-E-0007: nonconvergence, or incomplete spectrum;
+  it is propagated without returning fewer modes. A cut of two zero modes, which returns both, is tested.
 - ENG-E-0012: incompatible, negative/unordered spectrum or shape without a positive
   norm returned by a backend that violates the contract.
 - There is no `panic!`, `unwrap` or `expect` in the new library. The
   preexisting `expect` in the `SystemView::dof_label` adapter of engine-assembly is not changed;
   the modal analysis does not call that path.
 - The dense O(n²) memory path and numerical tolerances of
-  Cholesky/Jacobi/Sturm from ENG-LA-009 are inherited. A cut within repeated modes is
-  rejected and requires requesting the entire group. Accuracy of
+  Cholesky/Jacobi/Sturm from ENG-LA-009 are inherited. A cut within repeated modes
+  returns the entire group (`ENG-LA-008-DISPERSO` §10). Accuracy of
   subnormal projections or extremely ill-conditioned problems is not guaranteed.
 
 ## Session verification

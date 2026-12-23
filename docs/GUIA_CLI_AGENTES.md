@@ -500,7 +500,7 @@ The `cli-error/1` fallback codes, all registered and frozen in
 When the engine rejects a model, the envelope's `code` is the engine's own
 (`ENG-E-NNNN` or `API-E-…`) and `diagnostics[]` has the details. Warnings are
 `API-W-…`. Only `ENG-…` and `API-…` codes can be passed to `explain`; asking for
-a `CLI-E-…` code is a usage error. The registry has 35 codes with the exit code
+a `CLI-E-…` code is a usage error. The registry has 36 codes with the exit code
 of each.
 
 `pointer` in the envelope is currently always `null`. The error registry is

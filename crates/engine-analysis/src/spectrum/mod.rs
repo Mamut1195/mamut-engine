@@ -66,7 +66,8 @@ fn validate_damping(zeta: Real) -> EResult<()> {
 pub struct SpectrumDirection<'a> {
     /// User global direction, finite and nonzero; normalized.
     pub direction: [Real; 3],
-    /// Length 1 (common ζ) or `mode_count` (ζ/tables per mode); never empty.
+    /// Length 1 (common ζ) or `mode_count` (ζ/tables per mode); never empty. Equals added
+    /// to the last mode use its table.
     pub spectra: &'a [TabulatedSpectrum],
     /// Acceleration of the mass outside the modes, m/s²; zero leaves it out. That mass moves
     /// with the ground, so it is usually the acceleration of the spectrum at period zero.
@@ -79,7 +80,8 @@ pub struct SpectrumDirection<'a> {
 /// Explicit user options; does not implement Default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpectrumOptions {
-    /// Nonzero number of modes requested from [`Modal::run`].
+    /// Nonzero number of modes requested from [`Modal::run`], which adds the equals of the
+    /// last one.
     pub mode_count: usize,
     /// System mass type.
     pub mass_kind: MassKind,
@@ -243,24 +245,23 @@ impl Spectrum {
             |n| checkpoint("modal", n),
             &mut check,
         )?;
+        let mode_count = modal.modes.len();
         let frequencies: Vec<_> = modal.modes.iter().map(|m| m.angular_frequency).collect();
         let table = |d: usize, n: usize| {
             let spectra = directions[d].spectra;
-            &spectra[if spectra.len() == 1 { 0 } else { n }]
+            &spectra[n.min(spectra.len() - 1)]
         };
         let mut correlations = Vec::with_capacity(directions.len());
         let mut spectral = Vec::with_capacity(directions.len());
         for d in 0..directions.len() {
-            let dampings: Vec<_> = (0..options.mode_count)
-                .map(|n| table(d, n).damping())
-                .collect();
+            let dampings: Vec<_> = (0..mode_count).map(|n| table(d, n).damping()).collect();
             correlations.push(combination::correlations_with_check(
                 &frequencies,
                 &dampings,
                 options.modal_combination,
                 &mut check,
             )?);
-            let mut values = Vec::with_capacity(options.mode_count);
+            let mut values = Vec::with_capacity(mode_count);
             for (n, mode) in modal.modes.iter().enumerate() {
                 let period = mode
                     .period
@@ -331,7 +332,7 @@ impl Spectrum {
         for (d, source) in sources.iter().enumerate() {
             check()?;
             let direction = units[source.axis];
-            let mut modes = Vec::with_capacity(options.mode_count);
+            let mut modes = Vec::with_capacity(mode_count);
             for (n, mode) in modal.modes.iter().enumerate() {
                 check()?;
                 let acceleration = source.modes[n];
@@ -346,7 +347,7 @@ impl Spectrum {
                 let response = SpectrumResponse::of(system, global, &force, direction)?;
                 modes.push((q, force, response));
                 if d < directions.len() {
-                    checkpoint("spectrumMode", d * options.mode_count + n + 1)?;
+                    checkpoint("spectrumMode", d * mode_count + n + 1)?;
                 }
             }
             let residual = match residuals.get(source.axis) {

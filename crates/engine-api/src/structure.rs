@@ -1017,7 +1017,8 @@ impl Structure {
         self.run(analysis)
     }
 
-    /// The first `modes` vibration modes, with participation along X and Y.
+    /// The first `modes` vibration modes, with participation along X and Y. The equals of
+    /// the last one, usual in symmetric buildings, come with it.
     pub fn modal(&self, modes: usize) -> Result<Results, AnalysisFault> {
         self.dynamic(json!({"method": "modal", "options": {"mode_count": modes,
             "mass_kind": "lumped", "directions": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]}}))

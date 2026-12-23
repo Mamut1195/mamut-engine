@@ -36,7 +36,7 @@ mod sparse_modes;
 pub use budget::{dense_bytes, eigen_working_bytes, factor_bytes, sparse_bytes, MemoryBudget};
 pub use guyan::{guyan_condense, guyan_condense_with_check, GuyanReduction};
 pub use matrix::{DMat, SparsityPattern, SymMatrix};
-pub use modes::{lowest_modes, sturm_count, LowestModes};
+pub use modes::{lowest_modes, sturm_count, LowestModes, ModeCount};
 pub use reference::ReferenceBackend;
 pub use sparse::{SparseMatrix, Triplet};
 #[cfg(feature = "faer")]
@@ -235,7 +235,7 @@ pub trait LinAlgBackend {
         &mut self,
         _k: &SymMatrix,
         _m: &SymMatrix,
-        _count: usize,
+        _count: ModeCount,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Option<LowestModes>> {
         check()?;
@@ -262,7 +262,7 @@ pub trait LinAlgBackend {
         &mut self,
         k: &SymMatrix,
         m: &SymMatrix,
-        count: usize,
+        count: ModeCount,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<LowestModes> {
         modes::lowest_modes_with_check(self, k, m, count, check)

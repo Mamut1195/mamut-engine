@@ -15,14 +15,15 @@
 //! supports and diaphragms; recovers φs before participation and spectrum calculations.
 //! Singular/nonpositive Kss yields ENG-E-0014 with node/DOF; negative mass or absence
 //! of free mass yields ENG-E-0006. Without zero rows, the numerical path is preserved.
-//! Also propagates the multiplicity cutoff and dense limits from
-//! [`engine_linalg::lowest_modes`]. Does not distinguish mechanisms from rigid modes.
+//! If the last requested mode has equals, they are returned too: a symmetric plan has its
+//! modes in pairs, and one of a pair has only part of their mass. Propagates the dense
+//! limits of [`engine_linalg::lowest_modes`]. Does not distinguish mechanisms from rigid modes.
 
 use engine_assembly::LinearSystem;
 use engine_contracts::MassKind;
 use engine_core::math;
 use engine_core::{EResult, EngineError, Real};
-use engine_linalg::{LinAlgBackend, SparseMatrix};
+use engine_linalg::{LinAlgBackend, ModeCount, SparseMatrix};
 use engine_loads::mass::{rigid_translation, total_mass};
 
 /// Stateless linear free-vibration method.
@@ -94,7 +95,8 @@ impl Modal {
     /// Public method identifier.
     pub const KIND: &'static str = "modal";
 
-    /// Computes exactly `count` modes and participation in each direction.
+    /// Computes the lowest `count` modes, with the equals of the last one, and their
+    /// participation in each direction.
     /// Does not modify accepted or trial states. `count=0` returns empty
     /// modal lists; preserves the validation semantics of `lowest_modes`.
     /// ENG-E-0010: empty direction list, zero direction, count>n;
@@ -162,8 +164,11 @@ impl Modal {
             translations.push(r);
         }
         let n = free.len();
-        let spectrum = system.lowest_modes_with_check(kind, count, &mut check)?;
-        if spectrum.eigenvalues.len() != count
+        let wanted = ModeCount::WithEquals(count);
+        let spectrum = system.lowest_modes_with_check(kind, wanted, &mut check)?;
+        let requested = count;
+        let count = spectrum.eigenvalues.len();
+        if count < requested
             || spectrum.vectors.rows() != n
             || spectrum.vectors.cols() != count
             || spectrum.rigid_mode_count > count

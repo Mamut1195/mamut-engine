@@ -9,7 +9,8 @@ use crate::{
 use engine_contracts::{CaseRef, MassKind, SystemView};
 use engine_core::{Dof, DofIndex, EResult, EngineError, EntityRef, NodeId, Real};
 use engine_linalg::{
-    DMat, LinAlgBackend, SparseMatrix, SparsityPattern, SymFactorization, SymMatrix, Triplet,
+    DMat, LinAlgBackend, ModeCount, SparseMatrix, SparsityPattern, SymFactorization, SymMatrix,
+    Triplet,
 };
 use engine_model::Model;
 use std::collections::{BTreeMap, BTreeSet};
@@ -285,14 +286,14 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         kind: MassKind,
         count: usize,
     ) -> EResult<engine_linalg::LowestModes> {
-        self.lowest_modes_with_check(kind, count, &mut || Ok(()))
+        self.lowest_modes_with_check(kind, ModeCount::Exactly(count), &mut || Ok(()))
     }
 
     /// Cooperative modal variant; propagates the control to Guyan and the backend.
     pub fn lowest_modes_with_check(
         &mut self,
         kind: MassKind,
-        count: usize,
+        count: ModeCount,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<engine_linalg::LowestModes> {
         check()?;
@@ -384,7 +385,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         if count == 0 {
             return self
                 .backend
-                .lowest_modes_with_check(&k, &metric, 0, check)
+                .lowest_modes_with_check(&k, &metric, ModeCount::Exactly(0), check)
                 .map_err(|e| self.translate_solver_error(e));
         }
         let entries = metric.lower().map_or_else(Vec::new, triplets);
@@ -430,7 +431,12 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             {
                 let mut spectrum = self
                     .backend
-                    .lowest_modes_with_check(&reduction.stiffness, &reduction.mass, count, check)
+                    .lowest_modes_with_check(
+                        &reduction.stiffness,
+                        &reduction.mass,
+                        ModeCount::Exactly(count),
+                        check,
+                    )
                     .map_err(|mut e| {
                         for entity in &mut e.entities {
                             if let EntityRef::Dof(d) = entity {
@@ -445,7 +451,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 Ok(spectrum)
             } else {
                 self.backend
-                    .lowest_modes_with_check(&k, &metric, count, check)
+                    .lowest_modes_with_check(&k, &metric, ModeCount::Exactly(count), check)
             }
         };
         solve().map_err(|e| {

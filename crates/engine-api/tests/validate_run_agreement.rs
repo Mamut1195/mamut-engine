@@ -202,7 +202,7 @@ fn error_registry_keeps_thirty_five_codes() {
     let registry: Value =
         serde_json::from_str(include_str!("../../../docs/contracts/error-codes-1.json"))
             .expect("error-codes-1");
-    assert_eq!(registry["codes"].as_array().unwrap().len(), 35);
+    assert_eq!(registry["codes"].as_array().unwrap().len(), 36);
 }
 
 #[test]

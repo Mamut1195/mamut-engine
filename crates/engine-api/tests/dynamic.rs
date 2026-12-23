@@ -76,6 +76,120 @@ fn guyan_nodal_mass_period_participation_and_spectrum_recovery() {
     }
 }
 
+/// Column along Z with the same inertia both ways and two masses: its four modes are pairs.
+fn symmetric_column(analysis: Value) -> Value {
+    let node = |id: u32, z: f64| {
+        json!({"id":id,"dim":"D3","coordinates":[0.0,0.0,z],
+            "dofs":["Ux","Uy","Uz","Rx","Ry","Rz"]})
+    };
+    let mass = |node: u32, m: f64| {
+        json!({"id":format!("m{node}"),"node":node,
+            "values":[{"dof":"Ux","value":m},{"dof":"Uy","value":m}]})
+    };
+    let member = |id: u32| {
+        json!({"id":id,"nodes":[id,id+1],"section":"s","law":"e",
+            "element":"frame3d.euler_elastic","orientation":[1.0,0.0,0.0]})
+    };
+    json!({"schema":"engine-input/1","units":"SI","options":{"allow_experimental":true},
+        "model":{"axes":"Z-up","nodes":[node(1,0.0),node(2,3.0),node(3,6.0)],
+            "members":[member(1),member(2)],
+            "sections":[{"id":"s","properties":[{"name":"A","value":0.16},{"name":"J","value":4e-3},
+                {"name":"Iy","value":2e-3},{"name":"Iz","value":2e-3}]}],
+            "laws":[{"name":"e","parameters":[{"name":"E","value":2.5e10},
+                {"name":"G","value":1e10},{"name":"rho","value":0.0}]}],
+            "supports":[{"id":"b","node":1,"restrained":["Ux","Uy","Uz","Rx","Ry","Rz"]}],
+            "masses":[mass(2,2e4),mass(3,1e4)]},
+        "cases":[],"combinations":[],"analyses":[analysis]})
+}
+
+#[test]
+fn a_mode_brings_those_of_the_same_frequency() {
+    let table = |damping: f64, a: f64| {
+        json!({"pairs":[[0.0,a],[10.0,a]],"damping":damping,"interpolation":"linear",
+            "units":"periodSecondsAccelerationMetersPerSecondSquared","extrapolation":"error"})
+    };
+    let modal = |count: usize| {
+        json!({"method":"modal","options":{"mode_count":count,"mass_kind":"lumped",
+            "directions":[[1.0,0.0,0.0],[0.0,1.0,0.0]]}})
+    };
+    // One table per mode; the added one takes the last.
+    let spectrum = |count: usize| {
+        let tables = [
+            table(0.02, 3.0),
+            table(0.02, 3.0),
+            table(0.07, 5.0),
+            table(0.07, 5.0),
+        ];
+        json!({"method":"responseSpectrum","options":{"mode_count":count,"mass_kind":"lumped",
+            "modal_combination":"cqc","directional_combination":"srss","directional_factors":[1.0],
+            "directions":[{"direction":[1.0,0.0,0.0],"spectra":tables[..count]}]}})
+    };
+    let history = |count: usize| {
+        json!({"method":"timeHistory","options":{"mode_count":count,"mass_kind":"lumped",
+            "damping":0.05,"time_step":0.02,
+            "motions":[{"direction":[0.6,0.8,0.0],"accelerations":[0.0,2.0,-1.0,3.0,0.5]}],"history_nodes":[3]}})
+    };
+    let warned = |document: &Value| {
+        let list = document["diagnostics"].as_array().unwrap();
+        list.iter().any(|d| d["code"] == "API-W-MODES-ADDED")
+    };
+    for (short, whole) in [
+        (modal(1), modal(2)),
+        (modal(3), modal(4)),
+        (spectrum(3), spectrum(4)),
+        (history(1), history(2)),
+        (history(3), history(4)),
+    ] {
+        let mut last = (0, 0);
+        let input = symmetric_column(short.clone()).to_string();
+        let outcome = engine_api::run(&input, &CancelToken::new(), |p| {
+            assert!(p.completed >= last.0 && p.completed <= p.total, "{p:?}");
+            last = (p.completed, p.total);
+        });
+        assert_eq!(last.0, last.1);
+        assert_eq!(outcome.status, Status::Warning, "{}", outcome.document);
+        let (_, added) = solve(&symmetric_column(short));
+        let (outcome, asked) = solve(&symmetric_column(whole));
+        assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+        assert!(warned(&added) && !warned(&asked));
+        assert_eq!(
+            added["modes"].as_array().map(Vec::len),
+            asked["modes"].as_array().map(Vec::len)
+        );
+        // Each mode of a pair may point anywhere; what they give together may not.
+        for field in ["envelopes", "cases"] {
+            same(&added[field], &asked[field], field);
+        }
+        if let Some(modes) = added["modes"].as_array().filter(|m| !m.is_empty()) {
+            let first = &modes[1]["participation"][0]["cumulative_effective_mass"];
+            let expected = &asked["modes"][1]["participation"][0]["cumulative_effective_mass"];
+            close(first, num(expected));
+        }
+    }
+}
+
+/// Equal numbers to 1e-9 of the greatest one, whatever the axes of the modes.
+fn same(a: &Value, b: &Value, path: &str) {
+    match (a, b) {
+        (Value::Array(x), Value::Array(y)) => {
+            assert_eq!(x.len(), y.len(), "{path}");
+            x.iter().zip(y).for_each(|(x, y)| same(x, y, path));
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            // Where a flat diagram is greatest is a matter of rounding.
+            let keys = x
+                .iter()
+                .filter(|(k, _)| !k.starts_with("at_") && *k != "concurrent");
+            keys.for_each(|(k, v)| same(v, &y[k], &format!("{path}.{k}")));
+        }
+        (Value::Number(_), Value::Number(_)) => {
+            let (x, y) = (num(a), num(b));
+            assert!((x - y).abs() <= 1e-9 * x.abs().max(1.0), "{path}: {x} {y}");
+        }
+        _ => assert_eq!(a, b, "{path}"),
+    }
+}
+
 #[test]
 fn guyan_massless_mechanism_returns_unstable_with_node_and_dof() {
     let mut v = oscillator();

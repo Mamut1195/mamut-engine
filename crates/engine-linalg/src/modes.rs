@@ -5,6 +5,25 @@ use crate::{
 };
 use engine_core::{EResult, EngineError, Real};
 
+/// How many modes to return.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModeCount {
+    /// These and no more: ENG-E-0007 if the last one has equals that are left out.
+    Exactly(usize),
+    /// These and the equals of the last one, within a relative 1e−7. Without them the
+    /// response of a symmetric structure would lose part of its mass.
+    WithEquals(usize),
+}
+
+impl ModeCount {
+    /// Modes asked for, without the added ones.
+    pub fn requested(self) -> usize {
+        match self {
+            Self::Exactly(count) | Self::WithEquals(count) => count,
+        }
+    }
+}
+
 /// Lowest modes of `Kφ=λMφ`, with positive definite mass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LowestModes {
@@ -141,17 +160,18 @@ pub fn lowest_modes<B: LinAlgBackend + ?Sized>(
     m: &SymMatrix,
     count: usize,
 ) -> EResult<LowestModes> {
-    lowest_modes_with_check(backend, k, m, count, &mut || Ok(()))
+    lowest_modes_with_check(backend, k, m, ModeCount::Exactly(count), &mut || Ok(()))
 }
 
 pub(crate) fn lowest_modes_with_check<B: LinAlgBackend + ?Sized>(
     backend: &mut B,
     k: &SymMatrix,
     m: &SymMatrix,
-    count: usize,
+    wanted: ModeCount,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<LowestModes> {
     check()?;
+    let mut count = wanted.requested();
     let n = k.order();
     size(n, m.order())?;
     if count > n {
@@ -184,16 +204,24 @@ pub(crate) fn lowest_modes_with_check<B: LinAlgBackend + ?Sized>(
             "Modes: negative λ {value}; indefinite K, possible instability. This is not a rigid mode (tolerance {zero_tol})."
         )));
     }
-    let last = all.eigenvalues[count - 1].max(0.0);
-    let sigma = if scale == 0.0 {
-        1e-7
-    } else {
-        (last * (1.0 + 1e-7)).max(last + 16.0 * zero_tol)
-    };
-    finite(&[sigma, zero_tol])?;
-    let found = count_with_valid_mass(backend, k, m, sigma, check)?;
-    if found != count {
-        return Err(missing_modes(sigma, found, count));
+    loop {
+        let last = all.eigenvalues[count - 1].max(0.0);
+        let sigma = if scale == 0.0 {
+            1e-7
+        } else {
+            (last * (1.0 + 1e-7)).max(last + 16.0 * zero_tol)
+        };
+        finite(&[sigma, zero_tol])?;
+        let found = count_with_valid_mass(backend, k, m, sigma, check)?;
+        if found == count {
+            break;
+        }
+        // The spectrum itself must have the equals that the inertia counts.
+        let equals = found > count && all.eigenvalues.get(found - 1).is_some_and(|&v| v < sigma);
+        if !(equals && matches!(wanted, ModeCount::WithEquals(_))) {
+            return Err(missing_modes(sigma, found, count));
+        }
+        count = found;
     }
     // Reapplies the backend normalization contract before selecting.
     let all = crate::reference::normalize_modes_with_check(all.eigenvalues, all.vectors, m, check)?;

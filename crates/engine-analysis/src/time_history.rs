@@ -24,7 +24,7 @@ use engine_assembly::LinearSystem;
 use engine_contracts::{CaseRef, MassKind};
 use engine_core::math;
 use engine_core::{DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId, Real};
-use engine_linalg::{DMat, LinAlgBackend};
+use engine_linalg::{DMat, LinAlgBackend, ModeCount};
 use engine_loads::mass::rigid_translation;
 use std::collections::BTreeMap;
 
@@ -54,7 +54,7 @@ pub struct GroundMotion<'a> {
 /// Options without defaults.
 #[derive(Clone, Copy, Debug)]
 pub struct TimeHistoryOptions {
-    /// Number of modes that respond dynamically.
+    /// Number of modes that respond dynamically; the equals of the last one are added.
     pub mode_count: usize,
     /// Mass type.
     pub mass_kind: MassKind,
@@ -139,8 +139,9 @@ impl TimeHistory {
                 "the model has imposed displacements; solve them in a static case.",
             ));
         }
-        let count = options.mode_count;
-        let spectrum = system.lowest_modes_with_check(options.mass_kind, count, check)?;
+        let wanted = ModeCount::WithEquals(options.mode_count);
+        let spectrum = system.lowest_modes_with_check(options.mass_kind, wanted, check)?;
+        let count = spectrum.eigenvalues.len();
         if spectrum.rigid_mode_count > 0 || spectrum.eigenvalues.iter().any(|&v| v <= 0.0) {
             return Err(invalid("a mode has no stiffness."));
         }

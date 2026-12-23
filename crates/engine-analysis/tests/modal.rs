@@ -503,9 +503,10 @@ fn invalid_requests_zero_count_and_rigid_period() {
     assert_eq!(r.modes[0].frequency_hz, 0.0);
     complete(&rigid, &r);
     let mut multiple = shear(2, 0.0, 2.0);
-    let error = Modal::run(&mut multiple, 1, MassKind::Lumped, &[[1.0, 0.0, 0.0]]).unwrap_err();
-    assert_eq!(error.code, "ENG-E-0007");
-    assert!(error.message.contains("multiplicity"));
+    // Two loose floors: one mode of the two has only part of their mass.
+    let both = Modal::run(&mut multiple, 1, MassKind::Lumped, &[[1.0, 0.0, 0.0]]).unwrap();
+    assert_eq!((both.modes.len(), both.rigid_mode_count), (2, 2));
+    complete(&multiple, &both);
 }
 
 #[test]

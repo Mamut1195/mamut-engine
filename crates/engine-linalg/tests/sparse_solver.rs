@@ -8,8 +8,8 @@
 //!   `λ_ab = 4 − 2 cos(aπ/(p+1)) − 2 cos(bπ/(q+1))`.
 use engine_core::math;
 use engine_linalg::{
-    sturm_count, DMat, LinAlgBackend, LowestModes, ReferenceBackend, SparseMatrix, SymMatrix,
-    Triplet,
+    sturm_count, DMat, LinAlgBackend, LowestModes, ModeCount, ReferenceBackend, SparseMatrix,
+    SymMatrix, Triplet,
 };
 use std::f64::consts::PI;
 
@@ -79,7 +79,7 @@ fn close(actual: f64, expected: f64, tolerance: f64) {
 /// The sparse route itself; `None` would silently exercise the dense one.
 fn modes(k: &SymMatrix, m: &SymMatrix, count: usize) -> LowestModes {
     let result = ReferenceBackend
-        .sparse_lowest_modes_with_check(k, m, count, &mut || Ok(()))
+        .sparse_lowest_modes_with_check(k, m, ModeCount::Exactly(count), &mut || Ok(()))
         .unwrap()
         .expect("sparse route");
     let (n, phi) = (k.order(), result.vectors.values());
@@ -175,6 +175,35 @@ fn repeated_modes_beyond_the_block_size_are_all_found() {
         .lowest_modes(&stiffness, &mass, 8)
         .unwrap_err();
     assert_eq!(error.code, "ENG-E-0007");
+    // Unless the rest of the group is wanted: 7 and 11 are at both ends of the second one.
+    for (asked, given) in [(6, 6), (7, 12), (11, 12), (13, 18)] {
+        let whole = ReferenceBackend
+            .sparse_lowest_modes_with_check(
+                &stiffness,
+                &mass,
+                ModeCount::WithEquals(asked),
+                &mut || Ok(()),
+            )
+            .unwrap()
+            .expect("sparse route");
+        let exact = modes(&stiffness, &mass, given);
+        assert_eq!(whole.eigenvalues.len(), given);
+        for (a, b) in whole.eigenvalues.iter().zip(&exact.eigenvalues) {
+            close(*a, *b, 1e-11);
+        }
+        // Mass along the uniform direction: it does not depend on the axes of a group.
+        let mass_of = |modes: &LowestModes| -> f64 {
+            (0..given)
+                .map(|col| {
+                    let sum: f64 = (0..6 * n)
+                        .map(|row| modes.vectors.values()[row * given + col])
+                        .sum();
+                    sum * sum
+                })
+                .sum()
+        };
+        close(mass_of(&whole), mass_of(&exact), 1e-9);
+    }
 }
 
 #[test]
@@ -320,7 +349,7 @@ fn orders_beyond_the_dense_limit_are_solved_or_rejected_without_dense_storage() 
     }
     let unit = diagonal(&vec![1.0; n]);
     let result = ReferenceBackend
-        .sparse_lowest_modes_with_check(&k, &unit, 4, &mut || Ok(()))
+        .sparse_lowest_modes_with_check(&k, &unit, ModeCount::Exactly(4), &mut || Ok(()))
         .unwrap()
         .expect("sparse route");
     for (actual, expected) in result.eigenvalues.iter().zip(&exact) {

@@ -362,6 +362,10 @@ warning y salida 1, y no cambian los resultados:
   caso, combinación o envolvente. No se comprueba en `nonlinearStatic`, `modal` ni
   `buckling.linear`.
 
+- `API-W-MODES-ADDED`: `modal`, `responseSpectrum` y `timeHistory` dan más modos que los
+  pedidos, porque el último tiene otros con la misma frecuencia. Con una tabla por modo,
+  los añadidos usan la última.
+
 Los seguimientos de J4 permanecen abiertos:
 
 - **#85:** toda combinación cuya salida contenga prescritos (incluidos apoyos

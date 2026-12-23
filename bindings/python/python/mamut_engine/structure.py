@@ -530,7 +530,8 @@ class Structure:
         return self.run({"method": method, "options": options})
 
     def modal(self, modes: int) -> Results:
-        """Los primeros modos de vibración, con participación según X e Y."""
+        """Los primeros modos de vibración, con participación según X e Y. Los de igual
+        frecuencia que el último, habituales en edificios simétricos, vienen con él."""
         return self._dynamic("modal", {"mode_count": modes, "mass_kind": "lumped",
                                        "directions": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]})
 

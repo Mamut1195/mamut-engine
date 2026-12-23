@@ -28,7 +28,7 @@
 use crate::modes::{missing_modes, refine_load_factors, shifted};
 use crate::reference::jacobi;
 use crate::sparse_ldlt::{candidate, factorize, row, MAX_GROWTH};
-use crate::{finite, DMat, LowestModes, SparseMatrix, SymFactorization, SymMatrix};
+use crate::{finite, DMat, LowestModes, ModeCount, SparseMatrix, SymFactorization, SymMatrix};
 use engine_core::math;
 use engine_core::{EResult, Real};
 
@@ -429,14 +429,15 @@ impl Slices<'_> {
     }
 }
 
-/// Modes with `count` columns in the original DOF order, or `None` for the dense path.
+/// Modes with one column each in the original DOF order, or `None` for the dense path.
 pub(crate) fn lowest_modes(
     k: &SymMatrix,
     m: &SymMatrix,
-    count: usize,
+    wanted: ModeCount,
     metric: Metric,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<Option<LowestModes>> {
+    let count = wanted.requested();
     let product_matrix = m;
     let (Some(k), Some(m)) = (candidate(k), m.lower()) else {
         return Ok(None);
@@ -549,7 +550,14 @@ pub(crate) fn lowest_modes(
                 }
             }
         }
-        let mut shapes = DMat::zeros(n, count)?;
+        // Modes returned: the requested ones and, if wanted, the equals of the last one.
+        let mut kept = count;
+        if let ModeCount::WithEquals(_) = wanted {
+            while kept < sought && factors[kept] < factors[kept - 1] * (1.0 + 1e-7) {
+                kept += 1;
+            }
+        }
+        let mut shapes = DMat::zeros(n, kept)?;
         // Largest φᵀ diag(K) φ: converts a relative error of K into one of λ.
         let mut sensitivity: Real = 0.0;
         for (col, x) in vectors.iter().enumerate() {
@@ -564,18 +572,18 @@ pub(crate) fn lowest_modes(
             let mut weighted = 0.0;
             for (i, value) in x.iter().enumerate() {
                 let value = value / divisor;
-                if col < count {
-                    shapes.values[i * count + col] = value;
+                if col < kept {
+                    shapes.values[i * kept + col] = value;
                 }
                 weighted += value * value * diagonal[i];
             }
             sensitivity = sensitivity.max(weighted);
         }
         finite(&shapes.values)?;
-        // The widest gap after the requested modes: a cut between equal ones proves nothing.
+        // The widest gap after those modes: a cut between equal ones proves nothing.
         let gap = |at: &usize| factors[*at] / factors[*at - 1];
-        let end = (count..=sought).fold(
-            count,
+        let end = (kept..=sought).fold(
+            kept,
             |best, at| {
                 if gap(&at) > gap(&best) {
                     at
@@ -616,13 +624,13 @@ pub(crate) fn lowest_modes(
         }
         // A mode of vibration without its equals would lose part of the mass. A load
         // factor is right by itself, whether or not others repeat it.
-        let sigma = factors[count - 1] * (1.0 + 1e-7);
+        let sigma = factors[kept - 1] * (1.0 + 1e-7);
         let equal = factors[..end].iter().filter(|&&v| v < sigma).count();
-        if metric == Metric::Mass && equal > count {
-            return Err(missing_modes(sigma, equal, count));
+        if metric == Metric::Mass && equal > kept {
+            return Err(missing_modes(sigma, equal, kept));
         }
         return Ok(Some(LowestModes {
-            eigenvalues: factors[..count].to_vec(),
+            eigenvalues: factors[..kept].to_vec(),
             vectors: shapes,
             rigid_mode_count: 0,
         }));
