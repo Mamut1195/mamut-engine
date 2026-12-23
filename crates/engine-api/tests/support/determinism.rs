@@ -112,6 +112,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "spectrum-torsion",
         include_str!("../../fixtures/input/valid/spectrum-torsion.json"),
     ),
+    (
+        "p-delta-combinations",
+        include_str!("../../fixtures/input/valid/p-delta-combinations.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

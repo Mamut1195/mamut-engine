@@ -113,6 +113,7 @@ La consulta local durante esta tarea informa:
 | `modal` | `Validated` |
 | `responseSpectrum` | `Validated` |
 | `pDelta` | `Stable` (Stable; ENG-BENCH-002; Validated: PENDIENTE (sin ticket asignado)) |
+| `pDeltaCombinations` | **Experimental** |
 | `nonlinearStatic` | **Experimental** |
 | `soilProfile` | **Experimental** |
 | `consolidation1d` | **Experimental** |

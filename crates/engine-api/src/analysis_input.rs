@@ -23,6 +23,8 @@ pub(crate) enum Analysis {
     },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
+    #[serde(rename = "pDeltaCombinations")]
+    PDeltaCombinations { options: Object<PDeltaCombinations> },
     #[serde(rename = "modal")]
     Modal { options: Object<Modal> },
     #[serde(rename = "responseSpectrum")]
@@ -41,6 +43,7 @@ impl Analysis {
             Self::SoilProfile { .. } => "soilProfile",
             Self::Consolidation { .. } => "consolidation1d",
             Self::PDelta { .. } => "pDelta",
+            Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",
             Self::Spectrum { .. } => "responseSpectrum",
             Self::TimeHistory { .. } => "timeHistory",
@@ -93,6 +96,13 @@ pub(crate) struct PDelta {
     pub max_iterations: usize,
     pub displacement_scale: f64,
     pub rotation_scale: f64,
+}
+/// Second order of every combination of the model, with the axial forces of each one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PDeltaCombinations {
+    pub tolerance: f64,
+    pub max_iterations: usize,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -363,6 +363,9 @@ fn result_rows(e: &Execution) -> usize {
         }
         // The lateral case has no members; the second one has everything.
         Some(Analysis::PDelta { .. }) => nodes + case,
+        Some(Analysis::PDeltaCombinations { .. }) => {
+            case.saturating_mul(e.model.combinations.len())
+        }
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
         // Each mode has one response per direction, and the envelopes have everything.
         Some(Analysis::Spectrum { options }) => {

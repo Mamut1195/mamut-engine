@@ -172,6 +172,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | newton_options | [analysis], nonlinearStatic | R | Se aplana options; cinco campos obligatorios; criterios adicionales conservan sus escalas positivas. Sin combinaciones ni diafragmas. |
 | fibers | [[sections.<nombre>.patches]] y [[sections.<nombre>.bars]] | R | Las dos listas forman fibers, con crushing_length y density opcionales en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" y law = "". |
 | pushover_options | [analysis], pushover | R | Se aplana options; ocho campos obligatorios. gravity, [[analysis.gravity]], puede omitirse y produce []. Sin combinaciones ni diafragmas. |
+| p_delta_combinations_options | [analysis], pDeltaCombinations | R | Se aplana options; los dos campos son obligatorios. |
 | time_history_options | [analysis], timeHistory | R | Se aplana options; motions en [[analysis.motions]] y static_loads en [[analysis.static_loads]]. |
 | geo_parameter | Tabla en línea {value, provenance} | D | Ambos obligatorios; provenance solo measured o assumed. No se sustituye por número desnudo. |
 | soil_layer | [[analysis.layers]], soilProfile | D | thickness_m obligatorio; gamma_kn_m3 y gamma_sat_kn_m3 son geo_parameter, con requisitos físicos adicionales del motor. |
@@ -264,6 +265,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | --- | --- | --- |
 | linearStatic | method | Ninguna. |
 | pDelta | method, gravity, lateral, tolerance, max_iterations, displacement_scale, rotation_scale | gravity*, lateral*, tolerance*, max_iterations*, displacement_scale*, rotation_scale*. |
+| pDeltaCombinations | method, tolerance, max_iterations | tolerance*, max_iterations*. |
 | modal | method, mode_count, mass_kind, directions, mass_source | mode_count*, mass_kind*, directions*. |
 | responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
 | nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
@@ -274,7 +276,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | buckling.linear | method, mode_count, reference | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.

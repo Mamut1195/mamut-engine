@@ -418,6 +418,8 @@ class StructureTest(unittest.TestCase):
         self.close(total.node(parts + 1).ux, tip, 1e-4)
         self.assertRaises(engine.InvalidInputError, s.buckling, "G", 1)
         s.allow_experimental()
+        s.combination("U", {"G": 0.3, "H": 1.0})
+        self.close(s.p_delta_combinations().combination("U").node(parts + 1).ux, tip, 1e-4)
         self.close(s.buckling("G", 1).buckling_modes[0].factor, 1.0, 1e-4)
         s.mass(parts + 1, ux=mass)
         k = 3 * stiffness / length**3

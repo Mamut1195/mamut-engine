@@ -28,6 +28,7 @@ pub mod combination;
 pub mod modal;
 mod patterns;
 pub mod pdelta;
+pub mod pdelta_combination;
 pub mod pile;
 pub mod pushover;
 pub mod results;

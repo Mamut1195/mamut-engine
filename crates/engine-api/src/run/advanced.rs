@@ -3,7 +3,7 @@ use super::*;
 use crate::analysis_input::{Analysis, MassSource, Table};
 use crate::input::Object;
 use engine_analysis::buckling::BucklingLinear;
-use engine_analysis::results::SecondOrderMember;
+use engine_analysis::results::{SecondOrderMember, SecondOrderState};
 use engine_analysis::spectrum::AccidentalTorsion;
 use engine_analysis::time_history::{self, StaticState, TimeHistory};
 use engine_analysis::{modal::Modal, pdelta, spectrum};
@@ -22,7 +22,7 @@ fn mass_kind(kind: &str) -> Result<MassKind, Failure> {
         _ => Err(invalid("mass_kind requires lumped or consistent")),
     }
 }
-fn bounded_steps(n: usize) -> Result<(), Failure> {
+pub(super) fn bounded_steps(n: usize) -> Result<(), Failure> {
     if n == 0 || n > crate::MAX_JSON_ARRAY_ITEMS {
         return Err(invalid(format!(
             "Steps/modes require 1..={}",
@@ -164,7 +164,9 @@ fn mass_terms<'a>(
 
 fn reject_combinations(execution: &input::Execution) -> Result<(), Failure> {
     if !execution.model.combinations.is_empty() {
-        return Err(invalid("Load combinations require linearStatic"));
+        return Err(invalid(
+            "Load combinations require linearStatic or pDeltaCombinations",
+        ));
     }
     Ok(())
 }
@@ -200,6 +202,19 @@ fn scaled_loads(
     loads.iter().map(|load| load.scaled(factor)).collect()
 }
 
+/// Span loads and temperature of several cases together, each one multiplied by its factor.
+fn reference_loads(
+    m: &Member,
+    execution: &input::Execution,
+    terms: &[(&str, f64)],
+) -> Result<Vec<MemberLoad>, EngineError> {
+    let mut loads = Vec::new();
+    for &term in terms {
+        loads.extend(scaled_loads(m, execution, term)?);
+    }
+    Ok(loads)
+}
+
 /// Loads of several cases together on a member, each one multiplied by its factor.
 struct CombinedLoads {
     loads: Vec<MemberLoad>,
@@ -215,10 +230,7 @@ fn combined_loads(
     members
         .iter()
         .map(|m| {
-            let mut loads = Vec::new();
-            for &term in terms {
-                loads.extend(scaled_loads(m, execution, term)?);
-            }
+            let mut loads = reference_loads(m, execution, terms)?;
             let bar = super::temperature::strained_bar(m, &mut loads)?;
             Ok(CombinedLoads { loads, bar })
         })
@@ -249,15 +261,15 @@ fn unloaded_view(m: &Member) -> MemberRecovery<'_> {
     }
 }
 
-/// Kg producers of every member, with the span loads and temperature of the
-/// reference case at its factor: both change the axial force along the member.
-fn geometric_producers(
+/// Kg producers of every member, with the span loads and temperature of the reference
+/// cases at their factors: both change the axial force along the member.
+pub(super) fn geometric_producers(
     members: &[Member],
     shells: &[crate::shells::Built],
     contributions: &[ElementContribution],
     system: &LinearSystem<Backend>,
     execution: &input::Execution,
-    reference: (&str, f64),
+    reference: &[(&str, f64)],
     cancel: &CancelToken,
 ) -> Result<Vec<GeometricProducer>, Failure> {
     let mut producers = Vec::with_capacity(members.len());
@@ -277,7 +289,7 @@ fn geometric_producers(
             },
             contribution.location.clone(),
             vec![0.0; m.element.state_len()],
-            scaled_loads(m, execution, reference)?,
+            reference_loads(m, execution, reference)?,
         )?);
     }
     let rest = &contributions[members.len()..];
@@ -285,22 +297,27 @@ fn geometric_producers(
     Ok(producers)
 }
 
-/// Gravity and lateral loads acting together: nodes, end actions, and diagrams.
-fn second_order_results(
-    result: &pdelta::PDeltaResult,
+/// Load cases acting together: nodes, end actions, and diagrams.
+/// `reference` are the cases whose axial forces form Kg.
+pub(super) fn second_order_results(
+    state: &SecondOrderState<'_>,
+    reference: &[(&str, f64)],
     system: &LinearSystem<Backend>,
     members: &[Member],
     (shells, stories): (&[crate::shells::Built], &Stories),
     execution: &input::Execution,
     cancel: &CancelToken,
 ) -> Result<CaseResults, Failure> {
-    let gravity = (result.gravity.case.0.as_str(), result.gravity.factor);
-    let lateral = (result.lateral_case.0.as_str(), result.lateral_factor);
+    let terms: Vec<_> = state
+        .terms
+        .iter()
+        .map(|(c, f)| (c.0.as_str(), *f))
+        .collect();
     let references = members
         .iter()
-        .map(|m| scaled_loads(m, execution, gravity))
+        .map(|m| reference_loads(m, execution, reference))
         .collect::<Result<Vec<_>, _>>()?;
-    let loads = combined_loads(members, execution, &[gravity, lateral])?;
+    let loads = combined_loads(members, execution, &terms)?;
     let views: Vec<_> = members
         .iter()
         .zip(&loads)
@@ -310,11 +327,10 @@ fn second_order_results(
             reference,
         })
         .collect();
-    let surface_loads =
-        crate::shells::scaled_loads(shells, &execution.model.cases, &[gravity, lateral])?;
+    let surface_loads = crate::shells::scaled_loads(shells, &execution.model.cases, &terms)?;
     let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
     let recovered =
-        CaseResults::recover_second_order(result, system, &views, &surfaces, stories, &mut || {
+        CaseResults::recover_second_order(state, system, &views, &surfaces, stories, &mut || {
             check_cancel(cancel)
         });
     cancel.check()?;
@@ -379,11 +395,14 @@ pub(crate) fn time_history_budget(_: &input::Execution) -> usize {
     6
 }
 
-/// Combinations, then step bounds, of pDelta and `buckling.linear`.
+/// Combinations, then step bounds, of the methods that use Kg.
 ///
 /// `validate` calls the same gate, once earlier errors, including assembly,
 /// have not already rejected.
 pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure> {
+    if let Some(Analysis::PDeltaCombinations { options }) = execution.analyses.first() {
+        return super::pdelta_combinations::gate(execution, &options.0);
+    }
     reject_combinations(execution)?;
     match execution.analyses.first() {
         Some(Analysis::PDelta {
@@ -403,6 +422,7 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
             Analysis::LinearStatic {}
             | Analysis::Nonlinear { .. }
             | Analysis::Pushover { .. }
+            | Analysis::PDeltaCombinations { .. }
             | Analysis::SoilProfile { .. }
             | Analysis::Consolidation { .. }
             | Analysis::Modal { .. }
@@ -442,7 +462,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         contributions,
         system,
         execution,
-        (&reference.case, reference.factor),
+        &[(&reference.case, reference.factor)],
         cancel,
     )?;
     system.set_geometric_producers(producers)?;
@@ -509,8 +529,12 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta has no displacements"))?;
     document["cases"] = json!([{"case":o.lateral.0.case,"factor":o.lateral.0.factor,
         "nodes":nodes(system, global, &result.reactions, false)?,"members":[]}]);
+    let state = result
+        .state()
+        .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta has no displacements"))?;
     let mut total = second_order_results(
-        &result,
+        &state,
+        &[(&reference.case, reference.factor)],
         system,
         members,
         (shells, stories),
@@ -550,7 +574,7 @@ pub(crate) fn buckling(context: MethodContext<'_>) -> Result<(), Failure> {
         contributions,
         system,
         execution,
-        (&reference.case, reference.factor),
+        &[(&reference.case, reference.factor)],
         cancel,
     )?;
     system.set_geometric_producers(producers)?;

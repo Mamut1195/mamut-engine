@@ -10,7 +10,7 @@ use serde::Deserialize;
 pub struct Results {
     /// One entry per load case.
     pub cases: Vec<CaseResults>,
-    /// One entry per combination; in P-Delta, `pDelta` has gravity and lateral together.
+    /// One entry per combination; in `p_delta`, `pDelta` has gravity and lateral together.
     pub combinations: Vec<CombinationResults>,
     /// Vibration modes, by ascending frequency.
     pub modes: Vec<Mode>,

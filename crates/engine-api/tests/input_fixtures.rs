@@ -29,7 +29,12 @@ fn valid_fixtures_validate_and_run() {
     for path in fixtures("valid") {
         let input = fs::read_to_string(&path).unwrap();
         let diagnostics = validate(&input).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-        assert!(diagnostics.is_empty(), "{path:?}: {diagnostics:?}");
+        // The methods with a geometric stiffness warn of diaphragms here too.
+        let known = |code: &str| code == "API-W-DIAPHRAGM-RECOVERY";
+        assert!(
+            diagnostics.iter().all(|d| known(d.code)),
+            "{path:?}: {diagnostics:?}"
+        );
         let outcome = run(&input, &CancelToken::new(), |_| {});
         let document: Value = serde_json::from_str(&outcome.document).unwrap();
         let input: Value = serde_json::from_str(&input).unwrap();
@@ -45,7 +50,8 @@ fn valid_fixtures_validate_and_run() {
         }
         // #85: supports are published as zero prescribed displacements. The combination
         // is solved, but ENG-API-001 retains this warning and exit code 1.
-        if combined {
+        // pDeltaCombinations solves each one, without adding results.
+        if combined && input["analyses"][0]["method"] == "linearStatic" {
             expected.push("API-W-COMBINED-PRESCRIBED");
         }
         let (status, exit_code) = if expected.is_empty() {

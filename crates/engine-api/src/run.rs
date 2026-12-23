@@ -2,6 +2,7 @@
 pub(crate) mod advanced;
 pub(crate) mod geo;
 pub(crate) mod nonlinear;
+pub(crate) mod pdelta_combinations;
 mod prepared;
 pub(crate) mod pushover;
 mod scale;
@@ -165,7 +166,7 @@ pub(crate) struct Member {
     temperature: Vec<Option<temperature::Change>>,
 }
 
-/// Runs linearStatic, pDelta, modal, or responseSpectrum with explicit options.
+/// Runs linearStatic, pDelta, pDeltaCombinations, modal, or responseSpectrum with explicit options.
 /// Checks cancellation before starting and before/after each callback.
 /// Parsing, the validated model, assembly, each case, combinations, and serialization
 /// are indivisible. The callback is synchronous and must return normally.
@@ -776,7 +777,7 @@ fn experimental_diagnostics(e: &input::Execution) -> Option<Vec<Diagnostic>> {
     }
 }
 
-/// Diagnostics of pDelta and `buckling.linear` in the order `run` reaches them.
+/// Diagnostics of the methods that use Kg in the order `run` reaches them.
 ///
 /// Absent for the other analyses. The steps before the method are
 /// `build_members`, `model_for_system`, `assemble_members`, and
@@ -786,7 +787,11 @@ fn experimental_diagnostics(e: &input::Execution) -> Option<Vec<Diagnostic>> {
 fn anticipate_geometric(e: &input::Execution) -> Option<Vec<Diagnostic>> {
     if !matches!(
         e.analyses.first(),
-        Some(Analysis::PDelta { .. } | Analysis::Buckling { .. })
+        Some(
+            Analysis::PDelta { .. }
+                | Analysis::PDeltaCombinations { .. }
+                | Analysis::Buckling { .. }
+        )
     ) {
         return None;
     }

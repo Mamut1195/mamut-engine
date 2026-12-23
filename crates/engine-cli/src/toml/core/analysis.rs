@@ -58,6 +58,7 @@ const P_DELTA: [&str; 6] = [
     "displacement_scale",
     "rotation_scale",
 ];
+const P_DELTA_COMBINATIONS: [&str; 2] = ["tolerance", "max_iterations"];
 const MODAL: [&str; 4] = ["mode_count", "mass_kind", "directions", "mass_source"];
 const SPECTRUM: [&str; 8] = [
     "mode_count",
@@ -159,6 +160,7 @@ pub(super) fn from_toml(
     let body = match method {
         "linearStatic" => linear_toml(table)?,
         "pDelta" => p_delta_toml(table, cases)?,
+        "pDeltaCombinations" => p_delta_combinations_toml(table)?,
         "modal" => modal_toml(table, cases)?,
         "responseSpectrum" => spectrum_toml(table, cases)?,
         "timeHistory" => time_history_toml(table, cases)?,
@@ -204,6 +206,7 @@ pub(super) fn from_json(
     match method {
         "linearStatic" => linear_json(analysis)?,
         "pDelta" => p_delta_json(analysis, cases)?,
+        "pDeltaCombinations" => p_delta_combinations_json(analysis)?,
         "modal" => modal_json(analysis, cases)?,
         "responseSpectrum" => spectrum_json(analysis, cases)?,
         "timeHistory" => time_history_json(analysis, cases)?,
@@ -234,6 +237,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
     match method {
         "linearStatic" => Ok(()),
         "pDelta" => write_p_delta(out, analysis),
+        "pDeltaCombinations" => write_p_delta_combinations(out, analysis),
         "modal" => write_modal(out, analysis),
         "responseSpectrum" => write_spectrum(out, analysis),
         "timeHistory" => write_time_history(out, analysis),
@@ -263,6 +267,7 @@ fn finish(
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
+            | "pDeltaCombinations"
     );
     if experimental && !side.experimental {
         return Err(invalid(
@@ -312,6 +317,17 @@ fn p_delta_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, F
             "max_iterations": int_toml(table, "max_iterations", 1, 16_384, "/analysis")?,
             "displacement_scale": positive_toml(table, "displacement_scale", "/analysis")?,
             "rotation_scale": positive_toml(table, "rotation_scale", "/analysis")?,
+        }
+    }))
+}
+
+fn p_delta_combinations_toml(table: &toml::Table) -> Result<Json, Failure> {
+    super::reject_toml_keys(table, &with_method(&P_DELTA_COMBINATIONS), "/analysis")?;
+    Ok(json!({
+        "method": "pDeltaCombinations",
+        "options": {
+            "tolerance": open_unit_toml(table, "tolerance", "/analysis")?,
+            "max_iterations": int_toml(table, "max_iterations", 1, 16_384, "/analysis")?,
         }
     }))
 }
@@ -658,6 +674,19 @@ fn p_delta_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Resul
     Ok(())
 }
 
+fn p_delta_combinations_json(analysis: &Map<String, Json>) -> Result<(), Failure> {
+    let options = options_json(analysis, &P_DELTA_COMBINATIONS)?;
+    let pointer = "/analyses/0/options";
+    json_open_unit(require_json(options, "tolerance", pointer)?, pointer)?;
+    json_int(
+        require_json(options, "max_iterations", pointer)?,
+        1,
+        16_384,
+        pointer,
+    )?;
+    Ok(())
+}
+
 fn modal_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result<(), Failure> {
     let options = options_json(analysis, &MODAL)?;
     let pointer = "/analyses/0/options";
@@ -948,6 +977,24 @@ fn write_p_delta(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(
         "/analyses/0/options/lateral",
     )?;
     Ok(())
+}
+
+fn write_p_delta_combinations(
+    out: &mut super::Out,
+    analysis: &Map<String, Json>,
+) -> Result<(), Failure> {
+    let pointer = "/analyses/0/options";
+    let options = super::as_object(require_json(analysis, "options", "/analyses/0")?, pointer)?;
+    emit_f64(
+        out,
+        "tolerance",
+        require_json(options, "tolerance", pointer)?,
+    )?;
+    emit_int(
+        out,
+        "max_iterations",
+        require_json(options, "max_iterations", pointer)?,
+    )
 }
 
 fn write_modal(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {

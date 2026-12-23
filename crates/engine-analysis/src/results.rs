@@ -13,7 +13,7 @@
 //! Local signs are those of `Element::recover`: ends as actions
 //! on the member, stations on the positive face `[N,Vy,Vz,T,My,Mz]`.
 
-use crate::pdelta::PDeltaResult;
+use crate::pdelta::PDeltaTotal;
 use crate::stories::{Stories, StoryResult};
 use crate::{finite, StaticCaseResult};
 use engine_assembly::{DiaphragmForces, LinearSystem, Reaction};
@@ -64,9 +64,21 @@ pub struct SurfaceRecovery<'a> {
     pub loads: &'a [MemberLoad],
 }
 
+/// Solved second-order state: load cases acting together on `K + Kg`.
+pub struct SecondOrderState<'a> {
+    /// Name of the results.
+    pub case: CaseRef,
+    /// Load cases that act together, each one with its factor.
+    pub terms: Vec<(CaseRef, Real)>,
+    /// Global displacements whose axial forces form Kg.
+    pub reference: &'a [Real],
+    /// Solution of all the loads with that Kg.
+    pub total: &'a PDeltaTotal,
+}
+
 /// Member of a second-order recovery.
 pub struct SecondOrderMember<'a> {
-    /// Member with the span loads of gravity and lateral TOGETHER, each one already
+    /// Member with the span loads of every term TOGETHER, each one already
     /// multiplied by its factor.
     pub member: MemberRecovery<'a>,
     /// Loads that form its Kg, as given to `pdelta::geometric_producer`.
@@ -350,18 +362,17 @@ impl CaseResults {
         recovered.results(system, &members, surfaces, None, check)
     }
 
-    /// Recovers gravity and lateral loads acting together after a P-Delta analysis.
-    ///
-    /// The case is named `pdelta::PDelta::KIND` with factor 1. End actions are `(K+Kg)u−f` in
+    /// Recovers the loads that act together in a second-order state, with factor 1.
+    /// End actions are `(K+Kg)u−f` in
     /// the axes of the undeformed member, and the moments include the axial force acting
     /// on the deflection, with the interpolation of Kg. The nodal balance of
     /// [`Self::recover`] is checked with K + Kg.
-    /// Walls and slabs take the loads of both cases, already multiplied by their factors.
+    /// Walls and slabs take the loads of every term, already multiplied by their factors.
     /// Their resultants are elastic: they follow the axes of the deformed surface.
-    /// ENG-E-0010 without a stable solution; ENG-E-0013 if an element does not implement
+    /// ENG-E-0010 without terms; ENG-E-0013 if an element does not implement
     /// `Element::geometric_recover`; otherwise the errors of [`Self::recover`].
     pub fn recover_second_order<B: LinAlgBackend>(
-        solution: &PDeltaResult,
+        state: &SecondOrderState<'_>,
         system: &LinearSystem<B>,
         members: &[SecondOrderMember<'_>],
         surfaces: &[SurfaceRecovery<'_>],
@@ -369,20 +380,24 @@ impl CaseResults {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
         check()?;
-        let total = solution
-            .total
-            .as_ref()
-            .ok_or_else(|| error("ENG-E-0010", "P-Delta has no stable solution."))?;
-        let gravity = &solution.gravity;
+        let total = state.total;
         size(total.global_displacements.len(), system.dof_map().len())?;
-        size(gravity.global_displacements.len(), system.dof_map().len())?;
-        let mut nodal = system.global_nodal_force(&gravity.case, gravity.factor)?;
-        let lateral = system.global_nodal_force(&solution.lateral_case, solution.lateral_factor)?;
-        for (sum, value) in nodal.iter_mut().zip(lateral) {
-            *sum += value;
+        size(state.reference.len(), system.dof_map().len())?;
+        let ((case, factor), rest) = state
+            .terms
+            .split_first()
+            .ok_or_else(|| error("ENG-E-0010", "Second-order state without load cases."))?;
+        let mut nodal = system.global_nodal_force(case, *factor)?;
+        for (case, factor) in rest {
+            for (sum, value) in nodal
+                .iter_mut()
+                .zip(system.global_nodal_force(case, *factor)?)
+            {
+                *sum += value;
+            }
         }
         let recovered = Recovered {
-            case: &CaseRef(crate::pdelta::PDelta::KIND.into()),
+            case: &state.case,
             factor: 1.0,
             global: &total.global_displacements,
             nodal,
@@ -393,17 +408,11 @@ impl CaseResults {
         let members: Vec<_> = members
             .iter()
             .map(|m| {
-                let reference = (gravity.global_displacements.as_slice(), m.reference);
+                let reference = (state.reference, m.reference);
                 (&m.member, Some(reference))
             })
             .collect();
-        recovered.results(
-            system,
-            &members,
-            surfaces,
-            Some(&gravity.global_displacements),
-            check,
-        )
+        recovered.results(system, &members, surfaces, Some(state.reference), check)
     }
 
     /// Filters by ids and fields. `None` selects all; `Some(&[])`, none.

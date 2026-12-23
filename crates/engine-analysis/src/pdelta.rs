@@ -13,6 +13,7 @@
 //! scaled. The system state is neither accepted nor modified. See the derivation
 //! and analytical tolerances in `provenance/ENG-ANL-003.md`.
 
+use crate::results::SecondOrderState;
 use crate::{finite, StaticCaseResult, StaticLinear};
 use engine_assembly::{DiaphragmForces, GeometricProducer, LinearSystem, Reaction};
 use engine_contracts::{CaseRef, Element, ElementCtx, MemberLoad, SystemView};
@@ -123,6 +124,21 @@ pub struct PDeltaTotal {
     pub reactions: Vec<Reaction>,
     /// Actions of each diaphragm.
     pub diaphragms: Vec<DiaphragmForces>,
+}
+
+impl PDeltaResult {
+    /// Both cases together, as recovery takes them; `None` without a stable solution.
+    pub fn state(&self) -> Option<SecondOrderState<'_>> {
+        self.total.as_ref().map(|total| SecondOrderState {
+            case: CaseRef(PDelta::KIND.into()),
+            terms: vec![
+                (self.gravity.case.clone(), self.gravity.factor),
+                (self.lateral_case.clone(), self.lateral_factor),
+            ],
+            reference: &self.gravity.global_displacements,
+            total,
+        })
+    }
 }
 
 /// P-Delta analysis with initial prestress and explicit Picard iteration.
@@ -379,7 +395,7 @@ pub fn geometric_producer(
     })
 }
 
-fn sum(a: &SparseMatrix, b: &SparseMatrix) -> EResult<SparseMatrix> {
+pub(crate) fn sum(a: &SparseMatrix, b: &SparseMatrix) -> EResult<SparseMatrix> {
     let entries = [a, b]
         .into_iter()
         .flat_map(|m| {
@@ -395,7 +411,10 @@ fn sum(a: &SparseMatrix, b: &SparseMatrix) -> EResult<SparseMatrix> {
     SparseMatrix::from_triplets(a.rows(), a.cols(), &entries)
 }
 
-fn reduce<B: LinAlgBackend>(system: &LinearSystem<B>, matrix: &SparseMatrix) -> EResult<SymMatrix> {
+pub(crate) fn reduce<B: LinAlgBackend>(
+    system: &LinearSystem<B>,
+    matrix: &SparseMatrix,
+) -> EResult<SymMatrix> {
     let mut entries = Vec::new();
     for global in 0..matrix.rows() {
         for p in matrix.row_offsets()[global]..matrix.row_offsets()[global + 1] {
@@ -426,7 +445,7 @@ fn reduce<B: LinAlgBackend>(system: &LinearSystem<B>, matrix: &SparseMatrix) -> 
     SymMatrix::from_lower(SparseMatrix::from_triplets(n, n, &entries)?)
 }
 
-fn multiply(matrix: &SparseMatrix, u: &[Real]) -> EResult<Vec<Real>> {
+pub(crate) fn multiply(matrix: &SparseMatrix, u: &[Real]) -> EResult<Vec<Real>> {
     let mut result = vec![0.0; matrix.rows()];
     for (row, value) in result.iter_mut().enumerate() {
         for p in matrix.row_offsets()[row]..matrix.row_offsets()[row + 1] {

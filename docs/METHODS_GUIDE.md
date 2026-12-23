@@ -365,7 +365,7 @@ moments at midspan. Corner values of neighboring elements differ; the difference
 with the mesh.
 
 Every analysis of members accepts shells except `nonlinearStatic` and `pushover`, which return
-`ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination. Model slender beams with frames: a thin strip meshed with trapezoids is too
+`ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
 `cases[].pressure_loads` pushes shells with water or soil, along the local +z of each one:
@@ -448,7 +448,7 @@ combination has:
 the point that stays in place when a torque turns the diaphragm of the upper level. Move the
 moments to one point before adding groups.
 
-`linearStatic`, `pDelta`, `timeHistory`, `nonlinearStatic`, `pushover`, and the envelopes of
+`linearStatic`, `pDelta`, `pDeltaCombinations`, `timeHistory`, `nonlinearStatic`, `pushover`, and the envelopes of
 `responseSpectrum` give all of it. `modal` and `buckling.linear` only give the root.
 Example: [building](../crates/engine-api/fixtures/input/valid/stories-building.json).
 Derivation: [ENG-ANL-011](../provenance/ENG-ANL-011.md).

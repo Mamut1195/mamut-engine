@@ -17,7 +17,7 @@ When the commercial license is needed: [docs/COMMERCIAL_LICENSE.md](docs/COMMERC
 - [Contribution guide](CONTRIBUTING.md)
 
 Portable facade [engine-api](crates/engine-api/README.md): `run()` executes
-linearStatic, pDelta, modal, responseSpectrum, timeHistory and pushover with canonical results/1 output,
+linearStatic, pDelta, pDeltaCombinations, modal, responseSpectrum, timeHistory and pushover with canonical results/1 output,
 input SHA-256 and cooperative cancellation. The limitations tracked in
 [#78](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/78),
 [#84](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/84),

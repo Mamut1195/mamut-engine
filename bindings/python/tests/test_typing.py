@@ -82,6 +82,7 @@ class TypingContractTest(unittest.TestCase):
         self.assert_fields(types.InputOptions, input_spec["properties"]["options"])
         analysis_branches = input_spec["$defs"]["analysis"]["oneOf"]
         analysis_dtos = (types.LinearStaticAnalysis, types.PDeltaAnalysis,
+                         types.PDeltaCombinationsAnalysis,
                          types.ModalAnalysis, types.SpectrumAnalysis,
                          types.NonlinearStaticAnalysis, types.SoilProfileAnalysis,
                          types.Consolidation1dAnalysis, types.BucklingLinearAnalysis,

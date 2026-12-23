@@ -50,7 +50,9 @@ class PublicFacadeTest(unittest.TestCase):
                 self.assertTrue(events)
                 self.assertEqual(engine.Results.from_json(result.to_json(), model=model).to_json(),
                                  result.to_json())
-                self.assertEqual(engine.validate(model), {"diagnostics": []})
+                # Los métodos con rigidez geométrica avisan ya aquí de los diafragmas.
+                self.assertLessEqual({d["code"] for d in engine.validate(model)["diagnostics"]},
+                                     {"API-W-DIAPHRAGM-RECOVERY"})
 
     def test_stale_checks_mutable_model_and_raw_dict(self):
         for source in (engine.Model.from_json(SOURCE), json.loads(SOURCE)):

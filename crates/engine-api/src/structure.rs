@@ -980,10 +980,10 @@ impl Structure {
                 value
             })
             .collect();
-        let combinations = if analysis["method"] == "linearStatic" {
-            self.combinations.as_slice()
-        } else {
-            &[]
+        // The other methods reject them.
+        let combinations = match analysis["method"].as_str() {
+            Some("linearStatic" | "pDeltaCombinations") => self.combinations.as_slice(),
+            _ => &[],
         };
         let mut options = Map::new();
         if self.allow_experimental {
@@ -1125,6 +1125,16 @@ impl Structure {
             "lateral": {"case": lateral.0, "factor": lateral.1},
             "tolerance": 1e-8, "max_iterations": 100,
             "displacement_scale": 1.0, "rotation_scale": 1.0}}))
+    }
+
+    /// P-Delta of every combination of the structure, with all its loads at once and the
+    /// axial forces that they cause together. [`Results::combination`] has each one.
+    ///
+    /// Second-order results cannot be added: combine loads, never these results.
+    /// Needs [`Self::allow_experimental`].
+    pub fn p_delta_combinations(&self) -> Result<Results, AnalysisFault> {
+        self.run(json!({"method": "pDeltaCombinations", "options": {
+            "tolerance": 1e-8, "max_iterations": 50}}))
     }
 
     /// The lowest `modes` factors that make the case buckle.

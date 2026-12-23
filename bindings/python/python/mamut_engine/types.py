@@ -92,7 +92,7 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']
 
 class InputNode(TypedDict):
     """Campos requeridos del contrato InputNode."""
@@ -236,7 +236,7 @@ class InputBuckling_options(TypedDict):
     mode_count: int
     reference: InputTerm
 
-InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis"
+InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis"
 
 class InputStory(TypedDict):
     """Campos requeridos del contrato InputStory."""
@@ -350,6 +350,16 @@ class PDeltaAnalysis(TypedDict):
     """Selección explícita del análisis pDelta."""
     method: Literal['pDelta']
     options: InputPDeltaOptions
+
+class InputP_delta_combinations_options(TypedDict):
+    """Campos requeridos del contrato InputP_delta_combinations_options."""
+    tolerance: float
+    max_iterations: int
+
+class PDeltaCombinationsAnalysis(TypedDict):
+    """Selección explícita del análisis pDeltaCombinations."""
+    method: Literal['pDeltaCombinations']
+    options: InputP_delta_combinations_options
 
 class ModalAnalysis(TypedDict):
     """Selección explícita del análisis modal."""
@@ -656,12 +666,28 @@ class ResultPDeltaConvergence(TypedDict):
     inertia_uses_2x2: bool | None
     iterations: list[ResultPDeltaIteration]
 
+class ResultP_delta_combination_report(TypedDict):
+    """Cómo terminó una combinación: corrección relativa y autovalores de K + Kg."""
+    id: str
+    status: Literal['ok', 'notConverged', 'unstable']
+    iterations: int
+    correction: float
+    inertia: list[int]
+
+class ResultP_delta_combinations_convergence(TypedDict):
+    """Campos requeridos del contrato ResultP_delta_combinations_convergence."""
+    method: Literal['pDeltaCombinations']
+    status: Literal['ok', 'notConverged', 'unstable']
+    tolerance: float
+    max_iterations: int
+    combinations: list[ResultP_delta_combination_report]
+
 class ResultsDocumentRequired(TypedDict):
     """Campos requeridos del contrato ResultsDocument."""
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']]
     input_sha256: str | None
     status: Literal['ok', 'invalid', 'unsupported', 'cancelled', 'notConverged', 'unstable', 'warning', 'timeout', 'internalError']
     nodes: list[ResultNodeIdentity]
@@ -669,7 +695,7 @@ class ResultsDocumentRequired(TypedDict):
     modes: list[ResultMode]
     cases: list[ResultCase]
     envelopes: list[ResultEnvelope]
-    convergence: None | ResultPDeltaConvergence | ResultNewton_convergence
+    convergence: None | ResultPDeltaConvergence | ResultP_delta_combinations_convergence | ResultNewton_convergence
     diagnostics: list[ResultDiagnostic]
     combinations: list[ResultCombination]
 

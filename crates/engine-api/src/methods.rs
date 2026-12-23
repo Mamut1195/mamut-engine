@@ -67,10 +67,11 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 11] = [
+    let factories: [MethodFactory<EngineMethod>; 12] = [
         linear_static,
         combinations,
         pdelta,
+        pdelta_combinations,
         modal,
         spectrum,
         time_history,
@@ -264,6 +265,18 @@ fn pdelta(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/p-delta.json",
         "provenance/ENG-CORE-006.md · MAM-582: ENG-BENCH-002 (PR #132), provenance/ENG-BENCH-002.md; AISC 360-16 Comm. C2 casos 1 y 2; error ≤0.27%, tolerancias 3% M / 5% Δ; límites #78/#84",
         "provenance/ENG-ANL-003.md",
+    )
+}
+fn pdelta_combinations(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "pDeltaCombinations",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::pdelta_combinations::execute),
+        run::pdelta_combinations::budget,
+        "crates/engine-api/fixtures/input/valid/p-delta-combinations.json",
+        "provenance/ENG-ANL-013.md · Viga-columna exacta y marco con el axil del vuelco",
+        "provenance/ENG-ANL-013.md",
     )
 }
 fn modal(_: &NumericParameters) -> Result<EngineMethod, String> {

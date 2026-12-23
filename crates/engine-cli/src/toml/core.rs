@@ -4864,6 +4864,35 @@ mod tests {
         assert!(p_delta_toml.contains("[analysis.gravity]"));
         assert!(!p_delta_toml.contains("mass_source"));
 
+        let combined = r#"
+            format = "mamut-toml/1"
+            units = "SI"
+            [[nodes]]
+            id = 1
+            x = 0
+            y = 0
+            z = 0
+            dim = "D2"
+            dofs = ["Ux"]
+            [[cases]]
+            name = "G"
+            [combinations.U]
+            G = 1.2
+            [analysis]
+            method = "pDeltaCombinations"
+            tolerance = 1e-8
+            max_iterations = 50
+            [options]
+            allow_experimental = true
+            "#;
+        let (combined, _) = round_trip(combined);
+        assert_eq!(
+            combined["analyses"][0],
+            json!({"method": "pDeltaCombinations",
+                "options": {"tolerance": 1e-8, "max_iterations": 50}})
+        );
+        assert_eq!(combined["combinations"][0]["id"], "U");
+
         let (modal, modal_toml) = round_trip(
             r#"
             format = "mamut-toml/1"

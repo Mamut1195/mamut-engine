@@ -554,7 +554,14 @@ P-Delta con dos casos declarados:
 {"method":"pDelta","options":{"gravity":{"case":"G","factor":1},"lateral":{"case":"H","factor":1},"tolerance":1e-8,"max_iterations":100,"displacement_scale":1,"rotation_scale":1}}
 ```
 
-Se registra `geometric_producer` de cada elemento. Kg se congela usando los
+P-Delta de cada combinación del modelo, con los axiles de todas sus cargas
+(`provenance/ENG-ANL-013.md`):
+
+```json
+{"method":"pDeltaCombinations","options":{"tolerance":1e-8,"max_iterations":50}}
+```
+
+En `pDelta` se registra `geometric_producer` de cada elemento. Kg se congela usando los
 axiales del caso de gravedad; no se actualizan materiales/ejes ni axiales por
 carga lateral. El caso lateral es independiente: no incluye desplazamientos ni
 reacciones de gravedad. Los prescritos no se escalan. La gravedad requiere

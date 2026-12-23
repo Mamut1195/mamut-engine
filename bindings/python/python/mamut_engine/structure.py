@@ -498,10 +498,10 @@ class Structure:
                            ("stories", self._stories), ("groups", self._groups)):
             if items:
                 model[key] = items
-        static = analysis.get("method") == "linearStatic"
+        combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations")
         return {"schema": "engine-input/1", "units": "SI", "model": model,
                 "cases": list(self._cases.values()),
-                "combinations": self._combinations if static else [],
+                "combinations": self._combinations if combined else [],
                 "analyses": [dict(analysis)],
                 "options": {"allow_experimental": True} if self._allow_experimental else {}}
 
@@ -643,6 +643,15 @@ class Structure:
         return self.run({"method": "pDelta", "options": {
             "gravity": _term(gravity), "lateral": _term(lateral), "tolerance": 1e-8,
             "max_iterations": 100, "displacement_scale": 1.0, "rotation_scale": 1.0}})
+
+    def p_delta_combinations(self) -> Results:
+        """P-Delta de cada combinación, con todas sus cargas a la vez; exige
+        allow_experimental().
+
+        combination(id) da cada una, con los axiles que causan sus propias cargas. Los
+        resultados de segundo orden no se suman: se combinan las cargas."""
+        return self.run({"method": "pDeltaCombinations", "options": {
+            "tolerance": 1e-8, "max_iterations": 50}})
 
     def buckling(self, case: str | tuple[str, float], modes: int) -> Results:
         """Los factores más bajos que hacen pandear el caso; exige allow_experimental()."""

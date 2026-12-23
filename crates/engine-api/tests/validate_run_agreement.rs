@@ -253,7 +253,10 @@ fn combinations_and_step_bounds_precede_member_loads() {
     }]);
     assert_eq!(
         cause_list(&combined),
-        vec!["InvalidInput: Load combinations require linearStatic".to_string()]
+        vec![
+            "InvalidInput: Load combinations require linearStatic or pDeltaCombinations"
+                .to_string()
+        ]
     );
     assert_same_diagnostics(&combined, Status::Invalid);
 
