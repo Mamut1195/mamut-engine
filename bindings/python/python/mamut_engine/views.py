@@ -8,15 +8,16 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_strip, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
-    ResultStory_points, ResultTime_history_result,
+    ResultStory_points, ResultStrip, ResultTime_history_result,
 )
 from .units import Quantity, Units
 
 _D = TypeVar("_D")
-_C = TypeVar("_C", ResultConcrete_member, ResultConcrete_wall)
+_B = TypeVar("_B", ResultMember, ResultStrip)
+_C = TypeVar("_C", ResultConcrete_member, ResultConcrete_strip, ResultConcrete_wall)
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 _MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
 _ACCELERATION: tuple[Quantity, ...] = ("acceleration",) * 3 + ("angle",) * 3
@@ -156,21 +157,10 @@ class FiberState(_View[ResultSection_state]):
         return {s["law"]: (s["min"], s["max"]) for s in self.data["strains"]}
 
 
-class MemberResults(_View[ResultMember]):
-    """Fuerzas internas de una barra o un resorte, en sus ejes locales."""
+class _Bar(_View[_B]):
+    """Lo que dan igual una barra y una banda: sus fuerzas internas en ejes locales."""
 
     __slots__ = ()
-
-    @property
-    def id(self) -> int:
-        return self.data["id"]
-
-    @property
-    def end_forces(self) -> tuple[float, ...]:
-        """Acciones en los dos extremos, por nudo y GDL del elemento."""
-        forces = self.data["end_forces_local"]
-        quantities = () if self._scale is None else self._scale.end_forces(self.id, len(forces))
-        return _values(self._scale, forces, quantities)
 
     @property
     def stations(self) -> list[tuple[float, tuple[float, ...]]]:
@@ -188,6 +178,36 @@ class MemberResults(_View[ResultMember]):
         return [tuple(_values(self._scale, row, _COUPLED)
                       for row in s["concurrent"])
                 for s in self.data["stations"] if "concurrent" in s]
+
+
+class StripResults(_Bar[ResultStrip]):
+    """Fuerzas de una banda, como si fuera una barra.
+
+    Un corte interior tiene dos secciones: antes y después de las cargas y apoyos de sus
+    nudos."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+
+class MemberResults(_Bar[ResultMember]):
+    """Fuerzas internas de una barra o un resorte, en sus ejes locales."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    @property
+    def end_forces(self) -> tuple[float, ...]:
+        """Acciones en los dos extremos, por nudo y GDL del elemento."""
+        forces = self.data["end_forces_local"]
+        quantities = () if self._scale is None else self._scale.end_forces(self.id, len(forces))
+        return _values(self._scale, forces, quantities)
 
     @property
     def sections(self) -> list[FiberState]:
@@ -256,7 +276,7 @@ class CutConcurrent:
 
 class GroupResults(_View[ResultStory_group]):
     """Fuerzas (Fx, Fy, Fz, Mx, My, Mz) que lo de arriba aplica sobre lo de abajo en los dos
-    niveles de un piso, en ejes globales.
+    niveles de un piso, en ejes globales o en los del grupo que tenga along.
 
     La gravedad es negativa en vertical y una carga lateral conserva su signo. Los momentos
     son respecto a bottom_point y top_point, que están en Results.story(id)."""
@@ -481,7 +501,7 @@ class Story(StoryPoints):
         return _by_id(self.groups, id, "grupo")
 
 
-_I = TypeVar("_I", GroupResults, StoryResults, StoryPoints, Story)
+_I = TypeVar("_I", GroupResults, StoryResults, StoryPoints, Story, StripResults)
 
 
 def _by_id(items: Sequence[_I], id: str, what: str) -> _I:
@@ -544,6 +564,15 @@ class _Responses(Generic[_R]):
     def story(self, id: str) -> StoryResults:
         """Resultados de un piso; KeyError si no existe."""
         return _by_id(self.stories, id, "piso")
+
+    @property
+    def strips(self) -> list[StripResults]:
+        """Las bandas, en el orden en que se declararon."""
+        return [StripResults(strip, self._scale) for strip in self.data.get("strips", [])]
+
+    def strip(self, id: str) -> StripResults:
+        """Fuerzas de una banda; KeyError si no existe."""
+        return _by_id(self.strips, id, "banda")
 
 
 class CaseResults(_Responses[ResultCase]):
@@ -1077,7 +1106,7 @@ class ConcreteJoint(_View[ResultConcrete_joint]):
 
 
 class _Checks(_View[_C]):
-    """Lo que una sección comparada da igual en una barra que en un muro."""
+    """Lo que una sección comparada da igual en una barra, una banda o un muro."""
 
     __slots__ = ()
 
@@ -1169,6 +1198,24 @@ class ConcreteMember(_Checks[ResultConcrete_member]):
     @property
     def member(self) -> int:
         return self.data["member"]
+
+    @property
+    def range(self) -> tuple[float, float] | None:
+        """Parte comparada de la longitud, x/L; None es toda."""
+        found = self.data.get("range")
+        return None if found is None else (found[0], found[1])
+
+
+class ConcreteStrip(_Checks[ResultConcrete_strip]):
+    """Sección de hormigón armado comparada con todos los cortes de una banda.
+
+    Lo que el diseño no pidió es None."""
+
+    __slots__ = ()
+
+    @property
+    def strip(self) -> str:
+        return self.data["strip"]
 
     @property
     def range(self) -> tuple[float, float] | None:

@@ -2,11 +2,13 @@
 
 use super::combination::{Coupled, Row};
 use super::{invalid, residual, AccidentalTorsion, Excitation, FloorTorsion, SpectrumResults};
+use crate::cuts::Cuts;
 use crate::finite;
 use crate::patterns::{self, multiply, resultant};
-use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
+use crate::results::{
+    station_extremes, CaseResults, MemberRecovery, StationResult, SurfaceRecovery,
+};
 use crate::static_state::StaticState;
-use crate::stories::Stories;
 use engine_assembly::LinearSystem;
 use engine_core::{EResult, Real};
 use engine_linalg::LinAlgBackend;
@@ -17,7 +19,7 @@ use engine_linalg::LinAlgBackend;
 /// and negative, at a different instant.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpectrumEnvelope {
-    /// Nodes, members, surfaces, and stories. The minimum along a member is minus its
+    /// Nodes, members, surfaces, stories, and strips. The minimum along a member is minus its
     /// maximum. The drift of a line is that of each mode combined, not a difference of
     /// combined displacements.
     pub results: CaseResults,
@@ -39,31 +41,33 @@ pub struct Concurrent {
     /// By story, the whole story and then its groups, at the lower and upper levels:
     /// `[Fz, Mx, My]` in D3 and `[Fy, Mx, Mz]` in D2.
     pub cuts: Vec<Vec<[Coupled; 2]>>,
+    /// By strip and station, `[N, My, Mz]`.
+    pub strips: Vec<Vec<Coupled>>,
 }
 
 impl Concurrent {
     fn matrices(&self) -> impl Iterator<Item = &Coupled> {
         let members = self.members.iter().flatten();
-        members.chain(self.cuts.iter().flatten().flatten())
+        let cuts = self.cuts.iter().flatten().flatten();
+        members.chain(cuts).chain(self.strips.iter().flatten())
     }
 
     fn matrices_mut(&mut self) -> impl Iterator<Item = &mut Coupled> {
         let members = self.members.iter_mut().flatten();
-        members.chain(self.cuts.iter_mut().flatten().flatten())
+        let cuts = self.cuts.iter_mut().flatten().flatten();
+        members.chain(cuts).chain(self.strips.iter_mut().flatten())
     }
 
     /// The matrices of a state whose values all act together: every row is the same.
     fn state(results: &CaseResults, axes: [usize; 3]) -> Self {
         let same = |values: &[Real; 6], at: [usize; 3]| [at.map(|k| values[k]); 3];
+        let bar = |stations: &[StationResult]| {
+            let stations = stations.iter();
+            stations.map(|s| same(&s.forces_local, BIAXIAL)).collect()
+        };
         Self {
-            members: results
-                .members
-                .iter()
-                .map(|m| {
-                    let stations = m.stations.iter();
-                    stations.map(|s| same(&s.forces_local, BIAXIAL)).collect()
-                })
-                .collect(),
+            members: results.members.iter().map(|m| bar(&m.stations)).collect(),
+            strips: results.strips.iter().map(|s| bar(&s.stations)).collect(),
             cuts: results
                 .stories
                 .iter()
@@ -83,7 +87,7 @@ impl Concurrent {
 /// The values of `results` do not act together; those of a row of `concurrent` do.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SeismicExtreme {
-    /// Nodes, members, surfaces, and stories, with their sign.
+    /// Nodes, members, surfaces, stories, and strips, with their sign.
     pub results: CaseResults,
     /// Force on the ground along each global axis, N.
     pub base_force: [Real; 3],
@@ -106,7 +110,7 @@ impl SpectrumEnvelope {
         &self,
         state: &StaticState,
         factor: Real,
-        stories: &Stories,
+        cuts: &Cuts,
     ) -> EResult<[SeismicExtreme; 2]> {
         finite(&[factor])?;
         if factor < 0.0 {
@@ -123,7 +127,7 @@ impl SpectrumEnvelope {
             values
         };
         let (constant, peaks) = (read(&state.results), read(&self.results));
-        let together = Concurrent::state(&state.results, cut_axes(stories));
+        let together = Concurrent::state(&state.results, cut_axes(cuts));
         let side = |name: &str, sign: Real| -> EResult<SeismicExtreme> {
             let values = constant.iter().zip(&peaks);
             let values = values.map(|(c, p)| c + sign * factor * p);
@@ -168,14 +172,16 @@ fn matches(a: &CaseResults, b: &CaseResults) -> bool {
         && surfaces(a) == surfaces(b)
         && a.stories.len() == b.stories.len()
         && a.stories.iter().zip(&b.stories).all(|(a, b)| a.matches(b))
+        && a.strips.len() == b.strips.len()
+        && a.strips.iter().zip(&b.strips).all(|(a, b)| a.matches(b))
 }
 
 /// Components of a station that a section resists together.
 const BIAXIAL: [usize; 3] = [0, 4, 5];
 
 /// Components of a cut that a wall resists together: along the height and both moments.
-fn cut_axes(stories: &Stories) -> [usize; 3] {
-    if stories.spatial() {
+fn cut_axes(cuts: &Cuts) -> [usize; 3] {
+    if cuts.stories.spatial() {
         [2, 3, 4]
     } else {
         [1, 3, 5]
@@ -200,7 +206,7 @@ impl SpectrumResults {
         system: &mut LinearSystem<B>,
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
-        stories: &Stories,
+        cuts: &Cuts,
         torsions: &[AccidentalTorsion],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Vec<SpectrumEnvelope>> {
@@ -213,7 +219,14 @@ impl SpectrumResults {
         // Solved again: the forces of a mode balance its shape only as far as it converged.
         let factor = system.factorize_free()?;
         let modes = residual::solve(system, factor.as_ref(), forces, check)?;
-        let torsions = self.torsions(system, factor.as_ref(), &modes, torsions, stories, check)?;
+        let torsions = self.torsions(
+            system,
+            factor.as_ref(),
+            &modes,
+            torsions,
+            &cuts.stories,
+            check,
+        )?;
         drop(factor);
         let turned = torsions.iter().flat_map(|t| &t.patterns);
         let all = Vec::from_iter(modes.iter().chain(&self.residuals).chain(turned));
@@ -224,7 +237,7 @@ impl SpectrumResults {
             all.iter().map(|p| (&p.free[..], &p.force[..])),
             members,
             surfaces,
-            stories,
+            cuts,
             check,
         )?;
         let columns = all.len();
@@ -250,7 +263,7 @@ impl SpectrumResults {
             base.push(self.combiner.combine(&self.rows(&row))?);
         }
         let mut concurrent =
-            self.concurrent(&shape, &rows, (dynamic, columns), cut_axes(stories), check)?;
+            self.concurrent(&shape, &rows, (dynamic, columns), cut_axes(cuts), check)?;
         let mut envelopes = Vec::with_capacity(self.directions.len() + 1);
         for d in 0..=self.directions.len() {
             let mut results = patterns::fill(&shape, "", values.iter().map(|v| v[d]))?;
@@ -338,6 +351,21 @@ impl SpectrumResults {
                     result.cuts.last_mut().into_iter().for_each(|c| c.push(cut));
                 }
                 first += 12;
+            }
+        }
+        for strip in &shape.strips {
+            check()?;
+            result.iter_mut().for_each(|r| r.strips.push(Vec::new()));
+            for _ in &strip.stations {
+                let found = coupled(BIAXIAL.map(|k| first + k))?;
+                for (result, matrix) in result.iter_mut().zip(found) {
+                    result
+                        .strips
+                        .last_mut()
+                        .into_iter()
+                        .for_each(|s| s.push(matrix));
+                }
+                first += 6;
             }
         }
         Ok(result)

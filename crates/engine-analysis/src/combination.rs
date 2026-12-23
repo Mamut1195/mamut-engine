@@ -32,6 +32,7 @@ use crate::results::{
     station_extremes, CaseResults, Extreme, Field, MemberResult, NodeResult, SurfaceResult,
 };
 use crate::stories::StoryResult;
+use crate::strips::StripResult;
 use engine_contracts::CaseRef;
 use engine_core::{EResult, EngineError, EntityRef, MemberId, NodeId, Real};
 use engine_model::Combination;
@@ -250,6 +251,7 @@ pub fn combine_with_check(
         members: first.members.values().map(|m| (*m).clone()).collect(),
         surfaces: first.surfaces.values().map(|s| (*s).clone()).collect(),
         stories: first.stories.to_vec(),
+        strips: first.strips.to_vec(),
     };
     for n in &mut output.nodes {
         n.displacements.fill(0.0);
@@ -267,6 +269,9 @@ pub fn combine_with_check(
     }
     for story in &mut output.stories {
         story.visit(&mut |value| *value = 0.0);
+    }
+    for strip in &mut output.strips {
+        strip.visit(&mut |value| *value = 0.0);
     }
     for (factor, input) in &terms {
         check()?;
@@ -293,6 +298,12 @@ pub fn combine_with_check(
             let mut terms = values(source).into_iter();
             s.visit(&mut |sum| *sum += factor * terms.next().unwrap_or(0.0));
             numbers(&values(s))?;
+        }
+        for (s, source) in output.strips.iter_mut().zip(input.strips) {
+            check()?;
+            for (s, source) in s.stations.iter_mut().zip(&source.stations) {
+                add(&mut s.forces_local, &source.forces_local, *factor)?;
+            }
         }
     }
     for m in &mut output.members {
@@ -427,6 +438,7 @@ struct Layout<'a> {
     members: BTreeMap<MemberId, &'a MemberResult>,
     surfaces: BTreeMap<MemberId, &'a SurfaceResult>,
     stories: &'a [StoryResult],
+    strips: &'a [StripResult],
 }
 
 fn values(story: &StoryResult) -> Vec<Real> {
@@ -505,12 +517,16 @@ fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
     for s in &results.stories {
         numbers(&values(s))?;
     }
+    for station in results.strips.iter().flat_map(|s| &s.stations) {
+        numbers(&station.forces_local)?;
+    }
     Ok(Layout {
         case: &results.case.0,
         nodes,
         members,
         surfaces,
         stories: &results.stories,
+        strips: &results.strips,
     })
 }
 
@@ -525,6 +541,10 @@ fn compatible(a: &Layout<'_>, b: &Layout<'_>) -> EResult<()> {
         || !a.stories.iter().zip(b.stories).all(|(a, b)| a.matches(b))
     {
         return Err(invalid("Incompatible stories."));
+    }
+    if a.strips.len() != b.strips.len() || !a.strips.iter().zip(b.strips).all(|(a, b)| a.matches(b))
+    {
+        return Err(invalid("Incompatible strips."));
     }
     for (a, b) in a.members.values().zip(b.members.values()) {
         if a.end_forces_local.len() != b.end_forces_local.len()

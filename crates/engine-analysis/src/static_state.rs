@@ -3,9 +3,9 @@
 //! The analyses in time and by spectrum recover their own responses at the sections of a
 //! [`StaticState`], so that both add value by value.
 
+use crate::cuts::Cuts;
 use crate::patterns::resultant;
 use crate::results::{CaseResults, MemberRecovery, SurfaceRecovery};
-use crate::stories::Stories;
 use engine_assembly::LinearSystem;
 use engine_contracts::CaseRef;
 use engine_core::{EResult, EngineError, MemberId, Real};
@@ -52,7 +52,7 @@ impl StaticState {
     pub fn solve_with_check<B: LinAlgBackend>(
         system: &mut LinearSystem<B>,
         loads: &[StaticLoads<'_>],
-        stories: &Stories,
+        cuts: &Cuts,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Vec<Self>> {
         let mut cases: Vec<(CaseRef, Real)> = Vec::new();
@@ -101,7 +101,7 @@ impl StaticState {
         }
         let mut states = Vec::with_capacity(loads.len());
         for (load, solved) in loads.iter().zip(&solved) {
-            states.push(Self::read(system, load, solved, stories, &sections, check)?);
+            states.push(Self::read(system, load, solved, cuts, &sections, check)?);
         }
         // Every state adds its own critical sections: read again those that lack some.
         for member in states.iter().flat_map(|s| &s.results.members) {
@@ -115,7 +115,7 @@ impl StaticState {
                 sections.get(&m.id).map(Vec::len) == Some(m.stations.len())
             };
             if !state.results.members.iter().all(complete) {
-                *state = Self::read(system, load, solved, stories, &sections, check)?;
+                *state = Self::read(system, load, solved, cuts, &sections, check)?;
             }
             state.sections.clone_from(&sections);
         }
@@ -126,7 +126,7 @@ impl StaticState {
         system: &LinearSystem<B>,
         load: &StaticLoads<'_>,
         solved: &Solved,
-        stories: &Stories,
+        cuts: &Cuts,
         sections: &BTreeMap<MemberId, Vec<Real>>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
@@ -137,7 +137,7 @@ impl StaticState {
             (&solved.nodal, &solved.force),
             &at_sections(sections, &load.members),
             &load.surfaces,
-            stories,
+            cuts,
             check,
         )?;
         Ok(Self {

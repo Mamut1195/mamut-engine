@@ -104,6 +104,8 @@ struct Model {
     stories: Vec<Object<crate::stories::Story>>,
     #[serde(default)]
     groups: Vec<Object<crate::stories::Group>>,
+    #[serde(default)]
+    strips: Vec<Object<crate::strips::Strip>>,
 }
 
 #[derive(Deserialize)]
@@ -329,6 +331,7 @@ pub(crate) struct Execution {
     pub springs: Vec<crate::extensions::Spring>,
     pub shells: Vec<crate::shells::Input>,
     pub stories: crate::stories::Input,
+    pub strips: Vec<crate::strips::Strip>,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
     pub pressure_loads: Vec<Vec<crate::shells::PressureLoad>>,
     /// By case; [`crate::areas::expand`] already put them in `loads` and in the nodes.
@@ -509,6 +512,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     let springs = source.springs.into_iter().map(|Object(s)| s).collect();
     let shells: Vec<_> = source.shells.into_iter().map(|Object(s)| s).collect();
     let stories = crate::stories::Input::new(source.stories, source.groups);
+    let strips = source.strips.into_iter().map(|Object(s)| s).collect();
     let surface_loads: Vec<Vec<_>> = input
         .cases
         .iter()
@@ -674,6 +678,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         springs,
         shells,
         stories,
+        strips,
         surface_loads,
         pressure_loads,
         has_area_loads: area_loads.iter().map(|l| !l.is_empty()).collect(),

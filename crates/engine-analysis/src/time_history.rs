@@ -16,11 +16,11 @@
 //! As in [`crate::spectrum`], the mass at supports does not excite the structure or
 //! enter its base shear.
 
+use crate::cuts::Cuts;
 use crate::finite;
 use crate::patterns::{self, multiply, responses, resultant};
 use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
 use crate::static_state::StaticState;
-use crate::stories::Stories;
 use engine_assembly::LinearSystem;
 use engine_contracts::MassKind;
 use engine_core::math;
@@ -485,7 +485,7 @@ impl TimeHistoryResults {
         system: &LinearSystem<B>,
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
-        stories: &Stories,
+        cuts: &Cuts,
         state: Option<&StaticState>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Recovery<'a>> {
@@ -500,7 +500,7 @@ impl TimeHistoryResults {
         let columns = self.patterns.len();
         let patterns = self.patterns.iter().map(|p| (&p.free[..], &p.force[..]));
         let (mut shape, rows) =
-            patterns::recover(system, patterns, members, surfaces, stories, check)?;
+            patterns::recover(system, patterns, members, surfaces, cuts, check)?;
         let mut base = [0.0; 3];
         if let Some(state) = state {
             shape = state.results.clone();

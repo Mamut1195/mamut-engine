@@ -6,19 +6,19 @@
 use super::*;
 
 const STORY_KEYS: [&str; 3] = ["id", "bottom", "top"];
-const GROUP_KEYS: [&str; 3] = ["id", "members", "shells"];
+const GROUP_KEYS: [&str; 4] = ["id", "members", "shells", "along"];
 
-/// Ids that a group may name: members with springs, and shells.
+/// Ids that a group or a strip may name: members with springs, and shells.
 pub(super) struct Known {
     pub members: BTreeSet<u64>,
     pub shells: BTreeSet<u64>,
 }
 
-fn failure(pointer: &str, message: &'static str) -> Failure {
+pub(super) fn failure(pointer: &str, message: &'static str) -> Failure {
     Failure::validation(Some(pointer.to_string()), message)
 }
 
-fn unique(seen: &mut BTreeSet<String>, id: &str, pointer: &str) -> Result<(), Failure> {
+pub(super) fn unique(seen: &mut BTreeSet<String>, id: &str, pointer: &str) -> Result<(), Failure> {
     if !seen.insert(id.to_string()) {
         return Err(failure(pointer, "An identifier is duplicated."));
     }
@@ -54,6 +54,9 @@ pub(super) fn parse(
             if table.contains_key(key) {
                 group[key] = json!(id_list(table.get(key), &pointer, known)?);
             }
+        }
+        if let Some(along) = table.get("along") {
+            group["along"] = expect_vec3(along, &pointer)?;
         }
         out[1].push(group);
     }
@@ -95,6 +98,9 @@ pub(super) fn write(
             if let Some(ids) = group.get(key) {
                 out.entry(key, &format_id_list(&json_id_list(ids, &pointer, known)?));
             }
+        }
+        if let Some(along) = group.get("along") {
+            out.entry("along", &format_vec3_text(json_vec3(along, &pointer)?)?);
         }
     }
     Ok(())

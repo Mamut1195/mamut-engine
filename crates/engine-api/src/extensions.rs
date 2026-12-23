@@ -358,7 +358,7 @@ fn elements(e: &Execution) -> usize {
 fn result_rows(e: &Execution) -> usize {
     use crate::analysis_input::Analysis;
     let nodes = e.model.nodes.len();
-    let case = nodes + elements(e) + e.stories.rows();
+    let case = nodes + elements(e) + e.stories.rows() + crate::strips::rows(e);
     let modes = |count: usize| {
         // A count outside its own range is rejected by the method, with its message.
         if count > crate::MAX_JSON_ARRAY_ITEMS {
@@ -442,6 +442,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     crate::shells::validate(e, &mut ids)?;
     crate::stories::validate(e)?;
+    crate::strips::build(e)?;
     crate::run::seismic::validate(e)?;
     for (member, load) in e.loads.iter().flatten() {
         load.check_positions().map_err(|mut error| {

@@ -23,6 +23,7 @@ mod fibers;
 mod seismic;
 mod shells;
 mod stories;
+mod strips;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,7 +56,7 @@ const KINDS: [&str; 5] = [
     "elastic.cubic",
 ];
 const MODES: [&str; 3] = ["both", "compression_only", "tension_only"];
-const ROOT_KEYS: [&str; 20] = [
+const ROOT_KEYS: [&str; 21] = [
     "format",
     "units",
     "defaults",
@@ -71,6 +72,7 @@ const ROOT_KEYS: [&str; 20] = [
     "diaphragms",
     "stories",
     "groups",
+    "strips",
     "cases",
     "combinations",
     "analysis",
@@ -242,7 +244,8 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     // Springs are parsed later, with the law checks of the analysis.
     let mut used: BTreeSet<u64> = members.iter().map(|member| member.id).collect();
     let groups = optional_array(table, "groups")?;
-    if optional_array(table, "shells")?.is_some() || groups.is_some() {
+    let strips = optional_array(table, "strips")?;
+    if optional_array(table, "shells")?.is_some() || groups.is_some() || strips.is_some() {
         for (index, item) in optional_array(table, "springs")?
             .into_iter()
             .flatten()
@@ -263,6 +266,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         shells: shells.iter().map(|shell| shell.id).collect(),
     };
     let [stories, groups] = stories::parse(optional_array(table, "stories")?, groups, &known)?;
+    let strips = strips::parse(strips, &known)?;
     let springs_empty = match optional_array(table, "springs")? {
         Some(items) => items.is_empty(),
         None => true,
@@ -288,6 +292,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && diaphragms.is_empty()
                 && stories.is_empty()
                 && groups.is_empty()
+                && strips.is_empty()
                 && cases.bodies.is_empty()
                 && combinations.is_empty(),
             combinations_empty: combinations.is_empty(),
@@ -315,6 +320,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         diaphragms,
         stories,
         groups,
+        strips,
         cases: cases.bodies,
         combinations,
         experimental: written_experimental,
@@ -1495,6 +1501,7 @@ struct ModelParts {
     diaphragms: Vec<Json>,
     stories: Vec<Json>,
     groups: Vec<Json>,
+    strips: Vec<Json>,
     cases: Vec<Json>,
     combinations: Vec<CombinationRec>,
     /// Written `allow_experimental`, when the author set the key.
@@ -1517,6 +1524,7 @@ fn assemble(parts: ModelParts) -> Json {
         diaphragms,
         stories,
         groups,
+        strips,
         cases,
         combinations,
         experimental,
@@ -1553,6 +1561,9 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !groups.is_empty() {
         model["groups"] = Json::Array(groups);
+    }
+    if !strips.is_empty() {
+        model["strips"] = Json::Array(strips);
     }
     let mut document = json!({
         "schema": "engine-input/1",
@@ -2272,6 +2283,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "shells",
             "stories",
             "groups",
+            "strips",
         ],
         "/model",
     )?;
@@ -2302,6 +2314,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
     let stories = json_items(model, "stories", "/model/stories")?;
     let groups = json_items(model, "groups", "/model/groups")?;
+    let strips = json_items(model, "strips", "/model/strips")?;
     let cases = json_items(root, "cases", "/cases")?;
     let combinations = json_items(root, "combinations", "/combinations")?;
     let case_names = case_name_set(cases)?;
@@ -2322,6 +2335,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && diaphragms.is_empty()
                 && stories.is_empty()
                 && groups.is_empty()
+                && strips.is_empty()
                 && cases.is_empty()
                 && combinations.is_empty(),
             combinations_empty: combinations.is_empty(),
@@ -2348,6 +2362,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
         shells: ids_at(shells, "/model/shells")?,
     };
     stories::write(&mut out, stories, groups, &known)?;
+    strips::write(&mut out, strips, &known)?;
     let case_names = write_cases(&mut out, cases, nodes, members, shells)?;
     write_combinations(&mut out, combinations, &case_names)?;
     analysis::write(&mut out, &analysis)?;
@@ -5254,6 +5269,7 @@ mod tests {
             "concrete-sections.json",
             "concrete-capacity.json",
             "concrete-walls.json",
+            "strips.json",
             "sfc010-cubic.json",
             "sfc010-spring3d.json",
         ] {

@@ -18,7 +18,8 @@ mod temperature;
 use crate::analysis_input::Analysis;
 use crate::{input, ApiError, CancelToken, Diagnostic, Progress};
 use engine_analysis::{
-    results::CaseResults, results::MemberRecovery, stories::Stories, StaticLinear,
+    cuts::Cuts, results::CaseResults, results::MemberRecovery, results::StationResult,
+    stories::StoryResult, strips::StripResult, StaticLinear,
 };
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, LinearSystem};
 use engine_contracts::{
@@ -99,7 +100,7 @@ pub(crate) struct MethodContext<'a> {
     pub execution: &'a input::Execution,
     pub members: &'a [Member],
     pub shells: &'a [crate::shells::Built],
-    pub stories: &'a Stories,
+    pub cuts: &'a Cuts,
     pub seismic: &'a seismic::Resolved,
     pub contributions: &'a [ElementContribution],
     pub system: &'a mut LinearSystem<Backend>,
@@ -209,6 +210,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("pushover");
                 object.remove("concrete_sections");
                 object.remove("concrete_members");
+                object.remove("concrete_strips");
                 object.remove("concrete_walls");
                 object.remove("concrete_deflections");
                 object.remove("concrete_capacity_shears");
@@ -351,7 +353,10 @@ fn execute(
     let model_for_system =
         temperature::model_for_system(&divided, &members, &execution.temperature)?;
     let shells = crate::shells::build(&execution)?;
-    let stories = crate::stories::build(&execution)?;
+    let cuts = Cuts {
+        stories: crate::stories::build(&execution)?,
+        strips: crate::strips::build(&execution)?,
+    };
     let contributions = assemble_elements(&divided, &members, &shells)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
         Backend,
@@ -372,7 +377,7 @@ fn execute(
         execution: &execution,
         members: &members,
         shells: &shells,
-        stories: &stories,
+        cuts: &cuts,
         seismic: &seismic,
         contributions: &contributions,
         system: &mut system,
@@ -383,9 +388,9 @@ fn execute(
         cases: &[],
     });
     solved.map_err(|failure| divide::name_joints(failure, &members))?;
-    if !stories.is_empty() {
+    if !cuts.stories.is_empty() {
         // After the method, which may take the mass from loads.
-        let found = crate::stories::identities(&stories, &mut system, &mut || {
+        let found = crate::stories::identities(&cuts.stories, &mut system, &mut || {
             advanced::check_cancel(cancel)
         });
         cancel.check()?;
@@ -765,14 +770,10 @@ fn with_arrays<const N: usize>(mut object: Value, arrays: [(&str, Vec<Value>); N
 fn case_json(case: &CaseResults) -> Value {
     let nodes = case.nodes.iter().map(|n| json!({"id": n.id.0, "displacements": n.displacements, "prescribed_displacements": n.prescribed_displacements, "reactions": n.reactions}));
     let members = case.members.iter().map(|m| {
-        let stations = m
-            .stations
-            .iter()
-            .map(|s| json!({"position": s.position, "forces_local": s.forces_local}));
         let extremes = m.extremes.iter().map(|e| json!({"field": format!("{:?}", e.field), "max": {"value": e.max.value, "at_station": e.max.at_station}, "min": {"value": e.min.value, "at_station": e.min.at_station}}));
         with_arrays(
             json!({"id": m.id.0, "end_forces_local": m.end_forces_local}),
-            [("stations", stations.collect()), ("extremes", extremes.collect())],
+            [("stations", stations_json(&m.stations)), ("extremes", extremes.collect())],
         )
     });
     let mut object = with_arrays(
@@ -782,10 +783,31 @@ fn case_json(case: &CaseResults) -> Value {
     if !case.surfaces.is_empty() {
         object["shells"] = crate::shells::results(&case.surfaces);
     }
-    if !case.stories.is_empty() {
-        object["stories"] = crate::stories::results(&case.stories);
-    }
+    add_cuts(&mut object, &case.stories, &case.strips);
     object
+}
+
+fn stations_json(stations: &[StationResult]) -> Vec<Value> {
+    let stations = stations.iter();
+    stations
+        .map(|s| json!({"position": s.position, "forces_local": s.forces_local}))
+        .collect()
+}
+
+/// Adds the stories and strips to a case, if the model has them.
+fn add_cuts(object: &mut Value, stories: &[StoryResult], strips: &[StripResult]) {
+    if !stories.is_empty() {
+        object["stories"] = crate::stories::results(stories);
+    }
+    if !strips.is_empty() {
+        let strips = strips.iter().map(|s| {
+            with_arrays(
+                json!({"id": s.id}),
+                [("stations", stations_json(&s.stations))],
+            )
+        });
+        object["strips"] = strips.collect();
+    }
 }
 
 // Historical English reference used only to verify catalog compatibility.

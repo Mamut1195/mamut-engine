@@ -654,6 +654,41 @@ class ConcreteDesign(unittest.TestCase):
             self.assertAlmostEqual(shear.shear, shear.chords - shear.columns, delta=1e-6)
             self.assertAlmostEqual(shear.utilization, shear.shear / 9e5)
 
+    def test_strips(self):
+        """Viga de acople del ejemplo, hecha con láminas, como banda y en el diseño."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "strips.json").read_text()))
+        (beam,) = found.concrete_strips
+        self.assertEqual((beam.strip, beam.section, beam.range), ("beam", "beam", None))
+        assert beam.strength and beam.stirrups and beam.chosen
+        self.assertTrue(beam.chosen.enough)
+        most = found.seismic_combination("1.2D+E").maximum
+        self.assertEqual([p for p, _ in most.strip("beam").stations], [0, 0.5, 0.5, 1])
+        self.assertEqual(len(most.strip("beam").concurrent), 4)
+        # El muro girado, como grupo con ejes propios y como banda.
+        base = most.strip("pier").stations[0][1]
+        group = most.story("P1").group("pier").bottom
+        for a, b in ((base[0], group[2]), (base[1], group[0]), (base[2], group[1])):
+            self.assertAlmostEqual(a, b, delta=1e-3)
+        with self.assertRaises(KeyError):
+            most.strip("x")
+
+    def test_strip_of_a_beam(self):
+        s = engine.Structure(units="kN-m")
+        s.material("steel", E="200 GPa", G="77 GPa")
+        s.section("beam", A="0.01 m2", J="1e-6 m4", Iy="1e-4 m4", Iz="1e-4 m4")
+        s.node(1, (0, 0, 0))
+        s.node(2, (2, 0, 0))
+        s.member(1, (1, 2), section="beam", material="steel")
+        s.fixed(1)
+        s.node_load("P", 2, fz=-5)
+        s.strip("whole", (0, 0, 0), ("200 cm", 0, 0), members=[1], positions=[0, 1])
+        case = s.static_linear().case("P")
+        (_, first), (_, last) = case.strip("whole").stations
+        self.assertAlmostEqual(first[2], -5)
+        self.assertAlmostEqual(first[4], 10)
+        self.assertAlmostEqual(last[4], 0)
+
     def test_walls(self):
         """Muro del ejemplo: un registro por piso, con la armadura que ambos necesitan."""
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

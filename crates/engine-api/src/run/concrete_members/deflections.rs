@@ -83,7 +83,7 @@ fn deflection(
             // A rigid end does not bend.
             curvature.push(place.from, [[0.0; 2]; 3]);
         }
-        let stations = forces(document, name, (place.id, place.index))?;
+        let stations = forces(document, name, Bar::Member(place.id, place.index))?;
         if stations.iter().any(|f| f.side.is_some()) {
             let message = format!("concrete_design: {name} has maxima that do not act together.");
             return Err(EngineError::new("ENG-E-0010", message).into());

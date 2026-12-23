@@ -256,6 +256,7 @@ class InputGroup(InputGroupRequired, total=False):
     """Barras y láminas del grupo; al menos una."""
     members: list[InputId]
     shells: list[InputId]
+    along: list[float]
 
 class InputModelRequired(TypedDict):
     """Campos requeridos del contrato InputModel."""
@@ -275,6 +276,7 @@ class InputModel(InputModelRequired, total=False):
     shells: list[InputShell]
     stories: list[InputStory]
     groups: list[InputGroup]
+    strips: list[InputStrip]
 
 class InputMass_case(TypedDict):
     """Campos requeridos del contrato InputMass_case."""
@@ -604,9 +606,10 @@ class ResultCaseRequired(TypedDict):
     members: list[ResultMember]
 
 class ResultCase(ResultCaseRequired, total=False):
-    """Presentes solo si el modelo tiene láminas o pisos."""
+    """Presentes solo si el modelo tiene láminas, pisos o bandas."""
     shells: list[ResultShell]
     stories: list[ResultStory]
+    strips: list[ResultStrip]
 
 class ResultEntity(TypedDict):
     """Campos requeridos del contrato ResultEntity."""
@@ -662,13 +665,14 @@ class ResultEnvelopeRequired(TypedDict):
     base_shear: float
 
 class ResultEnvelope(ResultEnvelopeRequired, total=False):
-    """Ausentes en resultados anteriores, o si el modelo no tiene láminas o pisos."""
+    """Ausentes en resultados anteriores, o si el modelo no tiene láminas, pisos o bandas."""
     base_force: list[float]
     scale: float
     accidental_torsion: list[ResultStory_torsion]
     members: list[ResultMember]
     shells: list[ResultShell]
     stories: list[ResultStory]
+    strips: list[ResultStrip]
 
 class ResultSeismic_combination_base_force(TypedDict):
     """Fuerza mayor y menor sobre el suelo según X, Y y Z, N."""
@@ -760,6 +764,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     pushover: ResultPushover_result
     concrete_sections: list[ResultConcrete_section]
     concrete_members: list[ResultConcrete_member]
+    concrete_strips: list[ResultConcrete_strip]
     concrete_walls: list[ResultConcrete_wall]
     concrete_deflections: list[ResultConcrete_deflection]
     concrete_capacity_shears: list[ResultConcrete_capacity_shear]
@@ -1529,16 +1534,17 @@ class InputShear_options(TypedDict, total=False):
 
 class InputMember_designRequired(TypedDict):
     """Campos obligatorios."""
-    members: list[int]
     section: str
 
 class InputMember_design(InputMember_designRequired, total=False):
     """Dato de concrete_design, en SI."""
+    members: list[int]
     range: list[float]
     strength: list[str]
     service: list[str]
     shear_tension: bool
     slenderness: InputSlenderness_options
+    strips: list[str]
 
 
 class InputConcrete_designRequired(TypedDict):
@@ -1868,3 +1874,39 @@ class ResultConcrete_wall(ResultConcrete_wallRequired, total=False):
     chosen: ResultChosen_options
     gross_compression: ResultMember_stress
     sway: list[ResultWall_sway]
+
+
+_InputStrip = TypedDict("_InputStrip", {"id": "str", "from": "list[float]", "to": "list[float]"})
+
+
+class InputStrip(_InputStrip, total=False):
+    """Barras y láminas que se leen como una barra, en SI."""
+    members: list[InputId]
+    shells: list[InputId]
+    orientation: list[float]
+    positions: list[float]
+
+
+class ResultStrip(TypedDict):
+    """Fuerzas de una banda, en SI."""
+    id: str
+    stations: list[ResultStation]
+
+
+class ResultConcrete_stripRequired(TypedDict):
+    """Campos obligatorios."""
+    strip: str
+    section: str
+
+class ResultConcrete_strip(ResultConcrete_stripRequired, total=False):
+    """Resultado de concrete_design, en SI."""
+    range: list[float]
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    crack_width: ResultMember_crack
+    plain: ResultMember_shear
+    chosen: ResultChosen_options

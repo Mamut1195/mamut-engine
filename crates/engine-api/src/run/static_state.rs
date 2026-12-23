@@ -34,7 +34,7 @@ pub(super) fn solve(
     groups: &[Vec<(&str, f64)>],
     system: &mut LinearSystem<Backend>,
     members: &[Member],
-    (shells, stories): (&[crate::shells::Built], &Stories),
+    (shells, cuts): (&[crate::shells::Built], &Cuts),
     execution: &input::Execution,
     cancel: &CancelToken,
 ) -> Result<Vec<StaticState>, Failure> {
@@ -62,8 +62,7 @@ pub(super) fn solve(
             surfaces: crate::shells::views_with(shells, surfaces.iter().map(Vec::as_slice)),
         })
         .collect();
-    let states =
-        StaticState::solve_with_check(system, &loads, stories, &mut || check_cancel(cancel));
+    let states = StaticState::solve_with_check(system, &loads, cuts, &mut || check_cancel(cancel));
     cancel.check()?;
     Ok(states?)
 }

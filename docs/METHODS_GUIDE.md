@@ -441,7 +441,9 @@ combination has:
   below, just above the lower level and just below the upper one, in global axes. Gravity is
   negative along the height and a lateral load keeps its sign. The loads of a level belong to
   the story below it;
-- `groups`: the same forces for each group that reaches the story.
+- `groups`: the same forces for each group that reaches the story. With `along`, a horizontal
+  direction, those of a group are along it, along `Z × along`, and along Z. A wall that does not
+  follow X or Y needs it in a spectrum, which combines the modes in these axes.
 
 `stories` at the root has what does not depend on the case: the points of the moments
 (`bottom_point`, `top_point`), the mass and its center, and the center of rigidity, which is
@@ -476,6 +478,32 @@ With more than one part, each buckling mode has `members`, the shape between the
 column can buckle between two nodes that do not move. Symmetric structures have equal
 factors; if the last mode requested is one of them, the rest of its group is not returned.
 Derivation: [ENG-ELM-011](../provenance/ENG-ELM-011.md).
+
+### 7.2.2.2. Strips
+
+A strip of the optional `model.strips` reads members, springs, and shells as one bar in space: a
+coupling beam or a wall made of shells, a band of a slab, or a beam together with its slab.
+
+```json
+"strips": [{"id": "coupling", "shells": [117, 118], "from": [2, 0, 2.5], "to": [4, 0, 2.5]}]
+```
+
+- `from` and `to` are the ends of its axis, m. The moments are about the axis, so put it where the
+  section has its origin.
+- `orientation` is the reference for local z, as in a member: Z without it, or X if the strip is
+  vertical. Local y is `z × x`.
+- `positions`, x/L in increasing order, are where to cut. Without them, there is a cut at both ends
+  and at every line of nodes.
+
+`strips` of each case, combination, and envelope has the stations of each strip with `forces_local`
+`[N, Vy, Vz, T, My, Mz]`, with the signs of a member, and `concurrent` in a spectrum. A cut inside
+the strip has two stations: before and after the loads and supports at its nodes.
+
+The forces are in equilibrium with the loads for any mesh, unlike the stresses of the shells added
+by hand. Cut at lines of nodes: a plane between nodes leaves out the loads between it and them. Only
+the members and shells of the list count, so it needs all those of its width.
+Example: [strips](../crates/engine-api/fixtures/input/valid/strips.json).
+Derivation: [ENG-ANL-014](../provenance/ENG-ANL-014.md).
 
 ### 7.2.3. Response spectrum
 
@@ -729,6 +757,8 @@ the length, x/L, for beams whose bars or stirrups change; without it every stati
 `concrete_members` has, for each member, the station where each value is largest: `strength`,
 `stirrups`, `struts`, `plain`, `concrete_stress`, `steel_stress`, and `crack_width`.
 
+- `strips`, instead of `members` or beside it, compares strips of `model.strips` in the same way.
+  `concrete_strips` has their results. For the slenderness of a strip, its cuts cover both ends.
 - Up to 1 it resists. The engine does not say whether a member is acceptable.
 - If the section has options, every member of the entry gets the same ones: those that all of them
   need. Use one entry per group of members that you will build alike.
@@ -836,8 +866,10 @@ included, and compares it at both levels of each story:
 - `stories` limits the entry to some of them, for walls whose thickness or bars change.
 - `shear_factor` multiplies the shear of `strength`, for codes that ask more shear than bending.
 - `slenderness` bends the wall out of its plane between floors that hold it, as in a column. It
-  needs `linearStatic` or `timeHistory`.
-- For an opening, make one group per pier. The members that join the piers go in `members`.
+  needs `linearStatic`, `timeHistory`, or `responseSpectrum`. A spectrum does not give the diagram
+  between floors, so all the states of both levels count there, which is on the safe side.
+- For an opening, make one group per pier. The beam that joins the piers goes in `members`: as a
+  member, or as a strip if it is made of shells.
 
 `concrete_walls` has one entry per wall and story, with the values of `concrete_members`; `position`
 is 0 at the lower level and 1 at the upper one. Two more values help to decide on boundary elements:
@@ -847,13 +879,15 @@ is 0 at the lower level and 1 at the upper one. Two more values help to decide o
   every case and no reduction factors. `depth` and `length` go along that direction. The floors
   keep the wall from bending the other way, so a flange counts whole.
 
-In a response spectrum, a wall that is not parallel to X or Y gets the bound of its shear that the
-extremes along X and Y give, which can be larger than the real one.
+In a response spectrum, give the group of a wall that is not parallel to X or Y the same `along` in
+`model.groups`. Otherwise its shear is the bound that the extremes along X and Y give, which can be
+larger than the real one.
 
 Full examples: [checks](../crates/engine-api/fixtures/input/valid/concrete-design.json),
 [options, slenderness, and deflections](../crates/engine-api/fixtures/input/valid/concrete-reinforcement.json),
-[capacity design](../crates/engine-api/fixtures/input/valid/concrete-capacity.json), and
-[walls](../crates/engine-api/fixtures/input/valid/concrete-walls.json).
+[capacity design](../crates/engine-api/fixtures/input/valid/concrete-capacity.json),
+[walls](../crates/engine-api/fixtures/input/valid/concrete-walls.json), and
+[a coupling beam](../crates/engine-api/fixtures/input/valid/strips.json).
 Derivation and limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md),
 [ENG-SEC-006](../provenance/ENG-SEC-006.md), [ENG-SEC-007](../provenance/ENG-SEC-007.md), and
 [ENG-SEC-008](../provenance/ENG-SEC-008.md).

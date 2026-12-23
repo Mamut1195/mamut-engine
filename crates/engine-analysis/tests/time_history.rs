@@ -1,8 +1,8 @@
 //! SOURCE: own derivation; Duhamel's integral by quadrature and Newton's second law.
 //! CITATION: provenance/ENG-ANL-009.md. No published values or oracles.
+use engine_analysis::cuts::Cuts;
 use engine_analysis::results::MemberRecovery;
 use engine_analysis::static_state::{StaticLoads, StaticState};
-use engine_analysis::stories::Stories;
 use engine_analysis::time_history::{
     GroundMotion, Recovery, TimeHistory, TimeHistoryOptions, TimeHistoryResults,
 };
@@ -120,7 +120,7 @@ impl Chain {
                 &self.system,
                 &self.members(&params),
                 &[],
-                &Stories::default(),
+                &Cuts::default(),
                 None,
                 &mut || Ok(()),
             )
@@ -285,15 +285,15 @@ fn static_loads_add_to_every_instant_and_values_of_an_instant_act_together() {
         members: members(&chain.springs, &params),
         surfaces: vec![],
     };
-    let states = StaticState::solve_with_check(system, &[loads], &Stories::default(), &mut check);
+    let states = StaticState::solve_with_check(system, &[loads], &Cuts::default(), &mut check);
     let state = states.unwrap().remove(0);
-    let alone = results.recover(system, &views, &[], &Stories::default(), None, &mut check);
+    let alone = results.recover(system, &views, &[], &Cuts::default(), None, &mut check);
     let alone = alone.unwrap();
     let both = results.recover(
         system,
         &views,
         &[],
-        &Stories::default(),
+        &Cuts::default(),
         Some(&state),
         &mut check,
     );

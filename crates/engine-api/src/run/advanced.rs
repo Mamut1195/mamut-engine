@@ -316,7 +316,7 @@ pub(super) fn second_order_results(
     reference: &[(&str, f64)],
     system: &LinearSystem<Backend>,
     members: &[Member],
-    (shells, stories): (&[crate::shells::Built], &Stories),
+    (shells, cuts): (&[crate::shells::Built], &Cuts),
     execution: &input::Execution,
     cancel: &CancelToken,
 ) -> Result<CaseResults, Failure> {
@@ -342,7 +342,7 @@ pub(super) fn second_order_results(
     let surface_loads = crate::shells::scaled_loads(shells, &execution.model.cases, &terms)?;
     let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
     let recovered =
-        CaseResults::recover_second_order(state, system, &views, &surfaces, stories, &mut || {
+        CaseResults::recover_second_order(state, system, &views, &surfaces, cuts, &mut || {
             check_cancel(cancel)
         });
     cancel.check()?;
@@ -461,7 +461,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
-        stories,
+        cuts,
         contributions,
         system,
         cancel,
@@ -559,7 +559,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         &[(&reference.case, reference.factor)],
         system,
         members,
-        (shells, stories),
+        (shells, cuts),
         execution,
         cancel,
     )?;
@@ -694,7 +694,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
-        stories,
+        cuts,
         contributions,
         system,
         cancel,
@@ -797,7 +797,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         &super::spectrum_combinations::terms(execution, o)?,
         system,
         members,
-        (shells, stories),
+        (shells, cuts),
         execution,
         cancel,
     )?;
@@ -808,7 +808,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     }
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
     let torsions = torsions(o)?;
-    let recovered = result.recover(system, &views, &surfaces, stories, &torsions, &mut || {
+    let recovered = result.recover(system, &views, &surfaces, cuts, &torsions, &mut || {
         check_cancel(cancel)
     });
     cancel.check()?;
@@ -857,7 +857,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     document["envelopes"] = json!(envelopes);
     if let (Some(all), false) = (recovered.last(), states.is_empty()) {
         document["seismic_combinations"] =
-            super::spectrum_combinations::results(o, &states, all, stories)?;
+            super::spectrum_combinations::results(o, &states, all, cuts)?;
         cancel.check()?;
     }
     Ok(())
@@ -878,7 +878,7 @@ fn torsions(o: &crate::analysis_input::Spectrum) -> Result<Vec<AccidentalTorsion
     Ok(found)
 }
 
-/// Nodes, members, shells, and stories as in a case, with what only an envelope has.
+/// Nodes, members, shells, stories, and strips as in a case, with what only an envelope has.
 fn envelope_json(envelope: &spectrum::SpectrumEnvelope) -> Value {
     let mut object = case_json(&envelope.results);
     if let Some(fields) = object.as_object_mut() {
@@ -896,7 +896,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
-        stories,
+        cuts,
         contributions,
         system,
         cancel,
@@ -942,14 +942,8 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     let source = o.mass_source.as_ref().map(|s| &s.0);
     prepare_mass(execution, members, contributions, system, source, document)?;
     cancel.check()?;
-    let states = super::static_state::solve(
-        &[terms],
-        system,
-        members,
-        (shells, stories),
-        execution,
-        cancel,
-    )?;
+    let states =
+        super::static_state::solve(&[terms], system, members, (shells, cuts), execution, cancel)?;
     let mut check = || check_cancel(cancel);
     let result = TimeHistory::run_with_check(system, &motions, &options, &mut check);
     cancel.check()?;
@@ -959,14 +953,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     // The ground moves; loads and temperature are in the static state.
     let views: Vec<_> = members.iter().map(unloaded_view).collect();
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
-    let recovery = result.recover(
-        system,
-        &views,
-        &surfaces,
-        stories,
-        states.first(),
-        &mut check,
-    );
+    let recovery = result.recover(system, &views, &surfaces, cuts, states.first(), &mut check);
     cancel.check()?;
     let recovery = recovery?;
     let extremes = recovery.extremes(&mut check);

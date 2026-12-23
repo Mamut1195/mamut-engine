@@ -11,6 +11,7 @@
 //! negative along the height, and a lateral load has its own sign.
 //! ENG-ANL-011 has the derivation.
 
+use crate::cuts::{cross, dot, moved, turned};
 use crate::finite;
 use engine_assembly::{DofMap, LinearSystem};
 use engine_contracts::MassKind;
@@ -38,6 +39,9 @@ pub struct StoryLevels {
 pub struct StoryGroup {
     /// Unique identifier.
     pub id: String,
+    /// Horizontal direction of the first axis of its forces, and Z of the third. Without it,
+    /// they are in global axes. Only in D3.
+    pub along: Option<[Real; 3]>,
     /// Its members and surfaces.
     pub parts: Vec<MemberId>,
 }
@@ -63,7 +67,7 @@ pub struct StoryPart {
 }
 
 /// Forces `[Fx, Fy, Fz, Mx, My, Mz]` at both levels, N and N·m. The moments are about
-/// the [`CutPoints`] of the same story and group.
+/// the [`CutPoints`] of the same story and group, in global axes or in those of the group.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CutForces {
     /// Just above the lower level.
@@ -172,6 +176,8 @@ struct Layout {
     floor: Vec<NodeId>,
     /// The whole story and then its groups.
     points: Vec<(String, CutPoints)>,
+    /// Axes of the forces of each one of them, if they are not the global ones.
+    axes: Vec<Option<[[Real; 3]; 3]>>,
 }
 
 impl Layout {
@@ -260,7 +266,8 @@ impl Stories {
     /// `parts` are all the members and surfaces of the model. Stories may overlap, as in
     /// two towers. ENG-E-0002 for repeated identifiers; ENG-E-0003 for a missing member of
     /// a group; ENG-E-0008 for nonfinite heights; ENG-E-0010 for an empty group, groups
-    /// without stories, a story without height, or a level without nodes.
+    /// without stories, a direction that is not horizontal, a story without height, or a
+    /// level without nodes.
     pub fn new(
         map: &DofMap,
         dim: Dim,
@@ -286,6 +293,7 @@ impl Stories {
             }
         }
         let known: BTreeSet<_> = parts.iter().map(|p| p.id).collect();
+        let mut turns = vec![None];
         let mut ids = BTreeSet::new();
         let mut owners: BTreeMap<MemberId, Vec<usize>> = BTreeMap::new();
         for (position, group) in groups.iter().enumerate() {
@@ -295,6 +303,22 @@ impl Stories {
             if group.parts.is_empty() {
                 return Err(invalid(format!("Group {} is empty.", group.id)));
             }
+            turns.push(match group.along {
+                None => None,
+                Some(along) => {
+                    finite(&along)?;
+                    let size = math::hypot(along[0], along[1]);
+                    if dim == Dim::D2 || size == 0.0 || along[2].abs() > 1e-9 * size {
+                        return Err(invalid(format!(
+                            "Group {}: `along` is a horizontal direction, in space.",
+                            group.id
+                        )));
+                    }
+                    let along = [along[0] / size, along[1] / size, 0.0];
+                    let up = [0.0, 0.0, 1.0];
+                    Some([along, cross(up, along), up])
+                }
+            });
             for part in &group.parts {
                 let mut error = if !known.contains(part) {
                     let message = format!("Group {}: member {} is missing.", group.id, part.0);
@@ -397,12 +421,13 @@ impl Stories {
             }
             // Groups that do not reach the story have no place in its results.
             let mut places = vec![None; sums.len()];
-            let mut points = Vec::new();
+            let (mut points, mut axes) = (Vec::new(), Vec::new());
             for (i, [bottom, top]) in sums.iter().enumerate() {
                 if i > 0 && bottom.count + top.count == 0.0 {
                     continue;
                 }
                 places[i] = Some(points.len());
+                axes.push(turns[i]);
                 let id = if i == 0 {
                     &levels.id
                 } else {
@@ -435,6 +460,7 @@ impl Stories {
                 lines,
                 floor,
                 points,
+                axes,
             });
         }
         Ok(result)
@@ -459,7 +485,7 @@ impl Stories {
     /// along the unit vector `direction`. The mean displacement is that of the two vertical
     /// lines that drift most and least, which are at the edges of a rigid floor.
     pub fn stiffness(&self, results: &[StoryResult], direction: [Real; 3]) -> Vec<StoryStiffness> {
-        let along = |v: &[Real]| v.iter().zip(direction).map(|(v, d)| v * d).sum::<Real>();
+        let along = |v: &[Real]| dot(v, &direction);
         let shears: Vec<_> = results.iter().map(|r| along(&r.forces.top[..3])).collect();
         let greatest = shears.iter().fold(0.0, |s: Real, v| s.max(v.abs()));
         let mut found: Vec<_> = self
@@ -670,53 +696,41 @@ impl Stories {
             .collect()
     }
 
-    /// Adds the end actions of a member or surface, `internal − Σ loads` in global axes.
-    /// [`crate::results::CaseResults`] does it for every element; other solutions, for each.
-    pub fn add(
+    /// Adds what the nodes of an element apply on it.
+    pub(crate) fn add(
         &self,
         results: &mut [StoryResult],
         id: MemberId,
-        dofs: &[Dof],
-        internal: &[Real],
-        loads: &[Vec<Real>],
+        action: &dyn Fn(usize) -> [Real; 6],
     ) -> EResult<()> {
         for cut in self.cuts.get(&id).into_iter().flatten() {
             let result = &mut results[cut.story];
-            let points = &self.layouts[cut.story].points;
+            let layout = &self.layouts[cut.story];
             for (node, position) in &cut.nodes {
-                let mut action = [0.0; 6];
-                for (k, dof) in dofs.iter().enumerate() {
-                    let i = node * dofs.len() + k;
-                    let value = internal[i] - loads.iter().map(|load| load[i]).sum::<Real>();
+                let mut action = action(*node);
+                if !cut.top {
                     // At the bottom the element holds what is above: the reaction to it.
-                    action[dof.index()] = if cut.top { value } else { -value };
+                    action = action.map(|v| -v);
                 }
                 for &sum in &cut.sums {
-                    let (forces, point) = {
-                        let points = &points[sum].1;
-                        let forces = match sum {
-                            0 => &mut result.forces,
-                            _ => &mut result.groups[sum - 1].1,
-                        };
-                        if cut.top {
-                            (&mut forces.top, points.top)
-                        } else {
-                            (&mut forces.bottom, points.bottom)
-                        }
+                    let forces = match sum {
+                        0 => &mut result.forces,
+                        _ => &mut result.groups[sum - 1].1,
+                    };
+                    let points = &layout.points[sum].1;
+                    let (forces, point) = if cut.top {
+                        (&mut forces.top, points.top)
+                    } else {
+                        (&mut forces.bottom, points.bottom)
                     };
                     let point = point
                         .ok_or_else(|| EngineError::new("ENG-E-0012", "Story: a cut is empty."))?;
-                    let [x, y, z]: [Real; 3] = std::array::from_fn(|i| position[i] - point[i]);
-                    let [fx, fy, fz, mx, my, mz] = action;
-                    let moved = [
-                        fx,
-                        fy,
-                        fz,
-                        mx + y * fz - z * fy,
-                        my + z * fx - x * fz,
-                        mz + x * fy - y * fx,
-                    ];
-                    for (sum, value) in forces.iter_mut().zip(moved) {
+                    let arm = std::array::from_fn(|i| position[i] - point[i]);
+                    let mut found = moved(action, arm);
+                    if let Some(axes) = &layout.axes[sum] {
+                        found = turned(found, axes);
+                    }
+                    for (sum, value) in forces.iter_mut().zip(found) {
                         *sum += value;
                     }
                     finite(forces)?;

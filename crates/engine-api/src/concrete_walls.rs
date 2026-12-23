@@ -4,7 +4,7 @@
 //! shells, members, and both together serve alike. Here are the input and its geometry; see
 //! [`crate::run`] for the comparison.
 use crate::concrete_line::{cross, dot, unit};
-use crate::concrete_members::{bends_once, Asked, Slenderness};
+use crate::concrete_members::{bends_once, Asked, Slenderness, BENDS_TWICE};
 use crate::concrete_sections::{Input, Options};
 use crate::extensions::optional;
 use crate::input::{Execution, Object};
@@ -53,6 +53,8 @@ pub(crate) struct Wall {
 pub(crate) struct Panel {
     pub story: String,
     pub height: f64,
+    /// Axes in which the results give the forces of the group.
+    pub axes: [[f64; 3]; 3],
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
@@ -97,7 +99,11 @@ impl Wall {
     }
 
     /// Stories of the wall, in the order of the model.
-    pub fn panels(&self, stories: &Stories) -> EResult<Vec<Panel>> {
+    pub fn panels(&self, e: &Execution, stories: &Stories) -> EResult<Vec<Panel>> {
+        let group = e.stories.groups.iter().find(|g| g.id == self.group);
+        let along = group.and_then(|g| g.along).unwrap_or([1.0, 0.0, 0.0]);
+        let along = horizontal(along, "along")?;
+        let axes = [along, cross(UP, along), UP];
         let mut panels = Vec::new();
         for (levels, points) in stories.points() {
             let named = self.stories.contains(&levels.id);
@@ -109,6 +115,7 @@ impl Wall {
                 panels.push(Panel {
                     story: levels.id.clone(),
                     height: levels.top - levels.bottom,
+                    axes,
                 });
             } else if named {
                 return Err(invalid(format!(
@@ -145,7 +152,7 @@ impl Wall {
                 return Err(EngineError::new("ENG-E-0002", text));
             }
         }
-        self.panels(stories)?;
+        self.panels(e, stories)?;
         self.axes()?;
         let section = options.section(&self.section)?;
         if self.origin.is_none() && !section.centered {
@@ -157,10 +164,8 @@ impl Wall {
             return Err(invalid("it needs `strength` or `service`."));
         }
         self.asked(section).validate(known)?;
-        if self.slenderness.is_some() && !bends_once(e, false) {
-            return Err(invalid(
-                "`slenderness` of a wall needs linearStatic or timeHistory: a spectrum does not say how its moment changes between floors, and the others already bend the wall.",
-            ));
+        if self.slenderness.is_some() && !bends_once(e) {
+            return Err(invalid(BENDS_TWICE));
         }
         if self.shear_factor.is_some_and(|f| f <= 0.0) {
             return Err(invalid("`shear_factor` must be strictly positive."));

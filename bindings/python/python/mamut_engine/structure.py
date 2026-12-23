@@ -99,6 +99,7 @@ class Structure:
         self._shells: list[dict[str, Any]] = []
         self._stories: list[dict[str, Any]] = []
         self._groups: list[dict[str, Any]] = []
+        self._strips: list[dict[str, Any]] = []
         self._cases: dict[str, dict[str, Any]] = {}
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
@@ -280,16 +281,46 @@ class Structure:
 
         Cada caso da entonces su deriva y las fuerzas que cruzan sus dos niveles, en
         case(...).story(id), y Results.stories da su masa y sus centros. La carga de un nivel
-        cuenta en el piso de abajo. Lo aceptan todos los análisis menos pushover."""
+        cuenta en el piso de abajo."""
         self._stories.append({"id": id, "bottom": self._si(bottom, "length"),
                               "top": self._si(top, "length")})
 
-    def group(self, id: str, *, members: Iterable[int] = (), shells: Iterable[int] = ()) -> None:
+    def group(self, id: str, *, members: Iterable[int] = (), shells: Iterable[int] = (),
+              along: Sequence[float] | None = None) -> None:
         """Nombra barras y láminas cuyas fuerzas se leen juntas en cada piso.
 
         Sirve para un muro o para todas las columnas de los pórticos. Dos grupos pueden
-        compartir barras."""
-        self._groups.append({"id": id, "members": _ids(members), "shells": _ids(shells)})
+        compartir barras.
+
+        along es la dirección horizontal del primer eje de sus fuerzas; el tercero es Z. Sin
+        ella van en ejes globales. Un muro que no sigue X ni Y la necesita en un espectro,
+        que combina los modos en esos ejes, para tener su propio cortante."""
+        group: dict[str, Any] = {"id": id, "members": _ids(members), "shells": _ids(shells)}
+        if along is not None:
+            group["along"] = _vector(along)
+        self._groups.append(group)
+
+    def strip(self, id: str, start: Sequence[Value], end: Sequence[Value], *,
+              members: Iterable[int] = (), shells: Iterable[int] = (),
+              orientation: Sequence[float] | None = None,
+              positions: Sequence[float] = ()) -> None:
+        """Lee barras y láminas como si fueran una sola barra, solo en 3D.
+
+        Sirve para una viga de acople o un muro hechos con láminas, para una franja de losa o
+        para una viga con su losa. case(...).strip(id) da sus fuerzas, y concrete_design las
+        compara con una sección en strips.
+
+        start y end: puntos del eje; los momentos son respecto a él. orientation: referencia
+        de z local; por defecto Z, o X si es vertical. positions: cortes, x/L de 0 a 1; por
+        defecto, los extremos y cada línea de nudos."""
+        strip: dict[str, Any] = {"id": id, "members": _ids(members), "shells": _ids(shells),
+                                 "from": [self._si(v, "length") for v in start],
+                                 "to": [self._si(v, "length") for v in end]}
+        if orientation is not None:
+            strip["orientation"] = _vector(orientation)
+        if len(positions):
+            strip["positions"] = [float(p) for p in positions]
+        self._strips.append(strip)
 
     def mass(self, node: int, *, ux: Value = 0.0, uy: Value = 0.0, uz: Value = 0.0,
              rx: Value = 0.0, ry: Value = 0.0, rz: Value = 0.0) -> None:
@@ -496,7 +527,8 @@ class Structure:
             "supports": supports, "masses": self._masses}
         for key, items in (("prescribed", self._prescribed), ("diaphragms", self._diaphragms),
                            ("springs", self._springs), ("shells", self._shells),
-                           ("stories", self._stories), ("groups", self._groups)):
+                           ("stories", self._stories), ("groups", self._groups),
+                           ("strips", self._strips)):
             if items:
                 model[key] = items
         combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations")

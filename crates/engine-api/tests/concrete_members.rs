@@ -472,7 +472,7 @@ fn slenderness_adds_the_moment_of_the_bent_shape() {
     s.concrete_design(design(check.clone()));
     let fault = format!("{:?}", s.static_linear().unwrap_err());
     assert!(
-        fault.contains("Member 1, dead") && fault.contains("buckling"),
+        fault.contains("member 1, dead") && fault.contains("buckling"),
         "{fault}"
     );
     check[0]["strength"] = json!(["pDelta"]);

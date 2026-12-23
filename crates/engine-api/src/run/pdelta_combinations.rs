@@ -27,7 +27,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
-        stories,
+        cuts,
         contributions,
         system,
         cancel,
@@ -120,7 +120,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
                 &terms,
                 system,
                 members,
-                (shells, stories),
+                (shells, cuts),
                 execution,
                 cancel,
             )?;

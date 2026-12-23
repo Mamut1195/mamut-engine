@@ -4,9 +4,9 @@
 //! recovered once, and every value of [`CaseResults`] becomes a row with one column per
 //! pattern, which the analyses combine in time or by their greatest values.
 
+use crate::cuts::Cuts;
 use crate::finite;
 use crate::results::{CaseResults, MemberRecovery, SurfaceRecovery};
-use crate::stories::Stories;
 use engine_assembly::LinearSystem;
 use engine_contracts::CaseRef;
 use engine_core::{DofIndex, EResult, EngineError, Real};
@@ -30,6 +30,9 @@ pub(crate) fn responses(case: &mut CaseResults, mut visit: impl FnMut(&mut Real)
     for story in &mut case.stories {
         story.visit(&mut visit);
     }
+    for strip in &mut case.strips {
+        strip.visit(&mut visit);
+    }
 }
 
 /// Recovers every pattern, given as free displacements and global force. Returns a case with
@@ -41,7 +44,7 @@ pub(crate) fn recover<'a, B: LinAlgBackend>(
     patterns: impl ExactSizeIterator<Item = (&'a [Real], &'a [Real])>,
     members: &[MemberRecovery<'_>],
     surfaces: &[SurfaceRecovery<'_>],
-    stories: &Stories,
+    cuts: &Cuts,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<(CaseResults, Vec<Real>)> {
     let columns = patterns.len();
@@ -55,7 +58,7 @@ pub(crate) fn recover<'a, B: LinAlgBackend>(
             (force, force),
             members,
             surfaces,
-            stories,
+            cuts,
             check,
         )?;
         if column == 0 {

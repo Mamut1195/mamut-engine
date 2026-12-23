@@ -20,7 +20,7 @@ Desde ahí, un piso es una barra con dos estaciones, `x/L` 0 y 1, y la compara e
 
 ## 2. Espectro
 
-Las filas de `concurrent` traen `N`, `M_X` y `M_Y` a la vez. El cambio de ejes y de origen es lineal, así que cada fila sigue siendo un estado posible. El cortante solo se conoce por sus extremos según X e Y; el de un eje girado se acota sumando el extremo que corresponde al signo de cada componente. Es exacto en muros paralelos a X o Y y conservador en los demás.
+Las filas de `concurrent` traen `N`, `M_X` y `M_Y` a la vez. El cambio de ejes y de origen es lineal, así que cada fila sigue siendo un estado posible. El cortante solo se conoce por sus extremos según X e Y; el de un eje girado se acota sumando el extremo que corresponde al signo de cada componente. Es exacto en muros paralelos a X o Y y conservador en los demás, salvo que el grupo tenga el mismo `along`: entonces el espectro ya combinó en esos ejes y es exacto (`ENG-ANL-014`).
 
 La tracción que el cortante añade a las barras usa el mayor cortante de los dos extremos. Una fila de `maximum` puede ocurrir con el cortante de `minimum`, y emparejarla solo con el suyo dejaba el resultado algo bajo. Se corrigió también en las barras.
 
@@ -32,7 +32,7 @@ Los pisos impiden que el muro se doble fuera de la dirección en la que se mueve
 
 ## 4. Esbeltez
 
-Usa la de las barras, con el diagrama entre los dos niveles según sus cortantes y tres puntos intermedios. Con espectro no se conoce ese diagrama y se rechaza.
+Usa la de las barras, con el diagrama entre los dos niveles según sus cortantes y tres puntos intermedios. Con espectro no se conoce ese diagrama. En cada modo, sin cargas entre los niveles, las fuerzas varían en línea recta de uno a otro. Por eso cada estado intermedio está entre los de los dos niveles, y en los tres puntos se comparan todos ellos. El momento de segundo orden se calcula como si el mayor de los dos niveles fuera constante, con `M (cos k(h/2 − x)/cos(kh/2) − 1)`. Las dos cosas quedan del lado seguro.
 
 ## 5. Comprobaciones
 
@@ -40,6 +40,7 @@ Usa la de las barras, con el diagrama entre los dos niveles según sus cortantes
 - La misma sección dibujada desde su esquina, con `origin`.
 - Muro de láminas con carga excéntrica: fuerzas, cortante, torsión y tensión a mano.
 - Zona comprimida y momento de una L hacia cada lado, con la suma de bloque y barras.
+- Esbeltez con espectro: el momento en el centro contra esa fórmula, hecha a mano con las filas de los dos niveles.
 - Con espectro, el grupo de una columna da lo que la columna; un muro girado, la cota de sus extremos.
 
 ## 6. Límites
@@ -47,5 +48,5 @@ Usa la de las barras, con el diagrama entre los dos niveles según sus cortantes
 - La sección resistente es la que se dé: no se calcula el ancho eficaz de las alas.
 - Las secciones planas valen para muros esbeltos; un muro bajo o con aberturas trabaja con bielas.
 - La torsión es alrededor del origen de la sección, no de su centro de cortante.
-- Una viga de acople hecha con láminas no se comprueba: el corte de un grupo es horizontal. Hecha con una barra, va en `members`.
+- Una viga de acople hecha con láminas se lee con una banda (`ENG-ANL-014`). Si es corta y alta, trabaja con bielas y las secciones planas no valen.
 - No calcula cuánto confinar los bordes ni el factor del cortante: dependen de cada norma.

@@ -78,7 +78,10 @@ fn sheared(
     for name in &sway.strength {
         let mut places = Vec::with_capacity(row.places.len());
         for place in &row.places {
-            places.push((place, forces(document, name, (place.id, place.index))?));
+            places.push((
+                place,
+                forces(document, name, Bar::Member(place.id, place.index))?,
+            ));
         }
         let first = places.first().and_then(|(p, f)| Some((p, f.first()?)));
         let last = places.last().and_then(|(p, f)| Some((p, f.last()?)));
@@ -149,7 +152,7 @@ struct Around<'a> {
 impl Around<'_> {
     /// Axial forces that can reach the joint in a case.
     fn axials(&self, name: &str, document: &Value) -> Result<Vec<f64>, Failure> {
-        let found = forces(document, name, (self.side.id, self.side.index))?;
+        let found = forces(document, name, Bar::Member(self.side.id, self.side.index))?;
         // A pair of maxima has both of its ends in each half.
         let place = self.side.position();
         let there = |f: &&Forces<'_>| f.position == place;

@@ -1,7 +1,7 @@
 //! Compares the sections of `concrete_design` with the forces of the finished analysis.
 //!
-//! [`forces`] reads them, [`slenderness`] adds what a slender member needs, and
-//! [`deflections`] integrates the curvature of its sections. [`capacity`] replaces the forces of
+//! [`forces`] reads them, of a member or of a strip, and [`slenderness`] adds what a slender
+//! member needs. [`deflections`] integrates the curvature of its sections. [`capacity`] replaces the forces of
 //! the analysis with those of members that have yielded. [`walls`] takes the forces of a group
 //! at each story, and from there on compares them as those of a member.
 mod capacity;
@@ -10,7 +10,7 @@ mod forces;
 mod slenderness;
 mod walls;
 
-use self::forces::{forces, Forces};
+use self::forces::{forces, Bar, Forces};
 use super::concrete_choice::{choose, cracks_fit, every, widest_crack, within_limit, Chosen};
 use super::concrete_sections::{point, section};
 use super::*;
@@ -20,7 +20,7 @@ use crate::concrete_sections::{within, Built, Options};
 use crate::input::Object;
 use engine_core::math;
 
-/// Forces of a member that its section has to resist, and those of service.
+/// Forces that a section has to resist, and those of service.
 struct Demands<'a> {
     strength: Vec<Forces<'a>>,
     service: Vec<Forces<'a>>,
@@ -63,31 +63,37 @@ pub(super) fn execute(
     for Object(input) in &options.sections {
         sections.push(section(options, input, cancel)?);
     }
-    let (mut found, mut built) = (vec![], Vec::with_capacity(options.members.len()));
+    let (mut found, mut strips) = (vec![], vec![]);
+    let mut built = Vec::with_capacity(options.members.len());
     let mut unchecked = Vec::new();
     for Object(check) in &options.members {
         let asked = check.asked(options.section(&check.section)?);
+        let bars = bars(e, check)?;
         let mut all = Vec::new();
         if asked.section.has_options() {
-            for &id in &check.members {
-                all.push(demands(e, check, id, document)?);
+            for &bar in &bars {
+                all.push(demands(e, check, bar, document)?);
             }
         }
         let chosen = reinforce(options, &asked, &all, cancel)?;
-        for &id in &check.members {
+        for bar in bars {
             cancel.check()?;
             if check.strength.is_empty() && check.service.is_empty() {
                 continue; // It only gives its curvature to a deflection.
             }
-            let demands = demands(e, check, id, document)?;
-            let mut record = json!({"member": id, "section": check.section});
+            let demands = demands(e, check, bar, document)?;
+            let (mut record, list) = match bar {
+                Bar::Member(id, _) => (json!({"member": id}), &mut found),
+                Bar::Strip(id) => (json!({"strip": id}), &mut strips),
+            };
+            record["section"] = json!(check.section);
             if let Some(range) = check.range {
                 record["range"] = json!(range);
             }
-            let place = format!("member {id}");
+            let place = bar.to_string();
             compare(&place, &mut record, &asked, &chosen, &demands)?;
             unchecked.extend(left_out(place, &asked, &record, &demands));
-            found.push(record);
+            list.push(record);
         }
         built.push(chosen.parts);
     }
@@ -96,6 +102,9 @@ pub(super) fn execute(
     let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
     document["concrete_members"] = json!(found);
+    if !strips.is_empty() {
+        document["concrete_strips"] = json!(strips);
+    }
     if !options.walls.is_empty() {
         document["concrete_walls"] = json!(walls);
     }
@@ -158,32 +167,53 @@ fn reinforce(
     )
 }
 
-/// Forces that load a member in every case and combination of its check.
+/// The members of a check and then its strips.
+fn bars<'a>(e: &input::Execution, check: &'a Check) -> Result<Vec<Bar<'a>>, Failure> {
+    let mut bars = Vec::with_capacity(check.members.len() + check.strips.len());
+    for &id in &check.members {
+        let index = e.model.members.iter().position(|m| m.id.0 == id);
+        let index =
+            index.ok_or_else(|| EngineError::new("ENG-E-0012", "Validation missed a member."))?;
+        bars.push(Bar::Member(id, index));
+    }
+    bars.extend(check.strips.iter().map(|id| Bar::Strip(id)));
+    Ok(bars)
+}
+
+/// Length of the deformable part of a member, or of the axis of a strip.
+fn length(e: &input::Execution, bar: Bar<'_>) -> Result<f64, Failure> {
+    Ok(match bar {
+        Bar::Member(_, index) => {
+            let [a, b] = ends(e, index)?;
+            math::hypot(math::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2])
+        }
+        Bar::Strip(id) => {
+            let strip = e.strips.iter().find(|s| s.id == id);
+            strip.map_or(0.0, |s| s.axis().1)
+        }
+    })
+}
+
+/// Forces that load a bar in every case and combination of its check.
 fn demands<'a>(
     e: &input::Execution,
     check: &'a Check,
-    id: u32,
+    bar: Bar<'_>,
     document: &Value,
 ) -> Result<Demands<'a>, Failure> {
-    let index = e.model.members.iter().position(|m| m.id.0 == id);
-    let index =
-        index.ok_or_else(|| EngineError::new("ENG-E-0012", "Validation missed a member."))?;
     let read = |names: &'a [String], slender: bool| -> Result<Vec<Forces<'a>>, Failure> {
         let mut all = Vec::new();
         for name in names {
-            let mut found = forces(document, name, (id, index))?;
+            let mut found = forces(document, name, bar)?;
             if let (Some(Object(input)), true) = (&check.slenderness, slender) {
-                let [a, b] = ends(e, index)?;
-                let length = math::hypot(math::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]);
-                slenderness::bend(input, length, &mut found)
-                    .map_err(within(format!("Member {id}, {name}")))?;
+                slenderness::bend(input, length(e, bar)?, &mut found)
+                    .map_err(within(format!("In {bar}, {name}")))?;
             }
             if let Some([from, to]) = check.range {
                 found.retain(|f| from <= f.position && f.position <= to);
             }
             if found.is_empty() {
-                let message =
-                    format!("concrete_design: {name} has no station of member {id} in range.");
+                let message = format!("concrete_design: {name} has no station of {bar} in range.");
                 return Err(EngineError::new("ENG-E-0010", message).into());
             }
             all.extend(found);

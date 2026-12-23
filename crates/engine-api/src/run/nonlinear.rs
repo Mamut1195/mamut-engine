@@ -14,7 +14,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution: e,
         members,
-        stories,
+        cuts,
         contributions,
         cancel,
         progress,
@@ -75,7 +75,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
                 .ok_or_else(|| EngineError::new("ENG-E-0012", "Newton has no accepted factor."))?;
             snapshot(
                 &system,
-                (members, stories),
+                (members, cuts),
                 e,
                 &Accepted {
                     case: &o.case,
@@ -176,7 +176,7 @@ pub(super) struct Accepted<'a> {
 
 pub(super) fn snapshot(
     system: &NewtonSystem<Backend>,
-    (members, stories): (&[Member], &Stories),
+    (members, cuts): (&[Member], &Cuts),
     e: &input::Execution,
     accepted: &Accepted<'_>,
 ) -> Result<Value, Failure> {
@@ -191,7 +191,7 @@ pub(super) fn snapshot(
             *sum += value;
         }
     }
-    let mut cuts = stories.drifts(|node| {
+    let mut read = cuts.start(|node| {
         let mut values = [0.0; 6];
         for dof in crate::areas::FORCES {
             // A node only has the components of its dimension.
@@ -250,8 +250,8 @@ pub(super) fn snapshot(
             .map(|load| element.load_vector(&ctx, load))
             .collect::<EResult<Vec<_>>>()?;
         applied.extend(element.initial_loads(&ctx)?);
-        stories.add(
-            &mut cuts,
+        cuts.add(
+            &mut read,
             m.id,
             element.dofs_per_node(),
             &end_forces,
@@ -304,9 +304,7 @@ pub(super) fn snapshot(
     }
     let mut object = json!({"case": accepted.case, "factor": accepted.factor, "members": recovered,
         "nodes": nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r})).collect::<Vec<_>>()});
-    if !cuts.is_empty() {
-        object["stories"] = crate::stories::results(&cuts);
-    }
+    add_cuts(&mut object, &read.stories, &read.strips);
     Ok(object)
 }
 

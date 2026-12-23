@@ -261,11 +261,29 @@ pub struct Structure {
     shells: Vec<Value>,
     stories: Vec<Value>,
     groups: Vec<Value>,
+    strips: Vec<Value>,
     cases: Vec<Case>,
     combinations: Vec<Value>,
     mass_source: Option<Value>,
     concrete_design: Option<Value>,
     allow_experimental: bool,
+}
+
+/// Parts of the structure read as one bar, by [`Structure::strip`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Strip {
+    /// Members and springs.
+    pub members: Vec<u32>,
+    /// Walls and slabs.
+    pub shells: Vec<u32>,
+    /// Points where its axis starts and ends; the moments are about it.
+    pub from: [f64; 3],
+    /// See [`Self::from`].
+    pub to: [f64; 3],
+    /// Global reference for local z. By default +Z, or +X for a vertical strip.
+    pub orientation: Option<[f64; 3]>,
+    /// Where to cut, x/L in increasing order. Empty: at both ends and at every line of nodes.
+    pub positions: Vec<f64>,
 }
 
 /// Options of the member just added. The defaults are none of them.
@@ -360,6 +378,7 @@ impl Structure {
             shells: vec![],
             stories: vec![],
             groups: vec![],
+            strips: vec![],
             cases: vec![],
             combinations: vec![],
             mass_source: None,
@@ -625,7 +644,7 @@ impl Structure {
     /// Declares the story between two heights: Z in space and Y in the plane. The cases then
     /// have its drifts and the forces that cross its levels in [`CaseResults::story`], and
     /// [`Results::stories`] has its mass and centers. Loads at a level belong to the story
-    /// below it. Every analysis accepts stories except [`Self::pushover`].
+    /// below it.
     ///
     /// [`CaseResults::story`]: crate::CaseResults::story
     pub fn story(&mut self, id: &str, bottom: f64, top: f64) -> &mut Self {
@@ -640,6 +659,34 @@ impl Structure {
     pub fn group(&mut self, id: &str, members: &[u32], shells: &[u32]) -> &mut Self {
         self.groups
             .push(json!({"id": id, "members": members, "shells": shells}));
+        self
+    }
+
+    /// Reads the forces of a group in axes of its own: `along`, which is horizontal, Z × `along`,
+    /// and Z. A wall in any direction needs it to have its own shear in a spectrum, which
+    /// combines the modes in these axes.
+    pub fn group_axis(&mut self, id: &str, along: [f64; 3]) -> &mut Self {
+        for group in self.groups.iter_mut().filter(|g| g["id"] == id) {
+            group["along"] = json!(along);
+        }
+        self
+    }
+
+    /// Declares members and shells whose forces are read as those of one bar, in
+    /// [`CaseResults::strip`]: a coupling beam or a wall made of shells, or a band of a slab.
+    ///
+    /// [`CaseResults::strip`]: crate::CaseResults::strip
+    pub fn strip(&mut self, id: &str, strip: &Strip) -> &mut Self {
+        let [from, to] = [strip.from, strip.to].map(|p| si(self.units, p, Dimension::LENGTH));
+        let mut value = json!({"id": id, "members": strip.members, "shells": strip.shells,
+            "from": from, "to": to});
+        if let Some(orientation) = strip.orientation {
+            value["orientation"] = json!(orientation);
+        }
+        if !strip.positions.is_empty() {
+            value["positions"] = json!(strip.positions);
+        }
+        self.strips.push(value);
         self
     }
 
@@ -985,6 +1032,7 @@ impl Structure {
             ("shells", &self.shells),
             ("stories", &self.stories),
             ("groups", &self.groups),
+            ("strips", &self.strips),
         ] {
             if !list.is_empty() {
                 model[key] = json!(list);

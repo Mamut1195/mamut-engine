@@ -1,5 +1,5 @@
-//! Walls of `concrete_design`: the forces of a group at both levels of each story, on the axes
-//! and about the origin of its section.
+//! Walls of `concrete_design`: the forces of a group at both levels of each story, from the
+//! axes and the point of the results to those of its section.
 use super::forces::{between, number, pair_extremes, results};
 use super::*;
 use crate::concrete_line::dot;
@@ -25,7 +25,7 @@ pub(super) fn execute(
     let stories = crate::stories::build(e)?;
     for Object(wall) in &options.walls {
         let asked = wall.asked(options.section(&wall.section)?);
-        let panels = wall.panels(&stories)?;
+        let panels = wall.panels(e, &stories)?;
         let mut all = Vec::with_capacity(panels.len());
         for panel in &panels {
             cancel.check()?;
@@ -58,17 +58,8 @@ fn demands<'a>(wall: &'a Wall, panel: &Panel, document: &Value) -> Result<Demand
     let mut strength = Vec::new();
     for name in &wall.strength {
         let mut found = cuts(wall, panel, name, document)?;
-        if let (Some(Object(input)), [bottom, top]) = (&wall.slenderness, &found[..]) {
-            let inside = BETWEEN.map(|share| Forces {
-                from: name,
-                side: None,
-                position: share,
-                bending: vec![between(bottom, top, share, panel.height)],
-                shear: [0, 1].map(|i| bottom.shear[i] + share * (top.shear[i] - bottom.shear[i])),
-                torsion: bottom.torsion + share * (top.torsion - bottom.torsion),
-                largest: [0.0; 3],
-            });
-            found.splice(1..1, inside);
+        if let Some(Object(input)) = &wall.slenderness {
+            found = inside(found, panel.height);
             let place = format!("In group {}, story {}, {name}", wall.group, panel.story);
             slenderness::bend(input, panel.height, &mut found).map_err(within(place))?;
         }
@@ -85,6 +76,34 @@ fn demands<'a>(wall: &'a Wall, panel: &Panel, document: &Value) -> Result<Demand
     Ok(Demands { strength, service })
 }
 
+/// Adds the places between both levels of each extreme.
+///
+/// The states of a spectrum change along a line between the levels, in each mode, so those
+/// inside are between the states of both: all of them count, which is on the safe side.
+fn inside(found: Vec<Forces<'_>>, height: f64) -> Vec<Forces<'_>> {
+    let mut all = Vec::with_capacity(found.len() / 2 * (2 + BETWEEN.len()));
+    let mut levels = found.into_iter();
+    while let (Some(bottom), Some(top)) = (levels.next(), levels.next()) {
+        let middle = BETWEEN.map(|share| Forces {
+            from: bottom.from,
+            side: bottom.side,
+            position: share,
+            bending: if bottom.side.is_some() {
+                bottom.bending.iter().chain(&top.bending).copied().collect()
+            } else {
+                vec![between(&bottom, &top, share, height)]
+            },
+            shear: [0, 1].map(|i| bottom.shear[i] + share * (top.shear[i] - bottom.shear[i])),
+            torsion: bottom.torsion + share * (top.torsion - bottom.torsion),
+            largest: [0.0; 3],
+        });
+        all.push(bottom);
+        all.extend(middle);
+        all.push(top);
+    }
+    all
+}
+
 /// Forces at the lower level, x/L 0, and the upper one, x/L 1.
 fn cuts<'a>(
     wall: &Wall,
@@ -93,7 +112,8 @@ fn cuts<'a>(
     document: &Value,
 ) -> Result<Vec<Forces<'a>>, Failure> {
     let extremes = results(document, name)?;
-    let [y, z] = wall.axes()?;
+    let local = |v: [f64; 3]| panel.axes.map(|axis| dot(v, axis));
+    let [y, z] = wall.axes()?.map(local);
     let mut found = Vec::with_capacity(2 * extremes.len());
     for &(case, side) in &extremes {
         let of = |other: Option<&str>| extremes.iter().find(|(_, s)| *s == other);
@@ -111,7 +131,7 @@ fn cuts<'a>(
             let at = [0, 1].map(|i| number(&point[i]));
             let arm = wall
                 .origin
-                .map_or([0.0; 2], |o| [at[0] - o[0], at[1] - o[1]]);
+                .map_or([0.0; 3], |o| local([at[0] - o[0], at[1] - o[1], 0.0]));
             let sum = |factors: [f64; 6]| -> f64 {
                 let terms = factors.iter().enumerate().filter(|(_, c)| **c != 0.0);
                 terms
@@ -119,7 +139,7 @@ fn cuts<'a>(
                     .sum()
             };
             let shear = |v: [f64; 3]| sum([v[0], v[1], 0.0, 0.0, 0.0, 0.0]);
-            // From the vertical force and the moments about X and Y at the centroid.
+            // From the vertical force and the moments about both axes at the centroid.
             let turn = |[axial, mx, my]: [f64; 3]| {
                 let moment = [mx + arm[1] * axial, my - arm[0] * axial, 0.0];
                 [axial, dot(moment, y), dot(moment, z)]

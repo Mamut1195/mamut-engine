@@ -291,8 +291,12 @@ y `model.groups`, `[{id, members, shells}]`, la parte de un muro o de unos pórt
 `stories` de cada caso y combinación trae la deriva mayor y menor y la fuerza
 `[Fx, Fy, Fz, Mx, My, Mz]` que lo de arriba aplica sobre lo de abajo en los dos niveles.
 `stories` en la raíz trae masa, centro de masa y centro de rigidez. Las envolventes
-del espectro también lo traen. El modal y el pandeo solo dan la raíz; `nonlinearStatic` y `pushover` los rechazan con `ENG-E-0013`.
-Véase `provenance/ENG-ANL-011.md`.
+del espectro también lo traen. El modal y el pandeo solo dan la raíz.
+Véase `provenance/ENG-ANL-011.md`. Con `along`, un grupo da sus fuerzas en ejes propios.
+
+`model.strips`, `[{id, members, shells, from, to, orientation, positions}]`, lee barras y láminas
+como una sola barra: vigas de acople, muros o franjas de losa. `strips` de cada caso trae sus
+fuerzas en ejes locales. Véase `provenance/ENG-ANL-014.md`.
 
 `pressure_loads`, opcional en cada caso, es la presión de agua o tierra sobre láminas:
 `{shells: [ids], level, unit_weight, pressure}`. Empuja según el +z local con

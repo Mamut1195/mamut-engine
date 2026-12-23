@@ -52,6 +52,7 @@ fn fixture(name: &str, value: f64) -> CaseResults {
         }],
         surfaces: vec![],
         stories: vec![],
+        strips: vec![],
     }
 }
 

@@ -1,4 +1,5 @@
 //! Stories and groups (`model.stories`, `model.groups`): input, construction, and results.
+//! [`crate::strips`] has the cuts along any direction.
 use crate::{input::Execution, input::Object, run::Backend};
 use engine_analysis::stories::{
     CutArea, CutForces, CutPoints, Stories, StoryGroup, StoryLevels, StoryPart, StoryResult,
@@ -7,7 +8,7 @@ use engine_assembly::{DofMap, LinearSystem};
 use engine_core::{Dim, EResult, EngineError, MemberId, NodeId};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +26,9 @@ pub(crate) struct Group {
     pub members: Vec<u32>,
     #[serde(default)]
     pub shells: Vec<u32>,
+    /// First axis of its forces; global axes without it.
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub along: Option<[f64; 3]>,
 }
 
 /// `model.stories` and `model.groups`.
@@ -54,6 +58,30 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         return Ok(());
     }
     build(e).map(|_| ())
+}
+
+/// Members and shells share one sequence of ids, so a wrong list would pass unnoticed.
+pub(crate) fn check_parts(
+    e: &Execution,
+    kind: &str,
+    id: &str,
+    members: &[u32],
+    shells: &[u32],
+) -> EResult<()> {
+    let is_shell = |part: &u32| e.shells.iter().any(|s| s.id == *part);
+    let wrong = |text: String| {
+        Err(EngineError::new(
+            "ENG-E-0003",
+            format!("{kind} {id}: {text}"),
+        ))
+    };
+    if let Some(part) = shells.iter().find(|part| !is_shell(part)) {
+        return wrong(format!("shell {part} is missing."));
+    }
+    if let Some(part) = members.iter().find(|part| is_shell(part)) {
+        return wrong(format!("{part} is a shell, not a member."));
+    }
+    Ok(())
 }
 
 pub(crate) fn build(e: &Execution) -> EResult<Stories> {
@@ -86,25 +114,8 @@ pub(crate) fn build(e: &Execution) -> EResult<Stories> {
         area: CutArea::Surface(s.thickness),
     });
     let parts: Vec<_> = members.chain(springs).chain(shells).collect();
-    let shell_ids: BTreeSet<_> = e.shells.iter().map(|s| s.id).collect();
     for group in &input.groups {
-        // They share one sequence of ids, so a wrong list would pass unnoticed.
-        for id in &group.shells {
-            if !shell_ids.contains(id) {
-                return Err(EngineError::new(
-                    "ENG-E-0003",
-                    format!("Group {}: shell {id} is missing.", group.id),
-                ));
-            }
-        }
-        for id in &group.members {
-            if shell_ids.contains(id) {
-                return Err(EngineError::new(
-                    "ENG-E-0003",
-                    format!("Group {}: {id} is a shell, not a member.", group.id),
-                ));
-            }
-        }
+        check_parts(e, "Group", &group.id, &group.members, &group.shells)?;
     }
     let stories: Vec<_> = input
         .stories
@@ -120,6 +131,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Stories> {
         .iter()
         .map(|g| StoryGroup {
             id: g.id.clone(),
+            along: g.along,
             parts: g
                 .members
                 .iter()

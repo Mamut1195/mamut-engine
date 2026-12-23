@@ -35,6 +35,11 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_walls: Vec<ConcreteWall>,
+    /// Strips of [`Structure::concrete_design`], in the order it asks for.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_strips: Vec<ConcreteStrip>,
     /// Largest deflection of each beam of [`Structure::concrete_design`] in each case.
     ///
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
@@ -115,6 +120,9 @@ pub struct CaseResults {
     /// Drifts and forces by story.
     #[serde(default)]
     pub stories: Vec<StoryResults>,
+    /// Forces of the strips.
+    #[serde(default)]
+    pub strips: Vec<StripResults>,
 }
 
 /// Story of the model. The centers do not depend on the case.
@@ -153,8 +161,18 @@ pub struct StoryGroup {
     pub top_point: Option<[f64; 3]>,
 }
 
+/// Forces of a strip of the model in its local axes, as those of a member.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StripResults {
+    /// Strip identifier.
+    pub id: String,
+    /// A cut inside the strip has two: before and after the loads and supports at its nodes.
+    pub stations: Vec<Station>,
+}
+
 /// Response of a story: what the part above applies on the part below at both levels, in
-/// global axes. Gravity is negative along the height, and a lateral load keeps its sign.
+/// global axes, or in those of a group that has its own. Gravity is negative along the height,
+/// and a lateral load keeps its sign.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct StoryResults {
     /// Story identifier.
@@ -428,6 +446,46 @@ pub struct Station {
 pub struct ConcreteMember {
     /// Member ID.
     pub member: u32,
+    /// Section ID.
+    pub section: String,
+    /// Part of the length compared, x/L; `None` is all of it.
+    #[serde(default)]
+    pub range: Option<[f64; 2]>,
+    /// Axial force and moments.
+    #[serde(default)]
+    pub strength: Option<ConcreteBending>,
+    /// Stirrups, with shear and torsion together.
+    #[serde(default)]
+    pub stirrups: Option<ConcreteShear>,
+    /// Concrete struts, with shear and torsion together.
+    #[serde(default)]
+    pub struts: Option<ConcreteShear>,
+    /// Shear and torsion that the section resists without stirrups.
+    #[serde(default)]
+    pub plain: Option<ConcreteShear>,
+    /// Shear and torsion that nothing in the section resists, so they are not checked.
+    #[serde(default)]
+    pub unresisted: Option<Unresisted>,
+    /// Compression of the concrete under service loads.
+    #[serde(default)]
+    pub concrete_stress: Option<ServiceStress>,
+    /// Tension of the bars under service loads.
+    #[serde(default)]
+    pub steel_stress: Option<ServiceStress>,
+    /// Widest crack.
+    #[serde(default)]
+    pub crack_width: Option<ServiceCrack>,
+    /// Bars and stirrups taken, when the section has options.
+    #[serde(default)]
+    pub chosen: Option<ChosenOptions>,
+}
+
+/// A reinforced concrete section compared with every station of a strip, as in
+/// [`ConcreteMember`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteStrip {
+    /// Strip ID.
+    pub strip: String,
     /// Section ID.
     pub section: String,
     /// Part of the length compared, x/L; `None` is all of it.
@@ -863,6 +921,9 @@ pub struct Envelope {
     /// Drifts and forces by story. [`DriftRange::min`] is the line that drifts least.
     #[serde(default)]
     pub stories: Vec<StoryResults>,
+    /// Forces of the strips.
+    #[serde(default)]
+    pub strips: Vec<StripResults>,
 }
 
 impl Envelope {
@@ -881,6 +942,10 @@ impl Envelope {
     /// Finds a story.
     pub fn story(&self, id: &str) -> Option<&StoryResults> {
         self.stories.iter().find(|s| s.id == id)
+    }
+    /// Finds a strip.
+    pub fn strip(&self, id: &str) -> Option<&StripResults> {
+        self.strips.iter().find(|s| s.id == id)
     }
 }
 
@@ -1024,6 +1089,10 @@ impl CaseResults {
     pub fn story(&self, id: &str) -> Option<&StoryResults> {
         self.stories.iter().find(|s| s.id == id)
     }
+    /// Finds a strip.
+    pub fn strip(&self, id: &str) -> Option<&StripResults> {
+        self.strips.iter().find(|s| s.id == id)
+    }
 }
 
 /// Units to convert the SI values of the engine.
@@ -1095,10 +1164,7 @@ impl Scale {
     fn members(&self, members: &mut [MemberResults], identities: &[Identity]) {
         for member in members {
             self.end_forces(member.id, &mut member.end_forces, identities);
-            for station in &mut member.stations {
-                six(&mut station.forces, self.force, self.moment);
-                self.concurrent(station.concurrent.iter_mut().flatten());
-            }
+            self.stations(&mut member.stations);
             for section in &mut member.sections {
                 // 1/m to 1/length: the inverse of a length.
                 section.curvature = self.length.to_si(section.curvature);
@@ -1111,6 +1177,13 @@ impl Scale {
                     extreme.value = self.action(moment).from_si(extreme.value);
                 }
             }
+        }
+    }
+
+    fn stations(&self, stations: &mut [Station]) {
+        for station in stations {
+            six(&mut station.forces, self.force, self.moment);
+            self.concurrent(station.concurrent.iter_mut().flatten());
         }
     }
 
@@ -1179,6 +1252,18 @@ impl Scale {
         self.stressed(&mut m.steel_stress);
         self.cracked(&mut m.crack_width);
         self.chosen(&mut m.chosen);
+    }
+
+    fn concrete_strip(&self, s: &mut ConcreteStrip) {
+        self.bending(&mut s.strength);
+        self.sheared(
+            [&mut s.stirrups, &mut s.struts, &mut s.plain],
+            &mut s.unresisted,
+        );
+        self.stressed(&mut s.concrete_stress);
+        self.stressed(&mut s.steel_stress);
+        self.cracked(&mut s.crack_width);
+        self.chosen(&mut s.chosen);
     }
 
     fn concrete_wall(&self, w: &mut ConcreteWall) {
@@ -1305,9 +1390,15 @@ impl Results {
             scale.members(&mut case.members, &self.identities);
             scale.shells(&mut case.shells);
             scale.stories(&mut case.stories);
+            case.strips
+                .iter_mut()
+                .for_each(|s| scale.stations(&mut s.stations));
         }
         for member in &mut self.concrete_members {
             scale.concrete_member(member);
+        }
+        for strip in &mut self.concrete_strips {
+            scale.concrete_strip(strip);
         }
         for wall in &mut self.concrete_walls {
             scale.concrete_wall(wall);
@@ -1396,6 +1487,8 @@ impl Results {
             scale.members(&mut envelope.members, &self.identities);
             scale.shells(&mut envelope.shells);
             scale.stories(&mut envelope.stories);
+            let strips = envelope.strips.iter_mut();
+            strips.for_each(|s| scale.stations(&mut s.stations));
             for force in &mut envelope.base_force {
                 *force = scale.force.from_si(*force);
             }

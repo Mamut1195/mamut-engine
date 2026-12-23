@@ -36,6 +36,7 @@ mod results;
 mod run;
 mod shells;
 mod stories;
+mod strips;
 mod structure;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
@@ -45,12 +46,13 @@ pub use query::ResultQuery;
 pub use results::{
     BaseForce, BucklingMode, CaseResults, ChosenBars, ChosenOptions, ChosenStirrups,
     CombinationResults, ConcreteBending, ConcreteCapacityShear, ConcreteDeflection, ConcreteJoint,
-    ConcreteMember, ConcreteShear, ConcreteWall, CutConcurrent, Drift, DriftRange, Envelope,
-    FiberState, Force, GroupResults, HistoryPeak, JointShear, JointStrength, MemberHistory,
-    MemberResults, MemberShape, Mode, NodeHistory, NodeResults, Participation, PushoverCurve,
-    PushoverPoint, Results, SeismicCombination, SeismicForces, ServiceCrack, ServiceStress,
-    ShapePoint, ShellPoint, ShellResults, Station, Story, StoryForce, StoryGroup, StoryResults,
-    StoryStiffness, StoryTorsion, StrainRange, TimeHistory, Unresisted, WallSway,
+    ConcreteMember, ConcreteShear, ConcreteStrip, ConcreteWall, CutConcurrent, Drift, DriftRange,
+    Envelope, FiberState, Force, GroupResults, HistoryPeak, JointShear, JointStrength,
+    MemberHistory, MemberResults, MemberShape, Mode, NodeHistory, NodeResults, Participation,
+    PushoverCurve, PushoverPoint, Results, SeismicCombination, SeismicForces, ServiceCrack,
+    ServiceStress, ShapePoint, ShellPoint, ShellResults, Station, Story, StoryForce, StoryGroup,
+    StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory, Unresisted,
+    WallSway,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
@@ -62,7 +64,8 @@ pub use engine_core::Dof;
 pub use engine_loads::seismic::TorsionAmplification;
 pub use structure::{
     Directions, FiberBar, FiberPatch, GroundMotion, MemberOptions, PushoverOptions, SeismicLoad,
-    SeismicShear, Spectrum, SpectrumCombination, SpectrumOptions, Structure, TimeHistoryOptions,
+    SeismicShear, Spectrum, SpectrumCombination, SpectrumOptions, Strip, Structure,
+    TimeHistoryOptions,
 };
 
 use engine_core::{EntityRef, Severity};

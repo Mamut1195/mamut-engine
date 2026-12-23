@@ -464,6 +464,7 @@ fn every_combination_is_read_at_the_sections_of_all() {
         members: quake.members.clone(),
         shells: vec![],
         stories: vec![],
+        strips: vec![],
     };
     let quake = values(&quake);
     for c in &combinations {

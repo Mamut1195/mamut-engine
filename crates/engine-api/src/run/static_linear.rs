@@ -11,7 +11,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
-        stories,
+        cuts,
         seismic,
         contributions,
         system,
@@ -49,7 +49,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             system,
             &views,
             &surfaces,
-            stories,
+            cuts,
             &mut || check_cancel(cancel),
         );
         cancel.check()?;
@@ -85,7 +85,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
                 system,
                 &views,
                 &surfaces,
-                stories,
+                cuts,
                 &mut || check_cancel(cancel),
             );
             cancel.check()?;
@@ -93,7 +93,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         }
     }
     let mut found = Value::Array(cases.iter().map(case_json).collect());
-    super::seismic::add_stiffness(&mut found, stories, &cases, seismic);
+    super::seismic::add_stiffness(&mut found, &cuts.stories, &cases, seismic);
     document["cases"] = found;
     if !model.combinations.is_empty() {
         let method = crate::methods::resolve(
@@ -105,7 +105,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             execution,
             members,
             shells,
-            stories,
+            cuts,
             seismic,
             contributions,
             system,

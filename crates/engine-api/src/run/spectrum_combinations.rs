@@ -2,9 +2,9 @@
 use super::{case_json, input, static_state, ApiError, Failure};
 use crate::analysis_input::{Analysis, Spectrum};
 use crate::input::Object;
+use engine_analysis::cuts::Cuts;
 use engine_analysis::spectrum::{Concurrent, SeismicExtreme, SpectrumEnvelope};
 use engine_analysis::static_state::StaticState;
-use engine_analysis::stories::Stories;
 use serde_json::{json, Value};
 
 /// What `validate` and `run` reject before solving.
@@ -61,11 +61,11 @@ pub(super) fn results(
     options: &Spectrum,
     states: &[StaticState],
     all: &SpectrumEnvelope,
-    stories: &Stories,
+    cuts: &Cuts,
 ) -> Result<Value, Failure> {
     let mut rows = Vec::with_capacity(states.len());
     for (Object(c), state) in options.combinations.iter().zip(states) {
-        let [maximum, minimum] = all.with_static(state, c.spectrum_factor, stories)?;
+        let [maximum, minimum] = all.with_static(state, c.spectrum_factor, cuts)?;
         rows.push(json!({
             "id": c.id,
             "spectrum_factor": c.spectrum_factor,
@@ -83,11 +83,16 @@ fn extreme(values: &SeismicExtreme) -> Value {
     object
 }
 
-/// Writes the forces that act together in the stations, stories, and groups of a case.
+/// Writes the forces that act together in the stations, stories, groups, and strips of a case.
 pub(super) fn add_concurrent(object: &mut Value, concurrent: &Concurrent) {
-    for (m, stations) in concurrent.members.iter().enumerate() {
-        for (s, values) in stations.iter().enumerate() {
-            object["members"][m]["stations"][s]["concurrent"] = json!(values);
+    for (key, all) in [
+        ("members", &concurrent.members),
+        ("strips", &concurrent.strips),
+    ] {
+        for (i, stations) in all.iter().enumerate() {
+            for (s, values) in stations.iter().enumerate() {
+                object[key][i]["stations"][s]["concurrent"] = json!(values);
+            }
         }
     }
     for (s, cuts) in concurrent.cuts.iter().enumerate() {

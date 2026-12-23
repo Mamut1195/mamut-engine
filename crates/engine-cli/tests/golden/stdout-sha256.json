@@ -436,6 +436,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-strips-run",
+      "bytes": 397639,
+      "sha256": "5af06902f3514ee7b7eaa3bce1903d80d7467aa576bc1298d0ae1298203263e9"
+    },
+    {
+      "name": "input-strips-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-time-history-run",
       "bytes": 89787,
       "sha256": "557509d7b46699a8979f909db3a59ff7eda4bef95e4e35e8142ee88c40a61d4c"

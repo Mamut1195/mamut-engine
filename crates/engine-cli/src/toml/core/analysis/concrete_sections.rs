@@ -64,7 +64,8 @@ const DESIGN: &[Field] = &[
     may(
         "members",
         Tables(&[
-            need("members", Integers),
+            may("members", Integers),
+            may("strips", Texts),
             need("section", Text),
             may("range", Numbers),
             may("strength", Texts),

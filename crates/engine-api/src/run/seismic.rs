@@ -325,7 +325,7 @@ pub(crate) fn results(e: &Execution, resolved: &Resolved) -> Value {
 /// Adds to the stories of the cases with a seismic load how stiff they are along it.
 pub(crate) fn add_stiffness(
     cases: &mut Value,
-    stories: &Stories,
+    stories: &engine_analysis::stories::Stories,
     solved: &[CaseResults],
     resolved: &Resolved,
 ) {

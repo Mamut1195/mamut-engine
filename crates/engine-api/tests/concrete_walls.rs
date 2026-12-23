@@ -1,6 +1,7 @@
 //! `walls` of `concrete_design` against members with the same section and against equilibrium
 //! by hand; see `provenance/ENG-SEC-008.md`.
 use engine_api::{run, CancelToken, ConcreteWall, Results, Structure};
+use engine_core::math;
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
 use serde_json::{json, Value};
@@ -362,6 +363,73 @@ fn a_spectrum_uses_the_concurrent_forces_of_the_group() {
     }
     close(shear, bound);
     assert_eq!(d["concrete_walls"][2]["sway"].as_array().unwrap().len(), 2);
+
+    // With the axes of the wall, the spectrum gives its own shear, and the rest does not change.
+    input["model"]["groups"][1]["along"] = json!([0.6, 0.8, 0.0]);
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    let own: Value = serde_json::from_str(&outcome.document).unwrap();
+    let found = &own["concrete_walls"][2];
+    let mut largest: f64 = 0.0;
+    for c in own["seismic_combinations"].as_array().unwrap() {
+        for side in ["maximum", "minimum"] {
+            let group = &c[side]["stories"][0]["groups"][1];
+            for level in ["bottom", "top"] {
+                largest = largest.max(number(&group[level][0]).abs());
+            }
+        }
+    }
+    close(number(&found["stirrups"]["shear"][0]).abs(), largest);
+    assert!(largest < 0.99 * bound, "{largest} {bound}");
+}
+
+/// Between floors the diagram of a spectrum is not known: the largest moment of both levels
+/// is taken as constant, and its second-order moment has an exact value.
+#[test]
+fn a_slender_wall_with_a_spectrum_is_on_the_safe_side() {
+    let text = include_str!("../fixtures/input/valid/spectrum-gravity.json");
+    let mut input: Value = serde_json::from_str(text).unwrap();
+    let id = input["analyses"][0]["options"]["combinations"][0]["id"].clone();
+    input["model"]["groups"] = json!([{"id": "core", "members": [11, 21]}]);
+    let stiffness = [3e6, 4e6];
+    let mut design = design();
+    design["walls"] = json!([{"group": "core", "stories": ["P1"], "section": "wall",
+        "along": [0.0, -1.0, 0.0], "strength": [id], "slenderness": {"stiffness": stiffness}}]);
+    input["concrete_design"] = design;
+    input["options"]["allow_experimental"] = json!(true);
+    let story = input["model"]["stories"][0].clone();
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    let d: Value = serde_json::from_str(&outcome.document).unwrap();
+    let number = |v: &Value| v.as_f64().unwrap();
+    let found = &d["concrete_walls"][0]["strength"];
+    assert_eq!(found["position"], 0.5, "{}", d["diagnostics"]);
+    let height = number(&story["top"]) - number(&story["bottom"]);
+    let c = &d["seismic_combinations"][0];
+    // The section has its local y along −Y, so z is X: My of the wall is minus that about Y.
+    let mut rows = Vec::new();
+    for side in ["maximum", "minimum"] {
+        for level in ["bottom", "top"] {
+            let group = &c[side]["stories"][0]["groups"][0]["concurrent"][level];
+            for row in group.as_array().unwrap() {
+                rows.push([0, 1, 2].map(|i| number(&row[i])));
+            }
+        }
+    }
+    let axial = number(&found["force"][0]);
+    let grown =
+        |stiffness: f64| 1.0 / math::cos(math::sqrt(-axial / stiffness) * height / 2.0) - 1.0;
+    let largest = |i: usize| rows.iter().fold(0.0, |m: f64, r| m.max(r[i].abs()));
+    let added = [
+        largest(2) * grown(stiffness[0]),
+        largest(1) * grown(stiffness[1]),
+    ];
+    let [y, z] = [1, 2].map(|i| number(&found["force"][i]).abs());
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-6 * b.abs().max(1.0);
+    assert!(
+        rows.iter().any(|r| same(r[0], axial)
+            && same(y - added[0], r[2].abs())
+            && same(z - added[1], r[1].abs())),
+        "{found} {rows:?} {added:?}"
+    );
 }
 
 #[test]

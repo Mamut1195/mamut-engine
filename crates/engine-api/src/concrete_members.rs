@@ -1,6 +1,6 @@
-//! Which section of `concrete_design` each member has, and which results load it.
+//! Which section of `concrete_design` each member or strip has, and which results load it.
 //!
-//! [`Asked`] is what members and walls compare alike; see [`crate::concrete_walls`] for walls
+//! [`Asked`] is what they and the walls compare alike; see [`crate::concrete_walls`] for walls
 //! and [`crate::run`] for the comparison. `engine-design` knows nothing about either.
 use crate::analysis_input::Analysis;
 use crate::concrete_sections::Input;
@@ -9,11 +9,15 @@ use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
 use serde::Deserialize;
 
-/// Members with the same reinforcement in the same part of their length.
+/// Members and strips with the same reinforcement in the same part of their length.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Check {
+    #[serde(default)]
     pub members: Vec<u32>,
+    /// Strips of the model, which the comparison reads as members.
+    #[serde(default)]
+    pub strips: Vec<String>,
     pub section: String,
     /// Part of the length, x/L from the first node; all of it without this.
     #[serde(default, deserialize_with = "optional")]
@@ -106,13 +110,15 @@ impl Asked<'_> {
     }
 }
 
+/// Why [`bends_once`] matters.
+pub(crate) const BENDS_TWICE: &str = "`slenderness` needs linearStatic, responseSpectrum, or timeHistory: the others already bend the member, and it would count twice.";
+
 /// Whether the analysis leaves out the bending of a compressed member between its ends.
-pub(crate) fn bends_once(e: &Execution, with_spectrum: bool) -> bool {
-    match e.analyses.first() {
-        Some(Analysis::LinearStatic {} | Analysis::TimeHistory { .. }) => true,
-        Some(Analysis::Spectrum { .. }) => with_spectrum,
-        _ => false,
-    }
+pub(crate) fn bends_once(e: &Execution) -> bool {
+    matches!(
+        e.analyses.first(),
+        Some(Analysis::LinearStatic {} | Analysis::TimeHistory { .. } | Analysis::Spectrum { .. })
+    )
 }
 
 impl Slenderness {
@@ -217,8 +223,16 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     for (i, Object(check)) in options.members.iter().enumerate() {
         let place = crate::concrete_sections::within(format!("concrete_design.members[{i}]"));
         let section = options.section(&check.section).map_err(&place)?;
-        if check.members.is_empty() {
-            return Err(place(invalid("it needs at least one member.")));
+        if check.members.is_empty() && check.strips.is_empty() {
+            return Err(place(invalid("it needs at least one member or strip.")));
+        }
+        for id in &check.strips {
+            let strip = e.strips.iter().find(|s| s.id == *id);
+            let strip = strip.ok_or_else(|| place(missing(format!("strip {id} is missing."))))?;
+            if check.slenderness.is_some() && !strip.whole() {
+                let text = "`slenderness` needs a strip with positions 0 and 1.";
+                return Err(place(invalid(text)));
+            }
         }
         for id in &check.members {
             if !e.model.members.iter().any(|m| m.id.0 == *id) {
@@ -243,9 +257,8 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         }
         let asked = check.asked(section);
         asked.validate(known.as_deref()).map_err(&place)?;
-        if check.slenderness.is_some() && !bends_once(e, true) {
-            let text = "`slenderness` needs linearStatic, responseSpectrum, or timeHistory: the others already bend the member, and it would count twice.";
-            return Err(place(invalid(text)));
+        if check.slenderness.is_some() && !bends_once(e) {
+            return Err(place(invalid(BENDS_TWICE)));
         }
     }
     crate::concrete_walls::validate(e, options, known.as_deref())?;

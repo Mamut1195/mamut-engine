@@ -1,4 +1,4 @@
-//! Forces of a member in the finished results, in SI, and their diagrams.
+//! Forces of a member or strip in the finished results, in SI, and their diagrams.
 use super::*;
 use engine_design::member::Piece;
 
@@ -128,17 +128,42 @@ pub(super) fn number(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)
 }
 
-/// Every place of a member in the case or combination called `name`.
+/// What gives its forces along a line: a member of the model, or one of its strips.
+#[derive(Clone, Copy)]
+pub(super) enum Bar<'a> {
+    /// ID and position in the list of members.
+    Member(u32, usize),
+    Strip(&'a str),
+}
+
+impl std::fmt::Display for Bar<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Member(id, _) => write!(f, "member {id}"),
+            Self::Strip(id) => write!(f, "strip {id}"),
+        }
+    }
+}
+
+impl Bar<'_> {
+    fn result<'d>(&self, case: &'d Value) -> Option<&'d Value> {
+        match self {
+            // Every list of members has the order of the model; some cases have none.
+            Self::Member(id, index) => Some(&case["members"][index]).filter(|m| m["id"] == *id),
+            Self::Strip(id) => case["strips"].as_array()?.iter().find(|s| s["id"] == *id),
+        }
+    }
+}
+
+/// Every place of a bar in the case or combination called `name`.
 pub(super) fn forces<'a>(
     document: &Value,
     name: &'a str,
-    (id, index): (u32, usize),
+    bar: Bar<'_>,
 ) -> Result<Vec<Forces<'a>>, Failure> {
     let mut found = Vec::new();
     for (case, side) in results(document, name)? {
-        // Every list of members has the order of the model; some cases have none.
-        let m = &case["members"][index];
-        if m["id"] == id {
+        if let Some(m) = bar.result(case) {
             for station in m["stations"].as_array().into_iter().flatten() {
                 let position = number(&station["position"]);
                 let f = [0, 1, 2, 3, 4, 5].map(|i| number(&station["forces_local"][i]));
