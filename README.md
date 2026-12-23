@@ -146,3 +146,7 @@ ratio = strength.utilization((-1.5e6, 60e3, 150e3))   # N, My, Mz; up to 1 it re
 another steel. The same in Rust is `engine_design::section` and `engine_design::shear`. In JSON
 and TOML it is the method `concreteSections`
 ([example](crates/engine-api/fixtures/input/valid/concrete-sections.json)).
+
+`Structure.concrete_design` compares sections with the beams and columns of a structure, in every
+station and combination that you name, and `results.concrete_members` has the worst place of each
+one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)).

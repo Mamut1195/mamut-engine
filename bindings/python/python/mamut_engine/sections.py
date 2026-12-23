@@ -190,6 +190,39 @@ class CrackWidth:
 
 
 @dataclass(frozen=True)
+class Bond:
+    """Factores de la adherencia que separan las fisuras; los da la norma.
+
+    depth: profundidad del hormigón que fisuran las barras, desde la cara más traccionada; no
+    pasa del eje neutro. cover_factor y bond_factor: separación por unidad de recubrimiento
+    libre y de diámetro entre cuantía. tensile_strength: resistencia a tracción del hormigón.
+    modular_ratio: módulo del acero entre el del hormigón. mean_tension: tensión media del
+    hormigón entre fisuras, de 0 a 1 de esa resistencia. least_strain: menor deformación media
+    admitida, como parte de la que tiene la barra en la fisura."""
+
+    depth: float
+    cover_factor: float
+    bond_factor: float
+    tensile_strength: float
+    modular_ratio: float
+    mean_tension: float
+    least_strain: float = 0.0
+
+
+@dataclass(frozen=True)
+class Cracks:
+    """Fisuras de un estado: separación, deformación que quita el hormigón, ancho, cuantía de
+    la franja traccionada, recubrimiento libre y diámetro equivalente."""
+
+    spacing: float
+    stiffening: float
+    width: CrackWidth
+    ratio: float
+    cover: float
+    diameter: float
+
+
+@dataclass(frozen=True)
 class ServiceState:
     """Deformaciones y tensiones que equilibran una fuerza, con el hormigón sin tracción.
 
@@ -275,6 +308,17 @@ class Section:
         return SectionStrength(_call(
             _native.SectionCapacity, self._native, (crushing, uniform, steel_limit),
             _pairs(factors) or [(0.0, 1.0)], compression_cap))
+
+    def cracks(self, state: ServiceState, bond: Bond) -> Cracks | None:
+        """Separación y ancho de las fisuras de un estado de esta sección; None sin barras
+        traccionadas."""
+        found = _call(self._native.cracks, state._native, [
+            bond.depth, bond.cover_factor, bond.bond_factor, bond.tensile_strength,
+            bond.modular_ratio, bond.mean_tension, bond.least_strain])
+        if found is None:
+            return None
+        spacing, stiffening, width, ratio, cover, diameter = found
+        return Cracks(spacing, stiffening, CrackWidth(*width), ratio, cover, diameter)
 
     def service_state(self, force: Sequence[float]) -> ServiceState:
         """Deformaciones y tensiones con unas cargas de servicio.

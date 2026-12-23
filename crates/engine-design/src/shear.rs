@@ -20,6 +20,7 @@
 //! ```
 use crate::section::Shape;
 use crate::{finite, invalid, positive};
+use engine_core::math;
 use engine_core::{EResult, Real};
 
 /// Concrete struts between cracks.
@@ -166,6 +167,49 @@ impl Web {
         Ok((shear <= self.crushing()).then_some(needed))
     }
 
+    /// The same web with the strut angle that gives it most strength with some stirrups,
+    /// between two cotangents: the one at which the stirrups yield as the struts crush, or
+    /// the nearest one allowed. Flatter struts cross more stirrups and are weaker. The
+    /// cotangent it had does not count.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range or limits in the wrong order.
+    pub fn strongest(&self, stirrups: &Stirrups, [least, most]: [Real; 2]) -> EResult<Self> {
+        positive(least, "least strut cotangent")?;
+        positive(most, "largest strut cotangent")?;
+        if least > most {
+            return Err(invalid("The strut cotangents go from least to largest."));
+        }
+        let at = |cot: Real| Self {
+            struts: Struts { cot, ..self.struts },
+            ..*self
+        };
+        at(least).check()?;
+        stirrups.check()?;
+        let steel = |cot: Real| self.concrete + stirrups.flow() * self.lever_arm * cot;
+        let yields_first = |cot: Real| steel(cot) <= at(cot).crushing();
+        // Below 1, flatter struts only help. Above, the struts lose what the stirrups gain.
+        let mut low = least.max(most.min(1.0));
+        let mut high = most;
+        if !yields_first(low) {
+            return Ok(at(low));
+        }
+        if yields_first(high) {
+            return Ok(at(high));
+        }
+        loop {
+            let middle = low + (high - low) / 2.0;
+            if middle <= low || middle >= high {
+                return Ok(at(low));
+            }
+            if yields_first(middle) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+    }
+
     fn crushing(&self) -> Real {
         self.struts.stress * self.width * self.lever_arm * self.struts.product()
     }
@@ -251,6 +295,49 @@ impl Tube {
     }
 }
 
+/// One direction of a member: its web, its stirrups, and the shear that they resist, N.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Side {
+    /// Web of this direction.
+    pub web: Web,
+    /// Stirrups with legs along this direction.
+    pub stirrups: Stirrups,
+    /// Shear in this direction.
+    pub shear: Real,
+}
+
+impl Side {
+    fn check(&self) -> EResult<()> {
+        self.web.check()?;
+        self.stirrups.check()?;
+        magnitude(self.shear, "shear (N)").map(|_| ())
+    }
+
+    /// Shares of the shear alone, with the part that the concrete takes already removed.
+    fn shear_shares(&self, truss: Real) -> Combined {
+        let Web {
+            lever_arm, struts, ..
+        } = self.web;
+        Combined {
+            stirrups: truss / (self.stirrups.flow() * lever_arm * struts.cot),
+            struts: self.shear / self.web.crushing(),
+            longitudinal: truss * struts.cot,
+        }
+    }
+
+    /// Shares of the torsion alone, in one leg and in the wall of this direction.
+    fn torsion_shares(&self, tube: &Tube, torque: Real) -> Combined {
+        let cot = self.web.struts.cot;
+        let leg = self.stirrups.flow() / self.stirrups.legs as Real;
+        let flow = torque / (2.0 * tube.area);
+        Combined {
+            stirrups: flow / (cot * leg),
+            struts: torque / tube.crushing(self.web.struts),
+            longitudinal: flow * tube.perimeter * cot,
+        }
+    }
+}
+
 /// Shear with some stirrups and, if the member has it, torsion with the tube that resists it.
 /// The struts of the web serve both.
 ///
@@ -265,28 +352,97 @@ pub fn combined(
     shear: Real,
     torsion: Option<(&Tube, Real)>,
 ) -> EResult<Combined> {
-    web.check()?;
-    stirrups.check()?;
-    magnitude(shear, "shear (N)")?;
-    let cot = web.struts.cot;
-    let truss = (shear - web.concrete).max(0.0);
-    let legs = stirrups.legs as Real;
-    let from_shear = truss / (web.lever_arm * cot * legs);
-    // Force per length around the tube, the perimeter where it runs, and its share of struts.
-    let (flow, perimeter, struts) = match torsion {
-        Some((tube, torque)) => {
-            tube.check()?;
-            magnitude(torque, "torsion (N·m)")?;
-            let flow = torque / (2.0 * tube.area);
-            (flow, tube.perimeter, torque / tube.crushing(web.struts))
-        }
-        None => (0.0, 0.0, 0.0),
+    let side = Side {
+        web: *web,
+        stirrups: *stirrups,
+        shear,
     };
-    Ok(Combined {
-        stirrups: (from_shear + flow / cot) / (stirrups.flow() / legs),
-        struts: shear / web.crushing() + struts,
-        longitudinal: (truss + flow * perimeter) * cot,
-    })
+    side.check()?;
+    let alone = side.shear_shares((shear - web.concrete).max(0.0));
+    let Some((tube, torque)) = torsion else {
+        return Ok(alone);
+    };
+    check_torsion(tube, torque)?;
+    Ok(alone.plus(side.torsion_shares(tube, torque)))
+}
+
+/// Shear in two perpendicular directions at once, and torsion if the member has it.
+///
+/// `exponent` joins the shares `a` and `b` of the directions as `(aⁿ + bⁿ)^(1/n)`: 1 adds
+/// them, and 2 is an ellipse, which for a round section with equal sides is exact. Codes
+/// choose the value. The concrete reaches its own strength on the same surface, so it is not
+/// counted twice. With one shear at zero this is [`combined`] for the other one, with the
+/// torsion of the worse side.
+///
+/// # Errors
+/// `ENG-E-0008` or `ENG-E-0010` for values out of range or an exponent below 1.
+pub fn combined_both(
+    sides: [&Side; 2],
+    torsion: Option<(&Tube, Real)>,
+    exponent: Real,
+) -> EResult<Combined> {
+    if finite(exponent, "shear exponent")? < 1.0 {
+        return Err(invalid("The shear exponent must be at least 1."));
+    }
+    for side in sides {
+        side.check()?;
+    }
+    let join = |[a, b]: [Real; 2]| join(a, b, exponent);
+    // Times that the shears exceed what the concrete takes by itself in their direction.
+    let excess = join(sides.map(|s| {
+        if s.shear > 0.0 {
+            s.shear / s.web.concrete
+        } else {
+            0.0
+        }
+    }));
+    let alone = sides.map(|s| {
+        let concrete = if excess > 1.0 {
+            s.shear / excess
+        } else {
+            s.shear
+        };
+        s.shear_shares((s.shear - concrete).max(0.0))
+    });
+    let shear = Combined {
+        stirrups: join(alone.map(|s| s.stirrups)),
+        struts: join(alone.map(|s| s.struts)),
+        longitudinal: alone[0].longitudinal + alone[1].longitudinal,
+    };
+    let Some((tube, torque)) = torsion else {
+        return Ok(shear);
+    };
+    check_torsion(tube, torque)?;
+    let [a, b] = sides.map(|s| s.torsion_shares(tube, torque));
+    Ok(shear.plus(Combined {
+        stirrups: a.stirrups.max(b.stirrups),
+        struts: a.struts.max(b.struts),
+        longitudinal: a.longitudinal.max(b.longitudinal),
+    }))
+}
+
+impl Combined {
+    fn plus(self, other: Self) -> Self {
+        Self {
+            stirrups: self.stirrups + other.stirrups,
+            struts: self.struts + other.struts,
+            longitudinal: self.longitudinal + other.longitudinal,
+        }
+    }
+}
+
+/// `(aⁿ + bⁿ)^(1/n)`, without overflow and exact when either is zero.
+fn join(a: Real, b: Real, exponent: Real) -> Real {
+    let (large, small) = (a.max(b), a.min(b));
+    if small == 0.0 || large.is_infinite() {
+        return large;
+    }
+    large * math::powf(1.0 + math::powf(small / large, exponent), 1.0 / exponent)
+}
+
+fn check_torsion(tube: &Tube, torque: Real) -> EResult<()> {
+    tube.check()?;
+    magnitude(torque, "torsion (N·m)").map(|_| ())
 }
 
 fn magnitude(value: Real, name: &str) -> EResult<Real> {

@@ -14,7 +14,8 @@ convierte unidades: use las de una misma fila de units.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Sequence
 
 from . import _native
 from .facade import _call
@@ -72,6 +73,14 @@ class Web:
     def required_stirrups(self, shear: float, *, strength: float) -> float | None:
         """Área de estribos por longitud que necesita un cortante; None si aplasta las bielas."""
         return _call(_native.shear_required, _web(self), shear, strength)
+
+    def strongest(self, stirrups: Stirrups, cots: Sequence[float]) -> Web:
+        """La misma alma con el ángulo de bielas que más resiste, entre dos cotangentes.
+
+        Es el que agota a la vez estribos y bielas, o el límite más próximo. Los límites los da
+        la norma; la cotangente que tenía struts no cuenta."""
+        cot = _call(_native.shear_strongest, _web(self), _stirrups(stirrups), list(cots))
+        return replace(self, struts=replace(self.struts, cot=cot))
 
 
 @dataclass(frozen=True)
@@ -133,6 +142,27 @@ def combined(web: Web, stirrups: Stirrups, *, shear: float,
     reserva."""
     around = None if torsion is None else (_tube(torsion[0]), torsion[1])
     return Combined(*_call(_native.shear_combined, _web(web), _stirrups(stirrups), shear, around))
+
+
+@dataclass(frozen=True)
+class Side:
+    """Una dirección de la barra: su alma, sus estribos y el cortante que resisten."""
+
+    web: Web
+    stirrups: Stirrups
+    shear: float
+
+
+def combined_both(y: Side, z: Side, *, exponent: float,
+                  torsion: tuple[Tube, float] | None = None) -> Combined:
+    """Cortante en dos direcciones perpendiculares a la vez y, si hay, torsión.
+
+    exponent une las partes a y b de las dos direcciones como (aⁿ + bⁿ)^(1/n): 1 las suma y 2
+    es una elipse, exacta en una sección circular. Lo elige la norma. El aporte del hormigón no
+    se cuenta dos veces."""
+    around = None if torsion is None else (_tube(torsion[0]), torsion[1])
+    sides = [(_web(s.web), _stirrups(s.stirrups), s.shear) for s in (y, z)]
+    return Combined(*_call(_native.shear_combined_both, sides, around, exponent))
 
 
 def _stirrups(value: Stirrups) -> tuple[float, int, float, float]:

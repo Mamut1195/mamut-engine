@@ -14,7 +14,7 @@ import warnings
 
 from . import _validation as checks
 from .facade import CancelToken, Model, Results, run
-from .types import InputDof, ModelDocument
+from .types import InputConcrete_design, InputDof, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
 _ALL = ("Ux", "Uy", "Uz", "Rx", "Ry", "Rz")
@@ -102,6 +102,7 @@ class Structure:
         self._cases: dict[str, dict[str, Any]] = {}
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
+        self._concrete_design: dict[str, Any] | None = None
         self._allow_experimental = False
 
     def _activate(self, nodes: Iterable[int], dofs: Iterable[str]) -> list[int]:
@@ -499,11 +500,24 @@ class Structure:
             if items:
                 model[key] = items
         combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations")
-        return {"schema": "engine-input/1", "units": "SI", "model": model,
-                "cases": list(self._cases.values()),
-                "combinations": self._combinations if combined else [],
-                "analyses": [dict(analysis)],
-                "options": {"allow_experimental": True} if self._allow_experimental else {}}
+        document = {"schema": "engine-input/1", "units": "SI", "model": model,
+                    "cases": list(self._cases.values()),
+                    "combinations": self._combinations if combined else [],
+                    "analyses": [dict(analysis)],
+                    "options": {"allow_experimental": True} if self._allow_experimental else {}}
+        bare = analysis.get("method") in ("modal", "buckling.linear")
+        if self._concrete_design is not None and not bare:
+            document["concrete_design"] = self._concrete_design
+        return document
+
+    def concrete_design(self, design: InputConcrete_design) -> None:
+        """Compara secciones de hormigón armado con las fuerzas de los análisis que siguen.
+
+        design es el concrete_design del esquema engine-input/1, en SI: materiales, secciones y
+        las barras que las llevan, con los casos y combinaciones que las cargan. Reemplaza al
+        anterior. Results.concrete_members da el peor punto de cada barra. modal y buckling no
+        dan fuerzas y lo omiten. Requiere allow_experimental."""
+        self._concrete_design = deepcopy(cast("dict[str, Any]", design))
 
     def run(self, analysis: Mapping[str, Any], *,
             cancel: CancelToken | None = None) -> Results:

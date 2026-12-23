@@ -128,6 +128,16 @@ class PartsTest(unittest.TestCase):
         width = state.crack_width(spacing=0.2, stiffening=1e-4)
         self.close(width.bar, 0.2 * (strain - 1e-4))
         self.close(width.face, 0.2 * (strain * (0.56 - x) / (d - x) - 1e-4), 1e-8)
+        bond = sections.Bond(depth=0.1, cover_factor=2, bond_factor=0.25, tensile_strength=2e6,
+                             modular_ratio=ratio, mean_tension=0.5)
+        cracks = section.cracks(state, bond)
+        assert cracks is not None
+        diameter = math.sqrt(4 * area / math.pi)
+        self.close(cracks.ratio, area / (b * 0.1))
+        self.close(cracks.spacing, 2 * (0.06 - diameter / 2) + 0.25 * diameter / cracks.ratio)
+        mean = 0.5 * 2e6 * (b * 0.1 + ratio * area) / (area * 200e9)
+        self.close(cracks.width.bar, cracks.spacing * (strain - mean))
+        self.assertIsNone(section.cracks(section.service_state((-1e6, 0, 0)), bond))
 
     def test_shear_and_torsion(self):
         """Celosía con cot 2: una fisura sobre un brazo de 0,5 m mide 1 m y cruza 10 estribos."""
@@ -149,6 +159,15 @@ class PartsTest(unittest.TestCase):
         self.close(both.stirrups, 200e3 / strength.steel + 3e4 / resisted.stirrups)
         alone = shear.combined(web, stirrups, shear=250e3)
         self.close(alone.struts, 0.5)
+        # 1 + cot² = σ b / (A f / s): 3.125, y dentro de los límites.
+        self.close(web.strongest(stirrups, (0.5, 1.0)).struts.cot, 1.0)
+        bare = shear.Web(width=0.25, lever_arm=0.5, concrete=0, struts=struts)
+        self.close(bare.strongest(stirrups, (1, 2.5)).struts.cot, math.sqrt(3.125 - 1), 1e-9)
+        # Sección circular: girar el cortante no cambia nada.
+        sides = [shear.Side(web, stirrups, 250e3 * part) for part in (0.6, 0.8)]
+        turned = shear.combined_both(*sides, exponent=2, torsion=(tube, 3e4))
+        self.close(turned.stirrups, both.stirrups)
+        self.close(turned.struts, both.struts)
 
     def test_other_elements(self):
         ends = [(0, 0, 0), (0, 0, 2)]

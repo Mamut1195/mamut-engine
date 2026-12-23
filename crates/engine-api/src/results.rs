@@ -25,6 +25,11 @@ pub struct Results {
     /// Static loads together with a response spectrum, one per combination asked for.
     #[serde(default)]
     pub seismic_combinations: Vec<SeismicCombination>,
+    /// Members of [`Structure::concrete_design`] with their sections, in the order asked.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_members: Vec<ConcreteMember>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -397,6 +402,117 @@ pub struct Station {
     pub concurrent: Option<[[f64; 3]; 3]>,
 }
 
+/// A reinforced concrete section compared with every station of a member. Each value comes
+/// from the place where it is largest; what the design did not ask for is `None`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteMember {
+    /// Member ID.
+    pub member: u32,
+    /// Section ID.
+    pub section: String,
+    /// Part of the length compared, x/L; `None` is all of it.
+    #[serde(default)]
+    pub range: Option<[f64; 2]>,
+    /// Axial force and moments.
+    #[serde(default)]
+    pub strength: Option<ConcreteBending>,
+    /// Stirrups, with shear and torsion together.
+    #[serde(default)]
+    pub stirrups: Option<ConcreteShear>,
+    /// Concrete struts, with shear and torsion together.
+    #[serde(default)]
+    pub struts: Option<ConcreteShear>,
+    /// Shear and torsion that no web of the section covers, so they are not checked.
+    #[serde(default)]
+    pub unresisted: Option<Unresisted>,
+    /// Compression of the concrete under service loads.
+    #[serde(default)]
+    pub concrete_stress: Option<ServiceStress>,
+    /// Tension of the bars under service loads.
+    #[serde(default)]
+    pub steel_stress: Option<ServiceStress>,
+    /// Widest crack.
+    #[serde(default)]
+    pub crack_width: Option<ServiceCrack>,
+}
+
+/// Where bending with axial force uses most of a section.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteBending {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum`, only in a combination with a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L from the first node.
+    pub position: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// `[N, My, Mz]` compared.
+    pub force: [f64; 3],
+}
+
+/// Where shear and torsion use most of the stirrups or of the struts.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteShear {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum`, only in a combination with a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L from the first node.
+    pub position: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// `[Vy, Vz]`.
+    pub shear: [f64; 2],
+    /// Torsion.
+    pub torsion: f64,
+    /// Tension that shear and torsion add to the longitudinal bars.
+    pub longitudinal: f64,
+}
+
+/// Largest forces outside the webs of a section.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Unresisted {
+    /// `[Vy, Vz]`.
+    pub shear: [f64; 2],
+    /// Torsion.
+    pub torsion: f64,
+}
+
+/// Largest stress of a material under service loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ServiceStress {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum`, only in a combination with a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L from the first node.
+    pub position: f64,
+    /// `[N, My, Mz]`.
+    pub force: [f64; 3],
+    /// Stress.
+    pub stress: f64,
+}
+
+/// Widest crack under service loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ServiceCrack {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum`, only in a combination with a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L from the first node.
+    pub position: f64,
+    /// `[N, My, Mz]`.
+    pub force: [f64; 3],
+    /// Width, a length.
+    pub width: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 struct Extremes {
     field: Force,
@@ -690,6 +806,7 @@ struct Scale {
     force: UnitExpression,
     moment: UnitExpression,
     per_length: UnitExpression,
+    stress: UnitExpression,
     mass: UnitExpression,
 }
 
@@ -706,6 +823,7 @@ impl Scale {
             force: units.unit(Dimension::FORCE),
             moment: units.unit(Dimension::MOMENT),
             per_length: units.unit(Dimension::FORCE_PER_LENGTH),
+            stress: units.unit(Dimension::STRESS),
             mass: units.unit(Dimension::MASS),
         }
     }
@@ -774,6 +892,36 @@ impl Scale {
             *axial = self.force.from_si(*axial);
             *first = self.moment.from_si(*first);
             *second = self.moment.from_si(*second);
+        }
+    }
+
+    fn concrete(&self, member: &mut ConcreteMember) {
+        if let Some(bending) = &mut member.strength {
+            self.concurrent([&mut bending.force].into_iter());
+        }
+        for shear in [&mut member.stirrups, &mut member.struts]
+            .into_iter()
+            .flatten()
+        {
+            for value in shear.shear.iter_mut().chain([&mut shear.longitudinal]) {
+                *value = self.force.from_si(*value);
+            }
+            shear.torsion = self.moment.from_si(shear.torsion);
+        }
+        if let Some(left) = &mut member.unresisted {
+            left.shear = left.shear.map(|v| self.force.from_si(v));
+            left.torsion = self.moment.from_si(left.torsion);
+        }
+        for state in [&mut member.concrete_stress, &mut member.steel_stress]
+            .into_iter()
+            .flatten()
+        {
+            self.concurrent([&mut state.force].into_iter());
+            state.stress = self.stress.from_si(state.stress);
+        }
+        if let Some(crack) = &mut member.crack_width {
+            self.concurrent([&mut crack.force].into_iter());
+            crack.width = self.length.from_si(crack.width);
         }
     }
 
@@ -882,6 +1030,9 @@ impl Results {
             scale.members(&mut case.members, &self.identities);
             scale.shells(&mut case.shells);
             scale.stories(&mut case.stories);
+        }
+        for member in &mut self.concrete_members {
+            scale.concrete(member);
         }
         for story in &mut self.stories {
             scale.story(story);

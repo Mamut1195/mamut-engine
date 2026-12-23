@@ -49,6 +49,8 @@ struct Input {
     cases: Vec<Object<Case>>,
     combinations: Vec<Object<Combination>>,
     analyses: Vec<Object<Analysis>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    concrete_design: Option<Object<crate::concrete_sections::Options>>,
     options: Object<Options>,
 }
 
@@ -342,6 +344,8 @@ pub(crate) struct Execution {
     pub seismic: Vec<Option<crate::run::seismic::Input>>,
     pub prescribed: Vec<engine_assembly::PrescribedDof>,
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
+    /// Sections and members compared with the results of the analysis.
+    pub concrete_design: Option<crate::concrete_sections::Options>,
 }
 
 impl Execution {
@@ -681,5 +685,6 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         seismic,
         prescribed,
         diaphragms,
+        concrete_design: input.concrete_design.map(|Object(d)| d),
     })
 }

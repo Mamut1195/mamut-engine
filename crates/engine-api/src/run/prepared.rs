@@ -125,6 +125,9 @@ impl PreparedLinear {
         if !execution.model.combinations.is_empty() {
             return Err(rejected("prepare does not accept combinations; use run"));
         }
+        if execution.concrete_design.is_some() {
+            return Err(rejected("prepare does not accept concrete_design; use run"));
+        }
         if execution.model.cases.is_empty() {
             return Err(
                 ApiError::InvalidInput("linearStatic requires at least one case".into()).into(),

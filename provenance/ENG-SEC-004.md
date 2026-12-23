@@ -79,7 +79,8 @@ El ángulo, la tensión de las bielas y `V_c` cambian con cada norma y los da qu
 - Cerca de la compresión pura, la superficie de una sección muy asimétrica puede plegarse y un rayo cruzarla más de una vez. Se vio en 1 de 33 912 demandas, con cruces a menos de un 0,2 %.
 - Tiempo por comprobación, en un núcleo: 30 µs con bloque y 33 µs con parábola en un rectángulo de 12 barras, unos 95 µs en un círculo y 245 µs con exponente distinto de 2. Las secciones que necesitan la rejilla tardan hasta 60 ms.
 - El círculo es un polígono de 64 lados con la misma área; su inercia es la exacta a 1e-5.
-- El estado de servicio es de carga corta: la fluencia entra solo si quien llama reduce el módulo. No calcula la separación de fisuras.
-- El cortante va por direcciones: no combina dos a la vez. Los estribos son perpendiculares a la barra.
-- No reparte la tracción longitudinal entre las barras ni la suma a la flexión: la da para que quien llama lo haga.
+- El estado de servicio es de carga corta: la fluencia entra solo si quien llama reduce el módulo.
+- Los estribos son perpendiculares a la barra.
+- No reparte la tracción longitudinal entre las barras: la da para que quien llama lo haga.
+- El cortante en dos direcciones, el ángulo de las bielas, la separación de fisuras y la unión con el análisis están en `ENG-SEC-005.md`.
 - No calcula la constante de torsión elástica.

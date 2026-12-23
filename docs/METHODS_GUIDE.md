@@ -660,7 +660,14 @@ the axes of `concurrent` in the results of an analysis. A section asks for one o
 - `service`: strains, stresses in each concrete and bar, and secant stiffness, without tension
   in the concrete. `cracks` adds the crack width.
 - `webs`: strength to shear and torsion with stirrups, and the share of the stirrups and struts
-  that each demand uses.
+  that each demand uses. `strut_cot_range` instead of `strut_cot` takes the angle that resists
+  most between two limits, and the result says which one it is.
+- `shear`: the webs along local y and z together. `exponent` joins the shares `a` and `b` of both
+  directions as `(aⁿ + bⁿ)^(1/n)`: 1 adds them and 2 is an ellipse.
+
+In `service`, `bond` instead of `cracks` calculates the crack spacing and the strain that the
+concrete between cracks takes away, from the bars in the strip in tension. Its factors come from
+the code too.
 
 ```toml
 [[analysis.sections]]
@@ -686,7 +693,46 @@ bending toward it, the run ends with `ENG-E-0007` and names the section and the 
 derivation, accuracy, and limits are in [ENG-SEC-004](../provenance/ENG-SEC-004.md).
 [Full example](../crates/engine-api/fixtures/input/valid/concrete-sections.json).
 
-### 7.5. Layered profile and consolidation
+### 7.5. Concrete design of the members of a structure
+
+`concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It
+is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a list of `members`:
+
+```toml
+[[concrete_design.members]]
+  members = [1, 2]
+  section = "column"
+  strength = ["dead", "lateral"]
+  service = ["dead"]
+  range = [0, 0.25]
+  shear_tension = true
+```
+
+`strength` and `service` name cases and combinations of the results. `range` limits the part of
+the length, x/L, for beams whose bars or stirrups change; without it every station counts.
+`concrete_members` has, for each member, the station where each value is largest: `strength`,
+`stirrups`, `struts`, `concrete_stress`, `steel_stress`, and `crack_width`.
+
+- Up to 1 it resists. The engine does not say whether a member is acceptable, and does not choose
+  bars.
+- `unresisted` has the largest shear and torsion that no web of the section covers. Nothing
+  checks them.
+- `shear_tension` adds the longitudinal tension of shear and torsion to the axial force. Without
+  it, `longitudinal` gives the value and bending does not count it.
+- With a response spectrum, name entries of its `combinations`. Bending uses the forces that act
+  together (`concurrent`). Shear and torsion use their separate maxima, which is on the safe side.
+- In `timeHistory`, use `peak1`, `peak2`…: `maximum` and `minimum` do not act together.
+- `modal` and `buckling.linear` give no forces and reject it.
+- Outline points are `[y, z]` on the local axes, so a `rectangle` has its `height` along y. In
+  space, local z of a horizontal member points up unless `orientation` changes it: the depth of
+  such a beam is the `width` of the outline. If the member is stiffer about one axis and the
+  outline about the other, the engine rejects them.
+- Slenderness is not included: use `pDeltaCombinations`, or increase the moments before.
+
+[Full example](../crates/engine-api/fixtures/input/valid/concrete-design.json). Derivation and
+limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md).
+
+### 7.6. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require
 an empty structural model and empty case/combination collections. They do not require

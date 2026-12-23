@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Generic, Literal, Sequence, TypeVar, cast
+from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultConcrete_member, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultTime_history_result,
@@ -847,3 +847,107 @@ class PushoverCurve(_View[ResultPushover_result]):
     def stopped(self) -> str | None:
         """Causa por la que la curva acaba antes del último objetivo; None si llega."""
         return self.data["stopped"]
+
+
+@dataclass(frozen=True)
+class ConcretePlace:
+    """Punto de una barra donde un valor es mayor.
+
+    source: caso o combinación. side: "maximum" o "minimum", solo con espectro. position: x/L
+    desde el primer nudo. value: parte de la resistencia que se usa, hasta 1 resiste; o la
+    tensión o el ancho de fisura en servicio. force: (N, My, Mz) comparado. shear y torsion:
+    (Vy, Vz) y T. longitudinal: tracción que suman a las barras. Lo que no se aplica es None."""
+
+    source: str
+    position: float
+    value: float
+    side: str | None = None
+    force: tuple[float, float, float] | None = None
+    shear: tuple[float, float] | None = None
+    torsion: float | None = None
+    longitudinal: float | None = None
+
+
+@dataclass(frozen=True)
+class Unresisted:
+    """Mayores (Vy, Vz) y T que ninguna alma de la sección cubre: no se han comprobado."""
+
+    shear: tuple[float, float]
+    torsion: float
+
+
+class ConcreteMember(_View[ResultConcrete_member]):
+    """Sección de hormigón armado comparada con todos los puntos de una barra.
+
+    Lo que el diseño no pidió es None."""
+
+    __slots__ = ()
+
+    @property
+    def member(self) -> int:
+        return self.data["member"]
+
+    @property
+    def section(self) -> str:
+        return self.data["section"]
+
+    @property
+    def range(self) -> tuple[float, float] | None:
+        """Parte comparada de la longitud, x/L; None es toda."""
+        found = self.data.get("range")
+        return None if found is None else (found[0], found[1])
+
+    def _place(self, key: str, value: str,
+               quantity: Quantity | None = None) -> ConcretePlace | None:
+        found = cast("dict[str, Any]", self.data).get(key)
+        if found is None:
+            return None
+        number, force, shear = found[value], found.get("force"), found.get("shear")
+        coupled = None if force is None else _values(self._scale, force, _COUPLED)
+        cut = None if shear is None else _values(self._scale, shear, _ACTION)
+        return ConcretePlace(
+            found["from"], found["position"],
+            number if quantity is None else self._value(number, quantity), found.get("side"),
+            None if coupled is None else (coupled[0], coupled[1], coupled[2]),
+            None if cut is None else (cut[0], cut[1]),
+            self._value(found["torsion"], "moment") if shear is not None else None,
+            self._value(found["longitudinal"], "force") if shear is not None else None)
+
+    @property
+    def strength(self) -> ConcretePlace | None:
+        """Axil y momentos frente a la resistencia."""
+        return self._place("strength", "utilization")
+
+    @property
+    def stirrups(self) -> ConcretePlace | None:
+        """Estribos, con cortante y torsión a la vez."""
+        return self._place("stirrups", "utilization")
+
+    @property
+    def struts(self) -> ConcretePlace | None:
+        """Bielas de hormigón, con cortante y torsión a la vez."""
+        return self._place("struts", "utilization")
+
+    @property
+    def unresisted(self) -> Unresisted | None:
+        """Cortante y torsión que ninguna alma cubre; ceros si todo está comprobado."""
+        found = self.data.get("unresisted")
+        if found is None:
+            return None
+        shear = _values(self._scale, found["shear"], _ACTION)
+        return Unresisted((shear[0], shear[1]), self._value(found["torsion"], "moment"))
+
+    @property
+    def concrete_stress(self) -> ConcretePlace | None:
+        """Compresión del hormigón en servicio."""
+        return self._place("concrete_stress", "stress", "stress")
+
+    @property
+    def steel_stress(self) -> ConcretePlace | None:
+        """Tracción de las barras en servicio."""
+        return self._place("steel_stress", "stress", "stress")
+
+    @property
+    def crack_width(self) -> ConcretePlace | None:
+        """Fisura más ancha."""
+        return self._place("crack_width", "width", "length")

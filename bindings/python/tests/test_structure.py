@@ -1,5 +1,8 @@
 """Modelos escritos con funciones, contra Rust y contra soluciones cerradas."""
+import json
 import math
+from pathlib import Path
+from typing import Any
 import unittest
 import warnings
 
@@ -568,6 +571,50 @@ class StructureTest(unittest.TestCase):
         self.assertTrue(caught.exception.entities)
         s.node_load("Q", 2, fy=math.nan)
         self.assertRaises(engine.InvalidInputError, s.static_linear)
+
+
+class ConcreteDesign(unittest.TestCase):
+    """La misma viga en dos sistemas de unidades, contra 1,5 q L²/8 y 1,5 q L/2."""
+
+    def results(self, units: Any, load: float, modulus: str) -> engine.Results:
+        s = engine.Structure(dim=2, units=units)
+        s.node(1, (0, 0))
+        s.node(2, (6, 0))
+        s.material("c", E=modulus)
+        s.section("b", A=0.18, I=5.4e-3)
+        s.member(1, (1, 2), "b", "c")
+        s.support(1, ("Ux", "Uy"))
+        s.support(2, ("Uy",))
+        s.uniform_load("dead", 1, (0, -load))
+        s.combination("factored", {"dead": 1.5})
+        s.allow_experimental()
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        design = json.loads((path / "concrete-design.json").read_text())["concrete_design"]
+        design["members"] = [{"members": [1], "section": "beam", "strength": ["factored"],
+                              "service": ["dead"]}]
+        s.concrete_design(design)
+        buckling = {"method": "buckling.linear", "options": {
+            "mode_count": 1, "reference": {"case": "dead", "factor": 1.0}}}
+        self.assertNotIn("concrete_design", s.model(buckling).to_dict())
+        return s.static_linear()
+
+    def test_member_against_hand_values(self):
+        si, kn = (self.results(*case).concrete_members[0]
+                  for case in (("SI", 20e3, "26 GPa"), ("kN-m", 20, "26 GPa")))
+        self.assertEqual((si.member, si.section, si.range), (1, "beam", None))
+        for found, unit in ((si, 1.0), (kn, 1e3)):
+            strength, stirrups, struts = found.strength, found.stirrups, found.struts
+            crack, steel = found.crack_width, found.steel_stress
+            assert strength and stirrups and struts and crack and steel
+            self.assertEqual((strength.source, strength.position), ("factored", 0.5))
+            assert strength.force and stirrups.shear
+            self.assertAlmostEqual(strength.force[2] * unit, 135e3, delta=1e-3)
+            self.assertAlmostEqual(abs(stirrups.shear[0]) * unit, 90e3, delta=1e-3)
+            self.assertAlmostEqual(strength.value, si.strength.value, delta=1e-9)
+            self.assertAlmostEqual(steel.value * unit, si.steel_stress.value, delta=1)
+            self.assertAlmostEqual(crack.value, si.crack_width.value, delta=1e-12)
+            self.assertGreater(crack.value, 0)
+            self.assertEqual(found.unresisted, engine.Unresisted((0, 0), 0))
 
 
 if __name__ == "__main__":

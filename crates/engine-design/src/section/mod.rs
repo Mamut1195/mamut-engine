@@ -3,7 +3,8 @@
 //! Each file has one job: [`Shape`] and [`Bar`] are the geometry, [`Concrete`] and [`Steel`]
 //! the material curves, and [`Section`] joins them. [`StrainLimits`] says where strength is
 //! reached and [`Reduction`] how it is reduced; [`SectionStrength`] applies both to a section.
-//! [`ServiceState`] is the cracked section under given forces.
+//! [`ServiceState`] is the cracked section under given forces, and [`Bond`] gives the spacing
+//! of its [`Cracks`].
 //!
 //! Axes are those of the bars in the analysis: local y and z, with
 //! `ε = ε0 + κy z − κz y`, `My = ∫ z σ dA`, and `Mz = −∫ y σ dA`. Forces are always
@@ -27,6 +28,7 @@
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 
+mod cracks;
 mod integral;
 mod limits;
 mod material;
@@ -36,6 +38,7 @@ mod service;
 mod shape;
 mod strength;
 
+pub use cracks::{Bond, Cracks};
 pub use limits::{Reduction, StrainLimits};
 pub use material::{Concrete, Steel};
 pub use parts::Section;

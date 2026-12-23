@@ -264,6 +264,7 @@ pub struct Structure {
     cases: Vec<Case>,
     combinations: Vec<Value>,
     mass_source: Option<Value>,
+    concrete_design: Option<Value>,
     allow_experimental: bool,
 }
 
@@ -362,6 +363,7 @@ impl Structure {
             cases: vec![],
             combinations: vec![],
             mass_source: None,
+            concrete_design: None,
             allow_experimental: false,
         }
     }
@@ -1014,8 +1016,27 @@ impl Structure {
         if self.allow_experimental {
             options.insert("allow_experimental".into(), json!(true));
         }
-        json!({"schema": "engine-input/1", "units": "SI", "model": model, "cases": cases,
-            "combinations": combinations, "analyses": [analysis], "options": options})
+        let bare = matches!(
+            analysis["method"].as_str(),
+            Some("modal" | "buckling.linear")
+        );
+        let mut document = json!({"schema": "engine-input/1", "units": "SI", "model": model,
+            "cases": cases, "combinations": combinations, "analyses": [analysis],
+            "options": options});
+        if let Some(design) = self.concrete_design.as_ref().filter(|_| !bare) {
+            document["concrete_design"] = design.clone();
+        }
+        document
+    }
+
+    /// Reinforced concrete sections compared with the forces of the analyses that follow, in
+    /// the members that have them: the `concrete_design` of the `engine-input/1` schema, in
+    /// SI. It replaces the one before. [`Results::concrete_members`] has the worst place of
+    /// each member. `modal` and `buckling`, which give no forces, leave it out.
+    /// Needs [`Self::allow_experimental`].
+    pub fn concrete_design(&mut self, design: Value) -> &mut Self {
+        self.concrete_design = Some(design);
+        self
     }
 
     /// Runs one entry of `analyses`, with the options of the `engine-input/1` schema, in SI.

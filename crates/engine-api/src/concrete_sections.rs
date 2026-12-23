@@ -1,14 +1,16 @@
 //! Sections, materials, and demands of `concreteSections`, turned into `engine-design`.
 //!
 //! The method needs no structure: it compares given forces with what each section resists.
+//! The same sections, as `concrete_design` of a structure, serve its members; see
+//! [`crate::concrete_members`].
 use crate::analysis_input::Analysis;
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
 use engine_design::section::{
-    Bar, Concrete, Reduction, Section, SectionStrength, Shape, Steel, StrainLimits,
+    Bar, Bond, Concrete, Reduction, Section, SectionStrength, Shape, Steel, StrainLimits,
 };
-use engine_design::shear::{Stirrups, Struts, Tube, Web};
+use engine_design::shear::{combined, combined_both, Combined, Side, Stirrups, Struts, Tube, Web};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
@@ -19,6 +21,9 @@ pub(crate) struct Options {
     #[serde(default)]
     steels: Vec<Object<Material<SteelCurve>>>,
     pub sections: Vec<Object<Input>>,
+    /// Only with a structure.
+    #[serde(default)]
+    pub members: Vec<Object<crate::concrete_members::Check>>,
 }
 
 /// One material for the two checks: `curve` for strength and `service_modulus` for service.
@@ -77,6 +82,8 @@ pub(crate) struct Input {
     pub service: Option<Object<ServiceInput>>,
     #[serde(default)]
     pub webs: Vec<Object<WebInput>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub shear: Option<Object<ShearInput>>,
 }
 
 #[derive(Deserialize)]
@@ -174,7 +181,24 @@ pub(crate) struct StrengthInput {
 pub(crate) struct ServiceInput {
     #[serde(default, deserialize_with = "optional")]
     pub cracks: Option<Object<Cracks>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub bond: Option<Object<BondInput>>,
+    #[serde(default)]
     pub demands: Vec<Object<Demand>>,
+}
+
+/// Factors that give the spacing of the cracks and the strain between them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BondInput {
+    depth: f64,
+    cover_factor: f64,
+    bond_factor: f64,
+    tensile_strength: f64,
+    modular_ratio: f64,
+    mean_tension: f64,
+    #[serde(default)]
+    least_strain: f64,
 }
 
 /// Spacing of the cracks, m, and mean strain that the concrete between them takes away.
@@ -194,11 +218,42 @@ pub(crate) struct WebInput {
     lever_arm: f64,
     concrete: f64,
     strut_stress: f64,
-    strut_cot: f64,
+    #[serde(default, deserialize_with = "optional")]
+    strut_cot: Option<f64>,
+    /// Limits between which the engine takes the cotangent that resists most.
+    #[serde(default, deserialize_with = "optional")]
+    strut_cot_range: Option<[f64; 2]>,
     stirrups: Object<StirrupInput>,
     #[serde(default, deserialize_with = "optional")]
     torsion: Option<Object<TorsionInput>>,
+    #[serde(default)]
     pub demands: Vec<Object<WebDemand>>,
+}
+
+/// Webs of the section that resist the shear along local y and along local z together.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShearInput {
+    #[serde(default, deserialize_with = "optional")]
+    y: Option<String>,
+    #[serde(default, deserialize_with = "optional")]
+    z: Option<String>,
+    #[serde(default, deserialize_with = "optional")]
+    exponent: Option<f64>,
+    #[serde(default)]
+    pub demands: Vec<Object<ShearDemand>>,
+}
+
+/// Forces of the analysis, with any sign.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShearDemand {
+    #[serde(deserialize_with = "nonempty")]
+    pub id: String,
+    /// `[Vy, Vz]`.
+    pub shear: [f64; 2],
+    #[serde(default)]
+    pub torsion: f64,
 }
 
 #[derive(Deserialize)]
@@ -229,15 +284,53 @@ pub(crate) struct WebDemand {
 }
 
 /// Longitudinal bars that resist torsion with the tube.
+#[derive(Clone, Copy)]
 pub(crate) struct Torsion {
     pub tube: Tube,
     pub longitudinal: [f64; 2],
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct WebParts {
     pub web: Web,
     pub stirrups: Stirrups,
     pub torsion: Option<Torsion>,
+}
+
+/// Webs of a section along local y and z.
+pub(crate) struct ShearParts {
+    sides: [Option<WebParts>; 2],
+    tube: Option<Tube>,
+    exponent: f64,
+}
+
+impl ShearParts {
+    /// Shares of `[Vy, Vz]` and torsion; what no web of the section resists stays out.
+    pub fn usage(&self, shear: [f64; 2], torsion: f64) -> EResult<Combined> {
+        let torsion = self.tube.as_ref().map(|tube| (tube, torsion.abs()));
+        let side = |i: usize| {
+            self.sides[i].map(|parts| Side {
+                web: parts.web,
+                stirrups: parts.stirrups,
+                shear: shear[i].abs(),
+            })
+        };
+        match [side(0), side(1)] {
+            [Some(y), Some(z)] => combined_both([&y, &z], torsion, self.exponent),
+            [Some(s), None] | [None, Some(s)] => combined(&s.web, &s.stirrups, s.shear, torsion),
+            [None, None] => Err(invalid("`shear` needs a web along y or z.")),
+        }
+    }
+
+    /// The part of `[Vy, Vz, T]` that no web resists, in magnitude.
+    pub fn unresisted(&self, [vy, vz]: [f64; 2], torsion: f64) -> [f64; 3] {
+        let left = |value: f64, resisted: bool| if resisted { 0.0 } else { value.abs() };
+        [
+            left(vy, self.sides[0].is_some()),
+            left(vz, self.sides[1].is_some()),
+            left(torsion, self.tube.is_some()),
+        ]
+    }
 }
 
 /// A section ready for the checks that it asks for.
@@ -245,6 +338,7 @@ pub(crate) struct Built {
     pub strength: Option<SectionStrength>,
     pub service: Option<Section>,
     pub webs: Vec<WebParts>,
+    pub shear: Option<ShearParts>,
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
@@ -302,6 +396,14 @@ impl Outline {
         holes
             .iter()
             .try_fold(shape, |shape, hole| shape.with_hole(hole.clone()))
+    }
+}
+
+impl Input {
+    /// Second moments `[Iy, Iz]` of the gross outline.
+    pub fn inertias(&self) -> EResult<[f64; 2]> {
+        let p = self.shape.0.build()?.properties();
+        Ok([p.iy, p.iz])
     }
 }
 
@@ -391,9 +493,27 @@ impl StrengthInput {
 }
 
 impl ServiceInput {
+    pub fn bond(&self) -> Option<Bond> {
+        self.bond.as_ref().map(|Object(b)| Bond {
+            depth: b.depth,
+            cover_factor: b.cover_factor,
+            bond_factor: b.bond_factor,
+            tensile_strength: b.tensile_strength,
+            modular_ratio: b.modular_ratio,
+            mean_tension: b.mean_tension,
+            least_strain: b.least_strain,
+        })
+    }
+
     fn check(&self, section: &Section) -> EResult<()> {
         if section.bars().len() == 0 {
             return Err(invalid("The section needs at least one bar."));
+        }
+        if self.cracks.is_some() && self.bond.is_some() {
+            return Err(invalid("Give `cracks` or `bond`, not both."));
+        }
+        if let Some(bond) = self.bond() {
+            bond.check()?;
         }
         match &self.cracks {
             Some(Object(c)) if c.spacing < 0.0 || c.stiffening < 0.0 => {
@@ -422,14 +542,23 @@ impl WebInput {
             }
             None => None,
         };
-        let parts = WebParts {
+        let (cot, range) = match (self.strut_cot, self.strut_cot_range) {
+            (Some(cot), None) => (cot, None),
+            (None, Some(range)) => (range[0], Some(range)),
+            _ => {
+                return Err(invalid(
+                    "It needs one of `strut_cot` and `strut_cot_range`, not both.",
+                ))
+            }
+        };
+        let mut parts = WebParts {
             web: Web {
                 width: self.width,
                 lever_arm: self.lever_arm,
                 concrete: self.concrete,
                 struts: Struts {
                     stress: self.strut_stress,
-                    cot: self.strut_cot,
+                    cot,
                 },
             },
             stirrups: Stirrups {
@@ -440,6 +569,9 @@ impl WebInput {
             },
             torsion,
         };
+        if let Some(range) = range {
+            parts.web = parts.web.strongest(&parts.stirrups, range)?;
+        }
         parts.web.strength(&parts.stirrups)?;
         if let Some(t) = &parts.torsion {
             let [area, strength] = t.longitudinal;
@@ -454,6 +586,52 @@ impl WebInput {
             return Err(invalid(
                 "Shear and torsion are magnitudes: they cannot be negative.",
             ));
+        }
+        Ok(parts)
+    }
+}
+
+impl ShearInput {
+    fn build(&self, inputs: &[Object<WebInput>], webs: &[WebParts]) -> EResult<ShearParts> {
+        let find = |id: &Option<String>| {
+            let Some(id) = id else { return Ok(None) };
+            let found = inputs.iter().position(|w| w.0.id == *id);
+            found.map(|i| Some(webs[i])).ok_or_else(|| {
+                EngineError::new("ENG-E-0003", format!("Web {id} of `shear` is missing."))
+            })
+        };
+        let sides = [find(&self.y)?, find(&self.z)?];
+        let exponent = match (sides, self.exponent) {
+            ([Some(_), Some(_)], Some(exponent)) => exponent,
+            ([Some(_), Some(_)], None) => {
+                return Err(invalid("`shear` with two webs needs `exponent`."));
+            }
+            (_, Some(_)) => {
+                return Err(invalid("`exponent` of `shear` needs a web along y and z."));
+            }
+            _ => 1.0,
+        };
+        let tubes = sides.map(|side| side.and_then(|s| s.torsion).map(|t| t.tube));
+        if let [Some(y), Some(z)] = tubes {
+            if y != z {
+                return Err(invalid(
+                    "The webs of `shear` need the same torsion `thickness`.",
+                ));
+            }
+        }
+        let parts = ShearParts {
+            sides,
+            tube: tubes[0].or(tubes[1]),
+            exponent,
+        };
+        parts.usage([0.0; 2], 0.0)?;
+        for Object(d) in &self.demands {
+            if parts.unresisted(d.shear, d.torsion) != [0.0; 3] {
+                return Err(invalid(format!(
+                    "Demand {} of `shear` has a force that no web resists.",
+                    d.id
+                )));
+            }
         }
         Ok(parts)
     }
@@ -502,6 +680,11 @@ impl Options {
         };
         let web =
             |w: &Object<WebInput>| w.0.build(&shape).map_err(within(format!("web {}", w.0.id)));
+        let webs = input.webs.iter().map(web).collect::<EResult<Vec<_>>>()?;
+        let shear = match &input.shear {
+            Some(Object(s)) => Some(s.build(&input.webs, &webs)?),
+            None => None,
+        };
         Ok(Built {
             strength: match &input.strength {
                 Some(Object(s)) => Some(s.build(section(false)?)?),
@@ -515,11 +698,12 @@ impl Options {
                 }
                 None => None,
             },
-            webs: input.webs.iter().map(web).collect::<EResult<_>>()?,
+            webs,
+            shear,
         })
     }
 
-    fn validate(&self) -> EResult<()> {
+    pub fn validate(&self) -> EResult<()> {
         unique("concrete", self.concretes.iter().map(|m| &m.0.id))?;
         unique("steel", self.steels.iter().map(|m| &m.0.id))?;
         unique("section", self.sections.iter().map(|s| &s.0.id))?;
@@ -533,6 +717,10 @@ impl Options {
                     section.id
                 )));
             }
+            unique(
+                &format!("web in section {}:", section.id),
+                section.webs.iter().map(|w| &w.0.id),
+            )?;
             self.build(section)?;
         }
         Ok(())
@@ -557,6 +745,7 @@ impl Options {
             });
             let service = s.service.as_ref().map_or(0, |s| s.0.demands.len());
             let webs: usize = s.webs.iter().map(|w| w.0.demands.len()).sum();
+            let webs = webs + s.shear.as_ref().map_or(0, |s| s.0.demands.len());
             strength
                 .saturating_add(service.saturating_mul(bars))
                 .saturating_add(webs)
@@ -588,6 +777,11 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     if e.has_structure() {
         return Err(invalid(
             "concreteSections requires an empty structural model, cases, and combinations.",
+        ));
+    }
+    if !options.0.members.is_empty() {
+        return Err(invalid(
+            "`members` needs a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()

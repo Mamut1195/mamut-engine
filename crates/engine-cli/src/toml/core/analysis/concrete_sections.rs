@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! `concreteSections`: its fields have the same names and nesting in TOML and JSON.
+//! `concreteSections` and `[concrete_design]`: their fields have the same names and nesting in
+//! TOML and JSON.
 //!
 //! [`OPTIONS`] lists them once for reading, checking, and writing. Ranges, references, and the
 //! fields of each `kind` are checked by the engine.
@@ -13,6 +14,8 @@ enum Kind {
     Integer,
     Flag,
     Text,
+    Texts,
+    Integers,
     Numbers,
     /// List of `[a, b]`.
     Pairs,
@@ -21,7 +24,9 @@ enum Kind {
     Table(&'static [Field]),
     Tables(&'static [Field]),
 }
-use Kind::{Flag, Integer, Number, Numbers, PairLists, Pairs, Table, Tables, Text};
+use Kind::{
+    Flag, Integer, Integers, Number, Numbers, PairLists, Pairs, Table, Tables, Text, Texts,
+};
 
 struct Field {
     key: &'static str,
@@ -49,6 +54,22 @@ const OPTIONS: &[Field] = &[
     need("concretes", Tables(CONCRETE)),
     may("steels", Tables(STEEL)),
     need("sections", Tables(SECTION)),
+];
+const DESIGN: &[Field] = &[
+    need("concretes", Tables(CONCRETE)),
+    may("steels", Tables(STEEL)),
+    need("sections", Tables(SECTION)),
+    need(
+        "members",
+        Tables(&[
+            need("members", Integers),
+            need("section", Text),
+            may("range", Numbers),
+            may("strength", Texts),
+            may("service", Texts),
+            may("shear_tension", Flag),
+        ]),
+    ),
 ];
 const CONCRETE: &[Field] = &[
     need("id", Text),
@@ -140,7 +161,19 @@ const SECTION: &[Field] = &[
                 "cracks",
                 Table(&[need("spacing", Number), need("stiffening", Number)]),
             ),
-            need("demands", Tables(DEMAND)),
+            may(
+                "bond",
+                Table(&[
+                    need("depth", Number),
+                    need("cover_factor", Number),
+                    need("bond_factor", Number),
+                    need("tensile_strength", Number),
+                    need("modular_ratio", Number),
+                    need("mean_tension", Number),
+                    may("least_strain", Number),
+                ]),
+            ),
+            may("demands", Tables(DEMAND)),
         ]),
     ),
     may(
@@ -151,7 +184,8 @@ const SECTION: &[Field] = &[
             need("lever_arm", Number),
             need("concrete", Number),
             need("strut_stress", Number),
-            need("strut_cot", Number),
+            may("strut_cot", Number),
+            may("strut_cot_range", Numbers),
             need(
                 "stirrups",
                 Table(&[
@@ -169,7 +203,7 @@ const SECTION: &[Field] = &[
                     need("longitudinal_strength", Number),
                 ]),
             ),
-            need(
+            may(
                 "demands",
                 Tables(&[
                     need("id", Text),
@@ -179,7 +213,42 @@ const SECTION: &[Field] = &[
             ),
         ]),
     ),
+    may(
+        "shear",
+        Table(&[
+            may("y", Text),
+            may("z", Text),
+            may("exponent", Number),
+            may(
+                "demands",
+                Tables(&[
+                    need("id", Text),
+                    need("shear", Numbers),
+                    may("torsion", Number),
+                ]),
+            ),
+        ]),
+    ),
 ];
+
+/// `[concrete_design]`, beside any analysis of a structure.
+pub(in super::super) fn design_from_toml(table: &toml::Table) -> Result<Json, Failure> {
+    let pointer = "/concrete_design";
+    let design = plain(&Toml::Table(table.clone()), pointer)?;
+    check_table(super::super::as_object(&design, pointer)?, DESIGN, pointer)?;
+    Ok(design)
+}
+
+pub(in super::super) fn write_design(
+    out: &mut super::super::Out,
+    design: &Json,
+) -> Result<(), Failure> {
+    let pointer = "/concrete_design";
+    let design = super::super::as_object(design, pointer)?;
+    check_table(design, DESIGN, pointer)?;
+    out.header("[concrete_design]");
+    write_table(out, design, DESIGN, "concrete_design")
+}
 
 pub(super) fn parse(table: &toml::Table) -> Result<Json, Failure> {
     let mut options = Map::new();
@@ -257,6 +326,12 @@ fn check_value(value: &Json, kind: &Kind, pointer: &str) -> Result<(), Failure> 
     match kind {
         Number => super::super::json_f64(value).map(|_| ()),
         Integer => json_int(value, 0, i64::from(u32::MAX), pointer),
+        Integers => items()?
+            .iter()
+            .try_for_each(|item| check_value(item, &Integer, pointer)),
+        Texts => items()?
+            .iter()
+            .try_for_each(|item| check_value(item, &Text, pointer)),
         Flag => value.as_bool().map(|_| ()).ok_or_else(wrong),
         Text => {
             let text = value.as_str().ok_or_else(wrong)?;
@@ -328,6 +403,15 @@ fn inline(value: &Json, kind: &Kind) -> Result<Option<String>, Failure> {
         Number => super::super::format_f64(super::super::json_f64(value)?)?,
         Integer | Flag => value.to_string(),
         Text => super::super::quoted(value.as_str().unwrap_or_default()),
+        Texts | Integers => {
+            let kind = if matches!(kind, Texts) { Text } else { Integer };
+            let items = value.as_array().into_iter().flatten();
+            let items = items.map(|item| Ok(inline(item, &kind)?.unwrap_or_default()));
+            format!(
+                "[{}]",
+                items.collect::<Result<Vec<_>, Failure>>()?.join(", ")
+            )
+        }
         Numbers => format_number_list(value)?,
         Pairs => format_pairs(value)?,
         PairLists => {

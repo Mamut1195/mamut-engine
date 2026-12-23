@@ -3,7 +3,7 @@
 //! Only converts arguments and results.
 use super::parts::call;
 use super::sections::SectionShape;
-use engine_design::shear::{combined, Stirrups, Struts, Tube, Web};
+use engine_design::shear::{combined, combined_both, Side, Stirrups, Struts, Tube, Web};
 use pyo3::prelude::*;
 
 /// Stress and cotangent.
@@ -15,6 +15,8 @@ type WebValues = (f64, f64, f64, StrutValues);
 /// Area, perimeter, and thickness.
 type TubeValues = (f64, f64, f64);
 type Four = (f64, f64, f64, f64);
+/// Web, stirrups, and shear.
+type SideValues = (WebValues, StirrupValues, f64);
 
 fn as_struts((stress, cot): StrutValues) -> Struts {
     Struts { stress, cot }
@@ -63,6 +65,18 @@ pub fn shear_required(
     call(py, || as_web(web).required_stirrups(shear, strength))
 }
 
+/// Cotangent that resists most between two limits.
+#[pyfunction]
+pub fn shear_strongest(
+    py: Python<'_>,
+    web: WebValues,
+    stirrups: StirrupValues,
+    range: [f64; 2],
+) -> PyResult<f64> {
+    let web = call(py, || as_web(web).strongest(&as_stirrups(stirrups), range))?;
+    Ok(web.struts.cot)
+}
+
 #[pyfunction]
 pub fn torsion_tube(py: Python<'_>, shape: &SectionShape, thickness: f64) -> PyResult<TubeValues> {
     let t = call(py, || Tube::inside(&shape.inner, thickness))?;
@@ -106,6 +120,27 @@ pub fn shear_combined(
     Ok((c.stirrups, c.struts, c.longitudinal))
 }
 
+/// The same shares with shear in two directions.
+#[pyfunction]
+pub fn shear_combined_both(
+    py: Python<'_>,
+    sides: [SideValues; 2],
+    torsion: Option<(TubeValues, f64)>,
+    exponent: f64,
+) -> PyResult<(f64, f64, f64)> {
+    let c = call(py, || {
+        let [y, z] = sides.map(|(web, stirrups, shear)| Side {
+            web: as_web(web),
+            stirrups: as_stirrups(stirrups),
+            shear,
+        });
+        let torsion = torsion.map(|(values, torque)| (as_tube(values), torque));
+        let torsion = torsion.as_ref().map(|(tube, torque)| (tube, *torque));
+        combined_both([&y, &z], torsion, exponent)
+    })?;
+    Ok((c.stirrups, c.struts, c.longitudinal))
+}
+
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(shear_strength, module)?)?;
     module.add_function(wrap_pyfunction!(shear_required, module)?)?;
@@ -113,5 +148,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(torsion_strength, module)?)?;
     module.add_function(wrap_pyfunction!(torsion_cracking, module)?)?;
     module.add_function(wrap_pyfunction!(shear_combined, module)?)?;
+    module.add_function(wrap_pyfunction!(shear_combined_both, module)?)?;
+    module.add_function(wrap_pyfunction!(shear_strongest, module)?)?;
     Ok(())
 }

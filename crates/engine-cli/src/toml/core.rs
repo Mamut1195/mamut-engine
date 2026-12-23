@@ -55,7 +55,7 @@ const KINDS: [&str; 5] = [
     "elastic.cubic",
 ];
 const MODES: [&str; 3] = ["both", "compression_only", "tension_only"];
-const ROOT_KEYS: [&str; 19] = [
+const ROOT_KEYS: [&str; 20] = [
     "format",
     "units",
     "defaults",
@@ -74,6 +74,7 @@ const ROOT_KEYS: [&str; 19] = [
     "cases",
     "combinations",
     "analysis",
+    "concrete_design",
     "options",
 ];
 
@@ -318,6 +319,10 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         combinations,
         experimental: written_experimental,
         analysis: analysis.body,
+        concrete_design: match optional_table(table, "concrete_design")? {
+            Some(design) => Some(analysis::concrete_sections::design_from_toml(design)?),
+            None => None,
+        },
     }))
 }
 
@@ -1495,6 +1500,7 @@ struct ModelParts {
     /// Written `allow_experimental`, when the author set the key.
     experimental: Option<bool>,
     analysis: Json,
+    concrete_design: Option<Json>,
 }
 
 fn assemble(parts: ModelParts) -> Json {
@@ -1515,6 +1521,7 @@ fn assemble(parts: ModelParts) -> Json {
         combinations,
         experimental,
         analysis,
+        concrete_design,
     } = parts;
     let options = match experimental {
         Some(value) => json!({"allow_experimental": value}),
@@ -1547,7 +1554,7 @@ fn assemble(parts: ModelParts) -> Json {
     if !groups.is_empty() {
         model["groups"] = Json::Array(groups);
     }
-    json!({
+    let mut document = json!({
         "schema": "engine-input/1",
         "units": "SI",
         "model": model,
@@ -1555,7 +1562,11 @@ fn assemble(parts: ModelParts) -> Json {
         "combinations": combinations.into_iter().map(|combination| combination.body).collect::<Vec<_>>(),
         "analyses": [analysis],
         "options": options,
-    })
+    });
+    if let Some(design) = concrete_design {
+        document["concrete_design"] = design;
+    }
+    document
 }
 
 #[derive(Clone, Copy)]
@@ -2205,6 +2216,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "cases",
             "combinations",
             "analyses",
+            "concrete_design",
             "options",
         ],
         "",
@@ -2339,6 +2351,9 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let case_names = write_cases(&mut out, cases, nodes, members, shells)?;
     write_combinations(&mut out, combinations, &case_names)?;
     analysis::write(&mut out, &analysis)?;
+    if let Some(design) = root.get("concrete_design") {
+        analysis::concrete_sections::write_design(&mut out, design)?;
+    }
     if let Some(value) = experimental {
         out.header("[options]");
         out.entry("allow_experimental", if value { "true" } else { "false" });

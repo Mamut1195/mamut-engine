@@ -74,6 +74,8 @@ AISC 360-16 Comm. C2, casos 1 y 2, con error ≤0.27% frente a tolerancias de
 para el ticket. Véase la [nota de provenance](../../provenance/ENG-CORE-006.md#mam-582--pdelta-estable--2026-10-15).
 `concreteSections` es `Experimental`: comprueba secciones de hormigón con fuerzas dadas, sin
 modelo, y escribe `concrete_sections`; véase [ENG-SEC-004](../../provenance/ENG-SEC-004.md).
+`concrete_design` compara esas secciones con las barras de cualquier análisis que dé fuerzas y
+escribe `concrete_members`; véase [ENG-SEC-005](../../provenance/ENG-SEC-005.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga

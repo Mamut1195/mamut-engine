@@ -5,8 +5,8 @@
 use super::parts::{call, invalid};
 use engine_core::EResult;
 use engine_design::section::{
-    Bar, Concrete, Reduction, Section, SectionStrength, ServiceState, Shape, Steel, StrainLimits,
-    StrengthPoint,
+    Bar, Bond, Concrete, Reduction, Section, SectionStrength, ServiceState, Shape, Steel,
+    StrainLimits, StrengthPoint,
 };
 use pyo3::prelude::*;
 
@@ -163,6 +163,31 @@ impl SectionParts {
     fn service_state(&self, py: Python<'_>, force: [f64; 3]) -> PyResult<SectionState> {
         let inner = call(py, || self.inner.service_state(force))?;
         Ok(SectionState { inner })
+    }
+    /// Spacing, stiffening, widths at the bar and at the face, ratio, cover, and diameter.
+    #[allow(clippy::type_complexity)]
+    fn cracks(
+        &self,
+        py: Python<'_>,
+        state: &SectionState,
+        bond: [f64; 7],
+    ) -> PyResult<Option<(f64, f64, (f64, f64), f64, f64, f64)>> {
+        let [depth, cover_factor, bond_factor, tensile_strength, modular_ratio, mean_tension, least_strain] =
+            bond;
+        let bond = Bond {
+            depth,
+            cover_factor,
+            bond_factor,
+            tensile_strength,
+            modular_ratio,
+            mean_tension,
+            least_strain,
+        };
+        let found = call(py, || self.inner.cracks(&state.inner, &bond))?;
+        Ok(found.map(|c| {
+            let width = (c.width.bar, c.width.face);
+            (c.spacing, c.stiffening, width, c.ratio, c.cover, c.diameter)
+        }))
     }
 }
 

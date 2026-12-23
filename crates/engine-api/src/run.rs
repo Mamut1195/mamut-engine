@@ -1,5 +1,6 @@
 //! Execution and serialization, without I/O.
 pub(crate) mod advanced;
+mod concrete_members;
 pub(crate) mod concrete_sections;
 mod divide;
 pub(crate) mod geo;
@@ -205,6 +206,8 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("seismic_combinations");
                 object.remove("time_history");
                 object.remove("pushover");
+                object.remove("concrete_sections");
+                object.remove("concrete_members");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -382,6 +385,9 @@ fn execute(
         });
         cancel.check()?;
         document["stories"] = found?;
+    }
+    if let Some(options) = &execution.concrete_design {
+        concrete_members::execute(options, cancel, document)?;
     }
     if let Some(warning) = scale::displacements(&execution, document) {
         push_diagnostic(document, warning);
@@ -949,6 +955,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::concrete_sections::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::concrete_members::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

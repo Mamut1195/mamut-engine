@@ -11,7 +11,7 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .views import (
-    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, SeismicCombination,
+    BucklingMode, CaseResults, ConcreteMember, Envelope, Mode, PushoverCurve, Scale, SeismicCombination,
     SeismicForces, Story, TimeHistory,
 )
 from .errors import (
@@ -331,6 +331,13 @@ class Results:
             if item.id == id:
                 return item
         raise KeyError(f"no hay combinación con sismo {id!r}; hay {[c.id for c in items]}")
+
+    @property
+    def concrete_members(self) -> list[ConcreteMember]:
+        """Barras de Structure.concrete_design con sus secciones, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("concrete_members", [])
+        return [ConcreteMember(item, self._scale) for item in items]
 
     @property
     def modes(self) -> list[Mode]:

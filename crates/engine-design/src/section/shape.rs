@@ -331,6 +331,42 @@ impl Shape {
         Some((line.properties().area, perimeter))
     }
 
+    /// Distance from a point to the outline, without its holes.
+    pub(super) fn depth_of(&self, p: [Real; 2]) -> Real {
+        edges(&self.loops[0]).fold(Real::INFINITY, |least, (a, b)| {
+            let side = [b[0] - a[0], b[1] - a[1]];
+            let length = side[0] * side[0] + side[1] * side[1];
+            let along = (p[0] - a[0]) * side[0] + (p[1] - a[1]) * side[1];
+            let share = (along / length).clamp(0.0, 1.0);
+            least.min(distance(
+                p,
+                [a[0] + share * side[0], a[1] + share * side[1]],
+            ))
+        })
+    }
+
+    /// Area of the concrete whose position along a unit `direction` passes `limit`.
+    pub(super) fn area_beyond(&self, direction: [Real; 2], limit: Real) -> Real {
+        let past = |p: [Real; 2]| p[0] * direction[0] + p[1] * direction[1] - limit;
+        let part = |points: &Vec<[Real; 2]>| {
+            let mut kept = Vec::with_capacity(points.len() + 2);
+            for (a, b) in edges(points) {
+                let (from, to) = (past(a), past(b));
+                if from >= 0.0 {
+                    kept.push(a);
+                }
+                if (from > 0.0 && to < 0.0) || (from < 0.0 && to > 0.0) {
+                    let share = from / (from - to);
+                    kept.push([a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1])]);
+                }
+            }
+            // Pieces joined along the cut add no area there, and holes subtract theirs.
+            kept.first()
+                .map_or(0.0, |origin| first_moments(&kept, *origin)[0])
+        };
+        self.loops.iter().map(part).sum()
+    }
+
     /// Whether a point is in the concrete, outside the holes.
     pub fn contains(&self, point: [Real; 2]) -> bool {
         self.loops.iter().filter(|l| inside(l, point)).count() == 1

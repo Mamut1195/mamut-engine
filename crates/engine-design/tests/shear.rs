@@ -108,3 +108,91 @@ fn shear_and_torsion_together() {
     close(alone.struts, v / shear.crushing);
     close(alone.longitudinal, 1.5 * v);
 }
+
+/// The stirrups give 0.4 MN per unit of cotangent, and the struts 2 MN times sine and cosine:
+/// both agree where 1 + cot² is 5.
+#[test]
+fn strongest_strut_angle() {
+    let web = Web {
+        width: 0.4,
+        lever_arm: 0.5,
+        concrete: 0.0,
+        struts: Struts {
+            stress: 10e6,
+            cot: 1.0,
+        },
+    };
+    let cot = |web: Web, range| web.strongest(&STIRRUPS, range).unwrap().struts.cot;
+    close(cot(web, [1.0, 2.5]), 2.0);
+    close(cot(web, [0.5, 1.5]), 1.5);
+    close(cot(web, [2.2, 2.5]), 2.2);
+    close(cot(web, [0.5, 0.8]), 0.8);
+    // No angle of a fine sweep resists more, also with concrete and with weak struts.
+    for (concrete, stress) in [(0.0, 10e6), (120e3, 10e6), (120e3, 3e6)] {
+        let web = Web {
+            concrete,
+            struts: Struts { stress, cot: 1.0 },
+            ..web
+        };
+        let best = web.strongest(&STIRRUPS, [0.4, 2.5]).unwrap();
+        let best = best.strength(&STIRRUPS).unwrap().total;
+        for i in 0..=2100 {
+            let cot = 0.4 + 0.001 * f64::from(i);
+            let other = Web {
+                struts: Struts { stress, cot },
+                ..web
+            };
+            assert!(other.strength(&STIRRUPS).unwrap().total <= best * (1.0 + 1e-12));
+        }
+    }
+    assert!(web.strongest(&STIRRUPS, [2.0, 1.0]).is_err());
+}
+
+fn side(width: f64, lever_arm: f64, concrete: f64, shear: f64) -> Side {
+    Side {
+        web: Web {
+            width,
+            lever_arm,
+            concrete,
+            struts: Struts {
+                stress: 10e6,
+                cot: 1.5,
+            },
+        },
+        stirrups: STIRRUPS,
+        shear,
+    }
+}
+
+#[test]
+fn shear_in_two_directions() {
+    let tube = Tube::inside(&Shape::rectangle(0.4, 0.6).unwrap(), 0.1).unwrap();
+    // One direction alone is the case of one web.
+    let (y, z) = (side(0.4, 0.5, 60e3, 250e3), side(0.6, 0.3, 45e3, 0.0));
+    let one = combined(&y.web, &STIRRUPS, 250e3, Some((&tube, 2e4))).unwrap();
+    for sides in [[&y, &z], [&z, &y]] {
+        let both = combined_both(sides, Some((&tube, 2e4)), 1.7).unwrap();
+        close(both.stirrups, one.stirrups);
+        close(both.struts, one.struts);
+        close(both.longitudinal, one.longitudinal);
+    }
+    // Round section: with exponent 2, turning the shear changes nothing.
+    let whole = combined(&side(0.4, 0.4, 60e3, 0.0).web, &STIRRUPS, 300e3, None).unwrap();
+    for (cos, sin) in [(0.6, 0.8), (0.28, 0.96)] {
+        let sides = [cos, sin].map(|part| side(0.4, 0.4, 60e3, 300e3 * part));
+        let turned = combined_both([&sides[0], &sides[1]], None, 2.0).unwrap();
+        close(turned.stirrups, whole.stirrups);
+        close(turned.struts, whole.struts);
+        close(turned.longitudinal, 1.5 * 240e3 * (cos + sin));
+    }
+    // Without concrete, exponent 1 adds the shares, and the stirrups of the short arm rule
+    // in proportion to it.
+    let (y, z) = (side(0.4, 0.5, 0.0, 200e3), side(0.6, 0.3, 0.0, 90e3));
+    let added = combined_both([&y, &z], None, 1.0).unwrap();
+    close(added.stirrups, 200e3 / 600e3 + 90e3 / 360e3);
+    // The concrete is used once: each shear equals what it takes alone in that direction.
+    let (y, z) = (side(0.4, 0.5, 60e3, 60e3), side(0.6, 0.3, 45e3, 45e3));
+    let shared = combined_both([&y, &z], None, 1.0).unwrap();
+    close(shared.stirrups, 30e3 / 600e3 + 22.5e3 / 360e3);
+    assert!(combined_both([&y, &z], None, 0.9).is_err());
+}

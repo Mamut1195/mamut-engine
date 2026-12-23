@@ -4,7 +4,7 @@ use crate::concrete_sections::{within, Built, Demand, Input, ServiceInput, Stren
 use crate::concrete_sections::{WebInput, WebParts};
 use crate::{analysis_input::Analysis, input::Object};
 use engine_design::section::{Section, SectionStrength, StrengthPoint};
-use engine_design::shear::combined;
+use engine_design::shear::{combined, Combined};
 
 pub(crate) fn budget(_: &input::Execution) -> usize {
     4
@@ -32,7 +32,11 @@ pub(crate) fn execute(
     Ok(())
 }
 
-fn section(input: &Input, built: &Built, cancel: &CancelToken) -> Result<Value, Failure> {
+pub(super) fn section(
+    input: &Input,
+    built: &Built,
+    cancel: &CancelToken,
+) -> Result<Value, Failure> {
     let mut result = json!({"id": input.id});
     if let (Some(Object(asked)), Some(section)) = (&input.strength, &built.strength) {
         result["strength"] = strength(&input.id, asked, section, cancel)?;
@@ -45,6 +49,14 @@ fn section(input: &Input, built: &Built, cancel: &CancelToken) -> Result<Value, 
         let webs: Result<Vec<_>, Failure> = webs.map(|(Object(w), parts)| web(w, parts)).collect();
         result["webs"] = json!(webs?);
     }
+    if let (Some(Object(asked)), Some(parts)) = (&input.shear, &built.shear) {
+        let mut demands = Vec::with_capacity(asked.demands.len());
+        for Object(d) in &asked.demands {
+            let used = parts.usage(d.shear, d.torsion)?;
+            demands.push(usage(&d.id, &used));
+        }
+        result["shear"] = json!({ "demands": demands });
+    }
     Ok(result)
 }
 
@@ -52,7 +64,12 @@ fn place(section: &str, demand: &Demand) -> impl Fn(EngineError) -> EngineError 
     within(format!("Section {section}, demand {}", demand.id))
 }
 
-fn point(p: &StrengthPoint) -> Value {
+fn usage(id: &str, used: &Combined) -> Value {
+    json!({"id": id, "stirrups": used.stirrups, "struts": used.struts,
+        "longitudinal": used.longitudinal})
+}
+
+pub(super) fn point(p: &StrengthPoint) -> Value {
     json!({"force": p.force, "factor": p.factor, "angle": p.angle,
         "face_strain": p.face_strain, "bar_strain": p.bar_strain, "capped": p.capped})
 }
@@ -113,6 +130,14 @@ fn service(
                 .map_err(&at)?;
             record["crack_width"] = json!({"bar": width.bar, "face": width.face});
         }
+        if let Some(bond) = asked.bond() {
+            if let Some(cracks) = section.cracks(&state, &bond).map_err(&at)? {
+                record["crack_width"] = json!({"bar": cracks.width.bar, "face": cracks.width.face});
+                record["cracks"] = json!({"spacing": cracks.spacing,
+                    "stiffening": cracks.stiffening, "ratio": cracks.ratio,
+                    "cover": cracks.cover, "diameter": cracks.diameter});
+            }
+        }
         demands.push(record);
     }
     Ok(json!({ "demands": demands }))
@@ -125,7 +150,7 @@ fn web(input: &WebInput, parts: &WebParts) -> Result<Value, Failure> {
         torsion,
     } = parts;
     let s = web.strength(stirrups)?;
-    let mut result = json!({"id": input.id, "shear": {"concrete": s.concrete, "steel": s.steel,
+    let mut result = json!({"id": input.id, "strut_cot": web.struts.cot, "shear": {"concrete": s.concrete, "steel": s.steel,
         "crushing": s.crushing, "total": s.total}});
     if let Some(t) = torsion {
         let [area, strength] = t.longitudinal;
@@ -137,10 +162,7 @@ fn web(input: &WebInput, parts: &WebParts) -> Result<Value, Failure> {
     for Object(d) in &input.demands {
         let tube = torsion.as_ref().map(|t| (&t.tube, d.torsion));
         let used = combined(web, stirrups, d.shear, tube)?;
-        demands.push(
-            json!({"id": d.id, "stirrups": used.stirrups, "struts": used.struts,
-            "longitudinal": used.longitudinal}),
-        );
+        demands.push(usage(&d.id, &used));
     }
     result["demands"] = json!(demands);
     Ok(result)

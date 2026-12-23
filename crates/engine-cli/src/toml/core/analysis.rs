@@ -6,7 +6,7 @@
 //! `linearStatic` has no options object. No tolerance, factor, mass source,
 //! or geotechnical value is invented. A key from another branch is rejected.
 
-mod concrete_sections;
+pub(super) mod concrete_sections;
 mod spectrum_combinations;
 
 use std::collections::BTreeSet;

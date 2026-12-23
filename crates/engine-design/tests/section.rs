@@ -676,3 +676,102 @@ fn service_state_of_an_irregular_section() {
         }
     }
 }
+
+const BOND: Bond = Bond {
+    depth: 0.12,
+    cover_factor: 2.0,
+    bond_factor: 0.25,
+    tensile_strength: 2.5e6,
+    modular_ratio: 8.0,
+    mean_tension: 0.5,
+    least_strain: 0.0,
+};
+
+fn cracked(shape: Shape, bars: Vec<Bar>) -> Section {
+    Section::new(shape, Concrete::linear(25e9).unwrap())
+        .with_bars(bars, Steel::linear(200e9).unwrap())
+        .unwrap()
+}
+
+/// Strip of 0.12 m of a beam, by hand, and a crack that opens when the concrete between two
+/// of them reaches its strength.
+#[test]
+fn crack_spacing_from_bond() {
+    let bar = |area, y, z| Bar { area, y, z };
+    // Bars of 24 and 16 mm: the equal diameter is Σφ² / Σφ.
+    let area = |d: f64| std::f64::consts::PI * d * d / 4.0;
+    let bars = vec![
+        bar(area(0.024), -0.25, -0.1),
+        bar(area(0.024), -0.25, 0.1),
+        bar(area(0.016), -0.24, 0.0),
+        bar(area(0.016), 0.25, 0.0),
+    ];
+    let section = cracked(Shape::rectangle(0.3, 0.6).unwrap(), bars);
+    // Compression at +y.
+    let force = [0.0, 0.0, 150e3];
+    let state = section.service_state(force).unwrap();
+    assert!(state.strains[2] > 0.0 && state.far_strain > 0.0);
+    let found = section.cracks(&state, &BOND).unwrap().unwrap();
+    let steel = 2.0 * area(0.024) + area(0.016);
+    let diameter = (2.0 * 0.024 * 0.024 + 0.016 * 0.016) / 0.064;
+    let near = |a: f64, b: f64| assert!((a - b).abs() <= 1e-9 * b.abs(), "{a} is not {b}");
+    near(found.ratio, steel / (0.3 * 0.12));
+    near(found.diameter, diameter);
+    // The middle bar is 0.06 m from the face, less its radius.
+    near(found.cover, 0.06 - 0.008);
+    near(found.spacing, 2.0 * 0.052 + 0.25 * diameter / found.ratio);
+    // Force of the strip at its strength, half of it on average.
+    let mean = 0.5 * 2.5e6 * (0.3 * 0.12 + 8.0 * steel) / (steel * 200e9);
+    near(found.stiffening, mean);
+    let strain = state.bars.iter().fold(0.0, |m: f64, b| m.max(b[0]));
+    near(found.width.bar, found.spacing * (strain - mean));
+    // Low loads leave a share of the strain.
+    let light = section.service_state([0.0, 0.0, 15e3]).unwrap();
+    let bond = Bond {
+        least_strain: 0.6,
+        ..BOND
+    };
+    let found = section.cracks(&light, &bond).unwrap().unwrap();
+    near(found.width.bar, found.spacing * 0.06 * strain);
+    // No tension, no cracks; a strip that ends before the bars is an error.
+    let pressed = section.service_state([-2e6, 0.0, 0.0]).unwrap();
+    assert!(section.cracks(&pressed, &BOND).unwrap().is_none());
+    let thin = Bond {
+        depth: 0.04,
+        ..BOND
+    };
+    assert!(section.cracks(&state, &thin).is_err());
+}
+
+/// The strip follows the direction of the moment, leaves out holes, and is the whole section
+/// without bending.
+#[test]
+fn crack_strip_of_other_shapes() {
+    let near = |a: f64, b: f64| assert!((a - b).abs() <= 1e-9 * b.abs(), "{a} is not {b}");
+    // U open toward +z: the strip at +z crosses its two arms.
+    let corners = vec![
+        [-0.3, -0.2],
+        [0.3, -0.2],
+        [0.3, 0.2],
+        [0.2, 0.2],
+        [0.2, -0.1],
+        [-0.2, -0.1],
+        [-0.2, 0.2],
+        [-0.3, 0.2],
+    ];
+    let bars = [[-0.25, 0.15], [0.25, 0.15], [-0.25, -0.15], [0.25, -0.15]];
+    let bars: Vec<_> = bars.map(|[y, z]| Bar { area: 4e-4, y, z }).into();
+    let section = cracked(Shape::polygon(corners).unwrap(), bars.clone());
+    let state = section.service_state([0.0, 60e3, 0.0]).unwrap();
+    let found = section.cracks(&state, &BOND).unwrap().unwrap();
+    near(found.ratio, 8e-4 / (2.0 * 0.1 * 0.12));
+    // Box stretched along its axis: all its concrete and all its bars.
+    let hole = vec![[-0.2, -0.1], [0.2, -0.1], [0.2, 0.1], [-0.2, 0.1]];
+    let box_shape = Shape::rectangle(0.4, 0.6).unwrap().with_hole(hole).unwrap();
+    let section = cracked(box_shape, bars);
+    let mut state = section.service_state([400e3, 0.0, 0.0]).unwrap();
+    // Without the curvature that rounding leaves.
+    (state.strains[1], state.strains[2]) = (0.0, 0.0);
+    let found = section.cracks(&state, &BOND).unwrap().unwrap();
+    near(found.ratio, 1.6e-3 / (0.24 - 0.08));
+}
