@@ -309,3 +309,76 @@ fn bad_shapes_axes_and_properties_are_rejected() {
         );
     }
 }
+
+#[test]
+fn pressure_keeps_its_force_and_center_where_the_surface_cuts_the_shell() {
+    // Vertical rectangle, trapezoid, and a turned square: 2D shape in (y, z) at x = 1.
+    let shapes: [([[f64; 2]; 4], f64); 3] = [
+        ([[0.0, 0.0], [2.0, 0.0], [2.0, 3.0], [0.0, 3.0]], 1e-13),
+        ([[0.0, 0.0], [3.0, 0.0], [2.0, 2.0], [1.0, 2.0]], 1e-3),
+        ([[0.0, -1.5], [1.5, 0.0], [0.0, 1.5], [-1.5, 0.0]], 1e-13),
+    ];
+    let (at_level, gradient) = (700.0, 9000.0);
+    for (shape, tolerance) in shapes {
+        for turn in 0..4 {
+            let coords: [[f64; 3]; 4] = std::array::from_fn(|i| {
+                let [y, z] = shape[(i + turn) % 4];
+                [1.0, y, z]
+            });
+            for level in [-2.0, 0.3, 1.0, 1.9, 5.0] {
+                // Horizontal strips, by hand, of the part below the level.
+                let (mut force, mut height, steps) = (0.0, 0.0, 20_000);
+                let [low, high] = [
+                    shape.iter().map(|p| p[1]).fold(f64::MAX, f64::min),
+                    shape
+                        .iter()
+                        .map(|p| p[1])
+                        .fold(f64::MIN, f64::max)
+                        .min(level),
+                ];
+                let step = (high - low).max(0.0) / f64::from(steps);
+                for k in 0..if step > 0.0 { steps } else { 0 } {
+                    let z = low + step * (f64::from(k) + 0.5);
+                    let cuts: Vec<f64> = (0..4)
+                        .filter_map(|i| {
+                            let ([a, b], [c, d]) = (shape[i], shape[(i + 1) % 4]);
+                            ((b < z) != (d < z)).then(|| a + (c - a) * (z - b) / (d - b))
+                        })
+                        .collect();
+                    let width = (cuts[0] - cuts[1]).abs();
+                    let p = (at_level + gradient * (level - z)) * width * step;
+                    force += p;
+                    height += p * z;
+                }
+                let load = MemberLoad::Pressure {
+                    level,
+                    at_level,
+                    gradient,
+                };
+                let f = with(&coords, |c| shell(None).load_vector(c, &load).unwrap());
+                let sum: f64 = (0..4).map(|i| f[6 * i]).sum();
+                let moment: f64 = (0..4).map(|i| coords[i][2] * f[6 * i]).sum();
+                // Local z is +x. The strips have their own error.
+                let near = |a: f64, b: f64| (a - b).abs() <= (tolerance + 1e-6) * force.max(1e-9);
+                assert!(
+                    near(sum, force) && near(moment, height),
+                    "{level}: {sum} {force}, {moment} {height}"
+                );
+                assert!((0..4).all(|i| f[6 * i + 1] == 0.0 && f[6 * i + 2] == 0.0));
+            }
+        }
+    }
+    let load = MemberLoad::Pressure {
+        level: 1.0,
+        at_level: 2.0,
+        gradient: 3.0,
+    };
+    assert_eq!(
+        load.scaled(-2.0).unwrap(),
+        MemberLoad::Pressure {
+            level: 1.0,
+            at_level: -4.0,
+            gradient: -6.0
+        }
+    );
+}

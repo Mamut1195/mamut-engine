@@ -136,6 +136,14 @@ fn mass_terms<'a>(
             )
             .into());
         }
+        let mut cases = execution.model.cases.iter().zip(&execution.has_area_loads);
+        if source.method == "masses_from_case"
+            && cases.any(|(case, has)| case.name == *name && *has)
+        {
+            return Err(invalid(format!(
+                "Mass from loads: case {name} has area_loads, which masses_from_case leaves out; use system_case"
+            )));
+        }
         let mut cases = execution.model.cases.iter().zip(&execution.self_weight);
         if cases.any(|(case, own)| case.name == *name && own.is_some()) {
             if source.method == "masses_from_case" {

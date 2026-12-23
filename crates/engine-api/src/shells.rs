@@ -33,6 +33,20 @@ pub(crate) struct SurfaceLoad {
     pub force_per_area: [f64; 3],
 }
 
+/// Pressure of a fluid or a soil, along the local +z of each shell.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PressureLoad {
+    pub shells: Vec<u32>,
+    /// Global Z of the free surface.
+    pub level: f64,
+    #[serde(default)]
+    pub unit_weight: f64,
+    /// At the free surface and below.
+    #[serde(default)]
+    pub pressure: f64,
+}
+
 /// Shell ready to assemble and recover.
 pub(crate) struct Built {
     id: MemberId,
@@ -66,14 +80,26 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     let nodes: BTreeMap<_, _> = e.model.nodes.iter().map(|n| (n.id.0, n)).collect();
     let laws: BTreeMap<_, _> = e.laws.iter().map(|l| (l.name.as_str(), l)).collect();
     let mut loads: BTreeMap<u32, Vec<Vec<MemberLoad>>> = BTreeMap::new();
+    let cases = e.surface_loads.len();
+    let mut add = |shell, case: usize, load| {
+        loads.entry(shell).or_insert_with(|| vec![vec![]; cases])[case].push(load);
+    };
     for (case, records) in e.surface_loads.iter().enumerate() {
         for load in records {
-            loads
-                .entry(load.shell)
-                .or_insert_with(|| vec![vec![]; e.surface_loads.len()])[case]
-                .push(MemberLoad::Surface {
-                    force_per_area: load.force_per_area,
-                });
+            let force_per_area = load.force_per_area;
+            add(load.shell, case, MemberLoad::Surface { force_per_area });
+        }
+    }
+    for (case, records) in e.pressure_loads.iter().enumerate() {
+        for load in records {
+            for &shell in &load.shells {
+                let load = MemberLoad::Pressure {
+                    level: load.level,
+                    at_level: load.pressure,
+                    gradient: load.unit_weight,
+                };
+                add(shell, case, load);
+            }
         }
     }
     e.shells

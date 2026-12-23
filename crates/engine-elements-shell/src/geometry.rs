@@ -6,6 +6,8 @@ use engine_core::{Dim, EResult, EngineError, Real};
 
 /// Natural coordinate of the 2×2 Gauss points, 1/√3.
 pub(crate) const GAUSS: Real = 0.577_350_269_189_625_8;
+/// Outer point of the 3-point Gauss rule, √(3/5).
+const GAUSS_3: Real = 0.774_596_669_241_483_4;
 const CORNERS: [[Real; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
 
 /// Bilinear shapes and their derivatives along r and s.
@@ -110,6 +112,49 @@ impl Geometry {
     /// Gauss points in node order.
     pub fn gauss(&self) -> [Point; 4] {
         CORNERS.map(|c| self.point(c.map(|x| x * GAUSS)))
+    }
+
+    /// Quadrature of the part of the mean plane below a global height, each point with its
+    /// depth. The free surface is a straight line, so no point straddles it.
+    pub fn below(&self, coords: &[[Real; 3]], level: Real) -> Vec<(Real, Point)> {
+        // Height of the corners of the mean plane over the level.
+        let z: [Real; 4] =
+            std::array::from_fn(|i| coords[i][2] - self.height[i] * self.axes[2][2] - level);
+        let depth = |p: &Point| -p.n.iter().zip(z).map(|(n, z)| n * z).sum::<Real>();
+        if z.iter().all(|z| *z <= 0.0) {
+            return self.gauss().into_iter().map(|p| (depth(&p), p)).collect();
+        }
+        // Along r, the lower and the upper side cross the level at most once each.
+        let side = |a: Real, b: Real, r: Real| ((1.0 - r) * a + (1.0 + r) * b) / 2.0;
+        let mut breaks = vec![-1.0, 1.0];
+        for [a, b] in [[z[0], z[1]], [z[3], z[2]]] {
+            if (a < 0.0) != (b < 0.0) {
+                breaks.push(-1.0 + 2.0 * a / (a - b));
+            }
+        }
+        breaks.sort_by(Real::total_cmp);
+        let mut points = Vec::new();
+        for (start, end) in breaks.iter().zip(&breaks[1..]) {
+            let half = (end - start) / 2.0;
+            for (x, weight) in [(-GAUSS_3, 5.0), (0.0, 8.0), (GAUSS_3, 5.0)] {
+                let r = start + half * (1.0 + x);
+                let (bottom, top) = (side(z[0], z[1], r), side(z[3], z[2], r));
+                let crossing = -1.0 + 2.0 * bottom / (bottom - top);
+                let [low, high] = match (bottom < 0.0, top < 0.0) {
+                    (true, true) => [-1.0, 1.0],
+                    (true, false) => [-1.0, crossing],
+                    (false, true) => [crossing, 1.0],
+                    (false, false) => continue,
+                };
+                let wet = (high - low) / 2.0;
+                for y in [-GAUSS, GAUSS] {
+                    let mut point = self.point([r, low + wet * (1.0 + y)]);
+                    point.area *= half * weight / 9.0 * wet;
+                    points.push((depth(&point), point));
+                }
+            }
+        }
+        points
     }
 
     pub fn to_local(&self, v: [Real; 3]) -> [Real; 3] {

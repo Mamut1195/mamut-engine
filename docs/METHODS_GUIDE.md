@@ -368,6 +368,29 @@ Every analysis of members accepts shells except `nonlinearStatic` and `pushover`
 `ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
+`cases[].pressure_loads` pushes shells with water or soil, along the local +z of each one:
+
+```json
+{"shells": [31, 32], "level": 2.2, "unit_weight": 9806.65, "pressure": 0}
+```
+
+The pressure is `pressure + unit_weight · (level − Z)` below the global height `level` and
+zero above it. The level may cut a shell. Negative values push along −z.
+
+`cases[].area_loads` loads a floor, a roof, or a facade that has no shells:
+
+```json
+{"nodes": [1, 2, 3, 4], "force_per_area": [0, 0, -2000], "span": [1, 0, 0]}
+```
+
+`nodes` are the corners of a flat convex panel, in order. With `span`, strips along that
+direction pass half of their load to each of the two edges they meet. Without it the panel is
+a rectangle, and each point loads its nearest edge. An edge passes its load to the members
+along it, or to the sides of the shells where there is no member; an edge with nothing is an
+error. Diagrams, mass, and stories include it as any member load. Derivation:
+[ENG-LOAD-005](../provenance/ENG-LOAD-005.md). Example:
+[floor and tank](../crates/engine-api/fixtures/input/valid/area-loads.json).
+
 ### 7.2.2. Stories
 
 The optional `model.stories` and `model.groups` collections ask for results by story:

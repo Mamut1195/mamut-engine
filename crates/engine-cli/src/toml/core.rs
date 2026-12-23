@@ -18,6 +18,7 @@
 //! `spring.nonlinear` is accepted only with `nonlinearStatic`.
 
 mod analysis;
+mod areas;
 mod fibers;
 mod shells;
 mod stories;
@@ -1133,11 +1134,29 @@ fn parse_cases(
             &pointer,
             &shell_ids,
         )?;
+        let pressure_loads = areas::parse(
+            &areas::PRESSURE,
+            array_at(
+                table,
+                "pressure_loads",
+                &format!("{pointer}/pressure_loads"),
+            )?,
+            &pointer,
+            &shell_ids,
+        )?;
+        let area_loads = areas::parse(
+            &areas::AREA,
+            array_at(table, "area_loads", &format!("{pointer}/area_loads"))?,
+            &pointer,
+            &node_ids,
+        )?;
         load_count = load_count
             .saturating_add(loads.len())
             .saturating_add(member_loads.len())
             .saturating_add(temperature_loads.len())
-            .saturating_add(surface_loads.len());
+            .saturating_add(surface_loads.len())
+            .saturating_add(pressure_loads.len())
+            .saturating_add(area_loads.len());
         if load_count > MAX_LOADS {
             return Err(Failure::validation(
                 Some(pointer),
@@ -1161,6 +1180,14 @@ fn parse_cases(
         }
         if !surface_loads.is_empty() {
             body["surface_loads"] = Json::Array(surface_loads);
+        }
+        for (key, items) in [
+            ("pressure_loads", pressure_loads),
+            ("area_loads", area_loads),
+        ] {
+            if !items.is_empty() {
+                body[key] = Json::Array(items);
+            }
         }
         bodies.push(body);
     }
@@ -1197,7 +1224,7 @@ fn parse_loads(
     Ok(loads)
 }
 
-const CASE_KEYS: [&str; 8] = [
+const CASE_KEYS: [&str; 10] = [
     "name",
     "self_weight",
     "loads",
@@ -1206,6 +1233,8 @@ const CASE_KEYS: [&str; 8] = [
     "member_point_loads",
     "temperature_loads",
     "surface_loads",
+    "pressure_loads",
+    "area_loads",
 ];
 
 /// Collection, required numbers, and vectors that default to zero.
@@ -2868,6 +2897,7 @@ fn write_cases(
         ));
     }
     let node_ids = node_dims(nodes)?;
+    let panel_nodes: BTreeSet<u64> = node_ids.keys().copied().collect();
     let member_ids = ids_at(members, "/model/members")?;
     let shell_ids = ids_at(shells, "/model/shells")?;
     let mut names = BTreeSet::new();
@@ -2897,11 +2927,16 @@ fn write_cases(
             &format!("{pointer}/temperature_loads"),
         )?;
         let surface_loads = json_items(case, "surface_loads", &format!("{pointer}/surface_loads"))?;
+        let pressure_loads =
+            json_items(case, "pressure_loads", &format!("{pointer}/pressure_loads"))?;
+        let area_loads = json_items(case, "area_loads", &format!("{pointer}/area_loads"))?;
         load_count = load_count
             .saturating_add(loads.len())
             .saturating_add(member_loads.len())
             .saturating_add(temperature_loads.len())
-            .saturating_add(surface_loads.len());
+            .saturating_add(surface_loads.len())
+            .saturating_add(pressure_loads.len())
+            .saturating_add(area_loads.len());
         if load_count > MAX_LOADS {
             return Err(Failure::validation(
                 Some(pointer),
@@ -3011,6 +3046,8 @@ fn write_cases(
             }
         }
         shells::write_loads(out, surface_loads, &pointer, &shell_ids)?;
+        areas::write(out, &areas::PRESSURE, pressure_loads, &pointer, &shell_ids)?;
+        areas::write(out, &areas::AREA, area_loads, &pointer, &panel_nodes)?;
     }
     Ok(names)
 }
@@ -5587,6 +5624,14 @@ self_weight = [0, 0, -9.8]
 [[cases.surface_loads]]
 shell = 7
 force_per_area = [0, 0, -5000]
+[[cases.pressure_loads]]
+shells = [7]
+level = 2.5
+unit_weight = 9806.65
+[[cases.area_loads]]
+nodes = [1, 2, 3]
+force_per_area = [0, 0, -300]
+span = [0, 1, 0]
 [[cases]]
 name = "L"
 [analysis]
@@ -5620,6 +5665,14 @@ factor = 0.25
             value["cases"][0]["surface_loads"],
             json!([{"shell": 7, "force_per_area": [0, 0, -5000]}])
         );
+        assert_eq!(
+            value["cases"][0]["pressure_loads"],
+            json!([{"shells": [7], "level": 2.5, "unit_weight": 9806.65}])
+        );
+        assert_eq!(
+            value["cases"][0]["area_loads"],
+            json!([{"nodes": [1, 2, 3], "force_per_area": [0, 0, -300], "span": [0, 1, 0]}])
+        );
         assert_eq!(value["cases"][0]["self_weight"], json!([0, 0, -9.8]));
         assert_eq!(
             value["analyses"][0]["options"]["mass_source"]["additional_cases"],
@@ -5647,6 +5700,10 @@ factor = 0.25
             ("law = \"concrete\"", "law = \"steel\""),
             ("shell = 7", "shell = 1"),
             ("force_per_area = [0, 0, -5000]", ""),
+            ("shells = [7]", "shells = [1]"),
+            ("level = 2.5", ""),
+            ("nodes = [1, 2, 3]", "nodes = [1, 2, 99]"),
+            ("force_per_area = [0, 0, -300]", ""),
             ("self_weight = [0, 0, -9.8]", "self_weight = -9.8"),
             ("case = \"L\"", "case = \"W\""),
         ] {

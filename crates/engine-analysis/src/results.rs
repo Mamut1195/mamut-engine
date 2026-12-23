@@ -1192,7 +1192,8 @@ fn turning_stations(
             MemberLoad::Uniform { .. }
             | MemberLoad::Weight { .. }
             | MemberLoad::InitialStrain { .. }
-            | MemberLoad::Surface { .. } => {}
+            | MemberLoad::Surface { .. }
+            | MemberLoad::Pressure { .. } => {}
             MemberLoad::Trapezoidal { start, end, .. } => breaks.extend([start, end]),
             // Next f64: a point load is strictly inside, so its position is positive.
             MemberLoad::Point { position, .. } => {

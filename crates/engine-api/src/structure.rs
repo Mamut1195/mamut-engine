@@ -711,6 +711,47 @@ impl Structure {
         )
     }
 
+    /// Pushes shells along their local +z with the pressure of a fluid or a soil: `pressure`
+    /// at the height `level` plus `unit_weight` by the depth, and zero above. `level` is a
+    /// global Z and may cut a shell. Negative values push along −z.
+    pub fn pressure_load(
+        &mut self,
+        case: &str,
+        shells: &[u32],
+        level: f64,
+        unit_weight: f64,
+        pressure: f64,
+    ) -> &mut Self {
+        let [level] = si(self.units, [level], Dimension::LENGTH);
+        let [unit_weight] = si(self.units, [unit_weight], Dimension::UNIT_WEIGHT);
+        let [pressure] = si(self.units, [pressure], Dimension::STRESS);
+        self.load(
+            case,
+            "pressure_loads",
+            json!({"shells": shells, "level": level, "unit_weight": unit_weight,
+                "pressure": pressure}),
+        )
+    }
+
+    /// Loads a flat convex panel that the model does not mesh, such as a floor or a facade,
+    /// with a global force per area. `nodes` are its corners in order. Its edges pass the
+    /// load to the members along them, or to shells where there is no member. `span` is the
+    /// direction of a one-way panel; without it the panel is a rectangle and works two ways.
+    pub fn area_load(
+        &mut self,
+        case: &str,
+        nodes: &[u32],
+        force: [f64; 3],
+        span: Option<[f64; 3]>,
+    ) -> &mut Self {
+        let force = si(self.units, force, Dimension::STRESS);
+        let mut load = json!({"nodes": nodes, "force_per_area": force});
+        if let Some(span) = span {
+            load["span"] = json!(span);
+        }
+        self.load(case, "area_loads", load)
+    }
+
     /// Adds a combination of cases, used by [`Self::static_linear`].
     pub fn combination(&mut self, id: &str, terms: &[(&str, f64)]) -> &mut Self {
         let terms: Vec<_> = terms

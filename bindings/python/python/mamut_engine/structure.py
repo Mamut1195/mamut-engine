@@ -377,6 +377,32 @@ class Structure:
         self._load(case, "surface_loads",
                    {"shell": index(shell), "force_per_area": self._values(force, "stress")})
 
+    def pressure_load(self, case: str, shells: Iterable[int], *, level: Value,
+                      unit_weight: Value = 0.0, pressure: Value = 0.0) -> None:
+        """Empuja muros o losas según su +z local con la presión de agua o tierra.
+
+        Vale pressure a la altura level (Z global), crece con unit_weight por la profundidad y
+        es cero por encima. El nivel puede cortar un elemento. Valores negativos empujan
+        según -z. En tierra, unit_weight es el coeficiente de empuje por el peso del suelo."""
+        self._load(case, "pressure_loads", {
+            "shells": _ids(shells), "level": self._si(level, "length"),
+            "unit_weight": self._si(unit_weight, "unit_weight"),
+            "pressure": self._si(pressure, "stress")})
+
+    def area_load(self, case: str, nodes: Iterable[int], force: Values, *,
+                  span: Sequence[float] | None = None) -> None:
+        """Carga por área global un paño plano y convexo sin láminas: piso, cubierta o fachada.
+
+        nodes: sus esquinas en orden. Los bordes pasan la carga a las barras que los siguen, o
+        a los muros donde no hay barra. span es la dirección en la que trabaja el paño; sin
+        ella trabaja en dos direcciones y debe ser un rectángulo. La fuerza es por área del
+        paño, también si está inclinado."""
+        load: dict[str, Any] = {"nodes": _ids(nodes),
+                                "force_per_area": self._values(force, "stress")}
+        if span is not None:
+            load["span"] = _vector(span)
+        self._load(case, "area_loads", load)
+
     def combination(self, id: str, factors: Mapping[str, float]) -> None:
         """Combina casos, como {"dead": 1.2, "live": 1.6}; la usa static_linear."""
         self._combinations.append({"id": id, "terms": [_term(t) for t in factors.items()]})

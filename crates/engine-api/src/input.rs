@@ -225,6 +225,10 @@ struct Case {
     temperature_loads: Vec<Object<UniformTemperature>>,
     #[serde(default)]
     surface_loads: Vec<Object<crate::shells::SurfaceLoad>>,
+    #[serde(default)]
+    pressure_loads: Vec<Object<crate::shells::PressureLoad>>,
+    #[serde(default)]
+    area_loads: Vec<Object<crate::areas::AreaLoad>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     self_weight: Option<[f64; 3]>,
 }
@@ -322,6 +326,9 @@ pub(crate) struct Execution {
     pub shells: Vec<crate::shells::Input>,
     pub stories: crate::stories::Input,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
+    pub pressure_loads: Vec<Vec<crate::shells::PressureLoad>>,
+    /// By case; [`crate::areas::expand`] already put them in `loads` and in the nodes.
+    pub has_area_loads: Vec<bool>,
     pub laws: Vec<crate::extensions::Law>,
     /// By section id.
     pub fibers: BTreeMap<String, crate::fibers::Input>,
@@ -367,7 +374,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     }
     let analyses: Vec<_> = input.analyses.into_iter().map(|Object(a)| a).collect();
     let methods = analyses.iter().map(Analysis::method).collect();
-    let elements = source
+    let elements: Vec<_> = source
         .members
         .iter()
         .map(|Object(m)| crate::extensions::Beam {
@@ -379,7 +386,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             offsets: [m.offset_i, m.offset_j],
         })
         .collect();
-    let loads: Vec<Vec<_>> = input
+    let mut loads: Vec<Vec<_>> = input
         .cases
         .iter()
         .map(|Object(c)| {
@@ -472,13 +479,28 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         })
         .collect();
     let shell_ids: std::collections::BTreeSet<_> = shells.iter().map(|s| s.id).collect();
-    for load in surface_loads.iter().flatten() {
-        if !shell_ids.contains(&load.shell) {
-            return Err(ApiError::InvalidInput(format!(
-                "Load: missing shell {}",
-                load.shell
-            )));
-        }
+    let pressure_loads: Vec<Vec<_>> = input
+        .cases
+        .iter()
+        .map(|Object(c)| c.pressure_loads.iter().map(|Object(l)| l.clone()).collect())
+        .collect();
+    let area_loads: Vec<Vec<_>> = input
+        .cases
+        .iter()
+        .map(|Object(c)| c.area_loads.iter().map(|Object(l)| l.clone()).collect())
+        .collect();
+    let pressed = pressure_loads.iter().flatten().flat_map(|l| &l.shells);
+    if pressed.clone().count() > crate::limits::MAX_LOADS {
+        return Err(crate::limits::exceeded(
+            "MAX_LOADS",
+            crate::limits::MAX_LOADS,
+        ));
+    }
+    let loaded = surface_loads.iter().flatten().map(|l| &l.shell);
+    if let Some(shell) = loaded.chain(pressed).find(|id| !shell_ids.contains(id)) {
+        return Err(ApiError::InvalidInput(format!(
+            "Load: missing shell {shell}"
+        )));
     }
     let mut model = domain::Model::new();
     for Object(n) in source.nodes {
@@ -601,6 +623,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             }
         }
     }
+    crate::areas::expand(&area_loads, &mut model, &elements, &shells, &mut loads)?;
     Ok(Execution {
         allow_experimental: input.options.0.allow_experimental,
         model,
@@ -611,6 +634,8 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         shells,
         stories,
         surface_loads,
+        pressure_loads,
+        has_area_loads: area_loads.iter().map(|l| !l.is_empty()).collect(),
         laws,
         fibers,
         loads,

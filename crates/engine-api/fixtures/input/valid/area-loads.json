@@ -1,0 +1,521 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          6.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          6.0,
+          4.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          4.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 11,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          1.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 12,
+        "dim": "D3",
+        "coordinates": [
+          6.0,
+          0.0,
+          1.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 13,
+        "dim": "D3",
+        "coordinates": [
+          6.0,
+          4.0,
+          1.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 14,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          4.0,
+          1.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 21,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 22,
+        "dim": "D3",
+        "coordinates": [
+          6.0,
+          0.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 23,
+        "dim": "D3",
+        "coordinates": [
+          6.0,
+          4.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 24,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          4.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "section": "bar",
+        "law": "concrete",
+        "nodes": [
+          1,
+          11
+        ],
+        "orientation": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 11,
+        "section": "bar",
+        "law": "concrete",
+        "nodes": [
+          11,
+          21
+        ],
+        "orientation": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 2,
+        "section": "bar",
+        "law": "concrete",
+        "nodes": [
+          2,
+          12
+        ],
+        "orientation": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 12,
+        "section": "bar",
+        "law": "concrete",
+        "nodes": [
+          12,
+          22
+        ],
+        "orientation": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 21,
+        "section": "bar",
+        "law": "concrete",
+        "nodes": [
+          21,
+          22
+        ],
+        "orientation": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "id": 22,
+        "section": "bar",
+        "law": "concrete",
+        "nodes": [
+          22,
+          23
+        ],
+        "orientation": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "id": 23,
+        "section": "bar",
+        "law": "concrete",
+        "nodes": [
+          21,
+          24
+        ],
+        "orientation": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "bar",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.12
+          },
+          {
+            "name": "J",
+            "value": 0.002
+          },
+          {
+            "name": "Iy",
+            "value": 0.0016
+          },
+          {
+            "name": "Iz",
+            "value": 0.0009
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 25000000000.0
+          },
+          {
+            "name": "G",
+            "value": 10000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 2500.0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s3",
+        "node": 3,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s4",
+        "node": 4,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [],
+    "shells": [
+      {
+        "id": 31,
+        "nodes": [
+          3,
+          4,
+          14,
+          13
+        ],
+        "thickness": 0.25,
+        "law": "concrete"
+      },
+      {
+        "id": 32,
+        "nodes": [
+          13,
+          14,
+          24,
+          23
+        ],
+        "thickness": 0.25,
+        "law": "concrete"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "floor",
+      "loads": [],
+      "area_loads": [
+        {
+          "nodes": [
+            21,
+            22,
+            23,
+            24
+          ],
+          "force_per_area": [
+            0.0,
+            0.0,
+            -3000.0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "roof",
+      "loads": [],
+      "area_loads": [
+        {
+          "nodes": [
+            21,
+            22,
+            23,
+            24
+          ],
+          "force_per_area": [
+            0.0,
+            0.0,
+            -1000.0
+          ],
+          "span": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [],
+      "area_loads": [
+        {
+          "nodes": [
+            1,
+            2,
+            22,
+            21
+          ],
+          "force_per_area": [
+            0.0,
+            700.0,
+            0.0
+          ],
+          "span": [
+            1.0,
+            0.0,
+            0.0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "water",
+      "loads": [],
+      "pressure_loads": [
+        {
+          "shells": [
+            31,
+            32
+          ],
+          "level": 2.2,
+          "unit_weight": 9806.65,
+          "pressure": 0.0
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "options": {}
+}

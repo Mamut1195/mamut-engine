@@ -285,6 +285,13 @@ y `model.groups`, `[{id, members, shells}]`, la parte de un muro o de unos pórt
 y el pandeo solo dan la raíz; `nonlinearStatic` y `pushover` los rechazan con `ENG-E-0013`.
 Véase `provenance/ENG-ANL-011.md`.
 
+`pressure_loads`, opcional en cada caso, es la presión de agua o tierra sobre láminas:
+`{shells: [ids], level, unit_weight, pressure}`. Empuja según el +z local con
+`pressure + unit_weight · (level − Z)` bajo la altura `level`, y cero por encima.
+`area_loads` reparte `{nodes: [esquinas], force_per_area, span}` de un paño sin láminas a
+las barras de sus bordes, o a los muros donde no hay barra. Sin `span` trabaja en dos
+direcciones y debe ser un rectángulo. Véase `provenance/ENG-LOAD-005.md`.
+
 `self_weight`, opcional en cada caso, es la gravedad en ejes globales y m/s²:
 `[0, 0, -9.80665]` en 3D y `[0, -9.80665, 0]` en 2D. Suma a las cargas del caso el peso
 de todas las barras y láminas, con el `rho` de su ley. Los resortes y los brazos rígidos
@@ -342,7 +349,8 @@ warning y salida 1, y no cambian los resultados:
 - `API-W-INPUT-SCALE`, también en `validate`: ley de una barra o lámina con E entre 1e4
   y 1e9 Pa o rho mayor que 22600 kg/m³, o sección con un radio de giro mayor que el
   modelo. E menor que 1e4 Pa no avisa, porque es usual en ejemplos sin unidades. Con
-  `self_weight`, también una ley sin `rho`, o una gravedad de 1 m/s² o mayor que 100.
+  `self_weight`, también una ley sin `rho`, o una gravedad de 1 m/s² o mayor que 100. Con
+  `pressure_loads`, un `unit_weight` menor que 1000 N/m³.
 - `API-W-LARGE-DISPLACEMENT`: un nudo se traslada más que la diagonal del modelo en un
   caso, combinación o envolvente. No se comprueba en `nonlinearStatic`, `modal` ni
   `buckling.linear`.

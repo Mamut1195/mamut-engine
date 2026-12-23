@@ -65,7 +65,9 @@ fn child_role(parent: Option<&Frame>, array: bool) -> Role {
                 | "member_trapezoidal_loads"
                 | "member_point_loads"
                 | "temperature_loads"
-                | "surface_loads",
+                | "surface_loads"
+                | "pressure_loads"
+                | "area_loads",
                 true,
             ) => Role::Loads,
             _ => Role::Other,

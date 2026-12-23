@@ -70,6 +70,8 @@ impl Dimension {
     pub const MASS: Self = Self::new(1, -1, 2);
     /// Rotational mass.
     pub const ROTATIONAL_MASS: Self = Self::new(1, 1, 2);
+    /// Weight per volume.
+    pub const UNIT_WEIGHT: Self = Self::new(1, -3, 0);
     /// Mass per volume.
     pub const DENSITY: Self = Self::new(1, -4, 2);
     /// Acceleration.
@@ -109,7 +111,7 @@ impl Dimension {
 }
 
 /// Names of the quantities of a model.
-pub const QUANTITIES: [(&str, Dimension); 17] = [
+pub const QUANTITIES: [(&str, Dimension); 18] = [
     ("length", Dimension::LENGTH),
     ("area", Dimension::AREA),
     ("inertia", Dimension::INERTIA),
@@ -127,6 +129,7 @@ pub const QUANTITIES: [(&str, Dimension); 17] = [
     ("temperature", Dimension::TEMPERATURE),
     ("temperature_gradient", Dimension::TEMPERATURE_GRADIENT),
     ("expansion", Dimension::EXPANSION),
+    ("unit_weight", Dimension::UNIT_WEIGHT),
 ];
 
 /// Unit written as a product, such as `kN/m²`, with its exact ratio to SI.

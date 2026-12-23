@@ -11,6 +11,9 @@ const GREATEST_DENSITY: f64 = 22_600.0;
 // Ten times the gravity of the Earth, far below 9806.65 mm/s².
 const GREATEST_GRAVITY: f64 = 100.0;
 
+// Liquid gases and loose soils with their coefficient are above 1000 N/m³.
+const LEAST_UNIT_WEIGHT: f64 = 1e3;
+
 fn value(parameters: &[Parameter], name: &str) -> f64 {
     let found = parameters.iter().find(|p| p.name == name);
     found.map_or(0.0, |p| p.value)
@@ -73,6 +76,16 @@ pub(super) fn inputs(e: &input::Execution) -> Vec<Diagnostic> {
         if gravity == 1.0 || gravity > GREATEST_GRAVITY {
             warn(format!(
                 "Case {}: self_weight = {gravity} m/s². It is an acceleration, 9.80665 on the Earth, not a multiplier of the weight.",
+                case.name
+            ));
+        }
+    }
+    for (case, loads) in e.model.cases.iter().zip(&e.pressure_loads) {
+        let weight = |l: &crate::shells::PressureLoad| l.unit_weight.abs();
+        let mut light = loads.iter().map(weight);
+        if let Some(weight) = light.find(|w| *w > 0.0 && *w < LEAST_UNIT_WEIGHT) {
+            warn(format!(
+                "Case {}: unit_weight = {weight} N/m³ is lighter than any liquid or soil. Water is 9806.65 N/m³; check that it is not in kN/m³ or kg/m³.",
                 case.name
             ));
         }

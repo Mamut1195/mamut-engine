@@ -6,6 +6,7 @@
 #![deny(missing_docs)]
 
 mod analysis_input;
+mod areas;
 mod extensions;
 mod fibers;
 mod geo_input;

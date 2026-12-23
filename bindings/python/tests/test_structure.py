@@ -197,6 +197,34 @@ class StructureTest(unittest.TestCase):
             tonnes = 1 if units == "SI" else 1e-3
             self.close(total, (mass + 0.25 * 2000 * 12 / 9.8) * tonnes)
 
+    def test_area_and_pressure_loads_reach_the_supports_in_any_units(self):
+        for units, length in (("SI", 1), ("N-mm", 1e-3)):
+            s = engine.Structure(dim=3, units=units)
+            s.material("c", E="30 GPa", G="12.5 GPa")
+            s.section("b", A="0.1 m2", J="1e-3 m4", Iy="1e-3 m4", Iz="1e-3 m4")
+            for k, (x, y) in enumerate(((0, 0), (4, 0), (4, 3), (0, 3)), 1):
+                s.node(k, (x / length, y / length, 0))
+                s.node(k + 4, (x / length, y / length, 2 / length))
+                s.fixed(k)
+            s.member(1, (1, 5), "b", "c")
+            s.member(2, (2, 6), "b", "c")
+            s.member(3, (5, 6), "b", "c")
+            s.member(4, (6, 7), "b", "c")
+            s.member(5, (8, 5), "b", "c")
+            s.shell(6, (3, 4, 8, 7), "0.2 m", "c")   # +z local es +Y
+            s.area_load("two", (5, 6, 7, 8), (0, 0, "-2 kPa"))
+            s.area_load("one", (5, 6, 7, 8), (0, 0, "-2 kPa"), span=(0, 1, 0))
+            s.pressure_load("water", [6], level="1.5 m", unit_weight="10 kN/m3")
+            r = s.static_linear()
+            def total(case, axis):
+                return sum(r.case(case).node(n).reactions[axis] for n in (1, 2, 3, 4))
+            self.close(total("two", 2), 24e3)
+            self.close(total("one", 2), 24e3)
+            self.close(total("water", 1), -10e3 * 1.5 ** 2 / 2 * 4)
+            s.area_load("bad", (5, 6, 7), (0, 0, -1), span=(1, 0, 0))
+            with self.assertRaisesRegex(engine.EngineError, "7-5"):
+                s.static_linear()
+
     def test_stories_share_the_forces_and_read_in_other_units(self):
         read = []
         for units, length in (("SI", 1), ("N-mm", 1e-3)):

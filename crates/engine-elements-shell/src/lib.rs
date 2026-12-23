@@ -143,26 +143,41 @@ impl Element for Shell {
     ) -> EResult<Option<DMat>> {
         if loads
             .iter()
-            .any(|l| !matches!(l, MemberLoad::Surface { .. }))
+            .any(|l| !matches!(l, MemberLoad::Surface { .. } | MemberLoad::Pressure { .. }))
         {
             return Err(unsupported_load());
         }
         self.geometric_stiffness(ctx, u_e, committed)
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
-        let MemberLoad::Surface { force_per_area } = *load else {
-            return Err(unsupported_load());
-        };
-        finite(&force_per_area)?;
         let g = self.geometry(ctx)?;
-        let p = g.to_local(force_per_area);
         let mut f = [0.0; 24];
-        for point in g.gauss() {
-            for (i, n) in point.n.iter().enumerate() {
-                for (axis, p) in p.iter().enumerate() {
-                    f[6 * i + axis] += n * p * point.area;
+        match *load {
+            MemberLoad::Surface { force_per_area } => {
+                finite(&force_per_area)?;
+                let p = g.to_local(force_per_area);
+                for point in g.gauss() {
+                    for (i, n) in point.n.iter().enumerate() {
+                        for (axis, p) in p.iter().enumerate() {
+                            f[6 * i + axis] += n * p * point.area;
+                        }
+                    }
                 }
             }
+            MemberLoad::Pressure {
+                level,
+                at_level,
+                gradient,
+            } => {
+                finite(&[level, at_level, gradient])?;
+                for (depth, point) in g.below(ctx.coords, level) {
+                    let p = at_level + gradient * depth;
+                    for (i, n) in point.n.iter().enumerate() {
+                        f[6 * i + 2] += n * p * point.area;
+                    }
+                }
+            }
+            _ => return Err(unsupported_load()),
         }
         let f = g.global_vector(&f);
         finite(&f)?;

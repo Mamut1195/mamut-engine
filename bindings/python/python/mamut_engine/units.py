@@ -17,7 +17,8 @@ UnitSystem = Literal["SI", "kN-m", "N-mm", "tonf-m", "kip-in"]
 Quantity = Literal[
     "length", "area", "inertia", "force", "moment", "stress", "force_per_length",
     "rotational_stiffness", "mass", "rotational_mass", "density", "acceleration", "time",
-    "angle", "temperature", "temperature_gradient", "expansion"]
+    "angle", "temperature", "temperature_gradient", "expansion",
+    "unit_weight"]
 # Un número va en las unidades del modelo; un texto lleva la suya, como "200 GPa".
 Value: TypeAlias = float | str
 

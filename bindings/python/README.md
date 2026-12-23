@@ -70,6 +70,21 @@ Basta una barra por viga o columna: la resistencia no depende de la malla. `crus
 optativo en `fiber_section`, es la longitud en la que el hormigón se aplasta; por defecto, el
 canto. Si la curva no llega al objetivo, `r.pushover.stopped` da la causa.
 
+### Pisos, fachadas, agua y tierra
+
+```python
+s.area_load("live", (1, 2, 3, 4), (0, 0, "-2 kPa"))                    # dos direcciones
+s.area_load("dead", (1, 2, 3, 4), (0, 0, "-3 kPa"), span=(1, 0, 0))    # apoya según X
+s.area_load("wind", (11, 14, 4, 1), ("0.8 kPa", 0, 0), span=(0, 1, 0))
+
+s.pressure_load("water", [31, 32], level=2.2, unit_weight="9.80665 kN/m3")
+s.pressure_load("soil", [31, 32], level=3, unit_weight="-9 kN/m3", pressure="-5 kPa")
+```
+
+`area_load` reparte la carga de un paño sin losa mallada a las barras de sus bordes, o a los
+muros donde no hay barra. `pressure_load` empuja muros según su +z local, que es la cara
+desde la que sus nudos se ven en sentido antihorario; un valor negativo empuja al revés.
+
 ### Peso propio y masa
 
 ```python

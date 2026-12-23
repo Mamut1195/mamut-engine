@@ -142,6 +142,16 @@ pub enum MemberLoad {
         /// Global `[px, py, pz]` in N/m².
         force_per_area: [Real; 3],
     },
+    /// Pressure of a fluid or a soil on a surface element, along its local +z. It is
+    /// `at_level + gradient · (level − Z)` where Z ≤ `level`, and zero above.
+    Pressure {
+        /// Global Z of the free surface, m. A factor does not change it.
+        level: Real,
+        /// Pressure at the free surface, N/m².
+        at_level: Real,
+        /// Increase per meter of depth, N/m³.
+        gradient: Real,
+    },
 }
 impl MemberLoad {
     /// Uniform intensities, for elements without other span loads.
@@ -175,7 +185,8 @@ impl MemberLoad {
             Self::Uniform { .. }
             | Self::Weight { .. }
             | Self::InitialStrain { .. }
-            | Self::Surface { .. } => return Ok(()),
+            | Self::Surface { .. }
+            | Self::Pressure { .. } => return Ok(()),
         };
         finite(&values)?;
         if !valid {
@@ -205,6 +216,9 @@ impl MemberLoad {
             Self::InitialStrain { axial, curvature } => {
                 std::iter::once(axial).chain(curvature).collect()
             }
+            Self::Pressure {
+                at_level, gradient, ..
+            } => vec![at_level, gradient],
             Self::Weight {
                 force_per_length: force,
             }

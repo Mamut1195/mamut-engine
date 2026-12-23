@@ -148,7 +148,9 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | point_load | [[cases.member_point_loads]] | D | member y position obligatorios; position es x/L, 0 < position < 1. force y moment son vectores de tres números; vector omitido: [0,0,0]. El export omite vectores nulos. |
 | uniform_temperature | [[cases.temperature_loads]] | D | member, alpha_per_kelvin y delta_t_kelvin son obligatorios y se conservan. gradient_y_kelvin_per_m y gradient_z_kelvin_per_m son opcionales y se conservan si están escritos. Un mismo member repetido en el caso es error. El export omite el array vacío. |
 | surface_load | [[cases.surface_loads]] | D | shell y force_per_area obligatorios; vector de tres números en N/m² y ejes globales. |
-| case | [[cases]] | D | name, self_weight opcional, vector de tres números en m/s², y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads y surface_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe self_weight y loads, luego member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads y surface_loads. |
+| pressure_load | [[cases.pressure_loads]] | D | shells y level obligatorios; unit_weight y pressure opcionales, cero si faltan, y se conservan si están escritos. |
+| area_load | [[cases.area_loads]] | D | nodes, de 3 a 64 esquinas en orden, y force_per_area obligatorios; span opcional, vector de tres números. |
+| case | [[cases]] | D | name, self_weight opcional, vector de tres números en m/s², y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe self_weight y loads, luego member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads. |
 | combination | `[combinations.<id>]` | R | Nombre de tabla → id; cada clave de caso y factor → terms. Sin casos inexistentes ni términos repetidos. |
 | term | Clave de caso = factor; tablas gravity/lateral/reference | R | En combinación, forma corta → {case,factor}. En pDelta y en buckling.linear se conserva explícitamente {case,factor}. No se inventa factor. |
 | prescribed | [[prescribed]] | D | node, dof, value obligatorios; sin valor por defecto. |
@@ -219,7 +221,7 @@ rotación tiene tres filas de tres números.
 | [[diaphragms]] | master, slaves | Todas. |
 | [[stories]] | id, bottom, top | Todas. |
 | [[groups]] | id, members, shells | id; members admite barras y resortes. |
-| [[cases]] | name, self_weight, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads | name; loads omitido: []. |
+| [[cases]] | name, self_weight, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads | name; loads omitido: []. |
 | [[cases.loads]] | node, Fx, Fy, Fz, Mx, My, Mz | node; values se construye con las componentes presentes. |
 | [[cases.member_loads]] | member, force_per_length, moment_per_length | member; vectores omitidos: [0,0,0]. |
 | [[cases.member_trapezoidal_loads]] | member, start, end, force_per_length_start, force_per_length_end | member, start, end; vectores omitidos: [0,0,0]. |
@@ -392,7 +394,7 @@ combinations, analysis, options.
 
 Las cargas de cada caso se escriben dentro de ese caso, en el orden
 self_weight, loads, member_loads, member_trapezoidal_loads, member_point_loads,
-temperature_loads, surface_loads. Se omiten las
+temperature_loads, surface_loads, pressure_loads, area_loads. Se omiten las
 colecciones vacías y los vectores de carga de barra completamente nulos;
 el lector los reconstruye según las reglas anteriores.
 
@@ -403,7 +405,7 @@ el lector los reconstruye según las reglas anteriores.
 | combinations | Por id con orden natural; términos por nombre de caso, por bytes. |
 | properties, parameters | Por nombre de clave, por bytes UTF-8. |
 | Componentes de GDL | Ux, Uy, Uz, Rx, Ry, Rz; cargas en correspondencia Fx, Fy, Fz, Mx, My, Mz. |
-| cases, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, prescribed, diaphragms, stories, groups | Conservan el orden del documento dentro de cada colección. |
+| cases, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads, prescribed, diaphragms, stories, groups | Conservan el orden del documento dentro de cada colección. |
 | directions, spectra, pairs, layers, history, output_times_s, load_factors | Conservan el orden del documento. No se ordenan muestras ni historia física. |
 
 Las claves con punto o que no admitan escritura simple DEBEN escribirse

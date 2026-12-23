@@ -36,6 +36,25 @@ class InputSurface_load(TypedDict):
     shell: InputId
     force_per_area: list[float]
 
+class InputPressure_loadRequired(TypedDict):
+    """Campos requeridos del contrato InputPressure_load."""
+    shells: list[InputId]
+    level: float
+
+class InputPressure_load(InputPressure_loadRequired, total=False):
+    """Campos opcionales; cero si faltan."""
+    unit_weight: float
+    pressure: float
+
+class InputArea_loadRequired(TypedDict):
+    """Campos requeridos del contrato InputArea_load."""
+    nodes: list[InputId]
+    force_per_area: list[float]
+
+class InputArea_load(InputArea_loadRequired, total=False):
+    """Sin span, el panel trabaja en dos direcciones."""
+    span: list[float]
+
 class InputShellRequired(TypedDict):
     """Campos requeridos del contrato InputShell."""
     id: InputId
@@ -178,6 +197,8 @@ class InputCase(InputCaseRequired, total=False):
     member_point_loads: list[InputPoint_load]
     temperature_loads: list[InputUniform_temperature]
     surface_loads: list[InputSurface_load]
+    pressure_loads: list[InputPressure_load]
+    area_loads: list[InputArea_load]
     self_weight: list[float]
 
 class InputCombination(TypedDict):
