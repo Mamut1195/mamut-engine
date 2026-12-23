@@ -7,12 +7,14 @@
 //! reductions come from the caller. SI units; tension is positive.
 //!
 //! [`section`] gives the axial and biaxial bending strength of reinforced concrete sections,
-//! and their cracked state under service loads. [`shear`] gives the strength to shear and
-//! torsion of their webs.
+//! their cracked state under service loads, and the curve of confined concrete. [`shear`]
+//! gives the strength to shear and torsion of their webs. [`member`] turns the curvatures of a
+//! member into deflections and adds the moments of a slender one.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
 
+pub mod member;
 pub mod section;
 pub mod shear;
 

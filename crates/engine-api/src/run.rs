@@ -1,5 +1,6 @@
 //! Execution and serialization, without I/O.
 pub(crate) mod advanced;
+mod concrete_choice;
 mod concrete_members;
 pub(crate) mod concrete_sections;
 mod divide;
@@ -208,6 +209,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("pushover");
                 object.remove("concrete_sections");
                 object.remove("concrete_members");
+                object.remove("concrete_deflections");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -387,7 +389,7 @@ fn execute(
         document["stories"] = found?;
     }
     if let Some(options) = &execution.concrete_design {
-        concrete_members::execute(options, cancel, document)?;
+        concrete_members::execute(&execution, options, cancel, document)?;
     }
     if let Some(warning) = scale::displacements(&execution, document) {
         push_diagnostic(document, warning);
@@ -800,6 +802,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-MODES-ADDED" => Some("The last mode requested has others with the same frequency, as in a symmetric plan, where modes come in pairs. One of them alone has only part of their mass and depends on arbitrary axes, so the engine adds the rest of the group. Tables or damping given per mode use the last one for the added modes. Request that number of modes to avoid the warning."),
         "API-W-PUSHOVER-STOPPED" => Some("The pushover curve ends before its last target because no equilibrium was found with smaller steps or farther ahead. The results up to there are valid. It is usually the collapse of the structure; otherwise, change step or give hardening to the steel."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
+        "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, so the engine does not compare it. unresisted of concrete_members has the values. Give the web, or in shear.plain what the section resists without stirrups."),
         _ => None,
     }
 }

@@ -5,8 +5,8 @@
 use super::parts::{call, invalid};
 use engine_core::EResult;
 use engine_design::section::{
-    Bar, Bond, Concrete, Reduction, Section, SectionStrength, ServiceState, Shape, Steel,
-    StrainLimits, StrengthPoint,
+    Bar, Bond, Concrete, Core, Hoops, Reduction, Section, SectionStrength, ServiceState, Shape,
+    Steel, Stiffening, StrainLimits, StrengthPoint, Unconfined,
 };
 use pyo3::prelude::*;
 
@@ -34,6 +34,67 @@ fn tuples(bars: impl IntoIterator<Item = Bar>) -> Bars {
     bars.into_iter().map(|b| (b.area, b.y, b.z)).collect()
 }
 
+fn unconfined((strength, peak_strain, modulus): (f64, f64, f64)) -> Unconfined {
+    Unconfined {
+        strength,
+        peak_strain,
+        modulus,
+    }
+}
+
+/// Spacing, clear spacing, strength, and longitudinal area.
+type HoopValues = (f64, f64, f64, f64);
+
+fn pressures(py: Python<'_>, core: Core, values: HoopValues) -> PyResult<(f64, f64)> {
+    let (spacing, clear_spacing, strength, longitudinal) = values;
+    let hoops = Hoops {
+        core,
+        spacing,
+        clear_spacing,
+        strength,
+        longitudinal,
+    };
+    call(py, || hoops.pressures().map(|[y, z]| (y, z)))
+}
+
+/// Effective pressures from the diameter, the area of the bar, and whether it is a spiral.
+#[pyfunction]
+pub fn round_hoops(
+    py: Python<'_>,
+    core: (f64, f64, bool),
+    values: HoopValues,
+) -> PyResult<(f64, f64)> {
+    let (diameter, area, spiral) = core;
+    let core = Core::Circle {
+        diameter,
+        area,
+        spiral,
+    };
+    pressures(py, core, values)
+}
+
+/// Effective pressures from the sides and areas along y and z, and the gaps between bars.
+#[pyfunction]
+pub fn rectangular_hoops(
+    py: Python<'_>,
+    sides: [f64; 2],
+    areas: [f64; 2],
+    gaps: Vec<f64>,
+    values: HoopValues,
+) -> PyResult<(f64, f64)> {
+    pressures(py, Core::Rectangle { sides, areas, gaps }, values)
+}
+
+#[pyfunction]
+pub fn confined_strength(
+    py: Python<'_>,
+    concrete: (f64, f64, f64),
+    pressures: (f64, f64),
+) -> PyResult<f64> {
+    let pressures = [pressures.0, pressures.1];
+    call(py, || unconfined(concrete).confined_strength(pressures))
+}
+
 /// Curve from its kind and its values.
 fn concrete((kind, values): (String, Points)) -> EResult<Concrete> {
     match (kind.as_str(), values.as_slice()) {
@@ -42,6 +103,12 @@ fn concrete((kind, values): (String, Points)) -> EResult<Concrete> {
             Concrete::parabola(*strength, *peak, *exponent)
         }
         ("points", points) => Concrete::points(points),
+        ("confined", [(strength, peak), (modulus, last), (y, z)]) => {
+            unconfined((*strength, *peak, *modulus)).confined([*y, *z], *last)
+        }
+        ("cover", [(strength, peak), (modulus, spalling)]) => {
+            unconfined((*strength, *peak, *modulus)).cover(*spalling)
+        }
         _ => Err(invalid("Unknown concrete curve.")),
     }
 }
@@ -164,6 +231,24 @@ impl SectionParts {
         let inner = call(py, || self.inner.service_state(force))?;
         Ok(SectionState { inner })
     }
+    /// Mean strains and share of the cracked state.
+    fn mean_state(
+        &self,
+        py: Python<'_>,
+        force: [f64; 3],
+        stiffening: (f64, f64, f64),
+    ) -> PyResult<((f64, f64, f64), f64)> {
+        let (tensile_strength, persistence, shrinkage) = stiffening;
+        let stiffening = Stiffening {
+            tensile_strength,
+            persistence,
+            shrinkage,
+        };
+        let state = call(py, || self.inner.mean_state(force, &stiffening))?;
+        let [axial, y, z] = state.strains;
+        Ok(((axial, y, z), state.cracked))
+    }
+
     /// Spacing, stiffening, widths at the bar and at the face, ratio, cover, and diameter.
     #[allow(clippy::type_complexity)]
     fn cracks(
@@ -300,5 +385,8 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(section_circle, module)?)?;
     module.add_function(wrap_pyfunction!(bars_rectangle, module)?)?;
     module.add_function(wrap_pyfunction!(bars_circle, module)?)?;
+    module.add_function(wrap_pyfunction!(round_hoops, module)?)?;
+    module.add_function(wrap_pyfunction!(rectangular_hoops, module)?)?;
+    module.add_function(wrap_pyfunction!(confined_strength, module)?)?;
     Ok(())
 }

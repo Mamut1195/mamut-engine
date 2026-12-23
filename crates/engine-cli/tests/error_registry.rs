@@ -24,6 +24,7 @@ const FROZEN_DEFINITIONS: &[&str] = &[
     r#"{"id":"API-W-MODES-ADDED","exitCode":1,"outcome":"warning","description":"More modes than requested complete a group of equal ones.","introduced":"1.0.0","messageKey":"errors.API-W-MODES-ADDED"}"#,
     r#"{"id":"API-W-PDELTA-INERTIA","exitCode":1,"outcome":"warning","description":"P-Delta block inertia stability diagnostics require review.","introduced":"1.0.0","messageKey":"errors.API-W-PDELTA-INERTIA"}"#,
     r#"{"id":"API-W-PUSHOVER-STOPPED","exitCode":1,"outcome":"warning","description":"The pushover curve ends before its last target.","introduced":"1.0.0","messageKey":"errors.API-W-PUSHOVER-STOPPED"}"#,
+    r#"{"id":"API-W-UNCHECKED-SHEAR","exitCode":1,"outcome":"warning","description":"Some shear or torsion has nothing in the section to resist it, so it is not checked.","introduced":"1.0.0","messageKey":"errors.API-W-UNCHECKED-SHEAR"}"#,
     r#"{"id":"CLI-E-CANCELLED","exitCode":5,"outcome":"cancelled","description":"Execution was cancelled.","introduced":"1.0.0","messageKey":"errors.CLI-E-CANCELLED"}"#,
     r#"{"id":"CLI-E-DOCUMENT","exitCode":2,"outcome":"invalid_input","description":"Input document could not be read or parsed.","introduced":"1.0.0","messageKey":"errors.CLI-E-DOCUMENT"}"#,
     r#"{"id":"CLI-E-INTERNAL","exitCode":70,"outcome":"internal","description":"Execution or output I/O could not be completed.","introduced":"1.0.0","messageKey":"errors.CLI-E-INTERNAL"}"#,

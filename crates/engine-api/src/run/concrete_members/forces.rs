@@ -1,0 +1,130 @@
+//! Forces of a member in the finished results, in SI, and their diagrams.
+use super::*;
+use engine_design::member::Piece;
+
+/// Forces of one member in one place that act together.
+pub(super) struct Forces<'a> {
+    pub from: &'a str,
+    pub side: Option<&'static str>,
+    pub position: f64,
+    /// `[N, My, Mz]`; a spectrum has several that go with the same shear.
+    pub bending: Vec<[f64; 3]>,
+    pub shear: [f64; 2],
+    pub torsion: f64,
+}
+
+impl Forces<'_> {
+    /// Moment about local y or z and its derivative along the member, by equilibrium.
+    pub fn moment(&self, axis: usize) -> [f64; 2] {
+        let slope = [self.shear[1], -self.shear[0]];
+        [self.bending[0][axis + 1], slope[axis]]
+    }
+}
+
+/// `[N, My, Mz]` at a share of the way between two places, where the moments follow their
+/// shears; exact for loads that change linearly.
+pub(super) fn between(a: &Forces<'_>, b: &Forces<'_>, share: f64, distance: f64) -> [f64; 3] {
+    let s = share;
+    let moment = |axis: usize| {
+        let ([m, dm], [n, dn]) = (a.moment(axis), b.moment(axis));
+        let rest = 1.0 - s;
+        m * (1.0 + 2.0 * s) * rest * rest
+            + n * s * s * (3.0 - 2.0 * s)
+            + distance * s * rest * (dm * rest - dn * s)
+    };
+    let axial = a.bending[0][0] * (1.0 - s) + b.bending[0][0] * s;
+    [axial, moment(0), moment(1)]
+}
+
+/// Whether two places are the two sides of a jump and not a stretch.
+pub(super) fn jump(a: &Forces<'_>, b: &Forces<'_>) -> bool {
+    b.position - a.position <= 1e-9
+}
+
+/// Moment diagram of a member of some `length`, and the piece that ends at each place, or
+/// none at the start.
+pub(super) fn diagram(
+    found: &[Forces<'_>],
+    axis: usize,
+    length: f64,
+) -> (Vec<Piece>, Vec<Option<usize>>) {
+    let mut pieces: Vec<Piece> = Vec::with_capacity(found.len());
+    let mut ends = vec![None];
+    for pair in found.windows(2) {
+        let [a, b] = pair else { continue };
+        if !jump(a, b) {
+            let from = pieces.last().map_or(a.position * length, |p| p.to);
+            let to = b.position * length;
+            let middle = between(a, b, 0.5, to - from)[axis + 1];
+            pieces.push(Piece {
+                from,
+                to,
+                values: [a.moment(axis)[0], middle, b.moment(axis)[0]],
+            });
+        }
+        ends.push(pieces.len().checked_sub(1));
+    }
+    (pieces, ends)
+}
+
+/// Every place of a member in the case or combination called `name`.
+pub(super) fn forces<'a>(
+    document: &Value,
+    name: &'a str,
+    (id, index): (u32, usize),
+) -> Result<Vec<Forces<'a>>, Failure> {
+    let list = |key: &str| document[key].as_array().into_iter().flatten();
+    let cases = list("cases")
+        .filter(|c| c["case"] == name)
+        .map(|c| (c, None));
+    let combined = list("combinations")
+        .filter(|c| c["id"] == name)
+        .map(|c| (&c["results"], None));
+    let mut results: Vec<_> = cases.chain(combined).collect();
+    let mut sources = results.len();
+    for c in list("seismic_combinations").filter(|c| c["id"] == name) {
+        sources += 1;
+        results.push((&c["maximum"], Some("maximum")));
+        results.push((&c["minimum"], Some("minimum")));
+    }
+    let method = &document["methods"][0];
+    let apart = method == "timeHistory" && matches!(name, "maximum" | "minimum");
+    if sources != 1 || apart {
+        let why = if apart {
+            "has extremes that do not act together; use peak1, peak2…"
+        } else if sources == 0 {
+            "is not in the results"
+        } else {
+            "names more than one case or combination"
+        };
+        let message = format!("concrete_design: {name} {why}.");
+        return Err(EngineError::new("ENG-E-0003", message).into());
+    }
+    let number = |v: &Value| v.as_f64().unwrap_or(0.0);
+    let mut found = Vec::new();
+    for (case, side) in results {
+        // Every list of members has the order of the model; some cases have none.
+        let m = &case["members"][index];
+        if m["id"] == id {
+            for station in m["stations"].as_array().into_iter().flatten() {
+                let position = number(&station["position"]);
+                let f = [0, 1, 2, 3, 4, 5].map(|i| number(&station["forces_local"][i]));
+                let rows = station["concurrent"].as_array().into_iter().flatten();
+                let mut bending: Vec<_> =
+                    rows.map(|row| [0, 1, 2].map(|i| number(&row[i]))).collect();
+                if bending.is_empty() {
+                    bending.push([f[0], f[4], f[5]]);
+                }
+                found.push(Forces {
+                    from: name,
+                    side,
+                    position,
+                    bending,
+                    shear: [f[1], f[2]],
+                    torsion: f[3],
+                });
+            }
+        }
+    }
+    Ok(found)
+}

@@ -4,7 +4,7 @@ import typing
 import unittest
 
 import mamut_engine as engine
-from mamut_engine import elements, linalg, materials, sections, shear, soils, units
+from mamut_engine import elements, linalg, materials, member, sections, shear, soils, units
 
 
 def entries(dense):
@@ -138,6 +138,55 @@ class PartsTest(unittest.TestCase):
         mean = 0.5 * 2e6 * (b * 0.1 + ratio * area) / (area * 200e9)
         self.close(cracks.width.bar, cracks.spacing * (strain - mean))
         self.assertIsNone(section.cracks(section.service_state((-1e6, 0, 0)), bond))
+
+    def test_confined_core_and_mean_strains(self):
+        """Ejemplo de Mander, Priestley y Park: 30 MPa con 2,7 y 5,1 MPa da 49,5 MPa."""
+        plain = {"strength": 30e6, "peak_strain": 0.002, "E": 27e9}
+        # Sin arcos entre cercos ni entre barras, la presión es fuerza entre superficie.
+        hoops = sections.rectangular_hoops(
+            width=0.3, height=0.5, area_along_width=5.1e6 * 0.05 / 420e6,
+            area_along_height=2.7e6 * 0.03 / 420e6, gaps=[1e-6], spacing=0.1,
+            clear_spacing=0, fy=420e6, longitudinal_area=1e-9)
+        self.close(hoops.pressures[0], 2.7e6, 1e-6)
+        self.close(hoops.pressures[1], 5.1e6, 1e-6)
+        strength = sections.confined_strength(**plain, hoops=hoops)
+        self.close(strength, 49.5e6, 3e-3)
+        spiral, rings = (sections.round_hoops(
+            diameter=0.4, area=79e-6, spacing=0.1, clear_spacing=0.09, fy=420e6,
+            longitudinal_area=1e-9, spiral=kind).pressures[0] for kind in (True, False))
+        self.close(rings / spiral, 1 - 0.09 / 0.8, 1e-6)
+        column = sections.Section(
+            sections.rectangle(width=0.4, height=0.6),
+            sections.concrete_cover(**plain, spalling_strain=0.005),
+        ).with_region(sections.rectangle(width=0.3, height=0.5), sections.concrete_confined(
+            **plain, hoops=hoops, last_strain=0.03)
+        ).with_bars([sections.Bar(1e-9, 0, 0)], sections.steel(E=200e9, fy=420e6))
+        peak = 0.002 * (1 + 5 * (strength / 30e6 - 1))
+        self.close(column.strength(crushing=peak).pure_compression, -0.15 * strength, 1e-5)
+        # Sin fisuras, la curvatura es M / EI; muy fisurada y sin ayuda, la de la fisura.
+        beam = sections.Section(
+            sections.rectangle(width=0.3, height=0.6), sections.concrete_linear(25e9),
+        ).with_bars([sections.Bar(1.5e-3, -0.24, 0)], sections.steel_linear(25e9))
+        whole = beam.mean_state((0, 0, 1e4), sections.Stiffening(2.5e6, 1))
+        self.close(whole.strains[2], 1e4 / (25e9 * 5.4e-3), 1e-8)
+        self.assertEqual(whole.cracked, 0)
+        mean = beam.mean_state((0, 0, 2e5), sections.Stiffening(2.5e6, 0))
+        self.close(mean.strains[2], beam.service_state((0, 0, 2e5)).strains[2], 1e-8)
+
+    def test_whole_member(self):
+        """Flecha 5 q L⁴ / 384 EI y columna con momento constante, M / cos(k L / 2)."""
+        # κ = q x (L − x) / 2 EI, con q / EI = 1 y L = 6.
+        curve = [member.Piece(0, 3, (0, 3.375, 4.5)), member.Piece(3, 6, (4.5, 3.375, 0))]
+        self.close(member.deflections(curve)[1], -5 * 6**4 / 384)
+        self.close(member.deflections([member.Piece(0, 2, (1, 1, 1))], "start")[-1], 2)
+        column = member.Slender(length=4, stiffness=2e7, compression=3e6, bow=0.01)
+        halves = [member.Piece(0, 2, (1e4,) * 3), member.Piece(2, 4, (1e4,) * 3)]
+        k = math.sqrt(3e6 / 2e7)
+        self.close(1e4 + column.moments(halves)[0].end, 1e4 / math.cos(2 * k), 1e-7)
+        self.close(column.buckling_load, math.pi**2 * 2e7 / 16)
+        self.close(column.bow_moment(2), 3e4 / (1 - 3e6 / column.buckling_load))
+        with self.assertRaises(engine.AnalysisError):
+            member.Slender(4, 2e7, 2e7).moments(halves)
 
     def test_shear_and_torsion(self):
         """Celosía con cot 2: una fisura sobre un brazo de 0,5 m mide 1 m y cruza 10 estribos."""

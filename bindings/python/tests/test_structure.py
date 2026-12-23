@@ -616,6 +616,26 @@ class ConcreteDesign(unittest.TestCase):
             self.assertGreater(crack.value, 0)
             self.assertEqual(found.unresisted, engine.Unresisted((0, 0), 0))
 
+    def test_chosen_bars_and_deflection(self):
+        """Opciones, resistencia sin estribos y flecha de la viga del ejemplo."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "concrete-reinforcement.json").read_text())
+        found = engine.run(document)
+        beam, (girder, *_) = found.concrete_members[-1], found.concrete_deflections
+        chosen, plain = beam.chosen, beam.plain
+        assert chosen and plain and beam.crack_width
+        self.assertTrue(chosen.enough)
+        self.assertLessEqual(beam.crack_width.value, 0.4e-3)
+        self.assertAlmostEqual(chosen.bar_area, sum(b.area * b.count for b in chosen.bars))
+        self.assertEqual([s.web for s in chosen.stirrups], ["z"])
+        assert plain.shear and plain.torsion is not None
+        self.assertAlmostEqual(
+            plain.value, abs(plain.shear[0]) / 60e3 + abs(plain.torsion) / 4e3)
+        self.assertEqual((girder.id, girder.source, girder.length), ("girder", "dead", 6))
+        self.assertAlmostEqual(girder.position, 3)
+        self.assertLess(girder.deflection[1], 0)
+        self.assertGreater(girder.cracked, 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

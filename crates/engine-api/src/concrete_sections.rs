@@ -8,11 +8,16 @@ use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
 use engine_design::section::{
-    Bar, Bond, Concrete, Reduction, Section, SectionStrength, Shape, Steel, StrainLimits,
+    Bar, Bond, Concrete, Core, Hoops, Reduction, Section, SectionStrength, Shape, Steel,
+    Stiffening, StrainLimits, Unconfined,
 };
 use engine_design::shear::{combined, combined_both, Combined, Side, Stirrups, Struts, Tube, Web};
 use serde::Deserialize;
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
+
+/// Most sections that the options of the bars can make.
+const MAX_CHOICES: usize = 10_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +29,9 @@ pub(crate) struct Options {
     /// Only with a structure.
     #[serde(default)]
     pub members: Vec<Object<crate::concrete_members::Check>>,
+    /// Only with a structure.
+    #[serde(default)]
+    pub deflections: Vec<Object<crate::concrete_deflections::Beam>>,
 }
 
 /// One material for the two checks: `curve` for strength and `service_modulus` for service.
@@ -52,6 +60,46 @@ enum ConcreteCurve {
     },
     Points {
         points: Vec<(f64, f64)>,
+    },
+    /// Cover without `hoops`, which spalls at `last_strain`; confined core with them.
+    Mander {
+        strength: f64,
+        peak_strain: f64,
+        modulus: f64,
+        last_strain: f64,
+        #[serde(default, deserialize_with = "optional")]
+        hoops: Option<Object<HoopsInput>>,
+    },
+}
+
+/// Hoops around a core, measured between their center lines.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HoopsInput {
+    core: Object<CoreInput>,
+    spacing: f64,
+    clear_spacing: f64,
+    strength: f64,
+    longitudinal_area: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum CoreInput {
+    Circle {
+        diameter: f64,
+        area: f64,
+    },
+    Spiral {
+        diameter: f64,
+        area: f64,
+    },
+    Rectangle {
+        width: f64,
+        height: f64,
+        area_along_width: f64,
+        area_along_height: f64,
+        gaps: Vec<f64>,
     },
 }
 
@@ -114,13 +162,33 @@ struct Region {
     concrete: String,
 }
 
-/// Equal bars of one steel; `area` is that of each one.
+/// Equal bars of one steel, or the `options` among which the engine chooses.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Bars {
     steel: String,
+    #[serde(default, deserialize_with = "optional")]
+    area: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    layout: Option<Object<Layout>>,
+    #[serde(default)]
+    options: Vec<Object<BarOption>>,
+}
+
+/// `area` is that of each bar.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BarOption {
     area: f64,
     layout: Object<Layout>,
+}
+
+/// Which of the options a section has: one per group of bars, and one of stirrups that all
+/// its webs share, because they are parts of the same hoops.
+#[derive(Clone, Default)]
+pub(crate) struct Choice {
+    pub bars: Vec<usize>,
+    pub stirrups: usize,
 }
 
 #[derive(Deserialize)]
@@ -183,8 +251,23 @@ pub(crate) struct ServiceInput {
     pub cracks: Option<Object<Cracks>>,
     #[serde(default, deserialize_with = "optional")]
     pub bond: Option<Object<BondInput>>,
+    /// Largest crack width that an option of the bars can have, m.
+    #[serde(default, deserialize_with = "optional")]
+    pub widest_crack: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub curvature: Option<Object<CurvatureInput>>,
     #[serde(default)]
     pub demands: Vec<Object<Demand>>,
+}
+
+/// Concrete between cracks and its shrinkage, for the mean strains of the section.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CurvatureInput {
+    tensile_strength: f64,
+    persistence: f64,
+    #[serde(default)]
+    shrinkage: f64,
 }
 
 /// Factors that give the spacing of the cracks and the strain between them.
@@ -223,7 +306,10 @@ pub(crate) struct WebInput {
     /// Limits between which the engine takes the cotangent that resists most.
     #[serde(default, deserialize_with = "optional")]
     strut_cot_range: Option<[f64; 2]>,
-    stirrups: Object<StirrupInput>,
+    #[serde(default, deserialize_with = "optional")]
+    stirrups: Option<Object<StirrupInput>>,
+    #[serde(default)]
+    stirrup_options: Vec<Object<StirrupInput>>,
     #[serde(default, deserialize_with = "optional")]
     torsion: Option<Object<TorsionInput>>,
     #[serde(default)]
@@ -240,8 +326,22 @@ pub(crate) struct ShearInput {
     z: Option<String>,
     #[serde(default, deserialize_with = "optional")]
     exponent: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    plain: Option<Object<Plain>>,
     #[serde(default)]
     pub demands: Vec<Object<ShearDemand>>,
+}
+
+/// What the section resists without stirrups, N and N·m, where it has no web or tube.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plain {
+    #[serde(default, deserialize_with = "optional")]
+    y: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    z: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    torsion: Option<f64>,
 }
 
 /// Forces of the analysis, with any sign.
@@ -302,6 +402,8 @@ pub(crate) struct ShearParts {
     sides: [Option<WebParts>; 2],
     tube: Option<Tube>,
     exponent: f64,
+    /// Strength without stirrups to `[Vy, Vz, T]`.
+    plain: [Option<f64>; 3],
 }
 
 impl ShearParts {
@@ -318,17 +420,33 @@ impl ShearParts {
         match [side(0), side(1)] {
             [Some(y), Some(z)] => combined_both([&y, &z], torsion, self.exponent),
             [Some(s), None] | [None, Some(s)] => combined(&s.web, &s.stirrups, s.shear, torsion),
-            [None, None] => Err(invalid("`shear` needs a web along y or z.")),
+            [None, None] => Ok(Combined {
+                stirrups: 0.0,
+                struts: 0.0,
+                longitudinal: 0.0,
+            }),
         }
     }
 
-    /// The part of `[Vy, Vz, T]` that no web resists, in magnitude.
+    pub fn has_webs(&self) -> bool {
+        self.sides.iter().any(Option::is_some)
+    }
+
+    /// Share of the strength without stirrups, adding those of each force; `None` when the
+    /// section gives no such strength.
+    pub fn plain_usage(&self, [vy, vz]: [f64; 2], torsion: f64) -> Option<f64> {
+        let shares = [vy, vz, torsion].into_iter().zip(self.plain);
+        let shares = shares.filter_map(|(force, strength)| Some(force.abs() / strength?));
+        self.plain.iter().any(Option::is_some).then(|| shares.sum())
+    }
+
+    /// The part of `[Vy, Vz, T]` that nothing in the section resists, in magnitude.
     pub fn unresisted(&self, [vy, vz]: [f64; 2], torsion: f64) -> [f64; 3] {
         let left = |value: f64, resisted: bool| if resisted { 0.0 } else { value.abs() };
         [
-            left(vy, self.sides[0].is_some()),
-            left(vz, self.sides[1].is_some()),
-            left(torsion, self.tube.is_some()),
+            left(vy, self.sides[0].is_some() || self.plain[0].is_some()),
+            left(vz, self.sides[1].is_some() || self.plain[1].is_some()),
+            left(torsion, self.tube.is_some() || self.plain[2].is_some()),
         ]
     }
 }
@@ -366,6 +484,55 @@ impl ConcreteCurve {
                 exponent,
             } => Concrete::parabola(*strength, *peak_strain, *exponent),
             Self::Points { points } => Concrete::points(points),
+            Self::Mander {
+                strength,
+                peak_strain,
+                modulus,
+                last_strain,
+                hoops,
+            } => {
+                let plain = Unconfined {
+                    strength: *strength,
+                    peak_strain: *peak_strain,
+                    modulus: *modulus,
+                };
+                match hoops {
+                    Some(Object(h)) => plain.confined(h.build().pressures()?, *last_strain),
+                    None => plain.cover(*last_strain),
+                }
+            }
+        }
+    }
+}
+
+impl HoopsInput {
+    fn build(&self) -> Hoops {
+        let round = |diameter: &f64, area: &f64, spiral| Core::Circle {
+            diameter: *diameter,
+            area: *area,
+            spiral,
+        };
+        let core = match &self.core.0 {
+            CoreInput::Circle { diameter, area } => round(diameter, area, false),
+            CoreInput::Spiral { diameter, area } => round(diameter, area, true),
+            CoreInput::Rectangle {
+                width,
+                height,
+                area_along_width,
+                area_along_height,
+                gaps,
+            } => Core::Rectangle {
+                sides: [*height, *width],
+                areas: [*area_along_height, *area_along_width],
+                gaps: gaps.clone(),
+            },
+        };
+        Hoops {
+            core,
+            spacing: self.spacing,
+            clear_spacing: self.clear_spacing,
+            strength: self.strength,
+            longitudinal: self.longitudinal_area,
         }
     }
 }
@@ -405,19 +572,117 @@ impl Input {
         let p = self.shape.0.build()?.properties();
         Ok([p.iy, p.iz])
     }
+
+    /// How many options each group of bars has; one that is fixed has one.
+    pub fn bar_options(&self) -> Vec<usize> {
+        let count = |b: &Object<Bars>| b.0.options.len().max(1);
+        self.bars.iter().map(count).collect()
+    }
+
+    pub fn stirrup_options(&self) -> usize {
+        let counts = self.webs.iter().map(|w| w.0.stirrup_options.len());
+        counts.fold(1, usize::max)
+    }
+
+    /// Whether it has forces of its own to compare.
+    pub fn has_demands(&self) -> bool {
+        let strength = self.strength.iter().any(|s| !s.0.demands.is_empty());
+        let service = self.service.iter().any(|s| !s.0.demands.is_empty());
+        let shear = self.shear.iter().any(|s| !s.0.demands.is_empty());
+        strength || service || shear || self.webs.iter().any(|w| !w.0.demands.is_empty())
+    }
+
+    pub fn has_options(&self) -> bool {
+        let stirrups = self.webs.iter().any(|w| !w.0.stirrup_options.is_empty());
+        stirrups || self.bars.iter().any(|b| !b.0.options.is_empty())
+    }
+
+    /// Area of the bars of an option of one group, m².
+    pub fn bar_area(&self, group: usize, option: usize) -> EResult<f64> {
+        let bars = self.bars[group].0.build(option)?;
+        Ok(bars.iter().map(|b| b.area).sum())
+    }
+
+    /// Area of the stirrups over their spacing with an option, adding all the webs, m.
+    pub fn stirrup_area(&self, option: usize) -> EResult<f64> {
+        let one = |w: &Object<WebInput>| w.0.stirrups(option).map(|s| s.area / s.spacing);
+        self.webs.iter().map(one).sum()
+    }
+
+    /// What a choice puts in each group and web that has options.
+    pub fn describe(&self, choice: &Choice) -> EResult<Value> {
+        let (mut bars, mut stirrups) = (vec![], vec![]);
+        for (group, (Object(b), &option)) in self.bars.iter().zip(&choice.bars).enumerate() {
+            if !b.options.is_empty() {
+                let placed = b.build(option)?;
+                bars.push(json!({"group": group, "option": option,
+                    "area": placed.first().map_or(0.0, |b| b.area), "count": placed.len()}));
+            }
+        }
+        for Object(web) in &self.webs {
+            if !web.stirrup_options.is_empty() {
+                let s = web.stirrups(choice.stirrups)?;
+                stirrups.push(
+                    json!({"web": web.id, "option": choice.stirrups, "area": s.area,
+                    "legs": s.legs, "spacing": s.spacing}),
+                );
+            }
+        }
+        Ok(json!({"bars": bars, "stirrups": stirrups}))
+    }
+
+    fn check_options(&self) -> EResult<()> {
+        for Object(b) in &self.bars {
+            let fixed = [b.area.is_some(), b.layout.is_some()];
+            if fixed != [b.options.is_empty(); 2] {
+                return Err(invalid(
+                    "Each group of bars needs `area` and `layout`, or `options`.",
+                ));
+            }
+        }
+        let count = self.stirrup_options();
+        for Object(web) in &self.webs {
+            if web.stirrups.is_some() != web.stirrup_options.is_empty() {
+                return Err(invalid(format!(
+                    "Web {}: it needs one of `stirrups` and `stirrup_options`.",
+                    web.id
+                )));
+            }
+            if !web.stirrup_options.is_empty() && web.stirrup_options.len() != count {
+                return Err(invalid(
+                    "The webs share their hoops: they need the same number of `stirrup_options`.",
+                ));
+            }
+        }
+        let mut groups = self.bar_options().into_iter();
+        let sections = groups.try_fold(1, |all: usize, n| all.checked_mul(n));
+        if sections.is_none_or(|n| n > MAX_CHOICES) {
+            return Err(invalid(format!(
+                "The options of the bars make more than {MAX_CHOICES} sections."
+            )));
+        }
+        let widest = self.service.as_ref().and_then(|s| s.0.widest_crack);
+        if widest.is_some_and(|w| w <= 0.0) {
+            return Err(invalid("`widest_crack` must be strictly positive."));
+        }
+        if widest.is_some() && self.bars.iter().all(|b| b.0.options.is_empty()) {
+            return Err(invalid("`widest_crack` needs `options` in the bars."));
+        }
+        Ok(())
+    }
 }
 
 impl Bars {
-    fn build(&self) -> EResult<Vec<Bar>> {
-        match &self.layout.0 {
-            Layout::Points { points } => Ok(points
-                .iter()
-                .map(|&[y, z]| Bar {
-                    area: self.area,
-                    y,
-                    z,
-                })
-                .collect()),
+    fn build(&self, option: usize) -> EResult<Vec<Bar>> {
+        let (area, layout) = match (&self.layout, self.options.get(option)) {
+            (_, Some(Object(o))) => (o.area, &o.layout.0),
+            (Some(Object(layout)), None) => (self.area.unwrap_or(0.0), layout),
+            _ => return Err(invalid("A group of bars has no such option.")),
+        };
+        match layout {
+            Layout::Points { points } => {
+                Ok(points.iter().map(|&[y, z]| Bar { area, y, z }).collect())
+            }
             Layout::Rectangle {
                 width,
                 height,
@@ -426,18 +691,11 @@ impl Bars {
                 along_height,
             } => {
                 bounded(along_width.saturating_add(*along_height))?;
-                Bar::rectangle(
-                    *width,
-                    *height,
-                    *cover,
-                    *along_width,
-                    *along_height,
-                    self.area,
-                )
+                Bar::rectangle(*width, *height, *cover, *along_width, *along_height, area)
             }
             Layout::Circle { radius, count } => {
                 bounded(*count)?;
-                Bar::circle(*radius, *count, self.area)
+                Bar::circle(*radius, *count, area)
             }
         }
     }
@@ -505,7 +763,21 @@ impl ServiceInput {
         })
     }
 
+    pub fn stiffening(&self) -> Option<Stiffening> {
+        self.curvature.as_ref().map(|Object(c)| Stiffening {
+            tensile_strength: c.tensile_strength,
+            persistence: c.persistence,
+            shrinkage: c.shrinkage,
+        })
+    }
+
     fn check(&self, section: &Section) -> EResult<()> {
+        if let Some(stiffening) = self.stiffening() {
+            stiffening.check()?;
+        }
+        if self.widest_crack.is_some() && self.cracks.is_none() && self.bond.is_none() {
+            return Err(invalid("`widest_crack` needs `cracks` or `bond`."));
+        }
         if section.bars().len() == 0 {
             return Err(invalid("The section needs at least one bar."));
         }
@@ -525,13 +797,20 @@ impl ServiceInput {
 }
 
 impl WebInput {
-    fn build(&self, shape: &Shape) -> EResult<WebParts> {
-        let StirrupInput {
-            area,
-            legs,
-            spacing,
-            strength,
-        } = self.stirrups.0;
+    fn stirrups(&self, option: usize) -> EResult<Stirrups> {
+        let options = self.stirrup_options.get(option);
+        let Object(s) = options
+            .or(self.stirrups.as_ref())
+            .ok_or_else(|| invalid("A web has no such option of stirrups."))?;
+        Ok(Stirrups {
+            area: s.area,
+            legs: s.legs,
+            spacing: s.spacing,
+            strength: s.strength,
+        })
+    }
+
+    fn build(&self, shape: &Shape, option: usize) -> EResult<WebParts> {
         let torsion = match &self.torsion {
             Some(Object(t)) => Some(Torsion {
                 tube: Tube::inside(shape, t.thickness)?,
@@ -561,12 +840,7 @@ impl WebInput {
                     cot,
                 },
             },
-            stirrups: Stirrups {
-                area,
-                legs,
-                spacing,
-                strength,
-            },
+            stirrups: self.stirrups(option)?,
             torsion,
         };
         if let Some(range) = range {
@@ -619,16 +893,38 @@ impl ShearInput {
                 ));
             }
         }
+        let tube = tubes[0].or(tubes[1]);
+        let plain = self
+            .plain
+            .as_ref()
+            .map_or([None; 3], |Object(p)| [p.y, p.z, p.torsion]);
+        if plain.iter().flatten().any(|v| *v <= 0.0) {
+            return Err(invalid("Strengths in `plain` must be strictly positive."));
+        }
+        let taken = [sides[0].is_some(), sides[1].is_some(), tube.is_some()];
+        if plain
+            .iter()
+            .zip(taken)
+            .any(|(p, taken)| p.is_some() && taken)
+        {
+            return Err(invalid(
+                "`plain` is only for shear without a web and torsion without a tube.",
+            ));
+        }
+        if !taken.contains(&true) && plain == [None; 3] {
+            return Err(invalid("`shear` needs `y`, `z`, or `plain`."));
+        }
         let parts = ShearParts {
             sides,
-            tube: tubes[0].or(tubes[1]),
+            tube,
             exponent,
+            plain,
         };
         parts.usage([0.0; 2], 0.0)?;
         for Object(d) in &self.demands {
             if parts.unresisted(d.shear, d.torsion) != [0.0; 3] {
                 return Err(invalid(format!(
-                    "Demand {} of `shear` has a force that no web resists.",
+                    "Demand {} of `shear` has a force that nothing in the section resists.",
                     d.id
                 )));
             }
@@ -638,12 +934,13 @@ impl ShearInput {
 }
 
 impl Options {
-    pub fn build(&self, input: &Input) -> EResult<Built> {
-        self.build_parts(input)
+    /// The section with one choice among its options.
+    pub fn build(&self, input: &Input, choice: &Choice) -> EResult<Built> {
+        self.build_parts(input, choice)
             .map_err(within(format!("Section {}", input.id)))
     }
 
-    fn build_parts(&self, input: &Input) -> EResult<Built> {
+    fn build_parts(&self, input: &Input, choice: &Choice) -> EResult<Built> {
         let shape = input.shape.0.build()?;
         let section = |service: bool| {
             let concrete = |id: &str| {
@@ -669,8 +966,9 @@ impl Options {
                 section =
                     section.with_region(region.shape.0.build()?, concrete(&region.concrete)?)?;
             }
-            for Object(bars) in &input.bars {
-                section = section.with_bars(bars.build()?, steel(&bars.steel)?)?;
+            for (i, Object(bars)) in input.bars.iter().enumerate() {
+                let option = choice.bars.get(i).copied().unwrap_or(0);
+                section = section.with_bars(bars.build(option)?, steel(&bars.steel)?)?;
             }
             Ok::<_, EngineError>(if input.centered {
                 section.centered()
@@ -678,8 +976,10 @@ impl Options {
                 section
             })
         };
-        let web =
-            |w: &Object<WebInput>| w.0.build(&shape).map_err(within(format!("web {}", w.0.id)));
+        let web = |w: &Object<WebInput>| {
+            let built = w.0.build(&shape, choice.stirrups);
+            built.map_err(within(format!("web {}", w.0.id)))
+        };
         let webs = input.webs.iter().map(web).collect::<EResult<Vec<_>>>()?;
         let shear = match &input.shear {
             Some(Object(s)) => Some(s.build(&input.webs, &webs)?),
@@ -711,9 +1011,13 @@ impl Options {
             return Err(invalid("The method needs at least one section."));
         }
         for Object(section) in &self.sections {
-            if section.strength.is_none() && section.service.is_none() && section.webs.is_empty() {
+            if section.strength.is_none()
+                && section.service.is_none()
+                && section.webs.is_empty()
+                && section.shear.is_none()
+            {
                 return Err(invalid(format!(
-                    "Section {}: it needs `strength`, `service`, or `webs`.",
+                    "Section {}: it needs `strength`, `service`, `webs`, or `shear`.",
                     section.id
                 )));
             }
@@ -721,7 +1025,21 @@ impl Options {
                 &format!("web in section {}:", section.id),
                 section.webs.iter().map(|w| &w.0.id),
             )?;
-            self.build(section)?;
+            let place = within(format!("Section {}", section.id));
+            section.check_options().map_err(place)?;
+            // Every option once; the others stay at their last one.
+            let groups = section.bar_options();
+            let most = groups
+                .iter()
+                .copied()
+                .fold(section.stirrup_options(), usize::max);
+            for i in 0..most {
+                let choice = Choice {
+                    bars: groups.iter().map(|n| i.min(n - 1)).collect(),
+                    stirrups: i.min(section.stirrup_options() - 1),
+                };
+                self.build(section, &choice)?;
+            }
         }
         Ok(())
     }
@@ -729,7 +1047,7 @@ impl Options {
     /// Rows that the results will have, for the limit on their memory.
     pub fn rows(&self) -> usize {
         let count = |Object(s): &Object<Input>| {
-            let bars = s.bars.iter().map(|b| match &b.0.layout.0 {
+            let rows = |layout: &Layout| match layout {
                 Layout::Points { points } => points.len(),
                 Layout::Rectangle {
                     along_width,
@@ -737,6 +1055,11 @@ impl Options {
                     ..
                 } => along_width.saturating_add(*along_height).saturating_mul(2),
                 Layout::Circle { count, .. } => *count,
+            };
+            let bars = s.bars.iter().map(|Object(b)| {
+                let options = b.options.iter().map(|o| rows(&o.0.layout.0));
+                let fixed = b.layout.iter().map(|l| rows(&l.0));
+                options.chain(fixed).max().unwrap_or(0)
             });
             let bars = bars.fold(1, usize::saturating_add);
             let strength = s.strength.as_ref().map_or(0, |s| {
@@ -779,10 +1102,19 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             "concreteSections requires an empty structural model, cases, and combinations.",
         ));
     }
-    if !options.0.members.is_empty() {
+    if !options.0.members.is_empty() || !options.0.deflections.is_empty() {
         return Err(invalid(
-            "`members` needs a structure: use `concrete_design` with another analysis.",
+            "`members` and `deflections` need a structure: use `concrete_design` with another analysis.",
         ));
     }
-    options.0.validate()
+    options.0.validate()?;
+    for Object(section) in &options.0.sections {
+        if section.has_options() && !section.has_demands() {
+            return Err(invalid(format!(
+                "Section {}: without demands there is nothing to choose its options.",
+                section.id
+            )));
+        }
+    }
+    Ok(())
 }

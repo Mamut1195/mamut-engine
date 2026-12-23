@@ -174,7 +174,7 @@ impl Section {
 }
 
 /// Solves a symmetric system of three unknowns with moments and curvatures scaled by `size`.
-fn solve(k: [[Real; 3]; 3], b: [Real; 3], size: Real) -> Option<[Real; 3]> {
+pub(super) fn solve(k: [[Real; 3]; 3], b: [Real; 3], size: Real) -> Option<[Real; 3]> {
     let scale = [1.0, 1.0 / size, 1.0 / size];
     let mut a = [[0.0; 4]; 3];
     let mut largest: Real = 0.0;

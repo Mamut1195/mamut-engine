@@ -8,6 +8,8 @@
 mod unwind;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod member;
+#[cfg(not(target_arch = "wasm32"))]
 mod parts;
 #[cfg(not(target_arch = "wasm32"))]
 mod sections;
@@ -391,6 +393,7 @@ mod python {
         module.add_function(wrap_pyfunction!(prepare, module)?)?;
         module.add_class::<NativePrepared>()?;
         super::parts::register(module)?;
+        super::member::register(module)?;
         super::sections::register(module)?;
         super::shear::register(module)?;
         Ok(())

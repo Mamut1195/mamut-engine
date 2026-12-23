@@ -1,6 +1,7 @@
 //! Runs `concreteSections` and writes its results.
+use super::concrete_choice::{choose, cracks_fit, every, within_limit};
 use super::*;
-use crate::concrete_sections::{within, Built, Demand, Input, ServiceInput, StrengthInput};
+use crate::concrete_sections::{within, Demand, Input, Options, ServiceInput, StrengthInput};
 use crate::concrete_sections::{WebInput, WebParts};
 use crate::{analysis_input::Analysis, input::Object};
 use engine_design::section::{Section, SectionStrength, StrengthPoint};
@@ -25,19 +26,61 @@ pub(crate) fn execute(
     };
     let mut found = Vec::with_capacity(options.sections.len());
     for Object(input) in &options.sections {
-        found.push(section(input, &options.build(input)?, cancel)?);
+        found.push(section(options, input, cancel)?);
     }
     step(cancel, progress, "concreteSections", total - 1, total)?;
     document["concrete_sections"] = json!(found);
     Ok(())
 }
 
+/// A section alone, against its own demands.
 pub(super) fn section(
+    options: &Options,
     input: &Input,
-    built: &Built,
     cancel: &CancelToken,
 ) -> Result<Value, Failure> {
     let mut result = json!({"id": input.id});
+    if input.has_options() && !input.has_demands() {
+        return Ok(result); // The members that have it choose.
+    }
+    let bending: Vec<_> = input.strength.iter().flat_map(|s| &s.0.demands).collect();
+    let in_service = input.service.as_ref().map(|s| &s.0);
+    let cracking: Vec<_> = in_service.iter().flat_map(|s| &s.demands).collect();
+    let (mut bent, mut cracked) = (0, 0);
+    let chosen = choose(
+        options,
+        input,
+        cancel,
+        |parts| {
+            let mut used = Vec::new();
+            for (Object(w), parts) in input.webs.iter().zip(&parts.webs) {
+                for Object(d) in &w.demands {
+                    let tube = parts.torsion.as_ref().map(|t| (&t.tube, d.torsion));
+                    used.push(combined(&parts.web, &parts.stirrups, d.shear, tube)?);
+                }
+            }
+            if let (Some(Object(asked)), Some(parts)) = (&input.shear, &parts.shear) {
+                for Object(d) in &asked.demands {
+                    used.push(parts.usage(d.shear, d.torsion)?);
+                }
+            }
+            Ok(used.iter().all(|u| u.stirrups.max(u.struts) <= 1.0))
+        },
+        |parts| {
+            let resists = every(&bending, &mut bent, |Object(d)| match &parts.strength {
+                Some(section) => within_limit(section.utilization(d.force), 1.0),
+                None => Ok(true),
+            })?;
+            Ok(resists
+                && every(&cracking, &mut cracked, |Object(d)| {
+                    cracks_fit(in_service, parts, d.force)
+                })?)
+        },
+    )?;
+    if let Some(record) = chosen.record {
+        result["chosen"] = record;
+    }
+    let built = chosen.parts;
     if let (Some(Object(asked)), Some(section)) = (&input.strength, &built.strength) {
         result["strength"] = strength(&input.id, asked, section, cancel)?;
     }
@@ -53,7 +96,11 @@ pub(super) fn section(
         let mut demands = Vec::with_capacity(asked.demands.len());
         for Object(d) in &asked.demands {
             let used = parts.usage(d.shear, d.torsion)?;
-            demands.push(usage(&d.id, &used));
+            let mut record = usage(&d.id, &used);
+            if let Some(share) = parts.plain_usage(d.shear, d.torsion) {
+                record["plain"] = json!(share);
+            }
+            demands.push(record);
         }
         result["shear"] = json!({ "demands": demands });
     }
@@ -137,6 +184,10 @@ fn service(
                     "stiffening": cracks.stiffening, "ratio": cracks.ratio,
                     "cover": cracks.cover, "diameter": cracks.diameter});
             }
+        }
+        if let Some(stiffening) = asked.stiffening() {
+            let mean = section.mean_state(demand.force, &stiffening).map_err(&at)?;
+            record["mean"] = json!({"strains": mean.strains, "cracked": mean.cracked});
         }
         demands.push(record);
     }

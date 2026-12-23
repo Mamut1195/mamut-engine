@@ -15,7 +15,8 @@ misma fila de units, por ejemplo m, kN, kPa y kN·m.
     column.strength(crushing=0.003).utilization((-1.5e6, 60e3, 150e3))  # hasta 1, resiste
 
 Otra llamada a with_bars añade barras de otro acero, y with_region pone otro hormigón en una
-parte. Cortante y torsión están en mamut_engine.shear.
+parte. Cortante y torsión están en mamut_engine.shear; flechas y esbeltez de la barra entera, en
+mamut_engine.member.
 """
 from __future__ import annotations
 
@@ -72,7 +73,7 @@ class StrengthPoint:
 
 @dataclass(frozen=True)
 class Concrete:
-    """Curva del hormigón comprimido; se crea con concrete_block, _parabola o _points."""
+    """Curva del hormigón comprimido; se crea con las funciones concrete_."""
 
     kind: str
     values: tuple[tuple[float, float], ...]
@@ -166,6 +167,59 @@ def concrete_points(points: Iterable[Sequence[float]]) -> Concrete:
     return Concrete("points", tuple(_pairs(points)))
 
 
+@dataclass(frozen=True)
+class Hoops:
+    """Estribos que confinan un núcleo; se crean con round_hoops o rectangular_hoops.
+
+    pressures: presión efectiva sobre el núcleo a lo largo de y y de z."""
+
+    pressures: tuple[float, float]
+
+
+def round_hoops(*, diameter: float, area: float, spacing: float, clear_spacing: float,
+                fy: float, longitudinal_area: float, spiral: bool = False) -> Hoops:
+    """Aros circulares, o una espiral, medidos entre ejes; area es la de la barra.
+
+    spacing y clear_spacing: separación a lo largo de la barra, entre ejes y libre.
+    longitudinal_area: área de las barras longitudinales."""
+    return Hoops(_call(_native.round_hoops, (diameter, area, spiral),
+                       (spacing, clear_spacing, fy, longitudinal_area)))
+
+
+def rectangular_hoops(*, width: float, height: float, area_along_width: float,
+                      area_along_height: float, gaps: Iterable[float], spacing: float,
+                      clear_spacing: float, fy: float, longitudinal_area: float) -> Hoops:
+    """Cercos y ganchos rectangulares, medidos entre ejes: width según z y height según y.
+
+    area_along_width y area_along_height: área de todas las ramas en cada dirección. gaps:
+    distancias libres entre barras longitudinales vecinas sujetas por una esquina o un gancho,
+    en todo el contorno. Lo demás, como en round_hoops."""
+    return Hoops(_call(_native.rectangular_hoops, [height, width],
+                       [area_along_height, area_along_width], [float(g) for g in gaps],
+                       (spacing, clear_spacing, fy, longitudinal_area)))
+
+
+def concrete_confined(*, strength: float, peak_strain: float, E: float, hoops: Hoops,
+                      last_strain: float) -> Concrete:
+    """Hormigón confinado por estribos, con el modelo de Mander, Priestley y Park (1988).
+
+    strength y peak_strain: los del hormigón sin confinar. E: módulo tangente inicial. La curva
+    llega hasta last_strain."""
+    return Concrete("confined", ((strength, peak_strain), (E, last_strain), hoops.pressures))
+
+
+def concrete_cover(*, strength: float, peak_strain: float, E: float,
+                   spalling_strain: float) -> Concrete:
+    """Recubrimiento del mismo modelo: desde el doble de peak_strain cae en línea recta hasta
+    cero en spalling_strain."""
+    return Concrete("cover", ((strength, peak_strain), (E, spalling_strain)))
+
+
+def confined_strength(*, strength: float, peak_strain: float, E: float, hoops: Hoops) -> float:
+    """Resistencia del hormigón confinado."""
+    return _call(_native.confined_strength, (strength, peak_strain, E), hoops.pressures)
+
+
 def steel(*, E: float, fy: float) -> Steel:
     """Acero elástico hasta fy y después constante."""
     return Steel(((fy / E, fy),))
@@ -220,6 +274,27 @@ class Cracks:
     ratio: float
     cover: float
     diameter: float
+
+
+@dataclass(frozen=True)
+class Stiffening:
+    """Hormigón entre fisuras y su retracción, para las deformaciones medias.
+
+    tensile_strength: tracción que fisura el hormigón. persistence: parte de la ayuda entre
+    fisuras que queda, de 0 a 1; las cargas largas o repetidas la reducen. shrinkage:
+    acortamiento libre del hormigón, positivo."""
+
+    tensile_strength: float
+    persistence: float
+    shrinkage: float = 0.0
+
+
+@dataclass(frozen=True)
+class MeanState:
+    """Deformaciones medias (ε0, κy, κz) y parte del estado fisurado, de 0 a 1."""
+
+    strains: tuple[float, float, float]
+    cracked: float
 
 
 @dataclass(frozen=True)
@@ -328,6 +403,14 @@ class Section:
         n, my, mz = _force(force)
         native = _call(self._native.service_state, [n, my, mz])
         return ServiceState((n, my, mz), *native.values(), native)
+
+    def mean_state(self, force: Sequence[float], stiffening: Stiffening) -> MeanState:
+        """Deformaciones medias entre las de la sección entera y las de una fisura.
+
+        Sirve para flechas, con mamut_engine.member. Con un módulo del hormigón reducido por la
+        fluencia, son las de una carga larga."""
+        values = (stiffening.tensile_strength, stiffening.persistence, stiffening.shrinkage)
+        return MeanState(*_call(self._native.mean_state, _force(force), values))
 
 
 class SectionStrength:

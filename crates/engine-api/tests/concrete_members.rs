@@ -1,6 +1,7 @@
 //! `concrete_design` against forces worked by hand and against `concreteSections` with the same
 //! demands; see `provenance/ENG-SEC-005.md`.
 use engine_api::{run, validate, CancelToken, ConcreteMember, Structure};
+use engine_core::math;
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
 use serde_json::{json, Value};
@@ -328,4 +329,272 @@ fn mistakes_say_where_they_are() {
         "{}",
         outcome.document
     );
+}
+
+/// Tension bars and stirrups of the beam of [`design`] among options in no order.
+fn with_options(members: Value) -> Value {
+    let mut design = design(members);
+    let section = &mut design["sections"][0];
+    let layout = |y: f64| json!({"kind": "points", "points": [[y, -0.09], [y, 0.0], [y, 0.09]]});
+    let options: Vec<_> = [900e-6, 300e-6, 700e-6, 500e-6]
+        .iter()
+        .map(|area| json!({"area": area, "layout": layout(-0.24)}))
+        .collect();
+    section["bars"] = json!([{"steel": "s", "options": options},
+        {"steel": "s", "area": 200e-6, "layout": layout(0.24)}]);
+    let stirrups = section["webs"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("stirrups");
+    let mut options = vec![];
+    for spacing in [0.15, 0.7, 0.35] {
+        let mut option = stirrups.clone().unwrap();
+        option["spacing"] = json!(spacing);
+        options.push(option);
+    }
+    section["webs"][0]["stirrup_options"] = json!(options);
+    design
+}
+
+/// The options taken are those of least steel that resist: the next smaller ones do not.
+#[test]
+fn bars_and_stirrups_are_chosen_among_options() {
+    let check = json!([{"members": [1], "section": "beam", "strength": ["factored"],
+        "service": ["dead"], "shear_tension": true}]);
+    let mut design = with_options(check);
+    let chosen = |design: &Value, load: f64| {
+        let mut s = beam(UnitSystem::KilonewtonMeter, load, [0.18, 5.4e-3], 26e6);
+        s.concrete_design(design.clone());
+        s.static_linear().unwrap().concrete_members[0].clone()
+    };
+    let found = chosen(&design, 40.0);
+    let options = found.chosen.as_ref().unwrap();
+    assert!(options.enough);
+    let (bars, hoops) = (options.bars[0], &options.stirrups[0]);
+    close(options.bar_area, 3.0 * bars.area + 600e-6);
+    assert_eq!((bars.group, bars.count), (0, 3));
+    assert_eq!((hoops.web.as_str(), hoops.legs), ("vertical", 2));
+    // Every option fixed one by one, and those that resist.
+    let spacings = [0.15_f64, 0.7, 0.35];
+    let areas = [900e-6_f64, 300e-6, 700e-6, 500e-6];
+    let fixed = |bar: usize, hoop: usize| {
+        let mut one = design.clone();
+        let section = &mut one["sections"][0];
+        let option = section["bars"][0]["options"][bar].clone();
+        section["bars"][0] =
+            json!({"steel": "s", "area": option["area"], "layout": option["layout"]});
+        let web = section["webs"][0].as_object_mut().unwrap();
+        let option = web.remove("stirrup_options").unwrap()[hoop].clone();
+        web.insert("stirrups".into(), option);
+        let found = chosen(&one, 40.0);
+        assert!(found.chosen.is_none());
+        let share = |s: &engine_api::ConcreteShear| s.utilization;
+        let hoops = share(found.stirrups.as_ref().unwrap());
+        let shear = hoops.max(share(found.struts.as_ref().unwrap()));
+        (shear, found.strength.unwrap().utilization)
+    };
+    let resists = |h: &usize| fixed(0, *h).0 <= 1.0;
+    let widest = (0..3)
+        .filter(resists)
+        .max_by(|a, b| spacings[*a].total_cmp(&spacings[*b]));
+    assert_eq!(Some(hoops.option), widest);
+    close(hoops.spacing, spacings[hoops.option]);
+    let resists = |b: &usize| fixed(*b, hoops.option).1 <= 1.0;
+    let least = (0..4)
+        .filter(resists)
+        .min_by(|a, b| areas[*a].total_cmp(&areas[*b]));
+    assert_eq!(Some(bars.option), least);
+    // It has to reject something for the test to say anything.
+    assert!(!(0..4).all(|b| fixed(b, hoops.option).1 <= 1.0));
+    assert!(!(0..3).all(|h| fixed(0, h).0 <= 1.0));
+    close(
+        found.strength.unwrap().utilization,
+        fixed(bars.option, hoops.option).1,
+    );
+    // Cracks ask for more steel than strength, and a large load for more than there is.
+    let width = found.crack_width.unwrap().width;
+    design["sections"][0]["service"]["widest_crack"] = json!(0.9 * width);
+    let finer = chosen(&design, 40.0);
+    assert!(finer.crack_width.unwrap().width <= 0.9 * width);
+    assert!(finer.chosen.unwrap().bar_area > options.bar_area);
+    let short = chosen(&design, 400.0);
+    let options = short.chosen.unwrap();
+    assert!(!options.enough);
+    assert_eq!((options.bars[0].option, options.stirrups[0].option), (0, 0));
+    assert!(short.strength.unwrap().utilization > 1.0);
+}
+
+/// Pinned column with a moment at each end, against the closed solution of its bent shape.
+#[test]
+fn slenderness_adds_the_moment_of_the_bent_shape() {
+    let (length, load, top, bottom) = (5.0, 1.5e6, 60e3, 20e3);
+    let mut s = Structure::plane();
+    s.node(1, [0.0; 3]).node(2, [length, 0.0, 0.0]);
+    s.material("c", &[("E", 26e9)])
+        .section("b", &[("A", 0.18), ("I", 5.4e-3)]);
+    s.member(1, [1, 2], "b", "c");
+    s.support(1, &[Dof::Ux, Dof::Uy]).support(2, &[Dof::Uy]);
+    s.node_load("dead", 1, [0.0, 0.0, 0.0, 0.0, 0.0, -bottom]);
+    s.node_load("dead", 2, [-load, 0.0, 0.0, 0.0, 0.0, top]);
+    s.allow_experimental();
+    let mut found = |slenderness: Value| {
+        let mut check = json!({"members": [1], "section": "beam", "strength": ["dead"]});
+        check["slenderness"] = slenderness;
+        s.concrete_design(design(json!([check])));
+        s.static_linear().unwrap().concrete_members[0]
+            .strength
+            .clone()
+            .unwrap()
+    };
+    // Effective length half as long again.
+    let (stiffness, factor) = (2e7, 1.5);
+    let bent = found(json!({"stiffness": [1e9, stiffness], "length_factors": [1.0, factor]}));
+    let k = math::sqrt(load / stiffness) * factor;
+    let x = bent.position * length;
+    let exact =
+        (bottom * math::sin(k * (length - x)) + top * math::sin(k * x)) / math::sin(k * length);
+    assert!(x > 0.0 && x < length && exact > 1.1 * top);
+    assert!((bent.force[2].abs() - exact).abs() < 1e-6 * exact);
+    // The bow acts in one bending at a time, to the worse side.
+    let bowed = found(json!({"stiffness": [1e9, stiffness], "bow": [0.0, 0.02],
+        "length_factors": [1.0, factor]}));
+    assert!(bowed.utilization > bent.utilization);
+    let ratio = load * factor * factor * length * length
+        / (stiffness * std::f64::consts::PI * std::f64::consts::PI);
+    let x = bowed.position * length;
+    let first =
+        (bottom * math::sin(k * (length - x)) + top * math::sin(k * x)) / math::sin(k * length);
+    let bow = load * 0.02 / (1.0 - ratio) * math::sin(std::f64::consts::PI * bowed.position);
+    assert!((bowed.force[2].abs() - first - bow).abs() < 1e-6 * exact);
+    // Beyond the buckling load, and with an analysis that already bends the member.
+    let mut check = json!([{"members": [1], "section": "beam", "strength": ["dead"],
+        "slenderness": {"stiffness": [1e9, 1e6]}}]);
+    s.concrete_design(design(check.clone()));
+    let fault = format!("{:?}", s.static_linear().unwrap_err());
+    assert!(
+        fault.contains("Member 1, dead") && fault.contains("buckling"),
+        "{fault}"
+    );
+    check[0]["strength"] = json!(["pDelta"]);
+    s.concrete_design(design(check));
+    let analysis = json!({"method": "pDelta", "options": {"tolerance": 1e-9,
+        "max_iterations": 20, "displacement_scale": 1.0, "rotation_scale": 1.0, "gravity": {"case": "dead", "factor": 1.0},
+        "lateral": {"case": "dead", "factor": 0.0}}});
+    let found = validate(&s.document(analysis).to_string()).unwrap();
+    assert!(found[0].cause.contains("count twice"), "{found:?}");
+}
+
+/// Without cracks and almost without bars, the deflection is that of the elastic analysis.
+#[test]
+fn deflections_match_the_analysis_until_the_concrete_cracks() {
+    let mut design = design(json!([{"members": [1, 2, 3], "section": "beam"}]));
+    // Turned: this beam is in space and its depth is along local z.
+    let section = &mut design["sections"][0];
+    section["shape"] = json!({"kind": "rectangle", "width": 0.6, "height": 0.3});
+    section["bars"][0]["layout"]["points"] = json!([[-0.09, -0.24], [0.09, -0.24]]);
+    section["service"] = json!({"curvature": {"tensile_strength": 1e9, "persistence": 1.0}});
+    section.as_object_mut().unwrap().remove("webs");
+    section.as_object_mut().unwrap().remove("shear");
+    section["bars"][0]["area"] = json!(1e-12);
+    let mut s = Structure::space().with_units(UnitSystem::NewtonMillimeter);
+    let mut x = 0.0;
+    for (i, step) in [0.0, 1700.0, 2300.0, 2000.0].iter().enumerate() {
+        x += step;
+        s.node(i as u32 + 1, [x, 0.0, 0.0]);
+    }
+    s.material("c", &[("E", 26e3), ("G", 1e4)]);
+    s.section(
+        "deep",
+        &[("A", 18e4), ("J", 3e9), ("Iy", 5.4e9), ("Iz", 1.35e9)],
+    );
+    for i in 1..4 {
+        s.member(i, [i, i + 1], "deep", "c");
+        s.uniform_load("dead", i, [0.0, 4.0, -20.0]);
+    }
+    s.support(1, &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx]);
+    s.support(4, &[Dof::Uy, Dof::Uz]);
+    s.node_load("dead", 3, [0.0, 0.0, -30e3, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    let mut found = |design: &Value| {
+        s.concrete_design(design.clone());
+        s.static_linear().unwrap()
+    };
+    design["deflections"] = json!([
+        {"id": "whole", "members": [1, 2, 3], "service": ["dead"]},
+        {"id": "part", "members": [1, 2], "service": ["dead"], "reference": "chord"}]);
+    let elastic = found(&design);
+    let [whole, part] = elastic.concrete_deflections.as_slice() else {
+        panic!("two beams");
+    };
+    assert_eq!((whole.from.as_str(), whole.cracked), ("dead", 0.0));
+    close(whole.length, 6000.0);
+    close(part.length, 4000.0);
+    // The nodes move less than the middle, and by the same diagram: check one with a mesh.
+    let [dy, dz] = whole.deflection;
+    let fine = |x: f64| {
+        // 5 q L⁴/384 at the middle bounds the uniform part; the force is at 4 m of 6.
+        let (l, a, b) = (6000.0, x, 2000.0);
+        let force = 30e3 * b * a * (l * l - b * b - a * a) / (6.0 * l);
+        let uniform = 20.0 * a * (l * l * l - 2.0 * l * a * a + a * a * a) / 24.0;
+        (force + uniform) / (26e3 * 5.4e9)
+    };
+    assert!((dz + fine(whole.position)).abs() < 1e-6 * dz.abs(), "{dz}");
+    let sideways = |x: f64| {
+        4.0 * x * (6000.0f64 * 6000.0 * 6000.0 - 12000.0 * x * x + x * x * x)
+            / 24.0
+            / (26e3 * 1.35e9)
+    };
+    assert!((dy.abs() - sideways(whole.position)).abs() < 1e-6 * dy.abs());
+    // The analysis moves the inner nodes, and the chord of the part takes its end away.
+    let at = |node: u32| elastic.case("dead").unwrap().node(node).unwrap().uz();
+    assert!((at(3) + fine(4000.0)).abs() < 1e-6 * fine(4000.0));
+    let moved = -fine(part.position) + part.position / 4000.0 * fine(4000.0);
+    assert!((part.deflection[1] - moved).abs() < 1e-6 * moved.abs());
+    // Cracks and shrinkage deflect it more.
+    let section = &mut design["sections"][0];
+    section["bars"][0]["area"] = json!(1.5e-3);
+    section["service"]["curvature"] = json!({"tensile_strength": 2.5e6, "persistence": 0.5});
+    let cracked = found(&design).concrete_deflections[0].clone();
+    assert!(cracked.cracked > 0.5 && cracked.deflection[1] < 1.3 * dz);
+    design["sections"][0]["service"]["curvature"]["shrinkage"] = json!(3e-4);
+    let dry = found(&design).concrete_deflections[0].clone();
+    assert!(dry.deflection[1] < 1.02 * cracked.deflection[1]);
+    // A stretch without a section with curvature.
+    design["members"][0]["range"] = json!([0.0, 0.8]);
+    s.concrete_design(design);
+    let fault = format!("{:?}", s.static_linear().unwrap_err());
+    assert!(
+        fault.contains("covers member 1 from x/L 0.8 to 1"),
+        "{fault}"
+    );
+}
+
+/// Shear without a web is compared with a plain strength, or the engine says that it is not.
+#[test]
+fn no_shear_is_left_out_in_silence() {
+    let mut design = design(json!([{"members": [1], "section": "beam", "strength": ["dead"]}]));
+    let mut s = beam(UnitSystem::Si, 20e3, [0.18, 5.4e-3], 26e9);
+    let mut found = |design: &Value| {
+        s.concrete_design(design.clone());
+        s.static_linear().unwrap()
+    };
+    let warned = |r: &engine_api::Results| {
+        let mut all = r.warnings();
+        all.any(|w| w.starts_with("API-W-UNCHECKED-SHEAR"))
+    };
+    assert!(!warned(&found(&design)));
+    let section = &mut design["sections"][0];
+    section.as_object_mut().unwrap().remove("webs");
+    section.as_object_mut().unwrap().remove("shear");
+    let silent = found(&design);
+    assert!(warned(&silent));
+    let left = silent.concrete_members[0].unresisted.unwrap();
+    close(left.shear[0], 60e3);
+    design["sections"][0]["shear"] = json!({"plain": {"y": 80e3, "torsion": 5e3}});
+    let plain = found(&design);
+    assert!(!warned(&plain));
+    let checked = &plain.concrete_members[0];
+    close(checked.plain.as_ref().unwrap().utilization, 0.75);
+    assert!(checked.stirrups.is_none());
+    close(checked.unresisted.unwrap().shear[0], 0.0);
 }

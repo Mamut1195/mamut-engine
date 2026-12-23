@@ -775,3 +775,163 @@ fn crack_strip_of_other_shapes() {
     let found = section.cracks(&state, &BOND).unwrap().unwrap();
     near(found.ratio, 1.6e-3 / (0.24 - 0.08));
 }
+
+const PLAIN: Unconfined = Unconfined {
+    strength: 30e6,
+    peak_strain: 0.002,
+    modulus: 27e9,
+};
+
+/// Example and equation 29 of Mander, Priestley, and Park (1988).
+#[test]
+fn confined_strength_of_the_authors() {
+    let ratio = |a: f64, b: f64| PLAIN.confined_strength([a * 1e6, b * 1e6]).unwrap() / 30e6;
+    close(ratio(2.7, 5.1), 1.65, 3e-3);
+    close(ratio(5.1, 2.7), ratio(2.7, 5.1), 1e-12);
+    for l in [0.0, 0.02, 0.1, 0.2, 0.3] {
+        let formula = -1.254 + 2.254 * math::sqrt(1.0 + 7.94 * l) - 2.0 * l;
+        close(ratio(30.0 * l, 30.0 * l), formula, 1e-4);
+    }
+    // Pressure in one direction only helps less than its half in both.
+    assert!(ratio(0.0, 6.0) > 1.0 && ratio(0.0, 6.0) < ratio(3.0, 3.0));
+    assert!(PLAIN.confined_strength([0.0, 9.1e6]).is_err());
+}
+
+#[test]
+fn hoops_press_on_the_core_by_equilibrium() {
+    let hoops = |core| Hoops {
+        core,
+        spacing: 0.1,
+        clear_spacing: 0.09,
+        strength: 420e6,
+        longitudinal: 3e-3,
+    };
+    let circle = |spiral| {
+        hoops(Core::Circle {
+            diameter: 0.4,
+            area: 79e-6,
+            spiral,
+        })
+    };
+    let core = 1.0 - 3e-3 / (std::f64::consts::PI * 0.04);
+    let full = 2.0 * 79e-6 * 420e6 / (0.4 * 0.1);
+    let arch = 1.0 - 0.09 / 0.8;
+    close(
+        circle(true).pressures().unwrap()[0],
+        full * arch / core,
+        1e-12,
+    );
+    close(
+        circle(false).pressures().unwrap()[1],
+        full * arch * arch / core,
+        1e-12,
+    );
+    // 0.5 along y by 0.3 along z, with two legs along y and three along z.
+    let found = hoops(Core::Rectangle {
+        sides: [0.5, 0.3],
+        areas: [158e-6, 237e-6],
+        gaps: vec![0.2, 0.2, 0.2, 0.2, 0.25, 0.25],
+    });
+    let [y, z] = found.pressures().unwrap();
+    let share =
+        (1.0 - (4.0 * 0.04 + 2.0 * 0.0625) / 6.0 / 0.15) * (1.0 - 0.09 / 1.0) * (1.0 - 0.09 / 0.6)
+            / (1.0 - 0.02);
+    close(y, share * 158e-6 * 420e6 / (0.1 * 0.3), 1e-12);
+    close(z, share * 237e-6 * 420e6 / (0.1 * 0.5), 1e-12);
+}
+
+/// Pure compression of a column reads the curve of the core and of the cover.
+#[test]
+fn a_confined_core_and_its_cover() {
+    let pressures = [2.7e6, 5.1e6];
+    let strength = PLAIN.confined_strength(pressures).unwrap();
+    let peak = 0.002 * (1.0 + 5.0 * (strength / 30e6 - 1.0));
+    let column = |strain: f64| {
+        let section = Section::new(
+            Shape::rectangle(0.4, 0.4).unwrap(),
+            PLAIN.cover(0.005).unwrap(),
+        )
+        .with_region(
+            Shape::rectangle(0.3, 0.3).unwrap(),
+            PLAIN.confined(pressures, 0.03).unwrap(),
+        )
+        .unwrap()
+        .with_bars(
+            Bar::rectangle(0.4, 0.4, 0.07, 2, 2, 1e-9).unwrap(),
+            Steel::elastic_plastic(200e9, 420e6).unwrap(),
+        )
+        .unwrap();
+        let limits = StrainLimits {
+            crushing: strain,
+            uniform: None,
+            steel: None,
+        };
+        let strength = SectionStrength::new(section, limits, Reduction::none()).unwrap();
+        -strength.pure_compression()
+    };
+    // The cover is gone at the peak of the core, and carries all it can at 0.002.
+    close(column(peak), 0.09 * strength, 1e-5);
+    let r = 27e9 / (27e9 - strength / peak);
+    let x = 0.002 / peak;
+    let core = strength * x * r / (r - 1.0 + math::powf(x, r));
+    close(column(0.002), 0.09 * core + 0.07 * 30e6, 1e-3);
+    assert!(PLAIN.confined(pressures, peak * 0.9).is_err());
+}
+
+/// Rectangle with bars on one face, by hand with its transformed section.
+#[test]
+fn mean_state_between_whole_and_cracked() {
+    let (b, h, area, y, n) = (0.3, 0.6, 1.5e-3, -0.24, 8.0);
+    let e = 25e9;
+    let section = Section::new(
+        Shape::rectangle(b, h).unwrap(),
+        Concrete::linear(e).unwrap(),
+    )
+    .with_bars(vec![Bar { area, y, z: 0.0 }], Steel::linear(n * e).unwrap())
+    .unwrap();
+    let stiffening = |persistence, shrinkage| Stiffening {
+        tensile_strength: 2.5e6,
+        persistence,
+        shrinkage,
+    };
+    let whole = b * h + (n - 1.0) * area;
+    let axis = (n - 1.0) * area * y / whole;
+    let inertia =
+        b * h * h * h / 12.0 + b * h * axis * axis + (n - 1.0) * area * (y - axis) * (y - axis);
+    let small = section
+        .mean_state([0.0, 0.0, 30e3], &stiffening(1.0, 0.0))
+        .unwrap();
+    assert_eq!(small.cracked, 0.0);
+    close(small.strains[2], 30e3 / (e * inertia), 1e-8);
+    // Shrinkage alone: the bar pushes, about the transformed axis.
+    let dry = section
+        .mean_state([0.0; 3], &stiffening(1.0, 4e-4))
+        .unwrap();
+    let push = n * e * area * 4e-4;
+    close(dry.strains[2], push * (axis - y) / (e * inertia), 1e-8);
+    // A larger moment cracks: the share comes from the stress of the lower face.
+    let moment = 150e3;
+    let force = [0.0, 0.0, moment];
+    let cracks = moment * (h / 2.0 + axis) / inertia;
+    let share = 1.0 - 0.5 * math::powi(2.5e6 / cracks, 2);
+    let mean = section.mean_state(force, &stiffening(0.5, 0.0)).unwrap();
+    close(mean.cracked, share, 1e-8);
+    let cracked = section.service_state(force).unwrap().strains[2];
+    let expected = moment / (e * inertia) * (1.0 - share) + cracked * share;
+    close(mean.strains[2], expected, 1e-8);
+    // Fully cracked with shrinkage, by strips: the concrete feels the strain it is denied.
+    let state = section.mean_state(force, &stiffening(0.0, 4e-4)).unwrap();
+    assert_eq!(state.cracked, 1.0);
+    let strain = |y: f64| state.strains[0] - state.strains[2] * y;
+    let steel = n * e * area * strain(y);
+    let (mut axial, mut bending) = (steel, -steel * y);
+    let strips = 200_000;
+    for i in 0..strips {
+        let y = h * ((i as f64 + 0.5) / f64::from(strips) - 0.5);
+        let part = (e * (strain(y) + 4e-4)).min(0.0) * b * h / f64::from(strips);
+        axial += part;
+        bending -= part * y;
+    }
+    assert!(axial.abs() < 1.0, "{axial}");
+    close(bending, moment, 1e-6);
+}

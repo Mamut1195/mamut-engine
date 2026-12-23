@@ -667,7 +667,22 @@ the axes of `concurrent` in the results of an analysis. A section asks for one o
 
 In `service`, `bond` instead of `cracks` calculates the crack spacing and the strain that the
 concrete between cracks takes away, from the bars in the strip in tension. Its factors come from
-the code too.
+the code too. `curvature` adds the mean strains between those of the section without cracks and
+those of a crack, with the shrinkage of the concrete; deflections use them.
+
+The curve `mander` is the concrete confined by its `hoops` (Mander, Priestley, and Park, 1988), and
+without `hoops` a cover that spalls. The hoops can be round, a spiral, or rectangular with ties and
+a different pressure in each direction.
+
+`plain` in `shear` is the shear and torsion that the section resists without stirrups, where it has
+no web or tube.
+
+**Options.** A group of bars can have `options`, each with its `area` and `layout`, instead of one
+`area` and `layout`. A web can have `stirrup_options` instead of `stirrups`. The engine takes the
+stirrups with least steel that resist, and then the bars with least steel that resist every demand.
+`chosen` says which ones; `enough: false` means that no option resists. `widest_crack` in `service`
+also limits the options of the bars. Put in the options only bars that fit and that your code
+allows: the engine does not check minimum steel, spacing between bars, or anchorage.
 
 ```toml
 [[analysis.sections]]
@@ -711,12 +726,13 @@ is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a l
 `strength` and `service` name cases and combinations of the results. `range` limits the part of
 the length, x/L, for beams whose bars or stirrups change; without it every station counts.
 `concrete_members` has, for each member, the station where each value is largest: `strength`,
-`stirrups`, `struts`, `concrete_stress`, `steel_stress`, and `crack_width`.
+`stirrups`, `struts`, `plain`, `concrete_stress`, `steel_stress`, and `crack_width`.
 
-- Up to 1 it resists. The engine does not say whether a member is acceptable, and does not choose
-  bars.
-- `unresisted` has the largest shear and torsion that no web of the section covers. Nothing
-  checks them.
+- Up to 1 it resists. The engine does not say whether a member is acceptable.
+- If the section has options, every member of the entry gets the same ones: those that all of them
+  need. Use one entry per group of members that you will build alike.
+- `unresisted` has the largest shear and torsion that nothing in the section resists. They are not
+  checked, and `API-W-UNCHECKED-SHEAR` warns. Add the web, or `plain`.
 - `shear_tension` adds the longitudinal tension of shear and torsion to the axial force. Without
   it, `longitudinal` gives the value and bending does not count it.
 - With a response spectrum, name entries of its `combinations`. Bending uses the forces that act
@@ -727,10 +743,43 @@ the length, x/L, for beams whose bars or stirrups change; without it every stati
   space, local z of a horizontal member points up unless `orientation` changes it: the depth of
   such a beam is the `width` of the outline. If the member is stiffer about one axis and the
   outline about the other, the engine rejects them.
-- Slenderness is not included: use `pDeltaCombinations`, or increase the moments before.
 
-[Full example](../crates/engine-api/fixtures/input/valid/concrete-design.json). Derivation and
-limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md).
+**Slender columns.** `slenderness` in an entry of `members` adds to the moments of `strength` those
+that compression causes when the member bends between its ends. It needs the bending `stiffness` of
+the cracked member about local y and z. `length_factors` and an initial `bow` are optional. It
+solves the bent shape with the moment diagram of each case. With a spectrum, whose maxima do not
+act together, it takes the largest moment along the whole member, which is on the safe side.
+
+```toml
+[concrete_design.members.slenderness]
+  stiffness = [2.7e7, 4.2e7]
+  bow = [0.01, 0.01]
+```
+
+It does not include the sway of the storey. For that use `pDelta` or `pDeltaCombinations` with
+`member_parts`, which already bend the member, so `slenderness` is rejected there. A compression
+beyond the buckling load ends the run with `ENG-E-0007` and the name of the member.
+
+**Deflections.** `deflections` lists beams, each made of one or more `members` in a row:
+
+```toml
+[[concrete_design.deflections]]
+  id = "girder"
+  members = [3, 4]
+  service = ["quasi_permanent"]
+  reference = "chord"
+```
+
+`concrete_deflections` has the largest deflection of each beam in each case, along local y and z.
+It integrates the mean curvature of the sections that `members` give to each stretch, which need
+`service.curvature`. `reference` is the line between both ends, or the tangent at the `start` or at
+the `end` of a cantilever. For a long load, give the concrete a `service_modulus` reduced by creep.
+It adds no shear deformation, and it does not remember cracks from a larger load before.
+
+Full examples: [checks](../crates/engine-api/fixtures/input/valid/concrete-design.json) and
+[options, slenderness, and deflections](../crates/engine-api/fixtures/input/valid/concrete-reinforcement.json).
+Derivation and limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md) and
+[ENG-SEC-006](../provenance/ENG-SEC-006.md).
 
 ### 7.6. Layered profile and consolidation
 

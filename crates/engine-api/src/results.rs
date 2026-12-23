@@ -30,6 +30,11 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_members: Vec<ConcreteMember>,
+    /// Largest deflection of each beam of [`Structure::concrete_design`] in each case.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_deflections: Vec<ConcreteDeflection>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -422,7 +427,10 @@ pub struct ConcreteMember {
     /// Concrete struts, with shear and torsion together.
     #[serde(default)]
     pub struts: Option<ConcreteShear>,
-    /// Shear and torsion that no web of the section covers, so they are not checked.
+    /// Shear and torsion that the section resists without stirrups.
+    #[serde(default)]
+    pub plain: Option<ConcreteShear>,
+    /// Shear and torsion that nothing in the section resists, so they are not checked.
     #[serde(default)]
     pub unresisted: Option<Unresisted>,
     /// Compression of the concrete under service loads.
@@ -434,6 +442,67 @@ pub struct ConcreteMember {
     /// Widest crack.
     #[serde(default)]
     pub crack_width: Option<ServiceCrack>,
+    /// Bars and stirrups taken, when the section has options.
+    #[serde(default)]
+    pub chosen: Option<ChosenOptions>,
+}
+
+/// Bars and stirrups with least steel that resist, among the options of a section.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ChosenOptions {
+    /// One per group of bars with options.
+    pub bars: Vec<ChosenBars>,
+    /// One per web with options.
+    pub stirrups: Vec<ChosenStirrups>,
+    /// Area of all the bars of the section.
+    pub bar_area: f64,
+    /// Whether they resist. If no option does, they are those with most steel.
+    pub enough: bool,
+}
+
+/// Option of a group of bars.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct ChosenBars {
+    /// Group, from 0, in the order of the section.
+    pub group: usize,
+    /// Option, from 0, in the order of the group.
+    pub option: usize,
+    /// Area of each bar.
+    pub area: f64,
+    /// Number of bars.
+    pub count: usize,
+}
+
+/// Option of the stirrups of a web.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ChosenStirrups {
+    /// Web ID.
+    pub web: String,
+    /// Option, from 0, in the order of the web.
+    pub option: usize,
+    /// Area of all their legs.
+    pub area: f64,
+    /// Number of legs.
+    pub legs: usize,
+    /// Distance between stirrups.
+    pub spacing: f64,
+}
+
+/// Largest deflection of a reinforced concrete beam, with its cracks.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteDeflection {
+    /// Beam ID.
+    pub id: String,
+    /// Case or combination.
+    pub from: String,
+    /// Length of the beam.
+    pub length: f64,
+    /// Distance from its start.
+    pub position: f64,
+    /// Along local y and z.
+    pub deflection: [f64; 2],
+    /// Largest share of the cracked state along the beam, 0 to 1.
+    pub cracked: f64,
 }
 
 /// Where bending with axial force uses most of a section.
@@ -472,7 +541,7 @@ pub struct ConcreteShear {
     pub longitudinal: f64,
 }
 
-/// Largest forces outside the webs of a section.
+/// Largest forces that nothing in a section resists.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 pub struct Unresisted {
     /// `[Vy, Vz]`.
@@ -807,6 +876,7 @@ struct Scale {
     moment: UnitExpression,
     per_length: UnitExpression,
     stress: UnitExpression,
+    area: UnitExpression,
     mass: UnitExpression,
 }
 
@@ -824,6 +894,7 @@ impl Scale {
             moment: units.unit(Dimension::MOMENT),
             per_length: units.unit(Dimension::FORCE_PER_LENGTH),
             stress: units.unit(Dimension::STRESS),
+            area: units.unit(Dimension::AREA),
             mass: units.unit(Dimension::MASS),
         }
     }
@@ -899,7 +970,7 @@ impl Scale {
         if let Some(bending) = &mut member.strength {
             self.concurrent([&mut bending.force].into_iter());
         }
-        for shear in [&mut member.stirrups, &mut member.struts]
+        for shear in [&mut member.stirrups, &mut member.struts, &mut member.plain]
             .into_iter()
             .flatten()
         {
@@ -922,6 +993,16 @@ impl Scale {
         if let Some(crack) = &mut member.crack_width {
             self.concurrent([&mut crack.force].into_iter());
             crack.width = self.length.from_si(crack.width);
+        }
+        if let Some(chosen) = &mut member.chosen {
+            chosen.bar_area = self.area.from_si(chosen.bar_area);
+            for bars in &mut chosen.bars {
+                bars.area = self.area.from_si(bars.area);
+            }
+            for stirrups in &mut chosen.stirrups {
+                stirrups.area = self.area.from_si(stirrups.area);
+                stirrups.spacing = self.length.from_si(stirrups.spacing);
+            }
         }
     }
 
@@ -1033,6 +1114,15 @@ impl Results {
         }
         for member in &mut self.concrete_members {
             scale.concrete(member);
+        }
+        for beam in &mut self.concrete_deflections {
+            for value in beam
+                .deflection
+                .iter_mut()
+                .chain([&mut beam.length, &mut beam.position])
+            {
+                *value = scale.length.from_si(*value);
+            }
         }
         for story in &mut self.stories {
             scale.story(story);

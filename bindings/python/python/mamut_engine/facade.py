@@ -11,7 +11,8 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .views import (
-    BucklingMode, CaseResults, ConcreteMember, Envelope, Mode, PushoverCurve, Scale, SeismicCombination,
+    BucklingMode, CaseResults, ConcreteDeflection, ConcreteMember, Envelope, Mode, PushoverCurve, Scale,
+    SeismicCombination,
     SeismicForces, Story, TimeHistory,
 )
 from .errors import (
@@ -338,6 +339,13 @@ class Results:
         self.assert_current()
         items = self._data.get("concrete_members", [])
         return [ConcreteMember(item, self._scale) for item in items]
+
+    @property
+    def concrete_deflections(self) -> list[ConcreteDeflection]:
+        """Mayor flecha de cada viga de Structure.concrete_design en cada caso."""
+        self.assert_current()
+        items = self._data.get("concrete_deflections", [])
+        return [ConcreteDeflection(item, self._scale) for item in items]
 
     @property
     def modes(self) -> list[Mode]:

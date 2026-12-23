@@ -27,6 +27,44 @@ pub(crate) struct Check {
     /// Adds the longitudinal tension of shear and torsion to the axial force.
     #[serde(default)]
     pub shear_tension: bool,
+    /// Moments that the member adds to those of `strength` when compression bends it more.
+    #[serde(default, deserialize_with = "optional")]
+    pub slenderness: Option<Object<Slenderness>>,
+}
+
+/// Values about local y and z, as `My` and `Mz`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Slenderness {
+    /// Bending stiffness of the cracked member, N·m².
+    pub stiffness: [f64; 2],
+    /// Effective length over length; 1 without it.
+    #[serde(default, deserialize_with = "optional")]
+    pub length_factors: Option<[f64; 2]>,
+    /// Initial bow that each bending finds, m. They do not act at once.
+    #[serde(default)]
+    pub bow: [f64; 2],
+}
+
+impl Slenderness {
+    fn check(&self) -> bool {
+        let positive = |v: &f64| *v > 0.0;
+        self.stiffness.iter().all(positive)
+            && self.length_factors.iter().flatten().all(positive)
+            && self.bow.iter().all(|v| *v >= 0.0)
+    }
+}
+
+/// Checks names against the results that the method will have, if they are known.
+pub(crate) fn named(known: Option<&[&str]>, names: &[String]) -> Result<(), String> {
+    for name in names {
+        let times = known.map_or(1, |k| k.iter().filter(|n| *n == name).count());
+        if times != 1 {
+            let why = if times == 0 { "no" } else { "more than one" };
+            return Err(format!("{why} case or combination is called {name}."));
+        }
+    }
+    Ok(())
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
@@ -129,8 +167,17 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 return Err(invalid(place(text.into())));
             }
         }
-        if check.strength.is_empty() && check.service.is_empty() {
+        let deflects = options
+            .deflections
+            .iter()
+            .any(|d| d.0.members.iter().any(|m| check.members.contains(m)));
+        if check.strength.is_empty() && check.service.is_empty() && !deflects {
             return Err(invalid(place("it needs `strength` or `service`.".into())));
+        }
+        if section.has_options() && check.strength.is_empty() && check.service.is_empty() {
+            let text =
+                "its section has options and nothing in `strength` or `service` to choose them.";
+            return Err(invalid(place(text.into())));
         }
         let resists = section.strength.is_some() || section.shear.is_some();
         for (asked, there, key) in [
@@ -141,15 +188,27 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 let text = format!("section {} has nothing for `{key}`.", section.id);
                 return Err(invalid(place(text)));
             }
-            for name in asked {
-                let times = known
-                    .as_ref()
-                    .map_or(1, |k| k.iter().filter(|n| *n == name).count());
-                if times != 1 {
-                    let why = if times == 0 { "no" } else { "more than one" };
-                    let text = format!("{why} case or combination is called {name}.");
-                    return Err(missing(place(text)));
-                }
+            named(known.as_deref(), asked).map_err(|text| missing(place(text)))?;
+        }
+        if let Some(Object(slenderness)) = &check.slenderness {
+            if !slenderness.check() {
+                let text = "`slenderness` needs positive stiffness and length factors, and a bow that is not negative.";
+                return Err(invalid(place(text.into())));
+            }
+            if check.strength.is_empty() || section.strength.is_none() {
+                let text = "`slenderness` needs `strength` in it and in its section.";
+                return Err(invalid(place(text.into())));
+            }
+            if !matches!(
+                e.analyses.first(),
+                Some(
+                    Analysis::LinearStatic {}
+                        | Analysis::Spectrum { .. }
+                        | Analysis::TimeHistory { .. }
+                )
+            ) {
+                let text = "`slenderness` needs linearStatic, responseSpectrum, or timeHistory: the others already bend the member, and it would count twice.";
+                return Err(invalid(place(text.into())));
             }
         }
         if check.shear_tension && (section.shear.is_none() || section.strength.is_none()) {
@@ -157,5 +216,5 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             return Err(invalid(place(text.into())));
         }
     }
-    Ok(())
+    crate::concrete_deflections::validate(e, options, known.as_deref())
 }

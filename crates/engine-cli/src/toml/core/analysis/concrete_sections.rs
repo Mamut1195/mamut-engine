@@ -68,6 +68,23 @@ const DESIGN: &[Field] = &[
             may("strength", Texts),
             may("service", Texts),
             may("shear_tension", Flag),
+            may(
+                "slenderness",
+                Table(&[
+                    need("stiffness", Numbers),
+                    may("length_factors", Numbers),
+                    may("bow", Numbers),
+                ]),
+            ),
+        ]),
+    ),
+    may(
+        "deflections",
+        Tables(&[
+            need("id", Text),
+            need("members", Integers),
+            need("service", Texts),
+            may("reference", Text),
         ]),
     ),
 ];
@@ -83,9 +100,48 @@ const CONCRETE: &[Field] = &[
             may("peak_strain", Number),
             may("exponent", Number),
             may("points", Pairs),
+            may("modulus", Number),
+            may("last_strain", Number),
+            may(
+                "hoops",
+                Table(&[
+                    need("core", Table(CORE)),
+                    need("spacing", Number),
+                    need("clear_spacing", Number),
+                    need("strength", Number),
+                    need("longitudinal_area", Number),
+                ]),
+            ),
         ]),
     ),
     may("service_modulus", Number),
+];
+const CORE: &[Field] = &[
+    need("kind", Text),
+    may("diameter", Number),
+    may("area", Number),
+    may("width", Number),
+    may("height", Number),
+    may("area_along_width", Number),
+    may("area_along_height", Number),
+    may("gaps", Numbers),
+];
+const LAYOUT: &[Field] = &[
+    need("kind", Text),
+    may("points", Pairs),
+    may("width", Number),
+    may("height", Number),
+    may("cover", Number),
+    may("along_width", Integer),
+    may("along_height", Integer),
+    may("radius", Number),
+    may("count", Integer),
+];
+const STIRRUPS: &[Field] = &[
+    need("area", Number),
+    need("legs", Integer),
+    need("spacing", Number),
+    need("strength", Number),
 ];
 const STEEL: &[Field] = &[
     need("id", Text),
@@ -122,20 +178,11 @@ const SECTION: &[Field] = &[
         "bars",
         Tables(&[
             need("steel", Text),
-            need("area", Number),
-            need(
-                "layout",
-                Table(&[
-                    need("kind", Text),
-                    may("points", Pairs),
-                    may("width", Number),
-                    may("height", Number),
-                    may("cover", Number),
-                    may("along_width", Integer),
-                    may("along_height", Integer),
-                    may("radius", Number),
-                    may("count", Integer),
-                ]),
+            may("area", Number),
+            may("layout", Table(LAYOUT)),
+            may(
+                "options",
+                Tables(&[need("area", Number), need("layout", Table(LAYOUT))]),
             ),
         ]),
     ),
@@ -173,6 +220,15 @@ const SECTION: &[Field] = &[
                     may("least_strain", Number),
                 ]),
             ),
+            may("widest_crack", Number),
+            may(
+                "curvature",
+                Table(&[
+                    need("tensile_strength", Number),
+                    need("persistence", Number),
+                    may("shrinkage", Number),
+                ]),
+            ),
             may("demands", Tables(DEMAND)),
         ]),
     ),
@@ -186,15 +242,8 @@ const SECTION: &[Field] = &[
             need("strut_stress", Number),
             may("strut_cot", Number),
             may("strut_cot_range", Numbers),
-            need(
-                "stirrups",
-                Table(&[
-                    need("area", Number),
-                    need("legs", Integer),
-                    need("spacing", Number),
-                    need("strength", Number),
-                ]),
-            ),
+            may("stirrups", Table(STIRRUPS)),
+            may("stirrup_options", Tables(STIRRUPS)),
             may(
                 "torsion",
                 Table(&[
@@ -219,6 +268,10 @@ const SECTION: &[Field] = &[
             may("y", Text),
             may("z", Text),
             may("exponent", Number),
+            may(
+                "plain",
+                Table(&[may("y", Number), may("z", Number), may("torsion", Number)]),
+            ),
             may(
                 "demands",
                 Tables(&[

@@ -106,6 +106,14 @@
       "messageKey": "errors.API-W-PUSHOVER-STOPPED"
     },
     {
+      "id": "API-W-UNCHECKED-SHEAR",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "Some shear or torsion has nothing in the section to resist it, so it is not checked.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-UNCHECKED-SHEAR"
+    },
+    {
       "id": "CLI-E-CANCELLED",
       "exitCode": 5,
       "outcome": "cancelled",

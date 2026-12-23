@@ -149,4 +149,7 @@ and TOML it is the method `concreteSections`
 
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
-one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)).
+one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars
+and stirrups among the options that you give, adds the moments of slender columns, and calculates
+the deflection of cracked beams
+([example](crates/engine-api/fixtures/input/valid/concrete-reinforcement.json)).

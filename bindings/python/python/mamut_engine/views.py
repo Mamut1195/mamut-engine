@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultConcrete_member, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultConcrete_deflection, ResultConcrete_member, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultTime_history_result,
@@ -870,10 +870,79 @@ class ConcretePlace:
 
 @dataclass(frozen=True)
 class Unresisted:
-    """Mayores (Vy, Vz) y T que ninguna alma de la sección cubre: no se han comprobado."""
+    """Mayores (Vy, Vz) y T que nada en la sección resiste: no se han comprobado."""
 
     shear: tuple[float, float]
     torsion: float
+
+
+@dataclass(frozen=True)
+class ChosenBars:
+    """Opción de un grupo de barras, contados desde 0: área de cada barra y número."""
+
+    group: int
+    option: int
+    area: float
+    count: int
+
+
+@dataclass(frozen=True)
+class ChosenStirrups:
+    """Opción de los estribos de un alma: área de todas sus ramas, ramas y separación."""
+
+    web: str
+    option: int
+    area: float
+    legs: int
+    spacing: float
+
+
+@dataclass(frozen=True)
+class ChosenOptions:
+    """Barras y estribos con menos acero que resisten, entre las opciones de una sección.
+
+    bar_area: área de todas las barras. enough: si resisten; cuando ninguna opción lo hace, son
+    las de más acero."""
+
+    bars: tuple[ChosenBars, ...]
+    stirrups: tuple[ChosenStirrups, ...]
+    bar_area: float
+    enough: bool
+
+
+class ConcreteDeflection(_View[ResultConcrete_deflection]):
+    """Mayor flecha de una viga de hormigón, con sus fisuras."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def source(self) -> str:
+        """Caso o combinación."""
+        return self.data["from"]
+
+    @property
+    def length(self) -> float:
+        return self._value(self.data["length"], "length")
+
+    @property
+    def position(self) -> float:
+        """Distancia desde el inicio de la viga."""
+        return self._value(self.data["position"], "length")
+
+    @property
+    def deflection(self) -> tuple[float, float]:
+        """Componentes según y y z locales."""
+        y, z = self.data["deflection"]
+        return self._value(y, "length"), self._value(z, "length")
+
+    @property
+    def cracked(self) -> float:
+        """Mayor parte del estado fisurado en la viga, de 0 a 1."""
+        return self.data["cracked"]
 
 
 class ConcreteMember(_View[ResultConcrete_member]):
@@ -929,8 +998,26 @@ class ConcreteMember(_View[ResultConcrete_member]):
         return self._place("struts", "utilization")
 
     @property
+    def plain(self) -> ConcretePlace | None:
+        """Cortante y torsión que la sección resiste sin estribos."""
+        return self._place("plain", "utilization")
+
+    @property
+    def chosen(self) -> ChosenOptions | None:
+        """Barras y estribos elegidos, si la sección tiene opciones."""
+        found = self.data.get("chosen")
+        if found is None:
+            return None
+        return ChosenOptions(
+            tuple(ChosenBars(b["group"], b["option"], self._value(b["area"], "area"), b["count"])
+                  for b in found["bars"]),
+            tuple(ChosenStirrups(s["web"], s["option"], self._value(s["area"], "area"), s["legs"],
+                                 self._value(s["spacing"], "length")) for s in found["stirrups"]),
+            self._value(found["bar_area"], "area"), found["enough"])
+
+    @property
     def unresisted(self) -> Unresisted | None:
-        """Cortante y torsión que ninguna alma cubre; ceros si todo está comprobado."""
+        """Cortante y torsión que nada en la sección resiste; ceros si todo se comprueba."""
         found = self.data.get("unresisted")
         if found is None:
             return None

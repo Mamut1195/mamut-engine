@@ -59,8 +59,7 @@ Para cada barra y cada nombre pedido se recorren todas las estaciones, que inclu
 
 ## 7. Límites
 
-- No elige barras ni estribos, ni dice si una barra cumple.
-- No incluye esbeltez de la barra: hace falta un análisis de segundo orden.
+- No dice si una barra cumple. La elección de barras y estribos, la esbeltez y las flechas están en `ENG-SEC-006.md`.
 - El brazo `z` y el aporte del hormigón son constantes: no cambian con el axil de cada estación.
 - El cortante cerca del apoyo se compara entero; `range` permite empezar más adentro.
 - No comprueba anclajes, separación de barras, armadura mínima ni nudos.

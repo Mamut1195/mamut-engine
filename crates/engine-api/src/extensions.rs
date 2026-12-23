@@ -33,6 +33,15 @@ pub(crate) enum Release {
     Plane(bool),
     Spatial([bool; 3]),
 }
+impl Release {
+    /// Whether the end turns freely in some bending.
+    pub fn bends(&self) -> bool {
+        matches!(
+            self,
+            Self::Plane(true) | Self::Spatial([_, true, _] | [_, _, true])
+        )
+    }
+}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

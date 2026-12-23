@@ -75,7 +75,9 @@ para el ticket. Véase la [nota de provenance](../../provenance/ENG-CORE-006.md#
 `concreteSections` es `Experimental`: comprueba secciones de hormigón con fuerzas dadas, sin
 modelo, y escribe `concrete_sections`; véase [ENG-SEC-004](../../provenance/ENG-SEC-004.md).
 `concrete_design` compara esas secciones con las barras de cualquier análisis que dé fuerzas y
-escribe `concrete_members`; véase [ENG-SEC-005](../../provenance/ENG-SEC-005.md).
+escribe `concrete_members`; véase [ENG-SEC-005](../../provenance/ENG-SEC-005.md). También elige
+armadura entre opciones, suma la esbeltez y da flechas en `concrete_deflections`; véase
+[ENG-SEC-006](../../provenance/ENG-SEC-006.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga
@@ -366,6 +368,8 @@ warning y salida 1, y no cambian los resultados:
   caso, combinación o envolvente. No se comprueba en `nonlinearStatic`, `modal` ni
   `buckling.linear`.
 
+- `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión
+  sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor.
 - `API-W-MODES-ADDED`: `modal`, `responseSpectrum` y `timeHistory` dan más modos que los
   pedidos, porque el último tiene otros con la misma frecuencia. Con una tabla por modo,
   los añadidos usan la última.

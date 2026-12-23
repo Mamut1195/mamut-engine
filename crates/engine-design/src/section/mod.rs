@@ -4,7 +4,8 @@
 //! the material curves, and [`Section`] joins them. [`StrainLimits`] says where strength is
 //! reached and [`Reduction`] how it is reduced; [`SectionStrength`] applies both to a section.
 //! [`ServiceState`] is the cracked section under given forces, and [`Bond`] gives the spacing
-//! of its [`Cracks`].
+//! of its [`Cracks`]. [`MeanState`] joins the cracked section with the whole one, for deflections.
+//! [`Hoops`] and [`Unconfined`] give the curve of a confined core.
 //!
 //! Axes are those of the bars in the analysis: local y and z, with
 //! `ε = ε0 + κy z − κz y`, `My = ∫ z σ dA`, and `Mz = −∫ y σ dA`. Forces are always
@@ -28,19 +29,23 @@
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 
+mod confinement;
 mod cracks;
 mod integral;
 mod limits;
 mod material;
+mod mean;
 mod parts;
 mod root;
 mod service;
 mod shape;
 mod strength;
 
+pub use confinement::{Core, Hoops, Unconfined};
 pub use cracks::{Bond, Cracks};
 pub use limits::{Reduction, StrainLimits};
 pub use material::{Concrete, Steel};
+pub use mean::{MeanState, Stiffening};
 pub use parts::Section;
 pub use service::{CrackWidth, ServiceState};
 pub use shape::{Bar, Properties, Shape};

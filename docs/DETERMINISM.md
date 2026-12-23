@@ -441,6 +441,9 @@ MAM-1055, 2026-12-23: `concrete-design` is added, and the results of `concrete-s
 angle of the struts of each web. The other 29 hashes remain identical. Same versions and checks
 as MAM-67, now with 31 cases.
 
+MAM-1055, 2026-12-23: `concrete-reinforcement` is added. The other 31 hashes remain identical.
+Same versions and checks as MAM-67, now with 32 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -473,6 +476,7 @@ native/wasm and debug/release:
 | spectrum-gravity | `a6956cb4787650595548e2c6079db04c2ea5193b3b163415157940fe1a89e532` |
 | concrete-sections | `b6f101b8f228e0952262eca0e90860564a8dc44d067ee27038a3b1a910f8d58e` |
 | concrete-design | `437b49b0e2f0f723f99aeb348145f0d8516eb8aeaae3c4a1567f29028fc65198` |
+| concrete-reinforcement | `87ca7841312cc6a7e6708b084d27e2f3a2c75cf4029c21c968ea6b962c18fbb3` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |
