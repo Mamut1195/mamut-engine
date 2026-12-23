@@ -32,6 +32,9 @@ pub(crate) struct Options {
     pub members: Vec<Object<crate::concrete_members::Check>>,
     /// Only with a structure.
     #[serde(default)]
+    pub walls: Vec<Object<crate::concrete_walls::Wall>>,
+    /// Only with a structure.
+    #[serde(default)]
     pub deflections: Vec<Object<crate::concrete_deflections::Beam>>,
     /// Only with a structure.
     #[serde(default)]
@@ -129,7 +132,7 @@ pub(crate) struct Input {
     concrete: String,
     /// Puts the origin at the centroid of the shape, where the analysis has the member axis.
     #[serde(default)]
-    centered: bool,
+    pub centered: bool,
     #[serde(default)]
     regions: Vec<Object<Region>>,
     #[serde(default)]
@@ -995,6 +998,13 @@ impl ShearInput {
 }
 
 impl Options {
+    pub fn section(&self, id: &str) -> EResult<&Input> {
+        let found = self.sections.iter().find(|s| s.0.id == id);
+        found
+            .map(|s| &s.0)
+            .ok_or_else(|| EngineError::new("ENG-E-0003", format!("section {id} is missing.")))
+    }
+
     /// The section with one choice among its options.
     pub fn build(&self, input: &Input, choice: &Choice) -> EResult<Built> {
         self.build_parts(input, choice)
@@ -1169,10 +1179,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         ));
     }
     let o = &options.0;
-    let apart = o.members.is_empty() && o.deflections.is_empty();
+    let apart = o.members.is_empty() && o.walls.is_empty() && o.deflections.is_empty();
     if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
         return Err(invalid(
-            "`members`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `walls`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;

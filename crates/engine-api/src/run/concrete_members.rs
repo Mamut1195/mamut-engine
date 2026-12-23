@@ -2,19 +2,21 @@
 //!
 //! [`forces`] reads them, [`slenderness`] adds what a slender member needs, and
 //! [`deflections`] integrates the curvature of its sections. [`capacity`] replaces the forces of
-//! the analysis with those of members that have yielded.
+//! the analysis with those of members that have yielded. [`walls`] takes the forces of a group
+//! at each story, and from there on compares them as those of a member.
 mod capacity;
 mod deflections;
 mod forces;
 mod slenderness;
+mod walls;
 
 use self::forces::{forces, Forces};
 use super::concrete_choice::{choose, cracks_fit, every, widest_crack, within_limit, Chosen};
 use super::concrete_sections::{point, section};
 use super::*;
 use crate::concrete_line::ends;
-use crate::concrete_members::Check;
-use crate::concrete_sections::{within, Built, Input, Options};
+use crate::concrete_members::{Asked, Check};
+use crate::concrete_sections::{within, Built, Options};
 use crate::input::Object;
 use engine_core::math;
 
@@ -26,7 +28,7 @@ struct Demands<'a> {
 
 /// Largest shear and torsion without anything to resist them.
 struct Unchecked {
-    member: u32,
+    place: String,
     section: String,
     forces: [f64; 3],
 }
@@ -49,8 +51,8 @@ impl Worst {
     }
 }
 
-/// Adds `concrete_sections`, `concrete_members`, and `concrete_deflections` to a document with
-/// the results.
+/// Adds `concrete_sections`, `concrete_members`, and what else the design asks for to a
+/// document with the results.
 pub(super) fn execute(
     e: &input::Execution,
     options: &Options,
@@ -64,30 +66,39 @@ pub(super) fn execute(
     let (mut found, mut built) = (vec![], Vec::with_capacity(options.members.len()));
     let mut unchecked = Vec::new();
     for Object(check) in &options.members {
-        let input = options.sections.iter().find(|s| s.0.id == check.section);
-        let Some(Object(input)) = input else {
-            return Err(EngineError::new("ENG-E-0012", "Validation missed a section.").into());
-        };
-        let chosen = reinforce(e, options, check, input, cancel, document)?;
+        let asked = check.asked(options.section(&check.section)?);
+        let mut all = Vec::new();
+        if asked.section.has_options() {
+            for &id in &check.members {
+                all.push(demands(e, check, id, document)?);
+            }
+        }
+        let chosen = reinforce(options, &asked, &all, cancel)?;
         for &id in &check.members {
             cancel.check()?;
             if check.strength.is_empty() && check.service.is_empty() {
                 continue; // It only gives its curvature to a deflection.
             }
             let demands = demands(e, check, id, document)?;
-            let mut record = member(id, check, input, &chosen.parts, &demands)?;
-            if let Some(options) = &chosen.record {
-                record["chosen"] = options.clone();
+            let mut record = json!({"member": id, "section": check.section});
+            if let Some(range) = check.range {
+                record["range"] = json!(range);
             }
-            unchecked.extend(left_out(id, check, &record, &demands));
+            let place = format!("member {id}");
+            compare(&place, &mut record, &asked, &chosen, &demands)?;
+            unchecked.extend(left_out(place, &asked, &record, &demands));
             found.push(record);
         }
         built.push(chosen.parts);
     }
+    let walls = walls::execute(e, options, cancel, document, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
     let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
     document["concrete_members"] = json!(found);
+    if !options.walls.is_empty() {
+        document["concrete_walls"] = json!(walls);
+    }
     if !options.deflections.is_empty() {
         document["concrete_deflections"] = json!(moved);
     }
@@ -101,30 +112,23 @@ pub(super) fn execute(
     Ok(())
 }
 
-/// The section of a check, with the options that all its members need.
+/// The section with the options that all the demands need, if it has any.
 fn reinforce(
-    e: &input::Execution,
     options: &Options,
-    check: &Check,
-    input: &Input,
+    asked: &Asked<'_>,
+    all: &[Demands<'_>],
     cancel: &CancelToken,
-    document: &Value,
 ) -> Result<Chosen, Failure> {
-    let (mut strength, mut service) = (vec![], vec![]);
-    if input.has_options() {
-        for &id in &check.members {
-            let found = demands(e, check, id, document)?;
-            strength.extend(found.strength);
-            service.extend(found.service);
-        }
-    }
-    let rows = |all: &[Forces<'_>]| -> Vec<(usize, [f64; 3])> {
-        let row = |(i, f): (usize, &Forces<'_>)| f.bending.iter().map(move |r| (i, *r)).collect();
+    let input = asked.section;
+    let strength: Vec<_> = all.iter().flat_map(|d| &d.strength).collect();
+    let service: Vec<_> = all.iter().flat_map(|d| &d.service).collect();
+    let rows = |all: &[&Forces<'_>]| -> Vec<(usize, [f64; 3])> {
+        let row = |(i, f): (usize, &&Forces<'_>)| f.bending.iter().map(move |r| (i, *r)).collect();
         all.iter().enumerate().flat_map::<Vec<_>, _>(row).collect()
     };
     let (bending, cracking) = (rows(&strength), rows(&service));
     let (mut sheared, mut bent, mut cracked) = (0, 0, 0);
-    let asked = input.service.as_ref().map(|s| &s.0);
+    let in_service = input.service.as_ref().map(|s| &s.0);
     choose(
         options,
         input,
@@ -143,12 +147,12 @@ fn reinforce(
                 let Some(section) = &parts.strength else {
                     return Ok(true);
                 };
-                let force = pulled(check, parts, &strength[*i], *row)?;
+                let force = pulled(asked, parts, strength[*i], *row)?;
                 within_limit(section.utilization(force), 1.0)
             })?;
             Ok(resists
                 && every(&cracking, &mut cracked, |(_, row)| {
-                    cracks_fit(asked, parts, *row)
+                    cracks_fit(in_service, parts, *row)
                 })?)
         },
     )
@@ -194,31 +198,31 @@ fn demands<'a>(
 
 /// Forces on the bars and the concrete, with the tension of shear if the check asks for it.
 fn pulled(
-    check: &Check,
+    asked: &Asked<'_>,
     parts: &Built,
     f: &Forces<'_>,
     [axial, my, mz]: [f64; 3],
 ) -> Result<[f64; 3], EngineError> {
     let tension = match &parts.shear {
-        Some(shear) if check.shear_tension => shear.usage(f.shear, f.torsion)?.longitudinal,
+        Some(shear) if asked.shear_tension => {
+            let [y, z, torsion] = f.largest;
+            shear.usage([y, z], torsion)?.longitudinal
+        }
         _ => 0.0,
     };
     Ok([axial + tension, my, mz])
 }
 
-fn member(
-    id: u32,
-    check: &Check,
-    input: &Input,
-    parts: &Built,
+/// Adds to a record where each value is largest. `part` is what the section belongs to.
+fn compare(
+    part: &str,
+    result: &mut Value,
+    asked: &Asked<'_>,
+    chosen: &Chosen,
     demands: &Demands<'_>,
-) -> Result<Value, Failure> {
-    let within_member =
-        |f: &Forces<'_>| within(format!("Member {id}, {}, x/L {}", f.from, f.position));
-    let mut result = json!({"member": id, "section": check.section});
-    if let Some(range) = check.range {
-        result["range"] = json!(range);
-    }
+) -> Result<(), Failure> {
+    let parts = &chosen.parts;
+    let at = |f: &Forces<'_>| within(format!("In {part}, {}, x/L {}", f.from, f.position));
     let (mut bending, mut stirrups, mut struts, mut plain) =
         <(Worst, Worst, Worst, Worst)>::default();
     let mut unresisted = [0.0; 3];
@@ -226,7 +230,7 @@ fn member(
         let all = [f.shear[0].abs(), f.shear[1].abs(), f.torsion.abs()];
         let mut left = all;
         if let Some(shear) = &parts.shear {
-            let used = shear.usage(f.shear, f.torsion).map_err(within_member(f))?;
+            let used = shear.usage(f.shear, f.torsion).map_err(at(f))?;
             let record = |share: f64| {
                 let mut place = place(f);
                 place["utilization"] = json!(share);
@@ -249,8 +253,8 @@ fn member(
         }
         if let Some(strength) = &parts.strength {
             for row in &f.bending {
-                let force = pulled(check, parts, f, *row).map_err(within_member(f))?;
-                let share = strength.utilization(force).map_err(within_member(f))?;
+                let force = pulled(asked, parts, f, *row).map_err(at(f))?;
+                let share = strength.utilization(force).map_err(at(f))?;
                 bending.add(share, || {
                     let mut place = place(f);
                     place["utilization"] = json!(share);
@@ -267,19 +271,19 @@ fn member(
             record["resisted"] = point(&p);
         }
     }
-    bending.write(&mut result, "strength");
-    stirrups.write(&mut result, "stirrups");
-    struts.write(&mut result, "struts");
-    plain.write(&mut result, "plain");
-    if !check.strength.is_empty() {
+    bending.write(result, "strength");
+    stirrups.write(result, "stirrups");
+    struts.write(result, "struts");
+    plain.write(result, "plain");
+    if !asked.strength.is_empty() {
         result["unresisted"] =
             json!({"shear": [unresisted[0], unresisted[1]], "torsion": unresisted[2]});
     }
     let (mut concrete, mut steel, mut cracks) = <(Worst, Worst, Worst)>::default();
-    if let (Some(section), Some(Object(asked))) = (&parts.service, &input.service) {
+    if let (Some(section), Some(Object(limits))) = (&parts.service, &asked.section.service) {
         for f in &demands.service {
             for force in &f.bending {
-                let state = section.service_state(*force).map_err(within_member(f))?;
+                let state = section.service_state(*force).map_err(at(f))?;
                 let record = |key: &str, value: f64| {
                     let mut place = place(f);
                     place["force"] = json!(force);
@@ -293,21 +297,29 @@ fn member(
                 concrete.add(most, || record("stress", most));
                 let most = state.bars.iter().fold(0.0, |m: f64, b| m.max(b[1]));
                 steel.add(most, || record("stress", most));
-                let width = widest_crack(asked, section, &state).map_err(within_member(f))?;
+                let width = widest_crack(limits, section, &state).map_err(at(f))?;
                 if let Some(width) = width {
                     cracks.add(width, || record("width", width));
                 }
             }
         }
     }
-    concrete.write(&mut result, "concrete_stress");
-    steel.write(&mut result, "steel_stress");
-    cracks.write(&mut result, "crack_width");
-    Ok(result)
+    concrete.write(result, "concrete_stress");
+    steel.write(result, "steel_stress");
+    cracks.write(result, "crack_width");
+    if let Some(options) = &chosen.record {
+        result["chosen"] = options.clone();
+    }
+    Ok(())
 }
 
 /// What nothing in the section resists, unless it is rounding beside the other forces.
-fn left_out(id: u32, check: &Check, record: &Value, demands: &Demands<'_>) -> Option<Unchecked> {
+fn left_out(
+    place: String,
+    asked: &Asked<'_>,
+    record: &Value,
+    demands: &Demands<'_>,
+) -> Option<Unchecked> {
     let left = record.get("unresisted")?;
     let number = |v: &Value| v.as_f64().unwrap_or(0.0);
     let forces = [&left["shear"][0], &left["shear"][1], &left["torsion"]].map(number);
@@ -320,13 +332,13 @@ fn left_out(id: u32, check: &Check, record: &Value, demands: &Demands<'_>) -> Op
         .iter()
         .any(|v| *v > 1e-6 * largest)
         .then(|| Unchecked {
-            member: id,
-            section: check.section.clone(),
+            place,
+            section: asked.section.id.clone(),
             forces,
         })
 }
 
-/// One warning for all the members, with the one that leaves out most.
+/// One warning for all the checks, with the one that leaves out most.
 fn warn(document: &mut Value, unchecked: &[Unchecked]) {
     let size = |u: &Unchecked| u.forces.iter().fold(0.0, |m: f64, v| m.max(*v));
     let Some(worst) = unchecked.iter().max_by(|a, b| size(a).total_cmp(&size(b))) else {
@@ -334,9 +346,9 @@ fn warn(document: &mut Value, unchecked: &[Unchecked]) {
     };
     let [vy, vz, torsion] = worst.forces;
     let message = format!(
-        "{} checks of concrete_design have shear or torsion that nothing in their section resists, so it is not checked. Worst: member {}, section {}, Vy {vy:.4e} N, Vz {vz:.4e} N, T {torsion:.4e} N·m.",
+        "{} checks of concrete_design have shear or torsion that nothing in their section resists, so it is not checked. Worst: {}, section {}, Vy {vy:.4e} N, Vz {vz:.4e} N, T {torsion:.4e} N·m.",
         unchecked.len(),
-        worst.member,
+        worst.place,
         worst.section
     );
     push_warning(document, "API-W-UNCHECKED-SHEAR", message);

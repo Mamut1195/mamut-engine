@@ -11,6 +11,9 @@ pub(super) struct Forces<'a> {
     pub bending: Vec<[f64; 3]>,
     pub shear: [f64; 2],
     pub torsion: f64,
+    /// Largest `[Vy, Vz, T]` that can act with any row of `bending`: with a spectrum, that of
+    /// both extremes, because a row of one can come with the shear of the other.
+    pub largest: [f64; 3],
 }
 
 impl Forces<'_> {
@@ -67,12 +70,30 @@ pub(super) fn diagram(
     (pieces, ends)
 }
 
-/// Every place of a member in the case or combination called `name`.
-pub(super) fn forces<'a>(
-    document: &Value,
-    name: &'a str,
-    (id, index): (u32, usize),
-) -> Result<Vec<Forces<'a>>, Failure> {
+/// Fills [`Forces::largest`] of all the places of a case, one extreme after the other.
+pub(super) fn pair_extremes(found: &mut [Forces<'_>]) {
+    let size = |f: &Forces<'_>| [f.shear[0].abs(), f.shear[1].abs(), f.torsion.abs()];
+    let sizes: Vec<_> = found.iter().map(size).collect();
+    let sides = if found.iter().any(|f| f.side.is_some()) {
+        2
+    } else {
+        1
+    };
+    let places = (found.len() / sides).max(1);
+    for (i, f) in found.iter_mut().enumerate() {
+        let (own, other) = (sizes[i], sizes[(i + places) % sizes.len()]);
+        f.largest = own;
+        if sides == 2 {
+            f.largest = [0, 1, 2].map(|k| own[k].max(other[k]));
+        }
+    }
+}
+
+/// Results of a case or combination: one alone, or both extremes of one with a spectrum.
+pub(super) type Extremes<'d> = Vec<(&'d Value, Option<&'static str>)>;
+
+/// Results of the case or combination called `name`.
+pub(super) fn results<'d>(document: &'d Value, name: &str) -> Result<Extremes<'d>, Failure> {
     let list = |key: &str| document[key].as_array().into_iter().flatten();
     let cases = list("cases")
         .filter(|c| c["case"] == name)
@@ -100,9 +121,21 @@ pub(super) fn forces<'a>(
         let message = format!("concrete_design: {name} {why}.");
         return Err(EngineError::new("ENG-E-0003", message).into());
     }
-    let number = |v: &Value| v.as_f64().unwrap_or(0.0);
+    Ok(results)
+}
+
+pub(super) fn number(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(0.0)
+}
+
+/// Every place of a member in the case or combination called `name`.
+pub(super) fn forces<'a>(
+    document: &Value,
+    name: &'a str,
+    (id, index): (u32, usize),
+) -> Result<Vec<Forces<'a>>, Failure> {
     let mut found = Vec::new();
-    for (case, side) in results {
+    for (case, side) in results(document, name)? {
         // Every list of members has the order of the model; some cases have none.
         let m = &case["members"][index];
         if m["id"] == id {
@@ -122,9 +155,11 @@ pub(super) fn forces<'a>(
                     bending,
                     shear: [f[1], f[2]],
                     torsion: f[3],
+                    largest: [0.0; 3],
                 });
             }
         }
     }
+    pair_extremes(&mut found);
     Ok(found)
 }

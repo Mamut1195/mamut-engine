@@ -3,6 +3,7 @@ use super::forces::{forces, Forces};
 use super::*;
 use crate::concrete_capacity::{free, hinges, resists, Direction, Joint, Side, Sway};
 use crate::concrete_line::{line, section_at};
+use crate::concrete_sections::Input;
 use engine_core::math;
 use engine_design::capacity::{joint_shear, sway_shear, Hinge, Yielded};
 use engine_design::section::SectionStrength;

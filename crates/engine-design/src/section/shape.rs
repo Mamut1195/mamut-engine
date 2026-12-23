@@ -406,6 +406,24 @@ impl Shape {
         }
     }
 
+    /// Least and greatest stress of the gross concrete under `[axial, My, Mz]` about the
+    /// origin, Pa, if it stayed elastic and without cracks. Tension is positive.
+    pub fn elastic_stresses(&self, [axial, my, mz]: [Real; 3]) -> [Real; 2] {
+        let p = self.properties();
+        let [y, z] = p.centroid;
+        // ∫σz dA and −∫σy dA about the centroid.
+        let (my, mz) = (my - axial * z, mz + axial * y);
+        let det = p.iy * p.iz - p.iyz * p.iyz;
+        let along_y = -(mz * p.iy + my * p.iyz) / det;
+        let along_z = (my * p.iz + mz * p.iyz) / det;
+        let corners = self.loops[0].iter();
+        let stresses =
+            corners.map(|c| axial / p.area + along_y * (c[0] - y) + along_z * (c[1] - z));
+        stresses.fold([Real::INFINITY, Real::NEG_INFINITY], |[least, most], s| {
+            [least.min(s), most.max(s)]
+        })
+    }
+
     /// Oriented sides, with the concrete on their left.
     pub(super) fn edges(&self) -> impl Iterator<Item = ([Real; 2], [Real; 2])> + '_ {
         self.loops.iter().flat_map(|l| edges(l))

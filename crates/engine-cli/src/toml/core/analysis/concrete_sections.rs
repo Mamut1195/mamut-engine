@@ -17,6 +17,8 @@ enum Kind {
     Texts,
     Integers,
     Numbers,
+    /// List of lists of numbers.
+    Rows,
     /// List of `[a, b]`.
     Pairs,
     /// List of lists of `[a, b]`.
@@ -25,7 +27,7 @@ enum Kind {
     Tables(&'static [Field]),
 }
 use Kind::{
-    Flag, Integer, Integers, Number, Numbers, PairLists, Pairs, Table, Tables, Text, Texts,
+    Flag, Integer, Integers, Number, Numbers, PairLists, Pairs, Rows, Table, Tables, Text, Texts,
 };
 
 struct Field {
@@ -59,7 +61,7 @@ const DESIGN: &[Field] = &[
     need("concretes", Tables(CONCRETE)),
     may("steels", Tables(STEEL)),
     need("sections", Tables(SECTION)),
-    need(
+    may(
         "members",
         Tables(&[
             need("members", Integers),
@@ -68,14 +70,23 @@ const DESIGN: &[Field] = &[
             may("strength", Texts),
             may("service", Texts),
             may("shear_tension", Flag),
-            may(
-                "slenderness",
-                Table(&[
-                    need("stiffness", Numbers),
-                    may("length_factors", Numbers),
-                    may("bow", Numbers),
-                ]),
-            ),
+            may("slenderness", Table(SLENDERNESS)),
+        ]),
+    ),
+    may(
+        "walls",
+        Tables(&[
+            need("group", Text),
+            may("stories", Texts),
+            need("section", Text),
+            need("along", Numbers),
+            may("origin", Numbers),
+            may("strength", Texts),
+            may("service", Texts),
+            may("shear_tension", Flag),
+            may("shear_factor", Number),
+            may("slenderness", Table(SLENDERNESS)),
+            may("sway", Rows),
         ]),
     ),
     may(
@@ -107,6 +118,11 @@ const DESIGN: &[Field] = &[
             ),
         ]),
     ),
+];
+const SLENDERNESS: &[Field] = &[
+    need("stiffness", Numbers),
+    may("length_factors", Numbers),
+    may("bow", Numbers),
 ];
 const CONCRETE: &[Field] = &[
     need("id", Text),
@@ -418,6 +434,9 @@ fn check_value(value: &Json, kind: &Kind, pointer: &str) -> Result<(), Failure> 
             super::super::check_text_len(text, pointer)
         }
         Numbers => json_number_list(value, 0, None, |_| true, pointer),
+        Rows => items()?
+            .iter()
+            .try_for_each(|row| check_value(row, &Numbers, pointer)),
         Pairs => items()?
             .iter()
             .try_for_each(|pair| super::super::json_pair(pair, pointer).map(|_| ())),
@@ -493,6 +512,14 @@ fn inline(value: &Json, kind: &Kind) -> Result<Option<String>, Failure> {
             )
         }
         Numbers => format_number_list(value)?,
+        Rows => {
+            let rows = value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(format_number_list);
+            format!("[{}]", rows.collect::<Result<Vec<_>, _>>()?.join(", "))
+        }
         Pairs => format_pairs(value)?,
         PairLists => {
             let lists = value.as_array().into_iter().flatten().map(format_pairs);

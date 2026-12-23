@@ -1,7 +1,7 @@
 //! Which section of `concrete_design` each member has, and which results load it.
 //!
-//! This is the only place where concrete design meets the analysis; see
-//! [`crate::run`] for the comparison. `engine-design` knows nothing about members.
+//! [`Asked`] is what members and walls compare alike; see [`crate::concrete_walls`] for walls
+//! and [`crate::run`] for the comparison. `engine-design` knows nothing about either.
 use crate::analysis_input::Analysis;
 use crate::concrete_sections::Input;
 use crate::extensions::optional;
@@ -44,6 +44,75 @@ pub(crate) struct Slenderness {
     /// Initial bow that each bending finds, m. They do not act at once.
     #[serde(default)]
     pub bow: [f64; 2],
+}
+
+/// A section and the results that load it, wherever their forces come from.
+#[derive(Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    pub section: &'a Input,
+    pub strength: &'a [String],
+    pub service: &'a [String],
+    pub shear_tension: bool,
+    pub slenderness: Option<&'a Slenderness>,
+}
+
+impl Check {
+    pub fn asked<'a>(&'a self, section: &'a Input) -> Asked<'a> {
+        Asked {
+            section,
+            strength: &self.strength,
+            service: &self.service,
+            shear_tension: self.shear_tension,
+            slenderness: self.slenderness.as_ref().map(|s| &s.0),
+        }
+    }
+}
+
+impl Asked<'_> {
+    pub fn validate(&self, known: Option<&[&str]>) -> EResult<()> {
+        let section = self.section;
+        if section.has_options() && self.strength.is_empty() && self.service.is_empty() {
+            return Err(invalid(
+                "its section has options and nothing in `strength` or `service` to choose them.",
+            ));
+        }
+        let resists = section.strength.is_some() || section.shear.is_some();
+        for (asked, there, key) in [
+            (self.strength, resists, "strength"),
+            (self.service, section.service.is_some(), "service"),
+        ] {
+            if !asked.is_empty() && !there {
+                let text = format!("section {} has nothing for `{key}`.", section.id);
+                return Err(invalid(text));
+            }
+            named(known, asked).map_err(missing)?;
+        }
+        if let Some(slenderness) = self.slenderness {
+            if !slenderness.check() {
+                return Err(invalid("`slenderness` needs positive stiffness and length factors, and a bow that is not negative."));
+            }
+            if self.strength.is_empty() || section.strength.is_none() {
+                return Err(invalid(
+                    "`slenderness` needs `strength` in it and in its section.",
+                ));
+            }
+        }
+        if self.shear_tension && (section.shear.is_none() || section.strength.is_none()) {
+            return Err(invalid(
+                "`shear_tension` needs a section with `strength` and `shear`.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Whether the analysis leaves out the bending of a compressed member between its ends.
+pub(crate) fn bends_once(e: &Execution, with_spectrum: bool) -> bool {
+    match e.analyses.first() {
+        Some(Analysis::LinearStatic {} | Analysis::TimeHistory { .. }) => true,
+        Some(Analysis::Spectrum { .. }) => with_spectrum,
+        _ => false,
+    }
 }
 
 impl Slenderness {
@@ -140,31 +209,27 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     let known = loads(e)?;
     options.validate()?;
-    if options.members.is_empty() {
+    if options.members.is_empty() && options.walls.is_empty() {
         return Err(invalid(
-            "`concrete_design` needs at least one of `members`.",
+            "`concrete_design` needs at least one of `members` or `walls`.",
         ));
     }
     for (i, Object(check)) in options.members.iter().enumerate() {
-        let place = |text: String| format!("concrete_design.members[{i}]: {text}");
-        let Some(Object(section)) = options.sections.iter().find(|s| s.0.id == check.section)
-        else {
-            let text = format!("section {} is missing.", check.section);
-            return Err(missing(place(text)));
-        };
+        let place = crate::concrete_sections::within(format!("concrete_design.members[{i}]"));
+        let section = options.section(&check.section).map_err(&place)?;
         if check.members.is_empty() {
-            return Err(invalid(place("it needs at least one member.".into())));
+            return Err(place(invalid("it needs at least one member.")));
         }
         for id in &check.members {
             if !e.model.members.iter().any(|m| m.id.0 == *id) {
-                return Err(missing(place(format!("member {id} is missing."))));
+                return Err(place(missing(format!("member {id} is missing."))));
             }
         }
-        turned(e, check, section).map_err(|text| invalid(place(text)))?;
+        turned(e, check, section).map_err(|text| place(invalid(text)))?;
         if let Some([from, to]) = check.range {
             if !(0.0 <= from && from <= to && to <= 1.0) {
                 let text = "`range` goes from the least to the largest x/L, from 0 to 1.";
-                return Err(invalid(place(text.into())));
+                return Err(place(invalid(text)));
             }
         }
         let deflects = options
@@ -174,50 +239,16 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         // The hinges and the columns of a joint can be all that a section is for.
         let capacity = !(options.capacity_shears.is_empty() && options.joints.is_empty());
         if check.strength.is_empty() && check.service.is_empty() && !deflects && !capacity {
-            return Err(invalid(place("it needs `strength` or `service`.".into())));
+            return Err(place(invalid("it needs `strength` or `service`.")));
         }
-        if section.has_options() && check.strength.is_empty() && check.service.is_empty() {
-            let text =
-                "its section has options and nothing in `strength` or `service` to choose them.";
-            return Err(invalid(place(text.into())));
-        }
-        let resists = section.strength.is_some() || section.shear.is_some();
-        for (asked, there, key) in [
-            (&check.strength, resists, "strength"),
-            (&check.service, section.service.is_some(), "service"),
-        ] {
-            if !asked.is_empty() && !there {
-                let text = format!("section {} has nothing for `{key}`.", section.id);
-                return Err(invalid(place(text)));
-            }
-            named(known.as_deref(), asked).map_err(|text| missing(place(text)))?;
-        }
-        if let Some(Object(slenderness)) = &check.slenderness {
-            if !slenderness.check() {
-                let text = "`slenderness` needs positive stiffness and length factors, and a bow that is not negative.";
-                return Err(invalid(place(text.into())));
-            }
-            if check.strength.is_empty() || section.strength.is_none() {
-                let text = "`slenderness` needs `strength` in it and in its section.";
-                return Err(invalid(place(text.into())));
-            }
-            if !matches!(
-                e.analyses.first(),
-                Some(
-                    Analysis::LinearStatic {}
-                        | Analysis::Spectrum { .. }
-                        | Analysis::TimeHistory { .. }
-                )
-            ) {
-                let text = "`slenderness` needs linearStatic, responseSpectrum, or timeHistory: the others already bend the member, and it would count twice.";
-                return Err(invalid(place(text.into())));
-            }
-        }
-        if check.shear_tension && (section.shear.is_none() || section.strength.is_none()) {
-            let text = "`shear_tension` needs a section with `strength` and `shear`.";
-            return Err(invalid(place(text.into())));
+        let asked = check.asked(section);
+        asked.validate(known.as_deref()).map_err(&place)?;
+        if check.slenderness.is_some() && !bends_once(e, true) {
+            let text = "`slenderness` needs linearStatic, responseSpectrum, or timeHistory: the others already bend the member, and it would count twice.";
+            return Err(place(invalid(text)));
         }
     }
+    crate::concrete_walls::validate(e, options, known.as_deref())?;
     crate::concrete_deflections::validate(e, options, known.as_deref())?;
     crate::concrete_capacity::validate(e, options, known.as_deref())
 }

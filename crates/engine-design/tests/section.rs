@@ -935,3 +935,93 @@ fn mean_state_between_whole_and_cracked() {
     assert!(axial.abs() < 1.0, "{axial}");
     close(bending, moment, 1e-6);
 }
+
+/// T-shaped wall: a flange of 2 by 0.3 m on the −y side and a stem of 0.3 m up to y = 3.
+fn flanged() -> Section {
+    let (a, b) = (1.0, 0.15);
+    let outline = vec![
+        [0.0, -a],
+        [0.3, -a],
+        [0.3, -b],
+        [3.0, -b],
+        [3.0, b],
+        [0.3, b],
+        [0.3, a],
+        [0.0, a],
+    ];
+    let bars = [
+        ([0.15, -0.8], 1e-3),
+        ([0.15, 0.8], 1e-3),
+        ([2.9, 0.0], 3e-3),
+    ];
+    let bars = bars.map(|([y, z], area)| Bar { area, y, z });
+    Section::new(
+        Shape::polygon(outline).unwrap(),
+        Concrete::block(25e6, 0.8).unwrap(),
+    )
+    .with_bars(bars.to_vec(), Steel::elastic_plastic(200e9, 400e6).unwrap())
+    .unwrap()
+}
+
+/// The stem needs far more depth than the flange for the same axial force.
+#[test]
+fn compression_depth_of_a_flanged_wall_by_hand() {
+    let wall = SectionStrength::new(flanged(), CRUSHING, Reduction::none()).unwrap();
+    let axial = -3e6;
+    // Stem in compression: its bar is inside the block and yields, and those of the flange
+    // yield in tension. 25e6·(0.3·0.8 c − 3e-3) + 3e-3·400e6 − 2e-3·400e6 = 3e6.
+    let stem = wall.strength_toward(axial, 0.0).unwrap().unwrap();
+    let depth = (3e6 + 0.8e6 - 1.2e6 + 25e6 * 3e-3) / (25e6 * 0.3 * 0.8);
+    close(wall.compression_depth(&stem), depth, 1e-10);
+    let block = 25e6 * 0.3 * 0.8 * depth;
+    let moment = block * (3.0 - 0.4 * depth) + (1.2e6 - 25e6 * 3e-3) * 2.9 - 0.8e6 * 0.15;
+    close(stem.force[2], moment, 1e-10);
+    // Flange in compression: block 2 m wide, with elastic bars at 0.15 m and tension in the stem.
+    let flange = wall
+        .strength_toward(axial, std::f64::consts::PI)
+        .unwrap()
+        .unwrap();
+    let c = wall.compression_depth(&flange);
+    let stress = (200e9 * 0.003 * (0.15 - c) / c).clamp(-400e6, 400e6);
+    let block = if 0.8 * c > 0.15 { 25e6 } else { 0.0 };
+    close(
+        -25e6 * 2.0 * 0.8 * c + 2e-3 * (stress + block) + 1.2e6,
+        axial,
+        1e-9,
+    );
+    assert!(c < 0.2 && depth > 0.4);
+    close(wall.height(0.0), 3.0, 1e-14);
+    close(wall.height(std::f64::consts::FRAC_PI_2), 2.0, 1e-14);
+    assert!(wall.strength_toward(-1e9, 0.0).unwrap().is_none());
+}
+
+/// Gross stresses against the forces that a known plane of stresses gives.
+#[test]
+fn elastic_stresses_of_an_asymmetric_outline() {
+    let shape = Shape::polygon(vec![
+        [0.0, 0.0],
+        [4.0, 0.0],
+        [4.0, 0.3],
+        [0.3, 0.3],
+        [0.3, 2.0],
+        [0.0, 2.0],
+    ])
+    .unwrap();
+    // σ = a + b y + c z over two rectangles, summed exactly.
+    let [a, b, c] = [-2e6, 0.4e6, -0.7e6];
+    let mut force = [0.0; 3];
+    for [y0, y1, z0, z1] in [[0.0, 4.0, 0.0, 0.3], [0.0, 0.3, 0.3, 2.0]] {
+        let area: f64 = (y1 - y0) * (z1 - z0);
+        let (y, z) = ((y0 + y1) / 2.0, (z0 + z1) / 2.0);
+        let (yy, zz) = (
+            y * y + (y1 - y0) * (y1 - y0) / 12.0,
+            z * z + (z1 - z0) * (z1 - z0) / 12.0,
+        );
+        force[0] += area * (a + b * y + c * z);
+        force[1] += area * (a * z + b * y * z + c * zz);
+        force[2] -= area * (a * y + b * yy + c * y * z);
+    }
+    let [least, most] = shape.elastic_stresses(force);
+    close(least, a + 2.0 * c, 1e-10);
+    close(most, a + 4.0 * b, 1e-10);
+}

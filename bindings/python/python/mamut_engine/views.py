@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultTime_history_result,
@@ -16,6 +16,7 @@ from .types import (
 from .units import Quantity, Units
 
 _D = TypeVar("_D")
+_C = TypeVar("_C", ResultConcrete_member, ResultConcrete_wall)
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 _MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
 _ACCELERATION: tuple[Quantity, ...] = ("acceleration",) * 3 + ("angle",) * 3
@@ -1075,26 +1076,14 @@ class ConcreteJoint(_View[ResultConcrete_joint]):
                           self._value(found["shear"], "force"), found["utilization"])
 
 
-class ConcreteMember(_View[ResultConcrete_member]):
-    """Sección de hormigón armado comparada con todos los puntos de una barra.
-
-    Lo que el diseño no pidió es None."""
+class _Checks(_View[_C]):
+    """Lo que una sección comparada da igual en una barra que en un muro."""
 
     __slots__ = ()
 
     @property
-    def member(self) -> int:
-        return self.data["member"]
-
-    @property
     def section(self) -> str:
         return self.data["section"]
-
-    @property
-    def range(self) -> tuple[float, float] | None:
-        """Parte comparada de la longitud, x/L; None es toda."""
-        found = self.data.get("range")
-        return None if found is None else (found[0], found[1])
 
     def _place(self, key: str, value: str,
                quantity: Quantity | None = None) -> ConcretePlace | None:
@@ -1168,3 +1157,72 @@ class ConcreteMember(_View[ResultConcrete_member]):
     def crack_width(self) -> ConcretePlace | None:
         """Fisura más ancha."""
         return self._place("crack_width", "width", "length")
+
+
+class ConcreteMember(_Checks[ResultConcrete_member]):
+    """Sección de hormigón armado comparada con todos los puntos de una barra.
+
+    Lo que el diseño no pidió es None."""
+
+    __slots__ = ()
+
+    @property
+    def member(self) -> int:
+        return self.data["member"]
+
+    @property
+    def range(self) -> tuple[float, float] | None:
+        """Parte comparada de la longitud, x/L; None es toda."""
+        found = self.data.get("range")
+        return None if found is None else (found[0], found[1])
+
+
+@dataclass(frozen=True)
+class WallSway:
+    """Mayor zona comprimida de un muro que se dobla hacia una dirección, sin factores.
+
+    toward: lado comprimido. source, side y position: caso, extremo y nivel del axil. depth:
+    de la cara comprimida al eje neutro. length: largo de la sección en esa dirección.
+    moment: resistencia a flexión con ese axil."""
+
+    toward: tuple[float, float, float]
+    source: str
+    position: float
+    axial: float
+    depth: float
+    length: float
+    moment: float
+    side: str | None = None
+
+
+class ConcreteWall(_Checks[ResultConcrete_wall]):
+    """Sección de hormigón armado comparada con las fuerzas de un muro en un piso.
+
+    position es 0 en el nivel inferior y 1 en el superior. Lo que el diseño no pidió es None."""
+
+    __slots__ = ()
+
+    @property
+    def group(self) -> str:
+        return self.data["group"]
+
+    @property
+    def story(self) -> str:
+        return self.data["story"]
+
+    @property
+    def gross_compression(self) -> ConcretePlace | None:
+        """Mayor compresión de la sección bruta si fuera elástica."""
+        return self._place("gross_compression", "stress", "stress")
+
+    @property
+    def sway(self) -> list[WallSway]:
+        """Zona comprimida en cada dirección pedida y en su contraria."""
+        rows = []
+        for row in self.data.get("sway", []):
+            x, y, z = row["toward"]
+            rows.append(WallSway(
+                (x, y, z), row["from"], row["position"], self._value(row["axial"], "force"),
+                self._value(row["depth"], "length"), self._value(row["length"], "length"),
+                self._value(row["moment"], "moment"), row.get("side")))
+        return rows

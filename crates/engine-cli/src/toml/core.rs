@@ -5253,6 +5253,7 @@ mod tests {
             "sfc010-consolidation.json",
             "concrete-sections.json",
             "concrete-capacity.json",
+            "concrete-walls.json",
             "sfc010-cubic.json",
             "sfc010-spring3d.json",
         ] {

@@ -711,7 +711,8 @@ derivation, accuracy, and limits are in [ENG-SEC-004](../provenance/ENG-SEC-004.
 ### 7.5. Concrete design of the members of a structure
 
 `concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It
-is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a list of `members`:
+is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a list of `members`, of
+`walls`, or both:
 
 ```toml
 [[concrete_design.members]]
@@ -736,7 +737,8 @@ the length, x/L, for beams whose bars or stirrups change; without it every stati
 - `shear_tension` adds the longitudinal tension of shear and torsion to the axial force. Without
   it, `longitudinal` gives the value and bending does not count it.
 - With a response spectrum, name entries of its `combinations`. Bending uses the forces that act
-  together (`concurrent`). Shear and torsion use their separate maxima, which is on the safe side.
+  together (`concurrent`). Shear and torsion use their separate maxima, which is on the safe side,
+  and `shear_tension` takes the larger shear of `maximum` and `minimum`.
 - In `timeHistory`, use `peak1`, `peak2`…: `maximum` and `minimum` do not act together.
 - `modal` and `buckling.linear` give no forces and reject it.
 - Outline points are `[y, z]` on the local axes, so a `rectangle` has its `height` along y. In
@@ -812,11 +814,49 @@ that amplify it instead.
   combinations of `linearStatic`. `joints` accepts it, with the worst axial force of each member.
 - Options of a section are chosen with the forces of `strength` in `members`, not with these.
 
+**Walls.** A wall is a group of `model.groups`, made of shells, members, or both, that crosses the
+levels of `model.stories`. An entry of `walls` gives it a section with its whole outline, flanges
+included, and compares it at both levels of each story:
+
+```toml
+[[concrete_design.walls]]
+  group = "core"
+  section = "core"
+  along = [1.0, 0.0, 0.0]
+  strength = ["1.2D+0.5L+E", "0.9D+E"]
+  shear_factor = 1.5
+  sway = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+```
+
+- `along` is the horizontal direction of local y of the section: the length of a `rectangle` is its
+  `height`. Local z is `Z × along`, so with `along = [1, 0, 0]` the outline is drawn as in the plan.
+- A section with `centered` has its centroid where the group has it. Otherwise give `origin`, the
+  `[x, y]` in the plan of the origin of the outline. With `[0, 0]` you can draw the wall with the
+  coordinates of the building.
+- `stories` limits the entry to some of them, for walls whose thickness or bars change.
+- `shear_factor` multiplies the shear of `strength`, for codes that ask more shear than bending.
+- `slenderness` bends the wall out of its plane between floors that hold it, as in a column. It
+  needs `linearStatic` or `timeHistory`.
+- For an opening, make one group per pier. The members that join the piers go in `members`.
+
+`concrete_walls` has one entry per wall and story, with the values of `concrete_members`; `position`
+is 0 at the lower level and 1 at the upper one. Two more values help to decide on boundary elements:
+
+- `gross_compression` is the largest compression of the outline if it stayed elastic.
+- `sway` has, toward each direction and back, the deepest compressed zone with the axial force of
+  every case and no reduction factors. `depth` and `length` go along that direction. The floors
+  keep the wall from bending the other way, so a flange counts whole.
+
+In a response spectrum, a wall that is not parallel to X or Y gets the bound of its shear that the
+extremes along X and Y give, which can be larger than the real one.
+
 Full examples: [checks](../crates/engine-api/fixtures/input/valid/concrete-design.json),
 [options, slenderness, and deflections](../crates/engine-api/fixtures/input/valid/concrete-reinforcement.json),
-and [capacity design](../crates/engine-api/fixtures/input/valid/concrete-capacity.json).
+[capacity design](../crates/engine-api/fixtures/input/valid/concrete-capacity.json), and
+[walls](../crates/engine-api/fixtures/input/valid/concrete-walls.json).
 Derivation and limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md),
-[ENG-SEC-006](../provenance/ENG-SEC-006.md), and [ENG-SEC-007](../provenance/ENG-SEC-007.md).
+[ENG-SEC-006](../provenance/ENG-SEC-006.md), [ENG-SEC-007](../provenance/ENG-SEC-007.md), and
+[ENG-SEC-008](../provenance/ENG-SEC-008.md).
 
 ### 7.6. Layered profile and consolidation
 

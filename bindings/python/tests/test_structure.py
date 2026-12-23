@@ -654,6 +654,23 @@ class ConcreteDesign(unittest.TestCase):
             self.assertAlmostEqual(shear.shear, shear.chords - shear.columns, delta=1e-6)
             self.assertAlmostEqual(shear.utilization, shear.shear / 9e5)
 
+    def test_walls(self):
+        """Muro del ejemplo: un registro por piso, con la armadura que ambos necesitan."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "concrete-walls.json").read_text()))
+        low, high = found.concrete_walls
+        self.assertEqual((low.group, low.story, low.section), ("wall", "P1", "wall"))
+        self.assertEqual(high.story, "P2")
+        assert low.strength and low.stirrups and low.gross_compression and low.chosen
+        self.assertIn(low.strength.side, ("maximum", "minimum"))
+        self.assertEqual(low.chosen, high.chosen)
+        self.assertGreater(low.gross_compression.value, 0)
+        toward, back = low.sway
+        self.assertEqual((toward.toward, back.toward), ((1, 0, 0), (-1, 0, 0)))
+        self.assertAlmostEqual(toward.depth, back.depth)
+        self.assertAlmostEqual(toward.length, 2)
+        self.assertLess(toward.depth, toward.length)
+
 
 if __name__ == "__main__":
     unittest.main()

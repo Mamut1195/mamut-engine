@@ -760,6 +760,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     pushover: ResultPushover_result
     concrete_sections: list[ResultConcrete_section]
     concrete_members: list[ResultConcrete_member]
+    concrete_walls: list[ResultConcrete_wall]
     concrete_deflections: list[ResultConcrete_deflection]
     concrete_capacity_shears: list[ResultConcrete_capacity_shear]
     concrete_joints: list[ResultConcrete_joint]
@@ -1544,14 +1545,15 @@ class InputConcrete_designRequired(TypedDict):
     """Campos obligatorios."""
     concretes: list[InputDesign_concrete]
     sections: list[InputDesign_section]
-    members: list[InputMember_design]
 
 class InputConcrete_design(InputConcrete_designRequired, total=False):
     """Dato de concrete_design, en SI."""
     steels: list[InputDesign_steel]
+    members: list[InputMember_design]
     deflections: list[InputBeam_deflection]
     capacity_shears: list[InputCapacity_shear]
     joints: list[InputConcrete_joint]
+    walls: list[InputWall_design]
 
 
 class ResultCrack_spacing(TypedDict):
@@ -1819,3 +1821,50 @@ class ResultConcrete_joint(ResultConcrete_jointRequired, total=False):
     """Resultado de concrete_design, en SI."""
     strength: ResultJoint_strength
     shear: ResultJoint_shear
+
+
+class InputWall_designRequired(TypedDict):
+    """Campos obligatorios."""
+    group: str
+    section: str
+    along: list[float]
+
+class InputWall_design(InputWall_designRequired, total=False):
+    """Dato de concrete_design, en SI."""
+    stories: list[str]
+    origin: list[float]
+    strength: list[str]
+    service: list[str]
+    shear_tension: bool
+    shear_factor: float
+    slenderness: InputSlenderness_options
+    sway: list[list[float]]
+
+
+_ResultWall_sway = TypedDict("_ResultWall_sway", {"toward": "list[float]", "from": "str", "position": "float", "axial": "float", "depth": "float", "length": "float", "moment": "float"})
+
+
+class ResultWall_sway(_ResultWall_sway, total=False):
+    """Resultado de concrete_design, en SI."""
+    side: Literal['maximum', 'minimum']
+
+
+class ResultConcrete_wallRequired(TypedDict):
+    """Campos obligatorios."""
+    group: str
+    story: str
+    section: str
+
+class ResultConcrete_wall(ResultConcrete_wallRequired, total=False):
+    """Resultado de concrete_design, en SI."""
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    plain: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    crack_width: ResultMember_crack
+    chosen: ResultChosen_options
+    gross_compression: ResultMember_stress
+    sway: list[ResultWall_sway]

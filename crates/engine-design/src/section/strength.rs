@@ -179,20 +179,7 @@ impl SectionStrength {
             return Ok(None);
         }
         let d = direction.map(|v| v / norm);
-        let found = self.search(d, |turned| {
-            let mut eval = |t: Real| {
-                let (force, _) = self.at(turned, t);
-                let factor = self.factor(turned, t);
-                Sample {
-                    x: t,
-                    f: force[0] * factor - axial,
-                    value: (force, t),
-                }
-            };
-            let ends = [eval(0.0), eval(StrainLimits::END)];
-            let tolerance = 1e-13 * (self.poles[0][0] - self.poles[1][0]);
-            Some(blend(narrow(ends[0], ends[1], tolerance, eval)))
-        });
+        let found = self.search(d, |turned| Some(self.with_axial(turned, axial)));
         let found = found.or_else(|| {
             self.on_grid(|force| {
                 [
@@ -203,6 +190,43 @@ impl SectionStrength {
             })
         });
         Ok(found.map(|(angle, (force, t))| self.point(angle, t, force)))
+    }
+
+    /// Strength with a fixed axial force when the section can only bend toward one direction,
+    /// as a wall held by the floors. An asymmetric section then has moment about both axes.
+    ///
+    /// `angle` is that of the compressed face, as in [`Self::curve`]. `None` when the section
+    /// does not resist the axial force. With a reduction, the axial force is the reduced one.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for nonfinite values.
+    pub fn strength_toward(&self, axial: Real, angle: Real) -> EResult<Option<StrengthPoint>> {
+        finite(axial, "axial force (N)")?;
+        finite(angle, "angle (rad)")?;
+        if axial <= self.cap() || axial >= self.pure_tension() {
+            return Ok(None);
+        }
+        let (force, t) = self.with_axial(&mut self.turned(angle), axial);
+        Ok(Some(self.point(angle, t, force)))
+    }
+
+    /// Depth from the most compressed face to the neutral axis at a point of this section, m,
+    /// up to its height in that direction.
+    pub fn compression_depth(&self, point: &StrengthPoint) -> Real {
+        let turned = self.turned(point.angle);
+        let [face, bar] = [point.face_strain, point.bar_strain];
+        if face >= 0.0 {
+            return 0.0;
+        }
+        if bar <= face {
+            return turned.height;
+        }
+        (turned.bar_depth * face / (face - bar)).min(turned.height)
+    }
+
+    /// Height of the outline along a direction from +y toward +z, m.
+    pub fn height(&self, angle: Real) -> Real {
+        self.turned(angle).height
     }
 
     /// Interaction curve for one direction of compression, from pure tension to compression.
@@ -230,6 +254,22 @@ impl SectionStrength {
                 point
             })
             .collect())
+    }
+
+    /// Unreduced forces and limit parameter where the reduced axial force is `axial`.
+    fn with_axial(&self, turned: &mut Turned<'_>, axial: Real) -> At {
+        let mut eval = |t: Real| {
+            let (force, _) = self.at(turned, t);
+            let factor = self.factor(turned, t);
+            Sample {
+                x: t,
+                f: force[0] * factor - axial,
+                value: (force, t),
+            }
+        };
+        let ends = [eval(0.0), eval(StrainLimits::END)];
+        let tolerance = 1e-13 * (self.poles[0][0] - self.poles[1][0]);
+        blend(narrow(ends[0], ends[1], tolerance, eval))
     }
 
     /// Angle and unreduced forces where a ray of unit norm leaves the section strength.

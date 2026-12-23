@@ -30,6 +30,11 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_members: Vec<ConcreteMember>,
+    /// Walls of [`Structure::concrete_design`], one per wall and story.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_walls: Vec<ConcreteWall>,
     /// Largest deflection of each beam of [`Structure::concrete_design`] in each case.
     ///
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
@@ -455,6 +460,74 @@ pub struct ConcreteMember {
     /// Bars and stirrups taken, when the section has options.
     #[serde(default)]
     pub chosen: Option<ChosenOptions>,
+}
+
+/// A reinforced concrete section compared with the forces of a wall in one story. In every
+/// place, `position` is 0 at the lower level and 1 at the upper one.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteWall {
+    /// Group that is the wall.
+    pub group: String,
+    /// Story ID.
+    pub story: String,
+    /// Section ID.
+    pub section: String,
+    /// Axial force and moments.
+    #[serde(default)]
+    pub strength: Option<ConcreteBending>,
+    /// Stirrups, with shear and torsion together.
+    #[serde(default)]
+    pub stirrups: Option<ConcreteShear>,
+    /// Concrete struts, with shear and torsion together.
+    #[serde(default)]
+    pub struts: Option<ConcreteShear>,
+    /// Shear and torsion that the section resists without stirrups.
+    #[serde(default)]
+    pub plain: Option<ConcreteShear>,
+    /// Shear and torsion that nothing in the section resists, so they are not checked.
+    #[serde(default)]
+    pub unresisted: Option<Unresisted>,
+    /// Compression of the concrete under service loads.
+    #[serde(default)]
+    pub concrete_stress: Option<ServiceStress>,
+    /// Tension of the bars under service loads.
+    #[serde(default)]
+    pub steel_stress: Option<ServiceStress>,
+    /// Widest crack.
+    #[serde(default)]
+    pub crack_width: Option<ServiceCrack>,
+    /// Bars and stirrups taken, when the section has options.
+    #[serde(default)]
+    pub chosen: Option<ChosenOptions>,
+    /// Largest compression of the gross section if it stayed elastic.
+    #[serde(default)]
+    pub gross_compression: Option<ServiceStress>,
+    /// Compressed zone in each direction of sway and back.
+    #[serde(default)]
+    pub sway: Vec<WallSway>,
+}
+
+/// Deepest compressed zone of a wall that bends toward a direction, with the axial force of a
+/// case and strength without reduction factors.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WallSway {
+    /// Direction of the compressed side.
+    pub toward: [f64; 3],
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum`, only in a combination with a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// 0 at the lower level and 1 at the upper one.
+    pub position: f64,
+    /// Axial force.
+    pub axial: f64,
+    /// From the compressed face to the neutral axis.
+    pub depth: f64,
+    /// Length of the section along the direction.
+    pub length: f64,
+    /// Bending strength with that axial force.
+    pub moment: f64,
 }
 
 /// Bars and stirrups with least steel that resist, among the options of a section.
@@ -1050,35 +1123,41 @@ impl Scale {
         }
     }
 
-    fn concrete(&self, member: &mut ConcreteMember) {
-        if let Some(bending) = &mut member.strength {
+    fn bending(&self, found: &mut Option<ConcreteBending>) {
+        if let Some(bending) = found {
             self.concurrent([&mut bending.force].into_iter());
         }
-        for shear in [&mut member.stirrups, &mut member.struts, &mut member.plain]
-            .into_iter()
-            .flatten()
-        {
+    }
+
+    fn sheared(&self, found: [&mut Option<ConcreteShear>; 3], left: &mut Option<Unresisted>) {
+        for shear in found.into_iter().flatten() {
             for value in shear.shear.iter_mut().chain([&mut shear.longitudinal]) {
                 *value = self.force.from_si(*value);
             }
             shear.torsion = self.moment.from_si(shear.torsion);
         }
-        if let Some(left) = &mut member.unresisted {
+        if let Some(left) = left {
             left.shear = left.shear.map(|v| self.force.from_si(v));
             left.torsion = self.moment.from_si(left.torsion);
         }
-        for state in [&mut member.concrete_stress, &mut member.steel_stress]
-            .into_iter()
-            .flatten()
-        {
+    }
+
+    fn stressed(&self, found: &mut Option<ServiceStress>) {
+        if let Some(state) = found {
             self.concurrent([&mut state.force].into_iter());
             state.stress = self.stress.from_si(state.stress);
         }
-        if let Some(crack) = &mut member.crack_width {
+    }
+
+    fn cracked(&self, found: &mut Option<ServiceCrack>) {
+        if let Some(crack) = found {
             self.concurrent([&mut crack.force].into_iter());
             crack.width = self.length.from_si(crack.width);
         }
-        if let Some(chosen) = &mut member.chosen {
+    }
+
+    fn chosen(&self, found: &mut Option<ChosenOptions>) {
+        if let Some(chosen) = found {
             chosen.bar_area = self.area.from_si(chosen.bar_area);
             for bars in &mut chosen.bars {
                 bars.area = self.area.from_si(bars.area);
@@ -1087,6 +1166,37 @@ impl Scale {
                 stirrups.area = self.area.from_si(stirrups.area);
                 stirrups.spacing = self.length.from_si(stirrups.spacing);
             }
+        }
+    }
+
+    fn concrete_member(&self, m: &mut ConcreteMember) {
+        self.bending(&mut m.strength);
+        self.sheared(
+            [&mut m.stirrups, &mut m.struts, &mut m.plain],
+            &mut m.unresisted,
+        );
+        self.stressed(&mut m.concrete_stress);
+        self.stressed(&mut m.steel_stress);
+        self.cracked(&mut m.crack_width);
+        self.chosen(&mut m.chosen);
+    }
+
+    fn concrete_wall(&self, w: &mut ConcreteWall) {
+        self.bending(&mut w.strength);
+        self.sheared(
+            [&mut w.stirrups, &mut w.struts, &mut w.plain],
+            &mut w.unresisted,
+        );
+        self.stressed(&mut w.concrete_stress);
+        self.stressed(&mut w.steel_stress);
+        self.stressed(&mut w.gross_compression);
+        self.cracked(&mut w.crack_width);
+        self.chosen(&mut w.chosen);
+        for sway in &mut w.sway {
+            sway.axial = self.force.from_si(sway.axial);
+            sway.depth = self.length.from_si(sway.depth);
+            sway.length = self.length.from_si(sway.length);
+            sway.moment = self.moment.from_si(sway.moment);
         }
     }
 
@@ -1197,7 +1307,10 @@ impl Results {
             scale.stories(&mut case.stories);
         }
         for member in &mut self.concrete_members {
-            scale.concrete(member);
+            scale.concrete_member(member);
+        }
+        for wall in &mut self.concrete_walls {
+            scale.concrete_wall(wall);
         }
         for beam in &mut self.concrete_deflections {
             for value in beam
