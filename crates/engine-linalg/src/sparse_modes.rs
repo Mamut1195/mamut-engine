@@ -22,7 +22,8 @@
 //! M-orthogonal to those. The inertia of `K − σM` says how many there are below σ.
 //!
 //! The count of eigenvalues below a cut after the last requested mode comes from
-//! the inertia of `K − σM` and must match. Whatever cannot be guaranteed returns
+//! the inertia of `K − σM` and must match. If equal modes follow the last one, a few more
+//! are sought until there is a gap for the cut. Whatever cannot be guaranteed returns
 //! `None`, and the caller uses the dense path with its diagnostics.
 use crate::modes::{missing_modes, refine_load_factors, shifted};
 use crate::reference::jacobi;
@@ -448,10 +449,6 @@ pub(crate) fn lowest_modes(
     if metric == Metric::Mass && !definite(m, &massive, check)? {
         return Ok(None);
     }
-    // The projection must stay well below the full space to be worthwhile.
-    if massive.len() < 4 * (count + 1) {
-        return Ok(None);
-    }
     let Ok(factor) = factorize(k, MAX_GROWTH, check)? else {
         return Ok(None);
     };
@@ -471,32 +468,40 @@ pub(crate) fn lowest_modes(
     let mut factor = factor;
     // Shift σ and `K − σM`, whose factor is `factor`.
     let mut moved: Option<(Real, SparseMatrix)> = None;
-    for &(block, per_mode) in attempts {
-        let limit = massive.len().min(per_mode * (count + 1) + 8 * block);
+    // Modes sought: more than `count` if the last one belongs to a group of equal ones.
+    let mut sought = count;
+    let mut attempt = 0;
+    while let Some(&(block, per_mode)) = attempts.get(attempt) {
+        attempt += 1;
+        // The projection must stay well below the full space to be worthwhile.
+        if massive.len() < 4 * (sought + 1) {
+            return Ok(None);
+        }
+        let limit = massive.len().min(per_mode * (sought + 1) + 8 * block);
         let (shift, matrix) = moved.as_ref().map_or((0.0, k), |(shift, m)| (*shift, m));
         let found = krylov(
             &factor,
             m,
             (metric == Metric::Stiffness).then_some(matrix),
             &[],
-            count + 1 + block,
+            sought + 1 + block,
             block,
             limit,
-            &|ritz| ritz.has_largest(count),
+            &|ritz| ritz.has_largest(sought),
             check,
         )?;
         let Some(ritz) = found else {
             continue;
         };
         let (mut factors, mut vectors);
-        if ritz.has_largest(count) {
-            let largest = (ritz.theta.len() - 1 - count..ritz.theta.len()).rev();
+        if ritz.has_largest(sought) {
+            let largest = (ritz.theta.len() - 1 - sought..ritz.theta.len()).rev();
             factors = largest
                 .clone()
                 .map(|at| shift + 1.0 / ritz.theta[at])
                 .collect::<Vec<_>>();
             vectors = largest
-                .take(count)
+                .take(sought)
                 .map(|at| ritz.vector(at))
                 .collect::<Vec<_>>();
         } else if metric == Metric::Mass {
@@ -506,10 +511,10 @@ pub(crate) fn lowest_modes(
                 values: Vec::new(),
                 locked: Vec::new(),
             };
-            if !slices.complete(&ritz, count + 1, check)? {
+            if !slices.complete(&ritz, sought + 1, check)? {
                 continue;
             }
-            (factors, vectors) = slices.lowest(count);
+            (factors, vectors) = slices.lowest(sought);
         } else {
             let largest = ritz.theta.last().copied().filter(|&t| t > 0.0);
             if let (None, Some(theta)) = (&moved, largest) {
@@ -530,17 +535,17 @@ pub(crate) fn lowest_modes(
             continue;
         }
         if metric == Metric::Stiffness {
-            let mut start = DMat::zeros(n, count)?;
+            let mut start = DMat::zeros(n, sought)?;
             for (col, x) in vectors.iter().enumerate() {
                 for (i, &value) in x.iter().enumerate() {
-                    start.values[i * count + col] = value;
+                    start.values[i * sought + col] = value;
                 }
             }
             let (values, shapes) = refine_load_factors(&factor, product_matrix, start, check)?;
             for (col, value) in values.iter().enumerate() {
                 factors[col] = shift + value;
                 for (i, x) in vectors[col].iter_mut().enumerate() {
-                    *x = shapes.values()[i * count + col];
+                    *x = shapes.values()[i * sought + col];
                 }
             }
         }
@@ -559,44 +564,62 @@ pub(crate) fn lowest_modes(
             let mut weighted = 0.0;
             for (i, value) in x.iter().enumerate() {
                 let value = value / divisor;
-                shapes.values[i * count + col] = value;
+                if col < count {
+                    shapes.values[i * count + col] = value;
+                }
                 weighted += value * value * diagonal[i];
             }
             sensitivity = sensitivity.max(weighted);
         }
         finite(&shapes.values)?;
-        let (last, next) = (factors[count - 1], factors[count]);
-        let separated = next > last * (1.0 + 2e-7);
-        let cuts = if separated {
-            [0.5, 0.35, 0.65, 0.2, 0.8].map(|f| last + f * (next - last))
-        } else {
-            [1.0, 2.0, 0.5, 1.5, 0.7].map(|f| last * (1.0 + 1e-7 * f))
-        };
+        // The widest gap after the requested modes: a cut between equal ones proves nothing.
+        let gap = |at: &usize| factors[*at] / factors[*at - 1];
+        let end = (count..=sought).fold(
+            count,
+            |best, at| {
+                if gap(&at) > gap(&best) {
+                    at
+                } else {
+                    best
+                }
+            },
+        );
+        let (last, next) = (factors[end - 1], factors[end]);
         let mut found = None;
-        for sigma in cuts {
-            // The computed inertia is exact for a matrix whose entries differ by
-            // about n·ε·growth of the balanced ones. Accept the growth only while
-            // that moves λ by less than a tenth of the distance to the cut.
-            let distance = if separated {
-                (sigma - last).min(next - sigma)
-            } else {
-                sigma - last
-            };
-            let limit = 0.1 * distance / (n as Real * Real::EPSILON * sensitivity);
-            if let Ok(shift) = factorize(&shifted(k, m, sigma)?, limit, check)? {
-                found = shift.info().inertia.map(|inertia| (sigma, inertia.1));
-                break;
+        let separated = next > last * (1.0 + 2e-7);
+        if separated {
+            for fraction in [0.5, 0.35, 0.65, 0.2, 0.8] {
+                let sigma = last + fraction * (next - last);
+                // The computed inertia is exact for a matrix whose entries differ by
+                // about n·ε·growth of the balanced ones. Accept the growth only while
+                // that moves λ by less than a tenth of the distance to the cut.
+                let distance = (sigma - last).min(next - sigma);
+                let limit = 0.1 * distance / (n as Real * Real::EPSILON * sensitivity);
+                if let Ok(shift) = factorize(&shifted(k, m, sigma)?, limit, check)? {
+                    found = shift.info().inertia.map(|inertia| inertia.1);
+                    break;
+                }
             }
         }
-        let Some((sigma, found)) = found else {
-            return Ok(None);
-        };
-        if found != count {
-            if separated {
-                // A repeated eigenvalue exceeded the block: widen it.
-                continue;
+        let Some(found) = found else {
+            // More modes do not help a matrix whose growth rejects every cut.
+            if separated && sought >= count + 28 {
+                return Ok(None);
             }
-            return Err(missing_modes(sigma, found, count));
+            sought = count + 2 * (sought - count) + 4;
+            attempt = 0;
+            continue;
+        };
+        if found != end {
+            // A repeated eigenvalue exceeded the block: widen it.
+            continue;
+        }
+        // A mode of vibration without its equals would lose part of the mass. A load
+        // factor is right by itself, whether or not others repeat it.
+        let sigma = factors[count - 1] * (1.0 + 1e-7);
+        let equal = factors[..end].iter().filter(|&&v| v < sigma).count();
+        if metric == Metric::Mass && equal > count {
+            return Err(missing_modes(sigma, equal, count));
         }
         return Ok(Some(LowestModes {
             eigenvalues: factors[..count].to_vec(),

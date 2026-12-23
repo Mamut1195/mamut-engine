@@ -113,6 +113,7 @@ tolerance is 128 ε n max|λ|; for entirely zero K, σ=1e−7 is used. This is n
 tolerance. A cut within a multiple eigenvalue or cluster separated by less than
 that margin returns **ENG-E-0007: MISSING MODES / multiplicity cut**;
 the entire group must be requested. A lower count also returns an error.
+Load factors of buckling may end inside a group: the cut goes after the whole group.
 Neither K nor M is modified to pass this check. Pivots near a root are
 classified with the LDLᵀ tolerance, not unlimited mathematical exactness.
 

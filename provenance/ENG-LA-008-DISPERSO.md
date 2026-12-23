@@ -110,3 +110,14 @@ Por encima de 2 048 GDL:
 Por debajo de 2 048 no cambia nada. Con más crecimiento, la ruta densa sigue hasta 8 192.
 
 **Comprobación.** Malla de cinco puntos de 8 633 incógnitas menos `σ I`, con σ tras los valores propios 3, 700, 2 500 y 6 000: la inercia es exacta y la solución queda a menos de 1e-8. Pórtico de 324 nudos con barras de 2 y 4 partes: los autovalores negativos de `K + Kg` son tantos como los factores de pandeo menores que la carga, con 2, 6 y 8. La respuesta tarda 0,1 a 0,6 s.
+
+## 10. Corte de control con modos iguales
+
+Una planta simétrica tiene modos por parejas. Si el último modo pedido es el primero de una pareja, no hay hueco para el corte `σ`: a `1e-7` relativo del grupo, la inercia no es fiable y el factor se rechazaba. Los modos estaban bien, pero se pasaba a la ruta densa: minutos, o `ENG-E-0013` por encima de 8 192 GDL.
+
+Ahora, si no hay hueco, se buscan 4, 12, 28… modos más y el corte va en el hueco relativo más ancho que siga a los pedidos. La inercia debe dar todos los que hay hasta ahí. Si hay hueco y aun así se rechaza el factor, se deja de ampliar en 28.
+
+- **Vibración.** Pedir un grupo a medias sigue siendo `ENG-E-0007`: sin su pareja falta masa efectiva.
+- **Pandeo.** Se devuelven los factores pedidos. Cada uno es correcto aunque otro lo repita. La ruta densa aplica la misma regla.
+
+**Comprobación.** Seis cadenas iguales, con cortes dentro de un grupo de seis: 1e-11 relativo en las dos rutas. Pórtico de 324 nudos con 20 modos, donde el 21 es igual al 20: 1,1 s con una parte y 6 s con cuatro. Antes no había terminado a los 25 s, y con cuatro partes daba error. Con 60 modos y una parte, 2 s; en 1 183 nudos, 6 s.

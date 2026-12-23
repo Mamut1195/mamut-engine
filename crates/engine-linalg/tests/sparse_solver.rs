@@ -178,6 +178,28 @@ fn repeated_modes_beyond_the_block_size_are_all_found() {
 }
 
 #[test]
+fn load_factors_may_end_inside_a_group_of_equal_ones() {
+    // Six equal chains, in the dense route and in the sparse one. Eight factors end inside
+    // the second group; forty, inside the seventh.
+    for (n, count) in [(5, 8), (60, 8), (60, 40)] {
+        let k = 1.0e5;
+        let (stiffness, metric) = (chains(6, n, k, true), diagonal(&vec![1.0; 6 * n]));
+        let result = ReferenceBackend
+            .lowest_load_factors_with_check(&stiffness, &metric, count, &mut || Ok(()))
+            .unwrap()
+            .expect("definite stiffness");
+        assert_eq!(result.eigenvalues.len(), count);
+        assert_eq!(
+            (result.vectors.rows(), result.vectors.cols()),
+            (6 * n, count)
+        );
+        for (i, &actual) in result.eigenvalues.iter().enumerate() {
+            close(actual, chain_eigenvalue(n, k, i / 6 + 1), 1e-11);
+        }
+    }
+}
+
+#[test]
 fn groups_of_almost_equal_modes_are_all_found() {
     // Equal floors joined by soft springs: each mode of a floor becomes a group of as many
     // close modes as floors, `λ = μ_ab + s (2 − 2 cos(cπ/(floors+1)))`.

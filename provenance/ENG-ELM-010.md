@@ -40,7 +40,7 @@ Donde el hormigón se degrada, la deformación se concentra en una sección. Si 
 
 `ecu′ = ec0 + (ecu − ec0) · max(1, Lc/(peso · L))`.
 
-Por defecto `Lc` es el canto de la sección. **Es una elección propia, sin fuente externa**, del orden de la zona que se daña en una columna. El usuario puede dar otra. La rama no se acorta. En los extremos, que pesan `1/42`, eso solo contaría en barras de más de 42 `Lc`. En una sección interior, que pesa hasta 0,24, la zona aplastada es la que la sección representa cuando supera `Lc`: si el hormigón se aplasta en el centro del vano, la barra entera es algo más dúctil que la dividida.
+Por defecto `Lc` es el canto de la sección. **Es una elección propia, sin fuente externa**, del orden de la zona que se daña en una columna. El usuario puede dar otra. La rama no se acorta. En los extremos, que pesan `1/42`, eso solo contaría en barras de más de 42 `Lc`. En una sección interior, que pesa hasta 0,24, la zona aplastada es la que la sección representa cuando supera `Lc`. El efecto medido está en §8.
 
 ## 5. Solución interna
 
@@ -68,3 +68,26 @@ La historia es la de las 17 incógnitas y la de las siete secciones.
 ## 7. Límites
 
 Solo en el plano. Sin deformación por cortante, liberaciones, Winkler, temperatura, masa ni rigidez geométrica por separado, así que no entra en los análisis lineales. Entre las secciones, el diagrama sale del equilibrio, pero la fluencia solo se mira en las siete.
+
+## 8. Por qué no se divide por dentro
+
+`member_parts` (`ENG-ELM-011`) corrige barras cuya flecha entre nudos no cuenta. Aquí ya cuenta: es la `w` de §1. Error del momento en el centro con carga repartida y material elástico, frente a la viga-columna exacta:
+
+| Axil / carga de Euler | Articulada, 1 barra | Empotrada, 1 barra | Empotrada, 2 barras |
+| --- | --- | --- | --- |
+| 0,3 | 0,000 % | 0,005 % | 0,000 % |
+| 0,6 | 0,000 % | 0,063 % | 0,000 % |
+| 0,9 | 0,001 % | 0,642 % | 0,000 % |
+
+Columna articulada de hormigón de 0,4 × 0,4 m con carga excéntrica, que se aplasta en el centro del vano. Carga máxima, kN:
+
+| Longitud, m | Excentricidad, m | 1 barra | 2 | 5 | 16 |
+| --- | --- | --- | --- | --- | --- |
+| 3 | 0,04 | 3942 | 3959 | 4034 | 4076 |
+| 3 | 0,12 | 2378 | 2435 | 2477 | 2549 |
+| 6 | 0,04 | 3541 | 3545 | 3553 | 3559 |
+| 6 | 0,12 | 1993 | 1995 | 2001 | 2020 |
+| 10 | 0,04 | 2474 | 2474 | 2473 | 2474 |
+| 10 | 0,12 | 1248 | 1248 | 1248 | 1248 |
+
+Una barra da la carga menor, hasta un 4 % por debajo de cinco y un 7 % de dieciséis. Después del máximo la resistencia sí depende de la división, y dividir no ayuda a seguirla: con 3, 8 o 16 barras, la curva de tres de las seis columnas se detiene; con una llega siempre al final. Script de medida, fuera del repositorio.

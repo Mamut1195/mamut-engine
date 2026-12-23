@@ -473,8 +473,8 @@ Without `member_parts` a document uses 1, so existing documents keep their resul
 frame of 8 658 members takes 1.5 times as long with 2 parts and 3 times with 4.
 
 With more than one part, each buckling mode has `members`, the shape between the nodes: a
-column can buckle between two nodes that do not move. Ask for the first few modes: with
-about 20 or more, a structure with many equal columns can exceed the solver.
+column can buckle between two nodes that do not move. Symmetric structures have equal
+factors; if the last mode requested is one of them, the rest of its group is not returned.
 Derivation: [ENG-ELM-011](../provenance/ENG-ELM-011.md).
 
 ### 7.2.3. Response spectrum
@@ -585,7 +585,8 @@ Local y is measured from the member axis. The bars add to the patches: the concr
 displace is not removed. These members run in `nonlinearStatic` and `pushover`, only in
 the plane, and each result has `sections`: strain at the axis, curvature, axial force,
 moment, and the least and greatest strain of each law at seven points. One member per
-beam or column is enough: the strength does not depend on the mesh.
+beam or column is enough: the strength does not depend on the mesh. With `second_order` it
+includes the moment of the axial force on its own deflection, so it needs no `member_parts`.
 
 Where concrete crushes, the strain gathers in a short length. `crushing_length`, optional in
 `fibers`, is the length of member, m, that crushes with the strains of the law; by default,

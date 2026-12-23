@@ -252,8 +252,13 @@ pub(crate) fn lowest_load_factors<B: LinAlgBackend + ?Sized>(
             "Load factors: {count} requested, but only {positive} are positive."
         )));
     }
-    // One more factor, when it exists, places the Sturm cut away from the last one.
-    let taken = positive.min(count + 1);
+    // The factors equal to the last one, and one more when it exists, place the Sturm cut
+    // away from the group.
+    let value = |mode: usize| all.eigenvalues[n - 1 - mode];
+    let mut taken = positive.min(count + 1);
+    while count > 0 && taken < positive && value(taken - 1) > value(count - 1) * (1.0 - 1e-6) {
+        taken += 1;
+    }
     let mut start = DMat::zeros(n, taken)?;
     for row in 0..n {
         for mode in 0..taken {
@@ -262,15 +267,17 @@ pub(crate) fn lowest_load_factors<B: LinAlgBackend + ?Sized>(
     }
     let factor = backend.factorize_with_check(k, check)?;
     let (mut eigenvalues, shapes) = refine_load_factors(factor.as_ref(), b, start, check)?;
-    if let Some(&last) = count.checked_sub(1).and_then(|i| eigenvalues.get(i)) {
-        let sigma = match eigenvalues.get(count) {
-            Some(&next) if next > last * (1.0 + 2e-7) => last + 0.5 * (next - last),
-            Some(_) => last * (1.0 + 1e-7),
+    if count > 0 {
+        let gap = |at: &usize| eigenvalues[*at] > eigenvalues[*at - 1] * (1.0 + 2e-7);
+        let end = (count..taken).find(gap).unwrap_or(taken);
+        let last = eigenvalues[end - 1];
+        let sigma = match eigenvalues.get(end) {
+            Some(&next) => last + 0.5 * (next - last),
             None => 2.0 * last,
         };
         let found = count_with_valid_mass(backend, k, b, sigma, check)?;
-        if found != count {
-            return Err(missing_modes(sigma, found, count));
+        if found != end {
+            return Err(missing_modes(sigma, found, end));
         }
     }
     eigenvalues.truncate(count);

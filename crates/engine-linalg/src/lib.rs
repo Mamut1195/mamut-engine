@@ -246,7 +246,8 @@ pub trait LinAlgBackend {
     /// [`Self::lowest_modes`]; shapes satisfy `φᵢᵀBφⱼ=δᵢⱼ`.
     ///
     /// `None` if K is not positive definite. ENG-E-0010 for different orders or if
-    /// fewer than `count` positive values exist; ENG-E-0007 for an incomplete group.
+    /// fewer than `count` positive values exist; ENG-E-0007 for missing values. Unlike
+    /// modes of vibration, the last one may belong to a group of equal values that goes on.
     fn lowest_load_factors_with_check(
         &mut self,
         k: &SymMatrix,
