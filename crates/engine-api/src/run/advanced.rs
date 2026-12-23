@@ -699,6 +699,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             direction: d.0.direction,
             spectra: t,
             residual_acceleration: d.0.residual_acceleration,
+            minimum_base_shear: d.0.minimum_base_shear,
         })
         .collect();
     prepare_mass(
@@ -749,7 +750,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             )
         })
         .chain([(Value::Null, Value::Null, result.combined.base_shear)]);
-    let envelopes: Vec<_> = recovered?
+    let mut envelopes: Vec<_> = recovered?
         .iter()
         .zip(directions)
         .map(|(envelope, (direction, factor, base_shear))| {
@@ -760,6 +761,15 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             object
         })
         .collect();
+    for ((envelope, result), input) in envelopes
+        .iter_mut()
+        .zip(&result.directions)
+        .zip(&o.directions)
+    {
+        if input.0.minimum_base_shear > 0.0 {
+            envelope["scale"] = json!(result.scale);
+        }
+    }
     document["envelopes"] = json!(envelopes);
     Ok(())
 }

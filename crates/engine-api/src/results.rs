@@ -19,6 +19,9 @@ pub struct Results {
     /// Stories of the model, with their mass and centers.
     #[serde(default)]
     pub stories: Vec<Story>,
+    /// Equivalent lateral forces, one per case with a seismic load.
+    #[serde(default)]
+    pub seismic_loads: Vec<SeismicForces>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -138,6 +141,54 @@ pub struct StoryResults {
     pub top: [f64; 6],
     /// The part of each group.
     pub groups: Vec<GroupResults>,
+    /// Stiffness along a seismic load; only in the cases that have one, in a static analysis.
+    #[serde(default)]
+    pub lateral: Option<StoryStiffness>,
+}
+
+/// How a story resists a seismic load along its direction. Codes limit the ratios to find
+/// soft stories and buildings that twist; there are no limits here.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct StoryStiffness {
+    /// Story shear over the mean of the greatest and least relative displacements of its
+    /// vertical lines, force per length. None without shear or displacement.
+    pub stiffness: Option<f64>,
+    /// Over the stiffness of the story above.
+    pub ratio_above: Option<f64>,
+    /// Over the mean stiffness of the three stories above, or of those that there are.
+    pub ratio_three_above: Option<f64>,
+    /// Greatest drift over the mean of the greatest and the least: 1 without twist.
+    pub torsion_ratio: Option<f64>,
+}
+
+/// Equivalent lateral force of a case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SeismicForces {
+    /// Case with the load.
+    pub case: String,
+    /// Unit direction.
+    pub direction: [f64; 3],
+    /// Seismic weight above the base.
+    pub weight: f64,
+    /// Sum of the forces.
+    pub base_shear: f64,
+    /// One per story, in the order of the model.
+    pub stories: Vec<StoryForce>,
+}
+
+/// Part of a seismic load that a story gets.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StoryForce {
+    /// Story identifier.
+    pub id: String,
+    /// Weight above its lower level and up to the upper one.
+    pub weight: f64,
+    /// Force along the direction, shared among the nodes by their weight.
+    pub force: f64,
+    /// Accidental torsion about Z.
+    pub torsion: f64,
+    /// `[x, y]` of the weight, where the force acts; none without weight or in the plane.
+    pub center: Option<[f64; 2]>,
 }
 
 /// Forces of a group in a story, as in [`StoryResults`] but about its own points.
@@ -392,6 +443,10 @@ pub struct Envelope {
     pub direction: Option<[f64; 3]>,
     /// Base shear along the direction; in the combination, that of all the directions.
     pub base_shear: f64,
+    /// What multiplied the spectrum to reach its minimum base shear, already in every value;
+    /// 1 if it was not needed. Only in the directions that ask for a minimum.
+    #[serde(default)]
+    pub scale: Option<f64>,
     /// Force on the ground along X, Y, and Z.
     #[serde(default)]
     pub base_force: [f64; 3],
@@ -651,6 +706,29 @@ impl Scale {
             {
                 six(forces, self.force, self.moment);
             }
+            if let Some(StoryStiffness {
+                stiffness: Some(value),
+                ..
+            }) = &mut story.lateral
+            {
+                *value = self.per_length.from_si(*value);
+            }
+        }
+    }
+
+    fn seismic(&self, load: &mut SeismicForces) {
+        let forces = load.stories.iter_mut();
+        for value in forces
+            .flat_map(|s| [&mut s.weight, &mut s.force])
+            .chain([&mut load.weight, &mut load.base_shear])
+        {
+            *value = self.force.from_si(*value);
+        }
+        for story in &mut load.stories {
+            story.torsion = self.moment.from_si(story.torsion);
+            for value in story.center.iter_mut().flatten() {
+                *value = self.length.from_si(*value);
+            }
         }
     }
 
@@ -698,6 +776,9 @@ impl Results {
         }
         for story in &mut self.stories {
             scale.story(story);
+        }
+        for load in &mut self.seismic_loads {
+            scale.seismic(load);
         }
         // The modal mass keeps being one: the shape grows with the root of the mass unit.
         let normalized = math::sqrt(scale.mass.to_si(1.0));
@@ -756,6 +837,11 @@ impl Results {
     /// Finds a load case.
     pub fn case(&self, name: &str) -> Option<&CaseResults> {
         self.cases.iter().find(|c| c.case == name)
+    }
+
+    /// Finds the equivalent lateral force of a case.
+    pub fn seismic_load(&self, case: &str) -> Option<&SeismicForces> {
+        self.seismic_loads.iter().find(|l| l.case == case)
     }
 
     /// Finds a combination.

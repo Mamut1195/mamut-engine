@@ -415,6 +415,9 @@ ground, so `spectrum-log-cqc` and `spectrum-inclined` change; their previous val
 the last digit. `spectrum-building` is added and the other 21 hashes remain identical. Same
 versions and checks as MAM-67, now with 24 cases.
 
+MAM-1055, 2026-12-23: `seismic-building` is added and the other 24 hashes remain identical.
+Same versions and checks as MAM-67, now with 25 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -440,6 +443,7 @@ native/wasm and debug/release:
 | stories-building | `cf1c2cf259ce29dc1363589b9c473a03ec90aa925a6fdea53245fd2256ff48d8` |
 | area-loads | `ad369f001884f96526271bb577c30f7642145b28fa3c14920ea5aec910851253` |
 | spectrum-building | `89ca891fe139651ed761f4b33c70ad3c7efc556954b371ee3e6e44b898e12eac` |
+| seismic-building | `fead1d4420bb4813d0f9db84ba3ef053f976ae8966648768e90afafa3b6e8139` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

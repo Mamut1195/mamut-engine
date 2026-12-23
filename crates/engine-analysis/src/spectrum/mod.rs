@@ -69,6 +69,9 @@ pub struct SpectrumDirection<'a> {
     /// Acceleration of the mass outside the modes, m/s²; zero leaves it out. That mass moves
     /// with the ground, so it is usually the acceleration of the spectrum at period zero.
     pub residual_acceleration: Real,
+    /// Least base shear along the direction, before its factor, N; zero asks for none. A
+    /// smaller shear multiplies the spectrum, and so every response to it, by one number.
+    pub minimum_base_shear: Real,
 }
 
 /// Explicit user options; does not implement Default.
@@ -104,7 +107,7 @@ pub struct SpectrumResponse {
 pub struct SpectrumModeResponse {
     /// Damping ratio ζ declared in the table used.
     pub damping: Real,
-    /// Tabulated/interpolated Sa(T_n,ζ_n), m/s².
+    /// Tabulated/interpolated Sa(T_n,ζ_n), m/s², multiplied by the scale of the direction.
     pub spectral_acceleration: Real,
     /// Peak modal coordinate Γ_n Sa/ω_n²; its sign depends on the sign of φ.
     /// Units of q depend on the mass normalization of φ; φq is in m/rad.
@@ -120,6 +123,8 @@ pub struct SpectrumModeResponse {
 pub struct SpectrumDirectionResult {
     /// Global unit direction used.
     pub unit_direction: [Real; 3],
+    /// What multiplies the spectrum to reach the minimum base shear; 1 if it already does.
+    pub scale: Real,
     /// Input tables, including their interpolation/extrapolation choices.
     pub spectra: Vec<TabulatedSpectrum>,
     /// Responses per mode, in the same order as `modal.modes`.
@@ -222,6 +227,10 @@ impl Spectrum {
             if input.residual_acceleration < 0.0 {
                 return Err(invalid("The residual acceleration must be nonnegative."));
             }
+            finite(&[input.minimum_base_shear])?;
+            if input.minimum_base_shear < 0.0 {
+                return Err(invalid("The minimum base shear must be nonnegative."));
+            }
         }
         let input_directions: Vec<_> = directions.iter().map(|d| d.direction).collect();
         let modal = Modal::run_with_check(
@@ -270,6 +279,37 @@ impl Spectrum {
             directions.iter().any(|d| d.residual_acceleration > 0.0),
             &mut check,
         )?;
+        let mut scales = Vec::with_capacity(directions.len());
+        for (d, input) in directions.iter().enumerate() {
+            let mut scale = 1.0;
+            if input.minimum_base_shear > 0.0 {
+                let along = |force: &[Real]| -> EResult<Real> {
+                    let base = resultant(system, force)?;
+                    Ok(base.iter().zip(units[d]).map(|(f, u)| f * u).sum())
+                };
+                let mut row = combination::Row::default();
+                for (mode, sa) in modal.modes.iter().zip(&spectral[d]) {
+                    let force =
+                        multiply(system.global_mass(options.mass_kind), &mode.global_shape)?;
+                    row.modes
+                        .push(along(&force)? * mode.participation[d].factor * sa);
+                }
+                if let Some(pattern) = residuals.get(d) {
+                    row.residual = along(&pattern.force)? * input.residual_acceleration;
+                }
+                let shear = combiner.along(d, &row)?;
+                if shear < input.minimum_base_shear {
+                    scale = input.minimum_base_shear / shear;
+                    if !scale.is_finite() {
+                        return Err(invalid(
+                            "The modes have no base shear to raise to the minimum.",
+                        ));
+                    }
+                }
+            }
+            spectral[d].iter_mut().for_each(|sa| *sa *= scale);
+            scales.push(scale);
+        }
         let sources: Vec<_> = combiner
             .sources()
             .into_iter()
@@ -281,7 +321,7 @@ impl Spectrum {
                     .zip(&spectral[spectrum])
                     .map(|(mode, sa)| mode.participation[axis].factor * sa)
                     .collect(),
-                residual: directions[spectrum].residual_acceleration,
+                residual: directions[spectrum].residual_acceleration * scales[spectrum],
             })
             .collect();
         let mut results = Vec::with_capacity(directions.len());
@@ -322,6 +362,7 @@ impl Spectrum {
                 let modes = modes.into_iter().enumerate();
                 results.push(SpectrumDirectionResult {
                     unit_direction: direction,
+                    scale: scales[d],
                     spectra: input.spectra.to_vec(),
                     modes: modes
                         .map(|(n, (q, force, response))| SpectrumModeResponse {

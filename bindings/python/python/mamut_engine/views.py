@@ -10,7 +10,7 @@ from typing import Generic, Literal, Sequence, TypeVar, cast
 from .types import (
     ResultBuckling_mode, ResultCase, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
-    ResultPushover_result, ResultSection_state, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
+    ResultPushover_result, ResultSection_state, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultTime_history_result,
 )
 from .units import Quantity, Units
@@ -262,6 +262,72 @@ class GroupResults(_View[ResultStory_group]):
         return _values(self._scale, self.data["top"], _ACTION)
 
 
+@dataclass(frozen=True)
+class StoryStiffness:
+    """Cómo resiste un piso una carga sísmica, según su dirección.
+
+    Las normas limitan estos cocientes para detectar pisos blandos y edificios que giran;
+    aquí no hay límites. None sin fuerza, sin desplazamiento o sin pisos encima."""
+
+    stiffness: float | None
+    """Fuerza del piso entre la media de sus desplazamientos relativos mayor y menor."""
+    ratio_above: float | None
+    """Entre la rigidez del piso de encima."""
+    ratio_three_above: float | None
+    """Entre la rigidez media de los tres de encima, o de los que haya."""
+    torsion_ratio: float | None
+    """Deriva mayor entre la media de la mayor y la menor: 1 sin giro."""
+
+
+@dataclass(frozen=True)
+class StoryForce:
+    """Parte de una carga sísmica que recibe un piso."""
+
+    id: str
+    weight: float
+    """Peso desde encima de su nivel inferior hasta el superior."""
+    force: float
+    """Fuerza según la dirección, repartida entre los nudos por su peso."""
+    torsion: float
+    """Torsión accidental según Z."""
+    center: tuple[float, ...] | None
+    """(x, y) del peso, donde actúa la fuerza; None sin peso o en 2D."""
+
+
+class SeismicForces(_View[ResultSeismic_forces]):
+    """Fuerza lateral equivalente de un caso."""
+
+    __slots__ = ()
+
+    @property
+    def case(self) -> str:
+        return self.data["case"]
+
+    @property
+    def direction(self) -> list[float]:
+        """Dirección unitaria."""
+        return self.data["direction"]
+
+    @property
+    def weight(self) -> float:
+        """Peso sísmico por encima de la base."""
+        return self._value(self.data["weight"], "force")
+
+    @property
+    def base_shear(self) -> float:
+        """Suma de las fuerzas."""
+        return self._value(self.data["base_shear"], "force")
+
+    @property
+    def stories(self) -> list[StoryForce]:
+        """Un valor por piso, en el orden del modelo."""
+        return [StoryForce(
+            s["id"], self._value(s["weight"], "force"), self._value(s["force"], "force"),
+            self._value(s["torsion"], "moment"),
+            None if s["center"] is None else _values(self._scale, s["center"], ("length",) * 2))
+            for s in self.data["stories"]]
+
+
 def _drift(data: ResultDrift_range | None) -> DriftRange | None:
     return None if data is None else DriftRange(Drift(**data["max"]), Drift(**data["min"]))
 
@@ -286,6 +352,17 @@ class StoryResults(GroupResults):
     def groups(self) -> list[GroupResults]:
         """La parte de cada grupo que llega al piso."""
         return [GroupResults(group, self._scale) for group in self.data["groups"]]
+
+    @property
+    def lateral(self) -> StoryStiffness | None:
+        """Rigidez según la carga sísmica; solo en los casos de static_linear que la tienen."""
+        data = self.data.get("lateral")
+        if data is None:
+            return None
+        value = data["stiffness"]
+        return StoryStiffness(None if value is None else self._value(value, "force_per_length"),
+                              data["ratio_above"], data["ratio_three_above"],
+                              data["torsion_ratio"])
 
     def group(self, id: str) -> GroupResults:
         """La parte de un grupo; KeyError si no llega al piso."""
@@ -510,6 +587,14 @@ class Envelope(_Responses[ResultEnvelope]):
     def base_shear(self) -> float:
         """Cortante basal según la dirección; en la combinación, el de todas."""
         return _values(self._scale, (self.data["base_shear"],), ("force",))[0]
+
+    @property
+    def scale(self) -> float | None:
+        """Lo que multiplicó el espectro para llegar a minimum_shear, ya en todos los valores.
+
+        1 si no hizo falta; None sin mínimo y en la combinación."""
+        value = self.data.get("scale")
+        return None if value is None else float(value)
 
     @property
     def base_force(self) -> tuple[float, ...]:

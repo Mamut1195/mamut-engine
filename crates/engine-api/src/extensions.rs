@@ -425,6 +425,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     crate::shells::validate(e, &mut ids)?;
     crate::stories::validate(e)?;
+    crate::run::seismic::validate(e)?;
     for (member, load) in e.loads.iter().flatten() {
         load.check_positions().map_err(|mut error| {
             error.entities.push(engine_core::EntityRef::Member(*member));

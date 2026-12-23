@@ -231,6 +231,8 @@ struct Case {
     area_loads: Vec<Object<crate::areas::AreaLoad>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     self_weight: Option<[f64; 3]>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    seismic_load: Option<Object<crate::run::seismic::Input>>,
 }
 
 #[derive(Deserialize)]
@@ -336,6 +338,8 @@ pub(crate) struct Execution {
     pub temperature: Vec<Vec<TemperatureLoad>>,
     /// Per case, acceleration in m/s² that weighs every member and shell.
     pub self_weight: Vec<Option<[f64; 3]>>,
+    /// Per case; [`crate::run::seismic`] turns them into nodal loads.
+    pub seismic: Vec<Option<crate::run::seismic::Input>>,
     pub prescribed: Vec<engine_assembly::PrescribedDof>,
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
 }
@@ -348,7 +352,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             ));
         }
     }
-    let Object(input): Object<Input> =
+    let Object(mut input): Object<Input> =
         serde_json::from_value(value).map_err(|e| ApiError::InvalidInput(e.to_string()))?;
     let Object(mut source) = input.model;
     let mut fibers = BTreeMap::new();
@@ -433,6 +437,11 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         })
         .collect();
     let self_weight = input.cases.iter().map(|Object(c)| c.self_weight).collect();
+    let seismic = input
+        .cases
+        .iter_mut()
+        .map(|Object(c)| c.seismic_load.take().map(|Object(load)| load))
+        .collect();
     // A spectrum gives the change that the ground motion causes: supports do not settle.
     let still = matches!(analyses.first(), Some(Analysis::Spectrum { .. }));
     let prescribed = source
@@ -643,6 +652,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         loads,
         temperature,
         self_weight,
+        seismic,
         prescribed,
         diaphragms,
     })

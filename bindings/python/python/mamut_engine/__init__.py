@@ -49,10 +49,13 @@ from .views import (
     NodeResults as NodeResults,
     PushoverCurve as PushoverCurve,
     PushoverPoint as PushoverPoint,
+    SeismicForces as SeismicForces,
     ShellResults as ShellResults,
     Story as Story,
+    StoryForce as StoryForce,
     StoryPoints as StoryPoints,
     StoryResults as StoryResults,
+    StoryStiffness as StoryStiffness,
     TimeHistory as TimeHistory,
 )
 from .types import (
@@ -71,7 +74,7 @@ __all__ = [
     "Structure", "BucklingMode", "CaseResults", "Envelope", "MemberResults", "Mode",
     "FiberState", "MemberHistory", "NodeHistory", "NodeResults", "PushoverCurve",
     "PushoverPoint", "ShellResults", "TimeHistory", "Drift", "DriftRange", "GroupResults",
-    "Story", "StoryPoints", "StoryResults",
+    "SeismicForces", "Story", "StoryForce", "StoryPoints", "StoryResults", "StoryStiffness",
     "UnitsWarning",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",

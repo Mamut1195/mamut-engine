@@ -68,6 +68,7 @@ fn along_x(points: Vec<(f64, f64)>, residual_acceleration: f64) -> Spectrum {
         points,
         damping: 0.05,
         residual_acceleration,
+        minimum_base_shear: 0.0,
     }
 }
 
@@ -170,6 +171,7 @@ fn directions_add_as_requested() {
         points: vec![(0.0, a), (9.0, a)],
         damping: 0.05,
         residual_acceleration: 0.0,
+        minimum_base_shear: 0.0,
     };
     let spectra = || vec![table([c, s, 0.0], sa), table([-s, c, 0.0], minor * sa)];
     let mast = mast();

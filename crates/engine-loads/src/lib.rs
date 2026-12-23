@@ -29,6 +29,7 @@
 pub mod area;
 pub mod mass;
 mod nodal;
+pub mod seismic;
 mod span;
 mod weight;
 

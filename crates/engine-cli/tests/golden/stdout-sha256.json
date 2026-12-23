@@ -196,6 +196,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-seismic-building-run",
+      "bytes": 298141,
+      "sha256": "a96501fe11adebcb8774f1147b419f17afb97e1e76fec3f297a80d1e377b4f6d"
+    },
+    {
+      "name": "input-seismic-building-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-sfc010-consolidation-run",
       "bytes": 5652,
       "sha256": "7d5bb077dcc88a905f0d2b342af3255d940b353943467f63749fa1adc7c19f0a"

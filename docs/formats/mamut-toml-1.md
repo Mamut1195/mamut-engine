@@ -150,7 +150,8 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | surface_load | [[cases.surface_loads]] | D | shell y force_per_area obligatorios; vector de tres números en N/m² y ejes globales. |
 | pressure_load | [[cases.pressure_loads]] | D | shells y level obligatorios; unit_weight y pressure opcionales, cero si faltan, y se conservan si están escritos. |
 | area_load | [[cases.area_loads]] | D | nodes, de 3 a 64 esquinas en orden, y force_per_area obligatorios; span opcional, vector de tres números. |
-| case | [[cases]] | D | name, self_weight opcional, vector de tres números en m/s², y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe self_weight y loads, luego member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads. |
+| seismic_load | [cases.seismic_load] | D | direction y exponent obligatorios; coefficient, base_shear, eccentricity y base opcionales, conservados si están escritos. weight es [[cases.seismic_load.weight]], con case y factor; el caso puede declararse después. |
+| case | [[cases]] | D | name, seismic_load opcional, self_weight opcional, vector de tres números en m/s², y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe self_weight, seismic_load y loads, luego member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads. |
 | combination | `[combinations.<id>]` | R | Nombre de tabla → id; cada clave de caso y factor → terms. Sin casos inexistentes ni términos repetidos. |
 | term | Clave de caso = factor; tablas gravity/lateral/reference | R | En combinación, forma corta → {case,factor}. En pDelta y en buckling.linear se conserva explícitamente {case,factor}. No se inventa factor. |
 | prescribed | [[prescribed]] | D | node, dof, value obligatorios; sin valor por defecto. |
@@ -165,7 +166,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | pDeltaOptions | [analysis] y tablas gravity/lateral | R | Se aplana options; seis campos obligatorios, sin tolerancias ni escalas por defecto. |
 | modalOptions | [analysis] | R | Se aplana options; mode_count, mass_kind, directions obligatorios. directions es array de vectores, no de tablas espectrales. |
 | spectrumTable | [[analysis.directions.spectra]] | D | pairs, units, damping, interpolation, extrapolation obligatorios. Espectros bajo su dirección; no existe analysis.spectra global. |
-| spectrumDirection | [[analysis.directions]] | D | direction y spectra obligatorios; spectra tiene al menos una tabla. |
+| spectrumDirection | [[analysis.directions]] | D | direction y spectra obligatorios; spectra tiene al menos una tabla. residual_acceleration y minimum_base_shear opcionales, no negativos. |
 | spectrumOptions | [analysis] | R | Se aplana options; seis campos obligatorios y mass_source opcional. Conserva orden de direcciones y espectros. |
 | newton_options | [analysis], nonlinearStatic | R | Se aplana options; cinco campos obligatorios; criterios adicionales conservan sus escalas positivas. Sin combinaciones ni diafragmas. |
 | fibers | [[sections.<nombre>.patches]] y [[sections.<nombre>.bars]] | R | Las dos listas forman fibers, con crushing_length y density opcionales en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" y law = "". |
@@ -221,7 +222,7 @@ rotación tiene tres filas de tres números.
 | [[diaphragms]] | master, slaves | Todas. |
 | [[stories]] | id, bottom, top | Todas. |
 | [[groups]] | id, members, shells | id; members admite barras y resortes. |
-| [[cases]] | name, self_weight, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads | name; loads omitido: []. |
+| [[cases]] | name, self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads | name; loads omitido: []. |
 | [[cases.loads]] | node, Fx, Fy, Fz, Mx, My, Mz | node; values se construye con las componentes presentes. |
 | [[cases.member_loads]] | member, force_per_length, moment_per_length | member; vectores omitidos: [0,0,0]. |
 | [[cases.member_trapezoidal_loads]] | member, start, end, force_per_length_start, force_per_length_end | member, start, end; vectores omitidos: [0,0,0]. |
@@ -286,7 +287,7 @@ siga desconocida y ENG-ANL-006 no tenga firma de J4.
 | analysis.control, pushover | node, dof | Ambas. |
 | [analysis.reference], buckling.linear | case, factor | Ambas. case referencia un caso existente. factor es un número finito; no se inventa. |
 | [analysis.mass_source], modal, responseSpectrum o timeHistory | method, case, factor, direction, gravity, additional_cases | Todas menos additional_cases. method: masses_from_case, system_case o masses_from_system_case; case existente; factor ≥ 0; direction de tres números; gravity > 0. |
-| [[analysis.directions]], responseSpectrum | direction, spectra | Ambas. direction de tres números; spectra con al menos un espectro. |
+| [[analysis.directions]], responseSpectrum | direction, spectra, residual_acceleration, minimum_base_shear | direction y spectra. direction de tres números; spectra con al menos un espectro. |
 | [[analysis.directions.spectra]] | pairs, units, damping, interpolation, extrapolation | Todas. pairs: al menos dos pares numéricos. 0 ≤ damping < 1; interpolation: linear o logLog; extrapolation: error o plateau. |
 | [[analysis.layers]], soilProfile | thickness_m, gamma_kn_m3, gamma_sat_kn_m3 | thickness_m > 0 obligatorio en esquema. Los otros dos son geo_parameter. |
 | [[analysis.layers]], consolidation1d | thickness_m, cv_m2_s, mv_per_kpa, k_m_s, elements | thickness_m y elements obligatorios en esquema; thickness_m y coeficientes son geo_parameter. elements entero 1..2048. |
@@ -393,10 +394,10 @@ masses, springs, shells, prescribed, diaphragms, stories, groups, cases,
 combinations, analysis, options.
 
 Las cargas de cada caso se escriben dentro de ese caso, en el orden
-self_weight, loads, member_loads, member_trapezoidal_loads, member_point_loads,
-temperature_loads, surface_loads, pressure_loads, area_loads. Se omiten las
-colecciones vacías y los vectores de carga de barra completamente nulos;
-el lector los reconstruye según las reglas anteriores.
+self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads,
+member_point_loads, temperature_loads, surface_loads, pressure_loads,
+area_loads. Se omiten las colecciones vacías y los vectores de carga de barra
+completamente nulos; el lector los reconstruye según las reglas anteriores.
 
 | Contenido | Orden obligatorio |
 | --- | --- |

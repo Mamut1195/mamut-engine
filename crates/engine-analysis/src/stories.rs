@@ -141,6 +141,21 @@ pub struct StoryCenters {
     pub center_of_rigidity: Option<[Real; 2]>,
 }
 
+/// How a story resists a lateral load along one direction. Without code limits: a soft story
+/// is one with low ratios, and a building that twists has a high `torsion_ratio`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StoryStiffness {
+    /// Force that crosses the story over its mean relative displacement, N/m. None if one of
+    /// them is null or they are opposite.
+    pub stiffness: Option<Real>,
+    /// Over the stiffness of the story above.
+    pub ratio_above: Option<Real>,
+    /// Over the mean stiffness of the three stories above, or of those that there are.
+    pub ratio_three_above: Option<Real>,
+    /// Greatest drift over the mean one: 1 without twist.
+    pub torsion_ratio: Option<Real>,
+}
+
 /// Geometry of a story.
 #[derive(Clone, Debug)]
 struct Layout {
@@ -420,6 +435,62 @@ impl Stories {
     /// Whether some cut needs the end actions of a member or surface.
     pub(crate) fn crosses(&self, id: MemberId) -> bool {
         self.cuts.contains_key(&id)
+    }
+
+    /// Lateral stiffness of every story, in their order, in a case with only a lateral load
+    /// along the unit vector `direction`. The mean displacement is that of the two vertical
+    /// lines that drift most and least, which are at the edges of a rigid floor.
+    pub fn stiffness(&self, results: &[StoryResult], direction: [Real; 3]) -> Vec<StoryStiffness> {
+        let along = |v: &[Real]| v.iter().zip(direction).map(|(v, d)| v * d).sum::<Real>();
+        let shears: Vec<_> = results.iter().map(|r| along(&r.forces.top[..3])).collect();
+        let greatest = shears.iter().fold(0.0, |s: Real, v| s.max(v.abs()));
+        let mut found: Vec<_> = self
+            .layouts
+            .iter()
+            .zip(results)
+            .zip(&shears)
+            .map(|((layout, result), &shear)| {
+                let drifts = result.drifts.iter().map(|d| along(&d.ratio));
+                let (low, high) = drifts.fold((Real::MAX, Real::MIN), |(low, high), v| {
+                    (low.min(v), high.max(v))
+                });
+                let mean = (low + high) / 2.0;
+                // A story above the load has only the rounding of the balance.
+                if result.drifts.is_empty() || mean <= 0.0 || shear <= 1e-9 * greatest {
+                    return StoryStiffness::default();
+                }
+                let height = layout.levels.top - layout.levels.bottom;
+                StoryStiffness {
+                    stiffness: Some(shear / (mean * height)),
+                    torsion_ratio: Some(high / mean),
+                    ..StoryStiffness::default()
+                }
+            })
+            .collect();
+        for story in 0..found.len() {
+            let Some(own) = found[story].stiffness else {
+                continue;
+            };
+            let mut above = Vec::with_capacity(3);
+            let mut top = self.layouts[story].levels.top;
+            while above.len() < 3 {
+                let next = self
+                    .layouts
+                    .iter()
+                    .position(|l| (l.levels.bottom - top).abs() <= TOLERANCE);
+                let Some((next, value)) = next.and_then(|i| Some((i, found[i].stiffness?))) else {
+                    break;
+                };
+                above.push(value);
+                top = self.layouts[next].levels.top;
+            }
+            if let Some(first) = above.first() {
+                found[story].ratio_above = Some(own / first);
+                let mean = above.iter().sum::<Real>() / above.len() as Real;
+                found[story].ratio_three_above = Some(own / mean);
+            }
+        }
+        found
     }
 
     /// One result per story with its drifts and no forces yet.

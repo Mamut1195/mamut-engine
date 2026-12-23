@@ -26,8 +26,14 @@ const MASS_METHODS: [&str; 3] = ["masses_from_case", "system_case", "masses_from
 const MASS_KINDS: [&str; 2] = ["lumped", "consistent"];
 const MODAL_RULES: [&str; 2] = ["srss", "cqc"];
 const DIRECTIONAL_RULES: [&str; 4] = ["srss", "weightedSum", "percentage", "cqc3"];
-const RESIDUAL: &str = "residual_acceleration";
-const SPECTRUM_DIRECTION: [&str; 3] = ["direction", "spectra", RESIDUAL];
+/// Optional and nonnegative.
+const DIRECTION_NUMBERS: [&str; 2] = ["residual_acceleration", "minimum_base_shear"];
+const SPECTRUM_DIRECTION: [&str; 4] = [
+    "direction",
+    "spectra",
+    DIRECTION_NUMBERS[0],
+    DIRECTION_NUMBERS[1],
+];
 const SPECTRUM_UNITS: [&str; 2] = [
     "periodSecondsAccelerationMetersPerSecondSquared",
     "frequencyHertzAccelerationMetersPerSecondSquared",
@@ -1339,7 +1345,7 @@ fn at_least(len: usize, min: usize, pointer: &str) -> Result<(), Failure> {
     }
 }
 
-fn term_toml(
+pub(super) fn term_toml(
     table: &toml::Table,
     cases: &BTreeSet<String>,
     pointer: &str,
@@ -1452,12 +1458,15 @@ fn spectrum_directions_toml(items: &[Toml], pointer: &str) -> Result<Json, Failu
             None => return Err(invalid(&child, "A required field is missing.")),
         };
         let mut record = json!({"direction": direction, "spectra": spectra});
-        if let Some(value) = table.get(RESIDUAL) {
+        for key in DIRECTION_NUMBERS {
+            let Some(value) = table.get(key) else {
+                continue;
+            };
             let (value, json) = owned_number(value, &child)?;
             if value < 0.0 {
                 return Err(invalid(&child, "A value is outside the allowed range."));
             }
-            record[RESIDUAL] = json;
+            record[key] = json;
         }
         directions.push(record);
     }
@@ -1759,7 +1768,11 @@ fn json_int(value: &Json, min: i64, max: i64, pointer: &str) -> Result<(), Failu
     Ok(())
 }
 
-fn json_term(value: &Json, cases: &BTreeSet<String>, pointer: &str) -> Result<(), Failure> {
+pub(super) fn json_term(
+    value: &Json,
+    cases: &BTreeSet<String>,
+    pointer: &str,
+) -> Result<(), Failure> {
     let term = super::as_object(value, pointer)?;
     super::reject_json_keys(term, &["case", "factor"], pointer)?;
     let case_name = super::json_text_field(term, "case", pointer)?;
@@ -1845,7 +1858,7 @@ fn json_spectrum_directions(value: &Json, pointer: &str) -> Result<(), Failure> 
         let child = format!("{pointer}/{index}");
         let table = super::as_object(item, &child)?;
         super::reject_json_keys(table, &SPECTRUM_DIRECTION, &child)?;
-        if let Some(value) = table.get(RESIDUAL) {
+        for value in DIRECTION_NUMBERS.iter().filter_map(|key| table.get(*key)) {
             if super::json_f64(value)? < 0.0 {
                 return Err(invalid(&child, "A value is outside the allowed range."));
             }
@@ -2079,7 +2092,7 @@ fn format_geo(value: &Json, pointer: &str) -> Result<String, Failure> {
     ))
 }
 
-fn write_term(
+pub(super) fn write_term(
     out: &mut super::Out,
     header: &str,
     value: &Json,
@@ -2155,8 +2168,10 @@ fn write_spectrum_directions(out: &mut super::Out, value: &Json) -> Result<(), F
                 "/analyses/0/options",
             )?)?,
         );
-        if let Some(value) = table.get(RESIDUAL) {
-            emit_f64(out, RESIDUAL, value)?;
+        for key in DIRECTION_NUMBERS {
+            if let Some(value) = table.get(key) {
+                emit_f64(out, key, value)?;
+            }
         }
         let Some(spectra) = table.get("spectra").and_then(Json::as_array) else {
             return Err(invalid(

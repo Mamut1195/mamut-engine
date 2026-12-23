@@ -197,6 +197,42 @@ class StructureTest(unittest.TestCase):
             tonnes = 1 if units == "SI" else 1e-3
             self.close(total, (mass + 0.25 * 2000 * 12 / 9.8) * tonnes)
 
+    def test_a_seismic_load_and_the_spectrum_raised_to_it(self):
+        for units, length, force in (("SI", 1, 1), ("kip-in", 0.0254, 4448.2216152605)):
+            s = engine.Structure(dim=2, units=units)
+            s.material("m", E="20 GPa")
+            s.section("s", A="0.1 m2", I="1e-3 m4")
+            for i in range(3):
+                s.node(i, (0, f"{3 * i} m"))
+            s.fixed(0)
+            for i in (1, 2):
+                s.support(i, ("Uy", "Rz"))
+                s.member(i, (i - 1, i), "s", "m")
+                s.node_load("D", i, fy="-10 kN")
+                s.story(f"P{i}", f"{3 * i - 3} m", f"{3 * i} m")
+            s.seismic_load("E", (1, 0), weight={"D": 1.0}, coefficient=0.3, exponent=1)
+            r = s.static_linear()
+            load = r.seismic_load("E")
+            self.close(load.weight * force, 20e3)
+            self.close(load.base_shear * force, 6e3)
+            self.close(load.stories[1].force * force, 4e3)
+            self.assertEqual((load.stories[1].torsion, load.stories[1].center), (0, None))
+            lateral = r.case("E").story("P1").lateral
+            self.close(lateral.stiffness * force / length, 12 * 2e10 * 1e-3 / 27)
+            self.close(lateral.ratio_above, 1)
+            self.assertIsNone(r.case("D").story("P1").lateral)
+            with self.assertRaises(KeyError):
+                r.seismic_load("D")
+            s.mass_from_case("D", gravity="9.81 m/s2")
+            table = [(0, "0.1 m/s2"), (9, "0.1 m/s2")]
+            envelopes = s.response_spectrum(2, [((1, 0), table)], damping=0.05,
+                                            minimum_shear=[load.base_shear]).envelopes
+            self.close(envelopes[0].base_shear, load.base_shear)
+            self.assertGreater(envelopes[0].scale, 1)
+            self.assertIsNone(envelopes[1].scale)
+        with self.assertRaises(ValueError):
+            s.seismic_load("E", (1, 0), weight={"D": 1.0}, exponent=1)
+
     def test_area_and_pressure_loads_reach_the_supports_in_any_units(self):
         for units, length in (("SI", 1), ("N-mm", 1e-3)):
             s = engine.Structure(dim=3, units=units)

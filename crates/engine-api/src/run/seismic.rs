@@ -1,0 +1,239 @@
+//! Equivalent lateral force of a case (`cases[].seismic_load`).
+//!
+//! [`engine_loads::seismic`] shares the force. Here the weight comes from the cases of the
+//! model, with the loads and the own weight of their elements, and the result becomes
+//! ordinary nodal loads before any method starts. The rest of the engine does not know that
+//! the load exists, so it works in every analysis and combination.
+
+use super::*;
+use crate::analysis_input::CaseFactor;
+use crate::input::{Execution, Object};
+use engine_core::{EResult, NodeId};
+use engine_loads::seismic::{lateral_forces, BaseShear, LateralForce, LateralForces};
+use engine_model::{DofValue, NodalLoad};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Input {
+    pub direction: [f64; 3],
+    /// Cases whose downward loads are the seismic weight, with their factors.
+    pub weight: Vec<Object<CaseFactor>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub coefficient: Option<f64>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub base_shear: Option<f64>,
+    pub exponent: f64,
+    #[serde(default)]
+    pub eccentricity: f64,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub base: Option<f64>,
+}
+
+fn invalid(case: &str, message: &str) -> EngineError {
+    EngineError::new(
+        "ENG-E-0010",
+        format!("Case {case}, seismic_load: {message}"),
+    )
+}
+
+/// References and options that need no geometry.
+pub(crate) fn validate(e: &Execution) -> EResult<()> {
+    for (index, load) in e.seismic.iter().enumerate() {
+        let Some(load) = load else { continue };
+        let name = &e.model.cases[index].name;
+        if e.stories.stories.is_empty() {
+            return Err(invalid(name, "model.stories is required."));
+        }
+        if load.coefficient.is_some() == load.base_shear.is_some() {
+            return Err(invalid(name, "declare either coefficient or base_shear."));
+        }
+        // The forces and the stiffness of the stories are those of the earthquake alone.
+        if !e.model.cases[index].loads.is_empty()
+            || !e.loads[index].is_empty()
+            || !e.temperature[index].is_empty()
+            || !e.surface_loads[index].is_empty()
+            || !e.pressure_loads[index].is_empty()
+            || e.has_area_loads[index]
+            || e.self_weight[index].is_some()
+        {
+            return Err(invalid(
+                name,
+                "the case has other loads; put them in another case and combine them.",
+            ));
+        }
+        if load.weight.is_empty() {
+            return Err(invalid(name, "weight needs at least one case."));
+        }
+        let mut weighed = None;
+        for (i, Object(term)) in load.weight.iter().enumerate() {
+            let Some(case) = e.model.cases.iter().position(|c| c.name == term.case) else {
+                return Err(EngineError::new(
+                    "ENG-E-0003",
+                    format!(
+                        "Case {name}, seismic_load: missing weight case {}.",
+                        term.case
+                    ),
+                ));
+            };
+            if load.weight[..i].iter().any(|t| t.0.case == term.case) {
+                return Err(EngineError::new(
+                    "ENG-E-0002",
+                    format!(
+                        "Case {name}, seismic_load: weight case {} is repeated.",
+                        term.case
+                    ),
+                ));
+            }
+            if !term.factor.is_finite() || term.factor < 0.0 {
+                return Err(invalid(name, "the factors of weight must be nonnegative."));
+            }
+            if e.seismic[case].is_some() || !e.temperature[case].is_empty() {
+                return Err(invalid(
+                    name,
+                    "a case of weight has a seismic load or temperature, which are not weight.",
+                ));
+            }
+            if e.self_weight[case].is_some() && weighed.replace(case).is_some() {
+                return Err(invalid(
+                    name,
+                    "two cases of weight have self_weight, so the structure would count twice.",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Forces of every case with a seismic load, by the index of the case.
+pub(crate) type Resolved = Vec<(usize, LateralForces)>;
+
+/// Finds the forces, without changing the model.
+pub(crate) fn resolve(e: &Execution) -> Result<Resolved, Failure> {
+    if e.seismic.iter().all(Option::is_none) {
+        return Ok(vec![]);
+    }
+    let model = &e.model;
+    let members = build_members(e)?;
+    let shells = crate::shells::build(e)?;
+    let contributions = assemble_elements(model, &members, &shells)?;
+    let map = DofMap::new(&model.nodes)?;
+    let points: BTreeMap<_, _> = model.nodes.iter().map(|n| (n.id, n.coordinates)).collect();
+    let plane = model.nodes.iter().all(|n| n.dim == Dim::D2);
+    let (dim, vertical) = if plane {
+        (Dim::D2, engine_core::Dof::Uy)
+    } else {
+        (Dim::D3, engine_core::Dof::Uz)
+    };
+    let levels: Vec<_> = e
+        .stories
+        .stories
+        .iter()
+        .map(|s| [s.bottom, s.top])
+        .collect();
+    // Several cases, such as both directions and signs, share the weight of the same loads.
+    let mut downward: Vec<BTreeMap<NodeId, f64>> = vec![BTreeMap::new(); model.cases.len()];
+    for (case, weights) in model.cases.iter().zip(&mut downward) {
+        for load in &case.loads {
+            for value in load.values.iter().filter(|v| v.dof == vertical) {
+                *weights.entry(load.node).or_default() -= value.value;
+            }
+        }
+    }
+    let positions: BTreeMap<_, _> = model
+        .cases
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.name.as_str(), i))
+        .collect();
+    for contribution in &contributions {
+        for load in &contribution.loads {
+            let Some(&case) = positions.get(load.case.0.as_str()) else {
+                continue;
+            };
+            for (&index, value) in contribution.location.iter().zip(&load.values) {
+                let (node, dof) = map.label(index)?;
+                if dof == vertical {
+                    *downward[case].entry(node).or_default() -= value;
+                }
+            }
+        }
+    }
+    let mut resolved = Vec::new();
+    for (index, load) in e.seismic.iter().enumerate() {
+        let Some(load) = load else { continue };
+        let mut weights = BTreeMap::new();
+        for Object(term) in &load.weight {
+            let case = positions[term.case.as_str()];
+            for (&node, weight) in &downward[case] {
+                *weights.entry(node).or_default() += term.factor * weight;
+            }
+        }
+        let shear = match (load.coefficient, load.base_shear) {
+            (Some(value), _) => BaseShear::Coefficient(value),
+            (None, value) => BaseShear::Total(value.unwrap_or(0.0)),
+        };
+        let pattern = LateralForce {
+            direction: load.direction,
+            shear,
+            exponent: load.exponent,
+            eccentricity: load.eccentricity,
+            base: load.base,
+        };
+        let forces =
+            lateral_forces(&points, &weights, dim, &levels, &pattern).map_err(|mut error| {
+                let case = &model.cases[index].name;
+                error.message = format!("Case {case}, seismic_load: {}", error.message);
+                error
+            })?;
+        resolved.push((index, forces));
+    }
+    Ok(resolved)
+}
+
+/// Turns the forces into nodal loads of their cases.
+pub(crate) fn apply(model: &mut engine_model::Model, resolved: &Resolved) {
+    for (case, forces) in resolved {
+        for (&node, force) in &forces.nodes {
+            let values = crate::areas::FORCES.into_iter().zip(*force);
+            let values = values
+                .filter(|(_, value)| *value != 0.0)
+                .map(|(dof, value)| DofValue { dof, value })
+                .collect();
+            model.cases[*case].loads.push(NodalLoad { node, values });
+        }
+    }
+}
+
+/// `seismic_loads` of the results: what each story receives.
+pub(crate) fn results(e: &Execution, resolved: &Resolved) -> Value {
+    let rows = resolved.iter().map(|(case, forces)| {
+        let stories = e.stories.stories.iter().zip(&forces.stories).map(|(s, f)| {
+            json!({"id": s.id, "weight": f.weight, "force": f.force, "torsion": f.torsion,
+                "center": f.center})
+        });
+        with_arrays(
+            json!({"case": e.model.cases[*case].name, "direction": forces.direction,
+                "weight": forces.weight, "base_shear": forces.base_shear}),
+            [("stories", stories.collect())],
+        )
+    });
+    Value::Array(rows.collect())
+}
+
+/// Adds to the stories of the cases with a seismic load how stiff they are along it.
+pub(crate) fn add_stiffness(
+    cases: &mut Value,
+    stories: &Stories,
+    solved: &[CaseResults],
+    resolved: &Resolved,
+) {
+    for (case, forces) in resolved {
+        let found = stories.stiffness(&solved[*case].stories, forces.direction);
+        for (story, s) in found.into_iter().enumerate() {
+            cases[*case]["stories"][story]["lateral"] = json!({"stiffness": s.stiffness,
+                "ratio_above": s.ratio_above, "ratio_three_above": s.ratio_three_above,
+                "torsion_ratio": s.torsion_ratio});
+        }
+    }
+}

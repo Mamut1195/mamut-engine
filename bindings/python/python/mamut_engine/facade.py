@@ -11,7 +11,7 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .views import (
-    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, Story, TimeHistory,
+    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, SeismicForces, Story, TimeHistory,
 )
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
@@ -306,6 +306,15 @@ class Results:
             if story.id == id:
                 return story
         raise KeyError(f"no hay piso {id!r}; hay {[s.id for s in self.stories]}")
+
+    def seismic_load(self, case: str) -> SeismicForces:
+        """Fuerza lateral equivalente de un caso con seismic_load; KeyError si no la tiene."""
+        self.assert_current()
+        items = self._data.get("seismic_loads", [])
+        for load in items:
+            if load["case"] == case:
+                return SeismicForces(load, self._scale)
+        raise KeyError(f"no hay carga sísmica en {case!r}; hay {[l['case'] for l in items]}")
 
     @property
     def modes(self) -> list[Mode]:

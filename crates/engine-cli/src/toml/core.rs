@@ -20,6 +20,7 @@
 mod analysis;
 mod areas;
 mod fibers;
+mod seismic;
 mod shells;
 mod stories;
 
@@ -1090,6 +1091,10 @@ fn parse_cases(
     let member_ids: BTreeSet<u64> = members.iter().map(|member| member.id).collect();
     let shell_ids: BTreeSet<u64> = shells.iter().map(|shell| shell.id).collect();
     let mut bodies = Vec::with_capacity(items.len());
+    let all: BTreeSet<String> = items
+        .iter()
+        .filter_map(|item| Some(item.get("name")?.as_str()?.to_string()))
+        .collect();
     let mut names = BTreeSet::new();
     let mut load_count = 0usize;
     for (index, item) in items.iter().enumerate() {
@@ -1167,6 +1172,9 @@ fn parse_cases(
         if let Some(gravity) = table.get("self_weight") {
             body["self_weight"] = expect_vec3(gravity, &format!("{pointer}/self_weight"))?;
         }
+        if let Some(load) = seismic::parse(table, &pointer, &all)? {
+            body[seismic::KEY] = load;
+        }
         if !member_loads.is_empty() {
             body["member_loads"] = Json::Array(member_loads);
         }
@@ -1224,9 +1232,10 @@ fn parse_loads(
     Ok(loads)
 }
 
-const CASE_KEYS: [&str; 10] = [
+const CASE_KEYS: [&str; 11] = [
     "name",
     "self_weight",
+    seismic::KEY,
     "loads",
     "member_loads",
     "member_trapezoidal_loads",
@@ -2900,6 +2909,10 @@ fn write_cases(
     let panel_nodes: BTreeSet<u64> = node_ids.keys().copied().collect();
     let member_ids = ids_at(members, "/model/members")?;
     let shell_ids = ids_at(shells, "/model/shells")?;
+    let all: BTreeSet<String> = items
+        .iter()
+        .filter_map(|item| Some(item.get("name")?.as_str()?.to_string()))
+        .collect();
     let mut names = BTreeSet::new();
     let mut load_count = 0usize;
     for (index, item) in items.iter().enumerate() {
@@ -2949,6 +2962,7 @@ fn write_cases(
             let gravity = json_vec3(gravity, &format!("{pointer}/self_weight"))?;
             out.entry("self_weight", &format_vec3_text(gravity)?);
         }
+        seismic::write(out, case, &pointer, &all)?;
         for (load_index, load) in loads.iter().enumerate() {
             let load_pointer = format!("{pointer}/loads/{load_index}");
             let load = as_object(load, &load_pointer)?;
@@ -4906,6 +4920,7 @@ mod tests {
             [[analysis.directions]]
             direction = [0, 1, 0]
             residual_acceleration = 1.5
+            minimum_base_shear = 2500
             [[analysis.directions.spectra]]
             pairs = [[0, 3], [10, 3]]
             units = "periodSecondsAccelerationMetersPerSecondSquared"
@@ -4935,6 +4950,7 @@ mod tests {
             spectrum["analyses"][0]["options"]["directions"][0]["residual_acceleration"],
             1.5
         );
+        assert!(spectrum_toml.contains("minimum_base_shear = 2500"));
         let first = spectrum_toml.find("direction = [0, 1, 0]").unwrap();
         let second = spectrum_toml.find("direction = [1, 0, 0]").unwrap();
         assert!(first < second);
@@ -5640,6 +5656,20 @@ nodes = [1, 2, 3]
 force_per_area = [0, 0, -300]
 span = [0, 1, 0]
 [[cases]]
+name = "EX"
+[cases.seismic_load]
+direction = [1, 0, 0]
+coefficient = 0.125
+exponent = 1.5
+eccentricity = -0.05
+base = 0
+[[cases.seismic_load.weight]]
+case = "Q"
+factor = 1
+[[cases.seismic_load.weight]]
+case = "L"
+factor = 0.5
+[[cases]]
 name = "L"
 [analysis]
 method = "modal"
@@ -5682,6 +5712,12 @@ factor = 0.25
         );
         assert_eq!(value["cases"][0]["self_weight"], json!([0, 0, -9.8]));
         assert_eq!(
+            value["cases"][1]["seismic_load"],
+            json!({"direction": [1, 0, 0], "coefficient": 0.125, "exponent": 1.5,
+                "eccentricity": -0.05, "base": 0,
+                "weight": [{"case": "Q", "factor": 1}, {"case": "L", "factor": 0.5}]})
+        );
+        assert_eq!(
             value["analyses"][0]["options"]["mass_source"]["additional_cases"],
             json!([{"case": "L", "factor": 0.25}])
         );
@@ -5713,6 +5749,9 @@ factor = 0.25
             ("force_per_area = [0, 0, -300]", ""),
             ("self_weight = [0, 0, -9.8]", "self_weight = -9.8"),
             ("case = \"L\"", "case = \"W\""),
+            ("exponent = 1.5", ""),
+            ("direction = [1, 0, 0]\ncoefficient", "coefficient"),
+            ("eccentricity", "eccentric"),
         ] {
             assert!(source.contains(from));
             assert!(toml_to_json(&source.replace(from, to)).is_err(), "{to}");

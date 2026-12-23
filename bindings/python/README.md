@@ -119,13 +119,32 @@ un grupo, respecto al suyo. `p_delta`, `time_history` y las envolventes de
 acepta pisos.
 `to_arrays()` y `to_numpy()` no incluyen los pisos; `to_dict()` sí.
 
+### Sismo estático
+
+```python
+weight = {"dead": 1.0, "live": 0.25}      # el peso sísmico
+s.seismic_load("EX+", (1, 0), weight=weight, coefficient=0.15, exponent=1.2,
+               eccentricity=0.05)         # y otro caso con -0.05
+s.combination("U", {"dead": 1.2, "live": 0.5, "EX+": 1.0})
+
+r = s.static_linear()
+r.seismic_load("EX+").base_shear          # y stories: peso, fuerza y torsión de cada piso
+k = r.case("EX+").story("P1").lateral
+k.ratio_above, k.ratio_three_above        # piso blando: su rigidez entre la de los de encima
+k.torsion_ratio                           # deriva mayor entre la media: 1 sin giro
+```
+
+El coeficiente, el exponente, la excentricidad y los límites salen de su norma. El caso no
+lleva otras cargas; combínelo.
+
 ### Espectro de respuesta
 
 ```python
 table = [(0, 3.0), (0.1, 7.5), (0.5, 7.5), (2, 1.9)]       # periodo en s, aceleración
 r = s.response_spectrum(12, [((1, 0), table), ((0, 1), table)], damping=0.05,
                         directions="percentage", secondary=0.3,  # o "srss", o "cqc3"
-                        residual=[3.0, 3.0])               # la masa fuera de los modos
+                        residual=[3.0, 3.0],               # la masa fuera de los modos
+                        minimum_shear=["800 kN", "750 kN"])  # y envelopes[i].scale
 e = r.envelopes[-1]                       # todas las direcciones; antes, una por cada una
 e.story("P1").drift_x.peak                # deriva
 e.member(11).range("Mz")                  # de menos el máximo al máximo

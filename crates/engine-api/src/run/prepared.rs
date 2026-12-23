@@ -116,7 +116,7 @@ impl PreparedLinear {
         if schema != "engine-input/1" {
             return Err(ApiError::UnsupportedSchema(schema.into()).into());
         }
-        let execution = input::decode(value)?;
+        let mut execution = input::decode(value)?;
         if execution.methods.len() != 1 || execution.methods[0] != "linearStatic" {
             return Err(rejected(
                 "prepare accepts exactly one linearStatic analysis; use run for other analyses",
@@ -147,6 +147,8 @@ impl PreparedLinear {
                 diagnostics,
             });
         }
+        let seismic = super::seismic::resolve(&execution)?;
+        super::seismic::apply(&mut execution.model, &seismic);
         let members = build_members(&execution)?;
         if members.iter().any(|member| member.variable) {
             return Err(rejected(

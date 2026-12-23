@@ -292,6 +292,12 @@ Véase `provenance/ENG-ANL-011.md`.
 las barras de sus bordes, o a los muros donde no hay barra. Sin `span` trabaja en dos
 direcciones y debe ser un rectángulo. Véase `provenance/ENG-LOAD-005.md`.
 
+`seismic_load`, opcional en cada caso, es la fuerza lateral equivalente de un sismo:
+`{direction, weight: [{case, factor}], coefficient o base_shear, exponent, eccentricity, base}`.
+Exige `model.stories` y un caso sin otras cargas. `seismic_loads` de los resultados da lo que
+recibe cada piso, y `lateral` en los pisos del caso, su rigidez. Véase
+`provenance/ENG-LOAD-006.md`.
+
 `self_weight`, opcional en cada caso, es la gravedad en ejes globales y m/s²:
 `[0, 0, -9.80665]` en 3D y `[0, -9.80665, 0]` en 2D. Suma a las cargas del caso el peso
 de todas las barras y láminas, con el `rho` de su ley. Los resortes y los brazos rígidos
@@ -576,7 +582,8 @@ Una tabla común o una por modo. Unidades alternativas:
 `logLog`; extrapolación `error` o `plateau`; combinación modal `srss` o `cqc`;
 direccional `srss`, `weightedSum`, `percentage` con `secondary_factor`, o `cqc3` con
 direcciones perpendiculares. `residual_acceleration` en una dirección suma la masa
-que los modos no representan. No hay espectros ni coeficientes normativos.
+que los modos no representan, y `minimum_base_shear` aumenta el espectro si el cortante no
+llega a ese valor; `scale` en la envolvente dice cuánto. No hay espectros ni coeficientes normativos.
 `modes[].spectrum_responses` conserva respuesta firmada por dirección: Sa, q,
 fuerzas equivalentes, desplazamientos/reacciones y cortante basal.
 `envelopes` contiene primero la combinación modal por dirección (sin aplicar

@@ -5,6 +5,7 @@ pub(crate) mod nonlinear;
 mod prepared;
 pub(crate) mod pushover;
 mod scale;
+pub(crate) mod seismic;
 pub(crate) mod static_linear;
 mod temperature;
 use crate::analysis_input::Analysis;
@@ -92,6 +93,7 @@ pub(crate) struct MethodContext<'a> {
     pub members: &'a [Member],
     pub shells: &'a [crate::shells::Built],
     pub stories: &'a Stories,
+    pub seismic: &'a seismic::Resolved,
     pub contributions: &'a [ElementContribution],
     pub system: &'a mut LinearSystem<Backend>,
     pub cancel: &'a CancelToken,
@@ -191,6 +193,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("buckling");
                 object.remove("shells");
                 object.remove("stories");
+                object.remove("seismic_loads");
                 object.remove("time_history");
                 object.remove("pushover");
             }
@@ -290,7 +293,7 @@ fn execute(
     if schema != "engine-input/1" {
         return Err(ApiError::UnsupportedSchema(schema.into()).into());
     }
-    let execution = input::decode(value)?;
+    let mut execution = input::decode(value)?;
     if let Some(found) = advanced::single_analysis_diagnostic(&execution) {
         return Err(Failure(Status::Invalid, vec![found]));
     }
@@ -301,7 +304,6 @@ fn execute(
     )?;
     let total = (method.budget)(&execution);
     step(cancel, progress, "parse", 1, total)?;
-    let model = &execution.model;
     document["methods"] = json!(execution.methods);
     let diagnostics = validation(&execution);
     if diagnostics.iter().any(|d| d.severity == "error") {
@@ -320,6 +322,12 @@ fn execute(
         execute(&execution, cancel, progress, document, total)?;
         return step(cancel, progress, "serialization", total, total);
     }
+    let seismic = seismic::resolve(&execution)?;
+    if !seismic.is_empty() {
+        document["seismic_loads"] = seismic::results(&execution, &seismic);
+        seismic::apply(&mut execution.model, &seismic);
+    }
+    let model = &execution.model;
     let members = build_members(&execution)?;
     let model_for_system = temperature::model_for_system(model, &members, &execution.temperature)?;
     let shells = crate::shells::build(&execution)?;
@@ -345,6 +353,7 @@ fn execute(
         members: &members,
         shells: &shells,
         stories: &stories,
+        seismic: &seismic,
         contributions: &contributions,
         system: &mut system,
         cancel,
@@ -836,6 +845,11 @@ pub(crate) fn diagnostics_for_validate(e: &input::Execution) -> Vec<Diagnostic> 
     // the guard `run` already has by stopping.
     let blocked = has_error(&diagnostics);
     if blocked {
+        return diagnostics;
+    }
+    // `run` finds the seismic forces before it assembles.
+    if let Err(failure) = seismic::resolve(e) {
+        diagnostics.extend(failure.1);
         return diagnostics;
     }
     if let Some(more) = anticipate_geometric(e) {

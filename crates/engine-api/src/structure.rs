@@ -24,6 +24,7 @@ struct Case {
     name: String,
     lists: BTreeMap<&'static str, Vec<Value>>,
     self_weight: Option<[f64; 3]>,
+    seismic: Option<Value>,
 }
 
 /// Spectrum for one direction, with pseudo-accelerations supplied by the user.
@@ -40,6 +41,42 @@ pub struct Spectrum {
     /// Acceleration of the mass that the modes do not represent, in the units of `points`;
     /// zero leaves it out. It is usually the acceleration at period zero.
     pub residual_acceleration: f64,
+    /// Least base shear along the direction, such as a share of the static one; zero asks
+    /// for none. If the shear is smaller, all the values of this direction grow in the same
+    /// proportion, drifts too, and [`Envelope::scale`] says how much.
+    ///
+    /// [`Envelope::scale`]: crate::Envelope::scale
+    pub minimum_base_shear: f64,
+}
+
+/// Base shear of a [`SeismicLoad`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SeismicShear {
+    /// Its ratio to the seismic weight.
+    Coefficient(f64),
+    /// Its value, a force.
+    Total(f64),
+}
+
+/// Equivalent lateral force of an earthquake, for [`Structure::seismic_load`]. Every number
+/// comes from the user or from a code: there are none here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeismicLoad {
+    /// Horizontal global direction.
+    pub direction: [f64; 3],
+    /// Cases whose downward loads are the seismic weight, with their factors, such as the
+    /// dead load and a quarter of the live load.
+    pub weight: Vec<(String, f64)>,
+    /// Total force.
+    pub shear: SeismicShear,
+    /// Exponent of the height in the share of each story: 1 is an inverted triangle.
+    pub exponent: f64,
+    /// Accidental eccentricity over the width of the story across the direction, such as
+    /// 0.05 or -0.05. Positive turns the building about +Z.
+    pub eccentricity: f64,
+    /// Height of the base, a length; `None` is the lowest story level. The weight at the
+    /// base or below it gets no force.
+    pub base: Option<f64>,
 }
 
 /// How [`Structure::response_spectrum`] adds the directions of the earthquake.
@@ -630,6 +667,7 @@ impl Structure {
             name: name.into(),
             lists: BTreeMap::new(),
             self_weight: None,
+            seismic: None,
         });
         self.cases.len() - 1
     }
@@ -779,6 +817,33 @@ impl Structure {
         self.load(case, "area_loads", load)
     }
 
+    /// Makes a case the equivalent lateral force of an earthquake. The case has no other
+    /// loads, and any analysis or combination can use it. Needs a [`Self::story`] for each
+    /// floor. [`Results::seismic_load`] has the force of each story, and
+    /// [`StoryResults::lateral`] its stiffness, for soft stories.
+    ///
+    /// [`StoryResults::lateral`]: crate::StoryResults::lateral
+    pub fn seismic_load(&mut self, case: &str, load: &SeismicLoad) -> &mut Self {
+        let weight = load.weight.iter();
+        let weight: Vec<_> = weight
+            .map(|(case, factor)| json!({"case": case, "factor": factor}))
+            .collect();
+        let mut value = json!({"direction": load.direction, "weight": weight,
+            "exponent": load.exponent, "eccentricity": load.eccentricity});
+        match load.shear {
+            SeismicShear::Coefficient(ratio) => value["coefficient"] = json!(ratio),
+            SeismicShear::Total(force) => {
+                value["base_shear"] = json!(self.units.unit(Dimension::FORCE).to_si(force));
+            }
+        }
+        if let Some(base) = load.base {
+            value["base"] = json!(self.units.unit(Dimension::LENGTH).to_si(base));
+        }
+        let position = self.position(case);
+        self.cases[position].seismic = Some(value);
+        self
+    }
+
     /// Adds a combination of cases, used by [`Self::static_linear`].
     pub fn combination(&mut self, id: &str, terms: &[(&str, f64)]) -> &mut Self {
         let terms: Vec<_> = terms
@@ -887,6 +952,9 @@ impl Structure {
                 if let Some(gravity) = case.self_weight {
                     value["self_weight"] = json!(gravity);
                 }
+                if let Some(load) = &case.seismic {
+                    value["seismic_load"] = load.clone();
+                }
                 for (list, loads) in &case.lists {
                     value[*list] = json!(loads);
                 }
@@ -938,6 +1006,7 @@ impl Structure {
     pub fn response_spectrum(&self, options: &SpectrumOptions) -> Result<Results, AnalysisFault> {
         let spectra = &options.spectra;
         let acceleration = self.units.unit(Dimension::ACCELERATION);
+        let force = self.units.unit(Dimension::FORCE);
         let directions: Vec<_> = spectra
             .iter()
             .map(|s| {
@@ -947,6 +1016,7 @@ impl Structure {
                     .map(|(period, value)| (period, acceleration.to_si(*value)))
                     .collect();
                 json!({"direction": s.direction,
+                    "minimum_base_shear": force.to_si(s.minimum_base_shear),
                     "residual_acceleration": acceleration.to_si(s.residual_acceleration),
                     "spectra": [{"pairs": pairs,
                     "units": "periodSecondsAccelerationMetersPerSecondSquared",

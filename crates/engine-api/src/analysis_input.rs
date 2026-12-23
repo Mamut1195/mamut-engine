@@ -138,6 +138,9 @@ pub(crate) struct SpectrumDirection {
     /// Acceleration of the mass outside the modes, m/s².
     #[serde(default)]
     pub residual_acceleration: f64,
+    /// Least base shear along the direction, N.
+    #[serde(default)]
+    pub minimum_base_shear: f64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

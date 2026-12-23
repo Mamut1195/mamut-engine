@@ -185,6 +185,19 @@ class InputLoad(TypedDict):
     node: InputId
     values: list[InputDofValue]
 
+class InputSeismic_loadRequired(TypedDict):
+    """Campos requeridos del contrato InputSeismic_load."""
+    direction: list[float]
+    weight: list[InputTerm]
+    exponent: float
+
+class InputSeismic_load(InputSeismic_loadRequired, total=False):
+    """Uno de coefficient y base_shear; los demás son opcionales."""
+    coefficient: float
+    base_shear: float
+    eccentricity: float
+    base: float
+
 class InputCaseRequired(TypedDict):
     """Campos requeridos del contrato InputCase."""
     name: str
@@ -199,6 +212,7 @@ class InputCase(InputCaseRequired, total=False):
     surface_loads: list[InputSurface_load]
     pressure_loads: list[InputPressure_load]
     area_loads: list[InputArea_load]
+    seismic_load: InputSeismic_load
     self_weight: list[float]
 
 class InputCombination(TypedDict):
@@ -302,8 +316,9 @@ class InputSpectrumDirectionRequired(TypedDict):
     spectra: list[InputSpectrumTable]
 
 class InputSpectrumDirection(InputSpectrumDirectionRequired, total=False):
-    """Campos opcionales: aceleración de la masa fuera de los modos, m/s²."""
+    """Campos opcionales: aceleración de la masa fuera de los modos, m/s², y cortante, N."""
     residual_acceleration: float
+    minimum_base_shear: float
 
 class InputSpectrumOptionsRequired(TypedDict):
     """Campos requeridos del contrato InputSpectrumOptions."""
@@ -485,11 +500,38 @@ class ResultStory_group(TypedDict):
     bottom: list[float]
     top: list[float]
 
-class ResultStory(ResultStory_group):
+class ResultStory_stiffness(TypedDict):
+    """Campos requeridos del contrato ResultStory_stiffness."""
+    stiffness: float | None
+    ratio_above: float | None
+    ratio_three_above: float | None
+    torsion_ratio: float | None
+
+class ResultStoryRequired(ResultStory_group):
     """Campos requeridos del contrato ResultStory."""
     drift_x: ResultDrift_range | None
     drift_y: ResultDrift_range | None
     groups: list[ResultStory_group]
+
+class ResultStory(ResultStoryRequired, total=False):
+    """Presente solo en los casos estáticos con seismic_load."""
+    lateral: ResultStory_stiffness
+
+class ResultStory_force(TypedDict):
+    """Campos requeridos del contrato ResultStory_force."""
+    id: str
+    weight: float
+    force: float
+    torsion: float
+    center: list[float] | None
+
+class ResultSeismic_forces(TypedDict):
+    """Campos requeridos del contrato ResultSeismic_forces."""
+    case: str
+    direction: list[float]
+    weight: float
+    base_shear: float
+    stories: list[ResultStory_force]
 
 class ResultCaseRequired(TypedDict):
     """Campos requeridos del contrato ResultCase."""
@@ -559,6 +601,7 @@ class ResultEnvelopeRequired(TypedDict):
 class ResultEnvelope(ResultEnvelopeRequired, total=False):
     """Ausentes en resultados anteriores, o si el modelo no tiene láminas o pisos."""
     base_force: list[float]
+    scale: float
     members: list[ResultMember]
     shells: list[ResultShell]
     stories: list[ResultStory]
@@ -616,6 +659,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     target: str
     shells: list[ResultShell_identity]
     stories: list[ResultStory_identity]
+    seismic_loads: list[ResultSeismic_forces]
     geotechnical: ResultSoil_result | ResultConsolidation_result
     buckling: ResultBuckling_result
     time_history: ResultTime_history_result

@@ -403,6 +403,35 @@ class Structure:
             load["span"] = _vector(span)
         self._load(case, "area_loads", load)
 
+    def seismic_load(self, case: str, direction: Vector, *, weight: Mapping[str, float],
+                     exponent: float, coefficient: float | None = None,
+                     base_shear: Value | None = None, eccentricity: float = 0.0,
+                     base: Value | None = None) -> None:
+        """Hace del caso la fuerza lateral equivalente de un sismo; no lleva otras cargas.
+
+        weight: casos cuyo peso cuenta, con su factor, como {"dead": 1.0, "live": 0.25}.
+        El cortante basal es coefficient por ese peso, o base_shear. Cada piso recibe una
+        parte proporcional a su peso por su altura elevada a exponent, y la pasa a sus nudos
+        por su peso. eccentricity es la excentricidad accidental entre el ancho del piso, como
+        0.05 o -0.05; la positiva gira según +Z. base es la altura de la base, por defecto la
+        del piso más bajo. Exige un story por planta. Ningún valor sale de una norma.
+
+        Results.seismic_load(case) tiene la fuerza de cada piso, y case(...).story(id).lateral,
+        su rigidez, para detectar pisos blandos."""
+        if (coefficient is None) == (base_shear is None):
+            raise ValueError("indique coefficient o base_shear, solo uno")
+        load: dict[str, Any] = {"direction": _vector(direction),
+                                "weight": [_term(t) for t in weight.items()],
+                                "exponent": float(exponent), "eccentricity": float(eccentricity)}
+        if coefficient is not None:
+            load["coefficient"] = float(coefficient)
+        if base_shear is not None:
+            load["base_shear"] = self._si(base_shear, "force")
+        if base is not None:
+            load["base"] = self._si(base, "length")
+        self.case(case)
+        self._cases[case]["seismic_load"] = load
+
     def combination(self, id: str, factors: Mapping[str, float]) -> None:
         """Combina casos, como {"dead": 1.2, "live": 1.6}; la usa static_linear."""
         self._combinations.append({"id": id, "terms": [_term(t) for t in factors.items()]})
@@ -499,7 +528,8 @@ class Structure:
             tuple[Vector, Sequence[tuple[float, Value]]]], *, damping: float,
                           directions: Literal["srss", "percentage", "cqc3"] = "srss",
                           secondary: float | None = None,
-                          residual: Iterable[Value] = ()) -> Results:
+                          residual: Iterable[Value] = (),
+                          minimum_shear: Iterable[Value] = ()) -> Results:
         """Espectro de respuesta, con CQC entre modos.
 
         spectra: pares (dirección, tabla), con la tabla en (periodo en s, aceleración).
@@ -508,6 +538,9 @@ class Structure:
         desfavorable de los dos primeros espectros, que deben ser perpendiculares.
         residual: la aceleración de la masa que los modos no representan, una por espectro;
         suele ser la del periodo cero. Sin ella, esa masa no cuenta.
+        minimum_shear: el menor cortante basal admitido, uno por espectro; 0 no pide ninguno.
+        Si el calculado es menor, todos los valores de esa dirección crecen en la misma
+        proporción, también las derivas; envelopes[i].scale dice cuánto.
 
         envelopes tiene los máximos de cada dirección y, al final, los de todas. No tienen
         signo ni actúan juntos."""
@@ -521,6 +554,11 @@ class Structure:
             raise ValueError("residual necesita una aceleración por espectro")
         for excitation, acceleration in zip(excitations, accelerations):
             excitation["residual_acceleration"] = acceleration
+        shears = [self._si(v, "force") for v in minimum_shear]
+        if shears and len(shears) != len(excitations):
+            raise ValueError("minimum_shear necesita un cortante por espectro")
+        for excitation, shear in zip(excitations, shears):
+            excitation["minimum_base_shear"] = shear
         options: dict[str, Any] = {
             "mode_count": modes, "mass_kind": "lumped", "directions": excitations,
             "modal_combination": "cqc", "directional_combination": directions,

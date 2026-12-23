@@ -391,6 +391,30 @@ error. Diagrams, mass, and stories include it as any member load. Derivation:
 [ENG-LOAD-005](../provenance/ENG-LOAD-005.md). Example:
 [floor and tank](../crates/engine-api/fixtures/input/valid/area-loads.json).
 
+`cases[].seismic_load` makes a case the equivalent lateral force of an earthquake. It needs
+`model.stories`:
+
+```json
+{"name": "EX+", "loads": [], "seismic_load": {
+  "direction": [1, 0, 0], "coefficient": 0.15, "exponent": 1.2, "eccentricity": 0.05,
+  "weight": [{"case": "dead", "factor": 1}, {"case": "live", "factor": 0.25}]
+}}
+```
+
+The base shear is `coefficient` by the weight of those cases above `base`, or `base_shear` in
+N. Each story takes a part in proportion to its weight by its height to the `exponent`, and
+passes it to its nodes by their weight. `eccentricity` adds a torsion: force by eccentricity
+by the width of the story across the direction, positive about +Z. Write a case for each
+direction and sign. The coefficient, the exponent, and the eccentricity come from a code: the
+engine has none.
+
+The case has no other loads; combine it. `seismic_loads` at the root of the results has the
+weight, force, and torsion of each story. In `linearStatic`, each story of the case has
+`lateral`: its stiffness, the ratios to the story above and to the three above, and the
+greatest drift over the mean one. Compare them with the limits of a code to find soft stories
+and buildings that twist. Derivation: [ENG-LOAD-006](../provenance/ENG-LOAD-006.md). Example:
+[building](../crates/engine-api/fixtures/input/valid/seismic-building.json).
+
 ### 7.2.2. Stories
 
 The optional `model.stories` and `model.groups` collections ask for results by story:
@@ -443,6 +467,11 @@ A few modes leave mass out, above all in stiff or low stories. `residual_acceler
 direction applies it to that mass as a static load, which adds with SRSS. It is usually the
 acceleration of the spectrum at period zero. Compare `cumulative_mass_fraction` before
 leaving it out.
+
+`minimum_base_shear` in a direction, in N, is the least base shear that a code accepts, such as
+a share of the static one. If the shear is smaller, the spectrum of that direction is
+multiplied by their ratio, and `scale` in its envelope has it. Every value grows, drifts too:
+if your code does not scale drifts, read them from a run without the minimum.
 
 `envelopes` has one entry per direction, without its factor, and last their combination. Each
 one has `nodes`, `members`, `shells`, `stories`, `base_shear` along the direction, and

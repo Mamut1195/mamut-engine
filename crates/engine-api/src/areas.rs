@@ -26,7 +26,7 @@ pub(crate) struct AreaLoad {
 }
 
 type Point = [f64; 3];
-const FORCES: [Dof; 6] = [Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz];
+pub(crate) const FORCES: [Dof; 6] = [Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz];
 
 /// What holds a stretch of an edge, with positions from its first corner.
 #[derive(Clone)]
