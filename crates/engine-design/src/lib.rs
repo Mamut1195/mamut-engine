@@ -1,0 +1,37 @@
+#![forbid(unsafe_code)]
+//! Design mechanics shared by every code of practice.
+//!
+//! This crate answers how much a part resists. It does not know which forces reach it, so it
+//! does not depend on the analysis, and it does not decide whether a part is acceptable, so
+//! it names no code and carries none of its coefficients: material curves, strain limits, and
+//! reductions come from the caller. SI units; tension is positive.
+//!
+//! [`section`] gives the axial and biaxial bending strength of reinforced concrete sections.
+#![deny(missing_docs)]
+
+use engine_core::{EResult, EngineError, Real};
+
+pub mod section;
+
+fn invalid(message: impl Into<String>) -> EngineError {
+    EngineError::new("ENG-E-0010", message.into())
+}
+
+fn finite(value: Real, name: &str) -> EResult<Real> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(EngineError::new(
+            "ENG-E-0008",
+            format!("{name} must be finite."),
+        ))
+    }
+}
+
+fn positive(value: Real, name: &str) -> EResult<Real> {
+    if finite(value, name)? > 0.0 {
+        Ok(value)
+    } else {
+        Err(invalid(format!("{name} must be strictly positive.")))
+    }
+}

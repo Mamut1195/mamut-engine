@@ -4,7 +4,7 @@ import typing
 import unittest
 
 import mamut_engine as engine
-from mamut_engine import elements, linalg, materials, soils, units
+from mamut_engine import elements, linalg, materials, sections, soils, units
 
 
 def entries(dense):
@@ -31,6 +31,64 @@ class PartsTest(unittest.TestCase):
         self.close(sum(mass[i][j] for i in (1, 4) for j in (1, 4)), 7850 * 0.01 * length)
         self.close(beam.geometric_stiffness(ends, [0, 0, 0, 1e-3, 0, 0])[1][1],
                    6 / 5 * e * 0.01 * 1e-3 / length / length)
+
+    def test_section_strength_in_consistent_units(self):
+        def column(newton, meter):
+            size = {"width": 0.4 * meter, "height": 0.5 * meter}
+            pascal = newton / meter**2
+            return sections.ConcreteSection(
+                sections.rectangle(**size),
+                sections.rectangle_bars(**size, cover=0.05 * meter, along_width=2,
+                                        along_height=3, area=6e-4 * meter**2),
+                concrete=sections.concrete_block(stress=25e6 * pascal, depth_ratio=0.8),
+                steel=sections.steel(E=200e9 * pascal, fy=400e6 * pascal), crushing=0.003,
+                factors=[(0.002, 0.6), (0.006, 0.95)], compression_cap=0.75)
+
+        area = 6 * 6e-4
+        squash = 25e6 * (0.2 - area) + 400e6 * area
+        self.close(column(1, 1).pure_compression, -0.75 * 0.6 * squash)
+        self.close(column(1, 1).pure_tension, 0.95 * 400e6 * area)
+        demand = (-9e5, 5e4, -1.2e5)
+        in_si = column(1, 1).utilization(demand)
+        in_kn_mm = column(1e-3, 1e3).utilization((-9e2, 5e4, -1.2e5))
+        self.close(in_kn_mm, in_si)
+        point = column(1, 1).strength_along(demand)
+        for strength, value in zip(point.force, demand):
+            self.close(strength * in_si, value)
+        fixed = column(1, 1).moment_strength(point.force[0], point.force[1:])
+        self.close(fixed.force[2], point.force[2], 1e-6)
+        self.assertEqual(column(1, 1).utilizations([(0, 0, 0), demand]), [0.0, in_si])
+        hollow = sections.circle(0.8).with_hole([(-0.1, -0.1), (0.1, -0.1), (0, 0.2)])
+        self.close(hollow.properties.area, math.pi * 0.16 - 0.03, 1e-12)
+        with self.assertRaises(engine.InvalidInputError):
+            sections.polygon([(0, 0), (1, 1), (1, 0), (0, 1)])
+
+    def test_section_axes_are_those_of_the_analysis(self):
+        """Una viga con la armadura en la cara traccionada resiste mucho más que al revés."""
+        s = engine.Structure(dim=3)
+        s.node(1, (0, 0, 0))
+        s.node(2, (3, 0, 0))
+        s.material("concrete", E=25e9, G=10e9)
+        s.section("beam", A=0.12, J=1e-3, Iy=1e-3, Iz=1e-3)
+        s.member(1, (1, 2), "beam", "concrete")
+        s.fixed(1)
+        # El voladizo baja en +y y en +z: se tracciona la cara opuesta a la carga.
+        s.node_load("y", 2, fy=-3e4)
+        s.node_load("z", 2, fz=-3e4)
+        results = s.static_linear()
+        shape = sections.rectangle(width=0.3, height=0.3)
+
+        def ratio(case, y, z):
+            bars = [sections.Bar(1e-3, y, z), sections.Bar(1e-6, -y, -z)]
+            section = sections.ConcreteSection(
+                shape, bars, concrete=sections.concrete_block(stress=25e6, depth_ratio=0.8),
+                steel=sections.steel(E=200e9, fy=400e6), crushing=0.003)
+            _, (n, _, _, _, my, mz) = results.case(case).member(1).stations[0]
+            return section.utilization((n, my, mz))
+
+        for case, (y, z) in {"y": (0.1, 0), "z": (0, 0.1)}.items():
+            self.assertLess(ratio(case, y, z), 1.2)
+            self.assertGreater(ratio(case, -y, -z), 5)
 
     def test_other_elements(self):
         ends = [(0, 0, 0), (0, 0, 2)]

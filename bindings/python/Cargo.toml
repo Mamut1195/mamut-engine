@@ -16,6 +16,7 @@ doctest = false
 engine-api = { path = "../../crates/engine-api", version = "0.1.0" }
 engine-contracts = { path = "../../crates/engine-contracts" }
 engine-core = { path = "../../crates/engine-core" }
+engine-design = { path = "../../crates/engine-design" }
 engine-elements-frame = { path = "../../crates/engine-elements-frame" }
 engine-elements-frame3d = { path = "../../crates/engine-elements-frame3d" }
 engine-elements-shell = { path = "../../crates/engine-elements-shell" }

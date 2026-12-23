@@ -194,3 +194,6 @@ facade, the binding exposes elements, laws, and solvers without a model, through
 `mamut_engine.elements`, `.materials`, `.soils`, and `.linalg`. They wrap public crates of
 the engine, still without calculations in Python. Assembly and analysis internals remain
 outside the Python API.
+
+`mamut_engine.sections` follows the same rule for `engine-design`, the strength of concrete
+sections (2026-12-23, MAM-1055).

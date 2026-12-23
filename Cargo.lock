@@ -143,6 +143,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-design"
+version = "0.1.0"
+dependencies = [
+ "engine-core",
+]
+
+[[package]]
 name = "engine-elements-frame"
 version = "0.1.0"
 dependencies = [
@@ -405,6 +412,7 @@ dependencies = [
  "engine-api",
  "engine-contracts",
  "engine-core",
+ "engine-design",
  "engine-elements-frame",
  "engine-elements-frame3d",
  "engine-elements-shell",

@@ -21,11 +21,11 @@ use pyo3::prelude::*;
 
 type Rows = Vec<Vec<Real>>;
 
-fn invalid(message: &str) -> EngineError {
+pub(super) fn invalid(message: &str) -> EngineError {
     EngineError::new("ENG-E-0010", message)
 }
 
-fn call<T: Send>(py: Python<'_>, f: impl FnOnce() -> EResult<T> + Send) -> PyResult<T> {
+pub(super) fn call<T: Send>(py: Python<'_>, f: impl FnOnce() -> EResult<T> + Send) -> PyResult<T> {
     guarded(py, || match py.detach(f) {
         Ok(value) => Ok(value),
         Err(error) => Err(core_error(py, &error)?),
