@@ -43,7 +43,7 @@ engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev
 | Sparse and dense solvers, vibration modes | `engine-linalg` |
 | One element | `engine-elements-truss`, `-frame`, `-frame3d`, `-spring`, `-shell` |
 | Material and section laws | `engine-laws` |
-| Reinforced concrete sections: strength, cracking, shear, torsion | `engine-design` |
+| Reinforced concrete sections: strength, cracking, shear, torsion, struts and ties | `engine-design` |
 | Soil profiles and consolidation | `engine-geo` |
 | Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
 | Static, modal, spectrum, time history, P-Delta, buckling, pushover | `engine-analysis` |

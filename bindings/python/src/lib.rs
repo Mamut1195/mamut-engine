@@ -15,6 +15,8 @@ mod parts;
 mod sections;
 #[cfg(not(target_arch = "wasm32"))]
 mod shear;
+#[cfg(not(target_arch = "wasm32"))]
+mod struts;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod python {
@@ -396,6 +398,7 @@ mod python {
         super::member::register(module)?;
         super::sections::register(module)?;
         super::shear::register(module)?;
+        super::struts::register(module)?;
         Ok(())
     }
 }

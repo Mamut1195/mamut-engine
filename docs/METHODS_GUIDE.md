@@ -736,6 +736,29 @@ bending toward it, the run ends with `ENG-E-0007` and names the section and the 
 derivation, accuracy, and limits are in [ENG-SEC-004](../provenance/ENG-SEC-004.md).
 [Full example](../crates/engine-api/fixtures/input/valid/concrete-sections.json).
 
+### 7.4.1. Struts and ties
+
+A low wall, a short coupling beam, or a deep beam does not keep its sections plane, so 7.4 does not
+apply. `engine_design::struts` in Rust and `mamut_engine.struts` in Python model it as a plane truss
+of concrete struts and steel ties. They are not in JSON or TOML.
+
+```python
+from mamut_engine import struts
+
+wall = struts.Truss(
+    nodes={"a": (0, 0), "b": (4, 0), "c": (0, 3)},
+    bars={"edge": struts.tie("a", "c", 300e3), "strut": struts.strut("b", "c", 2e6)},
+    supports={"a": (True, True), "b": (True, True)},
+)
+wall.strength({"c": (100e3, 0)}).factor  # 4.0
+```
+
+You give the truss and the strength of each bar, N, with the reductions of your code; `strut_width`
+gives the width of a strut at a node. The result is the largest factor of the load for which some
+set of forces is in equilibrium and exceeds no bar. `fixed` loads, such as gravity, do not grow with
+the factor. For an earthquake, check both senses. The loads of a wall are the forces of its group in
+7.2.2. Derivation and limits: [ENG-SEC-009](../provenance/ENG-SEC-009.md).
+
 ### 7.5. Concrete design of the members of a structure
 
 `concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It

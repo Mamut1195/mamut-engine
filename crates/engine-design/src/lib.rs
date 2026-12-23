@@ -10,7 +10,8 @@
 //! their cracked state under service loads, and the curve of confined concrete. [`shear`]
 //! gives the strength to shear and torsion of their webs. [`member`] turns the curvatures of a
 //! member into deflections and adds the moments of a slender one. [`capacity`] gives the shear of
-//! members and joints whose neighbors have yielded.
+//! members and joints whose neighbors have yielded. [`struts`] gives the
+//! strength of deep parts, such as low walls, as a truss.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
@@ -19,6 +20,7 @@ pub mod capacity;
 pub mod member;
 pub mod section;
 pub mod shear;
+pub mod struts;
 
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0010", message.into())

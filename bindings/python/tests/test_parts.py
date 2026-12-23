@@ -4,7 +4,7 @@ import typing
 import unittest
 
 import mamut_engine as engine
-from mamut_engine import elements, linalg, materials, member, sections, shear, soils, units
+from mamut_engine import elements, linalg, materials, member, sections, shear, soils, struts, units
 
 
 def entries(dense):
@@ -187,6 +187,28 @@ class PartsTest(unittest.TestCase):
         self.close(column.bow_moment(2), 3e4 / (1 - 3e6 / column.buckling_load))
         with self.assertRaises(engine.AnalysisError):
             member.Slender(4, 2e7, 2e7).moments(halves)
+
+    def test_struts_and_ties(self):
+        """Muro con dos diagonales: 0,8 · (48 / 0,6 + 50), y la gravedad alivia el tirante."""
+        wall = struts.Truss(
+            nodes={"a": (0, 0), "b": (4, 0), "c": (0, 3), "d": (4, 3)},
+            bars={
+                "edge": struts.tie("a", "c", 48), "post": struts.strut("b", "d", 1000),
+                "beam": struts.strut("c", "d", 1000), "strut": struts.strut("b", "c", 100),
+                "diagonal": struts.tie("d", "a", 50),
+            },
+            supports={"a": (True, True), "b": (True, True)},
+        )
+        found = wall.strength({"c": (1, 0)})
+        self.close(found.factor, 104)
+        self.close(found.forces["strut"], -80)
+        self.close(found.reactions["b"][1], 78)
+        self.close(wall.strength({"c": (1, 0)}, fixed={"c": (0, -6)}).factor, 112)
+        self.assertIsNone(wall.strength({"c": (1, 0)}, fixed={"c": (0, 60)}))
+        with self.assertRaises(ValueError):
+            wall.strength({"e": (1, 0)})
+        self.close(struts.strut_width(bearing=0.4, tie_height=0.2, angle=math.pi / 6),
+                   0.2 + 0.1 * math.sqrt(3))
 
     def test_shear_and_torsion(self):
         """Celosía con cot 2: una fisura sobre un brazo de 0,5 m mide 1 m y cruza 10 estribos."""
