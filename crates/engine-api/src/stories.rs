@@ -53,13 +53,6 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     if input.stories.is_empty() && input.groups.is_empty() {
         return Ok(());
     }
-    let method = e.methods.first().copied().unwrap_or("");
-    if matches!(method, "nonlinearStatic" | "pushover") {
-        return Err(EngineError::new(
-            "ENG-E-0013",
-            "Stories: nonlinearStatic and pushover are not supported.",
-        ));
-    }
     build(e).map(|_| ())
 }
 

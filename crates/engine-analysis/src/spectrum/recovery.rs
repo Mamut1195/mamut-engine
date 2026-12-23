@@ -1,7 +1,7 @@
 //! Greatest value of every response of the model, combined after recovering each mode.
 
 use super::combination::{Coupled, Row};
-use super::{residual, Excitation, SpectrumResults};
+use super::{residual, AccidentalTorsion, Excitation, FloorTorsion, SpectrumResults};
 use crate::patterns::{self, multiply, resultant};
 use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
 use crate::stories::Stories;
@@ -24,6 +24,9 @@ pub struct SpectrumEnvelope {
     /// For each member and station, `[i][j]` is the value of `j` when `i` is greatest, with
     /// `[N, My, Mz]` in both. The signs of a row can only change all together.
     pub concurrent: Vec<Vec<[[Real; 3]; 3]>>,
+    /// Accidental torsion of each story, already in the other values. Empty in the directions
+    /// without it and in the combination.
+    pub torsion: Vec<FloorTorsion>,
 }
 
 /// Components of a station that a section resists together.
@@ -34,10 +37,13 @@ impl SpectrumResults {
     /// factor, and last the combination of all of them.
     ///
     /// `members` and `surfaces` have no loads and are all the elements of the system.
+    /// `torsions` is empty or has the accidental torsion of each direction, which needs
+    /// stories. [`super::SpectrumResponse`] does not have it: its resultant is null.
     ///
     /// # Errors
     ///
-    /// ENG-E-0010 with imposed displacements; otherwise those of the static solution and of
+    /// ENG-E-0010 with imposed displacements or an accidental torsion without stories in D3,
+    /// horizontal directions, or valid options; otherwise those of the static solution and of
     /// [`CaseResults::recover`].
     pub fn recover<B: LinAlgBackend>(
         &self,
@@ -45,6 +51,7 @@ impl SpectrumResults {
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
         stories: &Stories,
+        torsions: &[AccidentalTorsion],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Vec<SpectrumEnvelope>> {
         residual::reject_imposed(system)?;
@@ -54,8 +61,14 @@ impl SpectrumResults {
             .map(|mode| multiply(mass, &mode.global_shape))
             .collect::<EResult<_>>()?;
         // Solved again: the forces of a mode balance its shape only as far as it converged.
-        let modes = residual::solve(system, forces, check)?;
-        let all = Vec::from_iter(modes.iter().chain(&self.residuals));
+        let factor = system.factorize_free()?;
+        let modes = residual::solve(system, factor.as_ref(), forces, check)?;
+        let torsions = self.torsions(system, factor.as_ref(), &modes, torsions, stories, check)?;
+        drop(factor);
+        let turned = torsions.iter().flat_map(|t| &t.patterns);
+        let all = Vec::from_iter(modes.iter().chain(&self.residuals).chain(turned));
+        // The columns after these are the torsion of each direction.
+        let dynamic = modes.len() + self.residuals.len();
         let (shape, rows) = patterns::recover(
             system,
             all.iter().map(|p| (&p.free[..], &p.force[..])),
@@ -74,14 +87,19 @@ impl SpectrumResults {
             if i % 32 == 0 {
                 check()?;
             }
-            values.push(self.combiner.combine(&self.rows(row))?);
+            let mut combined = self.combiner.combine(&self.rows(&row[..dynamic]))?;
+            if torsions.is_some() {
+                self.combiner.add_static(&mut combined, &row[dynamic..])?;
+            }
+            values.push(combined);
         }
         let mut base = Vec::with_capacity(3);
         for axis in 0..3 {
-            let row: Vec<_> = bases.iter().map(|b| b[axis]).collect();
+            // The torsion has no resultant.
+            let row: Vec<_> = bases[..dynamic].iter().map(|b| b[axis]).collect();
             base.push(self.combiner.combine(&self.rows(&row))?);
         }
-        let concurrent = self.concurrent(&shape, &rows, columns, check)?;
+        let concurrent = self.concurrent(&shape, &rows, (dynamic, columns), check)?;
         let mut envelopes = Vec::with_capacity(self.directions.len() + 1);
         for d in 0..=self.directions.len() {
             let mut results = patterns::fill(&shape, "", values.iter().map(|v| v[d]))?;
@@ -99,6 +117,10 @@ impl SpectrumResults {
                     .iter()
                     .map(|stations| stations.iter().map(|s| s[d]).collect())
                     .collect(),
+                torsion: torsions
+                    .as_ref()
+                    .and_then(|t| t.floors.get(d).cloned())
+                    .unwrap_or_default(),
             });
         }
         Ok(envelopes)
@@ -118,7 +140,7 @@ impl SpectrumResults {
         &self,
         shape: &CaseResults,
         rows: &[Real],
-        columns: usize,
+        (dynamic, columns): (usize, usize),
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Vec<Vec<Vec<Coupled>>>> {
         // The order of `patterns::responses`: nodes with 12 values, then members.
@@ -129,8 +151,16 @@ impl SpectrumResults {
             first += member.end_forces_local.len();
             let mut stations = Vec::with_capacity(member.stations.len());
             for _ in &member.stations {
-                let response = |k: usize| self.rows(&rows[(first + k) * columns..][..columns]);
-                stations.push(self.combiner.concurrent(&BIAXIAL.map(response))?);
+                let row = |k: usize| &rows[(first + k) * columns..][..columns];
+                let response = |k: usize| self.rows(&row(k)[..dynamic]);
+                let mut matrices = self.combiner.concurrent(&BIAXIAL.map(response))?;
+                if dynamic < columns {
+                    let statics: Vec<_> = (dynamic..columns)
+                        .map(|column| BIAXIAL.map(|k| row(k)[column]))
+                        .collect();
+                    self.combiner.add_static_concurrent(&mut matrices, &statics);
+                }
+                stations.push(matrices);
                 first += 6;
             }
             result.push(stations);

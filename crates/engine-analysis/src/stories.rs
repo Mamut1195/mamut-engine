@@ -156,14 +156,29 @@ pub struct StoryStiffness {
     pub torsion_ratio: Option<Real>,
 }
 
+/// Nodes of a floor with their coordinates and the mass that moves along a direction.
+pub(crate) type FloorMasses = BTreeMap<NodeId, ([Real; 3], Real)>;
+
+/// Node, coordinates, axis, and mass that moves along it.
+type LateralMass = (NodeId, [Real; 3], usize, Real);
+
 /// Geometry of a story.
 #[derive(Clone, Debug)]
 struct Layout {
     levels: StoryLevels,
     /// Upper and lower node.
     lines: Vec<(NodeId, NodeId)>,
+    /// Every node at the upper level.
+    floor: Vec<NodeId>,
     /// The whole story and then its groups.
     points: Vec<(String, CutPoints)>,
+}
+
+impl Layout {
+    /// Whether a height is above the lower level and up to the upper one.
+    fn holds(&self, height: Real) -> bool {
+        height > self.levels.bottom + TOLERANCE && height <= self.levels.top + TOLERANCE
+    }
 }
 
 /// Part of the forces of a member or surface that crosses a level.
@@ -331,7 +346,9 @@ impl Stories {
                 Ok(found)
             };
             let below = at(levels.bottom)?;
-            let lines = at(levels.top)?
+            let above = at(levels.top)?;
+            let floor = above.iter().map(|(id, _)| *id).collect();
+            let lines = above
                 .into_iter()
                 .filter_map(|(node, point)| {
                     let aligned = |p: &[Real; 3]| {
@@ -416,6 +433,7 @@ impl Stories {
             result.layouts.push(Layout {
                 levels: levels.clone(),
                 lines,
+                floor,
                 points,
             });
         }
@@ -493,8 +511,129 @@ impl Stories {
         found
     }
 
-    /// One result per story with its drifts and no forces yet.
-    pub(crate) fn drifts(
+    /// Greatest displacement along the unit vector `direction` of the nodes at each upper
+    /// level, over the mean of the greatest and the least: 1 without twist, or without
+    /// displacement. The signs of a floor that goes back do not matter.
+    pub fn twist_ratios(
+        &self,
+        map: &DofMap,
+        displacements: &[Real],
+        direction: [Real; 3],
+    ) -> EResult<Vec<Real>> {
+        let mut ratios = Vec::with_capacity(self.layouts.len());
+        for layout in &self.layouts {
+            let (mut low, mut high) = (Real::MAX, Real::MIN);
+            for &node in &layout.floor {
+                let mut along = 0.0;
+                for (dof, d) in [Dof::Ux, Dof::Uy, Dof::Uz].into_iter().zip(direction) {
+                    if d != 0.0 {
+                        along += d * displacements[map.global_index(node, dof)?.0 as usize];
+                    }
+                }
+                low = low.min(along);
+                high = high.max(along);
+            }
+            let greatest = low.abs().max(high.abs());
+            let mean = (low + high).abs() / 2.0;
+            ratios.push(if greatest > 0.0 { greatest / mean } else { 1.0 });
+        }
+        Ok(ratios)
+    }
+
+    /// Nodes of each story with their coordinates and the mass that moves along the
+    /// horizontal unit vector `direction`: above the lower level and up to the upper one.
+    ///
+    /// ENG-E-0010 for a node with mass above the lowest level that is in no story or in two.
+    pub(crate) fn masses<B: LinAlgBackend>(
+        &self,
+        system: &LinearSystem<B>,
+        direction: [Real; 3],
+    ) -> EResult<Vec<FloorMasses>> {
+        let mut found = vec![FloorMasses::new(); self.layouts.len()];
+        let bottoms = self.layouts.iter().map(|l| l.levels.bottom);
+        let lowest = bottoms.fold(Real::MAX, Real::min);
+        for (node, point, axis, value) in self.lateral_masses(system)? {
+            if point[self.up] <= lowest + TOLERANCE {
+                continue;
+            }
+            let layouts = self.layouts.iter().enumerate();
+            let mut owners = layouts.filter(|(_, l)| l.holds(point[self.up]));
+            let (Some((story, _)), None) = (owners.next(), owners.next()) else {
+                let mut e = invalid(
+                    "The mass of this node is in no story, or in two, so it has no single floor."
+                        .into(),
+                );
+                e.entities.push(EntityRef::Node(node));
+                return Err(e);
+            };
+            let entry: &mut ([Real; 3], Real) = found[story].entry(node).or_insert((point, 0.0));
+            entry.1 += value * direction[axis] * direction[axis];
+        }
+        Ok(found)
+    }
+
+    /// Sum along `direction` of a global force on the nodes above the lower level of each
+    /// story: the shear that crosses it.
+    pub(crate) fn shears(
+        &self,
+        map: &DofMap,
+        force: &[Real],
+        direction: [Real; 3],
+    ) -> EResult<Vec<Real>> {
+        let mut sums = vec![0.0; self.layouts.len()];
+        for (i, value) in force.iter().enumerate() {
+            let (node, dof) = map.label(DofIndex(i as u32))?;
+            let Some(d) = direction.get(dof.index()).filter(|d| **d != 0.0) else {
+                continue;
+            };
+            let height = map.coordinates(node)?[self.up];
+            for (sum, layout) in sums.iter_mut().zip(&self.layouts) {
+                if height > layout.levels.bottom + TOLERANCE {
+                    *sum += d * value;
+                }
+            }
+        }
+        Ok(sums)
+    }
+
+    /// What each story adds to the shears of those above it, which do not overlap.
+    pub(crate) fn steps(&self, shears: &[Real]) -> Vec<Real> {
+        let mut order: Vec<_> = (0..self.layouts.len()).collect();
+        let bottom = |i: usize| self.layouts[i].levels.bottom;
+        order.sort_by(|&a, &b| bottom(b).total_cmp(&bottom(a)));
+        let mut steps = vec![0.0; shears.len()];
+        let mut above = 0.0;
+        for story in order {
+            steps[story] = shears[story] - above;
+            above = shears[story];
+        }
+        steps
+    }
+
+    /// Extent of each floor across a horizontal direction.
+    pub(crate) fn widths(&self, map: &DofMap, direction: [Real; 3]) -> EResult<Vec<Real>> {
+        let layouts = self.layouts.iter();
+        layouts
+            .map(|l| {
+                let nodes = l.floor.iter().map(|&n| map.coordinates(n));
+                let points = nodes.collect::<EResult<Vec<_>>>()?;
+                Ok(engine_loads::seismic::width(
+                    &points,
+                    l.levels.top,
+                    direction,
+                ))
+            })
+            .collect()
+    }
+
+    /// Whether the heights are along Z.
+    pub(crate) fn spatial(&self) -> bool {
+        self.up == 2
+    }
+
+    /// One result per story with its drifts and no forces yet, from `[Ux, Uy, Uz, …]` of
+    /// each node.
+    pub fn drifts(
         &self,
         displacement: impl Fn(NodeId) -> Option<[Real; 6]>,
     ) -> EResult<Vec<StoryResult>> {
@@ -532,7 +671,8 @@ impl Stories {
     }
 
     /// Adds the end actions of a member or surface, `internal − Σ loads` in global axes.
-    pub(crate) fn add(
+    /// [`crate::results::CaseResults`] does it for every element; other solutions, for each.
+    pub fn add(
         &self,
         results: &mut [StoryResult],
         id: MemberId,
@@ -600,33 +740,13 @@ impl Stories {
         if self.is_empty() {
             return Ok(result);
         }
-        let map = system.dof_map();
-        let mass = system.global_mass(MassKind::Lumped);
         // First moments of the mass that moves along X and Y.
         let mut moments = vec![[[0.0; 2]; 2]; self.layouts.len()];
-        for row in 0..mass.rows() {
-            let (node, dof) = map.label(DofIndex(row as u32))?;
-            let axis = dof.index();
-            if axis > 1 || axis == self.up {
-                continue;
-            }
-            let mut value = 0.0;
-            for p in mass.row_offsets()[row]..mass.row_offsets()[row + 1] {
-                let column = DofIndex(mass.column_indices()[p] as u32);
-                if map.label(column)?.1 == dof {
-                    value += mass.values()[p];
-                }
-            }
-            if value == 0.0 {
-                continue;
-            }
-            let point = map.coordinates(node)?;
+        for (_, point, axis, value) in self.lateral_masses(system)? {
             for ((centers, moments), layout) in
                 result.iter_mut().zip(&mut moments).zip(&self.layouts)
             {
-                let height = point[self.up];
-                let StoryLevels { bottom, top, .. } = layout.levels;
-                if height > bottom + TOLERANCE && height <= top + TOLERANCE {
+                if layout.holds(point[self.up]) {
                     centers.mass[axis] += value;
                     for (moment, coordinate) in moments[axis].iter_mut().zip(point) {
                         *moment += value * coordinate;
@@ -650,6 +770,35 @@ impl Stories {
             result[story].center_of_rigidity = Some(center);
         }
         Ok(result)
+    }
+
+    /// Nodal mass that moves along X or Y, by ascending degree of freedom: node, coordinates,
+    /// axis, and mass.
+    fn lateral_masses<B: LinAlgBackend>(
+        &self,
+        system: &LinearSystem<B>,
+    ) -> EResult<Vec<LateralMass>> {
+        let map = system.dof_map();
+        let mass = system.global_mass(MassKind::Lumped);
+        let mut found = Vec::new();
+        for row in 0..mass.rows() {
+            let (node, dof) = map.label(DofIndex(row as u32))?;
+            let axis = dof.index();
+            if axis > 1 || axis == self.up {
+                continue;
+            }
+            let mut value = 0.0;
+            for p in mass.row_offsets()[row]..mass.row_offsets()[row + 1] {
+                let column = DofIndex(mass.column_indices()[p] as u32);
+                if map.label(column)?.1 == dof {
+                    value += mass.values()[p];
+                }
+            }
+            if value != 0.0 {
+                found.push((node, map.coordinates(node)?, axis, value));
+            }
+        }
+        Ok(found)
     }
 
     /// A unit torque on each upper diaphragm, and the point that it leaves in place.

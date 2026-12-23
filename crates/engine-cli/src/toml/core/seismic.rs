@@ -7,7 +7,7 @@ use super::*;
 use serde_json::Map;
 
 pub(super) const KEY: &str = "seismic_load";
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 8] = [
     "direction",
     "coefficient",
     "base_shear",
@@ -15,6 +15,7 @@ const KEYS: [&str; 7] = [
     "eccentricity",
     "base",
     "weight",
+    analysis::AMPLIFICATION,
 ];
 
 fn missing(pointer: &str) -> Failure {
@@ -51,6 +52,7 @@ pub(super) fn parse(
         )?);
     }
     load["weight"] = Json::Array(weight);
+    analysis::amplification_toml(table, &mut load, &pointer)?;
     Ok(Some(load))
 }
 
@@ -79,6 +81,7 @@ pub(super) fn write(
             None => {}
         }
     }
+    analysis::write_amplification(out, load, &pointer)?;
     for term in required_array(load, "weight", &format!("{pointer}/weight"))? {
         analysis::json_term(term, cases, &pointer)?;
         analysis::write_term(out, "[[cases.seismic_load.weight]]", term, &pointer)?;

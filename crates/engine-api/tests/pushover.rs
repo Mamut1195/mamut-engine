@@ -3,8 +3,8 @@
 //! A steel cantilever with an axial load P and a lateral force H at its tip. Fully plastic,
 //! its base resists `H L + P Δ = fy b h²/4 − P²/(4 b fy)`.
 use engine_api::{
-    validate, CancelToken, Dimension, Dof, FiberBar, FiberPatch, PushoverOptions, Results, Status,
-    Structure, UnitSystem,
+    validate, CancelToken, Dimension, Dof, FiberBar, FiberPatch, PushoverOptions, Results,
+    SeismicLoad, SeismicShear, Status, Structure, UnitSystem,
 };
 use serde_json::{json, Value};
 
@@ -249,5 +249,126 @@ fn rejected_inputs_agree_with_validate() -> Checked {
             assert!(!diagnostics.is_empty(), "{pointer} {value}");
         }
     }
+    Ok(())
+}
+
+/// A portal of fiber columns and beam, 6 m by 3 m per story, whose lateral load is seismic.
+fn portal() -> Structure {
+    let mut s = Structure::plane();
+    s.steel("m", &[("E", 200e9), ("fy", YIELD), ("b", 0.01)]);
+    let half = 0.1;
+    let patch = FiberPatch {
+        material: "m".into(),
+        y: [-half, half],
+        z: [-half / 4.0, half / 4.0],
+        strips: 20,
+    };
+    s.fiber_section("s", &[patch], &[], None);
+    for floor in 0..3 {
+        for (k, x) in [0.0, 6.0].into_iter().enumerate() {
+            s.node(10 * floor + k as u32, [x, HEIGHT * f64::from(floor), 0.0]);
+        }
+    }
+    s.fixed(0).fixed(1);
+    for top in [10, 20] {
+        s.fiber_member(top, [top - 10, top], "s");
+        s.fiber_member(top + 1, [top - 9, top + 1], "s");
+        s.fiber_member(top + 2, [top, top + 1], "s");
+        for node in [top, top + 1] {
+            s.node_load("D", node, [0.0, -2e4, 0.0, 0.0, 0.0, 0.0]);
+        }
+        s.uniform_load("Q", top + 2, [0.0, -2e3, 0.0]);
+    }
+    s.story("P1", 0.0, HEIGHT).story("P2", HEIGHT, 2.0 * HEIGHT);
+    s.group("left", &[10, 20], &[]);
+    s.seismic_load(
+        "E",
+        &SeismicLoad {
+            direction: [1.0, 0.0, 0.0],
+            weight: vec![("D".into(), 1.0), ("Q".into(), 0.5)],
+            shear: SeismicShear::Total(3e3),
+            exponent: 1.0,
+            eccentricity: 0.0,
+            torsion_amplification: None,
+            base: None,
+        },
+    );
+    s.allow_experimental();
+    s
+}
+
+#[test]
+fn a_seismic_load_pushes_the_building_and_each_story_answers() -> Checked {
+    let results = portal().pushover(&PushoverOptions {
+        gravity: vec![("D".into(), 1.0), ("Q".into(), 0.5)],
+        lateral: "E".into(),
+        control: (20, Dof::Ux),
+        targets: vec![0.3],
+        step: 0.01,
+        second_order: true,
+    })?;
+    // Both floors weigh the same, so they get 1/3 and 2/3 of the force.
+    let forces = &results.seismic_load("E").ok_or("load")?.stories;
+    assert!((forces[0].force - 1e3).abs() < 1e-6 && (forces[1].force - 2e3).abs() < 1e-6);
+    let curve = results.pushover().ok_or("curve")?;
+    let last = curve.steps.last().ok_or("step")?;
+    let state = results.case("final").ok_or("final")?;
+    let scale = last.lateral_force;
+    for (story, share) in state.stories.iter().zip([1.0, 2.0 / 3.0]) {
+        // The second order moves the axial force, not the horizontal balance.
+        for cut in [story.bottom, story.top] {
+            assert!(
+                (cut[0] - share * scale).abs() < 1e-3 * scale,
+                "{cut:?} {scale}"
+            );
+        }
+    }
+    let weight = 4.0 * 2e4 + 0.5 * 2.0 * 2e3 * 6.0;
+    assert!((state.stories[0].bottom[1] / -weight - 1.0).abs() < 1e-3);
+    let left = state.stories[0].groups[0].bottom;
+    let support = state.node(0).ok_or("node")?.reactions;
+    assert!((left[0] + support[0]).abs() < 1e-3 * scale);
+    let place = |id: u32| state.node(id).map_or(0.0, |n| n.displacements[0]);
+    let drift = state.stories[1].drift_x.ok_or("drift")?;
+    let lines = [20, 21].map(|id| (place(id) - place(id - 10)) / HEIGHT);
+    assert!((drift.max.value - lines[0].max(lines[1])).abs() < 1e-12);
+    assert!((last.displacement - 0.3).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn a_linear_structure_has_the_same_stories_in_newton() -> Checked {
+    let mut s = Structure::plane();
+    s.material("m", &[("E", 2e10)]);
+    s.section("s", &[("A", 0.1), ("I", 1e-3)]);
+    s.node(0, [0.0; 3]).node(1, [4.0, 0.0, 0.0]);
+    s.node(2, [0.0, 3.0, 0.0]).node(3, [4.0, 3.0, 0.0]);
+    s.fixed(0).fixed(1);
+    s.member(1, [0, 2], "s", "m");
+    s.member(2, [1, 3], "s", "m");
+    s.member(3, [2, 3], "s", "m");
+    s.section("t", &[("A", 0.01)]);
+    s.truss(4, [0, 3], "t", "m");
+    s.temperature_load("L", 4, 1e-5, 25.0, [0.0; 2]);
+    s.uniform_load("L", 1, [2e3, 0.0, 0.0]);
+    s.uniform_load("L", 3, [0.0, -5e3, 0.0]);
+    s.node_load("L", 2, [4e3, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    s.story("P1", 0.0, 3.0);
+    s.allow_experimental();
+    let linear = s.static_linear()?;
+    let newton = s.run(json!({"method": "nonlinearStatic", "options": {
+        "case": "L", "load_factors": [0.5, 1.0], "tolerance": 1e-10,
+        "max_iterations": 20, "force_scale": 1e3}}))?;
+    // The heated brace pushes the floor in both.
+    let bars = [&linear, &newton].map(|r| r.cases[0].members[3].end_forces[0]);
+    assert!((bars[0] - bars[1]).abs() < 1e-5, "{bars:?}");
+    let [a, b] = [&linear, &newton].map(|r| &r.cases[0].stories[0]);
+    for (a, b) in [(a.bottom, b.bottom), (a.top, b.top)] {
+        for (a, b) in a.iter().zip(b) {
+            assert!((a - b).abs() < 1e-6, "{a} {b}");
+        }
+    }
+    let [a, b] = [a, b].map(|s| s.drift_x.map_or(0.0, |d| d.max.value));
+    assert!((a / b - 1.0).abs() < 1e-9, "{a} {b}");
     Ok(())
 }

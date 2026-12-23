@@ -39,6 +39,36 @@ pub struct LateralForce {
     pub base: Option<Real>,
 }
 
+/// Rule that increases an accidental torsion where the building already twists:
+/// `(ratio / limit)²`, from 1 to `maximum`. The numbers are those of a code.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TorsionAmplification {
+    /// Ratio of the greatest displacement of a floor to the mean of both edges from which
+    /// the torsion grows, at least 1.
+    pub limit: Real,
+    /// Greatest factor, at least 1.
+    pub maximum: Real,
+}
+
+impl TorsionAmplification {
+    /// ENG-E-0008 for nonfinite values; ENG-E-0010 for values below 1.
+    pub fn validate(&self) -> EResult<()> {
+        finite(&[self.limit, self.maximum])?;
+        if self.limit < 1.0 || self.maximum < 1.0 {
+            return Err(invalid(
+                "The limit and the maximum of torsion_amplification must be at least 1.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Factor of the torsion of a floor, from its ratio of displacements.
+    pub fn factor(&self, ratio: Real) -> Real {
+        let relative = ratio / self.limit;
+        (relative * relative).clamp(1.0, self.maximum)
+    }
+}
+
 /// Force on a story.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StoryForce {
@@ -48,6 +78,8 @@ pub struct StoryForce {
     pub force: Real,
     /// Moment about Z, N·m.
     pub torsion: Real,
+    /// What multiplied the torsion, already in it; 1 without amplification.
+    pub amplification: Real,
     /// `[x, y]` of the weight, where the force acts, m; none without weight or in D2.
     pub center: Option<[Real; 2]>,
 }
@@ -85,12 +117,16 @@ fn positive(value: Real, name: &str) -> EResult<()> {
 /// ENG-E-0008 for nonfinite values; ENG-E-0010 for a direction that is not horizontal,
 /// options out of range, stories that overlap, a negative weight, a weight above the base
 /// that no story has, or no weight there.
+///
+/// `amplification` multiplies the torsion of each story, in the order of the levels; the
+/// stories that it does not reach keep theirs.
 pub fn lateral_forces(
     points: &BTreeMap<NodeId, [Real; 3]>,
     weights: &BTreeMap<NodeId, Real>,
     dim: Dim,
     levels: &[[Real; 2]],
     load: &LateralForce,
+    amplification: &[Real],
 ) -> EResult<LateralForces> {
     let up = if dim == Dim::D2 { 1 } else { 2 };
     let direction = horizontal(load.direction, up)?;
@@ -160,7 +196,8 @@ pub fn lateral_forces(
     }
 
     let mut stories = vec![StoryForce::default(); levels.len()];
-    for (story, nodes) in stories.iter_mut().zip(&found) {
+    for (i, (story, nodes)) in stories.iter_mut().zip(&found).enumerate() {
+        story.amplification = amplification.get(i).copied().unwrap_or(1.0);
         story.weight = nodes.iter().map(|(_, _, w)| w).sum();
         if story.weight > 0.0 {
             let mean = |axis: usize| nodes.iter().map(|(_, p, w)| w * p[axis]).sum::<Real>();
@@ -194,43 +231,22 @@ pub fn lateral_forces(
     }
 
     let mut forces = BTreeMap::new();
-    let across = [-direction[1], direction[0]];
-    for (((story, share), nodes), [_, top]) in
-        stories.iter_mut().zip(shares).zip(&found).zip(levels)
-    {
-        let Some([x, y]) = story.center else { continue };
+    for (i, ((story, share), nodes)) in stories.iter_mut().zip(shares).zip(&found).enumerate() {
+        if story.center.is_none() {
+            continue;
+        }
         story.force = base_shear * (share / sum);
-        story.torsion = if load.eccentricity == 0.0 {
-            0.0
-        } else {
-            story.force * load.eccentricity * width(points, *top, across)
-        };
-        // Σ w r² about the center: the inertia that resists the turn.
-        let arm = |p: &[Real; 3]| [p[0] - x, p[1] - y];
-        let inertia: Real = nodes
-            .iter()
-            .map(|(_, p, w)| {
-                let [rx, ry] = arm(p);
-                w * (rx * rx + ry * ry)
-            })
-            .sum();
-        let spread = inertia > story.weight * TOLERANCE * TOLERANCE;
-        for (node, point, weight) in nodes {
+        if load.eccentricity != 0.0 {
+            let width = width(points.values(), levels[i][1], direction);
+            story.torsion = story.force * load.eccentricity * width * story.amplification;
+        }
+        let held: Vec<_> = nodes.iter().map(|(_, p, w)| ([p[0], p[1]], *w)).collect();
+        let turns = twist(&held, story.torsion);
+        for ((node, _, weight), turn) in nodes.iter().zip(turns) {
             let part = weight / story.weight;
-            let mut force = [0.0; 6];
+            let mut force = turn;
             for (value, d) in force.iter_mut().zip(direction) {
-                *value = story.force * part * d;
-            }
-            if story.torsion != 0.0 {
-                if spread {
-                    let [rx, ry] = arm(point);
-                    let turn = story.torsion * weight / inertia;
-                    force[0] -= turn * ry;
-                    force[1] += turn * rx;
-                } else {
-                    // All the weight on one vertical, as in the master of a diaphragm.
-                    force[5] = story.torsion * part;
-                }
+                *value += story.force * part * d;
             }
             finite(&force)?;
             forces.insert(*node, force);
@@ -263,13 +279,53 @@ fn horizontal(direction: [Real; 3], up: usize) -> EResult<[Real; 3]> {
     Ok(d.map(|v| v / norm))
 }
 
-/// Extent of the nodes at a height along a horizontal axis.
-fn width(points: &BTreeMap<NodeId, [Real; 3]>, height: Real, axis: [Real; 2]) -> Real {
-    let along = points
-        .values()
+/// Global forces `[Fx, Fy, Fz, Mx, My, Mz]` that turn a floor about the center of its weights
+/// with a moment about Z and no resultant, as an angular acceleration would.
+///
+/// `nodes` are positions `[x, y]` and weights. With all of the weight on one vertical, as in
+/// the master of a diaphragm, they are moments. Zero without weight.
+pub fn twist(nodes: &[([Real; 2], Real)], torsion: Real) -> Vec<[Real; 6]> {
+    let total: Real = nodes.iter().map(|(_, w)| w).sum();
+    if torsion == 0.0 || total <= 0.0 {
+        return vec![[0.0; 6]; nodes.len()];
+    }
+    let mean = |axis: usize| nodes.iter().map(|(p, w)| w * p[axis]).sum::<Real>() / total;
+    let center = [mean(0), mean(1)];
+    let arm = |p: &[Real; 2]| [p[0] - center[0], p[1] - center[1]];
+    // Σ w r² about the center: the inertia that resists the turn.
+    let inertia: Real = nodes
+        .iter()
+        .map(|(p, w)| {
+            let [rx, ry] = arm(p);
+            w * (rx * rx + ry * ry)
+        })
+        .sum();
+    let spread = inertia > total * TOLERANCE * TOLERANCE;
+    nodes
+        .iter()
+        .map(|(p, w)| {
+            if spread {
+                let [rx, ry] = arm(p);
+                let turn = torsion * w / inertia;
+                [-turn * ry, turn * rx, 0.0, 0.0, 0.0, 0.0]
+            } else {
+                [0.0, 0.0, 0.0, 0.0, 0.0, torsion * (w / total)]
+            }
+        })
+        .collect()
+}
+
+/// Extent of the points at a height across a horizontal direction.
+pub fn width<'a>(
+    points: impl IntoIterator<Item = &'a [Real; 3]>,
+    height: Real,
+    direction: [Real; 3],
+) -> Real {
+    let across = points
+        .into_iter()
         .filter(|p| (p[2] - height).abs() <= TOLERANCE)
-        .map(|p| p[0] * axis[0] + p[1] * axis[1]);
-    let (low, high) = along.fold((Real::MAX, Real::MIN), |(low, high), v| {
+        .map(|p| p[1] * direction[0] - p[0] * direction[1]);
+    let (low, high) = across.fold((Real::MAX, Real::MIN), |(low, high), v| {
         (low.min(v), high.max(v))
     });
     (high - low).max(0.0)

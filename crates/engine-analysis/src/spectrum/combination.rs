@@ -310,15 +310,7 @@ impl Combiner {
                         *value = (mean + cosine * c + sine * s) / greatest;
                     }
                 }
-                _ => {
-                    let peaks: Vec<_> = result.iter().map(|m| m[i][i]).collect();
-                    let weights = direction_weights(&peaks, &self.factors, self.method);
-                    for (weight, part) in weights.into_iter().zip(&result) {
-                        for (value, part) in row.iter_mut().zip(part[i]) {
-                            *value += weight * part;
-                        }
-                    }
-                }
+                _ => *row = self.weighted(i, &result),
             }
         }
         result.push(total);
@@ -326,6 +318,76 @@ impl Combiner {
             finite(row)?;
         }
         Ok(result)
+    }
+
+    /// Row `i` of the combination of the matrices of each direction, except in CQC3.
+    fn weighted(&self, i: usize, parts: &[Coupled]) -> [Real; 3] {
+        let peaks: Vec<_> = parts.iter().map(|m| m[i][i]).collect();
+        let weights = direction_weights(&peaks, &self.factors, self.method);
+        let mut row = [0.0; 3];
+        for (weight, part) in weights.into_iter().zip(parts) {
+            for (value, part) in row.iter_mut().zip(part[i]) {
+                *value += weight * part;
+            }
+        }
+        row
+    }
+
+    /// Adds to the values of [`Self::combine`] a static response of each direction that can
+    /// take both signs, always with that of the greatest value.
+    pub fn add_static(&self, values: &mut [Real], statics: &[Real]) -> EResult<()> {
+        let directions = self.factors.len();
+        let peaks: Vec<_> = statics.iter().map(|v| v.abs()).collect();
+        for (value, peak) in values.iter_mut().zip(&peaks) {
+            *value += peak;
+        }
+        values[directions] = if self.method == DirectionalCombination::Cqc3 {
+            values[directions]
+                + combine_directions(&peaks, &self.factors, DirectionalCombination::Srss)?
+        } else {
+            combine_directions(&values[..directions], &self.factors, self.method)?
+        };
+        finite(values)
+    }
+
+    /// [`Self::add_static`] for the matrices of [`Self::concurrent`]. `statics` has the three
+    /// responses of each direction, which change sign together.
+    pub fn add_static_concurrent(&self, values: &mut [Coupled], statics: &[[Real; 3]]) {
+        // The sign that makes `i` greatest or, if it has no static part, `j`.
+        let sign = |lead: Real, own: Real, dynamic: Real| {
+            let same = if lead == 0.0 {
+                (own < 0.0) == (dynamic < 0.0)
+            } else {
+                lead > 0.0
+            };
+            if same {
+                1.0
+            } else {
+                -1.0
+            }
+        };
+        let directions = self.factors.len();
+        for (matrix, own) in values.iter_mut().zip(statics) {
+            for (i, row) in matrix.iter_mut().enumerate() {
+                for (value, t) in row.iter_mut().zip(own) {
+                    *value += sign(own[i], *t, *value) * t;
+                }
+            }
+        }
+        let (parts, total) = values.split_at_mut(directions);
+        for (i, row) in total[0].iter_mut().enumerate() {
+            if self.method != DirectionalCombination::Cqc3 {
+                *row = self.weighted(i, parts);
+                continue;
+            }
+            let peaks: Vec<_> = statics.iter().map(|t| t[i].abs()).collect();
+            let weights = direction_weights(&peaks, &self.factors, DirectionalCombination::Srss);
+            for (weight, own) in weights.into_iter().zip(statics) {
+                for (value, t) in row.iter_mut().zip(own) {
+                    *value += weight * sign(own[i], *t, *value) * t;
+                }
+            }
+        }
     }
 }
 

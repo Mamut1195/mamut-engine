@@ -40,6 +40,14 @@ Como `Σ w r = 0`, la fuerza total es nula, y `Σ r × f = T`. No hace falta dia
 
 Con un diafragma rígido solo cuentan la fuerza y el momento totales, y da igual cómo se repartan.
 
+### Amplificación
+
+Se resuelve el caso con la torsión sin amplificar y sin asentamientos. En el nivel superior de cada piso, `r_i` es el mayor desplazamiento según la dirección entre la media del mayor y el menor, y
+
+`A_i = min(máximo, max(1, (r_i/límite)²))`, `T_i ← A_i T_i`.
+
+No se itera: `r_i` es siempre el de la torsión original. El límite y el máximo los da el usuario. La carga queda amplificada antes de elegir el método, así que todos reciben la misma. Cuesta una factorización más, y solo si se pide. Con resortes no lineales no hay una rigidez con la que calcular `r_i`, y se rechaza.
+
 ## 5. Rigidez de piso
 
 En un caso solo sísmico, `K_i = V_i / Δ_i`, según la dirección de la carga. `V_i` es la fuerza que cruza el piso justo debajo de su nivel superior. `Δ_i` es la media de los desplazamientos relativos mayor y menor de sus líneas verticales; en un piso rígido es el del centro de la planta.
@@ -54,9 +62,7 @@ El problema es lineal en el espectro. Si el cortante basal `V_d` de una direcci�
 
 ## 7. Límites
 
-- `nonlinearStatic` y `pushover` rechazan los pisos, y con ellos esta carga.
-- La torsión accidental del espectro se obtiene de casos estáticos: la diferencia entre un caso con excentricidad y otro sin ella es la torsión sola. No se desplaza la masa en los modos.
-- No se calcula la amplificación de la torsión accidental, que es de norma.
+- La torsión accidental del espectro está en `ENG-ANL-012`, §7.
 - `lateral` sale en `linearStatic`, no en P-Delta.
 
 ## 8. Comprobaciones
@@ -64,6 +70,8 @@ El problema es lineal en el espectro. Si el cortante basal `V_d` de una direcci�
 - Dos pisos con carga viva descentrada, tres direcciones y excentricidades de ambos signos, con y sin diafragma: pesos, centros, fuerzas y torsiones a mano, y las seis reacciones en equilibrio.
 - Torre de cinco pisos sin giros: rigideces `12 E I/h³` y sus cocientes.
 - Planta con un lado tres veces más rígido: desplazamiento y giro de un sistema de dos ecuaciones a mano.
+- Esa misma planta con amplificación: el factor, la torsión y las derivas a mano, con el límite activo, con el máximo activo y sin llegar al límite.
+- Un pórtico de fibras empujado con esta carga: cada piso lleva su parte de la fuerza de la curva.
 - El caso sísmico da las mismas fuerzas de barra que sus cargas escritas en los nudos, en una combinación y en P-Delta.
 - Sótano: sin fuerza, pero con todo el cortante.
 - Espectro con mínimo: todos los valores crecen lo mismo, con `srss`, `percentage` y `cqc3`.

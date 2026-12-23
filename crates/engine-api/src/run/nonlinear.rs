@@ -14,6 +14,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution: e,
         members,
+        stories,
         contributions,
         cancel,
         progress,
@@ -74,7 +75,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
                 .ok_or_else(|| EngineError::new("ENG-E-0012", "Newton has no accepted factor."))?;
             snapshot(
                 &system,
-                members,
+                (members, stories),
                 e,
                 &Accepted {
                     case: &o.case,
@@ -122,7 +123,9 @@ pub(super) fn system(
     contributions: &[ElementContribution],
     cancel: &CancelToken,
 ) -> Result<NewtonSystem<Backend>, Failure> {
-    let linear = LinearSystem::from_model(Backend, &e.model, contributions, &e.prescribed)?;
+    // As `run` does for the linear system: a heated truss pushes its nodes.
+    let model = temperature::model_for_system(&e.model, members, &e.temperature)?;
+    let linear = LinearSystem::from_model(Backend, &model, contributions, &e.prescribed)?;
     let map = linear.dof_map();
     let mut elements = Vec::new();
     for m in members.iter().filter(|m| m.variable) {
@@ -173,7 +176,7 @@ pub(super) struct Accepted<'a> {
 
 pub(super) fn snapshot(
     system: &NewtonSystem<Backend>,
-    members: &[Member],
+    (members, stories): (&[Member], &Stories),
     e: &input::Execution,
     accepted: &Accepted<'_>,
 ) -> Result<Value, Failure> {
@@ -188,6 +191,16 @@ pub(super) fn snapshot(
             *sum += value;
         }
     }
+    let mut cuts = stories.drifts(|node| {
+        let mut values = [0.0; 6];
+        for dof in crate::areas::FORCES {
+            // A node only has the components of its dimension.
+            if let Ok(index) = map.global_index(node, dof) {
+                values[dof.index()] = displacements[index.0 as usize];
+            }
+        }
+        Some(values)
+    })?;
     let mut states = accepted.element_states.iter();
     let mut recovered = Vec::new();
     for m in members {
@@ -217,18 +230,33 @@ pub(super) fn snapshot(
             // Only nonlinearStatic accepts temperature, and it has one case.
             heated = heated.or(super::temperature::recovery_bar(m, case, factor)?);
         }
-        if m.variable {
+        let element: &dyn Element = match &heated {
+            Some(bar) => bar,
+            None => m.element.as_ref(),
+        };
+        let end_forces = if m.variable {
             let (response, _) = m.element.respond_loaded(&ctx, &u, state, &loads, &[])?;
             engine_assembly::assemble::assemble_vector(
                 &mut internal,
                 &location,
                 &response.internal_force,
             )?;
-        }
-        let element: &dyn Element = match &heated {
-            Some(bar) => bar,
-            None => m.element.as_ref(),
+            response.internal_force
+        } else {
+            element.respond(&ctx, &u, &[])?.internal_force
         };
+        let mut applied = loads
+            .iter()
+            .map(|load| element.load_vector(&ctx, load))
+            .collect::<EResult<Vec<_>>>()?;
+        applied.extend(element.initial_loads(&ctx)?);
+        stories.add(
+            &mut cuts,
+            m.id,
+            element.dofs_per_node(),
+            &end_forces,
+            &applied,
+        )?;
         let mut stations =
             engine_analysis::results::critical_stations(element, &ctx, &u, state, &loads)?;
         stations.extend(engine_analysis::results::DEFAULT_STATIONS);
@@ -274,10 +302,12 @@ pub(super) fn snapshot(
             n.2[dof.index()] = reaction;
         }
     }
-    Ok(
-        json!({"case": accepted.case, "factor": accepted.factor, "members": recovered,
-        "nodes": nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r})).collect::<Vec<_>>()}),
-    )
+    let mut object = json!({"case": accepted.case, "factor": accepted.factor, "members": recovered,
+        "nodes": nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r})).collect::<Vec<_>>()});
+    if !cuts.is_empty() {
+        object["stories"] = crate::stories::results(&cuts);
+    }
+    Ok(object)
 }
 
 fn sections_json(

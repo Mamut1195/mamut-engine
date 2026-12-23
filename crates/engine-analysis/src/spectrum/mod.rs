@@ -18,7 +18,7 @@
 //! forces of members and surfaces, drifts, and story forces.
 //!
 //! `combination` knows how values add between modes and directions, `residual` the mass
-//! outside the modes, and `recovery` how to obtain the values. `provenance/ENG-ANL-012.md`.
+//! outside the modes, `torsion` the mass out of place, and `recovery` how to obtain the values. `provenance/ENG-ANL-012.md`.
 //!
 //! The user chooses table(s), damping ratio(s), interpolation, extrapolation,
 //! direction(s), factors, and combination. There are no codes, built-in spectra,
@@ -28,12 +28,14 @@ mod combination;
 mod recovery;
 mod residual;
 mod table;
+mod torsion;
 
 pub use combination::{
     combine_directions, combine_modal, cqc_correlation, DirectionalCombination, ModalCombination,
 };
 pub use recovery::SpectrumEnvelope;
 pub use table::{Extrapolation, Interpolation, SpectrumUnits, TabulatedSpectrum};
+pub use torsion::{AccidentalTorsion, FloorTorsion};
 
 use crate::{
     finite,

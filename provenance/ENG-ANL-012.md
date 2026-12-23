@@ -67,13 +67,25 @@ La forma modal se expande a los nudos esclavos siempre. Antes solo se hacía si 
 
 El espectro es el cambio que causa el sismo. La entrada anula los desplazamientos impuestos de los apoyos, que el modelo puede tener para sus casos estáticos.
 
-## 7. Límites
+## 7. Torsión accidental
+
+La masa puede no estar donde el modelo la tiene. En cada dirección, el cortante de cada piso es una respuesta más: se suma en cada modo y se combina con la misma regla, `V_i`. Lo que cada planta añade es `F_i = V_i − V_{i+1}`, y su momento, `T_i = F_i e b_i`, con `b_i` el ancho del piso transversal a la dirección. Se reparte como una aceleración de giro alrededor del centro de masa, sin resultante (`ENG-LOAD-006`, §4), y los momentos de todos los pisos actúan a la vez como carga estática.
+
+El signo del giro es libre, así que su respuesta `t` se suma a cada valor en valor absoluto: `E + |t|`. Se hace en cada dirección antes de combinarlas. En `cqc3`, donde no hay un máximo por dirección que sumar, el total suma la SRSS de los `|t|`, que no es menor que combinarlos antes.
+
+En `concurrent`, la fila del máximo de `i` suma a cada `j` su torsión con el signo que hace máximo a `i`.
+
+La amplificación es la de `ENG-LOAD-006`, con los desplazamientos estáticos de `F_i ± T_i` y el mayor factor de los dos lados.
+
+Con el mismo ancho en todos los pisos, el momento que cruza cada uno es `e b V_i`, y en la base `e b V`. Combinar por separado la fuerza máxima de cada planta daría más: esas fuerzas no son simultáneas, y en una torre de 20 pisos suman un 59 % más que el cortante basal. `F_i` puede ser negativa si el cortante combinado baja hacia la base. No se desplaza la masa en los modos, que es el otro método habitual y capta el acoplamiento dinámico.
+
+## 8. Límites
 
 - Las envolventes no tienen signo ni están en equilibrio. Todavía no hay combinaciones con la gravedad: el espectro rechaza `combinations`.
 - `concurrent` solo existe en barras. En un muro de láminas, el axil y los momentos de su grupo en cada piso son máximos por separado.
 - En una barra sobre suelo elástico el máximo puede caer entre dos estaciones.
 
-## 8. Comprobaciones
+## 9. Comprobaciones
 
 - Dos pisos de cortante con sus modos escritos a mano: derivas, cortantes y momentos con CQC, y diferencia con restar envolventes.
 - Un modo con masa residual, igual a los dos modos con esa aceleración en el segundo.
@@ -81,3 +93,5 @@ El espectro es el cambio que causa el sismo. La entrada anula los desplazamiento
 - Edificio 3D asimétrico con muro, tres espectros distintos y ejes girados, contra un cálculo aparte en NumPy con la flexibilidad de casos unitarios. Con 54 y 6 modos y con y sin masa residual, todos los valores coinciden con 6e-10 relativo. `cqc3` coincide con un barrido de 2001 ángulos con 3e-7, lo que permite el paso del barrido.
 - Diafragma con masa en todos los grados de libertad: los modos representan toda la masa.
 - Edificio de 20 pisos con losas, núcleo y columnas, 3405 nudos: el cortante del primer piso es la fuerza sobre el suelo con 3e-12.
+- Torsión accidental con un modo: las fuerzas de planta salen de los cortantes, y cada estación aumenta lo que dan esos momentos en un caso estático aparte, con `srss`, `percentage` y `cqc3`, en dos direcciones giradas.
+- Amplificación en una planta con un lado tres veces más rígido: el factor del lado peor, con el sistema de dos ecuaciones de `ENG-LOAD-006`.

@@ -322,7 +322,7 @@ fn execute(
         execute(&execution, cancel, progress, document, total)?;
         return step(cancel, progress, "serialization", total, total);
     }
-    let seismic = seismic::resolve(&execution)?;
+    let seismic = seismic::resolve(&execution, Some(cancel))?;
     if !seismic.is_empty() {
         document["seismic_loads"] = seismic::results(&execution, &seismic);
         seismic::apply(&mut execution.model, &seismic);
@@ -848,7 +848,7 @@ pub(crate) fn diagnostics_for_validate(e: &input::Execution) -> Vec<Diagnostic> 
         return diagnostics;
     }
     // `run` finds the seismic forces before it assembles.
-    if let Err(failure) = seismic::resolve(e) {
+    if let Err(failure) = seismic::resolve(e, None) {
         diagnostics.extend(failure.1);
         return diagnostics;
     }

@@ -292,6 +292,21 @@ class StoryForce:
     """Torsión accidental según Z."""
     center: tuple[float, ...] | None
     """(x, y) del peso, donde actúa la fuerza; None sin peso o en 2D."""
+    amplification: float | None = None
+    """Lo que multiplicó la torsión, ya en ella; None si no se pidió."""
+
+
+@dataclass(frozen=True)
+class StoryTorsion:
+    """Torsión accidental de un piso en un espectro, ya sumada a los valores de Envelope."""
+
+    id: str
+    force: float
+    """Lo que la planta añade al mayor cortante del piso de encima."""
+    torsion: float
+    """Momento según Z, hacia los dos lados."""
+    amplification: float
+    """Lo que multiplicó la torsión; 1 sin amplificación."""
 
 
 class SeismicForces(_View[ResultSeismic_forces]):
@@ -324,7 +339,8 @@ class SeismicForces(_View[ResultSeismic_forces]):
         return [StoryForce(
             s["id"], self._value(s["weight"], "force"), self._value(s["force"], "force"),
             self._value(s["torsion"], "moment"),
-            None if s["center"] is None else _values(self._scale, s["center"], ("length",) * 2))
+            None if s["center"] is None else _values(self._scale, s["center"], ("length",) * 2),
+            s.get("amplification"))
             for s in self.data["stories"]]
 
 
@@ -595,6 +611,15 @@ class Envelope(_Responses[ResultEnvelope]):
         1 si no hizo falta; None sin mínimo y en la combinación."""
         value = self.data.get("scale")
         return None if value is None else float(value)
+
+    @property
+    def accidental_torsion(self) -> list[StoryTorsion]:
+        """Un valor por piso, en las direcciones con eccentricity."""
+        found = []
+        for t in self.data.get("accidental_torsion", []):
+            force, torsion = _values(self._scale, (t["force"], t["torsion"]), ("force", "moment"))
+            found.append(StoryTorsion(t["id"], force, torsion, t["amplification"]))
+        return found
 
     @property
     def base_force(self) -> tuple[float, ...]:

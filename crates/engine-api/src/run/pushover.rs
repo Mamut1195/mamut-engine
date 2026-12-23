@@ -75,6 +75,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution: e,
         members,
+        stories,
         contributions,
         cancel,
         progress,
@@ -135,7 +136,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         }
         cases.push(nonlinear::snapshot(
             &system,
-            members,
+            (members, stories),
             e,
             &nonlinear::Accepted {
                 case: name,

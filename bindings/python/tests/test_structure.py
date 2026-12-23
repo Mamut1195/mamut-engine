@@ -230,8 +230,43 @@ class StructureTest(unittest.TestCase):
             self.close(envelopes[0].base_shear, load.base_shear)
             self.assertGreater(envelopes[0].scale, 1)
             self.assertIsNone(envelopes[1].scale)
+            self.assertEqual(envelopes[0].accidental_torsion, [])
         with self.assertRaises(ValueError):
             s.seismic_load("E", (1, 0), weight={"D": 1.0}, exponent=1)
+
+    def test_accidental_torsion_with_its_amplification_in_any_units(self):
+        expected = []
+        for units, length, force in (("SI", 1, 1), ("kN-m", 1, 1e3), ("N-mm", 1e-3, 1)):
+            s = engine.Structure(dim=3, units=units)
+            s.material("c", E="25 GPa", G="10 GPa")
+            for name, inertia in (("a", "1e-3 m4"), ("b", "4e-3 m4")):
+                s.section(name, A="0.16 m2", J="1e-3 m4", Iy=inertia, Iz=inertia)
+            for k, (x, y) in enumerate(((0, 0), (6, 0), (6, 4), (0, 4))):
+                s.node(k, (f"{x} m", f"{y} m", 0))
+                s.node(10 + k, (f"{x} m", f"{y} m", "3 m"))
+                s.fixed(k)
+                s.member(k, (k, 10 + k), "a" if y else "b", "c")
+                s.node_load("D", 10 + k, fz="-100 kN")
+            s.diaphragm(10, (11, 12, 13))
+            s.story("P1", 0, "3 m")
+            s.seismic_load("E", (1, 0), weight={"D": 1.0}, coefficient=0.1, exponent=1,
+                           eccentricity=0.05, amplification=(1.1, 3))
+            floor = s.static_linear().seismic_load("E").stories[0]
+            self.assertGreater(floor.amplification, 1)
+            self.close(floor.torsion * force * length, 40e3 * 0.05 * 4 * floor.amplification)
+            s.mass_from_case("D", gravity="10 m/s2")
+            table = [(0, "2 m/s2"), (9, "2 m/s2")]
+            r = s.response_spectrum(3, [((1, 0), table), ((0, 1), table)], damping=0.05,
+                                    eccentricity=0.05, amplification=(1.1, 3))
+            self.assertEqual(r.envelopes[2].accidental_torsion, [])
+            t = r.envelopes[0].accidental_torsion[0]
+            self.close(t.torsion, t.force * 0.05 * 4 / length * t.amplification)
+            expected.append((t.id, t.force * force, t.amplification,
+                             r.envelopes[2].member(0).range("My")[1] * force * length))
+        for other in expected[1:]:
+            self.assertEqual(other[0], "P1")
+            for a, b in zip(other[1:], expected[0][1:]):
+                self.close(a, b)
 
     def test_area_and_pressure_loads_reach_the_supports_in_any_units(self):
         for units, length in (("SI", 1), ("N-mm", 1e-3)):

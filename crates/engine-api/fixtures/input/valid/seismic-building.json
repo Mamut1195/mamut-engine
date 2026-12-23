@@ -996,7 +996,11 @@
         ],
         "exponent": 1.2,
         "eccentricity": 0.05,
-        "coefficient": 0.15
+        "coefficient": 0.15,
+        "torsion_amplification": {
+          "limit": 1.2,
+          "maximum": 3.0
+        }
       }
     },
     {
@@ -1020,7 +1024,11 @@
         ],
         "exponent": 1.2,
         "eccentricity": -0.05,
-        "coefficient": 0.15
+        "coefficient": 0.15,
+        "torsion_amplification": {
+          "limit": 1.2,
+          "maximum": 3.0
+        }
       }
     },
     {

@@ -40,7 +40,8 @@ pub use results::{
     BucklingMode, CaseResults, CombinationResults, Drift, DriftRange, Envelope, FiberState, Force,
     GroupResults, HistoryPeak, MemberHistory, MemberResults, Mode, NodeHistory, NodeResults,
     Participation, PushoverCurve, PushoverPoint, Results, SeismicForces, ShellPoint, ShellResults,
-    Station, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StrainRange, TimeHistory,
+    Station, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StoryTorsion,
+    StrainRange, TimeHistory,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
@@ -49,6 +50,7 @@ pub use run::{
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
+pub use engine_loads::seismic::TorsionAmplification;
 pub use structure::{
     Directions, FiberBar, FiberPatch, GroundMotion, MemberOptions, PushoverOptions, SeismicLoad,
     SeismicShear, Spectrum, SpectrumOptions, Structure, TimeHistoryOptions,

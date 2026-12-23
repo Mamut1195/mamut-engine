@@ -42,7 +42,7 @@ for (const required of [
   'scalar-sin-cos', 'frame3d-inclined-static', 'frame3d-inclined-modal',
   'frame3d-sparse-static', 'frame3d-sparse-modal', 'shell-wall-slab', 'time-history',
   'pushover-column', 'stories-building', 'area-loads',
-  'spectrum-building', 'seismic-building',
+  'spectrum-building', 'seismic-building', 'spectrum-torsion',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

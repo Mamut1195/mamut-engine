@@ -60,7 +60,7 @@ Se resuelve un par por piso con una sola factorización. Los demás pisos quedan
 ## 7. Límites
 
 - `modal` da la masa y los centros, pero no derivas ni fuerzas por piso. El espectro las combina modo a modo: véase `ENG-ANL-012.md`.
-- `nonlinearStatic` y `pushover` rechazan pisos con `ENG-E-0013`.
+- En `nonlinearStatic` y `pushover` las fuerzas salen de las mismas acciones de extremo, con la fuerza interna de la barra en ese estado. Los momentos son respecto a los puntos sin deformar.
 - La exportación a tablas de Python no incluye pisos.
 
 ## 8. Comprobaciones

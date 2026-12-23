@@ -2,7 +2,7 @@
 //! `provenance/ENG-LOAD-006.md`.
 use engine_api::{
     run, validate, CancelToken, Directions, Dof, Results, SeismicLoad, SeismicShear, Spectrum,
-    SpectrumOptions, Structure, UnitSystem,
+    SpectrumOptions, Structure, TorsionAmplification, UnitSystem,
 };
 use engine_core::math;
 use serde_json::{json, Value};
@@ -23,6 +23,7 @@ fn load(direction: [f64; 3], eccentricity: f64) -> SeismicLoad {
         shear: SeismicShear::Coefficient(0.2),
         exponent: 1.5,
         eccentricity,
+        torsion_amplification: None,
         base: None,
     }
 }
@@ -167,6 +168,7 @@ fn along_x(shear: SeismicShear, base: Option<f64>) -> SeismicLoad {
         shear,
         exponent: 1.0,
         eccentricity: 0.0,
+        torsion_amplification: None,
         base,
     }
 }
@@ -208,55 +210,6 @@ fn a_basement_gets_no_force_but_carries_the_shear() {
         near(story.force, force);
     }
     near(results.case("E").unwrap().stories[0].bottom[0], 3e3);
-}
-
-#[test]
-fn unequal_frames_twist_the_building() {
-    // Cantilever columns, three times stiffer on one side, joined by a rigid floor whose weight
-    // is on its master, over a fifth column: the torsion has no lever arm among the weights and becomes a moment.
-    let mut s = Structure::space();
-    s.material("m", &[("E", 2e10), ("G", 1e10)]);
-    s.section("a", &[("A", 0.1), ("J", 1e-9), ("Iy", 1e-3), ("Iz", 1e-3)]);
-    s.section("b", &[("A", 0.1), ("J", 1e-9), ("Iy", 3e-3), ("Iz", 3e-3)]);
-    for (k, [x, y]) in PLAN.into_iter().enumerate() {
-        let k = k as u32;
-        s.node(k, [x, y, 0.0]).fixed(k);
-        s.node(10 + k, [x, y, 3.0]);
-        s.member(k, [k, 10 + k], if y == 0.0 { "a" } else { "b" }, "m");
-    }
-    s.node(4, [4.0, 2.5, 0.0]).fixed(4);
-    s.node(20, [4.0, 2.5, 3.0]).member(4, [4, 20], "a", "m");
-    s.diaphragm(20, &[10, 11, 12, 13]);
-    s.node_load("dead", 20, [0.0, 0.0, -1e5, 0.0, 0.0, 0.0]);
-    s.story("P1", 0.0, 3.0);
-    s.seismic_load(
-        "E",
-        &SeismicLoad {
-            eccentricity: 0.1,
-            ..along_x(SeismicShear::Total(1e4), None)
-        },
-    );
-    let results = s.static_linear().unwrap();
-    near(results.seismic_loads[0].stories[0].torsion, 1e4 * 0.1 * 5.0);
-    // About the center: Σk u + Σk(−y)θ = F and −Σk y u + (Σk y² + Σk x²)θ = T, in the unit
-    // 3 E I/h³ of a column "a".
-    let unit = 3.0 * 2e10 * 1e-3 / 27.0;
-    let (sum, first) = (9.0, 2.0 * (3.0 - 1.0) * 2.5);
-    let turn = 8.0 * 2.5 * 2.5 + 8.0 * 16.0;
-    let (force, torque) = (1e4 / unit, 5e3 / unit);
-    let determinant = sum * turn - first * first;
-    let u = (force * turn + torque * first) / determinant;
-    let angle = (torque * sum + force * first) / determinant;
-    let edges = [u + 2.5 * angle, u - 2.5 * angle].map(|v| v / 3.0);
-    let story = &results.case("E").unwrap().stories[0];
-    let range = story.drift_x.unwrap();
-    let loose = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-6, "{a} != {b}");
-    // The torsional inertia of the columns is small, not null.
-    loose(range.max.value, edges[0]);
-    loose(range.min.value, edges[1]);
-    let lateral = story.lateral.unwrap();
-    loose(lateral.torsion_ratio.unwrap(), edges[0] / (u / 3.0));
-    loose(lateral.stiffness.unwrap(), 1e4 / u);
 }
 
 fn difference(a: &[f64], b: &[f64]) -> f64 {
@@ -345,6 +298,7 @@ fn a_minimum_base_shear_raises_the_whole_direction() {
             damping: 0.05,
             residual_acceleration: a,
             minimum_base_shear,
+            ..Spectrum::default()
         };
         let options = SpectrumOptions {
             modes: 3,
@@ -457,4 +411,286 @@ fn wrong_loads_are_rejected_alike_by_validate_and_run() {
         assert_eq!(errors[0]["code"], code, "{i}");
         assert!(results.get("seismic_loads").is_none());
     }
+}
+
+/// Four cantilever columns, three times stiffer on one side, and a fifth at the center under
+/// the master of a rigid floor, which has all of the weight.
+fn unequal() -> Structure {
+    let mut s = Structure::space();
+    s.material("m", &[("E", 2e10), ("G", 1e10)]);
+    s.section("a", &[("A", 0.1), ("J", 1e-9), ("Iy", 1e-3), ("Iz", 1e-3)]);
+    s.section("b", &[("A", 0.1), ("J", 1e-9), ("Iy", 3e-3), ("Iz", 3e-3)]);
+    for (k, [x, y]) in PLAN.into_iter().enumerate() {
+        let k = k as u32;
+        s.node(k, [x, y, 0.0]).fixed(k);
+        s.node(10 + k, [x, y, 3.0]);
+        s.member(k, [k, 10 + k], if y == 0.0 { "a" } else { "b" }, "m");
+    }
+    s.node(4, [4.0, 2.5, 0.0]).fixed(4);
+    s.node(20, [4.0, 2.5, 3.0]).member(4, [4, 20], "a", "m");
+    s.diaphragm(20, &[10, 11, 12, 13]);
+    s.node_load("dead", 20, [0.0, 0.0, -1e5, 0.0, 0.0, 0.0]);
+    s.story("P1", 0.0, 3.0);
+    s
+}
+
+/// `[u, θ]` of the center of that floor under a force along X and a torque: Σk u + Σk(−y)θ = F
+/// and −Σk y u + (Σk y² + Σk x²)θ = T, in the unit 3 E I/h³ of a column "a".
+fn turned(force: f64, torque: f64) -> [f64; 2] {
+    let unit = 3.0 * 2e10 * 1e-3 / 27.0;
+    let (sum, first) = (9.0, 2.0 * (3.0 - 1.0) * 2.5);
+    let turn = 8.0 * 2.5 * 2.5 + 8.0 * 16.0;
+    let determinant = (sum * turn - first * first) * unit;
+    [
+        (force * turn + torque * first) / determinant,
+        (torque * sum + force * first) / determinant,
+    ]
+}
+
+/// The torsional inertia of the columns is small, not null.
+fn loose(a: f64, b: f64) {
+    assert!((a / b - 1.0).abs() < 1e-6, "{a} != {b}");
+}
+
+/// Greatest displacement of the floor over that of its center, from the drifts at the edges.
+fn twist([u, angle]: [f64; 2]) -> f64 {
+    1.0 + 2.5 * angle.abs() / u
+}
+
+#[test]
+fn unequal_frames_twist_the_building() {
+    let mut s = unequal();
+    let load = SeismicLoad {
+        eccentricity: 0.1,
+        ..along_x(SeismicShear::Total(1e4), None)
+    };
+    s.seismic_load("E", &load);
+    let results = s.static_linear().unwrap();
+    // The weight is on one node: the torsion has no lever arm and becomes a moment.
+    near(results.seismic_loads[0].stories[0].torsion, 5e3);
+    assert_eq!(results.seismic_loads[0].stories[0].amplification, None);
+    let [u, angle] = turned(1e4, 5e3);
+    let story = &results.case("E").unwrap().stories[0];
+    let range = story.drift_x.unwrap();
+    loose(range.max.value, (u + 2.5 * angle) / 3.0);
+    loose(range.min.value, (u - 2.5 * angle) / 3.0);
+    let lateral = story.lateral.unwrap();
+    let ratio = twist([u, angle]);
+    loose(lateral.torsion_ratio.unwrap(), ratio);
+    loose(lateral.stiffness.unwrap(), 1e4 / u);
+
+    for (limit, maximum, expected) in [
+        (1.1, 9.0, (ratio / 1.1) * (ratio / 1.1)),
+        (1.1, 1.01, 1.01),
+        (3.0, 9.0, 1.0),
+    ] {
+        let mut s = unequal();
+        s.seismic_load(
+            "E",
+            &SeismicLoad {
+                torsion_amplification: Some(TorsionAmplification { limit, maximum }),
+                ..load.clone()
+            },
+        );
+        let results = s.static_linear().unwrap();
+        let floor = &results.seismic_loads[0].stories[0];
+        loose(floor.amplification.unwrap(), expected);
+        loose(floor.torsion, 5e3 * expected);
+        let [u, angle] = turned(1e4, 5e3 * expected);
+        let drift = results.case("E").unwrap().stories[0].drift_x.unwrap();
+        loose(drift.max.value, (u + 2.5 * angle) / 3.0);
+        // The other methods receive the same moment.
+        let again = s.p_delta(("dead", 0.0), ("E", 1.0)).unwrap();
+        loose(again.seismic_loads[0].stories[0].torsion, floor.torsion);
+    }
+}
+
+fn spectrum(direction: [f64; 3], eccentricity: f64) -> Spectrum {
+    Spectrum {
+        direction,
+        points: vec![(0.0, 2.0), (5.0, 1.0)],
+        damping: 0.05,
+        eccentricity,
+        ..Spectrum::default()
+    }
+}
+
+#[test]
+fn a_spectrum_turns_the_building_with_its_story_shears() {
+    let mut s = frame(true);
+    s.mass_from_case("dead", 1.0, G);
+    let run_with = |s: &Structure, modes, eccentricities: [f64; 2], directions| {
+        let options = SpectrumOptions {
+            modes,
+            spectra: vec![
+                spectrum([0.6, 0.8, 0.0], eccentricities[0]),
+                spectrum([-0.8, 0.6, 0.0], eccentricities[1]),
+            ],
+            directions,
+        };
+        s.response_spectrum(&options).unwrap()
+    };
+    // The shears of a mode have both components at once.
+    let run = |s: &Structure, eccentricities, rule| run_with(s, 1, eccentricities, rule);
+    let widths = [0.6 * 5.0 + 0.8 * 8.0, 0.8 * 5.0 + 0.6 * 8.0];
+    let plain = run(&s, [0.0; 2], Directions::Srss);
+    assert!(plain.envelopes[0].accidental_torsion.is_empty());
+    let turned = run(&s, [0.05, 0.1], Directions::Srss);
+    let mut by_hand = frame(true);
+    for d in 0..2 {
+        let unit: [f64; 2] = [[0.6, 0.8], [-0.8, 0.6]][d];
+        // The envelope loses the relative sign of both components of the only mode, which the
+        // base shear along the direction gives back.
+        let stories = &plain.envelopes[d].stories;
+        let along = |i: usize, sign: f64| {
+            let [fx, fy, ..] = stories[i].bottom;
+            (fx * unit[0].abs() + sign * fy * unit[1].abs()).abs()
+        };
+        let base = plain.envelopes[d].base_shear;
+        let error = |sign: f64| (along(0, sign) / base - 1.0).abs();
+        let sign = if error(1.0) < error(-1.0) { 1.0 } else { -1.0 };
+        assert!(error(sign) < 1e-9);
+        let forces = [along(0, sign) - along(1, sign), along(1, sign)];
+        for (i, floor) in turned.envelopes[d].accidental_torsion.iter().enumerate() {
+            near(floor.force, forces[i]);
+            near(floor.torsion, floor.force * [0.05, 0.1][d] * widths[d]);
+            near(floor.amplification, 1.0);
+            let moment = [0.0, 0.0, 0.0, 0.0, 0.0, floor.torsion];
+            by_hand.node_load(["T0", "T1"][d], 10 * (i as u32 + 1), moment);
+        }
+    }
+    // With all the modes, the torsion at the base is still that of the base shear.
+    let all = run_with(&s, 6, [0.05, 0.1], Directions::Srss);
+    for (d, e) in [0.05, 0.1].into_iter().enumerate() {
+        let floors = &all.envelopes[d].accidental_torsion;
+        let sum: f64 = floors.iter().map(|t| t.torsion).sum();
+        near(sum, e * widths[d] * all.envelopes[d].base_shear);
+    }
+    let alone = by_hand.static_linear().unwrap();
+    for (rule, name) in [
+        (Directions::Srss, "srss"),
+        (Directions::Percentage(0.3), "percentage"),
+        (Directions::Cqc3, "cqc3"),
+    ] {
+        let (a, b) = (run(&s, [0.05, 0.1], rule), run(&s, [0.0; 2], rule));
+        for (m, member) in a.envelopes[2].members.iter().enumerate() {
+            for (k, station) in member.stations.iter().enumerate() {
+                let torsion = [0, 1].map(|d| {
+                    let case = alone.case(["T0", "T1"][d]).unwrap();
+                    case.members[m].stations[k].forces
+                });
+                for f in 0..6 {
+                    let found = [0, 1, 2].map(|e| a.envelopes[e].members[m].stations[k].forces[f]);
+                    let before = [0, 1, 2].map(|e| b.envelopes[e].members[m].stations[k].forces[f]);
+                    let [x, y] = torsion.map(|t| t[f].abs());
+                    let expected = [before[0] + x, before[1] + y];
+                    let total = match rule {
+                        Directions::Srss => math::hypot(expected[0], expected[1]),
+                        Directions::Percentage(p) => {
+                            let [x, y] = expected;
+                            x.max(y) + p * x.min(y)
+                        }
+                        Directions::Cqc3 => before[2] + math::hypot(x, y),
+                    };
+                    for (found, expected) in found.iter().zip([expected[0], expected[1], total]) {
+                        assert!(
+                            (found - expected).abs() < 1e-3,
+                            "{name}: {found} {expected}"
+                        );
+                    }
+                }
+                // The values that act together have the same greatest ones on their diagonal.
+                for e in &a.envelopes {
+                    let station = &e.members[m].stations[k];
+                    let rows = station.concurrent.unwrap();
+                    for (i, f) in [0, 4, 5].into_iter().enumerate() {
+                        assert!((rows[i][i] - station.forces[f]).abs() < 1e-3);
+                        for (j, g) in [0, 4, 5].into_iter().enumerate() {
+                            assert!(rows[i][j].abs() <= station.forces[g] + 1e-3);
+                        }
+                    }
+                }
+                assert_eq!(
+                    station.position,
+                    alone.cases[0].members[m].stations[k].position
+                );
+            }
+        }
+        // The torsion has no resultant.
+        near(a.envelopes[2].base_force[0], b.envelopes[2].base_force[0]);
+    }
+}
+
+#[test]
+fn a_spectrum_amplifies_on_the_worse_side() {
+    let mut s = unequal();
+    s.mass_from_case("dead", 1.0, G);
+    let mut x = spectrum([1.0, 0.0, 0.0], 0.1);
+    x.torsion_amplification = Some(TorsionAmplification {
+        limit: 1.1,
+        maximum: 9.0,
+    });
+    let options = SpectrumOptions {
+        modes: 1,
+        spectra: vec![x],
+        ..SpectrumOptions::default()
+    };
+    let results = s.response_spectrum(&options).unwrap();
+    let floor = &results.envelopes[0].accidental_torsion[0];
+    near(floor.force, results.envelopes[0].base_shear);
+    let ratio = [1.0, -1.0]
+        .map(|side| twist(turned(floor.force, side * 0.5 * floor.force)))
+        .into_iter()
+        .fold(0.0, f64::max);
+    loose(floor.amplification, (ratio / 1.1) * (ratio / 1.1));
+    loose(floor.torsion, 0.5 * floor.force * floor.amplification);
+    assert!(results.envelopes[1].accidental_torsion.is_empty());
+}
+
+#[test]
+fn wrong_torsions_are_rejected() {
+    let mut s = frame(true);
+    s.mass_from_case("dead", 1.0, G);
+    let rule = |limit, maximum| Some(TorsionAmplification { limit, maximum });
+    let run = |s: &Structure, spectrum: Spectrum| {
+        let options = SpectrumOptions {
+            modes: 1,
+            spectra: vec![spectrum],
+            ..SpectrumOptions::default()
+        };
+        s.response_spectrum(&options)
+    };
+    let x = [1.0, 0.0, 0.0];
+    assert!(run(&s, spectrum(x, 0.05)).is_ok());
+    for wrong in [
+        spectrum([1.0, 0.0, 0.1], 0.05),
+        spectrum(x, 0.6),
+        spectrum(x, -0.05),
+        Spectrum {
+            torsion_amplification: rule(1.2, 3.0),
+            ..spectrum(x, 0.0)
+        },
+        Spectrum {
+            torsion_amplification: rule(0.9, 3.0),
+            ..spectrum(x, 0.05)
+        },
+        Spectrum {
+            torsion_amplification: rule(1.2, 0.5),
+            ..spectrum(x, 0.05)
+        },
+    ] {
+        let fault = run(&s, wrong.clone()).unwrap_err();
+        assert_eq!(fault.status, engine_api::Status::Invalid, "{wrong:?}");
+    }
+    let mut without = Structure::plane();
+    without
+        .material("m", &[("E", 2e10)])
+        .section("s", &[("A", 0.1), ("I", 1e-3)])
+        .node(0, [0.0; 3])
+        .node(1, [0.0, 3.0, 0.0])
+        .fixed(0)
+        .mass(1, [1e3, 1e3, 0.0, 0.0, 0.0, 0.0])
+        .story("P1", 0.0, 3.0)
+        .member(1, [0, 1], "s", "m");
+    assert!(run(&without, spectrum(x, 0.05)).is_err());
 }

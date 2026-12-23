@@ -147,7 +147,7 @@ impl PreparedLinear {
                 diagnostics,
             });
         }
-        let seismic = super::seismic::resolve(&execution)?;
+        let seismic = super::seismic::resolve(&execution, Some(cancel))?;
         super::seismic::apply(&mut execution.model, &seismic);
         let members = build_members(&execution)?;
         if members.iter().any(|member| member.variable) {

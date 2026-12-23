@@ -4921,6 +4921,8 @@ mod tests {
             direction = [0, 1, 0]
             residual_acceleration = 1.5
             minimum_base_shear = 2500
+            eccentricity = 0.05
+            torsion_amplification = { limit = 1.25, maximum = 3 }
             [[analysis.directions.spectra]]
             pairs = [[0, 3], [10, 3]]
             units = "periodSecondsAccelerationMetersPerSecondSquared"
@@ -4951,6 +4953,9 @@ mod tests {
             1.5
         );
         assert!(spectrum_toml.contains("minimum_base_shear = 2500"));
+        assert!(spectrum_toml.contains("eccentricity = 0.05"));
+        let rule = "{ limit = 1.25, maximum = 3 }";
+        assert!(spectrum_toml.contains(rule));
         let first = spectrum_toml.find("direction = [0, 1, 0]").unwrap();
         let second = spectrum_toml.find("direction = [1, 0, 0]").unwrap();
         assert!(first < second);
@@ -5663,6 +5668,7 @@ coefficient = 0.125
 exponent = 1.5
 eccentricity = -0.05
 base = 0
+torsion_amplification = {{ limit = 1.2, maximum = 2 }}
 [[cases.seismic_load.weight]]
 case = "Q"
 factor = 1
@@ -5715,6 +5721,7 @@ factor = 0.25
             value["cases"][1]["seismic_load"],
             json!({"direction": [1, 0, 0], "coefficient": 0.125, "exponent": 1.5,
                 "eccentricity": -0.05, "base": 0,
+                "torsion_amplification": {"limit": 1.2, "maximum": 2},
                 "weight": [{"case": "Q", "factor": 1}, {"case": "L", "factor": 0.5}]})
         );
         assert_eq!(
@@ -5752,6 +5759,7 @@ factor = 0.25
             ("exponent = 1.5", ""),
             ("direction = [1, 0, 0]\ncoefficient", "coefficient"),
             ("eccentricity", "eccentric"),
+            ("limit = 1.2, ", ""),
         ] {
             assert!(source.contains(from));
             assert!(toml_to_json(&source.replace(from, to)).is_err(), "{to}");

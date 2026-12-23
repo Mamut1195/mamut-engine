@@ -197,8 +197,8 @@
     },
     {
       "name": "input-seismic-building-run",
-      "bytes": 298141,
-      "sha256": "a96501fe11adebcb8774f1147b419f17afb97e1e76fec3f297a80d1e377b4f6d"
+      "bytes": 296506,
+      "sha256": "33f2c48a87ec15bfc2899c779d5a3ac06a9d0aadbad7674f927cd7329e16dbed"
     },
     {
       "name": "input-seismic-building-validate",
@@ -332,6 +332,16 @@
     },
     {
       "name": "input-spectrum-building-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-spectrum-torsion-run",
+      "bytes": 304716,
+      "sha256": "30326a43b209e3ddd7da051e691f28b03b6c3f5d72c9562dd9be42d3e2da3564"
+    },
+    {
+      "name": "input-spectrum-torsion-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },

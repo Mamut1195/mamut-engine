@@ -187,8 +187,24 @@ pub struct StoryForce {
     pub force: f64,
     /// Accidental torsion about Z.
     pub torsion: f64,
+    /// What multiplied the torsion, already in it; only if the load asks for it.
+    #[serde(default)]
+    pub amplification: Option<f64>,
     /// `[x, y]` of the weight, where the force acts; none without weight or in the plane.
     pub center: Option<[f64; 2]>,
+}
+
+/// Accidental torsion of a floor in a spectrum, already in the values of its [`Envelope`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StoryTorsion {
+    /// Story identifier.
+    pub id: String,
+    /// What the floor adds to the greatest shear of the story above, along the direction.
+    pub force: f64,
+    /// Moment about Z, to either side.
+    pub torsion: f64,
+    /// What multiplied the torsion; 1 without amplification.
+    pub amplification: f64,
 }
 
 /// Forces of a group in a story, as in [`StoryResults`] but about its own points.
@@ -447,6 +463,9 @@ pub struct Envelope {
     /// 1 if it was not needed. Only in the directions that ask for a minimum.
     #[serde(default)]
     pub scale: Option<f64>,
+    /// One per story, in the directions with an eccentricity.
+    #[serde(default)]
+    pub accidental_torsion: Vec<StoryTorsion>,
     /// Force on the ground along X, Y, and Z.
     #[serde(default)]
     pub base_force: [f64; 3],
@@ -826,6 +845,10 @@ impl Results {
                 *force = scale.force.from_si(*force);
             }
             envelope.base_shear = scale.force.from_si(envelope.base_shear);
+            for story in &mut envelope.accidental_torsion {
+                story.force = scale.force.from_si(story.force);
+                story.torsion = scale.moment.from_si(story.torsion);
+            }
         }
     }
 

@@ -27,12 +27,20 @@ const MASS_KINDS: [&str; 2] = ["lumped", "consistent"];
 const MODAL_RULES: [&str; 2] = ["srss", "cqc"];
 const DIRECTIONAL_RULES: [&str; 4] = ["srss", "weightedSum", "percentage", "cqc3"];
 /// Optional and nonnegative.
-const DIRECTION_NUMBERS: [&str; 2] = ["residual_acceleration", "minimum_base_shear"];
-const SPECTRUM_DIRECTION: [&str; 4] = [
+const DIRECTION_NUMBERS: [&str; 3] = [
+    "residual_acceleration",
+    "minimum_base_shear",
+    "eccentricity",
+];
+pub(super) const AMPLIFICATION: &str = "torsion_amplification";
+const AMPLIFICATION_KEYS: [&str; 2] = ["limit", "maximum"];
+const SPECTRUM_DIRECTION: [&str; 6] = [
     "direction",
     "spectra",
     DIRECTION_NUMBERS[0],
     DIRECTION_NUMBERS[1],
+    DIRECTION_NUMBERS[2],
+    AMPLIFICATION,
 ];
 const SPECTRUM_UNITS: [&str; 2] = [
     "periodSecondsAccelerationMetersPerSecondSquared",
@@ -1468,9 +1476,49 @@ fn spectrum_directions_toml(items: &[Toml], pointer: &str) -> Result<Json, Failu
             }
             record[key] = json;
         }
+        amplification_toml(table, &mut record, &child)?;
         directions.push(record);
     }
     Ok(Json::Array(directions))
+}
+
+/// `torsion_amplification = { limit = …, maximum = … }`, if it is there.
+pub(super) fn amplification_toml(
+    table: &toml::Table,
+    record: &mut Json,
+    pointer: &str,
+) -> Result<(), Failure> {
+    let Some(value) = table.get(AMPLIFICATION) else {
+        return Ok(());
+    };
+    let pointer = format!("{pointer}/{AMPLIFICATION}");
+    let rule = super::as_table(value, &pointer)?;
+    super::reject_toml_keys(rule, &AMPLIFICATION_KEYS, &pointer)?;
+    for key in AMPLIFICATION_KEYS {
+        record[AMPLIFICATION][key] =
+            super::json_scalar(super::required_scalar(rule, key, &pointer)?)?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_amplification(
+    out: &mut super::Out,
+    record: &Map<String, Json>,
+    pointer: &str,
+) -> Result<(), Failure> {
+    let Some(value) = record.get(AMPLIFICATION) else {
+        return Ok(());
+    };
+    let pointer = format!("{pointer}/{AMPLIFICATION}");
+    let rule = super::as_object(value, &pointer)?;
+    super::reject_json_keys(rule, &AMPLIFICATION_KEYS, &pointer)?;
+    let mut fields = Vec::with_capacity(2);
+    for key in AMPLIFICATION_KEYS {
+        let number = super::json_f64(require_json(rule, key, &pointer)?)?;
+        fields.push(format!("{key} = {}", super::format_f64(number)?));
+    }
+    out.entry(AMPLIFICATION, &format!("{{ {} }}", fields.join(", ")));
+    Ok(())
 }
 
 fn spectra_toml(items: &[Toml], pointer: &str) -> Result<Json, Failure> {
@@ -2173,6 +2221,7 @@ fn write_spectrum_directions(out: &mut super::Out, value: &Json) -> Result<(), F
                 emit_f64(out, key, value)?;
             }
         }
+        write_amplification(out, table, "/analyses/0/options/directions")?;
         let Some(spectra) = table.get("spectra").and_then(Json::as_array) else {
             return Err(invalid(
                 "/analyses/0/options",

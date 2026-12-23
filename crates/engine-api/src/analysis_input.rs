@@ -141,6 +141,11 @@ pub(crate) struct SpectrumDirection {
     /// Least base shear along the direction, N.
     #[serde(default)]
     pub minimum_base_shear: f64,
+    /// Accidental eccentricity over the width of each story, on both sides.
+    #[serde(default)]
+    pub eccentricity: f64,
+    #[serde(default, deserialize_with = "crate::run::seismic::amplification")]
+    pub torsion_amplification: Option<Object<crate::run::seismic::Amplification>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

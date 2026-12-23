@@ -115,8 +115,7 @@ r.story("P1").center_of_rigidity          # y mass, center_of_mass
 Las fuerzas `(Fx, Fy, Fz, Mx, My, Mz)` son las que lo de arriba aplica sobre lo de abajo: la
 gravedad sale negativa. Los momentos son respecto a `r.story("P1").bottom_point`, y los de
 un grupo, respecto al suyo. `p_delta`, `time_history` y las envolventes de
-`response_spectrum` también las dan. `modal` solo da la masa y los centros, y `pushover` no
-acepta pisos.
+`response_spectrum` también las dan. `modal` solo da la masa y los centros.
 `to_arrays()` y `to_numpy()` no incluyen los pisos; `to_dict()` sí.
 
 ### Sismo estático
@@ -124,7 +123,8 @@ acepta pisos.
 ```python
 weight = {"dead": 1.0, "live": 0.25}      # el peso sísmico
 s.seismic_load("EX+", (1, 0), weight=weight, coefficient=0.15, exponent=1.2,
-               eccentricity=0.05)         # y otro caso con -0.05
+               eccentricity=0.05,         # y otro caso con -0.05
+               amplification=(1.2, 3))    # opcional: más torsión donde el piso ya gira
 s.combination("U", {"dead": 1.2, "live": 0.5, "EX+": 1.0})
 
 r = s.static_linear()
@@ -144,7 +144,8 @@ table = [(0, 3.0), (0.1, 7.5), (0.5, 7.5), (2, 1.9)]       # periodo en s, acele
 r = s.response_spectrum(12, [((1, 0), table), ((0, 1), table)], damping=0.05,
                         directions="percentage", secondary=0.3,  # o "srss", o "cqc3"
                         residual=[3.0, 3.0],               # la masa fuera de los modos
-                        minimum_shear=["800 kN", "750 kN"])  # y envelopes[i].scale
+                        minimum_shear=["800 kN", "750 kN"],  # y envelopes[i].scale
+                        eccentricity=0.05)                 # torsión accidental, exige story
 e = r.envelopes[-1]                       # todas las direcciones; antes, una por cada una
 e.story("P1").drift_x.peak                # deriva
 e.member(11).range("Mz")                  # de menos el máximo al máximo

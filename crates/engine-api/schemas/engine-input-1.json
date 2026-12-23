@@ -71,6 +71,14 @@
         "span": {"$ref": "#/$defs/vector3", "description": "Global direction that the panel spans, one way. Without it, two ways, and the panel must be a rectangle."}
       }
     },
+    "torsion_amplification": {
+      "type": "object", "additionalProperties": false, "required": ["limit", "maximum"],
+      "description": "Multiplies an accidental torsion by (r / limit)^2, from 1 to maximum. r is the greatest displacement of the nodes of the upper level along the direction over the mean of the greatest and the least. Both numbers come from a code.",
+      "properties": {
+        "limit": {"type": "number", "minimum": 1},
+        "maximum": {"type": "number", "minimum": 1}
+      }
+    },
     "seismic_load": {
       "type": "object", "additionalProperties": false,
       "description": "Equivalent lateral force of an earthquake: a base shear V shared among model.stories as V W h^k / sum(W h^k), and in each story among its nodes by their weight. It becomes nodal loads, so every analysis and combination accepts the case, which has no other loads. Declare either coefficient or base_shear. No code values are built in.",
@@ -82,6 +90,7 @@
         "base_shear": {"type": "number", "exclusiveMinimum": 0, "description": "Base shear, N."},
         "exponent": {"type": "number", "minimum": 0, "description": "k of the height above the base: 1 is an inverted triangle."},
         "eccentricity": {"type": "number", "minimum": -0.5, "maximum": 0.5, "default": 0, "description": "Accidental eccentricity over the width of the nodes at the upper level, across the direction, such as 0.05. The torsion is force by eccentricity by width, positive about +Z. Only 0 in D2."},
+        "torsion_amplification": {"$ref": "#/$defs/torsion_amplification", "description": "Rule for the torsion of each story, with the displacements of this case and its torsion without amplification. Needs an eccentricity and a structure without nonlinear springs."},
         "base": {"type": "number", "description": "Height of the base, m; by default the lowest story level. Weight at the base or below it gets no force."}
       }
     },
@@ -109,7 +118,7 @@
       }
     },
     "prescribed": {"type": "object", "additionalProperties": false, "required": ["node", "dof", "value"], "properties": {"node": {"$ref": "#/$defs/id"}, "dof": {"$ref": "#/$defs/dof"}, "value": {"type": "number"}}},
-    "story": {"type": "object", "additionalProperties": false, "required": ["id", "bottom", "top"], "properties": {"id": {"type": "string"}, "bottom": {"type": "number"}, "top": {"type": "number"}}, "description": "Story between two heights in m, Z in D3 and Y in D2, with nodes at both (within 1 mm). Adds drifts, forces that cross each level, mass, and centers to the results. Loads at a level belong to the story below it. Every analysis of members except nonlinearStatic and pushover."},
+    "story": {"type": "object", "additionalProperties": false, "required": ["id", "bottom", "top"], "properties": {"id": {"type": "string"}, "bottom": {"type": "number"}, "top": {"type": "number"}}, "description": "Story between two heights in m, Z in D3 and Y in D2, with nodes at both (within 1 mm). Adds drifts, forces that cross each level, mass, and centers to the results. Loads at a level belong to the story below it. Every analysis of members accepts it."},
     "group": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string"}, "members": {"type": "array", "items": {"$ref": "#/$defs/id"}}, "shells": {"type": "array", "items": {"$ref": "#/$defs/id"}}}, "description": "Members, springs, and shells whose forces are read together in each story, such as a wall or all the frames. Not empty; it may share members with other groups. Needs stories."},
     "diaphragm": {"type": "object", "additionalProperties": false, "required": ["master", "slaves"], "properties": {"master": {"$ref": "#/$defs/id"}, "slaves": {"type": "array", "items": {"$ref": "#/$defs/id"}}}},
     "id": {"type": "integer", "minimum": 0, "maximum": 4294967295},
@@ -301,7 +310,9 @@
         "direction": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
         "spectra": {"type": "array", "items": {"$ref": "#/$defs/spectrumTable"}, "minItems": 1},
         "residual_acceleration": {"type": "number", "minimum": 0, "description": "Acceleration of the mass that the modes do not represent, m/s², applied as a static load. It is usually that of the spectrum at period zero. Without it that mass is left out."},
-        "minimum_base_shear": {"type": "number", "minimum": 0, "description": "Least base shear along the direction, before directional_factors, N. A smaller one multiplies the spectrum of this direction, so all its values grow in the same proportion; scale in its envelope says how much."}
+        "minimum_base_shear": {"type": "number", "minimum": 0, "description": "Least base shear along the direction, before directional_factors, N. A smaller one multiplies the spectrum of this direction, so all its values grow in the same proportion; scale in its envelope says how much."},
+        "eccentricity": {"type": "number", "minimum": 0, "maximum": 0.5, "default": 0, "description": "Accidental eccentricity over the width of the nodes at the upper level of each story, across the direction, such as 0.05. What each floor adds to the story shear, combined between modes, by that distance is a static torsion to both sides, added to every value of the envelope. Needs model.stories in D3 and a horizontal direction."},
+        "torsion_amplification": {"$ref": "#/$defs/torsion_amplification", "description": "Rule for the torsion of each story, with the static displacements of the floor forces and their torsion, the worse of both sides. Needs an eccentricity."}
       }
     },
     "spectrumOptions": {

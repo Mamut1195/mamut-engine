@@ -5,7 +5,7 @@ use crate::modal::ModalResults;
 use crate::patterns::multiply;
 use engine_assembly::LinearSystem;
 use engine_core::{EResult, Real};
-use engine_linalg::{DMat, LinAlgBackend};
+use engine_linalg::{DMat, LinAlgBackend, SymFactorization};
 use engine_loads::mass::rigid_translation;
 
 /// Response `K u = force` to a unit acceleration, with `force = M (r − Σ_n Γ_n φ_n)`.
@@ -47,12 +47,14 @@ pub(super) fn patterns<B: LinAlgBackend>(
         }
         forces.push(multiply(system.global_mass(modal.mass_kind), &shape)?);
     }
-    solve(system, forces, check)
+    let factor = system.factorize_free()?;
+    solve(system, factor.as_ref(), forces, check)
 }
 
-/// Solves `K u = force` for every global force.
+/// Solves `K u = force` for every global force, with the factorization of K.
 pub(super) fn solve<B: LinAlgBackend>(
-    system: &mut LinearSystem<B>,
+    system: &LinearSystem<B>,
+    factor: &dyn SymFactorization,
     forces: Vec<Vec<Real>>,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<Vec<Pattern>> {
@@ -66,7 +68,7 @@ pub(super) fn solve<B: LinAlgBackend>(
     }
     check()?;
     let loads = DMat::new(rows, columns, loads)?;
-    let solved = system.factorize_free()?.solve_with_check(&loads, check)?;
+    let solved = factor.solve_with_check(&loads, check)?;
     let column = |c: usize| solved.values().iter().skip(c).step_by(columns).copied();
     let patterns = forces.into_iter().enumerate();
     Ok(patterns

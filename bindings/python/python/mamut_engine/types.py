@@ -185,6 +185,11 @@ class InputLoad(TypedDict):
     node: InputId
     values: list[InputDofValue]
 
+class InputTorsion_amplification(TypedDict):
+    """Campos requeridos del contrato InputTorsion_amplification."""
+    limit: float
+    maximum: float
+
 class InputSeismic_loadRequired(TypedDict):
     """Campos requeridos del contrato InputSeismic_load."""
     direction: list[float]
@@ -196,6 +201,7 @@ class InputSeismic_load(InputSeismic_loadRequired, total=False):
     coefficient: float
     base_shear: float
     eccentricity: float
+    torsion_amplification: InputTorsion_amplification
     base: float
 
 class InputCaseRequired(TypedDict):
@@ -316,9 +322,11 @@ class InputSpectrumDirectionRequired(TypedDict):
     spectra: list[InputSpectrumTable]
 
 class InputSpectrumDirection(InputSpectrumDirectionRequired, total=False):
-    """Campos opcionales: aceleración de la masa fuera de los modos, m/s², y cortante, N."""
+    """Campos opcionales: aceleración de la masa fuera de los modos, m/s², cortante, N, y torsión."""
     residual_acceleration: float
     minimum_base_shear: float
+    eccentricity: float
+    torsion_amplification: InputTorsion_amplification
 
 class InputSpectrumOptionsRequired(TypedDict):
     """Campos requeridos del contrato InputSpectrumOptions."""
@@ -517,13 +525,24 @@ class ResultStory(ResultStoryRequired, total=False):
     """Presente solo en los casos estáticos con seismic_load."""
     lateral: ResultStory_stiffness
 
-class ResultStory_force(TypedDict):
+class ResultStory_torsion(TypedDict):
+    """Campos requeridos del contrato ResultStory_torsion."""
+    id: str
+    force: float
+    torsion: float
+    amplification: float
+
+class ResultStory_forceRequired(TypedDict):
     """Campos requeridos del contrato ResultStory_force."""
     id: str
     weight: float
     force: float
     torsion: float
     center: list[float] | None
+
+class ResultStory_force(ResultStory_forceRequired, total=False):
+    """Presente solo con torsion_amplification."""
+    amplification: float
 
 class ResultSeismic_forces(TypedDict):
     """Campos requeridos del contrato ResultSeismic_forces."""
@@ -602,6 +621,7 @@ class ResultEnvelope(ResultEnvelopeRequired, total=False):
     """Ausentes en resultados anteriores, o si el modelo no tiene láminas o pisos."""
     base_force: list[float]
     scale: float
+    accidental_torsion: list[ResultStory_torsion]
     members: list[ResultMember]
     shells: list[ResultShell]
     stories: list[ResultStory]

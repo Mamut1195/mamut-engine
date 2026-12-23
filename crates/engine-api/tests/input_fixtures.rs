@@ -39,6 +39,10 @@ fn valid_fixtures_validate_and_run() {
         if input["model"].get("diaphragms").is_some() {
             expected.push("API-W-DIAPHRAGM-RECOVERY");
         }
+        // #86: so does a model whose mass comes from its loads.
+        if input["analyses"][0]["options"].get("mass_source").is_some() {
+            expected.push("API-W-MASS-PROJECTION");
+        }
         // #85: supports are published as zero prescribed displacements. The combination
         // is solved, but ENG-API-001 retains this warning and exit code 1.
         if combined {

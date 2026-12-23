@@ -215,7 +215,7 @@ fn dynamics_and_buckling_in_other_units() -> Checked {
             points: vec![(0.0, 3.0 * meter), (10.0, 3.0 * meter)],
             damping: 0.05,
             residual_acceleration: 2.0 * meter,
-            minimum_base_shear: 0.0,
+            ..Spectrum::default()
         }],
         ..Default::default()
     };

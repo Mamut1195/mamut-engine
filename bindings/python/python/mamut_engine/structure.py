@@ -42,6 +42,11 @@ def _term(case: str | tuple[str, float]) -> dict[str, Any]:
     return {"case": name, "factor": float(factor)}
 
 
+def _amplification(rule: tuple[float, float]) -> dict[str, float]:
+    limit, maximum = rule
+    return {"limit": float(limit), "maximum": float(maximum)}
+
+
 class Structure:
     """Estructura en el plano X-Y (dim=2) o en el espacio (dim=3), con Z arriba.
 
@@ -406,6 +411,7 @@ class Structure:
     def seismic_load(self, case: str, direction: Vector, *, weight: Mapping[str, float],
                      exponent: float, coefficient: float | None = None,
                      base_shear: Value | None = None, eccentricity: float = 0.0,
+                     amplification: tuple[float, float] | None = None,
                      base: Value | None = None) -> None:
         """Hace del caso la fuerza lateral equivalente de un sismo; no lleva otras cargas.
 
@@ -413,7 +419,9 @@ class Structure:
         El cortante basal es coefficient por ese peso, o base_shear. Cada piso recibe una
         parte proporcional a su peso por su altura elevada a exponent, y la pasa a sus nudos
         por su peso. eccentricity es la excentricidad accidental entre el ancho del piso, como
-        0.05 o -0.05; la positiva gira según +Z. base es la altura de la base, por defecto la
+        0.05 o -0.05; la positiva gira según +Z. amplification, como (límite, máximo), aumenta
+        esa torsión en los pisos que ya giran: la multiplica por (r/límite)², entre 1 y el
+        máximo, con r el mayor desplazamiento del piso entre la media de sus extremos. base es la altura de la base, por defecto la
         del piso más bajo. Exige un story por planta. Ningún valor sale de una norma.
 
         Results.seismic_load(case) tiene la fuerza de cada piso, y case(...).story(id).lateral,
@@ -427,6 +435,8 @@ class Structure:
             load["coefficient"] = float(coefficient)
         if base_shear is not None:
             load["base_shear"] = self._si(base_shear, "force")
+        if amplification is not None:
+            load["torsion_amplification"] = _amplification(amplification)
         if base is not None:
             load["base"] = self._si(base, "length")
         self.case(case)
@@ -529,7 +539,9 @@ class Structure:
                           directions: Literal["srss", "percentage", "cqc3"] = "srss",
                           secondary: float | None = None,
                           residual: Iterable[Value] = (),
-                          minimum_shear: Iterable[Value] = ()) -> Results:
+                          minimum_shear: Iterable[Value] = (),
+                          eccentricity: float = 0.0,
+                          amplification: tuple[float, float] | None = None) -> Results:
         """Espectro de respuesta, con CQC entre modos.
 
         spectra: pares (dirección, tabla), con la tabla en (periodo en s, aceleración).
@@ -541,6 +553,10 @@ class Structure:
         minimum_shear: el menor cortante basal admitido, uno por espectro; 0 no pide ninguno.
         Si el calculado es menor, todos los valores de esa dirección crecen en la misma
         proporción, también las derivas; envelopes[i].scale dice cuánto.
+        eccentricity: excentricidad accidental entre el ancho de cada piso, como 0.05. Suma a
+        cada valor la torsión del cortante de cada piso, hacia el lado más desfavorable, y
+        exige un story por planta. amplification la aumenta como en seismic_load.
+        envelopes[i].accidental_torsion tiene los momentos.
 
         envelopes tiene los máximos de cada dirección y, al final, los de todas. No tienen
         signo ni actúan juntos."""
@@ -559,6 +575,11 @@ class Structure:
             raise ValueError("minimum_shear necesita un cortante por espectro")
         for excitation, shear in zip(excitations, shears):
             excitation["minimum_base_shear"] = shear
+        for excitation in excitations:
+            if eccentricity:
+                excitation["eccentricity"] = float(eccentricity)
+            if amplification is not None:
+                excitation["torsion_amplification"] = _amplification(amplification)
         options: dict[str, Any] = {
             "mode_count": modes, "mass_kind": "lumped", "directions": excitations,
             "modal_combination": "cqc", "directional_combination": directions,

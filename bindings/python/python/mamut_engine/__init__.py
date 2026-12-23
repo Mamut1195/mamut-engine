@@ -56,6 +56,7 @@ from .views import (
     StoryPoints as StoryPoints,
     StoryResults as StoryResults,
     StoryStiffness as StoryStiffness,
+    StoryTorsion as StoryTorsion,
     TimeHistory as TimeHistory,
 )
 from .types import (
@@ -75,6 +76,7 @@ __all__ = [
     "FiberState", "MemberHistory", "NodeHistory", "NodeResults", "PushoverCurve",
     "PushoverPoint", "ShellResults", "TimeHistory", "Drift", "DriftRange", "GroupResults",
     "SeismicForces", "Story", "StoryForce", "StoryPoints", "StoryResults", "StoryStiffness",
+    "StoryTorsion",
     "UnitsWarning",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",

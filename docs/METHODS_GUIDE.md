@@ -408,6 +408,13 @@ by the width of the story across the direction, positive about +Z. Write a case 
 direction and sign. The coefficient, the exponent, and the eccentricity come from a code: the
 engine has none.
 
+`"torsion_amplification": {"limit": 1.2, "maximum": 3}` increases that torsion in the stories
+that already twist. The engine solves the case once with the original torsion and takes, at the
+upper level of each story, the greatest displacement along the direction over the mean of the
+greatest and the least. The torsion of the story is multiplied by that ratio over `limit`,
+squared, from 1 to `maximum`, and `amplification` in `seismic_loads` has the factor. It needs a
+structure without nonlinear springs.
+
 The case has no other loads; combine it. `seismic_loads` at the root of the results has the
 weight, force, and torsion of each story. In `linearStatic`, each story of the case has
 `lateral`: its stiffness, the ratios to the story above and to the three above, and the
@@ -441,8 +448,8 @@ combination has:
 the point that stays in place when a torque turns the diaphragm of the upper level. Move the
 moments to one point before adding groups.
 
-`linearStatic`, `pDelta`, `timeHistory`, and the envelopes of `responseSpectrum` give all of it.
-`modal` and `buckling.linear` only give the root. `nonlinearStatic` and `pushover` return `ENG-E-0013`.
+`linearStatic`, `pDelta`, `timeHistory`, `nonlinearStatic`, `pushover`, and the envelopes of
+`responseSpectrum` give all of it. `modal` and `buckling.linear` only give the root.
 Example: [building](../crates/engine-api/fixtures/input/valid/stories-building.json).
 Derivation: [ENG-ANL-011](../provenance/ENG-ANL-011.md).
 
@@ -472,6 +479,15 @@ leaving it out.
 a share of the static one. If the shear is smaller, the spectrum of that direction is
 multiplied by their ratio, and `scale` in its envelope has it. Every value grows, drifts too:
 if your code does not scale drifts, read them from a run without the minimum.
+
+`eccentricity` in a direction, such as 0.05, adds an accidental torsion. It needs `model.stories`
+in D3. The shear of each story along the direction is combined between modes, and what each
+floor adds to it acts at that share of its width from its center of mass. The moments of all the
+floors act together as a static load to either side, and their response adds to every value with
+its sign. At the base the torsion is the base shear by the eccentricity.
+`torsion_amplification` increases them as in `seismic_load`, with the worse of both sides.
+`accidental_torsion` in the envelope has the force, the moment, and the factor of each story.
+The modes do not move: a code that asks for them with the mass out of place needs other models.
 
 `envelopes` has one entry per direction, without its factor, and last their combination. Each
 one has `nodes`, `members`, `shells`, `stories`, `base_shear` along the direction, and
@@ -560,7 +576,8 @@ the depth of the section. It changes the curve past its peak more than the peak 
 ```
 
 Gravity stays constant while the control displacement goes through `targets`, so the curve
-continues past the greatest resistance. `pushover.steps` has the curve, and `cases` has
+continues past the greatest resistance. The lateral case may be a `seismic_load`, and with
+`model.stories` each state has its drifts and story forces. `pushover.steps` has the curve, and `cases` has
 the states `gravity`, `peak`, and `final`. It is `Experimental`.
 
 If a column crushes at once, the curve drops to the closest equilibrium farther ahead. If

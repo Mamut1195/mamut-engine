@@ -5,6 +5,7 @@
 use crate::{run::complete, AnalysisFault, Results};
 use engine_core::units::{Dimension, UnitSystem};
 use engine_core::{Dim, Dof};
+use engine_loads::seismic::TorsionAmplification;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,6 +48,14 @@ pub struct Spectrum {
     ///
     /// [`Envelope::scale`]: crate::Envelope::scale
     pub minimum_base_shear: f64,
+    /// Accidental eccentricity over the width of each story across the direction, such as
+    /// 0.05; zero asks for none. The story shears act at that distance to both sides, and its response adds to every value. Needs a [`Structure::story`] for
+    /// each floor. [`Envelope::accidental_torsion`] has the moments.
+    ///
+    /// [`Envelope::accidental_torsion`]: crate::Envelope::accidental_torsion
+    pub eccentricity: f64,
+    /// Increases that torsion where the building already twists; none leaves it.
+    pub torsion_amplification: Option<TorsionAmplification>,
 }
 
 /// Base shear of a [`SeismicLoad`].
@@ -74,9 +83,18 @@ pub struct SeismicLoad {
     /// Accidental eccentricity over the width of the story across the direction, such as
     /// 0.05 or -0.05. Positive turns the building about +Z.
     pub eccentricity: f64,
+    /// Increases the torsion where the building already twists; none leaves it. It needs one
+    /// more linear solution.
+    pub torsion_amplification: Option<TorsionAmplification>,
     /// Height of the base, a length; `None` is the lowest story level. The weight at the
     /// base or below it gets no force.
     pub base: Option<f64>,
+}
+
+fn amplify(object: &mut Value, rule: Option<TorsionAmplification>) {
+    if let Some(TorsionAmplification { limit, maximum }) = rule {
+        object["torsion_amplification"] = json!({"limit": limit, "maximum": maximum});
+    }
 }
 
 /// How [`Structure::response_spectrum`] adds the directions of the earthquake.
@@ -830,6 +848,7 @@ impl Structure {
             .collect();
         let mut value = json!({"direction": load.direction, "weight": weight,
             "exponent": load.exponent, "eccentricity": load.eccentricity});
+        amplify(&mut value, load.torsion_amplification);
         match load.shear {
             SeismicShear::Coefficient(ratio) => value["coefficient"] = json!(ratio),
             SeismicShear::Total(force) => {
@@ -1015,13 +1034,16 @@ impl Structure {
                     .iter()
                     .map(|(period, value)| (period, acceleration.to_si(*value)))
                     .collect();
-                json!({"direction": s.direction,
+                let mut direction = json!({"direction": s.direction,
+                    "eccentricity": s.eccentricity,
                     "minimum_base_shear": force.to_si(s.minimum_base_shear),
                     "residual_acceleration": acceleration.to_si(s.residual_acceleration),
                     "spectra": [{"pairs": pairs,
                     "units": "periodSecondsAccelerationMetersPerSecondSquared",
                     "damping": s.damping, "interpolation": "linear",
-                    "extrapolation": "error"}]})
+                    "extrapolation": "error"}]});
+                amplify(&mut direction, s.torsion_amplification);
+                direction
             })
             .collect();
         let mut analysis = json!({"method": "responseSpectrum", "options": {

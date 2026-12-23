@@ -9,7 +9,9 @@ use super::*;
 use crate::analysis_input::CaseFactor;
 use crate::input::{Execution, Object};
 use engine_core::{EResult, NodeId};
-use engine_loads::seismic::{lateral_forces, BaseShear, LateralForce, LateralForces};
+use engine_loads::seismic::{
+    lateral_forces, BaseShear, LateralForce, LateralForces, TorsionAmplification,
+};
 use engine_model::{DofValue, NodalLoad};
 use serde::Deserialize;
 
@@ -26,8 +28,34 @@ pub(crate) struct Input {
     pub exponent: f64,
     #[serde(default)]
     pub eccentricity: f64,
+    #[serde(default, deserialize_with = "amplification")]
+    pub torsion_amplification: Option<Object<Amplification>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     pub base: Option<f64>,
+}
+
+/// `torsion_amplification`, here and in the directions of a spectrum.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Amplification {
+    pub limit: f64,
+    pub maximum: f64,
+}
+
+impl Amplification {
+    pub fn rule(&self) -> TorsionAmplification {
+        TorsionAmplification {
+            limit: self.limit,
+            maximum: self.maximum,
+        }
+    }
+}
+
+/// Null is an error, not an absent field.
+pub(crate) fn amplification<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Object<Amplification>>, D::Error> {
+    Object::<Amplification>::deserialize(d).map(Some)
 }
 
 fn invalid(case: &str, message: &str) -> EngineError {
@@ -61,6 +89,23 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 name,
                 "the case has other loads; put them in another case and combine them.",
             ));
+        }
+        if let Some(Object(rule)) = &load.torsion_amplification {
+            rule.rule()
+                .validate()
+                .map_err(|error| invalid(name, &error.message))?;
+            if load.eccentricity == 0.0 {
+                return Err(invalid(
+                    name,
+                    "torsion_amplification needs an eccentricity.",
+                ));
+            }
+            if e.springs.iter().any(|s| s.kind == "spring.nonlinear") {
+                return Err(EngineError::new(
+                    "ENG-E-0013",
+                    format!("Case {name}, seismic_load: torsion_amplification needs a linear structure."),
+                ));
+            }
         }
         if load.weight.is_empty() {
             return Err(invalid(name, "weight needs at least one case."));
@@ -108,8 +153,9 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
 /// Forces of every case with a seismic load, by the index of the case.
 pub(crate) type Resolved = Vec<(usize, LateralForces)>;
 
-/// Finds the forces, without changing the model.
-pub(crate) fn resolve(e: &Execution) -> Result<Resolved, Failure> {
+/// Finds the forces, without changing the model. `amplify` also solves the cases that amplify
+/// their torsion; otherwise they keep the original one.
+pub(crate) fn resolve(e: &Execution, amplify: Option<&CancelToken>) -> Result<Resolved, Failure> {
     if e.seismic.iter().all(Option::is_none) {
         return Ok(vec![]);
     }
@@ -159,9 +205,7 @@ pub(crate) fn resolve(e: &Execution) -> Result<Resolved, Failure> {
             }
         }
     }
-    let mut resolved = Vec::new();
-    for (index, load) in e.seismic.iter().enumerate() {
-        let Some(load) = load else { continue };
+    let forces = |index: usize, load: &Input, factors: &[f64]| {
         let mut weights = BTreeMap::new();
         for Object(term) in &load.weight {
             let case = positions[term.case.as_str()];
@@ -180,13 +224,64 @@ pub(crate) fn resolve(e: &Execution) -> Result<Resolved, Failure> {
             eccentricity: load.eccentricity,
             base: load.base,
         };
-        let forces =
-            lateral_forces(&points, &weights, dim, &levels, &pattern).map_err(|mut error| {
-                let case = &model.cases[index].name;
-                error.message = format!("Case {case}, seismic_load: {}", error.message);
-                error
-            })?;
-        resolved.push((index, forces));
+        lateral_forces(&points, &weights, dim, &levels, &pattern, factors).map_err(|mut error| {
+            let case = &model.cases[index].name;
+            error.message = format!("Case {case}, seismic_load: {}", error.message);
+            error
+        })
+    };
+    let mut resolved = Vec::new();
+    for (index, load) in e.seismic.iter().enumerate() {
+        if let Some(load) = load {
+            resolved.push((index, forces(index, load, &[])?));
+        }
+    }
+    let Some(cancel) = amplify else {
+        return Ok(resolved);
+    };
+    let rules: Vec<_> = e
+        .seismic
+        .iter()
+        .enumerate()
+        .filter_map(|(index, load)| {
+            let load = load.as_ref()?;
+            Some((index, load, load.torsion_amplification.as_ref()?.0.rule()))
+        })
+        .collect();
+    if rules.is_empty() {
+        return Ok(resolved);
+    }
+    // The displacements that the original torsion gives, without settlements.
+    let mut loaded = model.clone();
+    apply(&mut loaded, &resolved);
+    let held: Vec<_> = e
+        .prescribed
+        .iter()
+        .map(|p| engine_assembly::PrescribedDof { value: 0.0, ..*p })
+        .collect();
+    let mut system = LinearSystem::from_model_with_diaphragms(
+        Backend,
+        &loaded,
+        &contributions,
+        &held,
+        &e.diaphragms,
+    )?;
+    let cases: Vec<_> = rules
+        .iter()
+        .map(|(index, ..)| (CaseRef(model.cases[*index].name.clone()), 1.0))
+        .collect();
+    let solved = StaticLinear::run_about_with_check(&mut system, &cases, [0.0; 3], &mut || {
+        advanced::check_cancel(cancel)
+    });
+    cancel.check()?;
+    let stories = crate::stories::build(e)?;
+    for ((index, load, rule), solution) in rules.into_iter().zip(solved?.cases) {
+        let Some((_, found)) = resolved.iter_mut().find(|(case, _)| *case == index) else {
+            continue;
+        };
+        let ratios = stories.twist_ratios(&map, &solution.global_displacements, found.direction)?;
+        let factors: Vec<_> = ratios.into_iter().map(|r| rule.factor(r)).collect();
+        *found = forces(index, load, &factors)?;
     }
     Ok(resolved)
 }
@@ -208,9 +303,15 @@ pub(crate) fn apply(model: &mut engine_model::Model, resolved: &Resolved) {
 /// `seismic_loads` of the results: what each story receives.
 pub(crate) fn results(e: &Execution, resolved: &Resolved) -> Value {
     let rows = resolved.iter().map(|(case, forces)| {
+        let load = e.seismic[*case].as_ref();
+        let amplified = load.is_some_and(|l| l.torsion_amplification.is_some());
         let stories = e.stories.stories.iter().zip(&forces.stories).map(|(s, f)| {
-            json!({"id": s.id, "weight": f.weight, "force": f.force, "torsion": f.torsion,
-                "center": f.center})
+            let mut row = json!({"id": s.id, "weight": f.weight, "force": f.force,
+                "torsion": f.torsion, "center": f.center});
+            if amplified {
+                row["amplification"] = json!(f.amplification);
+            }
+            row
         });
         with_arrays(
             json!({"case": e.model.cases[*case].name, "direction": forces.direction,

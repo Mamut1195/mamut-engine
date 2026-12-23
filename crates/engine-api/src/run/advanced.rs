@@ -4,6 +4,7 @@ use crate::analysis_input::{Analysis, MassSource, Table};
 use crate::input::Object;
 use engine_analysis::buckling::BucklingLinear;
 use engine_analysis::results::SecondOrderMember;
+use engine_analysis::spectrum::AccidentalTorsion;
 use engine_analysis::time_history::{self, StaticState, TimeHistory};
 use engine_analysis::{modal::Modal, pdelta, spectrum};
 use engine_assembly::GeometricProducer;
@@ -736,7 +737,8 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     document["modes"] = json!(modes);
     let views: Vec<_> = members.iter().map(unloaded_view).collect();
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
-    let recovered = result.recover(system, &views, &surfaces, stories, &mut || {
+    let torsions = torsions(o)?;
+    let recovered = result.recover(system, &views, &surfaces, stories, &torsions, &mut || {
         check_cancel(cancel)
     });
     cancel.check()?;
@@ -750,7 +752,8 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             )
         })
         .chain([(Value::Null, Value::Null, result.combined.base_shear)]);
-    let mut envelopes: Vec<_> = recovered?
+    let recovered = recovered?;
+    let mut envelopes: Vec<_> = recovered
         .iter()
         .zip(directions)
         .map(|(envelope, (direction, factor, base_shear))| {
@@ -770,8 +773,34 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             envelope["scale"] = json!(result.scale);
         }
     }
+    for (object, envelope) in envelopes.iter_mut().zip(&recovered) {
+        if !envelope.torsion.is_empty() {
+            let rows = execution.stories.stories.iter().zip(&envelope.torsion);
+            object["accidental_torsion"] = rows
+                .map(|(s, t)| {
+                    json!({"id": s.id, "force": t.force, "torsion": t.torsion,
+                        "amplification": t.amplification})
+                })
+                .collect();
+        }
+    }
     document["envelopes"] = json!(envelopes);
     Ok(())
+}
+
+/// One per direction, or none if no direction has an eccentricity.
+fn torsions(o: &crate::analysis_input::Spectrum) -> Result<Vec<AccidentalTorsion>, Failure> {
+    let mut found = Vec::with_capacity(o.directions.len());
+    for input::Object(d) in &o.directions {
+        if d.eccentricity == 0.0 && d.torsion_amplification.is_some() {
+            return Err(invalid("torsion_amplification needs an eccentricity"));
+        }
+        found.push(AccidentalTorsion {
+            eccentricity: d.eccentricity,
+            amplification: d.torsion_amplification.as_ref().map(|r| r.0.rule()),
+        });
+    }
+    Ok(found)
 }
 
 /// Nodes, members, shells, and stories as in a case, with what only an envelope has.
