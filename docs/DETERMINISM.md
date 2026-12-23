@@ -425,6 +425,9 @@ versions and checks as MAM-67, now with 26 cases.
 MAM-1055, 2026-12-23: `p-delta-combinations` is added. The other 26 hashes remain
 identical. Same versions and checks as MAM-67, now with 27 cases.
 
+MAM-1055, 2026-12-23: `member-parts` is added. The other 27 hashes remain
+identical. Same versions and checks as MAM-67, now with 28 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -453,6 +456,7 @@ native/wasm and debug/release:
 | seismic-building | `24258a5a096e10ff8986376804a254ab7a7793efac997c513fa03b7227192aee` |
 | spectrum-torsion | `c3eaa6355f6099a8eb30f881e36234322092519092bcfea8140383d56f9121f6` |
 | p-delta-combinations | `44a2e0f7d2d08d6ecd0768e52455d0ac1457af45ee7ff438aab102c8fdd3035e` |
+| member-parts | `5892f0a552b4fc5455c8a5a63eab6c0dbdc4627b78f4a21103979551145916ff` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

@@ -636,24 +636,32 @@ class Structure:
             "tolerance": 1e-8, "max_iterations": 25}})
 
     def p_delta(self, gravity: str | tuple[str, float],
-                lateral: str | tuple[str, float]) -> Results:
+                lateral: str | tuple[str, float], *, member_parts: int = 2) -> Results:
         """P-Delta con un caso de gravedad y uno lateral, cada uno con su factor.
 
-        combination("pDelta") de los resultados tiene los dos juntos."""
+        combination("pDelta") de los resultados tiene los dos juntos. member_parts (1, 2, 4
+        u 8) divide por dentro cada barra de pórtico: con 2, el momento de una columna queda
+        a un 0,1 % hasta 0,3 veces su carga de Euler. Los resultados no cambian de barras."""
         return self.run({"method": "pDelta", "options": {
             "gravity": _term(gravity), "lateral": _term(lateral), "tolerance": 1e-8,
-            "max_iterations": 100, "displacement_scale": 1.0, "rotation_scale": 1.0}})
+            "max_iterations": 100, "displacement_scale": 1.0, "rotation_scale": 1.0,
+            "member_parts": member_parts}})
 
-    def p_delta_combinations(self) -> Results:
+    def p_delta_combinations(self, *, member_parts: int = 2) -> Results:
         """P-Delta de cada combinación, con todas sus cargas a la vez; exige
         allow_experimental().
 
         combination(id) da cada una, con los axiles que causan sus propias cargas. Los
-        resultados de segundo orden no se suman: se combinan las cargas."""
+        resultados de segundo orden no se suman: se combinan las cargas. member_parts es el
+        de p_delta."""
         return self.run({"method": "pDeltaCombinations", "options": {
-            "tolerance": 1e-8, "max_iterations": 50}})
+            "tolerance": 1e-8, "max_iterations": 50, "member_parts": member_parts}})
 
-    def buckling(self, case: str | tuple[str, float], modes: int) -> Results:
-        """Los factores más bajos que hacen pandear el caso; exige allow_experimental()."""
+    def buckling(self, case: str | tuple[str, float], modes: int, *,
+                 member_parts: int = 4) -> Results:
+        """Los factores más bajos que hacen pandear el caso; exige allow_experimental().
+
+        member_parts (1, 2, 4 u 8) divide por dentro cada barra de pórtico, para que una
+        columna pueda pandear entre sus nudos: con 4, el factor queda a menos de un 1 %."""
         return self.run({"method": "buckling.linear", "options": {
-            "mode_count": modes, "reference": _term(case)}})
+            "mode_count": modes, "reference": _term(case), "member_parts": member_parts}})

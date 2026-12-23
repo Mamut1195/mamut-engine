@@ -1,0 +1,240 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D2",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D2",
+        "coordinates": [
+          0,
+          5,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D2",
+        "coordinates": [
+          6,
+          5,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D2",
+        "coordinates": [
+          7,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "column",
+        "law": "steel"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "beam",
+        "law": "steel",
+        "offset_i": [
+          0.15,
+          0,
+          0
+        ],
+        "release_j": true
+      },
+      {
+        "id": 3,
+        "nodes": [
+          4,
+          3
+        ],
+        "section": "column",
+        "law": "steel"
+      }
+    ],
+    "sections": [
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.0078
+          },
+          {
+            "name": "I",
+            "value": 5.7e-05
+          }
+        ]
+      },
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.0085
+          },
+          {
+            "name": "I",
+            "value": 0.00023
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "steel",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 7850
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "left",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": "right",
+        "node": 4,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": "brace",
+        "node": 2,
+        "restrained": [
+          "Ux"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "gravity",
+      "loads": [
+        {
+          "node": 2,
+          "values": [
+            {
+              "dof": "Uy",
+              "value": -200000.0
+            }
+          ]
+        }
+      ],
+      "self_weight": [
+        0,
+        -9.80665,
+        0
+      ],
+      "member_loads": [
+        {
+          "member": 2,
+          "force_per_length": [
+            0,
+            -30000.0,
+            0
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "member_point_loads": [
+        {
+          "member": 2,
+          "position": 0.5,
+          "force": [
+            0,
+            -40000.0,
+            0
+          ],
+          "moment": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "buckling.linear",
+      "options": {
+        "mode_count": 2,
+        "reference": {
+          "case": "gravity",
+          "factor": 1
+        },
+        "member_parts": 4
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

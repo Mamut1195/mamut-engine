@@ -344,6 +344,13 @@ pub(crate) struct Execution {
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
 }
 
+impl Execution {
+    /// Parts of every frame member in the system that the analysis solves.
+    pub fn member_parts(&self) -> usize {
+        self.analyses.first().map_or(1, Analysis::member_parts)
+    }
+}
+
 pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     if let Some(label) = value.get("units").and_then(Value::as_str) {
         if label != "SI" {

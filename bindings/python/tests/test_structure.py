@@ -399,6 +399,28 @@ class StructureTest(unittest.TestCase):
                         lambda: case.member(1).range("M")):
             self.assertRaises(KeyError, missing)
 
+    def test_a_column_of_one_member_buckles_between_fixed_ends(self):
+        critical = 4 * math.pi**2 * 2e10 * 1e-4 / 16
+        for units, meter in (("SI", 1.0), ("N-mm", 1e3)):
+            s = engine.Structure(dim=2, units=units)
+            s.allow_experimental()
+            s.material("m", E="20 GPa")
+            s.section("s", A="1 m^2", I="1e-4 m^4")
+            s.node(1, (0, 0))
+            s.node(2, (0, 4 * meter))
+            s.member(1, (1, 2), "s", "m")
+            s.fixed(1)
+            s.support(2, ("Ux", "Rz"))
+            s.node_load("G", 2, fy=-critical)
+            mode, = s.buckling("G", 1).buckling_modes
+            self.close(mode.factor, 1.0, 8e-3)
+            column, = mode.members
+            self.assertEqual((column.id, [p.position for p in column.points]), (1, [0.25, 0.5, 0.75]))
+            quarter, middle, _ = (p.displacements for p in column.points)
+            self.close(quarter[0] / middle[0], 0.5, 1e-2)
+            # v = 1 - cos(2 pi x/L): the largest slope over the largest sway is pi/L.
+            self.close(abs(quarter[5] / middle[0]), math.pi / (4 * meter), 2e-2)
+
     def test_every_analysis(self):
         parts, length, stiffness, mass = 8, 4.0, 2e6, 500.0
         critical = math.pi**2 * stiffness / (4 * length**2)
@@ -421,6 +443,7 @@ class StructureTest(unittest.TestCase):
         s.combination("U", {"G": 0.3, "H": 1.0})
         self.close(s.p_delta_combinations().combination("U").node(parts + 1).ux, tip, 1e-4)
         self.close(s.buckling("G", 1).buckling_modes[0].factor, 1.0, 1e-4)
+        self.assertEqual(s.buckling("G", 1, member_parts=1).buckling_modes[0].members, [])
         s.mass(parts + 1, ux=mass)
         k = 3 * stiffness / length**3
         mode, = s.modal(1).modes

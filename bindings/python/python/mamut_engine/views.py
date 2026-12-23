@@ -571,6 +571,24 @@ class Mode(_View[ResultMode]):
                 for p in self.data["participation"]]
 
 
+@dataclass(frozen=True)
+class ShapePoint:
+    """Movimiento de una sección interior de una barra."""
+
+    position: float
+    """x/L desde el primer extremo."""
+    displacements: tuple[float, float, float, float, float, float]
+    """[Ux, Uy, Uz, Rx, Ry, Rz] globales."""
+
+
+@dataclass(frozen=True)
+class MemberShape:
+    """Forma de una barra entre sus nudos."""
+
+    id: int
+    points: list[ShapePoint]
+
+
 class BucklingMode(_View[ResultBuckling_mode]):
     """Modo de pandeo."""
 
@@ -585,6 +603,21 @@ class BucklingMode(_View[ResultBuckling_mode]):
     def shape(self) -> list[NodeResults]:
         """Forma, sin magnitud física."""
         return _shape(self.data["shape"], self._scale, 1.0)
+
+    @property
+    def members(self) -> list[MemberShape]:
+        """La misma forma dentro de las barras: una columna puede pandear entre dos nudos
+        que no se mueven. Vacía con member_parts=1."""
+        turn = 1.0 if self._scale is None else self._scale.units.to_si(1.0, "length")
+        found = []
+        for member in self.data.get("members", []):
+            points = []
+            for point in member["points"]:
+                x, y, z, rx, ry, rz = point["displacements"]
+                points.append(ShapePoint(
+                    point["position"], (x, y, z, rx * turn, ry * turn, rz * turn)))
+            found.append(MemberShape(member["id"], points))
+        return found
 
 
 class Envelope(_Responses[ResultEnvelope]):

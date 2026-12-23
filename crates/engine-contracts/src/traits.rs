@@ -109,6 +109,12 @@ pub trait Element: Send + Sync {
     fn span(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<[Real; 3]>> {
         Ok(ctx.coords.to_vec())
     }
+    /// Positions x/L of the interior nodes of a member, in order; empty by default.
+    /// They follow both end nodes in the context and in every vector, but the end actions
+    /// of [`Self::recover`] are only those of the ends.
+    fn joints(&self) -> Vec<Real> {
+        Vec::new()
+    }
     /// Evaluates TOTAL u_e and COMMITTED state; returns force, tangent, and trial.
     fn respond(
         &self,

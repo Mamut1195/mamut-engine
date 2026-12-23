@@ -51,6 +51,7 @@
 //! ```
 #![deny(missing_docs)]
 
+mod divided;
 mod factory;
 mod fiber;
 mod fiber_stations;
@@ -65,6 +66,7 @@ pub mod span;
 mod stiffness;
 mod winkler;
 
+pub use divided::{DividedMember, MEMBER_PARTS};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
 };

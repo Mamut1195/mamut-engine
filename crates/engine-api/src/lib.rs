@@ -38,10 +38,10 @@ pub use limits::{
 pub use query::ResultQuery;
 pub use results::{
     BucklingMode, CaseResults, CombinationResults, Drift, DriftRange, Envelope, FiberState, Force,
-    GroupResults, HistoryPeak, MemberHistory, MemberResults, Mode, NodeHistory, NodeResults,
-    Participation, PushoverCurve, PushoverPoint, Results, SeismicForces, ShellPoint, ShellResults,
-    Station, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StoryTorsion,
-    StrainRange, TimeHistory,
+    GroupResults, HistoryPeak, MemberHistory, MemberResults, MemberShape, Mode, NodeHistory,
+    NodeResults, Participation, PushoverCurve, PushoverPoint, Results, SeismicForces, ShapePoint,
+    ShellPoint, ShellResults, Station, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness,
+    StoryTorsion, StrainRange, TimeHistory,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,

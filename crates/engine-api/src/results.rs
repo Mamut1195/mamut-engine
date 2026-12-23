@@ -449,6 +449,27 @@ pub struct BucklingMode {
     pub factor: f64,
     /// Shape, without a physical magnitude.
     pub shape: Vec<NodeResults>,
+    /// The same shape inside the members, which can buckle between nodes that do not move.
+    #[serde(default)]
+    pub members: Vec<MemberShape>,
+}
+
+/// Shape of a member between its nodes.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberShape {
+    /// Identifier of the member.
+    pub id: u32,
+    /// Interior sections, in order.
+    pub points: Vec<ShapePoint>,
+}
+
+/// Movement of an interior section.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct ShapePoint {
+    /// Position x/L from the first end.
+    pub position: f64,
+    /// Global `[Ux, Uy, Uz, Rx, Ry, Rz]`.
+    pub displacements: [f64; 6],
 }
 
 /// Greatest values of a response spectrum analysis. They have no sign, since the earthquake
@@ -809,6 +830,12 @@ impl Results {
         }
         for mode in self.buckling.iter_mut().flat_map(|b| &mut b.modes) {
             scale.shape(&mut mode.shape, 1.0);
+            // As a shape: translations stay and rotations follow the unit of length.
+            for point in mode.members.iter_mut().flat_map(|m| &mut m.points) {
+                for rotation in &mut point.displacements[3..] {
+                    *rotation *= scale.length.to_si(1.0);
+                }
+            }
         }
         if let Some(history) = &mut self.time_history {
             for value in history.base_shear.iter_mut().flatten() {

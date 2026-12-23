@@ -50,15 +50,18 @@ const INTERPOLATION: [&str; 2] = ["linear", "logLog"];
 const EXTRAPOLATION: [&str; 2] = ["error", "plateau"];
 const DRAINAGE: [&str; 3] = ["top", "bottom", "double"];
 const PROVENANCE: [&str; 2] = ["measured", "assumed"];
-const P_DELTA: [&str; 6] = [
+const P_DELTA: [&str; 7] = [
     "gravity",
     "lateral",
     "tolerance",
     "max_iterations",
     "displacement_scale",
     "rotation_scale",
+    MEMBER_PARTS,
 ];
-const P_DELTA_COMBINATIONS: [&str; 2] = ["tolerance", "max_iterations"];
+/// Parts of every frame member, in the analyses that use its axial force on the deflection.
+const MEMBER_PARTS: &str = "member_parts";
+const P_DELTA_COMBINATIONS: [&str; 3] = ["tolerance", "max_iterations", MEMBER_PARTS];
 const MODAL: [&str; 4] = ["mode_count", "mass_kind", "directions", "mass_source"];
 const SPECTRUM: [&str; 8] = [
     "mode_count",
@@ -108,7 +111,7 @@ const PUSHOVER: [&str; 8] = [
     "tolerance",
     "max_iterations",
 ];
-const BUCKLING: [&str; 2] = ["mode_count", "reference"];
+const BUCKLING: [&str; 3] = ["mode_count", "reference", MEMBER_PARTS];
 const CONSOLIDATION: [&str; 7] = [
     "layers",
     "drainage",
@@ -308,7 +311,7 @@ fn p_delta_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, F
         cases,
         "/analysis/lateral",
     )?;
-    Ok(json!({
+    let body = json!({
         "method": "pDelta",
         "options": {
             "gravity": gravity,
@@ -318,18 +321,45 @@ fn p_delta_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, F
             "displacement_scale": positive_toml(table, "displacement_scale", "/analysis")?,
             "rotation_scale": positive_toml(table, "rotation_scale", "/analysis")?,
         }
-    }))
+    });
+    with_member_parts(body, table)
+}
+
+/// Adds the parts of the members when the document has them.
+fn with_member_parts(mut body: Json, table: &toml::Table) -> Result<Json, Failure> {
+    if table.contains_key(MEMBER_PARTS) {
+        let parts = int_toml(table, MEMBER_PARTS, 1, 8, "/analysis")?;
+        body["options"][MEMBER_PARTS] = parts;
+        member_parts(&body["options"], "/analysis")?;
+    }
+    Ok(body)
+}
+
+fn member_parts(options: &Json, pointer: &str) -> Result<(), Failure> {
+    match options.get(MEMBER_PARTS) {
+        None => Ok(()),
+        Some(value) if [1, 2, 4, 8].map(|n| json!(n)).contains(value) => Ok(()),
+        Some(_) => Err(invalid(pointer, "member_parts must be 1, 2, 4, or 8.")),
+    }
+}
+
+fn write_member_parts(out: &mut super::Out, options: &Map<String, Json>) -> Result<(), Failure> {
+    match options.get(MEMBER_PARTS) {
+        Some(value) => emit_int(out, MEMBER_PARTS, value),
+        None => Ok(()),
+    }
 }
 
 fn p_delta_combinations_toml(table: &toml::Table) -> Result<Json, Failure> {
     super::reject_toml_keys(table, &with_method(&P_DELTA_COMBINATIONS), "/analysis")?;
-    Ok(json!({
+    let body = json!({
         "method": "pDeltaCombinations",
         "options": {
             "tolerance": open_unit_toml(table, "tolerance", "/analysis")?,
             "max_iterations": int_toml(table, "max_iterations", 1, 16_384, "/analysis")?,
         }
-    }))
+    });
+    with_member_parts(body, table)
 }
 
 fn modal_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
@@ -628,13 +658,14 @@ fn buckling_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, 
         cases,
         "/analysis/reference",
     )?;
-    Ok(json!({
+    let body = json!({
         "method": "buckling.linear",
         "options": {
             "mode_count": int_toml(table, "mode_count", 0, 16_384, "/analysis")?,
             "reference": reference,
         }
-    }))
+    });
+    with_member_parts(body, table)
 }
 
 fn linear_json(analysis: &Map<String, Json>) -> Result<(), Failure> {
@@ -671,7 +702,7 @@ fn p_delta_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Resul
         require_json(options, "rotation_scale", "/analyses/0/options")?,
         "/analyses/0/options",
     )?;
-    Ok(())
+    member_parts(&analysis["options"], "/analyses/0/options")
 }
 
 fn p_delta_combinations_json(analysis: &Map<String, Json>) -> Result<(), Failure> {
@@ -684,7 +715,7 @@ fn p_delta_combinations_json(analysis: &Map<String, Json>) -> Result<(), Failure
         16_384,
         pointer,
     )?;
-    Ok(())
+    member_parts(&analysis["options"], pointer)
 }
 
 fn modal_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result<(), Failure> {
@@ -936,7 +967,7 @@ fn buckling_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Resu
         cases,
         &format!("{pointer}/reference"),
     )?;
-    Ok(())
+    member_parts(&analysis["options"], pointer)
 }
 
 fn write_p_delta(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {
@@ -964,6 +995,7 @@ fn write_p_delta(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(
         "rotation_scale",
         require_json(options, "rotation_scale", "/analyses/0/options")?,
     )?;
+    write_member_parts(out, options)?;
     write_term(
         out,
         "[analysis.gravity]",
@@ -994,7 +1026,8 @@ fn write_p_delta_combinations(
         out,
         "max_iterations",
         require_json(options, "max_iterations", pointer)?,
-    )
+    )?;
+    write_member_parts(out, options)
 }
 
 fn write_modal(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {
@@ -1256,6 +1289,7 @@ fn write_buckling(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<
         "mode_count",
         require_json(options, "mode_count", "/analyses/0/options")?,
     )?;
+    write_member_parts(out, options)?;
     write_term(
         out,
         "[analysis.reference]",

@@ -453,6 +453,30 @@ moments to one point before adding groups.
 Example: [building](../crates/engine-api/fixtures/input/valid/stories-building.json).
 Derivation: [ENG-ANL-011](../provenance/ENG-ANL-011.md).
 
+### 7.2.2.1. Second order inside a member
+
+A frame member bends exactly under its own loads, but the axial force acting on its
+deflection is only approximate between its nodes. `member_parts` in the options of `pDelta`,
+`pDeltaCombinations`, and `buckling.linear` divides every frame member into 1, 2, 4, or 8
+equal parts inside the engine. The nodes and members of the results do not change. Errors for
+one column modeled as one member:
+
+| Column | 1 part | 2 parts | 4 parts |
+| --- | ---: | ---: | ---: |
+| Buckling, pinned ends | 21.6 % | 0.75 % | 0.05 % |
+| Buckling, fixed and pinned | 48.6 % | 2.6 % | 0.2 % |
+| Buckling, fixed ends | not found | 1.3 % | 0.75 % |
+| Moment with a load along it, at 0.3 of its Euler load | −7.9 % | −0.1 % | −0.01 % |
+
+Without `member_parts` a document uses 1, so existing documents keep their results.
+`Structure`, in Rust and Python, uses 2 in P-Delta and 4 in buckling. Dividing costs time: a
+frame of 8 658 members takes 1.5 times as long with 2 parts and 3 times with 4.
+
+With more than one part, each buckling mode has `members`, the shape between the nodes: a
+column can buckle between two nodes that do not move. Ask for the first few modes: with
+about 20 or more, a structure with many equal columns can exceed the solver.
+Derivation: [ENG-ELM-011](../provenance/ENG-ELM-011.md).
+
 ### 7.2.3. Response spectrum
 
 `responseSpectrum` solves each mode, recovers every displacement, force, and drift with its

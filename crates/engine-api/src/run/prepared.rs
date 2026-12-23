@@ -149,7 +149,7 @@ impl PreparedLinear {
         }
         let seismic = super::seismic::resolve(&execution, Some(cancel))?;
         super::seismic::apply(&mut execution.model, &seismic);
-        let members = build_members(&execution)?;
+        let members = build_members(&execution, 1)?;
         if members.iter().any(|member| member.variable) {
             return Err(rejected(
                 "prepare does not accept nonlinear springs; use run",

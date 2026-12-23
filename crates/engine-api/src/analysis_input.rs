@@ -50,6 +50,16 @@ impl Analysis {
             Self::Buckling { .. } => "buckling.linear",
         }
     }
+    /// Equal parts in which the method divides every frame member; 1 leaves them whole.
+    pub fn member_parts(&self) -> usize {
+        let parts = match self {
+            Self::PDelta { options } => options.0.member_parts,
+            Self::PDeltaCombinations { options } => options.0.member_parts,
+            Self::Buckling { options } => options.0.member_parts,
+            _ => None,
+        };
+        parts.unwrap_or(1)
+    }
 }
 
 #[derive(Deserialize)]
@@ -86,6 +96,8 @@ pub(crate) struct Control {
 pub(crate) struct BucklingOptions {
     pub mode_count: usize,
     pub reference: Object<CaseFactor>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub member_parts: Option<usize>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -96,6 +108,8 @@ pub(crate) struct PDelta {
     pub max_iterations: usize,
     pub displacement_scale: f64,
     pub rotation_scale: f64,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub member_parts: Option<usize>,
 }
 /// Second order of every combination of the model, with the axial forces of each one.
 #[derive(Deserialize)]
@@ -103,6 +117,8 @@ pub(crate) struct PDelta {
 pub(crate) struct PDeltaCombinations {
     pub tolerance: f64,
     pub max_iterations: usize,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub member_parts: Option<usize>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

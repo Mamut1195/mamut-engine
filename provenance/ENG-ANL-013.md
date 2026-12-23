@@ -45,7 +45,7 @@ La iteración de `ENG-ANL-003` no converge con tracciones grandes, porque deja K
 
 Kg solo contiene axiles. Si la planta gira, los extremos de una viga se separan de lado una distancia Δ y su cortante V produce un momento V·Δ que no está en la ecuación. En el edificio anterior, con un giro de 0,0076 rad, el vuelco no cierra por 375 426,611 N·m, y la suma de V·Δ de todas las barras da 375 426,611 N·m: es todo lo que falta. Es un 0,5 % del momento de todas las cargas laterales, y un 3,8 % de su componente menor, sobre X, que es donde aparece. Tampoco entra la carga lateral por el acortamiento vertical.
 
-Una barra comprimida con carga en su longitud conserva el error de `ENG-ANL-008`, §4, y debe partirse.
+Una barra comprimida con carga en su longitud conserva el error de `ENG-ANL-008`, §4. `member_parts` la divide por dentro (`ENG-ELM-011`).
 
 ## 5. Coste
 

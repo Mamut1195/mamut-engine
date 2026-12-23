@@ -1,5 +1,6 @@
 //! Execution and serialization, without I/O.
 pub(crate) mod advanced;
+mod divide;
 pub(crate) mod geo;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
@@ -155,7 +156,10 @@ fn diagnostic(code: &'static str, severity: &'static str, cause: String) -> Diag
 
 pub(crate) struct Member {
     id: engine_core::MemberId,
+    // Both ends and then the joints.
     nodes: Vec<engine_core::NodeId>,
+    // Interior nodes of a divided member; the user does not know them.
+    joints: Vec<engine_model::Node>,
     variable: bool,
     dim: Dim,
     element: Arc<dyn Element>,
@@ -329,11 +333,14 @@ fn execute(
         seismic::apply(&mut execution.model, &seismic);
     }
     let model = &execution.model;
-    let members = build_members(&execution)?;
-    let model_for_system = temperature::model_for_system(model, &members, &execution.temperature)?;
+    divide::check(execution.member_parts())?;
+    let members = build_members(&execution, execution.member_parts())?;
+    let divided = divide::with_joints(model, &members);
+    let model_for_system =
+        temperature::model_for_system(&divided, &members, &execution.temperature)?;
     let shells = crate::shells::build(&execution)?;
     let stories = crate::stories::build(&execution)?;
-    let contributions = assemble_elements(model, &members, &shells)?;
+    let contributions = assemble_elements(&divided, &members, &shells)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
         Backend,
         model_for_system.as_ref(),
@@ -349,7 +356,7 @@ fn execute(
     if !shells.is_empty() {
         document["shells"] = crate::shells::identities(&execution.shells, &shells)?;
     }
-    method.run(MethodContext {
+    let solved = method.run(MethodContext {
         execution: &execution,
         members: &members,
         shells: &shells,
@@ -362,7 +369,8 @@ fn execute(
         document,
         total,
         cases: &[],
-    })?;
+    });
+    solved.map_err(|failure| divide::name_joints(failure, &members))?;
     if !stories.is_empty() {
         // After the method, which may take the mass from loads.
         let found = crate::stories::identities(&stories, &mut system, &mut || {
@@ -432,8 +440,10 @@ pub(crate) fn element_kinds() -> Vec<&'static str> {
         .collect()
 }
 
-fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
+/// Members and springs of the model, with every frame member in `parts` equal parts.
+fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Member>, Failure> {
     let model = &execution.model;
+    let mut divider = divide::Divider::new(model, parts);
     let map = DofMap::new(&model.nodes)?;
     let second_order = matches!(
         execution.analyses.first(),
@@ -443,7 +453,7 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
     for (m, beam) in model.members.iter().zip(&execution.elements) {
         let kind = &beam.kind;
         let orientation = &beam.orientation;
-        let build = || -> Result<Member, EngineError> {
+        let mut build = || -> Result<Member, EngineError> {
             let dimension = |id| {
                 model
                     .nodes
@@ -525,45 +535,75 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
                 .iter()
                 .map(|n| map.coordinates(*n))
                 .collect::<Result<Vec<_>, _>>()?;
-            let nodes = m.nodes.iter().copied().zip(coords).collect::<Vec<_>>();
-            let element: Box<dyn Element> = match execution.fibers.get(&m.section) {
-                Some(_) if dim != Dim::D2 => {
-                    return Err(EngineError::new(
-                        "ENG-E-0010",
-                        "frame2d.fiber requires D2 nodes.",
-                    ))
+            let nodes = m
+                .nodes
+                .iter()
+                .copied()
+                .zip(coords.iter().copied())
+                .collect::<Vec<_>>();
+            let untwisted = [&beam.release_i, &beam.release_j].iter().all(|release| {
+                matches!(
+                    release,
+                    Some(crate::extensions::Release::Spatial([true, ..]))
+                )
+            });
+            // One part of the member; only the first and the last one reach its ends.
+            let make = |first: bool, last: bool| -> Result<Box<dyn Element>, EngineError> {
+                let mut fields = fields.clone();
+                let mut offsets = beam.offsets;
+                for (reached, release, arm) in [(first, "release_i", 0), (last, "release_j", 1)] {
+                    if !reached {
+                        fields.remove(release);
+                        offsets[arm] = [0.0; 3];
+                    }
                 }
-                Some(fibers) => {
-                    let ends = [0, 1].map(|end| {
-                        let (node, arm) = (nodes[end].1, beam.offsets[end]);
-                        [node[0] + arm[0], node[1] + arm[1]]
-                    });
-                    let [dx, dy] = [0, 1].map(|axis| ends[1][axis] - ends[0][axis]);
-                    let length = engine_core::math::hypot(dx, dy);
-                    Box::new(fibers.bar(&execution.laws, second_order, length)?)
+                // The first part already leaves the member without torsion: with the last one
+                // released too, the joints between them would spin freely.
+                if untwisted && last && !first {
+                    if let Some(JsonValue::Array(released)) = fields.get_mut("release_j") {
+                        released[0] = JsonValue::Bool(false);
+                    }
                 }
-                None => {
-                    let factory = MEMBER_ELEMENTS
-                        .iter()
-                        .find(|(name, _)| *name == kind)
-                        .map(|(_, factory)| factory())
-                        .ok_or_else(|| {
-                            EngineError::new("ENG-E-0013", format!("Unsupported element {kind}"))
-                        })?;
-                    factory.build(
-                        &JsonValue::Object(fields),
-                        &ModelView { dim, nodes: &nodes },
-                    )?
-                }
+                let element: Box<dyn Element> = match execution.fibers.get(&m.section) {
+                    Some(_) if dim != Dim::D2 => {
+                        return Err(EngineError::new(
+                            "ENG-E-0010",
+                            "frame2d.fiber requires D2 nodes.",
+                        ))
+                    }
+                    Some(fibers) => {
+                        let ends = [0, 1].map(|end| {
+                            let (node, arm) = (nodes[end].1, beam.offsets[end]);
+                            [node[0] + arm[0], node[1] + arm[1]]
+                        });
+                        let [dx, dy] = [0, 1].map(|axis| ends[1][axis] - ends[0][axis]);
+                        let length = engine_core::math::hypot(dx, dy);
+                        Box::new(fibers.bar(&execution.laws, second_order, length)?)
+                    }
+                    None => {
+                        let factory = MEMBER_ELEMENTS
+                            .iter()
+                            .find(|(name, _)| *name == kind)
+                            .map(|(_, factory)| factory())
+                            .ok_or_else(|| {
+                                EngineError::new(
+                                    "ENG-E-0013",
+                                    format!("Unsupported element {kind}"),
+                                )
+                            })?;
+                        factory.build(
+                            &JsonValue::Object(fields),
+                            &ModelView { dim, nodes: &nodes },
+                        )?
+                    }
+                };
+                Ok(if offsets == [[0.0; 3]; 2] {
+                    element
+                } else {
+                    Box::new(engine_elements_frame::RigidOffsets::new(element, offsets)?)
+                })
             };
-            let element = if beam.offsets == [[0.0; 3]; 2] {
-                element
-            } else {
-                Box::new(engine_elements_frame::RigidOffsets::new(
-                    element,
-                    beam.offsets,
-                )?)
-            };
+            let (element, joints) = divider.build(kind, (dim, &coords), make)?;
             let mut loads: Vec<Vec<_>> = execution
                 .loads
                 .iter()
@@ -589,7 +629,12 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
             )?;
             Ok(Member {
                 id: m.id,
-                nodes: m.nodes.to_vec(),
+                nodes: m
+                    .nodes
+                    .into_iter()
+                    .chain(joints.iter().map(|n| n.id))
+                    .collect(),
+                joints,
                 variable: element.kind() == crate::fibers::KIND,
                 dim,
                 element: Arc::from(element),
@@ -612,6 +657,7 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
                 .iter()
                 .map(|&n| engine_core::NodeId(n))
                 .collect(),
+            joints: vec![],
             variable: spring.kind == "spring.nonlinear",
             dim,
             element: Arc::from(element),
@@ -795,11 +841,15 @@ fn anticipate_geometric(e: &input::Execution) -> Option<Vec<Diagnostic>> {
     ) {
         return None;
     }
-    let members = match build_members(e) {
+    if let Err(failure) = divide::check(e.member_parts()) {
+        return Some(failure.1);
+    }
+    let members = match build_members(e, e.member_parts()) {
         Err(failure) => return Some(failure.1),
         Ok(members) => members,
     };
-    let model_for_system = match temperature::model_for_system(&e.model, &members, &e.temperature) {
+    let model = divide::with_joints(&e.model, &members);
+    let model_for_system = match temperature::model_for_system(&model, &members, &e.temperature) {
         Err(error) => return Some(Failure::from(error).1),
         Ok(model) => model,
     };
@@ -807,7 +857,7 @@ fn anticipate_geometric(e: &input::Execution) -> Option<Vec<Diagnostic>> {
         Err(error) => return Some(Failure::from(error).1),
         Ok(shells) => shells,
     };
-    let contributions = match assemble_elements(&e.model, &members, &shells) {
+    let contributions = match assemble_elements(&model, &members, &shells) {
         Err(failure) => return Some(failure.1),
         Ok(contributions) => contributions,
     };
@@ -901,7 +951,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
                 || matches!(b.kind.as_str(), "frame2d.winkler" | "frame3d.winkler")
         })
     {
-        match build_members(e) {
+        match build_members(e, 1) {
             Err(failure) => diagnostics.extend(failure.1),
             Ok(members) if has_temperature => {
                 if let Err(error) = temperature::with_joint_forces(&e.model, &members) {

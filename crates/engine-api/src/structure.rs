@@ -316,6 +316,11 @@ fn components(values: [f64; 6]) -> Vec<Value> {
         .collect()
 }
 
+/// Parts of each frame member that keep the moment of a column within 0.1 % up to 0.3 times
+/// its Euler load, and its buckling load within 1 %.
+const P_DELTA_PARTS: usize = 2;
+const BUCKLING_PARTS: usize = 4;
+
 impl Structure {
     fn new(dim: Dim) -> Self {
         Self {
@@ -1114,7 +1119,8 @@ impl Structure {
     }
 
     /// P-Delta with a gravity and a lateral case, each with its factor. The
-    /// combination `pDelta` of the results has both together.
+    /// combination `pDelta` of the results has both together. Every frame member is divided
+    /// in two inside; for another number, [`Self::run`] takes `member_parts`.
     pub fn p_delta(
         &self,
         gravity: (&str, f64),
@@ -1124,23 +1130,28 @@ impl Structure {
             "gravity": {"case": gravity.0, "factor": gravity.1},
             "lateral": {"case": lateral.0, "factor": lateral.1},
             "tolerance": 1e-8, "max_iterations": 100,
-            "displacement_scale": 1.0, "rotation_scale": 1.0}}))
+            "displacement_scale": 1.0, "rotation_scale": 1.0,
+            "member_parts": P_DELTA_PARTS}}))
     }
 
     /// P-Delta of every combination of the structure, with all its loads at once and the
     /// axial forces that they cause together. [`Results::combination`] has each one.
     ///
-    /// Second-order results cannot be added: combine loads, never these results.
+    /// Second-order results cannot be added: combine loads, never these results. Every frame
+    /// member is divided in two inside, as in [`Self::p_delta`].
     /// Needs [`Self::allow_experimental`].
     pub fn p_delta_combinations(&self) -> Result<Results, AnalysisFault> {
         self.run(json!({"method": "pDeltaCombinations", "options": {
-            "tolerance": 1e-8, "max_iterations": 50}}))
+            "tolerance": 1e-8, "max_iterations": 50, "member_parts": P_DELTA_PARTS}}))
     }
 
-    /// The lowest `modes` factors that make the case buckle.
+    /// The lowest `modes` factors that make the case buckle. Every frame member is divided in
+    /// four inside, so a column can buckle between its nodes; for another number,
+    /// [`Self::run`] takes `member_parts`.
     /// Needs [`Self::allow_experimental`].
     pub fn buckling(&self, case: (&str, f64), modes: usize) -> Result<Results, AnalysisFault> {
         self.run(json!({"method": "buckling.linear", "options": {
-            "mode_count": modes, "reference": {"case": case.0, "factor": case.1}}}))
+            "mode_count": modes, "reference": {"case": case.0, "factor": case.1},
+            "member_parts": BUCKLING_PARTS}}))
     }
 }

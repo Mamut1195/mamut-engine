@@ -36,6 +36,7 @@ from .structure import Structure as Structure
 from .units import UnitsWarning as UnitsWarning
 from .views import (
     BucklingMode as BucklingMode,
+    MemberShape as MemberShape,
     CaseResults as CaseResults,
     Drift as Drift,
     DriftRange as DriftRange,
@@ -56,6 +57,7 @@ from .views import (
     StoryPoints as StoryPoints,
     StoryResults as StoryResults,
     StoryStiffness as StoryStiffness,
+    ShapePoint as ShapePoint,
     StoryTorsion as StoryTorsion,
     TimeHistory as TimeHistory,
 )
@@ -76,7 +78,7 @@ __all__ = [
     "FiberState", "MemberHistory", "NodeHistory", "NodeResults", "PushoverCurve",
     "PushoverPoint", "ShellResults", "TimeHistory", "Drift", "DriftRange", "GroupResults",
     "SeismicForces", "Story", "StoryForce", "StoryPoints", "StoryResults", "StoryStiffness",
-    "StoryTorsion",
+    "StoryTorsion", "MemberShape", "ShapePoint",
     "UnitsWarning",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",

@@ -11,6 +11,7 @@ use engine_assembly::GeometricProducer;
 use engine_contracts::{MassKind, MemberLoad};
 use engine_core::{DofIndex, MemberId, NodeId};
 use engine_elements_truss::LinearTruss;
+use std::collections::BTreeSet;
 
 fn invalid(message: impl Into<String>) -> Failure {
     ApiError::InvalidInput(message.into()).into()
@@ -334,7 +335,16 @@ pub(super) fn second_order_results(
             check_cancel(cancel)
         });
     cancel.check()?;
-    Ok(recovered?)
+    let mut recovered = recovered?;
+    let joints = joints(members);
+    recovered.nodes.retain(|n| !joints.contains(&n.id));
+    Ok(recovered)
+}
+
+/// Interior nodes of the divided members, which no result reports as nodes.
+fn joints(members: &[Member]) -> BTreeSet<NodeId> {
+    let joints = members.iter().flat_map(|m| &m.joints);
+    joints.map(|n| n.id).collect()
 }
 
 /// Same `API-E-INPUT` diagnostic `run` returns unless the job has one analysis.
@@ -528,7 +538,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         .as_ref()
         .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta has no displacements"))?;
     document["cases"] = json!([{"case":o.lateral.0.case,"factor":o.lateral.0.factor,
-        "nodes":nodes(system, global, &result.reactions, false)?,"members":[]}]);
+        "nodes":without(&joints(members), nodes(system, global, &result.reactions, false)?),"members":[]}]);
     let state = result
         .state()
         .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta has no displacements"))?;
@@ -594,17 +604,24 @@ pub(crate) fn buckling(context: MethodContext<'_>) -> Result<(), Failure> {
         let completed = (3 + reported).min(total.saturating_sub(1));
         checkpoint(cancel, progress, "buckling", completed, total)
     })?;
+    let joints = joints(members);
     let modes = result
         .modes
         .iter()
         .enumerate()
         .map(|(index, mode)| {
-            Ok(json!({
+            let shape = nodes(system, &mode.global_shape, &[], true)?;
+            let mut found = json!({
                 "mode": index + 1,
                 "eigenvalue": mode.eigenvalue,
                 "normalization": "negative_kg",
-                "shape": nodes(system, &mode.global_shape, &[], true)?,
-            }))
+                "shape": without(&joints, shape),
+            });
+            let members = super::divide::shapes(members, system, &mode.global_shape)?;
+            if !members.is_empty() {
+                found["members"] = json!(members);
+            }
+            Ok(found)
         })
         .collect::<Result<Vec<_>, Failure>>()?;
     document["buckling"] = json!({
@@ -1038,6 +1055,15 @@ fn table(t: &Table) -> Result<spectrum::TabulatedSpectrum, Failure> {
             _ => return Err(invalid("Invalid extrapolation")),
         },
     )?)
+}
+fn without(joints: &BTreeSet<NodeId>, mut nodes: Vec<Value>) -> Vec<Value> {
+    if !joints.is_empty() {
+        nodes.retain(|n| {
+            let id = n["id"].as_u64().and_then(|id| u32::try_from(id).ok());
+            id.is_none_or(|id| !joints.contains(&NodeId(id)))
+        });
+    }
+    nodes
 }
 fn nodes(
     system: &LinearSystem<Backend>,

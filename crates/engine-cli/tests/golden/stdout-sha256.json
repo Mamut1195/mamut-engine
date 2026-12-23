@@ -156,6 +156,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-member-parts-run",
+      "bytes": 5595,
+      "sha256": "330e3820e65f9b454bd3eae5a75701ff2ca254f2e749d46fb93ce8731ea1c75c"
+    },
+    {
+      "name": "input-member-parts-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-modal-single-dof-run",
       "bytes": 2255,
       "sha256": "948eae710839c2543c6163d84eb9181eb04964f0f4b26871e4821fbb1548468c"

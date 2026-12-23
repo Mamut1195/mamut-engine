@@ -373,6 +373,9 @@ fn result_rows(e: &Execution) -> usize {
             let count = options.0.mode_count.saturating_mul(directions);
             modes(count).max((directions + 1).saturating_mul(case))
         }
+        // With joints, a mode also has the shape inside the members.
+        Some(Analysis::Buckling { options }) if e.member_parts() > 1 => modes(options.0.mode_count)
+            .saturating_add(e.model.members.len().saturating_mul(options.0.mode_count)),
         Some(Analysis::Buckling { options }) => modes(options.0.mode_count),
         // Gravity, peak, and final states.
         Some(Analysis::Pushover { options }) => {

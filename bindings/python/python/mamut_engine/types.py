@@ -231,10 +231,14 @@ class InputTerm(TypedDict):
     case: str
     factor: float
 
-class InputBuckling_options(TypedDict):
+class InputBuckling_optionsRequired(TypedDict):
     """Campos requeridos del contrato InputBuckling_options."""
     mode_count: int
     reference: InputTerm
+
+class InputBuckling_options(InputBuckling_optionsRequired, total=False):
+    """Campos opcionales, sin valores físicos implícitos."""
+    member_parts: Literal[1, 2, 4, 8]
 
 InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis"
 
@@ -289,7 +293,7 @@ class InputMassSource(InputMassSourceRequired, total=False):
     """Campos opcionales, sin valores físicos implícitos."""
     additional_cases: list[InputMass_case]
 
-class InputPDeltaOptions(TypedDict):
+class InputPDeltaOptionsRequired(TypedDict):
     """Campos requeridos del contrato InputPDeltaOptions."""
     gravity: InputTerm
     lateral: InputTerm
@@ -297,6 +301,10 @@ class InputPDeltaOptions(TypedDict):
     max_iterations: int
     displacement_scale: float
     rotation_scale: float
+
+class InputPDeltaOptions(InputPDeltaOptionsRequired, total=False):
+    """Campos opcionales, sin valores físicos implícitos."""
+    member_parts: Literal[1, 2, 4, 8]
 
 class InputModalOptionsRequired(TypedDict):
     """Campos requeridos del contrato InputModalOptions."""
@@ -351,10 +359,14 @@ class PDeltaAnalysis(TypedDict):
     method: Literal['pDelta']
     options: InputPDeltaOptions
 
-class InputP_delta_combinations_options(TypedDict):
+class InputP_delta_combinations_optionsRequired(TypedDict):
     """Campos requeridos del contrato InputP_delta_combinations_options."""
     tolerance: float
     max_iterations: int
+
+class InputP_delta_combinations_options(InputP_delta_combinations_optionsRequired, total=False):
+    """Campos opcionales, sin valores físicos implícitos."""
+    member_parts: Literal[1, 2, 4, 8]
 
 class PDeltaCombinationsAnalysis(TypedDict):
     """Selección explícita del análisis pDeltaCombinations."""
@@ -999,12 +1011,26 @@ class Consolidation1dAnalysis(TypedDict):
     method: Literal["consolidation1d"]
     options: InputConsolidation_options
 
-class ResultBuckling_mode(TypedDict):
+class ResultShape_point(TypedDict):
+    """Movimiento de una sección interior de una barra."""
+    position: float
+    displacements: list[float]
+
+class ResultMember_shape(TypedDict):
+    """Forma de una barra entre sus nudos."""
+    id: int
+    points: list[ResultShape_point]
+
+class ResultBuckling_modeRequired(TypedDict):
     """Un factor de K + lambda Kg = 0 y su forma global."""
     mode: int
     eigenvalue: float
     normalization: Literal["negative_kg"]
     shape: list[ResultNode]
+
+class ResultBuckling_mode(ResultBuckling_modeRequired, total=False):
+    """Solo con member_parts mayor que 1."""
+    members: list[ResultMember_shape]
 
 class ResultBuckling_result(TypedDict):
     """Factores finitos más bajos. La página de Timoshenko-Gere sigue desconocida."""

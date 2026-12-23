@@ -558,8 +558,12 @@ P-Delta de cada combinación del modelo, con los axiles de todas sus cargas
 (`provenance/ENG-ANL-013.md`):
 
 ```json
-{"method":"pDeltaCombinations","options":{"tolerance":1e-8,"max_iterations":50}}
+{"method":"pDeltaCombinations","options":{"tolerance":1e-8,"max_iterations":50,"member_parts":2}}
 ```
+
+`member_parts`, opcional también en `pDelta` y `buckling.linear`, divide por dentro cada
+barra de pórtico en 1, 2, 4 u 8 partes. Los resultados conservan los nudos y barras del
+modelo (`provenance/ENG-ELM-011.md`).
 
 En `pDelta` se registra `geometric_producer` de cada elemento. Kg se congela usando los
 axiales del caso de gravedad; no se actualizan materiales/ejes ni axiales por

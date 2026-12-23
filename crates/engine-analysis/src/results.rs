@@ -1087,7 +1087,9 @@ fn recover_output(
     stations: &[Real],
 ) -> EResult<ElementOutput> {
     let output = m.element.recover(ctx, u, m.committed, loads, stations)?;
-    if output.end_forces_local.len() != u.len() || output.stations.len() != stations.len() {
+    if output.end_forces_local.len() != end_actions(m.element)
+        || output.stations.len() != stations.len()
+    {
         return Err(error("ENG-E-0012", "Inconsistent element recovery size."));
     }
     finite(&output.end_forces_local)?;
@@ -1102,6 +1104,11 @@ fn recover_output(
         }
     }
     Ok(output)
+}
+
+/// Length of the end actions: the joints inside a member have none.
+fn end_actions(element: &dyn Element) -> usize {
+    (element.n_nodes() - element.joints().len()) * element.dofs_per_node().len()
 }
 
 /// `force += matrix u`.
@@ -1135,7 +1142,7 @@ fn second_order_output(
         .geometric_recover(ctx, reference, u, m.committed, stations)?
         .ok_or_else(no_geometric)?;
     let added = geometric.added;
-    output_size(added.end_forces_local.len(), u.len())?;
+    output_size(added.end_forces_local.len(), end_actions(m.element))?;
     output_size(added.stations.len(), stations.len())?;
     output_size(geometric.inclined_axial.len(), stations.len())?;
     for (sum, value) in output
@@ -1195,7 +1202,8 @@ fn turning_stations(
     loads: &[MemberLoad],
     recover: impl Fn(&[Real]) -> EResult<Sampled>,
 ) -> EResult<Vec<Real>> {
-    let mut breaks = Vec::new();
+    // The deflection that the axial force acts on changes its expression at the joints.
+    let mut breaks = element.joints();
     for load in loads {
         match *load {
             MemberLoad::Uniform { .. }

@@ -160,7 +160,7 @@ pub(crate) fn resolve(e: &Execution, amplify: Option<&CancelToken>) -> Result<Re
         return Ok(vec![]);
     }
     let model = &e.model;
-    let members = build_members(e)?;
+    let members = build_members(e, 1)?;
     let shells = crate::shells::build(e)?;
     let contributions = assemble_elements(model, &members, &shells)?;
     let map = DofMap::new(&model.nodes)?;

@@ -43,7 +43,7 @@ for (const required of [
   'frame3d-sparse-static', 'frame3d-sparse-modal', 'shell-wall-slab', 'time-history',
   'pushover-column', 'stories-building', 'area-loads',
   'spectrum-building', 'seismic-building', 'spectrum-torsion',
-  'p-delta-combinations',
+  'p-delta-combinations', 'member-parts',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }
