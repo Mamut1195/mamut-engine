@@ -762,6 +762,24 @@ analysis, see `trusses` in 7.5. The result is the largest factor of the load for
 set of forces is in equilibrium and exceeds no bar. `fixed` loads, such as gravity, do not grow with
 the factor. For an earthquake, check both senses. Derivation and limits: [ENG-SEC-009](../provenance/ENG-SEC-009.md).
 
+### 7.4.2. Bars of a slab
+
+A shell gives `Mx`, `My`, and the torsion `Mxy`, and the bars of a slab only bend along themselves.
+`engine_design::slab` in Rust and `mamut_engine.slabs` in Python give the moment that the bars of each
+face need, per meter, with the least steel (Wood and Armer), for two directions at any angle:
+
+```python
+from mamut_engine import slabs
+
+slabs.Mesh().required(mx=10e3, my=-8e3, mxy=3e3)
+# FaceMoments(positive=(11125.0, 0.0), negative=(0.0, 8900.0))
+```
+
+Angles go from local x of the shell toward y, and `positive` is the face of its +z normal.
+`utilization` compares given bars. In-plane forces and shear are not included, and the moment of the
+bars comes from a section 1 m wide. Derivation and limits:
+[ENG-SEC-010](../provenance/ENG-SEC-010.md).
+
 ### 7.5. Concrete design of the members of a structure
 
 `concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It

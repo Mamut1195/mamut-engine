@@ -187,7 +187,7 @@ units.convert(250, "kgf/cm2", "MPa")   # 24.516625
   `°C` o `°F` es un cambio, no una temperatura.
 - El motor calcula siempre en SI. `s.model()`, `s.run(analysis)`, `results.to_json()`,
   `to_dict()`, `to_arrays()`, `to_numpy()` y `data` usan SI con cualquier sistema.
-- `elements`, `materials`, `sections`, `shear`, `struts` y `linalg` no convierten: use unidades de una misma fila de la
+- `elements`, `materials`, `sections`, `shear`, `slabs`, `struts` y `linalg` no convierten: use unidades de una misma fila de la
   tabla, o `units.read("200 GPa", "stress")`. `concrete_kent_park` y
   `moment_curvature` exigen SI, y `soils`, kN y m.
 
@@ -204,6 +204,7 @@ carga en kN en lugar de N no se puede detectar: es una carga pequeña válida.
 | `mamut_engine.materials` | Leyes uniaxiales con historia y momento-curvatura de secciones de hormigón armado |
 | `mamut_engine.sections` | Secciones de hormigón armado de cualquier forma, con varios hormigones y aceros: resistencia a N, My y Mz, tensiones y fisuras en servicio. Las curvas, límites y factores los da quien llama |
 | `mamut_engine.shear` | Resistencia a cortante, en una o dos direcciones, y torsión con estribos, todo a la vez |
+| `mamut_engine.slabs` | Momentos que piden las barras de una losa en dos direcciones, con la torsión, y uso de unas barras dadas |
 | `mamut_engine.struts` | Bielas y tirantes: mayor carga de una celosía plana, dada o propuesta, con sus nudos, para muros bajos, vigas de acople cortas y de gran canto |
 | `mamut_engine.soils` | Tensiones verticales y consolidación en una dimensión |
 | `mamut_engine.linalg` | Sistemas simétricos dispersos y modos de K v = w M v |

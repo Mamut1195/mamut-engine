@@ -11,7 +11,8 @@
 //! gives the strength to shear and torsion of their webs. [`member`] turns the curvatures of a
 //! member into deflections and adds the moments of a slender one. [`capacity`] gives the shear of
 //! members and joints whose neighbors have yielded. [`struts`] gives the
-//! strength of deep parts, such as low walls, as a truss.
+//! strength of deep parts, such as low walls, as a truss. [`slab`] gives the bars that a slab
+//! needs for its moments and torsion.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
@@ -20,6 +21,7 @@ pub mod capacity;
 pub mod member;
 pub mod section;
 pub mod shear;
+pub mod slab;
 pub mod struts;
 
 fn invalid(message: impl Into<String>) -> EngineError {

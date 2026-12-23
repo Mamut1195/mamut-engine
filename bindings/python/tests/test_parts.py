@@ -4,7 +4,9 @@ import typing
 import unittest
 
 import mamut_engine as engine
-from mamut_engine import elements, linalg, materials, member, sections, shear, soils, struts, units
+from mamut_engine import (
+    elements, linalg, materials, member, sections, shear, slabs, soils, struts, units,
+)
 
 
 def entries(dense):
@@ -226,6 +228,35 @@ class PartsTest(unittest.TestCase):
             struts.Truss(low.nodes, low.bars, low.supports).strength({"c": (0, 1)})
         self.close(struts.strut_width(bearing=0.4, tie_height=0.2, angle=math.pi / 6),
                    0.2 + 0.1 * math.sqrt(3))
+
+    def test_slab_bars(self):
+        """Losa en voladizo, con los ejes de las láminas girados y sin girar."""
+        needed = slabs.Mesh().required(10, -8, 3)
+        self.assertEqual(needed, slabs.FaceMoments((11.125, 0), (0, 8.9)))
+        self.close(slabs.Mesh().utilization(10, -8, 3, needed), 1)
+        self.assertIsNone(slabs.Mesh().utilization(0, 0, 1, slabs.FaceMoments((9, 9), (0, 0))))
+
+        def shell(turn):
+            s = engine.Structure()
+            s.material("c", E=25e9, G=10e9)
+            for i in range(3):
+                for j in range(3):
+                    s.node(1 + i + 3 * j, (i, j, 0))
+            axis = (math.cos(turn), math.sin(turn), 0)
+            for n, first in enumerate((1, 2, 4, 5)):
+                s.shell(11 + n, (first, first + 1, first + 4, first + 3), 0.2, "c", axis=axis)
+            for node in (1, 4, 7):
+                s.fixed(node)
+            s.node_load("P", 9, fz=-10e3)
+            return s.static_linear().case("P").shell(12).points[0][3:6]
+
+        # Barras a 0,3 y 1,5 rad de X, vistas desde los dos ejes.
+        straight = slabs.Mesh((0.3, 1.5)).required(*shell(0))
+        turned = slabs.Mesh((0.3 - math.pi / 6, 1.5 - math.pi / 6)).required(*shell(math.pi / 6))
+        self.assertGreater(max(straight.negative), 500)
+        for a, b in zip(straight.positive + straight.negative,
+                        turned.positive + turned.negative):
+            self.assertAlmostEqual(a, b, delta=1e-6)
 
     def test_shear_and_torsion(self):
         """Celosía con cot 2: una fisura sobre un brazo de 0,5 m mide 1 m y cruza 10 estribos."""

@@ -172,6 +172,13 @@ def truss_strength(truss: _Truss, fixed: _NodeForces, load: _NodeForces,
                    ) -> tuple[float, list[float], list[list[float]], list[float]] | None: ...
 def truss_strut_width(bearing: float, tie: float, angle: float) -> float: ...
 
+_SlabMoments = tuple[float, float, float]
+_FaceMoments = tuple[list[float], list[float]]
+
+def slab_required(angles: list[float], moments: _SlabMoments) -> _FaceMoments: ...
+def slab_utilization(angles: list[float], moments: _SlabMoments,
+                     bars: _FaceMoments) -> float | None: ...
+
 _Struts = tuple[float, float]
 _Stirrups = tuple[float, int, float, float]
 _Web = tuple[float, float, float, _Struts]
