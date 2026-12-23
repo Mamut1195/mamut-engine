@@ -63,6 +63,14 @@ impl Concrete {
         Ok(Self(Curve::Points(polyline(points)?)))
     }
 
+    /// Proportional to strain with modulus `e`, for service loads.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for a modulus that is not finite and positive.
+    pub fn linear(e: Real) -> EResult<Self> {
+        Self::points(&[(1.0, positive(e, "concrete modulus (Pa)")?)])
+    }
+
     /// Stress at a compression strain, Pa; `top` is that of the most compressed face.
     pub(super) fn stress(&self, strain: Real, top: Real) -> Real {
         if strain <= 0.0 {
@@ -107,12 +115,49 @@ impl Concrete {
         }
     }
 
-    /// Largest sudden change of stress, Pa.
-    pub(super) fn jump(&self) -> Real {
-        match self.0 {
-            Curve::Block { stress, .. } => stress,
-            _ => 0.0,
+    /// Slope of the curve at a compression strain, Pa; at zero, that of the start.
+    pub(super) fn tangent(&self, strain: Real) -> Real {
+        if strain < 0.0 {
+            return 0.0;
         }
+        match &self.0 {
+            Curve::Block { .. } => 0.0,
+            Curve::Parabola {
+                strength,
+                peak,
+                exponent,
+            } => {
+                let rest = 1.0 - strain / peak;
+                if rest <= 0.0 {
+                    0.0
+                } else {
+                    strength * exponent / peak * math::powf(rest, exponent - 1.0)
+                }
+            }
+            Curve::Points(points) => slope(points, strain),
+        }
+    }
+
+    /// Stress and depth ratio of a block, the only curve that is not a function of strain.
+    pub(super) fn as_block(&self) -> Option<(Real, Real)> {
+        match self.0 {
+            Curve::Block {
+                stress,
+                depth_ratio,
+            } => Some((stress, depth_ratio)),
+            _ => None,
+        }
+    }
+
+    /// Largest stress between zero and a compression strain, Pa.
+    pub(super) fn peak_stress(&self, strain: Real) -> Real {
+        let passed = |p: &&[Real; 2]| p[0] <= strain;
+        let points = match &self.0 {
+            Curve::Points(points) => points.as_slice(),
+            _ => &[],
+        };
+        let largest = points.iter().filter(passed).map(|p| p[1]);
+        largest.fold(self.stress(strain, strain), Real::max)
     }
 
     /// Peak strain of a rise that is not a polynomial.
@@ -146,6 +191,18 @@ impl Steel {
         Ok(Self(polyline(points)?))
     }
 
+    /// Proportional to strain with modulus `e`, for service loads.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for a modulus that is not finite and positive.
+    pub fn linear(e: Real) -> EResult<Self> {
+        Self::points(&[(1.0, positive(e, "steel modulus (Pa)")?)])
+    }
+
+    pub(super) fn tangent(&self, strain: Real) -> Real {
+        slope(&self.0, strain.abs())
+    }
+
     pub(super) fn stress(&self, strain: Real) -> Real {
         let stress = interpolate(&self.0, strain.abs());
         if strain < 0.0 {
@@ -173,6 +230,14 @@ fn polyline(points: &[(Real, Real)]) -> EResult<Vec<[Real; 2]>> {
         return Err(invalid("Material curve: it needs some stress."));
     }
     Ok(line)
+}
+
+fn slope(line: &[[Real; 2]], strain: Real) -> Real {
+    let after = line.iter().position(|p| p[0] > strain);
+    after.map_or(0.0, |i| {
+        let ([x0, y0], [x1, y1]) = (line[i.max(1) - 1], line[i.max(1)]);
+        (y1 - y0) / (x1 - x0)
+    })
 }
 
 fn interpolate(line: &[[Real; 2]], strain: Real) -> Real {

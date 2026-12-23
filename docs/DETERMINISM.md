@@ -434,6 +434,9 @@ change. The static loads of `time-history` are solved once and then multiplied b
 which changes its last digits. The other 25 hashes remain identical. Same versions and checks
 as MAM-67, now with 29 cases.
 
+MAM-1055, 2026-12-23: `concrete-sections` is added. The other 29 hashes remain identical.
+Same versions and checks as MAM-67, now with 30 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -464,6 +467,7 @@ native/wasm and debug/release:
 | p-delta-combinations | `44a2e0f7d2d08d6ecd0768e52455d0ac1457af45ee7ff438aab102c8fdd3035e` |
 | member-parts | `5892f0a552b4fc5455c8a5a63eab6c0dbdc4627b78f4a21103979551145916ff` |
 | spectrum-gravity | `a6956cb4787650595548e2c6079db04c2ea5193b3b163415157940fe1a89e532` |
+| concrete-sections | `97efaef191ea37cb9dfb24bcbe5d2f89bf6f54306688a885134efeac788d6853` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

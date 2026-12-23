@@ -117,6 +117,7 @@ La consulta local durante esta tarea informa:
 | `nonlinearStatic` | **Experimental** |
 | `soilProfile` | **Experimental** |
 | `consolidation1d` | **Experimental** |
+| `concreteSections` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

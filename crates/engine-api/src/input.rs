@@ -345,6 +345,23 @@ pub(crate) struct Execution {
 }
 
 impl Execution {
+    /// Whether the model has any part, case, or combination; some methods need none.
+    pub fn has_structure(&self) -> bool {
+        let m = &self.model;
+        !(m.nodes.is_empty()
+            && m.members.is_empty()
+            && m.sections.is_empty()
+            && m.laws.is_empty()
+            && m.supports.is_empty()
+            && m.masses.is_empty()
+            && m.cases.is_empty()
+            && m.combinations.is_empty()
+            && self.prescribed.is_empty()
+            && self.diaphragms.is_empty()
+            && self.springs.is_empty()
+            && self.shells.is_empty())
+    }
+
     /// Parts of every frame member in the system that the analysis solves.
     pub fn member_parts(&self) -> usize {
         self.analyses.first().map_or(1, Analysis::member_parts)

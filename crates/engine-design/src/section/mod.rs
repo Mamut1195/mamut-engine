@@ -1,8 +1,9 @@
 //! Reinforced concrete sections of any shape under axial force and biaxial bending.
 //!
 //! Each file has one job: [`Shape`] and [`Bar`] are the geometry, [`Concrete`] and [`Steel`]
-//! the material curves, [`StrainLimits`] says where strength is reached, [`Reduction`] how it
-//! is reduced, and [`SectionStrength`] joins them.
+//! the material curves, and [`Section`] joins them. [`StrainLimits`] says where strength is
+//! reached and [`Reduction`] how it is reduced; [`SectionStrength`] applies both to a section.
+//! [`ServiceState`] is the cracked section under given forces.
 //!
 //! Axes are those of the bars in the analysis: local y and z, with
 //! `ε = ε0 + κy z − κz y`, `My = ∫ z σ dA`, and `Mz = −∫ y σ dA`. Forces are always
@@ -11,11 +12,13 @@
 //! ```
 //! use engine_design::section::*;
 //! // Illustrative materials: they are not those of any code.
+//! let section = Section::new(Shape::rectangle(0.4, 0.6)?, Concrete::block(25e6, 0.8)?)
+//!     .with_bars(
+//!         Bar::rectangle(0.4, 0.6, 0.06, 3, 4, 500e-6)?,
+//!         Steel::elastic_plastic(200e9, 420e6)?,
+//!     )?;
 //! let strength = SectionStrength::new(
-//!     Shape::rectangle(0.4, 0.6)?,
-//!     Bar::rectangle(0.4, 0.6, 0.06, 3, 4, 500e-6)?,
-//!     Concrete::block(25e6, 0.8)?,
-//!     Steel::elastic_plastic(200e9, 420e6)?,
+//!     section,
 //!     StrainLimits { crushing: 0.003, uniform: None, steel: None },
 //!     Reduction::none(),
 //! )?;
@@ -27,11 +30,15 @@
 mod integral;
 mod limits;
 mod material;
+mod parts;
 mod root;
+mod service;
 mod shape;
 mod strength;
 
 pub use limits::{Reduction, StrainLimits};
 pub use material::{Concrete, Steel};
+pub use parts::Section;
+pub use service::{CrackWidth, ServiceState};
 pub use shape::{Bar, Properties, Shape};
 pub use strength::{SectionStrength, StrengthPoint};

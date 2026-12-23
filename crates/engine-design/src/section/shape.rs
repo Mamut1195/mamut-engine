@@ -109,6 +109,30 @@ fn turn(a: [Real; 2], b: [Real; 2], c: [Real; 2]) -> Real {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
 
+fn distance(a: [Real; 2], b: [Real; 2]) -> Real {
+    math::hypot(b[0] - a[0], b[1] - a[1])
+}
+
+/// Whether two sides cross away from their ends. Touching within rounding does not count.
+fn cross(a: [Real; 2], b: [Real; 2], c: [Real; 2], d: [Real; 2]) -> bool {
+    let (long, other) = (distance(a, b), distance(c, d));
+    let apart = |p: Real, q: Real, side: Real| {
+        let least = 1e-12 * side * (long + other);
+        (p > least && q < -least) || (p < -least && q > least)
+    };
+    apart(turn(a, b, c), turn(a, b, d), long) && apart(turn(c, d, a), turn(c, d, b), other)
+}
+
+fn on_side(points: &[[Real; 2]], p: [Real; 2]) -> bool {
+    edges(points).any(|(a, b)| {
+        let length = distance(a, b);
+        let along = (p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1]);
+        turn(a, b, p).abs() <= 1e-12 * length * length
+            && along >= -1e-12 * length * length
+            && along <= (1.0 + 1e-12) * length * length
+    })
+}
+
 fn edges(points: &[[Real; 2]]) -> impl Iterator<Item = ([Real; 2], [Real; 2])> + '_ {
     let next = points.iter().cycle().skip(1);
     points.iter().copied().zip(next.copied())
@@ -195,10 +219,116 @@ impl Shape {
     /// The same shape with the origin at its centroid, where the analysis puts the bar axis.
     pub fn centered(mut self) -> Self {
         let [y, z] = self.properties().centroid;
-        for point in self.loops.iter_mut().flatten() {
-            *point = [point[0] - y, point[1] - z];
-        }
+        self.shift([-y, -z]);
         self
+    }
+
+    pub(super) fn shift(&mut self, by: [Real; 2]) {
+        for point in self.loops.iter_mut().flatten() {
+            *point = [point[0] + by[0], point[1] + by[1]];
+        }
+    }
+
+    /// Whether all of `other` is concrete of this shape; sides may touch.
+    pub(super) fn holds(&self, other: &Self) -> bool {
+        let covers_hole = self.loops[1..].iter().any(|hole| {
+            let mut hole = hole.clone();
+            hole.reverse();
+            other.overlaps(&Self { loops: vec![hole] })
+        });
+        !self.crosses(other)
+            && !covers_hole
+            && other.samples().all(|p| {
+                let out = |l: &Vec<[Real; 2]>| !on_side(l, p) && !inside(l, p);
+                !out(&self.loops[0])
+            })
+    }
+
+    /// Whether the two shapes share some area.
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        let within = |a: &Self, b: &Self| {
+            a.samples()
+                .chain([a.interior()])
+                .any(|p| b.contains(p) && !b.loops.iter().any(|l| on_side(l, p)))
+        };
+        self.crosses(other) || within(self, other) || within(other, self)
+    }
+
+    fn crosses(&self, other: &Self) -> bool {
+        self.edges()
+            .any(|(a, b)| other.edges().any(|(c, d)| cross(a, b, c, d)))
+    }
+
+    /// Corners and middles of the sides.
+    fn samples(&self) -> impl Iterator<Item = [Real; 2]> + '_ {
+        self.edges()
+            .flat_map(|(a, b)| [a, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]])
+    }
+
+    /// Some point strictly inside: the middle of the widest chord at a height without corners.
+    fn interior(&self) -> [Real; 2] {
+        let mut heights: Vec<_> = self.loops.iter().flatten().map(|p| p[1]).collect();
+        heights.sort_by(Real::total_cmp);
+        let gap = heights
+            .windows(2)
+            .max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])));
+        let z = gap.map_or(0.0, |g| (g[0] + g[1]) / 2.0);
+        let mut chord: Vec<_> = self
+            .edges()
+            .filter(|(a, b)| (a[1] > z) != (b[1] > z))
+            .map(|(a, b)| a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+            .collect();
+        chord.sort_by(Real::total_cmp);
+        let widest = chord
+            .chunks_exact(2)
+            .max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])));
+        [widest.map_or(0.0, |c| (c[0] + c[1]) / 2.0), z]
+    }
+
+    /// Area and perimeter inside the line at `depth` from the outline, without its holes.
+    ///
+    /// `None` when the outline is too narrow for that line.
+    pub(crate) fn inset(&self, depth: Real) -> Option<(Real, Real)> {
+        let mut points = self.loops[0].clone();
+        // Corners in a straight line have no meeting point.
+        loop {
+            let n = points.len();
+            let flat = (0..n).find(|&i| {
+                let (a, b, c) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+                let size = distance(a, b) * distance(b, c);
+                turn(a, b, c).abs() <= 1e-12 * size
+            });
+            match flat {
+                Some(i) if n > 3 => points.remove(i),
+                _ => break,
+            };
+        }
+        let n = points.len();
+        let normal = |i: usize| {
+            let (a, b) = (points[i % n], points[(i + 1) % n]);
+            let length = distance(a, b);
+            [(a[1] - b[1]) / length, (b[0] - a[0]) / length]
+        };
+        let line: Vec<_> = (0..n)
+            .map(|i| {
+                let ([a, b], [c, d]) = (normal(i + n - 1), normal(i));
+                let shift = depth / (1.0 + a * c + b * d);
+                [
+                    points[i][0] + shift * (a + c),
+                    points[i][1] + shift * (b + d),
+                ]
+            })
+            .collect();
+        // Every side keeps its direction, and the line does not cross itself or the outline.
+        let kept = edges(&points).zip(edges(&line)).all(|((a, b), (c, d))| {
+            (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) > 0.0
+        });
+        let line = Self::polygon(line).ok()?;
+        if !kept || line.crosses(self) {
+            return None;
+        }
+        let perimeter = line.edges().map(|(a, b)| distance(a, b)).sum();
+        Some((line.properties().area, perimeter))
     }
 
     /// Whether a point is in the concrete, outside the holes.
@@ -267,9 +397,7 @@ impl Shape {
         let all: Vec<_> = self.edges().collect();
         for (i, (a, b)) in all.iter().enumerate() {
             for (c, d) in &all[i + 1..] {
-                if turn(*a, *b, *c) * turn(*a, *b, *d) < 0.0
-                    && turn(*c, *d, *a) * turn(*c, *d, *b) < 0.0
-                {
+                if cross(*a, *b, *c, *d) {
                     return Err(invalid("The sides of a section cannot cross."));
                 }
             }

@@ -181,6 +181,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | consolidation_layer | [[analysis.layers]], consolidation1d | D | thickness_m y elements obligatorios en el esquema; cv_m2_s, mv_per_kpa y k_m_s conservan geo_parameter y exigencias del motor. |
 | consolidation_load | [[analysis.history]] | D | time_s obligatorio en esquema; delta_stress_kpa conserva geo_parameter. Sin incremento de tensión inventado. |
 | consolidation_options | [analysis], consolidation1d | R | Se aplana options; layers, drainage, history, output_times_s, theta, max_step_s obligatorios. water_unit_weight_kn_m3 mantiene geo_parameter. |
+| concrete_sections_options | [analysis], concreteSections | R | Se aplana options; concretes y sections obligatorios. Lo demás conserva los nombres y el anidamiento de JSON: las listas de tablas llevan encabezado, como [[analysis.sections.strength.demands]], y las tablas sin listas van en línea. |
 | buckling_options | [analysis], buckling.linear | R | Se aplana options; mode_count y reference obligatorios. reference es {case,factor} de un caso existente. mode_count es entero 0..16384. No se inventa factor. member_parts es opcional. |
 
 Los rechazos adicionales de esta representación incluyen el límite de id,
@@ -274,10 +275,11 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | timeHistory | method, mode_count, mass_kind, damping, time_step, motions, history_nodes, history_members, static_loads, mass_source | mode_count*, mass_kind*, damping*, time_step*, motions*, history_nodes*. |
 | soilProfile | method, layers, depths_m, groundwater_depth_m, water_unit_weight_kn_m3 | layers*, depths_m*. |
 | consolidation1d | method, layers, drainage, history, output_times_s, theta, max_step_s, water_unit_weight_kn_m3 | layers*, drainage*, history*, output_times_s*, theta*, max_step_s*. |
+| concreteSections | method, concretes, steels, sections | concretes*, sections*. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -339,7 +341,10 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-Para soilProfile y consolidation1d, modelo estructural, casos y
+En concreteSections, el conversor comprueba nombres, tipos y campos obligatorios de cada
+tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
+rangos los comprueba el motor.
+Para soilProfile, consolidation1d y concreteSections, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

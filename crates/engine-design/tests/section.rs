@@ -9,6 +9,18 @@ fn close(actual: f64, expected: f64, relative: f64) {
     );
 }
 
+fn join(
+    shape: Shape,
+    bars: Vec<Bar>,
+    concrete: Concrete,
+    steel: Steel,
+    limits: StrainLimits,
+    reduction: Reduction,
+) -> engine_core::EResult<SectionStrength> {
+    let section = Section::new(shape, concrete).with_bars(bars, steel)?;
+    SectionStrength::new(section, limits, reduction)
+}
+
 const CRUSHING: StrainLimits = StrainLimits {
     crushing: 0.003,
     uniform: None,
@@ -23,7 +35,7 @@ const CRUSHING: StrainLimits = StrainLimits {
 fn published_square_column() {
     let (inch, psi, kip) = (0.0254, 6894.757293168, 4448.2216152605);
     let side = 26.0 * inch;
-    let column = SectionStrength::new(
+    let column = join(
         Shape::rectangle(side, side).unwrap(),
         Bar::rectangle(side, side, 2.705 * inch, 4, 4, 1.56 * inch * inch).unwrap(),
         Concrete::block(0.85 * 4000.0 * psi, 0.85).unwrap(),
@@ -60,7 +72,7 @@ fn parabola_on_a_rectangle() {
     let (b, h, fc, ec, ecu) = (0.3, 0.7, 20e6, 0.002, 0.0035);
     let (area, y) = (3e-3, -0.28);
     let section = |exponent| {
-        SectionStrength::new(
+        join(
             Shape::rectangle(b, h).unwrap(),
             vec![Bar { area, y, z: 0.0 }],
             Concrete::parabola(fc, ec, exponent).unwrap(),
@@ -115,7 +127,7 @@ fn irregular(turn: f64, concrete: Concrete, limits: StrainLimits) -> SectionStre
         ([-0.3, 0.55], 4e-4),
         ([-0.3, 0.15], 2e-4),
     ];
-    SectionStrength::new(
+    join(
         Shape::polygon(outline.map(rotate).to_vec())
             .unwrap()
             .with_hole(hole.map(rotate).to_vec())
@@ -171,7 +183,7 @@ fn strains_reproduce_the_forces() {
         ];
         let face = reach(&mut corners.into_iter(), f64::MIN, f64::max);
         let far = reach(
-            &mut section.bars().iter().map(|b| [b.y, b.z]),
+            &mut section.section().bars().map(|b| [b.y, b.z]),
             f64::MAX,
             f64::min,
         );
@@ -208,7 +220,7 @@ fn strains_reproduce_the_forces() {
                 }
             }
         }
-        for bar in section.bars() {
+        for bar in section.section().bars() {
             let e = strain(bar.y, bar.z);
             add((steel(e) - concrete(e)) * bar.area, bar.y, bar.z);
         }
@@ -296,7 +308,7 @@ fn branches_of_a_slender_angle() {
         y: y - c[0],
         z: z - c[1],
     });
-    let section = SectionStrength::new(
+    let section = join(
         shape.centered(),
         bars.to_vec(),
         Concrete::parabola(20e6, 0.002, 2.0).unwrap(),
@@ -328,7 +340,7 @@ fn two_ways_to_reduce() {
     let bars = || Bar::rectangle(0.4, 0.5, 0.05, 2, 3, 6e-4).unwrap();
     let steel = |factor: f64| Steel::elastic_plastic(200e9, 400e6 * factor).unwrap();
     let build = |concrete, steel, reduction| {
-        SectionStrength::new(shape(), bars(), concrete, steel, CRUSHING, reduction).unwrap()
+        join(shape(), bars(), concrete, steel, CRUSHING, reduction).unwrap()
     };
     let block = |factor: f64| Concrete::block(25e6 * factor, 0.8).unwrap();
     let plain = build(block(1.0), steel(1.0), Reduction::none());
@@ -410,7 +422,7 @@ fn rejects_what_it_cannot_represent() {
     assert!(square.clone().with_hole(outside).is_err());
     assert!(Concrete::points(&[(0.002, 20e6), (0.001, 10e6)]).is_err());
     let build = |bars, limits| {
-        SectionStrength::new(
+        join(
             square.clone(),
             bars,
             Concrete::block(20e6, 0.8).unwrap(),
@@ -434,4 +446,233 @@ fn rejects_what_it_cannot_represent() {
     };
     assert!(build(bar(0.4), uniform).is_err());
     assert!(build(bar(0.4), CRUSHING).is_ok());
+}
+
+/// Core of better concrete and two steels: uniform compression and tension by hand, and a
+/// region of the same concrete changes nothing.
+#[test]
+fn several_materials() {
+    let cover = Concrete::parabola(20e6, 0.002, 2.0).unwrap();
+    let core = Concrete::parabola(30e6, 0.0025, 2.0).unwrap();
+    let hole = vec![[-0.05, -0.05], [0.05, -0.05], [0.05, 0.05], [-0.05, 0.05]];
+    let outline = Shape::rectangle(0.4, 0.6)
+        .unwrap()
+        .with_hole(hole.clone())
+        .unwrap();
+    let inner = Shape::rectangle(0.3, 0.5).unwrap();
+    let ring = inner.clone().with_hole(hole).unwrap();
+    let corner = Bar {
+        area: 5e-4,
+        y: 0.26,
+        z: 0.16,
+    };
+    let middle = Bar {
+        area: 3e-4,
+        y: -0.2,
+        z: 0.1,
+    };
+    let steel = |fy| Steel::elastic_plastic(200e9, fy).unwrap();
+    let limits = StrainLimits {
+        crushing: 0.0035,
+        uniform: Some(0.003),
+        steel: None,
+    };
+    let plain = Section::new(outline.clone(), cover.clone());
+    let build = |section: Section| {
+        let section = section
+            .with_bars(vec![corner], steel(400e6))
+            .unwrap()
+            .with_bars(vec![middle], steel(550e6))
+            .unwrap();
+        SectionStrength::new(section, limits, Reduction::none()).unwrap()
+    };
+    let two = build(
+        plain
+            .clone()
+            .with_region(ring.clone(), core.clone())
+            .unwrap(),
+    );
+    // Areas: 0.24 − 0.01 in all, 0.15 − 0.01 in the core.
+    let expected = 20e6 * (0.09 - 5e-4) + 30e6 * (0.14 - 3e-4) + 400e6 * 5e-4 + 550e6 * 3e-4;
+    close(two.pure_compression(), -expected, 1e-12);
+    close(two.pure_tension(), 400e6 * 5e-4 + 550e6 * 3e-4, 1e-12);
+    let same = build(
+        plain
+            .clone()
+            .with_region(ring.clone(), cover.clone())
+            .unwrap(),
+    );
+    let alone = build(plain.clone());
+    for demand in DEMANDS {
+        let expected = alone.utilization(demand).unwrap();
+        close(same.utilization(demand).unwrap(), expected, 1e-10);
+        // Better concrete in the core never takes strength away.
+        assert!(two.utilization(demand).unwrap() <= expected * (1.0 + 1e-9));
+    }
+    // A region over the hole, out of the outline, or over another is an error.
+    assert!(plain.clone().with_region(inner, core.clone()).is_err());
+    let wide = Shape::rectangle(0.5, 0.2).unwrap();
+    assert!(plain.clone().with_region(wide, core.clone()).is_err());
+    let twice = plain.with_region(ring.clone(), core.clone()).unwrap();
+    assert!(twice.with_region(ring, core).is_err());
+}
+
+/// Bars that the edge of the stress block crosses: both paths give the same strength.
+#[test]
+fn the_block_crosses_bars_gradually() {
+    let section = join(
+        Shape::rectangle(0.4, 0.6).unwrap(),
+        Bar::rectangle(0.4, 0.6, 0.06, 3, 5, 1e-3).unwrap(),
+        Concrete::block(30e6, 0.8).unwrap(),
+        Steel::elastic_plastic(200e9, 420e6).unwrap(),
+        CRUSHING,
+        Reduction::none(),
+    )
+    .unwrap();
+    for i in 1..200 {
+        let axial = section.pure_compression() * i as f64 / 200.0;
+        for direction in [[0.0, 1.0], [1.0, 1.7]] {
+            let point = section.moment_strength(axial, direction).unwrap().unwrap();
+            close(section.utilization(point.force).unwrap(), 1.0, 1e-9);
+        }
+    }
+}
+
+/// Cracked rectangle in elastic bending: textbook depth of the neutral axis.
+#[test]
+fn elastic_cracked_beam() {
+    let (b, h, d, area) = (0.3, 0.6, 0.54, 1.5e-3);
+    let (ec, es, moment) = (25e9, 200e9, 120e3);
+    let bar = Bar {
+        area,
+        y: h / 2.0 - d,
+        z: 0.0,
+    };
+    let beam = Section::new(
+        Shape::rectangle(b, h).unwrap(),
+        Concrete::linear(ec).unwrap(),
+    )
+    .with_bars(vec![bar], Steel::linear(es).unwrap())
+    .unwrap();
+    let state = beam.service_state([0.0, 0.0, moment]).unwrap();
+    let ratio = es / ec * area / (b * d);
+    let depth = d * (math::sqrt(ratio * ratio + 2.0 * ratio) - ratio);
+    let stress = moment / (area * (d - depth / 3.0));
+    close(state.bars[0][1], stress, 1e-9);
+    close(
+        state.concrete_stress[0],
+        2.0 * area * stress / (b * depth),
+        1e-9,
+    );
+    let inertia = b * depth * depth * depth / 3.0 + es / ec * area * (d - depth) * (d - depth);
+    close(
+        state.stiffness([0.0, 0.0, moment]).unwrap(),
+        ec * inertia,
+        1e-9,
+    );
+    let far = stress / es * (h - depth) / (d - depth);
+    let cracks = state.crack_width(0.2, 1e-4).unwrap();
+    close(cracks.bar, 0.2 * (stress / es - 1e-4), 1e-9);
+    close(cracks.face, 0.2 * (far - 1e-4), 1e-9);
+    // Four times more than any strain could balance once the bar yields.
+    let yielding = Section::new(
+        Shape::rectangle(b, h).unwrap(),
+        Concrete::linear(ec).unwrap(),
+    )
+    .with_bars(vec![bar], Steel::elastic_plastic(es, 420e6).unwrap())
+    .unwrap();
+    assert!(yielding.service_state([0.0, 0.0, 4.0 * moment]).is_err());
+    let block = Section::new(
+        Shape::rectangle(b, h).unwrap(),
+        Concrete::block(1e7, 0.8).unwrap(),
+    )
+    .with_bars(vec![bar], Steel::linear(es).unwrap())
+    .unwrap();
+    assert!(block.service_state([0.0, 0.0, moment]).is_err());
+}
+
+/// The state recovers the forces in a section without symmetry, by the same small squares.
+#[test]
+fn service_state_of_an_irregular_section() {
+    let outline = vec![
+        [-0.3, -0.2],
+        [0.4, -0.2],
+        [0.4, 0.1],
+        [0.0, 0.1],
+        [0.0, 0.5],
+        [-0.3, 0.5],
+    ];
+    let cap = vec![[0.3, -0.2], [0.4, -0.2], [0.4, 0.1], [0.3, 0.1]];
+    let bars = [
+        [-0.25, -0.15, 5e-4],
+        [0.35, 0.05, 8e-4],
+        [-0.05, 0.45, 6e-4],
+        [-0.25, 0.45, 4e-4],
+    ];
+    let section = Section::new(
+        Shape::polygon(outline).unwrap(),
+        Concrete::linear(25e9).unwrap(),
+    )
+    .with_region(
+        Shape::polygon(cap).unwrap(),
+        Concrete::parabola(40e6, 0.002, 2.0).unwrap(),
+    )
+    .unwrap()
+    .with_bars(
+        bars.map(|[y, z, area]| Bar { area, y, z }).to_vec(),
+        Steel::linear(200e9).unwrap(),
+    )
+    .unwrap();
+    let step = 0.0025;
+    for force in [
+        [-8e5, 6e4, 9e4],
+        [-3e5, -4e4, 5e4],
+        [2e5, 3e4, -6e4],
+        [0.0, -2e4, 1e5],
+    ] {
+        let state = section.service_state(force).unwrap();
+        let [e0, ky, kz] = state.strains;
+        let mut sum = [0.0; 3];
+        let mut largest = [0.0_f64; 2];
+        let mut add = |f: f64, y: f64, z: f64| {
+            sum[0] += f;
+            sum[1] += f * z;
+            sum[2] -= f * y;
+        };
+        let concrete = |y: f64, z: f64| {
+            let e = (-(e0 + ky * z - kz * y)).max(0.0);
+            let x = (e / 0.002).min(1.0);
+            if y > 0.3 {
+                40e6 * x * (2.0 - x)
+            } else {
+                25e9 * e
+            }
+        };
+        for i in 0..280 {
+            for j in 0..280 {
+                let (y, z) = (
+                    -0.3 + (i as f64 + 0.5) * step,
+                    -0.2 + (j as f64 + 0.5) * step,
+                );
+                if z < 0.1 || y < 0.0 {
+                    let stress = concrete(y, z);
+                    largest[usize::from(y > 0.3)] = largest[usize::from(y > 0.3)].max(stress);
+                    add(-stress * step * step, y, z);
+                }
+            }
+        }
+        for ([y, z, area], [strain, stress]) in bars.into_iter().zip(&state.bars) {
+            assert!((strain - (e0 + ky * z - kz * y)).abs() < 1e-12);
+            add((stress + concrete(y, z)) * area, y, z);
+        }
+        for i in 0..3 {
+            assert!((sum[i] - force[i]).abs() < 60.0, "{force:?} {sum:?}");
+        }
+        for (reported, seen) in state.concrete_stress.iter().zip(largest) {
+            assert!(
+                (reported - seen).abs() < 0.03 * reported.max(1e5),
+                "{state:?} {largest:?}"
+            );
+        }
+    }
 }

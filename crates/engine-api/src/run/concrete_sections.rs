@@ -1,0 +1,147 @@
+//! Runs `concreteSections` and writes its results.
+use super::*;
+use crate::concrete_sections::{within, Built, Demand, Input, ServiceInput, StrengthInput};
+use crate::concrete_sections::{WebInput, WebParts};
+use crate::{analysis_input::Analysis, input::Object};
+use engine_design::section::{Section, SectionStrength, StrengthPoint};
+use engine_design::shear::combined;
+
+pub(crate) fn budget(_: &input::Execution) -> usize {
+    4
+}
+
+pub(crate) fn execute(
+    e: &input::Execution,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+    document: &mut Value,
+    total: usize,
+) -> Result<(), Failure> {
+    let Some(Analysis::ConcreteSections {
+        options: Object(options),
+    }) = e.analyses.first()
+    else {
+        return Err(EngineError::new("ENG-E-0012", "Inconsistent section dispatch.").into());
+    };
+    let mut found = Vec::with_capacity(options.sections.len());
+    for Object(input) in &options.sections {
+        found.push(section(input, &options.build(input)?, cancel)?);
+    }
+    step(cancel, progress, "concreteSections", total - 1, total)?;
+    document["concrete_sections"] = json!(found);
+    Ok(())
+}
+
+fn section(input: &Input, built: &Built, cancel: &CancelToken) -> Result<Value, Failure> {
+    let mut result = json!({"id": input.id});
+    if let (Some(Object(asked)), Some(section)) = (&input.strength, &built.strength) {
+        result["strength"] = strength(&input.id, asked, section, cancel)?;
+    }
+    if let (Some(Object(asked)), Some(section)) = (&input.service, &built.service) {
+        result["service"] = service(&input.id, asked, section, cancel)?;
+    }
+    if !input.webs.is_empty() {
+        let webs = input.webs.iter().zip(&built.webs);
+        let webs: Result<Vec<_>, Failure> = webs.map(|(Object(w), parts)| web(w, parts)).collect();
+        result["webs"] = json!(webs?);
+    }
+    Ok(result)
+}
+
+fn place(section: &str, demand: &Demand) -> impl Fn(EngineError) -> EngineError {
+    within(format!("Section {section}, demand {}", demand.id))
+}
+
+fn point(p: &StrengthPoint) -> Value {
+    json!({"force": p.force, "factor": p.factor, "angle": p.angle,
+        "face_strain": p.face_strain, "bar_strain": p.bar_strain, "capped": p.capped})
+}
+
+fn strength(
+    id: &str,
+    asked: &StrengthInput,
+    section: &SectionStrength,
+    cancel: &CancelToken,
+) -> Result<Value, Failure> {
+    let mut demands = Vec::with_capacity(asked.demands.len());
+    for Object(demand) in &asked.demands {
+        cancel.check()?;
+        let at = place(id, demand);
+        let mut record = json!({"id": demand.id,
+            "utilization": section.utilization(demand.force).map_err(&at)?});
+        // A demand of zero has no direction in which to look for the strength.
+        if let Some(p) = section.strength_along(demand.force).map_err(&at)? {
+            record["resisted"] = point(&p);
+        }
+        demands.push(record);
+    }
+    let mut diagrams = Vec::with_capacity(asked.diagrams.len());
+    for Object(diagram) in &asked.diagrams {
+        cancel.check()?;
+        let curve = section.curve(diagram.angle, diagram.points)?;
+        let points: Vec<_> = curve.iter().map(point).collect();
+        diagrams.push(json!({"angle": diagram.angle, "points": points}));
+    }
+    Ok(json!({"pure_compression": section.pure_compression(),
+        "pure_tension": section.pure_tension(), "demands": demands, "diagrams": diagrams}))
+}
+
+fn service(
+    id: &str,
+    asked: &ServiceInput,
+    section: &Section,
+    cancel: &CancelToken,
+) -> Result<Value, Failure> {
+    let mut demands = Vec::with_capacity(asked.demands.len());
+    for Object(demand) in &asked.demands {
+        cancel.check()?;
+        let at = place(id, demand);
+        let state = section.service_state(demand.force).map_err(&at)?;
+        let bars = state.bars.iter();
+        let bars: Vec<_> = bars
+            .map(|[strain, stress]| json!({"strain": strain, "stress": stress}))
+            .collect();
+        let mut record = json!({"id": demand.id, "strains": state.strains, "angle": state.angle,
+            "face_strain": state.face_strain, "far_strain": state.far_strain,
+            "concrete_stress": state.concrete_stress, "bars": bars});
+        if let Some(stiffness) = state.stiffness(demand.force) {
+            record["stiffness"] = json!(stiffness);
+        }
+        if let Some(Object(cracks)) = &asked.cracks {
+            let width = state
+                .crack_width(cracks.spacing, cracks.stiffening)
+                .map_err(&at)?;
+            record["crack_width"] = json!({"bar": width.bar, "face": width.face});
+        }
+        demands.push(record);
+    }
+    Ok(json!({ "demands": demands }))
+}
+
+fn web(input: &WebInput, parts: &WebParts) -> Result<Value, Failure> {
+    let WebParts {
+        web,
+        stirrups,
+        torsion,
+    } = parts;
+    let s = web.strength(stirrups)?;
+    let mut result = json!({"id": input.id, "shear": {"concrete": s.concrete, "steel": s.steel,
+        "crushing": s.crushing, "total": s.total}});
+    if let Some(t) = torsion {
+        let [area, strength] = t.longitudinal;
+        let s = t.tube.strength(web.struts, stirrups, area, strength)?;
+        result["torsion"] = json!({"stirrups": s.stirrups, "longitudinal": s.longitudinal,
+            "crushing": s.crushing, "total": s.total});
+    }
+    let mut demands = Vec::with_capacity(input.demands.len());
+    for Object(d) in &input.demands {
+        let tube = torsion.as_ref().map(|t| (&t.tube, d.torsion));
+        let used = combined(web, stirrups, d.shear, tube)?;
+        demands.push(
+            json!({"id": d.id, "stirrups": used.stirrups, "struts": used.struts,
+            "longitudinal": used.longitudinal}),
+        );
+    }
+    result["demands"] = json!(demands);
+    Ok(result)
+}

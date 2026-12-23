@@ -4,9 +4,10 @@
 //! the curve changes: it is exact for polynomial curves, whatever the shape or the angle.
 use super::limits::Plane;
 use super::material::{Concrete, Steel};
-use super::shape::{Bar, Shape};
+use super::parts::Section;
 use engine_core::math;
 use engine_core::Real;
+use std::f64::consts::PI;
 
 /// Axial force and moments `[N, My, Mz]`.
 pub(super) type Forces = [Real; 3];
@@ -32,13 +33,9 @@ const GAUSS_8: [(Real, Real); 8] = [
 /// Section seen from one direction of compression: u grows toward the compressed face and
 /// v is perpendicular to it.
 pub(super) struct Turned<'a> {
-    concrete: &'a Concrete,
-    steel: &'a Steel,
     direction: [Real; 2],
-    /// Sides as `[u, v]` of both ends.
-    edges: Vec<[[Real; 2]; 2]>,
-    /// Bars as `(area, u, v)`.
-    bars: Vec<(Real, Real, Real)>,
+    zones: Vec<Zone<'a>>,
+    bars: Vec<TurnedBar<'a>>,
     face: Real,
     /// Depth from the compressed face to the opposite one, m.
     pub height: Real,
@@ -47,35 +44,66 @@ pub(super) struct Turned<'a> {
     breaks: Vec<Real>,
 }
 
+/// Concrete added, or taken away where a region replaces it.
+struct Zone<'a> {
+    concrete: &'a Concrete,
+    sign: Real,
+    /// Sides as `[u, v]` of both ends.
+    edges: Vec<[[Real; 2]; 2]>,
+}
+
+struct TurnedBar<'a> {
+    steel: &'a Steel,
+    concrete: &'a Concrete,
+    area: Real,
+    u: Real,
+    v: Real,
+}
+
 impl<'a> Turned<'a> {
-    pub fn new(
-        shape: &Shape,
-        bars: &[Bar],
-        concrete: &'a Concrete,
-        steel: &'a Steel,
-        angle: Real,
-    ) -> Self {
+    pub fn new(section: &'a Section, angle: Real) -> Self {
         let direction = [math::cos(angle), math::sin(angle)];
         let [c, s] = direction;
         let turn = |p: [Real; 2]| [p[0] * c + p[1] * s, p[1] * c - p[0] * s];
-        let edges: Vec<_> = shape.edges().map(|(a, b)| [turn(a), turn(b)]).collect();
-        let bars: Vec<_> = bars
+        let mut zones = Vec::with_capacity(2 * section.zones.len() - 1);
+        for (i, (shape, concrete)) in section.zones.iter().enumerate() {
+            let edges: Vec<_> = shape.edges().map(|(a, b)| [turn(a), turn(b)]).collect();
+            if i > 0 {
+                zones.push(Zone {
+                    concrete: &section.zones[0].1,
+                    sign: -1.0,
+                    edges: edges.clone(),
+                });
+            }
+            zones.push(Zone {
+                concrete,
+                sign: 1.0,
+                edges,
+            });
+        }
+        let bars: Vec<_> = section
+            .bars
             .iter()
-            .map(|b| {
-                let [u, v] = turn([b.y, b.z]);
-                (b.area, u, v)
+            .map(|placed| {
+                let [u, v] = turn([placed.bar.y, placed.bar.z]);
+                TurnedBar {
+                    steel: &section.steels[placed.steel],
+                    concrete: &section.zones[placed.zone].1,
+                    area: placed.bar.area,
+                    u,
+                    v,
+                }
             })
             .collect();
-        let ends =
-            |f: fn(Real, Real) -> Real, start| edges.iter().fold(start, |m, e| f(m, e[0][0]));
+        let ends = |f: fn(Real, Real) -> Real, start| {
+            zones[0].edges.iter().fold(start, |m, e| f(m, e[0][0]))
+        };
         let face = ends(Real::max, Real::NEG_INFINITY);
         let far = ends(Real::min, Real::INFINITY);
-        let farthest = bars.iter().fold(Real::INFINITY, |m, b| m.min(b.1));
+        let farthest = bars.iter().fold(Real::INFINITY, |m, b| m.min(b.u));
         Self {
-            concrete,
-            steel,
             direction,
-            edges,
+            zones,
             bars,
             face,
             height: face - far,
@@ -89,62 +117,160 @@ impl<'a> Turned<'a> {
         plane.top + plane.slope * self.bar_depth
     }
 
+    /// Strain at the compressed face for a strain at the origin and a slope.
+    pub fn top(&self, origin: Real, slope: Real) -> Real {
+        origin - slope * self.face
+    }
+
+    /// Strain and stress of each bar.
+    pub fn bar_states(&self, plane: Plane) -> Vec<[Real; 2]> {
+        let state = |bar: &TurnedBar<'_>| {
+            let strain = plane.top + plane.slope * (self.face - bar.u);
+            [strain, bar.steel.stress(strain)]
+        };
+        self.bars.iter().map(state).collect()
+    }
+
     pub fn forces(&mut self, plane: Plane) -> Forces {
         // Resultant and first moments along u and v.
-        let mut sum = self.concrete_sums(plane);
-        for (area, u, v) in &self.bars {
-            let strain = plane.top + plane.slope * (self.face - u);
-            // The bar takes the place of the concrete.
-            let stress = self.steel.stress(strain) + self.concrete.stress(-strain, -plane.top);
-            let force = stress * area;
+        let mut sum = [0.0; 3];
+        self.concrete(plane, |concrete, strain, weight, u, v| {
+            // Compression is negative, and so is the integral of v along the outline.
+            let stress = concrete.stress(-strain, -plane.top) * weight;
+            sum[0] += stress * v;
+            sum[1] += stress * v * u;
+            sum[2] += stress * v * v / 2.0;
+        });
+        for bar in &self.bars {
+            let strain = plane.top + plane.slope * (self.face - bar.u);
+            let (freed, nearer) = self.replaced(bar, plane, strain);
+            let force = bar.steel.stress(strain) * bar.area + freed;
             sum[0] += force;
-            sum[1] += force * u;
-            sum[2] += force * v;
+            sum[1] += force * bar.u + freed * nearer;
+            sum[2] += force * bar.v;
         }
         let [c, s] = self.direction;
         [sum[0], sum[1] * s + sum[2] * c, sum[2] * s - sum[1] * c]
     }
 
-    fn concrete_sums(&mut self, plane: Plane) -> [Real; 3] {
-        let mut sum = [0.0; 3];
+    /// Derivatives of the forces with respect to the strain at the origin, κy, and κz.
+    pub fn stiffness(&mut self, plane: Plane) -> [[Real; 3]; 3] {
+        // Integrals of the tangent times 1, u, v, u², u v, and v².
+        let mut sum = [0.0; 6];
+        self.concrete(plane, |concrete, strain, weight, u, v| {
+            let k = -concrete.tangent(-strain) * weight;
+            sum[0] += k * v;
+            sum[1] += k * v * u;
+            sum[2] += k * v * v / 2.0;
+            sum[3] += k * v * u * u;
+            sum[4] += k * v * v / 2.0 * u;
+            sum[5] += k * v * v * v / 3.0;
+        });
+        for bar in &self.bars {
+            let strain = plane.top + plane.slope * (self.face - bar.u);
+            let k = (bar.steel.tangent(strain) - bar.concrete.tangent(-strain)) * bar.area;
+            let (u, v) = (bar.u, bar.v);
+            for (total, term) in sum.iter_mut().zip([1.0, u, v, u * u, u * v, v * v]) {
+                *total += k * term;
+            }
+        }
+        let [k, ku, kv, kuu, kuv, kvv] = sum;
+        // Strain grows with z for κy and with −y for κz.
+        let [c, s] = self.direction;
+        let (z, y) = ([s, c], [-c, s]);
+        let first = |a: [Real; 2]| a[0] * ku + a[1] * kv;
+        let second = |a: [Real; 2], b: [Real; 2]| {
+            a[0] * b[0] * kuu + (a[0] * b[1] + a[1] * b[0]) * kuv + a[1] * b[1] * kvv
+        };
+        [
+            [k, first(z), first(y)],
+            [first(z), second(z, z), second(z, y)],
+            [first(y), second(z, y), second(y, y)],
+        ]
+    }
+
+    /// Compression of the concrete that a bar takes the place of, as a force, and how much
+    /// nearer to the face than the bar center it acts.
+    ///
+    /// The edge of a stress block crosses the bar, a circle, little by little. Other curves
+    /// are continuous and take the stress at the center.
+    fn replaced(&self, bar: &TurnedBar<'_>, plane: Plane, strain: Real) -> (Real, Real) {
         let top = -plane.top;
+        let Some((stress, depth_ratio)) = bar.concrete.as_block() else {
+            return (bar.concrete.stress(-strain, top) * bar.area, 0.0);
+        };
         if top <= 0.0 {
-            return sum;
+            return (0.0, 0.0);
+        }
+        let radius = math::sqrt(bar.area / PI);
+        let inside = depth_ratio * top - plane.slope * (self.face - bar.u);
+        let x = inside / (plane.slope * radius);
+        if plane.slope <= 0.0 || x >= 1.0 {
+            return (stress * bar.area, 0.0);
+        }
+        if x <= -1.0 {
+            return (0.0, 0.0);
+        }
+        let half = math::sqrt(1.0 - x * x);
+        let share = (math::acos(-x) + x * half) / PI;
+        if share <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let nearer = 2.0 / 3.0 * radius * half * half * half / (PI * share);
+        (stress * bar.area * share, nearer)
+    }
+
+    /// Visits the integration points of all the compressed concrete along its sides, with
+    /// the concrete, its strain, the weight of `du`, u, and v.
+    fn concrete(&mut self, plane: Plane, mut visit: impl FnMut(&Concrete, Real, Real, Real, Real)) {
+        // Tension at the face means tension everywhere: the slope is never negative.
+        let top = -plane.top;
+        if top < 0.0 {
+            return;
         }
         let mut breaks = std::mem::take(&mut self.breaks);
-        self.concrete.breaks(top, &mut breaks);
-        for (i, start) in breaks.iter().enumerate() {
-            if *start > top {
-                break;
-            }
-            // Distance from the face where the compression falls to each end of the piece.
-            let at = |strain: Real| {
-                if plane.slope > 0.0 {
-                    self.face - (top - strain) / plane.slope
-                } else if strain <= top {
-                    Real::NEG_INFINITY
-                } else {
-                    Real::INFINITY
+        for zone in &self.zones {
+            zone.concrete.breaks(top, &mut breaks);
+            for (i, start) in breaks.iter().enumerate() {
+                if *start > top {
+                    break;
                 }
-            };
-            let low = at(*start);
-            let high = breaks.get(i + 1).map_or(Real::INFINITY, |end| at(*end));
-            for [a, b] in &self.edges {
-                self.side(plane, *a, *b, [low, high], &mut sum);
+                // Position where the compression falls to each end of the piece.
+                let at = |strain: Real| {
+                    if plane.slope > 0.0 {
+                        self.face - (top - strain) / plane.slope
+                    } else if strain <= top {
+                        Real::NEG_INFINITY
+                    } else {
+                        Real::INFINITY
+                    }
+                };
+                let low = at(*start);
+                let high = breaks.get(i + 1).map_or(Real::INFINITY, |end| at(*end));
+                for [a, b] in &zone.edges {
+                    self.side(
+                        zone.concrete,
+                        plane,
+                        [*a, *b],
+                        [low, high],
+                        |strain, weight, u, v| {
+                            visit(zone.concrete, strain, weight * zone.sign, u, v);
+                        },
+                    );
+                }
             }
         }
         self.breaks = breaks;
-        sum
     }
 
-    /// Adds one side between two values of u.
+    /// Visits one side between two values of u.
     fn side(
         &self,
+        concrete: &Concrete,
         plane: Plane,
-        a: [Real; 2],
-        b: [Real; 2],
+        [a, b]: [[Real; 2]; 2],
         range: [Real; 2],
-        sum: &mut [Real; 3],
+        mut visit: impl FnMut(Real, Real, Real, Real),
     ) {
         if a[0] == b[0] {
             return;
@@ -156,15 +282,9 @@ impl<'a> Turned<'a> {
         let slope = (b[1] - a[1]) / (b[0] - a[0]);
         let mut add = |u: Real, weight: Real| {
             let strain = plane.top + plane.slope * (self.face - u);
-            // Inside the piece even if the end rounds to the other side of the change.
-            let stress = self.concrete.stress(-strain, -plane.top) * weight;
-            let v = a[1] + slope * (u - a[0]);
-            // Compression is negative, and so is the integral of v along the outline.
-            sum[0] += stress * v;
-            sum[1] += stress * v * u;
-            sum[2] += stress * v * v / 2.0;
+            visit(strain, weight, u, a[1] + slope * (u - a[0]));
         };
-        let peak = self.concrete.power().filter(|_| plane.slope > 0.0);
+        let peak = concrete.power().filter(|_| plane.slope > 0.0);
         let limit = peak.map(|peak| self.face + (peak + plane.top) / plane.slope);
         match limit {
             // Far from the peak the curve is smooth.

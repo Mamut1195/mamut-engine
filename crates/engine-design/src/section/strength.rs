@@ -1,10 +1,9 @@
 //! Strength of a section: demand against capacity, moment at an axial force, and curves.
 use super::integral::{Forces, Turned};
 use super::limits::{Plane, Reduction, StrainLimits};
-use super::material::{Concrete, Steel};
+use super::parts::Section;
 use super::root::{narrow, Sample};
-use super::shape::{Bar, Shape};
-use crate::{finite, invalid, positive};
+use crate::{finite, invalid};
 use engine_core::math;
 use engine_core::{EResult, EngineError, Real};
 use std::f64::consts::PI;
@@ -39,10 +38,7 @@ pub struct StrengthPoint {
 /// Reinforced concrete section ready to give its strength.
 #[derive(Clone, Debug)]
 pub struct SectionStrength {
-    shape: Shape,
-    bars: Vec<Bar>,
-    concrete: Concrete,
-    steel: Steel,
+    section: Section,
     limits: StrainLimits,
     reduction: Reduction,
     /// Forces in pure tension and uniform compression, the same for every angle.
@@ -54,44 +50,20 @@ pub struct SectionStrength {
 type At = (Forces, Real);
 
 impl SectionStrength {
-    /// Joins geometry, materials, limits, and reduction. The origin of the shape is the point
-    /// about which moments are taken; [`Shape::centered`] puts it at the centroid.
+    /// Applies limits and a reduction to a section. Moments are taken about its origin;
+    /// [`Section::centered`] puts it at the centroid.
     ///
     /// # Errors
-    /// `ENG-E-0008` or `ENG-E-0010` for values out of range, a section without bars, or a bar
-    /// that is not inside the concrete.
-    pub fn new(
-        shape: Shape,
-        bars: Vec<Bar>,
-        concrete: Concrete,
-        steel: Steel,
-        limits: StrainLimits,
-        reduction: Reduction,
-    ) -> EResult<Self> {
-        if bars.is_empty() {
-            return Err(invalid("The section needs at least one bar."));
-        }
-        for (i, bar) in bars.iter().enumerate() {
-            positive(bar.area, "bar area (m²)")?;
-            finite(bar.y, "bar y (m)")?;
-            finite(bar.z, "bar z (m)")?;
-            if !shape.contains([bar.y, bar.z]) {
-                return Err(invalid(format!(
-                    "Bar {i} is outside the concrete or in a hole."
-                )));
-            }
-        }
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range or a section without bars.
+    pub fn new(section: Section, limits: StrainLimits, reduction: Reduction) -> EResult<Self> {
+        let section = section.checked()?;
         let (limits, reduction) = (limits.checked()?, reduction.checked()?);
         let size = {
-            let seen = [0.0, PI / 2.0]
-                .map(|angle| Turned::new(&shape, &bars, &concrete, &steel, angle).height);
+            let seen = [0.0, PI / 2.0].map(|angle| Turned::new(&section, angle).height);
             seen[0].max(seen[1])
         };
         let mut strength = Self {
-            shape,
-            bars,
-            concrete,
-            steel,
+            section,
             limits,
             reduction,
             poles: [[0.0; 3]; 2],
@@ -111,14 +83,9 @@ impl SectionStrength {
         Ok(strength)
     }
 
-    /// The concrete outline.
-    pub fn shape(&self) -> &Shape {
-        &self.shape
-    }
-
-    /// The bars, in the order given.
-    pub fn bars(&self) -> &[Bar] {
-        &self.bars
+    /// The section it was built from.
+    pub fn section(&self) -> &Section {
+        &self.section
     }
 
     /// Reduced strength in pure tension, N.
@@ -459,13 +426,11 @@ impl SectionStrength {
             }
         };
         let tolerance = 1e-13 * scale;
-        let bar = self.bars.iter().fold(0.0, |m: Real, b| m.max(b.area));
-        let jump = 4.0 * bar * self.concrete.jump() * self.size;
         let finish = |[low, high]: [Sample<Option<At>>; 2]| {
             let pair = [(low.f, low.value?), (high.f, high.value?)];
-            // A larger jump is a change of branch in `solve`, not an answer.
+            // A jump is a change of branch in `solve`, not an answer.
             let forward = pair.iter().all(|(_, at)| along(at.0) > 0.0)
-                && (low.f - high.f).abs() <= jump.max(2.0 * tolerance);
+                && (low.f - high.f).abs() <= 1e-9 * scale;
             let sample = |(f, value)| Sample { x: 0.0, f, value };
             forward.then(|| (low.x, blend(pair.map(sample))))
         };
@@ -506,7 +471,7 @@ impl SectionStrength {
     }
 
     fn turned(&self, angle: Real) -> Turned<'_> {
-        Turned::new(&self.shape, &self.bars, &self.concrete, &self.steel, angle)
+        Turned::new(&self.section, angle)
     }
 
     fn plane(&self, turned: &Turned<'_>, t: Real) -> Plane {
@@ -553,8 +518,7 @@ impl SectionStrength {
     }
 }
 
-/// Value at the root between two samples of opposite sign. At a jump, which happens when the
-/// edge of a stress block crosses a bar, it is the point between both sides.
+/// Value at the root between two samples of opposite sign.
 fn blend([a, b]: [Sample<At>; 2]) -> At {
     if a.f == b.f {
         return a.value;

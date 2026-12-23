@@ -1,0 +1,434 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "concreteSections",
+      "options": {
+        "concretes": [
+          {
+            "id": "cover",
+            "curve": {
+              "kind": "parabola",
+              "strength": 20000000,
+              "peak_strain": 0.002,
+              "exponent": 2
+            },
+            "service_modulus": 25000000000
+          },
+          {
+            "id": "core",
+            "curve": {
+              "kind": "points",
+              "points": [
+                [
+                  0.002,
+                  24000000
+                ],
+                [
+                  0.004,
+                  27000000
+                ]
+              ]
+            }
+          },
+          {
+            "id": "beam",
+            "curve": {
+              "kind": "block",
+              "stress": 21000000,
+              "depth_ratio": 0.85
+            },
+            "service_modulus": 26000000000
+          }
+        ],
+        "steels": [
+          {
+            "id": "mild",
+            "curve": {
+              "kind": "elastic_plastic",
+              "modulus": 200000000000,
+              "yield_stress": 420000000
+            },
+            "service_modulus": 200000000000
+          },
+          {
+            "id": "strong",
+            "curve": {
+              "kind": "points",
+              "points": [
+                [
+                  0.0026,
+                  520000000
+                ],
+                [
+                  0.05,
+                  600000000
+                ]
+              ]
+            }
+          }
+        ],
+        "sections": [
+          {
+            "id": "column",
+            "concrete": "cover",
+            "shape": {
+              "kind": "rectangle",
+              "width": 0.4,
+              "height": 0.6
+            },
+            "regions": [
+              {
+                "concrete": "core",
+                "shape": {
+                  "kind": "rectangle",
+                  "width": 0.3,
+                  "height": 0.5
+                }
+              }
+            ],
+            "bars": [
+              {
+                "steel": "mild",
+                "area": 0.0005,
+                "layout": {
+                  "kind": "rectangle",
+                  "width": 0.4,
+                  "height": 0.6,
+                  "cover": 0.06,
+                  "along_width": 3,
+                  "along_height": 4
+                }
+              },
+              {
+                "steel": "strong",
+                "area": 0.0003,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      0,
+                      0
+                    ]
+                  ]
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.0035,
+              "uniform": 0.002,
+              "steel_limit": 0.05,
+              "demands": [
+                {
+                  "id": "gravity",
+                  "force": [
+                    -3000000,
+                    20000,
+                    40000
+                  ]
+                },
+                {
+                  "id": "earthquake",
+                  "force": [
+                    -1200000,
+                    110000,
+                    -320000
+                  ]
+                },
+                {
+                  "id": "nothing",
+                  "force": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "diagrams": [
+                {
+                  "angle": 0,
+                  "points": 9
+                },
+                {
+                  "angle": 0.7,
+                  "points": 5
+                }
+              ]
+            }
+          },
+          {
+            "id": "wall",
+            "concrete": "cover",
+            "centered": true,
+            "shape": {
+              "kind": "polygon",
+              "points": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  2,
+                  0.3
+                ],
+                [
+                  0.3,
+                  0.3
+                ],
+                [
+                  0.3,
+                  1.2
+                ],
+                [
+                  0,
+                  1.2
+                ]
+              ],
+              "holes": [
+                [
+                  [
+                    0.8,
+                    0.1
+                  ],
+                  [
+                    1.2,
+                    0.1
+                  ],
+                  [
+                    1.2,
+                    0.2
+                  ],
+                  [
+                    0.8,
+                    0.2
+                  ]
+                ]
+              ]
+            },
+            "bars": [
+              {
+                "steel": "mild",
+                "area": 0.0008,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      0.06,
+                      0.06
+                    ],
+                    [
+                      0.06,
+                      1.14
+                    ],
+                    [
+                      0.24,
+                      1.14
+                    ],
+                    [
+                      1.94,
+                      0.06
+                    ],
+                    [
+                      1.94,
+                      0.24
+                    ],
+                    [
+                      0.24,
+                      0.24
+                    ]
+                  ]
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.0035,
+              "factors": [
+                [
+                  0.0021,
+                  0.65
+                ],
+                [
+                  0.005,
+                  0.9
+                ]
+              ],
+              "compression_cap": 0.8,
+              "demands": [
+                {
+                  "id": "earthquake",
+                  "force": [
+                    -1500000,
+                    300000,
+                    2000000
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "pile",
+            "concrete": "cover",
+            "shape": {
+              "kind": "circle",
+              "diameter": 0.8
+            },
+            "bars": [
+              {
+                "steel": "mild",
+                "area": 0.0005,
+                "layout": {
+                  "kind": "circle",
+                  "radius": 0.32,
+                  "count": 12
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.0035,
+              "demands": [
+                {
+                  "id": "head",
+                  "force": [
+                    -1000000,
+                    300000,
+                    300000
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "beam",
+            "concrete": "beam",
+            "shape": {
+              "kind": "rectangle",
+              "width": 0.3,
+              "height": 0.6
+            },
+            "bars": [
+              {
+                "steel": "mild",
+                "area": 0.0005,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.24,
+                      -0.09
+                    ],
+                    [
+                      -0.24,
+                      0
+                    ],
+                    [
+                      -0.24,
+                      0.09
+                    ],
+                    [
+                      0.24,
+                      -0.09
+                    ],
+                    [
+                      0.24,
+                      0.09
+                    ]
+                  ]
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.003,
+              "factors": [
+                [
+                  0.0021,
+                  0.65
+                ],
+                [
+                  0.005,
+                  0.9
+                ]
+              ],
+              "demands": [
+                {
+                  "id": "midspan",
+                  "force": [
+                    0,
+                    0,
+                    240000
+                  ]
+                }
+              ]
+            },
+            "service": {
+              "cracks": {
+                "spacing": 0.2,
+                "stiffening": 0.0002
+              },
+              "demands": [
+                {
+                  "id": "midspan",
+                  "force": [
+                    0,
+                    0,
+                    140000
+                  ]
+                }
+              ]
+            },
+            "webs": [
+              {
+                "id": "vertical",
+                "width": 0.3,
+                "lever_arm": 0.48,
+                "concrete": 90000,
+                "strut_stress": 12000000,
+                "strut_cot": 1.2,
+                "stirrups": {
+                  "area": 0.000157,
+                  "legs": 2,
+                  "spacing": 0.15,
+                  "strength": 420000000
+                },
+                "torsion": {
+                  "thickness": 0.1,
+                  "longitudinal_area": 0.0025,
+                  "longitudinal_strength": 420000000
+                },
+                "demands": [
+                  {
+                    "id": "support",
+                    "shear": 210000,
+                    "torsion": 15000
+                  },
+                  {
+                    "id": "quarter",
+                    "shear": 100000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

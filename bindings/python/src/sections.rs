@@ -1,10 +1,12 @@
-//! Strength of reinforced concrete sections for Python, from `engine-design`.
+//! Strength and service state of reinforced concrete sections for Python, from
+//! `engine-design`.
 //!
 //! Only converts arguments and results.
 use super::parts::{call, invalid};
 use engine_core::EResult;
 use engine_design::section::{
-    Bar, Concrete, Reduction, SectionStrength, Shape, Steel, StrainLimits, StrengthPoint,
+    Bar, Concrete, Reduction, Section, SectionStrength, ServiceState, Shape, Steel, StrainLimits,
+    StrengthPoint,
 };
 use pyo3::prelude::*;
 
@@ -28,14 +30,26 @@ fn corners(points: Points) -> Vec<[f64; 2]> {
     points.into_iter().map(|(y, z)| [y, z]).collect()
 }
 
-fn tuples(bars: Vec<Bar>) -> Bars {
+fn tuples(bars: impl IntoIterator<Item = Bar>) -> Bars {
     bars.into_iter().map(|b| (b.area, b.y, b.z)).collect()
+}
+
+/// Curve from its kind and its values.
+fn concrete((kind, values): (String, Points)) -> EResult<Concrete> {
+    match (kind.as_str(), values.as_slice()) {
+        ("block", [(stress, ratio)]) => Concrete::block(*stress, *ratio),
+        ("parabola", [(strength, peak), (exponent, _)]) => {
+            Concrete::parabola(*strength, *peak, *exponent)
+        }
+        ("points", points) => Concrete::points(points),
+        _ => Err(invalid("Unknown concrete curve.")),
+    }
 }
 
 /// Concrete outline.
 #[pyclass(frozen, module = "mamut_engine._native")]
 pub struct SectionShape {
-    inner: Shape,
+    pub(super) inner: Shape,
 }
 
 fn shape(py: Python<'_>, build: impl FnOnce() -> EResult<Shape> + Send) -> PyResult<SectionShape> {
@@ -96,6 +110,93 @@ pub fn bars_circle(py: Python<'_>, radius: f64, count: usize, area: f64) -> PyRe
     call(py, || Bar::circle(radius, count, area).map(tuples))
 }
 
+/// Concrete zones and bars with their materials.
+#[pyclass(frozen, module = "mamut_engine._native")]
+pub struct SectionParts {
+    inner: Section,
+}
+
+#[pymethods]
+impl SectionParts {
+    #[new]
+    fn new(py: Python<'_>, shape: &SectionShape, material: (String, Points)) -> PyResult<Self> {
+        let inner = call(py, || {
+            Ok(Section::new(shape.inner.clone(), concrete(material)?))
+        })?;
+        Ok(Self { inner })
+    }
+    fn with_region(
+        &self,
+        py: Python<'_>,
+        shape: &SectionShape,
+        material: (String, Points),
+    ) -> PyResult<Self> {
+        let inner = call(py, || {
+            let section = self.inner.clone();
+            section.with_region(shape.inner.clone(), concrete(material)?)
+        })?;
+        Ok(Self { inner })
+    }
+    fn with_bars(&self, py: Python<'_>, bars: Bars, steel: Points) -> PyResult<Self> {
+        let bars = bars.into_iter().map(|(area, y, z)| Bar { area, y, z });
+        let bars: Vec<_> = bars.collect();
+        let inner = call(py, || {
+            self.inner.clone().with_bars(bars, Steel::points(&steel)?)
+        })?;
+        Ok(Self { inner })
+    }
+    fn centered(&self) -> Self {
+        Self {
+            inner: self.inner.clone().centered(),
+        }
+    }
+    #[getter]
+    fn shape(&self) -> SectionShape {
+        SectionShape {
+            inner: self.inner.shape().clone(),
+        }
+    }
+    #[getter]
+    fn bars(&self) -> Bars {
+        tuples(self.inner.bars())
+    }
+    fn service_state(&self, py: Python<'_>, force: [f64; 3]) -> PyResult<SectionState> {
+        let inner = call(py, || self.inner.service_state(force))?;
+        Ok(SectionState { inner })
+    }
+}
+
+/// Strains and stresses of a cracked section.
+#[pyclass(frozen, module = "mamut_engine._native")]
+pub struct SectionState {
+    inner: ServiceState,
+}
+
+#[pymethods]
+impl SectionState {
+    /// Strains of the plane, angle, face and far strains, concrete stresses, and bars.
+    #[allow(clippy::type_complexity)]
+    fn values(&self) -> ([f64; 3], f64, f64, f64, Vec<f64>, Vec<[f64; 2]>) {
+        let s = self.inner.clone();
+        (
+            s.strains,
+            s.angle,
+            s.face_strain,
+            s.far_strain,
+            s.concrete_stress,
+            s.bars,
+        )
+    }
+    /// At the bar and at the face.
+    fn crack_width(&self, py: Python<'_>, spacing: f64, stiffening: f64) -> PyResult<(f64, f64)> {
+        let width = call(py, || self.inner.crack_width(spacing, stiffening))?;
+        Ok((width.bar, width.face))
+    }
+    fn stiffness(&self, force: [f64; 3]) -> Option<f64> {
+        self.inner.stiffness(force)
+    }
+}
+
 /// Section ready to give its strength.
 #[pyclass(frozen, module = "mamut_engine._native")]
 pub struct SectionCapacity {
@@ -104,53 +205,28 @@ pub struct SectionCapacity {
 
 #[pymethods]
 impl SectionCapacity {
-    /// `concrete` is a kind with its values; `limits` are crushing, uniform, and steel.
+    /// `limits` are crushing, uniform, and steel.
     #[new]
-    #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
-        shape: &SectionShape,
-        bars: Bars,
-        concrete: (String, Points),
-        steel: Points,
+        section: &SectionParts,
         limits: (f64, Option<f64>, Option<f64>),
         factors: Points,
         compression_cap: f64,
     ) -> PyResult<Self> {
-        call(py, || {
-            let (kind, values) = concrete;
-            let concrete = match (kind.as_str(), values.as_slice()) {
-                ("block", [(stress, ratio)]) => Concrete::block(*stress, *ratio)?,
-                ("parabola", [(strength, peak), (exponent, _)]) => {
-                    Concrete::parabola(*strength, *peak, *exponent)?
-                }
-                ("points", points) => Concrete::points(points)?,
-                _ => return Err(invalid("Unknown concrete curve.")),
-            };
-            let bars = bars.into_iter().map(|(area, y, z)| Bar { area, y, z });
-            let (crushing, uniform, steel_limit) = limits;
-            let limits = StrainLimits {
-                crushing,
-                uniform,
-                steel: steel_limit,
-            };
-            let reduction = Reduction {
-                factors,
-                compression_cap,
-            };
-            let steel = Steel::points(&steel)?;
-            let shape = shape.inner.clone();
-            Ok(Self {
-                inner: SectionStrength::new(
-                    shape,
-                    bars.collect(),
-                    concrete,
-                    steel,
-                    limits,
-                    reduction,
-                )?,
-            })
-        })
+        let (crushing, uniform, steel) = limits;
+        let limits = StrainLimits {
+            crushing,
+            uniform,
+            steel,
+        };
+        let reduction = Reduction {
+            factors,
+            compression_cap,
+        };
+        let section = section.inner.clone();
+        let inner = call(py, || SectionStrength::new(section, limits, reduction))?;
+        Ok(Self { inner })
     }
     #[getter]
     fn pure_compression(&self) -> f64 {
@@ -191,6 +267,8 @@ impl SectionCapacity {
 
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<SectionShape>()?;
+    module.add_class::<SectionParts>()?;
+    module.add_class::<SectionState>()?;
     module.add_class::<SectionCapacity>()?;
     module.add_function(wrap_pyfunction!(section_polygon, module)?)?;
     module.add_function(wrap_pyfunction!(section_rectangle, module)?)?;

@@ -641,7 +641,52 @@ two steps before using that part of the curve. Measurements are in [ENG-ANL-010]
 
 Example: [concrete column](../crates/engine-api/fixtures/input/valid/pushover-column.json).
 
-### 7.4. Layered profile and consolidation
+### 7.4. Reinforced concrete sections
+
+`concreteSections` compares given forces with what each section resists. It needs an empty
+structural model, cases, and combinations, and `options.allow_experimental = true`. The engine
+knows no code: material curves, strain limits, reduction factors, strut angle, and crack spacing
+come from the input.
+
+`concretes` and `steels` are materials with an `id`. `curve` gives the strength and
+`service_modulus` the cracked state; each one is required only by the check that uses it. A
+section has an outline (`rectangle`, `circle`, or `polygon`, with `holes`), `regions` with
+another concrete, and `bars`. `centered: true` puts the origin at the centroid of the outline,
+where the analysis has the member axis. Forces are `[axial, My, Mz]`, with tension positive, on
+the axes of `concurrent` in the results of an analysis. A section asks for one or more of:
+
+- `strength`: `demands` give `utilization`, up to 1 when it resists, and the point of the
+  strength surface that they reach. `diagrams` give interaction curves.
+- `service`: strains, stresses in each concrete and bar, and secant stiffness, without tension
+  in the concrete. `cracks` adds the crack width.
+- `webs`: strength to shear and torsion with stirrups, and the share of the stirrups and struts
+  that each demand uses.
+
+```toml
+[[analysis.sections]]
+  id = "column"
+  concrete = "cover"
+  shape = { kind = "rectangle", width = 0.4, height = 0.6 }
+
+[[analysis.sections.bars]]
+  steel = "mild"
+  area = 500e-6
+  layout = { kind = "rectangle", width = 0.4, height = 0.6, cover = 0.06, along_width = 3, along_height = 4 }
+
+[analysis.sections.strength]
+  crushing = 0.0035
+
+[[analysis.sections.strength.demands]]
+  id = "earthquake"
+  force = [-1.2e6, 110e3, -320e3]
+```
+
+If a section cannot resist in the direction of a demand at any scale, as with a single bar and
+bending toward it, the run ends with `ENG-E-0007` and names the section and the demand. The
+derivation, accuracy, and limits are in [ENG-SEC-004](../provenance/ENG-SEC-004.md).
+[Full example](../crates/engine-api/fixtures/input/valid/concrete-sections.json).
+
+### 7.5. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require
 an empty structural model and empty case/combination collections. They do not require

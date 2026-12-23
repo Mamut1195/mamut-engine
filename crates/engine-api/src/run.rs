@@ -1,5 +1,6 @@
 //! Execution and serialization, without I/O.
 pub(crate) mod advanced;
+pub(crate) mod concrete_sections;
 mod divide;
 pub(crate) mod geo;
 pub(crate) mod nonlinear;
@@ -945,6 +946,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     }
     if let Err(error) = crate::geo_input::validate(e) {
         append_geo_input_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::concrete_sections::validate(e) {
+        append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }
     let has_temperature = e.temperature.iter().any(|case| !case.is_empty());

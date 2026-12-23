@@ -43,7 +43,7 @@ engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev
 | Sparse and dense solvers, vibration modes | `engine-linalg` |
 | One element | `engine-elements-truss`, `-frame`, `-frame3d`, `-spring`, `-shell` |
 | Material and section laws | `engine-laws` |
-| Strength of reinforced concrete sections | `engine-design` |
+| Reinforced concrete sections: strength, cracking, shear, torsion | `engine-design` |
 | Soil profiles and consolidation | `engine-geo` |
 | Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
 | Static, modal, spectrum, time history, P-Delta, buckling, pushover | `engine-analysis` |
@@ -115,7 +115,7 @@ suggest a unit mistake, such as E in MPa or a displacement larger than the struc
 accepts any entry of the `engine-input/1` schema. `me.run` still takes a `dict` or JSON.
 
 Parts that work without a model: `mamut_engine.elements`, `.materials`, `.sections`,
-`.soils`, `.linalg`, and `.units`. They come in the same package.
+`.shear`, `.soils`, `.linalg`, and `.units`. They come in the same package.
 
 ```python
 from mamut_engine import elements, materials
@@ -124,22 +124,25 @@ k = elements.frame2d(E=200e9, A=0.01, I=8e-5).stiffness([(0, 0), (4, 0)])
 stresses = materials.steel_bilinear(E=200e9, fy=420e6, b=0.01).path([0.004, -0.004])
 ```
 
-**Concrete section strength.** `sections` compares axial force and two moments with what a
-section of any shape resists. The engine names no code: material curves, strain limits, and
+**Concrete sections.** `sections` compares axial force and two moments with what a section of
+any shape resists, and gives its stresses and crack widths under service loads. `shear` does the
+same for shear and torsion. The engine names no code: material curves, strain limits, and
 reduction factors are yours. These values are only an example:
 
 ```python
 from mamut_engine import sections
 
 size = {"width": 0.4, "height": 0.6}
-column = sections.ConcreteSection(
-    sections.rectangle(**size),
+column = sections.Section(
+    sections.rectangle(**size), sections.concrete_block(stress=25e6, depth_ratio=0.8),
+).with_bars(
     sections.rectangle_bars(**size, cover=0.06, along_width=3, along_height=4, area=500e-6),
-    concrete=sections.concrete_block(stress=25e6, depth_ratio=0.8),
-    steel=sections.steel(E=200e9, fy=420e6),
-    crushing=0.003)
-ratio = column.utilization((-1.5e6, 60e3, 150e3))   # N, My, Mz; up to 1 it resists
+    sections.steel(E=200e9, fy=420e6))
+strength = column.strength(crushing=0.003)
+ratio = strength.utilization((-1.5e6, 60e3, 150e3))   # N, My, Mz; up to 1 it resists
 ```
 
-The same in Rust is `engine_design::section::SectionStrength`. It is a library only; JSON
-and TOML do not include it.
+`with_region` puts another concrete in part of the section, and another `with_bars` adds bars of
+another steel. The same in Rust is `engine_design::section` and `engine_design::shear`. In JSON
+and TOML it is the method `concreteSections`
+([example](crates/engine-api/fixtures/input/valid/concrete-sections.json)).

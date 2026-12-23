@@ -264,29 +264,15 @@ fn error(code: &'static str, message: &str) -> engine_core::Diagnostic {
 }
 pub(crate) fn validate(e: &Execution) -> GeoResult<()> {
     let analysis = e.analyses.first();
-    if matches!(
+    let soil = matches!(
         analysis,
         Some(Analysis::SoilProfile { .. } | Analysis::Consolidation { .. })
-    ) {
-        let m = &e.model;
-        if !m.nodes.is_empty()
-            || !m.members.is_empty()
-            || !m.sections.is_empty()
-            || !m.laws.is_empty()
-            || !m.supports.is_empty()
-            || !m.masses.is_empty()
-            || !m.cases.is_empty()
-            || !m.combinations.is_empty()
-            || !e.prescribed.is_empty()
-            || !e.diaphragms.is_empty()
-            || !e.springs.is_empty()
-            || !e.shells.is_empty()
-        {
-            return Err(error(
-                "ENG-E-0010",
-                "Soil analysis requires an empty structural model, cases, and combinations.",
-            ));
-        }
+    );
+    if soil && e.has_structure() {
+        return Err(error(
+            "ENG-E-0010",
+            "Soil analysis requires an empty structural model, cases, and combinations.",
+        ));
     }
     match analysis {
         Some(Analysis::SoilProfile { options: Object(o) }) => {

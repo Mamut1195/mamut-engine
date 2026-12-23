@@ -6,6 +6,7 @@
 //! `linearStatic` has no options object. No tolerance, factor, mass source,
 //! or geotechnical value is invented. A key from another branch is rejected.
 
+mod concrete_sections;
 mod spectrum_combinations;
 
 use std::collections::BTreeSet;
@@ -174,6 +175,7 @@ pub(super) fn from_toml(
         "nonlinearStatic" => newton_toml(table, cases)?,
         "soilProfile" => soil_toml(table)?,
         "consolidation1d" => consolidation_toml(table)?,
+        "concreteSections" => concrete_sections::parse(table)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -220,6 +222,7 @@ pub(super) fn from_json(
         "nonlinearStatic" => newton_json(analysis, cases)?,
         "soilProfile" => soil_json(analysis)?,
         "consolidation1d" => consolidation_json(analysis)?,
+        "concreteSections" => concrete_sections::check(analysis)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -251,6 +254,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "nonlinearStatic" => write_newton(out, analysis),
         "soilProfile" => write_soil(out, analysis),
         "consolidation1d" => write_consolidation(out, analysis),
+        "concreteSections" => concrete_sections::write(out, analysis),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -270,6 +274,7 @@ fn finish(
         "nonlinearStatic"
             | "soilProfile"
             | "consolidation1d"
+            | "concreteSections"
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
@@ -292,6 +297,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "A geotechnical analysis requires an empty structural model.",
+        ));
+    }
+    if method == "concreteSections" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of sections requires an empty structural model.",
         ));
     }
     Ok(MappedAnalysis { body, nonlinear })

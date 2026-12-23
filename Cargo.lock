@@ -77,6 +77,7 @@ dependencies = [
  "engine-assembly",
  "engine-contracts",
  "engine-core",
+ "engine-design",
  "engine-elements-frame",
  "engine-elements-frame3d",
  "engine-elements-shell",

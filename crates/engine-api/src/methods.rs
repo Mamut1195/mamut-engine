@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 12] = [
+    let factories: [MethodFactory<EngineMethod>; 13] = [
         linear_static,
         combinations,
         pdelta,
@@ -79,6 +79,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         pushover,
         soil,
         consolidation,
+        concrete_sections,
         buckling,
     ];
     for factory in factories {
@@ -365,6 +366,18 @@ fn consolidation(_: &NumericParameters) -> Result<EngineMethod, String> {
         "provenance/ENG-GEO-006.md",
     )?;
     Ok(method)
+}
+fn concrete_sections(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "concreteSections",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::concrete_sections::execute),
+        run::concrete_sections::budget,
+        "crates/engine-api/fixtures/input/valid/concrete-sections.json",
+        "provenance/ENG-SEC-004.md · Equilibrio de la sección, celosía de bielas y tubo de pared delgada",
+        "provenance/ENG-SEC-004.md",
+    )
 }
 fn buckling(_: &NumericParameters) -> Result<EngineMethod, String> {
     builtin(

@@ -5236,6 +5236,7 @@ mod tests {
             "response-spectrum.json",
             "sfc010-soil.json",
             "sfc010-consolidation.json",
+            "concrete-sections.json",
             "sfc010-cubic.json",
             "sfc010-spring3d.json",
         ] {

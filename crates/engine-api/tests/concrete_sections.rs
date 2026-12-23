@@ -1,0 +1,182 @@
+//! `concreteSections` against forces worked by hand; see `provenance/ENG-SEC-004.md`.
+use engine_api::{run, validate, CancelToken, Status};
+use engine_core::math;
+use serde_json::{json, Value};
+
+const FIXTURE: &str = include_str!("../fixtures/input/valid/concrete-sections.json");
+
+fn input() -> Value {
+    serde_json::from_str(FIXTURE).unwrap()
+}
+
+fn results(input: &Value) -> Value {
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    assert_eq!(outcome.status, Status::Ok, "{}", outcome.document);
+    serde_json::from_str(&outcome.document).unwrap()
+}
+
+/// `run` and `validate` reject it with the same code and the same words.
+fn rejected(input: &Value, code: &str, words: &str) {
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    assert_eq!(outcome.status, Status::Invalid, "{}", outcome.document);
+    let found = validate(&input.to_string()).unwrap();
+    assert_eq!(found[0].code, code, "{found:?}");
+    for text in [found[0].cause.clone(), outcome.document] {
+        assert!(text.contains(words), "{text}");
+    }
+}
+
+fn close(actual: &Value, expected: f64, tolerance: f64) {
+    let actual = actual.as_f64().unwrap();
+    assert!(
+        (actual - expected).abs() <= tolerance * expected.abs(),
+        "{actual} is not {expected}"
+    );
+}
+
+/// In uniform strain every concrete and every steel has its own stress on its own area.
+#[test]
+fn each_zone_and_bar_takes_its_own_material() {
+    let d = results(&input());
+    let column = &d["concrete_sections"][0]["strength"];
+    let (mild, strong) = (10.0 * 500e-6, 300e-6);
+    // Both steels at the limit strain of 0.05: the strong one ends at 600 MPa.
+    close(
+        &column["pure_tension"],
+        mild * 420e6 + strong * 600e6,
+        1e-12,
+    );
+    // At 0.002 the cover has 20 MPa, the core 24 MPa, and both steels 400 MPa.
+    // All the bars, at 0.14 and 0.24 m, are in the core of 0.3 by 0.5 m.
+    let cover = 0.24 - 0.15;
+    let core = 0.15 - mild - strong;
+    close(
+        &column["pure_compression"],
+        -(20e6 * cover + 24e6 * core + 400e6 * (mild + strong)),
+        1e-12,
+    );
+    let demands = column["demands"].as_array().unwrap();
+    assert_eq!(demands[2]["utilization"], 0.0);
+    assert!(demands[2].get("resisted").is_none());
+    let force = &demands[1]["resisted"]["force"];
+    for (i, asked) in [-1.2e6, 1.1e5, -3.2e5].into_iter().enumerate() {
+        close(
+            &json!(force[i].as_f64().unwrap() * demands[1]["utilization"].as_f64().unwrap()),
+            asked,
+            1e-9,
+        );
+    }
+    let diagrams = column["diagrams"].as_array().unwrap();
+    assert_eq!(diagrams[0]["points"].as_array().unwrap().len(), 9);
+    close(
+        &diagrams[1]["points"][4]["force"][0],
+        column["pure_compression"].as_f64().unwrap(),
+        1e-12,
+    );
+}
+
+/// Cracked beam with bars in both faces, from its quadratic for the neutral axis.
+#[test]
+fn service_uses_the_moduli_and_gives_the_crack_width() {
+    let d = results(&input());
+    let state = &d["concrete_sections"][3]["service"]["demands"][0];
+    let (b, bottom, top, below, above) = (0.3, 1.5e-3, 1e-3, 0.54, 0.06);
+    let n = 200.0 / 26.0;
+    // b x²/2 + (n − 1) A' (x − d') = n A (d − x)
+    let slope = (n - 1.0) * top + n * bottom;
+    let level = (n - 1.0) * top * above + n * bottom * below;
+    let x = (-slope + math::sqrt(slope * slope + 2.0 * b * level)) / b;
+    let square = |v: f64| v * v;
+    let inertia =
+        b * x * x * x / 3.0 + (n - 1.0) * top * square(x - above) + n * bottom * square(below - x);
+    let curvature = 1.4e5 / (26e9 * inertia);
+    close(&state["concrete_stress"][0], 26e9 * curvature * x, 1e-8);
+    close(
+        &state["bars"][0]["stress"],
+        200e9 * curvature * (below - x),
+        1e-8,
+    );
+    close(&state["stiffness"], 26e9 * inertia, 1e-8);
+    close(
+        &state["crack_width"]["bar"],
+        0.2 * (curvature * (below - x) - 2e-4),
+        1e-8,
+    );
+}
+
+#[test]
+fn webs_add_shear_and_torsion() {
+    let d = results(&input());
+    let web = &d["concrete_sections"][3]["webs"][0];
+    let steel = 157e-6 * 420e6 / 0.15 * 0.48 * 1.2;
+    close(&web["shear"]["total"], 9e4 + steel, 1e-12);
+    // The tube is 0.2 by 0.5 m.
+    let torsion = 2.0 * 0.1 * (157e-6 / 2.0) * 420e6 / 0.15 * 1.2;
+    close(&web["torsion"]["stirrups"], torsion, 1e-12);
+    let used = &web["demands"];
+    close(
+        &used[0]["stirrups"],
+        (2.1e5 - 9e4) / steel + 1.5e4 / torsion,
+        1e-12,
+    );
+    close(&used[1]["longitudinal"], 1e4 * 1.2, 1e-12);
+}
+
+#[test]
+fn mistakes_say_where_they_are() {
+    let change = |pointer: &str, value: Value| {
+        let mut input = input();
+        *input
+            .pointer_mut(&format!("/analyses/0/options/{pointer}"))
+            .unwrap() = value;
+        input
+    };
+    let bars = "sections/0/bars/0";
+    for (input, code, words) in [
+        (
+            change(&format!("{bars}/steel"), json!("missing")),
+            "ENG-E-0003",
+            "Section column: Material missing",
+        ),
+        // The strong steel has no modulus for service loads.
+        (
+            change("sections/3/bars/0/steel", json!("strong")),
+            "ENG-E-0003",
+            "Section beam: Steel strong: It needs `service_modulus`.",
+        ),
+        (
+            change("sections/0/regions/0/shape/width", json!(0.5)),
+            "ENG-E-0010",
+            "Section column: A region must be inside",
+        ),
+        (
+            change("sections/3/webs/0/demands/1/shear", json!(-1.0)),
+            "ENG-E-0010",
+            "Section beam: web vertical: ",
+        ),
+        (
+            change("sections/3/service/cracks/spacing", json!(-1.0)),
+            "ENG-E-0010",
+            "Section beam: Crack spacing",
+        ),
+        (
+            change("sections/1/id", json!("column")),
+            "ENG-E-0002",
+            "Duplicate section column",
+        ),
+        (
+            change("sections/0/strength/diagrams/0/points", json!(1_000_000)),
+            "API-E-SFC-OPTIONS",
+            "MAX_RESULT_ROWS",
+        ),
+    ] {
+        rejected(&input, code, words);
+    }
+    let mut asked = input();
+    let sections = &mut asked["analyses"][0]["options"]["sections"];
+    sections[0].as_object_mut().unwrap().remove("strength");
+    rejected(&asked, "ENG-E-0010", "Section column: it needs `strength`");
+    let mut structure = input();
+    structure["cases"] = json!([{"name": "dead", "loads": []}]);
+    rejected(&structure, "ENG-E-0010", "empty structural model");
+}

@@ -92,7 +92,7 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections']
 
 class InputNode(TypedDict):
     """Campos requeridos del contrato InputNode."""
@@ -240,7 +240,7 @@ class InputBuckling_options(InputBuckling_optionsRequired, total=False):
     """Campos opcionales, sin valores físicos implícitos."""
     member_parts: Literal[1, 2, 4, 8]
 
-InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis"
+InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis"
 
 class InputStory(TypedDict):
     """Campos requeridos del contrato InputStory."""
@@ -729,7 +729,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections']]
     input_sha256: str | None
     status: Literal['ok', 'invalid', 'unsupported', 'cancelled', 'notConverged', 'unstable', 'warning', 'timeout', 'internalError']
     nodes: list[ResultNodeIdentity]
@@ -753,6 +753,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     buckling: ResultBuckling_result
     time_history: ResultTime_history_result
     pushover: ResultPushover_result
+    concrete_sections: list[ResultConcrete_section]
 
 class VersionInfo(TypedDict):
     """Versión del motor y contratos publicados."""
@@ -1157,3 +1158,308 @@ class ResultPushover_result(TypedDict):
     control: InputPushoverControl
     steps: list[ResultPushover_step]
     stopped: str | None
+
+class InputConcrete_block(TypedDict):
+    """Dato de concreteSections, en SI."""
+    kind: Literal['block']
+    stress: float
+    depth_ratio: float
+
+class InputConcrete_parabola(TypedDict):
+    """Dato de concreteSections, en SI."""
+    kind: Literal['parabola']
+    strength: float
+    peak_strain: float
+    exponent: float
+
+class InputCurve_points(TypedDict):
+    """Dato de concreteSections, en SI."""
+    kind: Literal['points']
+    points: list[list[float]]
+
+class InputDesign_concreteRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+
+class InputDesign_concrete(InputDesign_concreteRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    curve: InputConcrete_block | InputConcrete_parabola | InputCurve_points
+    service_modulus: float
+
+class InputSteel_elastic_plastic(TypedDict):
+    """Dato de concreteSections, en SI."""
+    kind: Literal['elastic_plastic']
+    modulus: float
+    yield_stress: float
+
+class InputDesign_steelRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+
+class InputDesign_steel(InputDesign_steelRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    curve: InputSteel_elastic_plastic | InputCurve_points
+    service_modulus: float
+
+class InputOutline_rectangleRequired(TypedDict):
+    """Campos obligatorios."""
+    kind: Literal['rectangle']
+    width: float
+    height: float
+
+class InputOutline_rectangle(InputOutline_rectangleRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    holes: list[list[list[float]]]
+
+class InputOutline_circleRequired(TypedDict):
+    """Campos obligatorios."""
+    kind: Literal['circle']
+    diameter: float
+
+class InputOutline_circle(InputOutline_circleRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    holes: list[list[list[float]]]
+
+class InputOutline_polygonRequired(TypedDict):
+    """Campos obligatorios."""
+    kind: Literal['polygon']
+    points: list[list[float]]
+
+class InputOutline_polygon(InputOutline_polygonRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    holes: list[list[list[float]]]
+
+InputSection_outline: TypeAlias = "InputOutline_rectangle | InputOutline_circle | InputOutline_polygon"
+
+class InputSection_region(TypedDict):
+    """Dato de concreteSections, en SI."""
+    concrete: str
+    shape: InputSection_outline
+
+class InputBars_points(TypedDict):
+    """Dato de concreteSections, en SI."""
+    kind: Literal['points']
+    points: list[list[float]]
+
+class InputBars_rectangle(TypedDict):
+    """Dato de concreteSections, en SI."""
+    kind: Literal['rectangle']
+    width: float
+    height: float
+    cover: float
+    along_width: int
+    along_height: int
+
+class InputBars_circle(TypedDict):
+    """Dato de concreteSections, en SI."""
+    kind: Literal['circle']
+    radius: float
+    count: int
+
+class InputSection_bars(TypedDict):
+    """Dato de concreteSections, en SI."""
+    steel: str
+    area: float
+    layout: InputBars_points | InputBars_rectangle | InputBars_circle
+
+class InputSection_demand(TypedDict):
+    """Dato de concreteSections, en SI."""
+    id: str
+    force: list[float]
+
+class InputSection_diagram(TypedDict):
+    """Dato de concreteSections, en SI."""
+    angle: float
+    points: int
+
+class InputStrength_optionsRequired(TypedDict):
+    """Campos obligatorios."""
+    crushing: float
+
+class InputStrength_options(InputStrength_optionsRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    uniform: float
+    steel_limit: float
+    factors: list[list[float]]
+    compression_cap: float
+    demands: list[InputSection_demand]
+    diagrams: list[InputSection_diagram]
+
+class InputSection_cracks(TypedDict):
+    """Dato de concreteSections, en SI."""
+    spacing: float
+    stiffening: float
+
+class InputService_optionsRequired(TypedDict):
+    """Campos obligatorios."""
+    demands: list[InputSection_demand]
+
+class InputService_options(InputService_optionsRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    cracks: InputSection_cracks
+
+class InputWeb_stirrups(TypedDict):
+    """Dato de concreteSections, en SI."""
+    area: float
+    legs: int
+    spacing: float
+    strength: float
+
+class InputWeb_torsion_options(TypedDict):
+    """Dato de concreteSections, en SI."""
+    thickness: float
+    longitudinal_area: float
+    longitudinal_strength: float
+
+class InputWeb_demandRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    shear: float
+
+class InputWeb_demand(InputWeb_demandRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    torsion: float
+
+class InputDesign_webRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    width: float
+    lever_arm: float
+    concrete: float
+    strut_stress: float
+    strut_cot: float
+    stirrups: InputWeb_stirrups
+    demands: list[InputWeb_demand]
+
+class InputDesign_web(InputDesign_webRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    torsion: InputWeb_torsion_options
+
+class InputDesign_sectionRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    concrete: str
+    shape: InputSection_outline
+
+class InputDesign_section(InputDesign_sectionRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    centered: bool
+    regions: list[InputSection_region]
+    bars: list[InputSection_bars]
+    strength: InputStrength_options
+    service: InputService_options
+    webs: list[InputDesign_web]
+
+class InputConcrete_sections_optionsRequired(TypedDict):
+    """Campos obligatorios."""
+    concretes: list[InputDesign_concrete]
+    sections: list[InputDesign_section]
+
+class InputConcrete_sections_options(InputConcrete_sections_optionsRequired, total=False):
+    """Dato de concreteSections, en SI."""
+    steels: list[InputDesign_steel]
+
+class ResultStrength_point(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    force: list[float]
+    factor: float
+    angle: float
+    face_strain: float
+    bar_strain: float
+    capped: bool
+
+class ResultStrength_demandRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    utilization: float
+
+class ResultStrength_demand(ResultStrength_demandRequired, total=False):
+    """Resultado de concreteSections, en SI."""
+    resisted: ResultStrength_point
+
+class ResultStrength_diagram(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    angle: float
+    points: list[ResultStrength_point]
+
+class ResultSection_strength(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    pure_compression: float
+    pure_tension: float
+    demands: list[ResultStrength_demand]
+    diagrams: list[ResultStrength_diagram]
+
+class ResultBar_state(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    strain: float
+    stress: float
+
+class ResultCrack_width(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    bar: float
+    face: float
+
+class ResultService_demandRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    strains: list[float]
+    angle: float
+    face_strain: float
+    far_strain: float
+    concrete_stress: list[float]
+    bars: list[ResultBar_state]
+
+class ResultService_demand(ResultService_demandRequired, total=False):
+    """Resultado de concreteSections, en SI."""
+    stiffness: float
+    crack_width: ResultCrack_width
+
+class ResultSection_service(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    demands: list[ResultService_demand]
+
+class ResultWeb_shear(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    concrete: float
+    steel: float
+    crushing: float
+    total: float
+
+class ResultWeb_torsion(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    stirrups: float
+    longitudinal: float
+    crushing: float
+    total: float
+
+class ResultWeb_usage(TypedDict):
+    """Resultado de concreteSections, en SI."""
+    id: str
+    stirrups: float
+    struts: float
+    longitudinal: float
+
+class ResultSection_webRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    shear: ResultWeb_shear
+    demands: list[ResultWeb_usage]
+
+class ResultSection_web(ResultSection_webRequired, total=False):
+    """Resultado de concreteSections, en SI."""
+    torsion: ResultWeb_torsion
+
+class ResultConcrete_sectionRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+
+class ResultConcrete_section(ResultConcrete_sectionRequired, total=False):
+    """Resultado de concreteSections, en SI."""
+    strength: ResultSection_strength
+    service: ResultSection_service
+    webs: list[ResultSection_web]
+
+class ConcreteSectionsAnalysis(TypedDict):
+    """Selección explícita del análisis concreteSections."""
+    method: Literal["concreteSections"]
+    options: InputConcrete_sections_options

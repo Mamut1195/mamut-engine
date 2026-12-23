@@ -195,5 +195,5 @@ facade, the binding exposes elements, laws, and solvers without a model, through
 the engine, still without calculations in Python. Assembly and analysis internals remain
 outside the Python API.
 
-`mamut_engine.sections` follows the same rule for `engine-design`, the strength of concrete
-sections (2026-12-23, MAM-1055).
+`mamut_engine.sections` and `.shear` follow the same rule for `engine-design`, the mechanics of
+concrete sections (2026-12-23, MAM-1055).

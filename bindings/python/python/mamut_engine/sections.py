@@ -1,4 +1,4 @@
-"""Resistencia de secciones de hormigón armado de cualquier forma, con axil y dos momentos.
+"""Secciones de hormigón armado de cualquier forma: resistencia y estado de servicio.
 
 El motor no conoce ninguna norma: las curvas de los materiales, los límites de deformación y
 los factores los da quien llama. Las fuerzas son (N, My, Mz), con tracción positiva y los ejes
@@ -6,14 +6,16 @@ locales de la barra, como en MemberResults.concurrent. No convierte unidades: us
 misma fila de units, por ejemplo m, kN, kPa y kN·m.
 
     from mamut_engine import sections
-    column = sections.ConcreteSection(
-        sections.rectangle(width=0.4, height=0.6),
-        sections.rectangle_bars(width=0.4, height=0.6, cover=0.06,
-                                along_width=3, along_height=4, area=500e-6),
-        concrete=sections.concrete_block(stress=25e6, depth_ratio=0.8),
-        steel=sections.steel(E=200e9, fy=420e6),
-        crushing=0.003)
-    column.utilization((-1.5e6, 60e3, 150e3))  # hasta 1, resiste
+    size = {"width": 0.4, "height": 0.6}
+    column = sections.Section(
+        sections.rectangle(**size), sections.concrete_block(stress=25e6, depth_ratio=0.8),
+    ).with_bars(
+        sections.rectangle_bars(**size, cover=0.06, along_width=3, along_height=4, area=500e-6),
+        sections.steel(E=200e9, fy=420e6))
+    column.strength(crushing=0.003).utilization((-1.5e6, 60e3, 150e3))  # hasta 1, resiste
+
+Otra llamada a with_bars añade barras de otro acero, y with_region pone otro hormigón en una
+parte. Cortante y torsión están en mamut_engine.shear.
 """
 from __future__ import annotations
 
@@ -154,6 +156,11 @@ def concrete_parabola(*, strength: float, peak_strain: float,
     return Concrete("parabola", ((strength, peak_strain), (exponent, 0.0)))
 
 
+def concrete_linear(E: float) -> Concrete:
+    """Hormigón elástico sin tracción, para cargas de servicio."""
+    return Concrete("points", ((1.0, E),))
+
+
 def concrete_points(points: Iterable[Sequence[float]]) -> Concrete:
     """Rectas por (deformación, tensión), positivas en compresión, desde el origen."""
     return Concrete("points", tuple(_pairs(points)))
@@ -164,41 +171,126 @@ def steel(*, E: float, fy: float) -> Steel:
     return Steel(((fy / E, fy),))
 
 
+def steel_linear(E: float) -> Steel:
+    """Acero elástico sin límite, para cargas de servicio."""
+    return Steel(((1.0, E),))
+
+
 def steel_points(points: Iterable[Sequence[float]]) -> Steel:
     """Rectas por (deformación, tensión), positivas, desde el origen."""
     return Steel(tuple(_pairs(points)))
 
 
 @dataclass(frozen=True)
-class ConcreteSection:
-    """Sección de hormigón armado que da su resistencia.
+class CrackWidth:
+    """Ancho de fisura junto a la barra más traccionada y en la cara de ese lado."""
 
-    crushing: deformación de la cara más comprimida al agotarse, positiva.
-    uniform: la de compresión uniforme, si la norma da otra menor.
-    steel_limit: la máxima de la barra más traccionada, si la norma la limita.
-    factors: pares (deformación de la barra más traccionada, factor) para normas que reducen
-    la sección; las que reducen cada material pasan curvas ya reducidas y lo dejan vacío.
-    compression_cap: parte de la compresión pura reducida que se puede usar."""
+    bar: float
+    face: float
 
-    shape: Shape
-    bars: Sequence[Bar]
-    concrete: Concrete
-    steel: Steel
-    crushing: float
-    uniform: float | None = None
-    steel_limit: float | None = None
-    factors: Sequence[tuple[float, float]] = ()
-    compression_cap: float = 1.0
-    _native: _native.SectionCapacity = field(init=False, repr=False, compare=False)
 
-    def __post_init__(self) -> None:
-        native = _call(
-            _native.SectionCapacity, self.shape._native,
-            [(bar.area, bar.y, bar.z) for bar in self.bars],
-            (self.concrete.kind, list(self.concrete.values)), list(self.steel.points),
-            (self.crushing, self.uniform, self.steel_limit),
-            _pairs(self.factors) or [(0.0, 1.0)], self.compression_cap)
-        object.__setattr__(self, "_native", native)
+@dataclass(frozen=True)
+class ServiceState:
+    """Deformaciones y tensiones que equilibran una fuerza, con el hormigón sin tracción.
+
+    strains: deformación en el origen, κy y κz, con ε = ε0 + κy z − κz y. angle: dirección de
+    la cara más comprimida, de +y hacia +z, en rad. face_strain y far_strain: deformación de esa
+    cara y de la opuesta. concrete_stress: compresión máxima, positiva, en cada hormigón: el del
+    contorno y después el de cada zona. bars: (deformación, tensión) de cada barra, con tracción
+    positiva."""
+
+    force: Force
+    strains: tuple[float, float, float]
+    angle: float
+    face_strain: float
+    far_strain: float
+    concrete_stress: Sequence[float]
+    bars: Sequence[tuple[float, float]]
+    _native: _native.SectionState = field(repr=False, compare=False)
+
+    def crack_width(self, *, spacing: float, stiffening: float = 0.0) -> CrackWidth:
+        """Separación de fisuras por deformación, menos stiffening.
+
+        stiffening es la deformación media que quita el hormigón entre fisuras. Los dos valores
+        los da la norma."""
+        return CrackWidth(*_call(self._native.crack_width, spacing, stiffening))
+
+    @property
+    def stiffness(self) -> float | None:
+        """Rigidez secante a flexión, momento entre curvatura; None sin momento."""
+        return self._native.stiffness(list(self.force))
+
+
+class Section:
+    """Hormigones y barras de una sección. Cada método with_ devuelve otra, sin cambiar esta."""
+
+    def __init__(self, shape: Shape, concrete: Concrete) -> None:
+        self._native = _call(_native.SectionParts, shape._native, _curve(concrete))
+
+    @classmethod
+    def _of(cls, native: _native.SectionParts) -> Section:
+        section = cls.__new__(cls)
+        section._native = native
+        return section
+
+    def with_region(self, shape: Shape, concrete: Concrete) -> Section:
+        """Otro hormigón en una parte, como un núcleo confinado o una capa de compresión.
+
+        La zona va dentro del contorno, sin tapar huecos ni solaparse con otra."""
+        return self._of(_call(self._native.with_region, shape._native, _curve(concrete)))
+
+    def with_bars(self, bars: Iterable[Bar], steel: Steel) -> Section:
+        """Barras de un acero; otra llamada añade las de otro."""
+        found = [(bar.area, bar.y, bar.z) for bar in bars]
+        return self._of(_call(self._native.with_bars, found, list(steel.points)))
+
+    def centered(self) -> Section:
+        """La misma sección con el origen en el centroide del contorno, donde el análisis pone
+        la barra."""
+        return self._of(self._native.centered())
+
+    @property
+    def shape(self) -> Shape:
+        """Contorno de hormigón."""
+        return Shape(self._native.shape)
+
+    @property
+    def bars(self) -> list[Bar]:
+        """Barras en el orden en que se dieron."""
+        return [Bar(*bar) for bar in self._native.bars]
+
+    def strength(self, *, crushing: float, uniform: float | None = None,
+                 steel_limit: float | None = None,
+                 factors: Iterable[Sequence[float]] = (),
+                 compression_cap: float = 1.0) -> SectionStrength:
+        """Resistencia con unos límites de deformación y unos factores.
+
+        crushing: deformación de la cara más comprimida al agotarse, positiva.
+        uniform: la de compresión uniforme, si la norma da otra menor.
+        steel_limit: la máxima de la barra más traccionada, si la norma la limita.
+        factors: pares (deformación de la barra más traccionada, factor) para normas que
+        reducen la sección; las que reducen cada material pasan curvas ya reducidas y lo dejan
+        vacío.
+        compression_cap: parte de la compresión pura reducida que se puede usar."""
+        return SectionStrength(_call(
+            _native.SectionCapacity, self._native, (crushing, uniform, steel_limit),
+            _pairs(factors) or [(0.0, 1.0)], compression_cap))
+
+    def service_state(self, force: Sequence[float]) -> ServiceState:
+        """Deformaciones y tensiones con unas cargas de servicio.
+
+        Use concrete_linear y steel_linear, u otras curvas; un bloque de tensiones solo da
+        resistencia."""
+        n, my, mz = _force(force)
+        native = _call(self._native.service_state, [n, my, mz])
+        return ServiceState((n, my, mz), *native.values(), native)
+
+
+class SectionStrength:
+    """Resistencia de una sección a N, My y Mz; la crea Section.strength."""
+
+    def __init__(self, native: _native.SectionCapacity) -> None:
+        self._native = native
 
     @property
     def pure_compression(self) -> float:
@@ -235,6 +327,10 @@ class ConcreteSection:
 
         0 comprime la cara +y y da Mz positivo; π/2 comprime la cara +z y da My negativo."""
         return [StrengthPoint(*p) for p in _call(self._native.curve, angle, points)]
+
+
+def _curve(concrete: Concrete) -> tuple[str, list[tuple[float, float]]]:
+    return concrete.kind, list(concrete.values)
 
 
 def _force(values: Sequence[float]) -> list[float]:

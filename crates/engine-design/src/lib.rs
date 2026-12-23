@@ -6,12 +6,15 @@
 //! it names no code and carries none of its coefficients: material curves, strain limits, and
 //! reductions come from the caller. SI units; tension is positive.
 //!
-//! [`section`] gives the axial and biaxial bending strength of reinforced concrete sections.
+//! [`section`] gives the axial and biaxial bending strength of reinforced concrete sections,
+//! and their cracked state under service loads. [`shear`] gives the strength to shear and
+//! torsion of their webs.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
 
 pub mod section;
+pub mod shear;
 
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0010", message.into())

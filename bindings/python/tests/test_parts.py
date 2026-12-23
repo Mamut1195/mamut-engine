@@ -4,7 +4,7 @@ import typing
 import unittest
 
 import mamut_engine as engine
-from mamut_engine import elements, linalg, materials, sections, soils, units
+from mamut_engine import elements, linalg, materials, sections, shear, soils, units
 
 
 def entries(dense):
@@ -36,13 +36,14 @@ class PartsTest(unittest.TestCase):
         def column(newton, meter):
             size = {"width": 0.4 * meter, "height": 0.5 * meter}
             pascal = newton / meter**2
-            return sections.ConcreteSection(
+            bars = sections.rectangle_bars(**size, cover=0.05 * meter, along_width=2,
+                                           along_height=3, area=6e-4 * meter**2)
+            section = sections.Section(
                 sections.rectangle(**size),
-                sections.rectangle_bars(**size, cover=0.05 * meter, along_width=2,
-                                        along_height=3, area=6e-4 * meter**2),
-                concrete=sections.concrete_block(stress=25e6 * pascal, depth_ratio=0.8),
-                steel=sections.steel(E=200e9 * pascal, fy=400e6 * pascal), crushing=0.003,
-                factors=[(0.002, 0.6), (0.006, 0.95)], compression_cap=0.75)
+                sections.concrete_block(stress=25e6 * pascal, depth_ratio=0.8),
+            ).with_bars(bars, sections.steel(E=200e9 * pascal, fy=400e6 * pascal))
+            return section.strength(crushing=0.003, compression_cap=0.75,
+                                    factors=[(0.002, 0.6), (0.006, 0.95)])
 
         area = 6 * 6e-4
         squash = 25e6 * (0.2 - area) + 400e6 * area
@@ -80,15 +81,74 @@ class PartsTest(unittest.TestCase):
 
         def ratio(case, y, z):
             bars = [sections.Bar(1e-3, y, z), sections.Bar(1e-6, -y, -z)]
-            section = sections.ConcreteSection(
-                shape, bars, concrete=sections.concrete_block(stress=25e6, depth_ratio=0.8),
-                steel=sections.steel(E=200e9, fy=400e6), crushing=0.003)
+            section = sections.Section(
+                shape, sections.concrete_block(stress=25e6, depth_ratio=0.8),
+            ).with_bars(bars, sections.steel(E=200e9, fy=400e6))
             _, (n, _, _, _, my, mz) = results.case(case).member(1).stations[0]
-            return section.utilization((n, my, mz))
+            return section.strength(crushing=0.003).utilization((n, my, mz))
 
         for case, (y, z) in {"y": (0.1, 0), "z": (0, 0.1)}.items():
             self.assertLess(ratio(case, y, z), 1.2)
             self.assertGreater(ratio(case, -y, -z), 5)
+
+    def test_section_of_several_materials(self):
+        """Compresión y tracción puras: cada material aporta su tensión en su área."""
+        section = sections.Section(
+            sections.rectangle(width=0.4, height=0.6),
+            sections.concrete_parabola(strength=20e6, peak_strain=0.002),
+        ).with_region(sections.rectangle(width=0.3, height=0.4),
+                      sections.concrete_parabola(strength=30e6, peak_strain=0.002))
+        # Dos barras en el hormigón exterior y una en el interior, de otro acero.
+        section = section.with_bars(
+            [sections.Bar(1e-3, 0.25, 0), sections.Bar(1e-3, -0.25, 0)],
+            sections.steel(E=200e9, fy=400e6),
+        ).with_bars([sections.Bar(2e-3, 0, 0)], sections.steel(E=200e9, fy=500e6))
+        strength = section.strength(crushing=0.0035)
+        self.close(strength.pure_tension, 2e-3 * 400e6 + 2e-3 * 500e6)
+        self.close(strength.pure_compression,
+                   -(20e6 * (0.24 - 0.12 - 2e-3) + 30e6 * (0.12 - 2e-3) + 1.8e6))
+        self.assertEqual([bar.y for bar in section.bars], [0.25, -0.25, 0])
+        self.close(section.shape.properties.area, 0.24)
+        with self.assertRaises(engine.InvalidInputError):
+            section.with_region(sections.circle(0.2), sections.concrete_linear(30e9))
+
+    def test_cracked_section_and_crack_width(self):
+        """Viga con una capa de armadura: la fibra neutra sale de b x²/2 = n As (d − x)."""
+        b, d, area, ratio, moment = 0.3, 0.5, 1.5e-3, 7.0, 1e5
+        section = sections.Section(
+            sections.rectangle(width=b, height=0.56), sections.concrete_linear(200e9 / ratio),
+        ).with_bars([sections.Bar(area, 0.28 - d, 0)], sections.steel_linear(200e9))
+        state = section.service_state((0, 0, moment))
+        x = ratio * area / b * (math.sqrt(1 + 2 * b * d / (ratio * area)) - 1)
+        inertia = b * x**3 / 3 + ratio * area * (d - x) ** 2
+        self.close(state.concrete_stress[0], moment * x / inertia, 1e-8)
+        (strain, stress), = state.bars
+        self.close(stress, ratio * moment * (d - x) / inertia, 1e-8)
+        self.close(state.stiffness, 200e9 / ratio * inertia, 1e-8)
+        width = state.crack_width(spacing=0.2, stiffening=1e-4)
+        self.close(width.bar, 0.2 * (strain - 1e-4))
+        self.close(width.face, 0.2 * (strain * (0.56 - x) / (d - x) - 1e-4), 1e-8)
+
+    def test_shear_and_torsion(self):
+        """Celosía con cot 2: una fisura sobre un brazo de 0,5 m mide 1 m y cruza 10 estribos."""
+        struts = shear.Struts(stress=10e6, cot=2.0)
+        web = shear.Web(width=0.25, lever_arm=0.5, concrete=50e3, struts=struts)
+        stirrups = shear.Stirrups(area=200e-6, legs=4, spacing=0.1, strength=400e6)
+        strength = web.strength(stirrups)
+        self.close(strength.steel, 10 * 200e-6 * 400e6)
+        self.close(strength.total, 10e6 * 0.25 * 0.5 * 0.4)
+        self.close(web.required_stirrups(450e3, strength=400e6), 1e-3)
+        self.assertIsNone(web.required_stirrups(501e3, strength=400e6))
+        tube = shear.tube_inside(sections.rectangle(width=0.4, height=0.6), 0.1)
+        self.close(tube.area, 0.15)
+        resisted = tube.strength(struts, stirrups, longitudinal=1.2e-3,
+                                 longitudinal_strength=500e6)
+        self.close(resisted.total, 0.3 * 1.2e-3 * 500e6 / 3.2)
+        self.close(tube.cracking(2e6), 0.3 * 0.1 * 2e6)
+        both = shear.combined(web, stirrups, shear=250e3, torsion=(tube, 3e4))
+        self.close(both.stirrups, 200e3 / strength.steel + 3e4 / resisted.stirrups)
+        alone = shear.combined(web, stirrups, shear=250e3)
+        self.close(alone.struts, 0.5)
 
     def test_other_elements(self):
         ends = [(0, 0, 0), (0, 0, 2)]

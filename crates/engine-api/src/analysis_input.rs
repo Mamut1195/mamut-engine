@@ -21,6 +21,10 @@ pub(crate) enum Analysis {
     Consolidation {
         options: Object<crate::geo_input::Consolidation>,
     },
+    #[serde(rename = "concreteSections")]
+    ConcreteSections {
+        options: Object<crate::concrete_sections::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -42,6 +46,7 @@ impl Analysis {
             Self::Pushover { .. } => "pushover",
             Self::SoilProfile { .. } => "soilProfile",
             Self::Consolidation { .. } => "consolidation1d",
+            Self::ConcreteSections { .. } => "concreteSections",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

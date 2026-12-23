@@ -22,6 +22,7 @@ engine-elements-spring = { path = "../engine-elements-spring" }
 engine-elements-shell = { path = "../engine-elements-shell" }
 engine-laws = { path = "../engine-laws" }
 engine-geo = { path = "../engine-geo" }
+engine-design = { path = "../engine-design" }
 engine-loads = { path = "../engine-loads" }
 mamut-workflow = { path = "../../vendor/mamut-workflows/mamut-workflow", version = "=0.1.0" }
 

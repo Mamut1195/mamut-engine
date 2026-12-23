@@ -11,6 +11,7 @@ mod unwind;
 mod parts;
 #[cfg(not(target_arch = "wasm32"))]
 mod sections;
+mod shear;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod python {
@@ -390,6 +391,7 @@ mod python {
         module.add_class::<NativePrepared>()?;
         super::parts::register(module)?;
         super::sections::register(module)?;
+        super::shear::register(module)?;
         Ok(())
     }
 }
