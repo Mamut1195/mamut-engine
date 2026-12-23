@@ -2,6 +2,21 @@
 use crate::*;
 use engine_core::math;
 
+/// Order up to which the dense path takes over from the sparse one in a few seconds. It
+/// grows with the cube: a structure of 6000 DOFs took minutes to say that it is unstable.
+const DENSE_FALLBACK_ORDER: usize = 2048;
+/// Growth accepted beyond that order. Only an indefinite matrix grows. The factors are those
+/// of a matrix within about 1e-10 of the given one, which keeps its inertia.
+const LARGE_ORDER_GROWTH: Real = 1e6;
+
+fn accepted_growth(a: &SymMatrix) -> Real {
+    if a.order() > DENSE_FALLBACK_ORDER {
+        LARGE_ORDER_GROWTH
+    } else {
+        sparse_ldlt::MAX_GROWTH
+    }
+}
+
 /// Default backend: sparse for frame-sized systems, dense for small ones.
 ///
 /// From 96 rows it factors with a sparse LDLᵀ in minimum-degree order and
@@ -137,11 +152,11 @@ impl LinAlgBackend for ReferenceBackend {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Box<dyn SymFactorization>> {
         if let Some(lower) = sparse_ldlt::candidate(a) {
-            match sparse_ldlt::factorize(lower, sparse_ldlt::MAX_GROWTH, check)? {
+            match sparse_ldlt::factorize(lower, accepted_growth(a), check)? {
                 Ok(factor) => return Ok(Box::new(factor)),
                 // The dense path refines this diagnosis; beyond its limit, a zero
                 // pivot is still the useful answer: it names the DOF.
-                Err(Some(dof)) if a.try_dense().is_err() => {
+                Err(Some(dof)) if a.order() > DENSE_FALLBACK_ORDER => {
                     return Err(singular("Reference sparse LDLᵀ", dof));
                 }
                 Err(_) => {}
@@ -158,7 +173,7 @@ impl LinAlgBackend for ReferenceBackend {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<(usize, usize, usize)> {
         if let Some(lower) = sparse_ldlt::candidate(a) {
-            if let Some(inertia) = sparse_ldlt::factorize(lower, sparse_ldlt::MAX_GROWTH, check)?
+            if let Some(inertia) = sparse_ldlt::factorize(lower, accepted_growth(a), check)?
                 .ok()
                 .and_then(|f| f.info().inertia)
             {

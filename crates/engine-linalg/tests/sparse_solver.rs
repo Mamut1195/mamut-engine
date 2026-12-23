@@ -319,3 +319,38 @@ fn orders_beyond_the_dense_limit_are_solved_or_rejected_without_dense_storage() 
         "ENG-E-0013"
     );
 }
+
+#[test]
+fn large_indefinite_matrices_keep_their_inertia_and_their_solution() {
+    let (p, q) = (89, 97);
+    let (k, exact) = grid(p, q);
+    let n = k.order();
+    let x: Vec<_> = (0..n).map(|i| (i % 7) as f64 - 2.5).collect();
+    for below in [700, 2500] {
+        let at = (below..n)
+            .find(|&i| exact[i] - exact[i - 1] > 1e-3)
+            .unwrap();
+        let sigma = 0.5 * (exact[at - 1] + exact[at]);
+        let lower = k.lower().unwrap();
+        let mut entries = Vec::new();
+        let mut b = vec![0.0; n];
+        for row in 0..n {
+            for at in lower.row_offsets()[row]..lower.row_offsets()[row + 1] {
+                let col = lower.column_indices()[at];
+                let shift = if row == col { sigma } else { 0.0 };
+                let value = lower.values()[at] - shift;
+                entries.push((row, col, value));
+                b[row] += value * x[col];
+                if row != col {
+                    b[col] += value * x[row];
+                }
+            }
+        }
+        let factor = ReferenceBackend.factorize(&symmetric(n, &entries)).unwrap();
+        assert_eq!(factor.info().inertia, Some((n - at, at, 0)));
+        let solution = factor.solve(&DMat::new(n, 1, b).unwrap()).unwrap();
+        for (actual, expected) in solution.values().iter().zip(&x) {
+            close(*actual, *expected, 1e-8);
+        }
+    }
+}

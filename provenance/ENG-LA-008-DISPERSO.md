@@ -32,7 +32,7 @@ No se altera ningún pivote. El error de la factorización sin intercambios est�
 
 Para resolver se exige `g ≤ 100`. Si g es mayor, o un pivote cae bajo `64 ε n`, se usa la ruta densa con pivotes 1×1 y 2×2, que ya emite el diagnóstico de mecanismo con nudo y GDL.
 
-**Esto se aparta del diseño.** El diseño pide que el error de la ruta dispersa se propague, sin segundo intento denso. Aquí se conserva ese segundo intento porque mantiene los diagnósticos actuales. La decisión 8 del apartado 11 del diseño lo aprueba. Con más de 8 192 GDL libres no hay segundo intento (apartado 7).
+**Esto se aparta del diseño.** El diseño pide que el error de la ruta dispersa se propague, sin segundo intento denso. Aquí se conserva ese segundo intento porque mantiene los diagnósticos actuales. La decisión 8 del apartado 11 del diseño lo aprueba. Con más de 2 048 GDL libres cambia el criterio (apartado 9).
 
 Cada solución lleva un paso de refinamiento: `x ← x + B⁻¹(b − Bx)`.
 
@@ -97,3 +97,16 @@ En un edificio de plantas iguales, cada modo de una losa se repite casi igual en
 **Comprobación.** Plantas iguales de `p × q` unidas por muelles blandos `s`: `λ = μ_ab + s (2 − 2 cos(cπ/(N+1)))`, grupos de N modos exactos. Con N = 60 y cortes dentro del grupo, 1e-11 relativo. El edificio de 20 pisos da ahora 24 modos en 6 s, 40 en 14 s y 60 en 24 s.
 
 Los modelos que ya convergían en el primer espacio no cambian.
+
+## 9. Matrices grandes singulares o indefinidas
+
+La ruta densa cuesta O(n³). Con 1 730 GDL tardaba 2 s en decir que un modelo es un mecanismo, y con 6 300, más de 2 minutos. Por encima de 8 192, una estructura inestable daba `ENG-E-0013` sin decir que pandea. Dividir las barras por dentro (`ENG-ELM-011`) lleva a esos tamaños modelos de pocos cientos de nudos.
+
+Por encima de 2 048 GDL:
+
+- **Pivote nulo.** Vale el diagnóstico disperso, que ya nombra el GDL y se usaba por encima de 8 192.
+- **Crecimiento.** Se acepta `g ≤ 1e6` en vez de 100. Solo crece una matriz indefinida, como `K + Kg` pasado el pandeo. Los factores son los de una matriz que difiere en unas 1e-10 de la dada, y las soluciones se refinan.
+
+Por debajo de 2 048 no cambia nada. Con más crecimiento, la ruta densa sigue hasta 8 192.
+
+**Comprobación.** Malla de cinco puntos de 8 633 incógnitas menos `σ I`, con σ tras los valores propios 3, 700, 2 500 y 6 000: la inercia es exacta y la solución queda a menos de 1e-8. Pórtico de 324 nudos con barras de 2 y 4 partes: los autovalores negativos de `K + Kg` son tantos como los factores de pandeo menores que la carga, con 2, 6 y 8. La respuesta tarda 0,1 a 0,6 s.
