@@ -14,6 +14,7 @@
 //! on the member, stations on the positive face `[N,Vy,Vz,T,My,Mz]`.
 
 use crate::pdelta::PDeltaResult;
+use crate::stories::{Stories, StoryResult};
 use crate::{finite, StaticCaseResult};
 use engine_assembly::{DiaphragmForces, LinearSystem, Reaction};
 use engine_contracts::{
@@ -184,6 +185,8 @@ pub struct CaseResults {
     pub members: Vec<MemberResult>,
     /// Recovered walls and slabs, by ascending identifier.
     pub surfaces: Vec<SurfaceResult>,
+    /// Drifts and forces by story, in the order of [`Stories`].
+    pub stories: Vec<StoryResult>,
 }
 
 /// Nodal projection of a query; `None` means an excluded field.
@@ -275,16 +278,17 @@ impl CaseResults {
         members: &[MemberRecovery<'_>],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
-        Self::recover_with_surfaces(solution, system, members, &[], check)
+        Self::recover_with_surfaces(solution, system, members, &[], &Stories::default(), check)
     }
 
-    /// [`Self::recover_with_check`] of a model that also has walls or slabs.
+    /// [`Self::recover_with_check`] of a model that also has walls, slabs, or stories.
     /// Members and surfaces together must be all the elements of the system.
     pub fn recover_with_surfaces<B: LinAlgBackend>(
         solution: &StaticCaseResult,
         system: &LinearSystem<B>,
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
+        stories: &Stories,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
         check()?;
@@ -312,6 +316,7 @@ impl CaseResults {
             nodal: system.global_nodal_force(&solution.case, solution.factor)?,
             reactions: &reactions,
             diaphragms: &system.diaphragm_forces(&free, &solution.case, solution.factor)?,
+            stories,
         };
         let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
         recovered.results(system, &members, surfaces, None, check)
@@ -328,6 +333,7 @@ impl CaseResults {
         (nodal, force): (&[Real], &[Real]),
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
+        stories: &Stories,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
         check()?;
@@ -338,6 +344,7 @@ impl CaseResults {
             nodal: nodal.to_vec(),
             reactions: &system.reactions_of(system.stiffness(), free, force)?,
             diaphragms: &system.diaphragm_forces_of(system.stiffness(), free, force)?,
+            stories,
         };
         let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
         recovered.results(system, &members, surfaces, None, check)
@@ -358,6 +365,7 @@ impl CaseResults {
         system: &LinearSystem<B>,
         members: &[SecondOrderMember<'_>],
         surfaces: &[SurfaceRecovery<'_>],
+        stories: &Stories,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
         check()?;
@@ -380,6 +388,7 @@ impl CaseResults {
             nodal,
             reactions: &total.reactions,
             diaphragms: &total.diaphragms,
+            stories,
         };
         let members: Vec<_> = members
             .iter()
@@ -494,6 +503,7 @@ struct Recovered<'a> {
     nodal: Vec<Real>,
     reactions: &'a [Reaction],
     diaphragms: &'a [DiaphragmForces],
+    stories: &'a Stories,
 }
 
 impl Recovered<'_> {
@@ -549,6 +559,12 @@ impl Recovered<'_> {
                 .ok_or_else(|| error("ENG-E-0012", "Reaction has no node."))?;
             node.reactions[r.dof.index()] = r.value;
         }
+        let mut cuts = StoryCuts {
+            stories: self.stories,
+            results: self
+                .stories
+                .drifts(|id| nodes.get(&id).map(|n| n.displacements))?,
+        };
         let mut recovered = BTreeMap::new();
         for &(member, reference) in members {
             check()?;
@@ -565,6 +581,7 @@ impl Recovered<'_> {
                 self.factor,
                 reference,
                 &mut balance,
+                &mut cuts,
             )
             .map_err(|e| with_member(e, member.id))?;
             recovered.insert(member.id, result);
@@ -585,6 +602,7 @@ impl Recovered<'_> {
                 self.factor,
                 surface_reference,
                 &mut balance,
+                &mut cuts,
             )
             .map_err(|e| with_member(e, surface.id))?;
             recovered_surfaces.insert(surface.id, result);
@@ -605,8 +623,15 @@ impl Recovered<'_> {
             nodes: nodes.into_values().collect(),
             members: recovered.into_values().collect(),
             surfaces: recovered_surfaces.into_values().collect(),
+            stories: cuts.results,
         })
     }
+}
+
+/// Stories and what the elements recovered so far carry across their levels.
+struct StoryCuts<'a> {
+    stories: &'a Stories,
+    results: Vec<StoryResult>,
 }
 
 /// Resultants of a surface element, and its terms of the nodal balance.
@@ -617,6 +642,7 @@ fn recover_surface(
     factor: Real,
     reference: Option<&[Real]>,
     balance: &mut NodalBalance,
+    cuts: &mut StoryCuts<'_>,
 ) -> EResult<SurfaceResult> {
     size(s.nodes.len(), s.element.n_nodes())?;
     let mut coords: Vec<[Real; 3]> = Vec::new();
@@ -658,7 +684,10 @@ fn recover_surface(
         .iter()
         .map(|load| s.element.load_vector(&ctx, &load.scaled(factor)?))
         .collect::<EResult<Vec<_>>>()?;
-    balance.add_element(map, s.nodes, s.element.dofs_per_node(), &internal, &loads)?;
+    let dofs = s.element.dofs_per_node();
+    balance.add_element(map, s.nodes, dofs, &internal, &loads)?;
+    cuts.stories
+        .add(&mut cuts.results, s.id, dofs, &internal, &loads)?;
     Ok(SurfaceResult { id: s.id, points })
 }
 
@@ -669,6 +698,7 @@ fn recover_member(
     factor: Real,
     reference: Option<Reference<'_>>,
     balance: &mut NodalBalance,
+    cuts: &mut StoryCuts<'_>,
 ) -> EResult<MemberResult> {
     size(m.nodes.len(), m.element.n_nodes())?;
     size(m.committed.len(), m.element.state_len())?;
@@ -822,13 +852,14 @@ fn recover_member(
         finite(&values)?;
         global_loads.push(values);
     }
-    balance.add_element(
-        map,
-        m.nodes,
-        m.element.dofs_per_node(),
-        &internal,
-        &global_loads,
-    )?;
+    let dofs = m.element.dofs_per_node();
+    balance.add_element(map, m.nodes, dofs, &internal, &global_loads)?;
+    if cuts.stories.crosses(m.id) {
+        // For the balance they are nodal loads of the model.
+        global_loads.extend(m.element.initial_loads(&ctx)?);
+        cuts.stories
+            .add(&mut cuts.results, m.id, dofs, &internal, &global_loads)?;
+    }
     Ok(MemberResult {
         id: m.id,
         end_forces_local: output.end_forces_local,

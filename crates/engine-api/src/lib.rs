@@ -28,6 +28,7 @@ mod query;
 mod results;
 mod run;
 mod shells;
+mod stories;
 mod structure;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
@@ -35,9 +36,10 @@ pub use limits::{
 };
 pub use query::ResultQuery;
 pub use results::{
-    BucklingMode, CaseResults, CombinationResults, Envelope, FiberState, Force, HistoryPeak,
-    MemberHistory, MemberResults, Mode, NodeHistory, NodeResults, Participation, PushoverCurve,
-    PushoverPoint, Results, ShellPoint, ShellResults, Station, StrainRange, TimeHistory,
+    BucklingMode, CaseResults, CombinationResults, Drift, DriftRange, Envelope, FiberState, Force,
+    GroupResults, HistoryPeak, MemberHistory, MemberResults, Mode, NodeHistory, NodeResults,
+    Participation, PushoverCurve, PushoverPoint, Results, ShellPoint, ShellResults, Station, Story,
+    StoryGroup, StoryResults, StrainRange, TimeHistory,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,

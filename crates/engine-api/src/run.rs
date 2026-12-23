@@ -9,7 +9,9 @@ pub(crate) mod static_linear;
 mod temperature;
 use crate::analysis_input::Analysis;
 use crate::{input, ApiError, CancelToken, Diagnostic, Progress};
-use engine_analysis::{results::CaseResults, results::MemberRecovery, StaticLinear};
+use engine_analysis::{
+    results::CaseResults, results::MemberRecovery, stories::Stories, StaticLinear,
+};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, LinearSystem};
 use engine_contracts::{
     CaseRef, Element, ElementCtx, ElementFactory, ElementParams, JsonValue, ModelView,
@@ -89,6 +91,7 @@ pub(crate) struct MethodContext<'a> {
     pub execution: &'a input::Execution,
     pub members: &'a [Member],
     pub shells: &'a [crate::shells::Built],
+    pub stories: &'a Stories,
     pub contributions: &'a [ElementContribution],
     pub system: &'a mut LinearSystem<Backend>,
     pub cancel: &'a CancelToken,
@@ -187,6 +190,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
             if let Some(object) = document.as_object_mut() {
                 object.remove("buckling");
                 object.remove("shells");
+                object.remove("stories");
                 object.remove("time_history");
                 object.remove("pushover");
             }
@@ -319,6 +323,7 @@ fn execute(
     let members = build_members(&execution)?;
     let model_for_system = temperature::model_for_system(model, &members, &execution.temperature)?;
     let shells = crate::shells::build(&execution)?;
+    let stories = crate::stories::build(&execution)?;
     let contributions = assemble_elements(model, &members, &shells)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
         Backend,
@@ -339,6 +344,7 @@ fn execute(
         execution: &execution,
         members: &members,
         shells: &shells,
+        stories: &stories,
         contributions: &contributions,
         system: &mut system,
         cancel,
@@ -347,6 +353,14 @@ fn execute(
         total,
         cases: &[],
     })?;
+    if !stories.is_empty() {
+        // After the method, which may take the mass from loads.
+        let found = crate::stories::identities(&stories, &mut system, &mut || {
+            advanced::check_cancel(cancel)
+        });
+        cancel.check()?;
+        document["stories"] = found?;
+    }
     if let Some(warning) = scale::displacements(&execution, document) {
         push_diagnostic(document, warning);
     }
@@ -696,6 +710,9 @@ fn case_json(case: &CaseResults) -> Value {
     );
     if !case.surfaces.is_empty() {
         object["shells"] = crate::shells::results(&case.surfaces);
+    }
+    if !case.stories.is_empty() {
+        object["stories"] = crate::stories::results(&case.stories);
     }
     object
 }

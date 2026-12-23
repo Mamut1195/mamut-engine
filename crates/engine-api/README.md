@@ -277,6 +277,14 @@ en N/m² y ejes globales. Los resultados están en `shells`
 de cada caso y combinación; en `pDelta`, en la combinación. `nonlinearStatic` las
 rechaza con `ENG-E-0013`. Véanse `provenance/ENG-ELM-008.md` y `ENG-ELM-009.md`.
 
+`model.stories` opcional, `[{id, bottom, top}]`, pide resultados por piso entre dos alturas,
+y `model.groups`, `[{id, members, shells}]`, la parte de un muro o de unos pórticos.
+`stories` de cada caso y combinación trae la deriva mayor y menor y la fuerza
+`[Fx, Fy, Fz, Mx, My, Mz]` que lo de arriba aplica sobre lo de abajo en los dos niveles.
+`stories` en la raíz trae masa, centro de masa y centro de rigidez. El modal, el espectro
+y el pandeo solo dan la raíz; `nonlinearStatic` y `pushover` los rechazan con `ENG-E-0013`.
+Véase `provenance/ENG-ANL-011.md`.
+
 `self_weight`, opcional en cada caso, es la gravedad en ejes globales y m/s²:
 `[0, 0, -9.80665]` en 3D y `[0, -9.80665, 0]` en 2D. Suma a las cargas del caso el peso
 de todas las barras y láminas, con el `rho` de su ley. Los resortes y los brazos rígidos

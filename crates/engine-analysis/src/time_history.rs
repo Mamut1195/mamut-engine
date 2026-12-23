@@ -18,6 +18,7 @@
 
 use crate::finite;
 use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
+use crate::stories::Stories;
 use engine_assembly::LinearSystem;
 use engine_contracts::{CaseRef, MassKind};
 use engine_core::math;
@@ -356,6 +357,7 @@ impl StaticState {
         terms: &[(CaseRef, Real)],
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
+        stories: &Stories,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
         let size = system.dof_map().len();
@@ -384,6 +386,7 @@ impl StaticState {
             (&nodal, &force),
             &members,
             surfaces,
+            stories,
             check,
         )?;
         Ok(Self {
@@ -570,6 +573,9 @@ fn responses(case: &mut CaseResults, mut visit: impl FnMut(&mut Real)) {
     for point in case.surfaces.iter_mut().flat_map(|s| &mut s.points) {
         point.resultants.iter_mut().for_each(&mut visit);
     }
+    for story in &mut case.stories {
+        story.visit(&mut visit);
+    }
 }
 
 impl TimeHistoryResults {
@@ -578,7 +584,7 @@ impl TimeHistoryResults {
         patterns.map(|p| p.coefficients.as_slice()).collect()
     }
 
-    /// Response of every node, member, and surface to each static pattern, plus `state`.
+    /// Response of every node, member, surface, and story to each static pattern, plus `state`.
     ///
     /// `members` and `surfaces` have no loads: those of `state` are already in it.
     ///
@@ -590,6 +596,7 @@ impl TimeHistoryResults {
         system: &LinearSystem<B>,
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
+        stories: &Stories,
         state: Option<&StaticState>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Recovery<'a>> {
@@ -618,6 +625,7 @@ impl TimeHistoryResults {
                 (&pattern.force, &pattern.force),
                 &members,
                 surfaces,
+                stories,
                 check,
             )?;
             if column == 0 {

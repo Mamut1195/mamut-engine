@@ -185,6 +185,12 @@ pub trait Element: Send + Sync {
     /// Converts a span load to global nodal forces/moments;
     /// vector length equal to respond; rejects unsupported components.
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>>;
+    /// Global nodal loads equivalent to a change that the element carries by itself and
+    /// [`Self::recover`] includes, but not [`Self::respond`]: the model applies them at the
+    /// nodes. None without such a change.
+    fn initial_loads(&self, _ctx: &ElementCtx<'_>) -> EResult<Option<Vec<Real>>> {
+        Ok(None)
+    }
     /// Recovers local actions at end faces and stations x/L in `[0,1]`,
     /// in the requested order, including span loads. Does not modify history.
     fn recover(

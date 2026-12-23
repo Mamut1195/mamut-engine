@@ -211,6 +211,8 @@ SHA-256 fingerprints, **not** the calculated values) and `engineResults`: one
 * `displacements` and `reactions` are always six numbers in the fixed order
   **`[Ux, Uy, Uz, Rx, Ry, Rz]`** (translations in m or forces in N, rotations in
   rad or moments in N·m). A D2 node uses indices 0, 1 and 5.
+* With `model.stories`, `stories[]` of each case has the drifts and the forces of each
+  story, and `stories[]` at the root its mass and centers.
 * `status` repeats the outcome (`ok`, `warning`, `invalid`, `unstable`, …) and
   `diagnostics[]` lists warnings.
 
@@ -518,7 +520,7 @@ limit is an input error (exit 2), not a crash.
 | `MAX_CASES` | 64 | `cases` |
 | `MAX_COMBINATIONS` | 128 | `combinations` |
 | `MAX_LOADS` | 200 000 | Loads of every kind, all cases |
-| `MAX_RESULT_ROWS` | 250 000 | Nodes, members, springs and shells by cases and combinations, nodes by modes, or nodes and members with a history by steps |
+| `MAX_RESULT_ROWS` | 250 000 | Nodes, members, springs, shells and stories with their groups by cases and combinations, nodes by modes, or nodes and members with a history by steps |
 | `MAX_JSON_DEPTH` | 64 | Nesting of objects and arrays |
 | `MAX_JSON_ARRAY_ITEMS` | 16 384 | Any auxiliary array |
 | `MAX_TIMEOUT_SECONDS` | 31 536 000 | Largest `--timeout` |

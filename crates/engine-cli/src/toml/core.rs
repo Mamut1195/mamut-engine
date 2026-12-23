@@ -20,6 +20,7 @@
 mod analysis;
 mod fibers;
 mod shells;
+mod stories;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,7 +53,7 @@ const KINDS: [&str; 5] = [
     "elastic.cubic",
 ];
 const MODES: [&str; 3] = ["both", "compression_only", "tension_only"];
-const ROOT_KEYS: [&str; 17] = [
+const ROOT_KEYS: [&str; 19] = [
     "format",
     "units",
     "defaults",
@@ -66,6 +67,8 @@ const ROOT_KEYS: [&str; 17] = [
     "shells",
     "prescribed",
     "diaphragms",
+    "stories",
+    "groups",
     "cases",
     "combinations",
     "analysis",
@@ -235,7 +238,8 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let masses = parse_masses(optional_array(table, "masses")?, &nodes)?;
     // Springs are parsed later, with the law checks of the analysis.
     let mut used: BTreeSet<u64> = members.iter().map(|member| member.id).collect();
-    if optional_array(table, "shells")?.is_some() {
+    let groups = optional_array(table, "groups")?;
+    if optional_array(table, "shells")?.is_some() || groups.is_some() {
         for (index, item) in optional_array(table, "springs")?
             .into_iter()
             .flatten()
@@ -245,7 +249,17 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
             used.insert(required_u32(as_table(item, &pointer)?, "id", &pointer)?);
         }
     }
-    let shells = shells::parse(optional_array(table, "shells")?, &nodes, &laws, used)?;
+    let shells = shells::parse(
+        optional_array(table, "shells")?,
+        &nodes,
+        &laws,
+        used.clone(),
+    )?;
+    let known = stories::Known {
+        members: used,
+        shells: shells.iter().map(|shell| shell.id).collect(),
+    };
+    let [stories, groups] = stories::parse(optional_array(table, "stories")?, groups, &known)?;
     let springs_empty = match optional_array(table, "springs")? {
         Some(items) => items.is_empty(),
         None => true,
@@ -269,6 +283,8 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && shells.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
+                && stories.is_empty()
+                && groups.is_empty()
                 && cases.bodies.is_empty()
                 && combinations.is_empty(),
             combinations_empty: combinations.is_empty(),
@@ -294,6 +310,8 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         shells,
         prescribed,
         diaphragms,
+        stories,
+        groups,
         cases: cases.bodies,
         combinations,
         experimental: written_experimental,
@@ -1432,6 +1450,8 @@ struct ModelParts {
     shells: Vec<shells::ShellRec>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
+    stories: Vec<Json>,
+    groups: Vec<Json>,
     cases: Vec<Json>,
     combinations: Vec<CombinationRec>,
     /// Written `allow_experimental`, when the author set the key.
@@ -1451,6 +1471,8 @@ fn assemble(parts: ModelParts) -> Json {
         shells,
         prescribed,
         diaphragms,
+        stories,
+        groups,
         cases,
         combinations,
         experimental,
@@ -1480,6 +1502,12 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !diaphragms.is_empty() {
         model["diaphragms"] = Json::Array(diaphragms);
+    }
+    if !stories.is_empty() {
+        model["stories"] = Json::Array(stories);
+    }
+    if !groups.is_empty() {
+        model["groups"] = Json::Array(groups);
     }
     json!({
         "schema": "engine-input/1",
@@ -2192,6 +2220,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "diaphragms",
             "springs",
             "shells",
+            "stories",
+            "groups",
         ],
         "/model",
     )?;
@@ -2220,6 +2250,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let shells = json_items(model, "shells", "/model/shells")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
+    let stories = json_items(model, "stories", "/model/stories")?;
+    let groups = json_items(model, "groups", "/model/groups")?;
     let cases = json_items(root, "cases", "/cases")?;
     let combinations = json_items(root, "combinations", "/combinations")?;
     let case_names = case_name_set(cases)?;
@@ -2238,6 +2270,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && shells.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
+                && stories.is_empty()
+                && groups.is_empty()
                 && cases.is_empty()
                 && combinations.is_empty(),
             combinations_empty: combinations.is_empty(),
@@ -2256,9 +2290,14 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     write_springs(&mut out, springs, nodes, members, analysis.nonlinear, laws)?;
     let mut used = ids_at(members, "/model/members")?;
     used.extend(ids_at(springs, "/model/springs")?);
-    shells::write(&mut out, shells, nodes, laws, used)?;
+    shells::write(&mut out, shells, nodes, laws, used.clone())?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;
+    let known = stories::Known {
+        members: used,
+        shells: ids_at(shells, "/model/shells")?,
+    };
+    stories::write(&mut out, stories, groups, &known)?;
     let case_names = write_cases(&mut out, cases, nodes, members, shells)?;
     write_combinations(&mut out, combinations, &case_names)?;
     analysis::write(&mut out, &analysis)?;
@@ -2767,13 +2806,13 @@ fn write_prescribed(out: &mut Out, items: &[Json], nodes: &[Json]) -> Result<(),
 }
 
 fn write_diaphragms(out: &mut Out, items: &[Json], nodes: &[Json]) -> Result<(), Failure> {
-    let node_ids = node_dims(nodes)?;
+    let node_ids: BTreeSet<_> = node_dims(nodes)?.into_keys().collect();
     for (index, item) in items.iter().enumerate() {
         let pointer = format!("/model/diaphragms/{index}");
         let record = as_object(item, &pointer)?;
         reject_json_keys(record, &["master", "slaves"], &pointer)?;
         let master = json_u32_field(record, "master", &pointer)?;
-        if !node_ids.contains_key(&master) {
+        if !node_ids.contains(&master) {
             return Err(Failure::validation(
                 Some(pointer),
                 "A reference does not exist.",
@@ -3471,7 +3510,7 @@ fn json_spring_nodes(
             "A required field is missing.",
         ));
     };
-    let ids = json_id_list(value, pointer, node_ids)?;
+    let ids = json_id_list(value, pointer, &node_ids.keys().copied().collect())?;
     if (ids.len() != 1 && ids.len() != 2) || (ids.len() == 2 && ids[0] == ids[1]) {
         return Err(Failure::validation(
             Some(pointer.to_string()),
@@ -3481,11 +3520,7 @@ fn json_spring_nodes(
     Ok(ids)
 }
 
-fn json_id_list(
-    value: &Json,
-    pointer: &str,
-    node_ids: &BTreeMap<u64, String>,
-) -> Result<Vec<u64>, Failure> {
+fn json_id_list(value: &Json, pointer: &str, known: &BTreeSet<u64>) -> Result<Vec<u64>, Failure> {
     let Some(items) = value.as_array() else {
         return Err(Failure::validation(
             Some(pointer.to_string()),
@@ -3495,7 +3530,7 @@ fn json_id_list(
     let mut ids = Vec::with_capacity(items.len());
     for item in items {
         let id = json_u32(item, pointer)?;
-        if !node_ids.contains_key(&id) {
+        if !known.contains(&id) {
             return Err(Failure::validation(
                 Some(pointer.to_string()),
                 "A reference does not exist.",
@@ -5531,6 +5566,21 @@ nodes = [1, 2, 3, 4]
 thickness = 0.25
 law = "concrete"
 axis = [0, 1, 0]
+[[stories]]
+id = "P2"
+bottom = -1.5
+top = 0
+[[stories]]
+id = "P1"
+bottom = 0
+top = 3.25
+[[groups]]
+id = "wall"
+members = [1]
+shells = [7]
+[[groups]]
+id = "bed"
+members = [1]
 [[cases]]
 name = "Q"
 self_weight = [0, 0, -9.8]
@@ -5575,8 +5625,21 @@ factor = 0.25
             value["analyses"][0]["options"]["mass_source"]["additional_cases"],
             json!([{"case": "L", "factor": 0.25}])
         );
+        assert_eq!(
+            [&value["model"]["stories"], &value["model"]["groups"]],
+            [
+                &json!([{"id": "P2", "bottom": -1.5, "top": 0},
+                    {"id": "P1", "bottom": 0, "top": 3.25}]),
+                &json!([{"id": "wall", "members": [1], "shells": [7]},
+                    {"id": "bed", "members": [1]}])
+            ]
+        );
         assert_eq!(toml_to_json(&json_to_toml(&json).unwrap()).unwrap(), json);
         for (from, to) in [
+            ("id = \"P2\"", "id = \"P1\""),
+            ("id = \"bed\"", "id = \"wall\""),
+            ("shells = [7]", "shells = [1]"),
+            ("top = 3.25", ""),
             ("id = 7", "id = 1"),
             ("nodes = [1, 2, 3, 4]", "nodes = [1, 2, 3, 3]"),
             ("nodes = [1, 2, 3, 4]", "nodes = [1, 2, 3, 9]"),

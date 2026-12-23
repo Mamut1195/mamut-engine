@@ -197,6 +197,21 @@ class InputBuckling_options(TypedDict):
 
 InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis"
 
+class InputStory(TypedDict):
+    """Campos requeridos del contrato InputStory."""
+    id: str
+    bottom: float
+    top: float
+
+class InputGroupRequired(TypedDict):
+    """Campos requeridos del contrato InputGroup."""
+    id: str
+
+class InputGroup(InputGroupRequired, total=False):
+    """Barras y láminas del grupo; al menos una."""
+    members: list[InputId]
+    shells: list[InputId]
+
 class InputModelRequired(TypedDict):
     """Campos requeridos del contrato InputModel."""
     axes: Literal['Z-up']
@@ -213,6 +228,8 @@ class InputModel(InputModelRequired, total=False):
     diaphragms: list[InputDiaphragm]
     springs: list[InputSpring]
     shells: list[InputShell]
+    stories: list[InputStory]
+    groups: list[InputGroup]
 
 class InputMass_case(TypedDict):
     """Campos requeridos del contrato InputMass_case."""
@@ -407,6 +424,43 @@ class ResultShell(TypedDict):
     id: ResultId
     points: list[ResultShellPoint]
 
+class ResultStory_points(TypedDict):
+    """Campos requeridos del contrato ResultStory_points."""
+    id: str
+    bottom_point: list[float] | None
+    top_point: list[float] | None
+
+class ResultStory_identity(ResultStory_points):
+    """Campos requeridos del contrato ResultStory_identity."""
+    bottom: float
+    top: float
+    mass: list[float]
+    center_of_mass: list[float] | None
+    center_of_rigidity: list[float] | None
+    groups: list[ResultStory_points]
+
+class ResultDrift(TypedDict):
+    """Campos requeridos del contrato ResultDrift."""
+    value: float
+    node: ResultId
+
+class ResultDrift_range(TypedDict):
+    """Campos requeridos del contrato ResultDrift_range."""
+    max: ResultDrift
+    min: ResultDrift
+
+class ResultStory_group(TypedDict):
+    """Campos requeridos del contrato ResultStory_group."""
+    id: str
+    bottom: list[float]
+    top: list[float]
+
+class ResultStory(ResultStory_group):
+    """Campos requeridos del contrato ResultStory."""
+    drift_x: ResultDrift_range | None
+    drift_y: ResultDrift_range | None
+    groups: list[ResultStory_group]
+
 class ResultCaseRequired(TypedDict):
     """Campos requeridos del contrato ResultCase."""
     case: str
@@ -415,8 +469,9 @@ class ResultCaseRequired(TypedDict):
     members: list[ResultMember]
 
 class ResultCase(ResultCaseRequired, total=False):
-    """Presente solo si el modelo tiene láminas."""
+    """Presentes solo si el modelo tiene láminas o pisos."""
     shells: list[ResultShell]
+    stories: list[ResultStory]
 
 class ResultEntity(TypedDict):
     """Campos requeridos del contrato ResultEntity."""
@@ -523,6 +578,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     git_commit: str | None
     target: str
     shells: list[ResultShell_identity]
+    stories: list[ResultStory_identity]
     geotechnical: ResultSoil_result | ResultConsolidation_result
     buckling: ResultBuckling_result
     time_history: ResultTime_history_result

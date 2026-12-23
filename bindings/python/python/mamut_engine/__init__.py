@@ -37,8 +37,11 @@ from .units import UnitsWarning as UnitsWarning
 from .views import (
     BucklingMode as BucklingMode,
     CaseResults as CaseResults,
+    Drift as Drift,
+    DriftRange as DriftRange,
     Envelope as Envelope,
     FiberState as FiberState,
+    GroupResults as GroupResults,
     MemberHistory as MemberHistory,
     MemberResults as MemberResults,
     Mode as Mode,
@@ -47,6 +50,9 @@ from .views import (
     PushoverCurve as PushoverCurve,
     PushoverPoint as PushoverPoint,
     ShellResults as ShellResults,
+    Story as Story,
+    StoryPoints as StoryPoints,
+    StoryResults as StoryResults,
     TimeHistory as TimeHistory,
 )
 from .types import (
@@ -64,7 +70,8 @@ __version__: str = version()["engine_version"]
 __all__ = [
     "Structure", "BucklingMode", "CaseResults", "Envelope", "MemberResults", "Mode",
     "FiberState", "MemberHistory", "NodeHistory", "NodeResults", "PushoverCurve",
-    "PushoverPoint", "ShellResults", "TimeHistory",
+    "PushoverPoint", "ShellResults", "TimeHistory", "Drift", "DriftRange", "GroupResults",
+    "Story", "StoryPoints", "StoryResults",
     "UnitsWarning",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",

@@ -92,6 +92,8 @@ class Structure:
         self._diaphragms: list[dict[str, Any]] = []
         self._springs: list[dict[str, Any]] = []
         self._shells: list[dict[str, Any]] = []
+        self._stories: list[dict[str, Any]] = []
+        self._groups: list[dict[str, Any]] = []
         self._cases: dict[str, dict[str, Any]] = {}
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
@@ -267,6 +269,22 @@ class Structure:
         first, *others = self._activate((master, *slaves), _PLANE)
         self._diaphragms.append({"master": first, "slaves": others})
 
+    def story(self, id: str, bottom: Value, top: Value) -> None:
+        """Declara el piso entre dos alturas: Z en 3D e Y en 2D.
+
+        Cada caso da entonces su deriva y las fuerzas que cruzan sus dos niveles, en
+        case(...).story(id), y Results.stories da su masa y sus centros. La carga de un nivel
+        cuenta en el piso de abajo. Lo aceptan todos los análisis menos pushover."""
+        self._stories.append({"id": id, "bottom": self._si(bottom, "length"),
+                              "top": self._si(top, "length")})
+
+    def group(self, id: str, *, members: Iterable[int] = (), shells: Iterable[int] = ()) -> None:
+        """Nombra barras y láminas cuyas fuerzas se leen juntas en cada piso.
+
+        Sirve para un muro o para todas las columnas de los pórticos. Dos grupos pueden
+        compartir barras."""
+        self._groups.append({"id": id, "members": _ids(members), "shells": _ids(shells)})
+
     def mass(self, node: int, *, ux: Value = 0.0, uy: Value = 0.0, uz: Value = 0.0,
              rx: Value = 0.0, ry: Value = 0.0, rz: Value = 0.0) -> None:
         """Añade masa al nudo en cada GDL; en los giros, masa por longitud al cuadrado."""
@@ -411,7 +429,8 @@ class Structure:
             "members": members, "sections": self._sections, "laws": self._laws,
             "supports": supports, "masses": self._masses}
         for key, items in (("prescribed", self._prescribed), ("diaphragms", self._diaphragms),
-                           ("springs", self._springs), ("shells", self._shells)):
+                           ("springs", self._springs), ("shells", self._shells),
+                           ("stories", self._stories), ("groups", self._groups)):
             if items:
                 model[key] = items
         static = analysis.get("method") == "linearStatic"

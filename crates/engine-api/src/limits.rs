@@ -11,8 +11,8 @@ pub const MAX_MEMBERS: usize = 40_000;
 pub const MAX_CASES: usize = 64;
 /// Maximum total load records (nodal, member, temperature, and surface) across all cases.
 pub const MAX_LOADS: usize = 200_000;
-/// Maximum rows in the results: nodes, members, springs, and shells by cases and combinations
-/// in linearStatic, nodes by modes, or nodes and members with a history by steps in
+/// Maximum rows in the results: nodes, members, springs, shells, and stories with their
+/// groups by cases and combinations in linearStatic, nodes by modes, or nodes and members with a history by steps in
 /// timeHistory. Bounds memory before solving.
 pub const MAX_RESULT_ROWS: usize = 250_000;
 /// Maximum combinations in `combinations`.

@@ -82,6 +82,27 @@ s.modal(12)
 El motor avisa si un material no tiene `rho`, y rechaza que el peso propio entre dos veces
 en la masa.
 
+### Pisos
+
+```python
+s.story("P1", 0, 4)                       # alturas: Z en 3D, Y en 2D
+s.story("P2", 4, 7)
+s.group("wall", shells=[101, 102])        # un muro, o las columnas de los pórticos
+
+r = s.static_linear()
+p = r.case("EX").story("P1")
+p.drift_x.peak                            # la deriva mayor, con su nudo
+p.bottom[0]                               # cortante Fx sobre el nivel inferior
+p.group("wall").bottom[0] / p.bottom[0]   # la parte que toma el muro
+r.story("P1").center_of_rigidity          # y mass, center_of_mass
+```
+
+Las fuerzas `(Fx, Fy, Fz, Mx, My, Mz)` son las que lo de arriba aplica sobre lo de abajo: la
+gravedad sale negativa. Los momentos son respecto a `r.story("P1").bottom_point`, y los de
+un grupo, respecto al suyo. `p_delta` y `time_history` también las dan. `modal` y
+`response_spectrum` solo dan la masa y los centros, y `pushover` no acepta pisos.
+`to_arrays()` y `to_numpy()` no incluyen los pisos; `to_dict()` sí.
+
 ### Unidades
 
 Sin `units`, todo va en SI. Con `units`, los números que recibe `Structure` y los

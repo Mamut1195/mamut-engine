@@ -1,6 +1,7 @@
 //! SOURCE: own derivation; Duhamel's integral by quadrature and Newton's second law.
 //! CITATION: provenance/ENG-ANL-009.md. No published values or oracles.
 use engine_analysis::results::MemberRecovery;
+use engine_analysis::stories::Stories;
 use engine_analysis::time_history::{
     GroundMotion, Recovery, StaticState, TimeHistory, TimeHistoryOptions, TimeHistoryResults,
 };
@@ -114,9 +115,14 @@ impl Chain {
     fn recover<'a>(&self, results: &'a TimeHistoryResults) -> Recovery<'a> {
         let params = ElementParams::default();
         results
-            .recover(&self.system, &self.members(&params), &[], None, &mut || {
-                Ok(())
-            })
+            .recover(
+                &self.system,
+                &self.members(&params),
+                &[],
+                &Stories::default(),
+                None,
+                &mut || Ok(()),
+            )
             .unwrap()
     }
 }
@@ -274,10 +280,19 @@ fn static_loads_add_to_every_instant_and_values_of_an_instant_act_together() {
     let system = &mut chain.system;
     let mut check = || Ok(());
     let terms = [(CaseRef("G".into()), 0.5), (CaseRef("H".into()), 1.0)];
-    let state = StaticState::solve_with_check(system, &terms, &views, &[], &mut check).unwrap();
-    let alone = results.recover(system, &views, &[], None, &mut check);
+    let state =
+        StaticState::solve_with_check(system, &terms, &views, &[], &Stories::default(), &mut check)
+            .unwrap();
+    let alone = results.recover(system, &views, &[], &Stories::default(), None, &mut check);
     let alone = alone.unwrap();
-    let both = results.recover(system, &views, &[], Some(&state), &mut check);
+    let both = results.recover(
+        system,
+        &views,
+        &[],
+        &Stories::default(),
+        Some(&state),
+        &mut check,
+    );
     let both = both.unwrap();
 
     // 15 N per kg pull from every mass, and each spring carries those after it.

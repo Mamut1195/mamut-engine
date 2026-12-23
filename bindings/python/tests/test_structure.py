@@ -197,6 +197,52 @@ class StructureTest(unittest.TestCase):
             tonnes = 1 if units == "SI" else 1e-3
             self.close(total, (mass + 0.25 * 2000 * 12 / 9.8) * tonnes)
 
+    def test_stories_share_the_forces_and_read_in_other_units(self):
+        read = []
+        for units, length in (("SI", 1), ("N-mm", 1e-3)):
+            s = engine.Structure(dim=3, units=units)
+            s.material("c", E="30 GPa", G="12.5 GPa", rho="2500 kg/m3")
+            s.section("b", A="0.1 m2", J="1e-3 m4", Iy="1e-3 m4", Iz="1e-3 m4")
+            plan = ((0, 0), (4, 0), (4, 3), (0, 3))
+            for k, (x, y) in enumerate(plan, 1):
+                s.node(k, (x / length, y / length, 0))
+                s.node(k + 4, (x / length, y / length, 3 / length))
+                s.fixed(k)
+            s.member(1, (1, 5), "b", "c")
+            s.member(2, (2, 6), "b", "c")
+            s.shell(3, (3, 4, 8, 7), "0.2 m", "c")
+            s.diaphragm(5, (6, 7, 8))
+            s.story("P1", 0, 3 / length)
+            s.group("wall", shells=[3])
+            s.group("columns", members=[1, 2])
+            s.mass(6, ux="2 t", uy="2 t")
+            s.node_load("H", 5, fx="50 kN", fy="-20 kN")
+            r = s.static_linear()
+            story = r.case("H").story("P1")
+            self.close(story.bottom[0], 5e4)
+            self.close(story.bottom[1], -2e4)
+            parts = [story.group(id).bottom[0] for id in ("wall", "columns")]
+            self.close(sum(parts), 5e4)
+            self.assertGreater(parts[0], parts[1])
+            tops = [r.case("H").node(k).displacements[0] for k in (5, 6, 7, 8)]
+            drift = story.drift_x
+            assert drift is not None
+            self.close(drift.peak.value, max(tops) * length / 3)
+            data = r.story("P1")
+            self.close(data.top, 3 / length)
+            self.close(data.mass[0], 2000 if units == "SI" else 2)
+            assert data.center_of_mass is not None and data.center_of_rigidity is not None
+            self.close(data.center_of_mass[0], 4 / length)
+            wall = data.group("wall").bottom_point
+            assert wall is not None
+            self.close(wall[0], 2 / length)
+            read.append((data.center_of_rigidity[1] * length, story.bottom[5] * length))
+            for call in (lambda: r.story("P9"), lambda: story.group("x"),
+                         lambda: r.case("H").story("P9")):
+                self.assertRaises(KeyError, call)
+        for si, other in zip(*read):
+            self.close(other, si)
+
     def test_wrong_units_are_errors(self):
         s = engine.Structure(units="kN-m")
         for call, part in (

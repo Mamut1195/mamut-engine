@@ -368,6 +368,37 @@ Every analysis of members accepts shells except `nonlinearStatic` and `pushover`
 `ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
+### 7.2.2. Stories
+
+The optional `model.stories` and `model.groups` collections ask for results by story:
+
+```json
+"stories": [{"id": "P1", "bottom": 0, "top": 4}],
+"groups": [{"id": "wall", "shells": [101]}, {"id": "frames", "members": [11, 12, 13]}]
+```
+
+Heights are in m, Z in D3 and Y in D2, and each level needs nodes. A group names members,
+springs, and shells to read together, and groups may share them. `stories` of each case and
+combination has:
+
+- `drift_x` and `drift_y`: the greatest and the least relative displacement over the height
+  among the vertical lines, each with its upper node. They are elastic, without code factors;
+- `bottom` and `top`: `[Fx, Fy, Fz, Mx, My, Mz]` that the part above applies on the part
+  below, just above the lower level and just below the upper one, in global axes. Gravity is
+  negative along the height and a lateral load keeps its sign. The loads of a level belong to
+  the story below it;
+- `groups`: the same forces for each group that reaches the story.
+
+`stories` at the root has what does not depend on the case: the points of the moments
+(`bottom_point`, `top_point`), the mass and its center, and the center of rigidity, which is
+the point that stays in place when a torque turns the diaphragm of the upper level. Move the
+moments to one point before adding groups.
+
+`linearStatic`, `pDelta`, and `timeHistory` give all of it. `modal`, `responseSpectrum`, and
+`buckling.linear` only give the root. `nonlinearStatic` and `pushover` return `ENG-E-0013`.
+Example: [building](../crates/engine-api/fixtures/input/valid/stories-building.json).
+Derivation: [ENG-ANL-011](../provenance/ENG-ANL-011.md).
+
 ### 7.3. Full Newton with load control
 
 ```json

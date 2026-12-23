@@ -157,6 +157,8 @@ pub struct Structure {
     diaphragms: Vec<Value>,
     springs: Vec<Value>,
     shells: Vec<Value>,
+    stories: Vec<Value>,
+    groups: Vec<Value>,
     cases: Vec<Case>,
     combinations: Vec<Value>,
     mass_source: Option<Value>,
@@ -248,6 +250,8 @@ impl Structure {
             diaphragms: vec![],
             springs: vec![],
             shells: vec![],
+            stories: vec![],
+            groups: vec![],
             cases: vec![],
             combinations: vec![],
             mass_source: None,
@@ -506,6 +510,27 @@ impl Structure {
         self.activate(slaves, &PLANE);
         self.diaphragms
             .push(json!({"master": master, "slaves": slaves}));
+        self
+    }
+
+    /// Declares the story between two heights: Z in space and Y in the plane. The cases then
+    /// have its drifts and the forces that cross its levels in [`CaseResults::story`], and
+    /// [`Results::stories`] has its mass and centers. Loads at a level belong to the story
+    /// below it. Every analysis accepts stories except [`Self::pushover`].
+    ///
+    /// [`CaseResults::story`]: crate::CaseResults::story
+    pub fn story(&mut self, id: &str, bottom: f64, top: f64) -> &mut Self {
+        let [bottom, top] = si(self.units, [bottom, top], Dimension::LENGTH);
+        self.stories
+            .push(json!({"id": id, "bottom": bottom, "top": top}));
+        self
+    }
+
+    /// Names members and shells whose forces are read together in each story, such as a wall
+    /// or all the columns of the frames. Groups may share members.
+    pub fn group(&mut self, id: &str, members: &[u32], shells: &[u32]) -> &mut Self {
+        self.groups
+            .push(json!({"id": id, "members": members, "shells": shells}));
         self
     }
 
@@ -779,6 +804,8 @@ impl Structure {
             ("diaphragms", &self.diaphragms),
             ("springs", &self.springs),
             ("shells", &self.shells),
+            ("stories", &self.stories),
+            ("groups", &self.groups),
         ] {
             if !list.is_empty() {
                 model[key] = json!(list);

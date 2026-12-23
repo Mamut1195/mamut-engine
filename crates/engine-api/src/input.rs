@@ -98,6 +98,10 @@ struct Model {
     springs: Vec<Object<crate::extensions::Spring>>,
     #[serde(default)]
     shells: Vec<Object<crate::shells::Input>>,
+    #[serde(default)]
+    stories: Vec<Object<crate::stories::Story>>,
+    #[serde(default)]
+    groups: Vec<Object<crate::stories::Group>>,
 }
 
 #[derive(Deserialize)]
@@ -316,6 +320,7 @@ pub(crate) struct Execution {
     pub elements: Vec<crate::extensions::Beam>,
     pub springs: Vec<crate::extensions::Spring>,
     pub shells: Vec<crate::shells::Input>,
+    pub stories: crate::stories::Input,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
     pub laws: Vec<crate::extensions::Law>,
     /// By section id.
@@ -455,6 +460,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         .collect();
     let springs = source.springs.into_iter().map(|Object(s)| s).collect();
     let shells: Vec<_> = source.shells.into_iter().map(|Object(s)| s).collect();
+    let stories = crate::stories::Input::new(source.stories, source.groups);
     let surface_loads: Vec<Vec<_>> = input
         .cases
         .iter()
@@ -603,6 +609,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         elements,
         springs,
         shells,
+        stories,
         surface_loads,
         laws,
         fibers,

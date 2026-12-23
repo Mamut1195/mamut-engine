@@ -16,6 +16,9 @@ pub struct Results {
     pub modes: Vec<Mode>,
     /// Response spectrum: one per direction and, last, their combination.
     pub envelopes: Vec<Envelope>,
+    /// Stories of the model, with their mass and centers.
+    #[serde(default)]
+    pub stories: Vec<Story>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -78,6 +81,110 @@ pub struct CaseResults {
     /// Walls and slabs.
     #[serde(default)]
     pub shells: Vec<ShellResults>,
+    /// Drifts and forces by story.
+    #[serde(default)]
+    pub stories: Vec<StoryResults>,
+}
+
+/// Story of the model. The centers do not depend on the case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Story {
+    /// Story identifier.
+    pub id: String,
+    /// Height of its lower level.
+    pub bottom: f64,
+    /// Height of its upper level.
+    pub top: f64,
+    /// Mass along X and Y above the lower level and up to the upper one. In the plane, only X.
+    /// Loads give mass only in the analyses that use it, not in the static one.
+    pub mass: [f64; 2],
+    /// `[x, y]`; none without mass or in the plane.
+    pub center_of_mass: Option<[f64; 2]>,
+    /// `[x, y]`: the point that stays in place when a torque turns the upper level. Needs
+    /// one diaphragm at that level.
+    pub center_of_rigidity: Option<[f64; 2]>,
+    /// Centroid of what crosses the lower level, for the moments of [`StoryResults::bottom`].
+    pub bottom_point: Option<[f64; 3]>,
+    /// Centroid of what crosses the upper level, for the moments of [`StoryResults::top`].
+    pub top_point: Option<[f64; 3]>,
+    /// The groups that reach the story.
+    pub groups: Vec<StoryGroup>,
+}
+
+/// Points of the moments of a group in a story.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StoryGroup {
+    /// Group identifier.
+    pub id: String,
+    /// Centroid at the lower level; none if the group does not cross it.
+    pub bottom_point: Option<[f64; 3]>,
+    /// Centroid at the upper level; none if the group does not cross it.
+    pub top_point: Option<[f64; 3]>,
+}
+
+/// Response of a story: what the part above applies on the part below at both levels, in
+/// global axes. Gravity is negative along the height, and a lateral load keeps its sign.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StoryResults {
+    /// Story identifier.
+    pub id: String,
+    /// Drift along X; none without two nodes on a vertical line.
+    pub drift_x: Option<DriftRange>,
+    /// Drift along Y; zero in the plane.
+    pub drift_y: Option<DriftRange>,
+    /// `[Fx, Fy, Fz, Mx, My, Mz]` just above the lower level, about [`Story::bottom_point`].
+    pub bottom: [f64; 6],
+    /// `[Fx, Fy, Fz, Mx, My, Mz]` just below the upper level, about [`Story::top_point`].
+    pub top: [f64; 6],
+    /// The part of each group.
+    pub groups: Vec<GroupResults>,
+}
+
+/// Forces of a group in a story, as in [`StoryResults`] but about its own points.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GroupResults {
+    /// Group identifier.
+    pub id: String,
+    /// `[Fx, Fy, Fz, Mx, My, Mz]` just above the lower level.
+    pub bottom: [f64; 6],
+    /// `[Fx, Fy, Fz, Mx, My, Mz]` just below the upper level.
+    pub top: [f64; 6],
+}
+
+/// Drifts among the vertical lines of a story: relative displacement over its height.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct DriftRange {
+    /// Greatest drift.
+    pub max: Drift,
+    /// Least drift.
+    pub min: Drift,
+}
+
+/// Drift of a vertical line.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Drift {
+    /// Relative displacement over height, without units.
+    pub value: f64,
+    /// Node of the line at the upper level.
+    pub node: u32,
+}
+
+impl DriftRange {
+    /// The drift of greatest magnitude.
+    pub fn peak(&self) -> Drift {
+        if self.max.value.abs() >= self.min.value.abs() {
+            self.max
+        } else {
+            self.min
+        }
+    }
+}
+
+impl StoryResults {
+    /// Finds a group that reaches the story.
+    pub fn group(&self, id: &str) -> Option<&GroupResults> {
+        self.groups.iter().find(|g| g.id == id)
+    }
 }
 
 /// Results of a combination.
@@ -392,6 +499,10 @@ impl CaseResults {
     pub fn shell(&self, id: u32) -> Option<&ShellResults> {
         find(&self.shells, id, |s| s.id)
     }
+    /// Finds a story.
+    pub fn story(&self, id: &str) -> Option<&StoryResults> {
+        self.stories.iter().find(|s| s.id == id)
+    }
 }
 
 /// Units to convert the SI values of the engine.
@@ -483,6 +594,38 @@ impl Scale {
                 *value = if moment { self.force } else { self.per_length }.from_si(*value);
             }
         }
+        for story in &mut case.stories {
+            let groups = story
+                .groups
+                .iter_mut()
+                .flat_map(|g| [&mut g.bottom, &mut g.top]);
+            for forces in [&mut story.bottom, &mut story.top]
+                .into_iter()
+                .chain(groups)
+            {
+                six(forces, self.force, self.moment);
+            }
+        }
+    }
+
+    fn story(&self, story: &mut Story) {
+        let groups = story.groups.iter_mut();
+        let points = groups.flat_map(|g| [&mut g.bottom_point, &mut g.top_point]);
+        let points = [&mut story.bottom_point, &mut story.top_point]
+            .into_iter()
+            .chain(points);
+        let centers = [&mut story.center_of_mass, &mut story.center_of_rigidity];
+        for value in points
+            .flatten()
+            .flatten()
+            .chain(centers.into_iter().flatten().flatten())
+            .chain([&mut story.bottom, &mut story.top])
+        {
+            *value = self.length.from_si(*value);
+        }
+        for mass in &mut story.mass {
+            *mass = self.mass.from_si(*mass);
+        }
     }
 }
 
@@ -503,6 +646,9 @@ impl Results {
         let combined = self.combinations.iter_mut().map(|c| &mut c.results);
         for case in self.cases.iter_mut().chain(combined) {
             scale.case(case, &self.identities);
+        }
+        for story in &mut self.stories {
+            scale.story(story);
         }
         // The modal mass keeps being one: the shape grows with the root of the mass unit.
         let normalized = math::sqrt(scale.mass.to_si(1.0));

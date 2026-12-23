@@ -11,7 +11,7 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .views import (
-    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, TimeHistory,
+    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, Story, TimeHistory,
 )
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
@@ -292,6 +292,20 @@ class Results:
             if combination["id"] == id:
                 return CaseResults(combination["results"], self._scale)
         raise KeyError(f"no hay combinación {id!r}; hay {[c['id'] for c in items]}")
+
+    @property
+    def stories(self) -> list[Story]:
+        """Pisos del modelo, con su masa y sus centros."""
+        self.assert_current()
+        scale = self._scale
+        return [Story(story, scale) for story in self._data.get("stories", [])]
+
+    def story(self, id: str) -> Story:
+        """Un piso del modelo; KeyError si no existe."""
+        for story in self.stories:
+            if story.id == id:
+                return story
+        raise KeyError(f"no hay piso {id!r}; hay {[s.id for s in self.stories]}")
 
     @property
     def modes(self) -> list[Mode]:

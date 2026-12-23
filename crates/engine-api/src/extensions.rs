@@ -349,6 +349,7 @@ fn elements(e: &Execution) -> usize {
 fn result_rows(e: &Execution) -> usize {
     use crate::analysis_input::Analysis;
     let nodes = e.model.nodes.len();
+    let case = nodes + elements(e) + e.stories.rows();
     let modes = |count: usize| {
         // A count outside its own range is rejected by the method, with its message.
         if count > crate::MAX_JSON_ARRAY_ITEMS {
@@ -358,23 +359,23 @@ fn result_rows(e: &Execution) -> usize {
     };
     match e.analyses.first() {
         Some(Analysis::LinearStatic {}) => {
-            (nodes + elements(e)).saturating_mul(e.model.cases.len() + e.model.combinations.len())
+            case.saturating_mul(e.model.cases.len() + e.model.combinations.len())
         }
         // The lateral case has no members; the second one has everything.
-        Some(Analysis::PDelta { .. }) => 2 * nodes + elements(e),
+        Some(Analysis::PDelta { .. }) => nodes + case,
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
         Some(Analysis::Spectrum { options }) => modes(options.0.mode_count),
         Some(Analysis::Buckling { options }) => modes(options.0.mode_count),
         // Gravity, peak, and final states.
         Some(Analysis::Pushover { options }) => {
             let points = crate::run::pushover::points(&options.0);
-            (3 * (nodes + elements(e))).max(points as usize)
+            (3 * case).max(points as usize)
         }
         Some(Analysis::TimeHistory { options }) => {
             let o = &options.0;
             let steps = o.motions.first().map_or(0, |m| m.0.accelerations.len());
             modes(o.mode_count)
-                .max((2 + o.motions.len()).saturating_mul(nodes + elements(e)))
+                .max((2 + o.motions.len()).saturating_mul(case))
                 .max(steps.saturating_mul(o.history_nodes.len() + o.history_members.len()))
         }
         _ => 0,
@@ -418,6 +419,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         })?;
     }
     crate::shells::validate(e, &mut ids)?;
+    crate::stories::validate(e)?;
     for (member, load) in e.loads.iter().flatten() {
         load.check_positions().map_err(|mut error| {
             error.entities.push(engine_core::EntityRef::Member(*member));

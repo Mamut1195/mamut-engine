@@ -31,6 +31,7 @@ pub mod pile;
 pub mod pushover;
 pub mod results;
 pub mod spectrum;
+pub mod stories;
 pub mod time_history;
 
 use engine_assembly::{LinearSystem, Reaction};

@@ -338,6 +338,13 @@ impl Element for LinearTruss {
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         loads::vector(&self.geometry(ctx)?, load)
     }
+    fn initial_loads(&self, ctx: &ElementCtx<'_>) -> EResult<Option<Vec<Real>>> {
+        let axial = self.fixed_end_temperature_axial;
+        if axial == 0.0 {
+            return Ok(None);
+        }
+        loads::fixed_end_uniform_temperature_forces(&self.geometry(ctx)?, axial).map(Some)
+    }
     fn recover(
         &self,
         ctx: &ElementCtx<'_>,

@@ -42,7 +42,7 @@ fn checkpoint(
     step(cancel, progress, stage, completed, total)
         .map_err(|_| EngineError::new("ENG-E-0012", "Cancellation requested by the facade"))
 }
-fn check_cancel(cancel: &CancelToken) -> engine_core::EResult<()> {
+pub(super) fn check_cancel(cancel: &CancelToken) -> engine_core::EResult<()> {
     cancel
         .check()
         .map_err(|_| EngineError::new("ENG-E-0012", "Cancellation requested by the facade"))
@@ -281,7 +281,7 @@ fn second_order_results(
     result: &pdelta::PDeltaResult,
     system: &LinearSystem<Backend>,
     members: &[Member],
-    shells: &[crate::shells::Built],
+    (shells, stories): (&[crate::shells::Built], &Stories),
     execution: &input::Execution,
     cancel: &CancelToken,
 ) -> Result<CaseResults, Failure> {
@@ -305,7 +305,7 @@ fn second_order_results(
         crate::shells::scaled_loads(shells, &execution.model.cases, &[gravity, lateral])?;
     let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
     let recovered =
-        CaseResults::recover_second_order(result, system, &views, &surfaces, &mut || {
+        CaseResults::recover_second_order(result, system, &views, &surfaces, stories, &mut || {
             check_cancel(cancel)
         });
     cancel.check()?;
@@ -410,6 +410,7 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
+        stories,
         contributions,
         system,
         cancel,
@@ -499,7 +500,14 @@ pub(crate) fn pdelta(context: MethodContext<'_>) -> Result<(), Failure> {
         .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta has no displacements"))?;
     document["cases"] = json!([{"case":o.lateral.0.case,"factor":o.lateral.0.factor,
         "nodes":nodes(system, global, &result.reactions, false)?,"members":[]}]);
-    let mut total = second_order_results(&result, system, members, shells, execution, cancel)?;
+    let mut total = second_order_results(
+        &result,
+        system,
+        members,
+        (shells, stories),
+        execution,
+        cancel,
+    )?;
     // The public method name, not the one of the analysis crate.
     total.case = CaseRef(execution.methods[0].into());
     document["combinations"] = json!([{"id": total.case.0.clone(), "results": case_json(&total)}]);
@@ -725,7 +733,7 @@ fn static_state(
     terms: &[(&str, f64)],
     system: &mut LinearSystem<Backend>,
     members: &[Member],
-    shells: &[crate::shells::Built],
+    (shells, stories): (&[crate::shells::Built], &Stories),
     execution: &input::Execution,
     cancel: &CancelToken,
 ) -> Result<Option<StaticState>, Failure> {
@@ -744,9 +752,10 @@ fn static_state(
         .iter()
         .map(|&(case, factor)| (CaseRef(case.into()), factor))
         .collect();
-    let state = StaticState::solve_with_check(system, &cases, &views, &surfaces, &mut || {
-        check_cancel(cancel)
-    });
+    let state =
+        StaticState::solve_with_check(system, &cases, &views, &surfaces, stories, &mut || {
+            check_cancel(cancel)
+        });
     cancel.check()?;
     Ok(Some(state?))
 }
@@ -758,6 +767,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
+        stories,
         contributions,
         system,
         cancel,
@@ -814,7 +824,14 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     let source = o.mass_source.as_ref().map(|s| &s.0);
     prepare_mass(execution, members, contributions, system, source, document)?;
     cancel.check()?;
-    let state = static_state(&terms, system, members, shells, execution, cancel)?;
+    let state = static_state(
+        &terms,
+        system,
+        members,
+        (shells, stories),
+        execution,
+        cancel,
+    )?;
     let mut check = || check_cancel(cancel);
     let result = TimeHistory::run_with_check(system, &motions, &options, &mut check);
     cancel.check()?;
@@ -823,7 +840,14 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     // The ground moves; loads and temperature are in the static state.
     let views: Vec<_> = members.iter().map(unloaded_view).collect();
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
-    let recovery = result.recover(system, &views, &surfaces, state.as_ref(), &mut check);
+    let recovery = result.recover(
+        system,
+        &views,
+        &surfaces,
+        stories,
+        state.as_ref(),
+        &mut check,
+    );
     cancel.check()?;
     let recovery = recovery?;
     let extremes = recovery.extremes(&mut check);

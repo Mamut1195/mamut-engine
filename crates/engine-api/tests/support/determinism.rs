@@ -92,6 +92,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "pushover-column",
         include_str!("../../fixtures/input/valid/pushover-column.json"),
     ),
+    (
+        "stories-building",
+        include_str!("../../fixtures/input/valid/stories-building.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {
@@ -111,7 +115,8 @@ pub fn case_name(index: usize) -> Option<&'static str> {
 pub fn case_hash(index: usize) -> Result<[u8; 32], String> {
     if let Some(&(name, input)) = FIXTURES.get(index) {
         let outcome = run(input, &CancelToken::new(), |_| {});
-        if outcome.status != Status::Ok {
+        // A warning, such as the one of every diaphragm, also comes with the results.
+        if !matches!(outcome.status, Status::Ok | Status::Warning) {
             return Err(format!("{name}: {}", outcome.document));
         }
         Ok(sha256(comparison_document(&outcome.document)?.as_bytes()))

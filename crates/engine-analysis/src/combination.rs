@@ -31,6 +31,7 @@
 use crate::results::{
     station_extremes, CaseResults, Extreme, Field, MemberResult, NodeResult, SurfaceResult,
 };
+use crate::stories::StoryResult;
 use engine_contracts::CaseRef;
 use engine_core::{EResult, EngineError, EntityRef, MemberId, NodeId, Real};
 use engine_model::Combination;
@@ -248,6 +249,7 @@ pub fn combine_with_check(
         nodes: first.nodes.values().map(|n| (*n).clone()).collect(),
         members: first.members.values().map(|m| (*m).clone()).collect(),
         surfaces: first.surfaces.values().map(|s| (*s).clone()).collect(),
+        stories: first.stories.to_vec(),
     };
     for n in &mut output.nodes {
         n.displacements.fill(0.0);
@@ -262,6 +264,9 @@ pub fn combine_with_check(
     }
     for point in output.surfaces.iter_mut().flat_map(|s| &mut s.points) {
         point.resultants.fill(0.0);
+    }
+    for story in &mut output.stories {
+        story.visit(&mut |value| *value = 0.0);
     }
     for (factor, input) in &terms {
         check()?;
@@ -283,6 +288,12 @@ pub fn combine_with_check(
                 add(&mut p.resultants, &source.resultants, *factor)?;
             }
         }
+        for (s, source) in output.stories.iter_mut().zip(input.stories) {
+            check()?;
+            let mut terms = values(source).into_iter();
+            s.visit(&mut |sum| *sum += factor * terms.next().unwrap_or(0.0));
+            numbers(&values(s))?;
+        }
     }
     for m in &mut output.members {
         m.extremes = station_extremes(&m.stations)?;
@@ -300,7 +311,7 @@ pub fn combine_with_check(
     })
 }
 
-/// Computes maxima/minima per component, station, and member field.
+/// Computes maxima/minima per component, station, and member field. Stories are left out.
 ///
 /// ENG-E-0010 for empty/duplicate inputs or incompatible results;
 /// ENG-E-0013 with walls or slabs; ENG-E-0008 for nonfinite data. Ties: first input; for equal
@@ -415,6 +426,13 @@ struct Layout<'a> {
     nodes: BTreeMap<NodeId, &'a NodeResult>,
     members: BTreeMap<MemberId, &'a MemberResult>,
     surfaces: BTreeMap<MemberId, &'a SurfaceResult>,
+    stories: &'a [StoryResult],
+}
+
+fn values(story: &StoryResult) -> Vec<Real> {
+    let mut values = Vec::new();
+    story.clone().visit(&mut |value| values.push(*value));
+    values
 }
 
 fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
@@ -484,11 +502,15 @@ fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
             numbers(&point.resultants)?;
         }
     }
+    for s in &results.stories {
+        numbers(&values(s))?;
+    }
     Ok(Layout {
         case: &results.case.0,
         nodes,
         members,
         surfaces,
+        stories: &results.stories,
     })
 }
 
@@ -498,6 +520,11 @@ fn compatible(a: &Layout<'_>, b: &Layout<'_>) -> EResult<()> {
         || !a.surfaces.keys().eq(b.surfaces.keys())
     {
         return Err(invalid("Incompatible node or member sets."));
+    }
+    if a.stories.len() != b.stories.len()
+        || !a.stories.iter().zip(b.stories).all(|(a, b)| a.matches(b))
+    {
+        return Err(invalid("Incompatible stories."));
     }
     for (a, b) in a.members.values().zip(b.members.values()) {
         if a.end_forces_local.len() != b.end_forces_local.len()

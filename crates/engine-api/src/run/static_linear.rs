@@ -11,6 +11,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         execution,
         members,
         shells,
+        stories,
         contributions,
         system,
         cancel,
@@ -42,10 +43,14 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         let heated = super::temperature::recovery_bars(members, index)?;
         let views = member_views(members, &heated, index, None);
         let surfaces = crate::shells::views(shells, index);
-        let recovered =
-            CaseResults::recover_with_surfaces(&solution, system, &views, &surfaces, &mut || {
-                check_cancel(cancel)
-            });
+        let recovered = CaseResults::recover_with_surfaces(
+            &solution,
+            system,
+            &views,
+            &surfaces,
+            stories,
+            &mut || check_cancel(cancel),
+        );
         cancel.check()?;
         cases.push(recovered?);
         solutions.push(solution);
@@ -79,6 +84,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
                 system,
                 &views,
                 &surfaces,
+                stories,
                 &mut || check_cancel(cancel),
             );
             cancel.check()?;
@@ -96,6 +102,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             execution,
             members,
             shells,
+            stories,
             contributions,
             system,
             cancel,

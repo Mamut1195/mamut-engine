@@ -10,7 +10,8 @@ fn v1_results_are_identical_in_ten_runs() {
         let mut first = None;
         for iteration in 0..10 {
             let outcome = run(input, &CancelToken::new(), |_| {});
-            assert_eq!(outcome.status, Status::Ok, "{name}: {}", outcome.document);
+            let solved = matches!(outcome.status, Status::Ok | Status::Warning);
+            assert!(solved, "{name}: {}", outcome.document);
             assert_eq!(outcome.document, canonical_json(&outcome.document).unwrap());
             let hash = mamut_canon::sha256_hex(outcome.document.as_bytes());
             if let Some((document, previous_hash)) = &first {
@@ -133,5 +134,5 @@ fn all_published_hashes_remain_unchanged() {
             .collect();
         assert_eq!(actual, expected, "{name}");
     }
-    assert_eq!(fixtures::case_count(), 21);
+    assert_eq!(fixtures::case_count(), 22);
 }

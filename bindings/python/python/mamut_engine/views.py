@@ -8,9 +8,10 @@ import math
 from typing import Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
-    ResultPushover_result, ResultSection_state, ResultShell, ResultTime_history_result,
+    ResultPushover_result, ResultSection_state, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
+    ResultStory_points, ResultTime_history_result,
 )
 from .units import Quantity, Units
 
@@ -205,6 +206,161 @@ class ShellResults(_View[ResultShell]):
                 for point in self.data["points"]]
 
 
+@dataclass(frozen=True)
+class Drift:
+    """Deriva de una línea vertical."""
+
+    value: float
+    """Desplazamiento relativo entre la altura del piso, sin unidades."""
+    node: int
+    """Nudo de la línea en el nivel superior."""
+
+
+@dataclass(frozen=True)
+class DriftRange:
+    """Deriva mayor y menor entre las líneas verticales de un piso."""
+
+    max: Drift
+    min: Drift
+
+    @property
+    def peak(self) -> Drift:
+        """La de mayor magnitud, con su signo."""
+        return self.max if abs(self.max.value) >= abs(self.min.value) else self.min
+
+
+class GroupResults(_View[ResultStory_group]):
+    """Fuerzas (Fx, Fy, Fz, Mx, My, Mz) que lo de arriba aplica sobre lo de abajo en los dos
+    niveles de un piso, en ejes globales.
+
+    La gravedad es negativa en vertical y una carga lateral conserva su signo. Los momentos
+    son respecto a bottom_point y top_point, que están en Results.story(id)."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def bottom(self) -> tuple[float, ...]:
+        """Justo encima del nivel inferior."""
+        return _values(self._scale, self.data["bottom"], _ACTION)
+
+    @property
+    def top(self) -> tuple[float, ...]:
+        """Justo debajo del nivel superior."""
+        return _values(self._scale, self.data["top"], _ACTION)
+
+
+def _drift(data: ResultDrift_range | None) -> DriftRange | None:
+    return None if data is None else DriftRange(Drift(**data["max"]), Drift(**data["min"]))
+
+
+class StoryResults(GroupResults):
+    """Respuesta de un piso: sus derivas y las fuerzas de todo lo que cruza sus niveles."""
+
+    __slots__ = ()
+    data: ResultStory
+
+    @property
+    def drift_x(self) -> DriftRange | None:
+        """Deriva según X; None sin dos nudos en una misma vertical."""
+        return _drift(self.data["drift_x"])
+
+    @property
+    def drift_y(self) -> DriftRange | None:
+        """Deriva según Y; cero en 2D."""
+        return _drift(self.data["drift_y"])
+
+    @property
+    def groups(self) -> list[GroupResults]:
+        """La parte de cada grupo que llega al piso."""
+        return [GroupResults(group, self._scale) for group in self.data["groups"]]
+
+    def group(self, id: str) -> GroupResults:
+        """La parte de un grupo; KeyError si no llega al piso."""
+        return _by_id(self.groups, id, "grupo")
+
+
+class StoryPoints(_View[ResultStory_points]):
+    """Puntos de los momentos de un piso o grupo: el centroide de lo que cruza cada nivel."""
+
+    __slots__ = ()
+
+    def _point(self, point: Sequence[float] | None) -> tuple[float, ...] | None:
+        return None if point is None else _values(self._scale, point, ("length",) * 3)
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def bottom_point(self) -> tuple[float, ...] | None:
+        """(x, y, z) en el nivel inferior; None si nada lo cruza."""
+        return self._point(self.data["bottom_point"])
+
+    @property
+    def top_point(self) -> tuple[float, ...] | None:
+        """(x, y, z) en el nivel superior; None si nada lo cruza."""
+        return self._point(self.data["top_point"])
+
+
+class Story(StoryPoints):
+    """Piso del modelo; su masa y sus centros no dependen del caso."""
+
+    __slots__ = ()
+    data: ResultStory_identity
+
+    @property
+    def bottom(self) -> float:
+        """Altura del nivel inferior."""
+        return self._value(self.data["bottom"], "length")
+
+    @property
+    def top(self) -> float:
+        """Altura del nivel superior."""
+        return self._value(self.data["top"], "length")
+
+    @property
+    def mass(self) -> tuple[float, ...]:
+        """Masa según X e Y, desde encima del nivel inferior hasta el superior; en 2D solo X.
+
+        Las cargas dan masa en los análisis que la usan, no en el estático."""
+        return _values(self._scale, self.data["mass"], ("mass",) * 2)
+
+    @property
+    def center_of_mass(self) -> tuple[float, ...] | None:
+        """(x, y); None sin masa o en 2D."""
+        return self._point(self.data["center_of_mass"])
+
+    @property
+    def center_of_rigidity(self) -> tuple[float, ...] | None:
+        """(x, y): el punto que no se mueve si un par gira el nivel superior.
+
+        None si no hay exactamente un diafragma en ese nivel."""
+        return self._point(self.data["center_of_rigidity"])
+
+    @property
+    def groups(self) -> list[StoryPoints]:
+        """Los grupos que llegan al piso."""
+        return [StoryPoints(group, self._scale) for group in self.data["groups"]]
+
+    def group(self, id: str) -> StoryPoints:
+        """Puntos de un grupo; KeyError si no llega al piso."""
+        return _by_id(self.groups, id, "grupo")
+
+
+_I = TypeVar("_I", GroupResults, StoryResults, StoryPoints, Story)
+
+
+def _by_id(items: Sequence[_I], id: str, what: str) -> _I:
+    for item in items:
+        if item.id == id:
+            return item
+    raise KeyError(f"no hay {what} {id!r}; hay {[item.id for item in items]}")
+
+
 class CaseResults:
     """Resultados de un caso o combinación, buscados por id."""
 
@@ -246,6 +402,15 @@ class CaseResults:
     @property
     def shells(self) -> list[ShellResults]:
         return [ShellResults(shell, self._scale) for shell in self.data.get("shells", [])]
+
+    @property
+    def stories(self) -> list[StoryResults]:
+        """Los pisos, en el orden en que se declararon."""
+        return [StoryResults(story, self._scale) for story in self.data.get("stories", [])]
+
+    def story(self, id: str) -> StoryResults:
+        """Resultados de un piso; KeyError si no existe."""
+        return _by_id(self.stories, id, "piso")
 
 
 def _shape(nodes: Sequence[ResultNode], scale: Scale | None, factor: float) -> list[NodeResults]:

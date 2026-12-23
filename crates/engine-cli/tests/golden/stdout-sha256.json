@@ -306,6 +306,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-stories-building-run",
+      "bytes": 105251,
+      "sha256": "2f5b4efc9380dbc3665fcf0e7cae2f70e179981fb236b7a7938f379b6535a90b"
+    },
+    {
+      "name": "input-stories-building-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-time-history-run",
       "bytes": 89806,
       "sha256": "0360d18da7b3940555e43ab2354cdcb1cf7a00e2c3ebc997a780b4bd3aee7507"

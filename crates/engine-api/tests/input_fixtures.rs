@@ -43,8 +43,13 @@ fn valid_fixtures_validate_and_run() {
             assert_eq!(outcome.status, Status::Warning, "{path:?}: {document}");
             assert_eq!(outcome.exit_code(), 1, "{path:?}");
             let diagnostics = document["diagnostics"].as_array().unwrap();
-            assert_eq!(diagnostics.len(), 1, "{path:?}: {document}");
-            assert_eq!(diagnostics[0]["code"], "API-W-COMBINED-PRESCRIBED");
+            let codes: Vec<_> = diagnostics.iter().map(|d| &d["code"]).collect();
+            // #84: a model with diaphragms has its own warning first.
+            let expected = match input["model"].get("diaphragms") {
+                Some(_) => vec!["API-W-DIAPHRAGM-RECOVERY", "API-W-COMBINED-PRESCRIBED"],
+                None => vec!["API-W-COMBINED-PRESCRIBED"],
+            };
+            assert_eq!(codes, expected, "{path:?}: {document}");
             assert_eq!(
                 document["combinations"].as_array().unwrap().len(),
                 input["combinations"].as_array().unwrap().len(),

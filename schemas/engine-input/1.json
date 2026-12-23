@@ -74,6 +74,8 @@
       }
     },
     "prescribed": {"type": "object", "additionalProperties": false, "required": ["node", "dof", "value"], "properties": {"node": {"$ref": "#/$defs/id"}, "dof": {"$ref": "#/$defs/dof"}, "value": {"type": "number"}}},
+    "story": {"type": "object", "additionalProperties": false, "required": ["id", "bottom", "top"], "properties": {"id": {"type": "string"}, "bottom": {"type": "number"}, "top": {"type": "number"}}, "description": "Story between two heights in m, Z in D3 and Y in D2, with nodes at both (within 1 mm). Adds drifts, forces that cross each level, mass, and centers to the results. Loads at a level belong to the story below it. Every analysis of members except nonlinearStatic and pushover."},
+    "group": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string"}, "members": {"type": "array", "items": {"$ref": "#/$defs/id"}}, "shells": {"type": "array", "items": {"$ref": "#/$defs/id"}}}, "description": "Members, springs, and shells whose forces are read together in each story, such as a wall or all the frames. Not empty; it may share members with other groups. Needs stories."},
     "diaphragm": {"type": "object", "additionalProperties": false, "required": ["master", "slaves"], "properties": {"master": {"$ref": "#/$defs/id"}, "slaves": {"type": "array", "items": {"$ref": "#/$defs/id"}}}},
     "id": {"type": "integer", "minimum": 0, "maximum": 4294967295},
     "dof": {"enum": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
@@ -202,7 +204,9 @@
         "prescribed": {"type": "array", "items": {"$ref": "#/$defs/prescribed"}},
         "diaphragms": {"type": "array", "items": {"$ref": "#/$defs/diaphragm"}},
         "springs": {"type": "array", "items": {"$ref": "#/$defs/spring"}, "minItems": 0, "maxItems": 16384},
-        "shells": {"type": "array", "maxItems": 40000, "items": {"$ref": "#/$defs/shell"}}
+        "shells": {"type": "array", "maxItems": 40000, "items": {"$ref": "#/$defs/shell"}},
+        "stories": {"type": "array", "items": {"$ref": "#/$defs/story"}},
+        "groups": {"type": "array", "items": {"$ref": "#/$defs/group"}}
       }
     },
     "massSource": {
