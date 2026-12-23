@@ -542,7 +542,9 @@ class Structure:
                           residual: Iterable[Value] = (),
                           minimum_shear: Iterable[Value] = (),
                           eccentricity: float = 0.0,
-                          amplification: tuple[float, float] | None = None) -> Results:
+                          amplification: tuple[float, float] | None = None,
+                          combinations: Iterable[tuple[
+                              str, Iterable[str | tuple[str, float]], float]] = ()) -> Results:
         """Espectro de respuesta, con CQC entre modos.
 
         spectra: pares (dirección, tabla), con la tabla en (periodo en s, aceleración).
@@ -558,6 +560,10 @@ class Structure:
         cada valor la torsión del cortante de cada piso, hacia el lado más desfavorable, y
         exige un story por planta. amplification la aumenta como en seismic_load.
         envelopes[i].accidental_torsion tiene los momentos.
+
+        combinations: ternas (id, cargas estáticas, factor del sismo), como
+        ("1.2D+L+E", [("D", 1.2), "L"], 1.0). seismic_combination(id) tiene el mayor y el
+        menor valor de cada respuesta con el sismo en los dos sentidos.
 
         envelopes tiene los máximos de cada dirección y, al final, los de todas. No tienen
         signo ni actúan juntos."""
@@ -587,6 +593,9 @@ class Structure:
             "directional_factors": [1.0] * len(excitations)}
         if secondary is not None:
             options["secondary_factor"] = float(secondary)
+        options["combinations"] = [
+            {"id": id, "static_loads": [_term(case) for case in cases],
+             "spectrum_factor": float(factor)} for id, cases, factor in combinations]
         return self._dynamic("responseSpectrum", options)
 
     def time_history(self, modes: int, motions: Iterable[tuple[Vector, Sequence[Value]]], *,

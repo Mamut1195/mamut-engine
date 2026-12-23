@@ -4938,6 +4938,10 @@ mod tests {
             r#"
             format = "mamut-toml/1"
             units = "SI"
+            [[cases]]
+            name = "D"
+            [[cases]]
+            name = "L"
             [analysis]
             method = "responseSpectrum"
             mode_count = 1
@@ -4966,8 +4970,37 @@ mod tests {
             damping = 0
             interpolation = "linear"
             extrapolation = "error"
+            [[analysis.combinations]]
+            id = "D+L+E"
+            spectrum_factor = 1.5
+            [[analysis.combinations.static_loads]]
+            case = "D"
+            factor = 1.2
+            [[analysis.combinations.static_loads]]
+            case = "L"
+            factor = -1
+            [[analysis.combinations]]
+            id = "D+E"
+            spectrum_factor = 0
+            [[analysis.combinations.static_loads]]
+            case = "D"
+            factor = 1
             "#,
         );
+        let combinations = &spectrum["analyses"][0]["options"]["combinations"];
+        assert_eq!(
+            combinations[0],
+            json!({"id": "D+L+E", "spectrum_factor": 1.5, "static_loads": [
+                {"case": "D", "factor": 1.2}, {"case": "L", "factor": -1}]})
+        );
+        assert_eq!(combinations[1]["static_loads"][0]["case"], "D");
+        for (from, to) in [
+            ("spectrum_factor = 1.5", "spectrum_factor = -1.5"),
+            ("case = \"L\"", "case = \"X\""),
+        ] {
+            assert!(spectrum_toml.contains(from), "{spectrum_toml}");
+            assert!(toml_to_json(&spectrum_toml.replace(from, to)).is_err());
+        }
         assert_eq!(
             spectrum["analyses"][0]["options"]["directions"][0]["direction"][1],
             1

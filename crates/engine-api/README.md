@@ -600,7 +600,9 @@ direccional `srss`, `weightedSum`, `percentage` con `secondary_factor`, o `cqc3`
 direcciones perpendiculares. `residual_acceleration` en una dirección suma la masa
 que los modos no representan, y `minimum_base_shear` aumenta el espectro si el cortante no
 llega a ese valor; `scale` en la envolvente dice cuánto. `eccentricity` suma la torsión
-accidental de cada piso, con `torsion_amplification` opcional, y `accidental_torsion` da sus momentos. No hay espectros ni coeficientes normativos.
+accidental de cada piso, con `torsion_amplification` opcional, y `accidental_torsion` da sus momentos. `combinations: [{id, static_loads: [{case, factor}], spectrum_factor}]`
+suma cargas estáticas: `seismic_combinations` da `maximum` y `minimum` de cada una, con el sismo en los dos
+sentidos, y en `concurrent` los esfuerzos que actúan juntos. No hay espectros ni coeficientes normativos.
 `modes[].spectrum_responses` conserva respuesta firmada por dirección: Sa, q,
 fuerzas equivalentes, desplazamientos/reacciones y cortante basal.
 `envelopes` contiene primero la combinación modal por dirección (sin aplicar

@@ -5,7 +5,7 @@ use crate::input::Object;
 use engine_analysis::buckling::BucklingLinear;
 use engine_analysis::results::{SecondOrderMember, SecondOrderState};
 use engine_analysis::spectrum::AccidentalTorsion;
-use engine_analysis::time_history::{self, StaticState, TimeHistory};
+use engine_analysis::time_history::{self, TimeHistory};
 use engine_analysis::{modal::Modal, pdelta, spectrum};
 use engine_assembly::GeometricProducer;
 use engine_contracts::{MassKind, MemberLoad};
@@ -228,13 +228,13 @@ fn reference_loads(
 }
 
 /// Loads of several cases together on a member, each one multiplied by its factor.
-struct CombinedLoads {
+pub(super) struct CombinedLoads {
     loads: Vec<MemberLoad>,
     /// A bar takes its temperature in its own recovery, not as a span load.
     bar: Option<LinearTruss>,
 }
 
-fn combined_loads(
+pub(super) fn combined_loads(
     members: &[Member],
     execution: &input::Execution,
     terms: &[(&str, f64)],
@@ -249,7 +249,7 @@ fn combined_loads(
         .collect()
 }
 
-fn loaded_view<'a>(m: &'a Member, combined: &'a CombinedLoads) -> MemberRecovery<'a> {
+pub(super) fn loaded_view<'a>(m: &'a Member, combined: &'a CombinedLoads) -> MemberRecovery<'a> {
     MemberRecovery {
         element: match &combined.bar {
             Some(bar) => bar,
@@ -792,7 +792,19 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         }).collect::<Result<Vec<Value>, Failure>>()?);
     }
     document["modes"] = json!(modes);
-    let views: Vec<_> = members.iter().map(unloaded_view).collect();
+    let states = super::static_state::solve(
+        &super::spectrum_combinations::terms(execution, o)?,
+        system,
+        members,
+        (shells, stories),
+        execution,
+        cancel,
+    )?;
+    let mut views: Vec<_> = members.iter().map(unloaded_view).collect();
+    // The earthquake is read at the sections of the static loads.
+    if let Some(state) = states.first() {
+        views = state.at_sections(&views);
+    }
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
     let torsions = torsions(o)?;
     let recovered = result.recover(system, &views, &surfaces, stories, &torsions, &mut || {
@@ -842,6 +854,11 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         }
     }
     document["envelopes"] = json!(envelopes);
+    if let (Some(all), false) = (recovered.last(), states.is_empty()) {
+        document["seismic_combinations"] =
+            super::spectrum_combinations::results(o, &states, all, stories)?;
+        cancel.check()?;
+    }
     Ok(())
 }
 
@@ -867,44 +884,8 @@ fn envelope_json(envelope: &spectrum::SpectrumEnvelope) -> Value {
         fields.remove("case");
     }
     object["base_force"] = json!(envelope.base_force);
-    for (m, stations) in envelope.concurrent.iter().enumerate() {
-        for (s, values) in stations.iter().enumerate() {
-            object["members"][m]["stations"][s]["concurrent"] = json!(values);
-        }
-    }
+    super::spectrum_combinations::add_concurrent(&mut object, &envelope.concurrent);
     object
-}
-
-/// The sum of the `static_loads`; none without them.
-fn static_state(
-    terms: &[(&str, f64)],
-    system: &mut LinearSystem<Backend>,
-    members: &[Member],
-    (shells, stories): (&[crate::shells::Built], &Stories),
-    execution: &input::Execution,
-    cancel: &CancelToken,
-) -> Result<Option<StaticState>, Failure> {
-    if terms.is_empty() {
-        return Ok(None);
-    }
-    let loads = combined_loads(members, execution, terms)?;
-    let views: Vec<_> = members
-        .iter()
-        .zip(&loads)
-        .map(|(m, loads)| loaded_view(m, loads))
-        .collect();
-    let surface_loads = crate::shells::scaled_loads(shells, &execution.model.cases, terms)?;
-    let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
-    let cases: Vec<_> = terms
-        .iter()
-        .map(|&(case, factor)| (CaseRef(case.into()), factor))
-        .collect();
-    let state =
-        StaticState::solve_with_check(system, &cases, &views, &surfaces, stories, &mut || {
-            check_cancel(cancel)
-        });
-    cancel.check()?;
-    Ok(Some(state?))
 }
 
 /// The cases `maximum` and `minimum` have the extremes in time, and `peak1`, `peak2`… the
@@ -948,18 +929,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
             return Err(error.into());
         }
     }
-    let terms: Vec<_> = o
-        .static_loads
-        .iter()
-        .map(|t| (t.0.case.as_str(), t.0.factor))
-        .collect();
-    let cases = &execution.model.cases;
-    if terms
-        .iter()
-        .any(|(name, _)| !cases.iter().any(|c| c.name == *name))
-    {
-        return Err(EngineError::new("ENG-E-0003", "static_loads: a case does not exist.").into());
-    }
+    let terms = super::static_state::terms(execution, &o.static_loads)?;
     let motions: Vec<_> = o
         .motions
         .iter()
@@ -971,8 +941,8 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     let source = o.mass_source.as_ref().map(|s| &s.0);
     prepare_mass(execution, members, contributions, system, source, document)?;
     cancel.check()?;
-    let state = static_state(
-        &terms,
+    let states = super::static_state::solve(
+        &[terms],
         system,
         members,
         (shells, stories),
@@ -993,7 +963,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
         &views,
         &surfaces,
         stories,
-        state.as_ref(),
+        states.first(),
         &mut check,
     );
     cancel.check()?;

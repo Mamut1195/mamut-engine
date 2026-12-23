@@ -6,6 +6,8 @@
 //! `linearStatic` has no options object. No tolerance, factor, mass source,
 //! or geotechnical value is invented. A key from another branch is rejected.
 
+mod spectrum_combinations;
+
 use std::collections::BTreeSet;
 
 use serde_json::{json, Map, Value as Json};
@@ -63,7 +65,7 @@ const P_DELTA: [&str; 7] = [
 const MEMBER_PARTS: &str = "member_parts";
 const P_DELTA_COMBINATIONS: [&str; 3] = ["tolerance", "max_iterations", MEMBER_PARTS];
 const MODAL: [&str; 4] = ["mode_count", "mass_kind", "directions", "mass_source"];
-const SPECTRUM: [&str; 8] = [
+const SPECTRUM: [&str; 9] = [
     "mode_count",
     "mass_kind",
     "directions",
@@ -71,6 +73,7 @@ const SPECTRUM: [&str; 8] = [
     "directional_combination",
     "directional_factors",
     "secondary_factor",
+    spectrum_combinations::KEY,
     "mass_source",
 ];
 const NEWTON: [&str; 9] = [
@@ -432,6 +435,12 @@ fn spectrum_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, 
         options.insert("secondary_factor".to_string(), value);
     }
     secondary_factor(&options, "/analysis")?;
+    if table.contains_key(spectrum_combinations::KEY) {
+        options.insert(
+            spectrum_combinations::KEY.to_string(),
+            spectrum_combinations::parse(table, cases)?,
+        );
+    }
     if let Some(source) = optional_mass_source(table, cases)? {
         options.insert("mass_source".to_string(), source);
     }
@@ -773,6 +782,7 @@ fn spectrum_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Resu
         pointer,
     )?;
     secondary_factor(options, pointer)?;
+    spectrum_combinations::check(options, cases, pointer)?;
     optional_mass_source_json(options, cases, pointer)?;
     Ok(())
 }
@@ -1095,7 +1105,7 @@ fn write_spectrum(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<
         write_mass_source(out, source)?;
     }
     write_spectrum_directions(out, require_json(options, "directions", pointer)?)?;
-    Ok(())
+    spectrum_combinations::write(out, options, pointer)
 }
 
 fn write_time_history(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {

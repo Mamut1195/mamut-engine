@@ -15,14 +15,15 @@
 //! sign. Their envelopes are not a simultaneous or equilibrated state:
 //! combined base shear is computed from the shears per mode,
 //! never by summing reaction envelopes. [`SpectrumResults::recover`] does the same with the
-//! forces of members and surfaces, drifts, and story forces.
+//! forces of members and surfaces, drifts, and story forces, and
+//! [`SpectrumEnvelope::with_static`] adds gravity to them.
 //!
 //! `combination` knows how values add between modes and directions, `residual` the mass
 //! outside the modes, `torsion` the mass out of place, and `recovery` how to obtain the values. `provenance/ENG-ANL-012.md`.
 //!
 //! The user chooses table(s), damping ratio(s), interpolation, extrapolation,
 //! direction(s), factors, and combination. There are no codes, built-in spectra,
-//! damping correction, gravity, or default factors.
+//! damping correction, load factors, or defaults.
 
 mod combination;
 mod recovery;
@@ -31,9 +32,10 @@ mod table;
 mod torsion;
 
 pub use combination::{
-    combine_directions, combine_modal, cqc_correlation, DirectionalCombination, ModalCombination,
+    combine_directions, combine_modal, cqc_correlation, Coupled, DirectionalCombination,
+    ModalCombination,
 };
-pub use recovery::SpectrumEnvelope;
+pub use recovery::{Concurrent, SeismicExtreme, SpectrumEnvelope};
 pub use table::{Extrapolation, Interpolation, SpectrumUnits, TabulatedSpectrum};
 pub use torsion::{AccidentalTorsion, FloorTorsion};
 

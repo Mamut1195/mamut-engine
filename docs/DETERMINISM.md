@@ -428,6 +428,12 @@ identical. Same versions and checks as MAM-67, now with 27 cases.
 MAM-1055, 2026-12-23: `member-parts` is added. The other 27 hashes remain
 identical. Same versions and checks as MAM-67, now with 28 cases.
 
+MAM-1055, 2026-12-23: `spectrum-gravity` is added. The envelopes of a spectrum add
+the forces that act together in each story, so `spectrum-building` and `spectrum-torsion`
+change. The static loads of `time-history` are solved once and then multiplied by their factor,
+which changes its last digits. The other 25 hashes remain identical. Same versions and checks
+as MAM-67, now with 29 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -448,15 +454,16 @@ native/wasm and debug/release:
 | frame3d-sparse-static | `5f0bfd2eb0b86e4e76a8e2d3241143c4d77f61c57c9d1a89f7f3db91b3702f11` |
 | frame3d-sparse-modal | `0969bafaa4bc1e7e6eb5a8baf1c1de25fb0f679f563e70d6091b82bbd947a0d4` |
 | shell-wall-slab | `0c5aecd7f734bb7f2ca75a29b599f364ac4e251d4a2b8c165acd8e9cfc6a4779` |
-| time-history | `094ba57f849e0718806e1d740b3cb4911a7b0c99f649e275e5f6f01cb0a9a2d5` |
+| time-history | `e2bbe46d233944b6aafecf30ff0821e7ba6f30466164c919e1c88106833734d6` |
 | pushover-column | `72f7234fa4a63878edf3df947234836807cc474d41ec09b31f6cf13add50290f` |
 | stories-building | `cf1c2cf259ce29dc1363589b9c473a03ec90aa925a6fdea53245fd2256ff48d8` |
 | area-loads | `ad369f001884f96526271bb577c30f7642145b28fa3c14920ea5aec910851253` |
-| spectrum-building | `89ca891fe139651ed761f4b33c70ad3c7efc556954b371ee3e6e44b898e12eac` |
+| spectrum-building | `444b450ebca4f14468b90de51659a4d15fa6e98d4ad87c736432284648a8abda` |
 | seismic-building | `24258a5a096e10ff8986376804a254ab7a7793efac997c513fa03b7227192aee` |
-| spectrum-torsion | `c3eaa6355f6099a8eb30f881e36234322092519092bcfea8140383d56f9121f6` |
+| spectrum-torsion | `0440d13507efaeeec7f0559258c712b05f3e614950a8e6ae64d0f5f8ca1955eb` |
 | p-delta-combinations | `44a2e0f7d2d08d6ecd0768e52455d0ac1457af45ee7ff438aab102c8fdd3035e` |
 | member-parts | `5892f0a552b4fc5455c8a5a63eab6c0dbdc4627b78f4a21103979551145916ff` |
+| spectrum-gravity | `a6956cb4787650595548e2c6079db04c2ea5193b3b163415157940fe1a89e532` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

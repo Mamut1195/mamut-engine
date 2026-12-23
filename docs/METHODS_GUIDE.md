@@ -528,8 +528,32 @@ value to it, and `drift_x.min` is the line that drifts least.
 A column needs its axial force and both moments at once. `concurrent` in each station has
 three rows of `[N, My, Mz]`: the values when N is greatest, when My is, and when Mz is. The signs
 of a row can only change all together. The greatest three taken together are safe but heavier.
+`concurrent` in each story and in each of its groups does the same for a wall, at both levels,
+with the vertical force and the moments about X and Y (in the plane, `[Fy, Mx, Mz]`).
 
-Example: [building](../crates/engine-api/fixtures/input/valid/spectrum-building.json).
+`combinations` in the options adds gravity, for design:
+
+```json
+"combinations": [{"id": "1.2D+0.5L+E", "spectrum_factor": 1.0,
+  "static_loads": [{"case": "D", "factor": 1.2}, {"case": "L", "factor": 0.5}]}]
+```
+
+`seismic_combinations` in the results has one entry for each, with `maximum` and `minimum`: the
+static response plus and minus `spectrum_factor` times the last envelope, that of all the
+directions. Every value has its sign, but those of `maximum` do not act together. Design with
+the rows of `concurrent`, which do: three with the greatest N, My, and Mz, and three with the
+least. Here their signs are final. Six states bound each force, not every mix of them: with
+`srss` or `cqc3`, the greatest value of another sum of the three follows from the envelope as
+the root of `a·C·a`, where `C[i][j] = concurrent[i][j] · concurrent[i][i]`.
+
+The static part is linear, without P-Delta. Loaded members are read at 17 sections and where
+the static moment turns in any of the combinations. With rigid offsets, the first and last
+sections are the faces of the joint. Imposed displacements of the supports are rejected here:
+the spectrum leaves them out. The model `combinations`, without an earthquake, need
+`linearStatic`.
+
+Examples: [building](../crates/engine-api/fixtures/input/valid/spectrum-building.json) and
+[with gravity](../crates/engine-api/fixtures/input/valid/spectrum-gravity.json).
 Derivation: [ENG-ANL-012](../provenance/ENG-ANL-012.md).
 
 ### 7.3. Full Newton with load control

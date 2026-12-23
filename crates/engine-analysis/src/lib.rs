@@ -33,6 +33,7 @@ pub mod pile;
 pub mod pushover;
 pub mod results;
 pub mod spectrum;
+pub mod static_state;
 pub mod stories;
 pub mod time_history;
 

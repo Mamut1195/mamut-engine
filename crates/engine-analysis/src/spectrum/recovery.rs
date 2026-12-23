@@ -1,9 +1,11 @@
 //! Greatest value of every response of the model, combined after recovering each mode.
 
 use super::combination::{Coupled, Row};
-use super::{residual, AccidentalTorsion, Excitation, FloorTorsion, SpectrumResults};
+use super::{invalid, residual, AccidentalTorsion, Excitation, FloorTorsion, SpectrumResults};
+use crate::finite;
 use crate::patterns::{self, multiply, resultant};
 use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
+use crate::static_state::StaticState;
 use crate::stories::Stories;
 use engine_assembly::LinearSystem;
 use engine_core::{EResult, Real};
@@ -21,16 +23,164 @@ pub struct SpectrumEnvelope {
     pub results: CaseResults,
     /// Force on the ground along each global axis, N.
     pub base_force: [Real; 3],
-    /// For each member and station, `[i][j]` is the value of `j` when `i` is greatest, with
-    /// `[N, My, Mz]` in both. The signs of a row can only change all together.
-    pub concurrent: Vec<Vec<[[Real; 3]; 3]>>,
+    /// Forces that act together. The signs of a row can only change all together.
+    pub concurrent: Concurrent,
     /// Accidental torsion of each story, already in the other values. Empty in the directions
     /// without it and in the combination.
     pub torsion: Vec<FloorTorsion>,
 }
 
+/// Axial force and moments that a section resists together: `[i][j]` is the value of `j` when
+/// `i` is greatest, or least where the values say so.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Concurrent {
+    /// By member and station, `[N, My, Mz]`.
+    pub members: Vec<Vec<Coupled>>,
+    /// By story, the whole story and then its groups, at the lower and upper levels:
+    /// `[Fz, Mx, My]` in D3 and `[Fy, Mx, Mz]` in D2.
+    pub cuts: Vec<Vec<[Coupled; 2]>>,
+}
+
+impl Concurrent {
+    fn matrices(&self) -> impl Iterator<Item = &Coupled> {
+        let members = self.members.iter().flatten();
+        members.chain(self.cuts.iter().flatten().flatten())
+    }
+
+    fn matrices_mut(&mut self) -> impl Iterator<Item = &mut Coupled> {
+        let members = self.members.iter_mut().flatten();
+        members.chain(self.cuts.iter_mut().flatten().flatten())
+    }
+
+    /// The matrices of a state whose values all act together: every row is the same.
+    fn state(results: &CaseResults, axes: [usize; 3]) -> Self {
+        let same = |values: &[Real; 6], at: [usize; 3]| [at.map(|k| values[k]); 3];
+        Self {
+            members: results
+                .members
+                .iter()
+                .map(|m| {
+                    let stations = m.stations.iter();
+                    stations.map(|s| same(&s.forces_local, BIAXIAL)).collect()
+                })
+                .collect(),
+            cuts: results
+                .stories
+                .iter()
+                .map(|s| {
+                    std::iter::once(&s.forces)
+                        .chain(s.groups.iter().map(|(_, forces)| forces))
+                        .map(|f| [&f.bottom, &f.top].map(|v| same(v, axes)))
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Greatest or least values of a static state together with an earthquake of either sign.
+///
+/// The values of `results` do not act together; those of a row of `concurrent` do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeismicExtreme {
+    /// Nodes, members, surfaces, and stories, with their sign.
+    pub results: CaseResults,
+    /// Force on the ground along each global axis, N.
+    pub base_force: [Real; 3],
+    /// Row `i` holds the forces that act when the `i`-th one has the value in `results`.
+    pub concurrent: Concurrent,
+}
+
+impl SpectrumEnvelope {
+    /// The state plus and minus `factor` times these values: the greatest and the least of
+    /// each response, in that order.
+    ///
+    /// The envelope was recovered at the sections of the state, with
+    /// [`StaticState::at_sections`].
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0010 for a negative factor or a state with other entities or sections;
+    /// ENG-E-0008 for nonfinite values.
+    pub fn with_static(
+        &self,
+        state: &StaticState,
+        factor: Real,
+        stories: &Stories,
+    ) -> EResult<[SeismicExtreme; 2]> {
+        finite(&[factor])?;
+        if factor < 0.0 {
+            return Err(invalid("The factor of the earthquake is not negative."));
+        }
+        if !matches(&self.results, &state.results) {
+            return Err(invalid(
+                "The static state has other entities or sections than the envelope.",
+            ));
+        }
+        let read = |case: &CaseResults| {
+            let mut values = Vec::new();
+            patterns::responses(&mut case.clone(), |value| values.push(*value));
+            values
+        };
+        let (constant, peaks) = (read(&state.results), read(&self.results));
+        let together = Concurrent::state(&state.results, cut_axes(stories));
+        let side = |name: &str, sign: Real| -> EResult<SeismicExtreme> {
+            let values = constant.iter().zip(&peaks);
+            let values = values.map(|(c, p)| c + sign * factor * p);
+            let mut results = patterns::fill(&state.results, name, values)?;
+            for member in &mut results.members {
+                member.extremes = station_extremes(&member.stations)?;
+            }
+            let mut concurrent = together.clone();
+            for (sum, part) in concurrent.matrices_mut().zip(self.concurrent.matrices()) {
+                for (sum, part) in sum.iter_mut().flatten().zip(part.iter().flatten()) {
+                    *sum += sign * factor * part;
+                }
+                sum.iter().try_for_each(|row| finite(row))?;
+            }
+            let base = |i: usize| state.base[i] + sign * factor * self.base_force[i];
+            Ok(SeismicExtreme {
+                results,
+                base_force: [base(0), base(1), base(2)],
+                concurrent,
+            })
+        };
+        Ok([side("maximum", 1.0)?, side("minimum", -1.0)?])
+    }
+}
+
+/// Whether both cases have the same entities, sections, and points, in the same order.
+fn matches(a: &CaseResults, b: &CaseResults) -> bool {
+    let nodes = |c: &CaseResults| c.nodes.iter().map(|n| n.id).collect::<Vec<_>>();
+    let members = |c: &CaseResults| {
+        let member = |m: &crate::results::MemberResult| {
+            let sections: Vec<_> = m.stations.iter().map(|s| s.position).collect();
+            (m.id, m.end_forces_local.len(), sections)
+        };
+        c.members.iter().map(member).collect::<Vec<_>>()
+    };
+    let surfaces = |c: &CaseResults| {
+        let surfaces = c.surfaces.iter().map(|s| (s.id, s.points.len()));
+        surfaces.collect::<Vec<_>>()
+    };
+    nodes(a) == nodes(b)
+        && members(a) == members(b)
+        && surfaces(a) == surfaces(b)
+        && a.stories.len() == b.stories.len()
+        && a.stories.iter().zip(&b.stories).all(|(a, b)| a.matches(b))
+}
+
 /// Components of a station that a section resists together.
 const BIAXIAL: [usize; 3] = [0, 4, 5];
+
+/// Components of a cut that a wall resists together: along the height and both moments.
+fn cut_axes(stories: &Stories) -> [usize; 3] {
+    if stories.spatial() {
+        [2, 3, 4]
+    } else {
+        [1, 3, 5]
+    }
+}
 
 impl SpectrumResults {
     /// Recovers every mode and combines each value: one envelope per direction, without its
@@ -99,7 +249,8 @@ impl SpectrumResults {
             let row: Vec<_> = bases[..dynamic].iter().map(|b| b[axis]).collect();
             base.push(self.combiner.combine(&self.rows(&row))?);
         }
-        let concurrent = self.concurrent(&shape, &rows, (dynamic, columns), check)?;
+        let mut concurrent =
+            self.concurrent(&shape, &rows, (dynamic, columns), cut_axes(stories), check)?;
         let mut envelopes = Vec::with_capacity(self.directions.len() + 1);
         for d in 0..=self.directions.len() {
             let mut results = patterns::fill(&shape, "", values.iter().map(|v| v[d]))?;
@@ -113,10 +264,7 @@ impl SpectrumResults {
             envelopes.push(SpectrumEnvelope {
                 results,
                 base_force: [base[0][d], base[1][d], base[2][d]],
-                concurrent: concurrent
-                    .iter()
-                    .map(|stations| stations.iter().map(|s| s[d]).collect())
-                    .collect(),
+                concurrent: std::mem::take(&mut concurrent[d]),
                 torsion: torsions
                     .as_ref()
                     .and_then(|t| t.floors.get(d).cloned())
@@ -135,35 +283,62 @@ impl SpectrumResults {
         self.sources.iter().map(row).collect()
     }
 
-    /// By member and station, the matrices of each direction and of the combination.
+    /// The matrices of each direction and, last, of the combination.
     fn concurrent(
         &self,
         shape: &CaseResults,
         rows: &[Real],
         (dynamic, columns): (usize, usize),
+        axes: [usize; 3],
         check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<Vec<Vec<Vec<Coupled>>>> {
+    ) -> EResult<Vec<Concurrent>> {
+        // One matrix per direction and combination, from the rows of three responses.
+        let coupled = |rows_of: [usize; 3]| -> EResult<Vec<Coupled>> {
+            let row = |i: usize| &rows[i * columns..][..columns];
+            let responses = rows_of.map(|i| self.rows(&row(i)[..dynamic]));
+            let mut matrices = self.combiner.concurrent(&responses)?;
+            if dynamic < columns {
+                let statics: Vec<_> = (dynamic..columns)
+                    .map(|column| rows_of.map(|i| row(i)[column]))
+                    .collect();
+                self.combiner.add_static_concurrent(&mut matrices, &statics);
+            }
+            Ok(matrices)
+        };
+        let mut result = vec![Concurrent::default(); self.directions.len() + 1];
         // The order of `patterns::responses`: nodes with 12 values, then members.
         let mut first = 12 * shape.nodes.len();
-        let mut result = Vec::with_capacity(shape.members.len());
         for member in &shape.members {
             check()?;
             first += member.end_forces_local.len();
-            let mut stations = Vec::with_capacity(member.stations.len());
+            result.iter_mut().for_each(|r| r.members.push(Vec::new()));
             for _ in &member.stations {
-                let row = |k: usize| &rows[(first + k) * columns..][..columns];
-                let response = |k: usize| self.rows(&row(k)[..dynamic]);
-                let mut matrices = self.combiner.concurrent(&BIAXIAL.map(response))?;
-                if dynamic < columns {
-                    let statics: Vec<_> = (dynamic..columns)
-                        .map(|column| BIAXIAL.map(|k| row(k)[column]))
-                        .collect();
-                    self.combiner.add_static_concurrent(&mut matrices, &statics);
+                let found = coupled(BIAXIAL.map(|k| first + k))?;
+                for (result, matrix) in result.iter_mut().zip(found) {
+                    result
+                        .members
+                        .last_mut()
+                        .into_iter()
+                        .for_each(|m| m.push(matrix));
                 }
-                stations.push(matrices);
                 first += 6;
             }
-            result.push(stations);
+        }
+        let points = shape.surfaces.iter().flat_map(|s| &s.points);
+        first += points.map(|p| p.resultants.len()).sum::<usize>();
+        for story in &shape.stories {
+            check()?;
+            first += story.drifts.iter().map(|d| d.ratio.len()).sum::<usize>();
+            result.iter_mut().for_each(|r| r.cuts.push(Vec::new()));
+            for _ in 0..=story.groups.len() {
+                let bottom = coupled(axes.map(|k| first + k))?;
+                let top = coupled(axes.map(|k| first + 6 + k))?;
+                for (result, cut) in result.iter_mut().zip(bottom.into_iter().zip(top)) {
+                    let cut = [cut.0, cut.1];
+                    result.cuts.last_mut().into_iter().for_each(|c| c.push(cut));
+                }
+                first += 12;
+            }
         }
         Ok(result)
     }

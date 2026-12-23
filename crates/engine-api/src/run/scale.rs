@@ -116,6 +116,7 @@ pub(super) fn displacements(e: &input::Execution, document: &Value) -> Option<Di
     let nodes = list("cases")
         .chain(list("combinations").map(|c| &c["results"]))
         .chain(list("envelopes"))
+        .chain(list("seismic_combinations").flat_map(|c| [&c["maximum"], &c["minimum"]]))
         .filter_map(|response| response["nodes"].as_array())
         .flatten();
     let mut greatest = (0.0, &Value::Null);

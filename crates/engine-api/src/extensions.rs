@@ -371,7 +371,8 @@ fn result_rows(e: &Execution) -> usize {
         Some(Analysis::Spectrum { options }) => {
             let directions = options.0.directions.len();
             let count = options.0.mode_count.saturating_mul(directions);
-            modes(count).max((directions + 1).saturating_mul(case))
+            let combinations = 2 * options.0.combinations.len();
+            modes(count).max((directions + 1 + combinations).saturating_mul(case))
         }
         // With joints, a mode also has the shape inside the members.
         Some(Analysis::Buckling { options }) if e.member_parts() > 1 => modes(options.0.mode_count)

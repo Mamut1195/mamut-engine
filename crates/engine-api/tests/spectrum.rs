@@ -1,6 +1,9 @@
 //! Response spectrum with forces, drifts, and directions, against modes solved by hand:
 //! `provenance/ENG-ANL-012.md`.
-use engine_api::{Directions, Dof, Envelope, Results, Spectrum, SpectrumOptions, Structure};
+use engine_api::{
+    CaseResults, Directions, Dof, Envelope, Results, Spectrum, SpectrumCombination,
+    SpectrumOptions, Status, Structure, UnitSystem,
+};
 use engine_core::math;
 use serde_json::json;
 
@@ -77,6 +80,7 @@ fn run(s: &Structure, modes: usize, spectra: Vec<Spectrum>, directions: Directio
         modes,
         spectra,
         directions,
+        ..Default::default()
     };
     s.response_spectrum(&options).unwrap()
 }
@@ -301,5 +305,246 @@ fn incomplete_or_contradictory_options_are_rejected() {
         options("srss", None, vec![direction(x, -1.0), direction(y, 0.0)]),
     ] {
         assert!(mast.run(bad.clone()).is_err(), "{bad}");
+    }
+}
+
+fn combination(
+    id: &str,
+    static_loads: &[(&str, f64)],
+    spectrum_factor: f64,
+) -> SpectrumCombination {
+    SpectrumCombination {
+        id: id.into(),
+        static_loads: static_loads
+            .iter()
+            .map(|(c, f)| ((*c).into(), *f))
+            .collect(),
+        spectrum_factor,
+    }
+}
+
+/// The mast with a weight and a steady push along X, in kN and m.
+#[test]
+fn an_earthquake_in_both_senses_adds_to_the_static_loads() {
+    let (weight, push, sa) = (400.0, 7.0, 2.0);
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.material("m", &[("E", E / 1e3), ("G", 8e6)]).section(
+        "s",
+        &[("A", 0.1), ("J", 2e-3), ("Iy", INERTIA), ("Iz", INERTIA)],
+    );
+    s.node(1, [0.0; 3]).node(2, [0.0, 0.0, H]).fixed(1);
+    s.member(1, [1, 2], "s", "m");
+    s.story("P", 0.0, H).group("wall", &[1], &[]);
+    s.mass(2, [MASS / 1e3, MASS / 1e3, 0.0, 0.0, 0.0, 0.0]);
+    s.node_load("D", 2, [0.0, 0.0, -weight, 0.0, 0.0, 0.0]);
+    s.node_load("W", 2, [push, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let options = SpectrumOptions {
+        modes: 2,
+        spectra: vec![along_x(vec![(0.0, sa), (9.0, sa)], 0.0)],
+        combinations: vec![
+            combination("D+W+E", &[("D", 1.2), ("W", 0.5)], 1.5),
+            combination("D-E", &[("D", 0.9)], 1.0),
+        ],
+        ..Default::default()
+    };
+    let results = s.response_spectrum(&options).unwrap();
+    let shear = MASS / 1e3 * sa;
+    for (id, axial, steady, quake) in [
+        ("D+W+E", -1.2 * weight, 0.5 * push, 1.5 * shear),
+        ("D-E", -0.9 * weight, 0.0, shear),
+    ] {
+        let found = results.seismic_combination(id).unwrap();
+        for (case, base, sign) in [
+            (&found.maximum, found.base_force.maximum, 1.0),
+            (&found.minimum, found.base_force.minimum, -1.0),
+        ] {
+            let force = steady + sign * quake;
+            close(base[0], force);
+            close(base[2], axial);
+            let stiffness = 3.0 * E / 1e3 * INERTIA / (H * H * H);
+            close(case.node(2).unwrap().ux(), force / stiffness);
+            let story = case.story("P").unwrap();
+            close(story.drift_x.unwrap().max.value, force / stiffness / H);
+            close(story.bottom[0], force);
+            // The force above pushes toward +X, and turns about +Y at the base.
+            for (cut, values) in [
+                (story.concurrent.unwrap(), story.bottom),
+                (
+                    story.group("wall").unwrap().concurrent.unwrap(),
+                    story.group("wall").unwrap().bottom,
+                ),
+            ] {
+                close(values[4], force * H);
+                for row in &cut.bottom {
+                    close(row[0], axial);
+                    close(row[1], 0.0);
+                    // The earthquake has no axial force, so any of its moments goes with it.
+                    assert!((row[2] / H - steady).abs() <= quake * (1.0 + 1e-9));
+                }
+                close(cut.bottom[2][2], force * H);
+                cut.top.iter().for_each(|row| close(row[2], 0.0));
+            }
+        }
+        // The local axis decides the sign of the steady moment, not that of the earthquake.
+        let [most, least] = [&found.maximum, &found.minimum]
+            .map(|case| case.member(1).unwrap().stations[0].clone());
+        let axis = if most.forces[4] > most.forces[5] {
+            1
+        } else {
+            2
+        };
+        let [high, low] = [&most, &least].map(|s| s.forces[3 + axis]);
+        close((high + low).abs() / 2.0, steady * H);
+        close((high - low) / 2.0, quake * H);
+        for station in [most, least] {
+            let row = station.concurrent.unwrap()[axis];
+            close(row[0], axial);
+            close(row[axis], station.forces[3 + axis]);
+        }
+    }
+}
+
+/// Values of a case, each with where it comes from.
+fn values(case: &CaseResults) -> Vec<((u32, u64, usize), f64)> {
+    let mut found = Vec::new();
+    for n in &case.nodes {
+        for (i, v) in n.displacements.iter().chain(&n.reactions).enumerate() {
+            found.push(((n.id, u64::MAX, i), *v));
+        }
+    }
+    for m in &case.members {
+        for s in &m.stations {
+            for (i, v) in s.forces.iter().enumerate() {
+                found.push(((m.id, s.position.to_bits(), i), *v));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_combination_is_read_at_the_sections_of_all() {
+    // A portal whose beam and column have span loads in different cases.
+    let mut s = Structure::plane();
+    s.material("m", &[("E", E)])
+        .section("s", &[("A", 0.1), ("I", INERTIA)]);
+    s.node(1, [0.0; 3]).node(2, [0.0, H, 0.0]);
+    s.node(3, [5.0, H, 0.0]).node(4, [5.0, 0.0, 0.0]);
+    s.fixed(1).fixed(4);
+    for (id, ends) in [(1, [1, 2]), (2, [2, 3]), (3, [4, 3])] {
+        s.member(id, ends, "s", "m");
+    }
+    s.mass(2, [MASS, MASS, 0.0, 0.0, 0.0, 0.0]);
+    s.uniform_load("L", 2, [0.0, -9000.0, 0.0])
+        .uniform_load("W", 1, [2500.0, 0.0, 0.0]);
+    let combinations = vec![
+        combination("L", &[("L", 1.4)], 0.8),
+        combination("LW", &[("L", 1.0), ("W", -1.3)], 1.0),
+    ];
+    let options = SpectrumOptions {
+        modes: 2,
+        spectra: vec![along_x(vec![(0.0, 2.0), (9.0, 2.0)], 1.0)],
+        combinations: combinations.clone(),
+        ..Default::default()
+    };
+    let results = s.response_spectrum(&options).unwrap();
+    for c in &combinations {
+        let terms: Vec<_> = c
+            .static_loads
+            .iter()
+            .map(|(n, f)| (n.as_str(), *f))
+            .collect();
+        s.combination(&c.id, &terms);
+    }
+    let statics = s.static_linear().unwrap();
+    let quake = results.envelopes.last().unwrap();
+    let quake = CaseResults {
+        case: String::new(),
+        nodes: quake.nodes.clone(),
+        members: quake.members.clone(),
+        shells: vec![],
+        stories: vec![],
+    };
+    let quake = values(&quake);
+    for c in &combinations {
+        let found = results.seismic_combination(&c.id).unwrap();
+        let statics = statics.combination(&c.id).unwrap();
+        // The section of the greatest static moment of the beam is one of them.
+        let moment = |s: &&engine_api::Station| (s.forces[5] * 1e6) as i64;
+        let turn = statics
+            .member(2)
+            .unwrap()
+            .stations
+            .iter()
+            .max_by_key(moment);
+        let turn = turn.unwrap().position;
+        let beam = &found.maximum.member(2).unwrap().stations;
+        assert!(beam.len() > 17 && beam.iter().any(|s| s.position == turn));
+        let known = values(statics);
+        for (case, sign) in [(&found.maximum, 1.0), (&found.minimum, -1.0)] {
+            let all = values(case);
+            assert_eq!(all.len(), quake.len());
+            let mut shared = 0;
+            for (at, expected) in &known {
+                let find = |list: &[((u32, u64, usize), f64)]| {
+                    let found = list.iter().find(|(other, _)| other == at);
+                    found.map(|(_, value)| *value)
+                };
+                let (Some(value), Some(quake)) = (find(&all), find(&quake)) else {
+                    continue;
+                };
+                shared += 1;
+                let expected = expected + sign * c.spectrum_factor * quake;
+                assert!((value - expected).abs() <= 1e-6, "{at:?}");
+            }
+            assert!(shared > 100, "{shared}");
+        }
+    }
+}
+
+#[test]
+fn wrong_combinations_are_rejected_by_run_and_validate() {
+    let mut s = mast();
+    s.node_load("D", 2, [0.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
+    let mut settled = mast();
+    settled.node_load("D", 2, [0.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
+    settled.settlement(1, Dof::Uz, -0.01);
+    let one = |id: &str, loads: &[(&str, f64)], factor: f64| {
+        let loads = loads.iter().map(|(c, f)| json!({"case": c, "factor": f}));
+        json!({"id": id, "static_loads": loads.collect::<Vec<_>>(), "spectrum_factor": factor})
+    };
+    let good = || one("A", &[("D", 1.0)], 1.0);
+    let codes = |s: &Structure, combinations: Vec<serde_json::Value>| {
+        let document = s.document(json!({"method": "responseSpectrum", "options": {
+            "mode_count": 2, "mass_kind": "lumped", "modal_combination": "cqc",
+            "directional_combination": "srss", "directional_factors": [1.0],
+            "directions": [{"direction": [1.0, 0.0, 0.0], "spectra": [{
+                "pairs": [[0.0, 1.0], [9.0, 1.0]], "damping": 0.05,
+                "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                "interpolation": "linear", "extrapolation": "error"}]}],
+            "combinations": combinations}}));
+        let document = document.to_string();
+        let outcome = engine_api::run(&document, &engine_api::CancelToken::new(), |_| {});
+        let found = engine_api::validate(&document).unwrap();
+        let found = found.into_iter().filter(|d| d.severity == "error");
+        (outcome.status, found.map(|d| d.code).collect::<Vec<_>>())
+    };
+    assert_eq!(codes(&s, vec![good()]), (Status::Ok, vec![]));
+    // Without static loads, the settlement does not matter.
+    assert_eq!(codes(&settled, vec![]), (Status::Ok, vec![]));
+    for (s, combinations, code) in [
+        (&s, vec![good(), good()], "API-E-INPUT"),
+        (&s, vec![one("A", &[], 1.0)], "API-E-INPUT"),
+        (&s, vec![one("A", &[("D", 1.0)], -1.0)], "API-E-INPUT"),
+        (&s, vec![one("A", &[("X", 1.0)], 1.0)], "ENG-E-0003"),
+        (
+            &s,
+            vec![one("A", &[("D", 1.0), ("D", 0.2)], 1.0)],
+            "ENG-E-0010",
+        ),
+        (&settled, vec![good()], "API-E-INPUT"),
+    ] {
+        let found = codes(s, combinations);
+        assert_eq!(found, (Status::Invalid, vec![code]));
     }
 }

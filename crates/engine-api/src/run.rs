@@ -8,7 +8,9 @@ mod prepared;
 pub(crate) mod pushover;
 mod scale;
 pub(crate) mod seismic;
+mod spectrum_combinations;
 pub(crate) mod static_linear;
+mod static_state;
 mod temperature;
 use crate::analysis_input::Analysis;
 use crate::{input, ApiError, CancelToken, Diagnostic, Progress};
@@ -199,6 +201,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("shells");
                 object.remove("stories");
                 object.remove("seismic_loads");
+                object.remove("seismic_combinations");
                 object.remove("time_history");
                 object.remove("pushover");
             }
@@ -934,6 +937,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     }
     if let Err(error) = crate::extensions::validate(e) {
         append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(failure) = spectrum_combinations::validate(e) {
+        diagnostics.extend(failure.1);
         return diagnostics;
     }
     if let Err(error) = crate::geo_input::validate(e) {

@@ -19,14 +19,14 @@
 use crate::finite;
 use crate::patterns::{self, multiply, responses, resultant};
 use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
+use crate::static_state::StaticState;
 use crate::stories::Stories;
 use engine_assembly::LinearSystem;
-use engine_contracts::{CaseRef, MassKind};
+use engine_contracts::MassKind;
 use engine_core::math;
 use engine_core::{DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId, Real};
 use engine_linalg::{DMat, LinAlgBackend, ModeCount};
 use engine_loads::mass::rigid_translation;
-use std::collections::BTreeMap;
 
 // Steps of a block: short against the periods that matter, so that its range is narrow.
 const BLOCK: usize = 32;
@@ -336,74 +336,6 @@ fn oscillator(
     result
 }
 
-/// Static response that accompanies the ground motion, such as factored gravity.
-#[derive(Clone, Debug)]
-pub struct StaticState {
-    results: CaseResults,
-    /// Force on the ground, global `[X, Y, Z]`.
-    base: [Real; 3],
-}
-
-impl StaticState {
-    /// Solves the sum of these load cases, each one multiplied by its factor.
-    ///
-    /// `members` and `surfaces` carry the loads of all of them, already multiplied. Loaded
-    /// members are read at 17 sections besides the critical ones, because the ground motion
-    /// moves the section of the greatest moment.
-    ///
-    /// # Errors
-    ///
-    /// Those of the static solution and of [`CaseResults::recover`].
-    pub fn solve_with_check<B: LinAlgBackend>(
-        system: &mut LinearSystem<B>,
-        terms: &[(CaseRef, Real)],
-        members: &[MemberRecovery<'_>],
-        surfaces: &[SurfaceRecovery<'_>],
-        stories: &Stories,
-        check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<Self> {
-        let size = system.dof_map().len();
-        let mut free = vec![0.0; system.constraints().free_dofs().len()];
-        let (mut nodal, mut force) = (vec![0.0; size], vec![0.0; size]);
-        for ((case, factor), solution) in terms
-            .iter()
-            .zip(system.solve_cases_with_check(terms, check)?)
-        {
-            add(&mut free, &solution);
-            add(&mut nodal, &system.global_nodal_force(case, *factor)?);
-            add(&mut force, &system.global_force(case, *factor)?);
-        }
-        let sections: Vec<_> = (0..=16).map(|i| Real::from(i) / 16.0).collect();
-        let members: Vec<_> = members
-            .iter()
-            .map(|m| MemberRecovery {
-                stations: (!m.loads.is_empty()).then_some(sections.as_slice()),
-                ..*m
-            })
-            .collect();
-        let results = CaseResults::recover_force(
-            CaseRef("static".into()),
-            system,
-            &free,
-            (&nodal, &force),
-            &members,
-            surfaces,
-            stories,
-            check,
-        )?;
-        Ok(Self {
-            results,
-            base: resultant(system, &force)?,
-        })
-    }
-}
-
-fn add(sum: &mut [Real], values: &[Real]) {
-    for (sum, value) in sum.iter_mut().zip(values) {
-        *sum += value;
-    }
-}
-
 fn dot(a: &[Real], b: &[Real]) -> EResult<Real> {
     let sum = a.iter().zip(b).map(|(a, b)| a * b).sum();
     finite(&[sum])?;
@@ -557,23 +489,18 @@ impl TimeHistoryResults {
         state: Option<&StaticState>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Recovery<'a>> {
-        // The same sections as in the static state.
-        let sections: BTreeMap<_, Vec<_>> = state
-            .iter()
-            .flat_map(|s| &s.results.members)
-            .map(|m| (m.id, m.stations.iter().map(|s| s.position).collect()))
-            .collect();
-        let members: Vec<_> = members
-            .iter()
-            .map(|m| MemberRecovery {
-                stations: sections.get(&m.id).map(Vec::as_slice).or(m.stations),
-                ..*m
-            })
-            .collect();
+        let read;
+        let members = match state {
+            Some(state) => {
+                read = state.at_sections(members);
+                &read
+            }
+            None => members,
+        };
         let columns = self.patterns.len();
         let patterns = self.patterns.iter().map(|p| (&p.free[..], &p.force[..]));
         let (mut shape, rows) =
-            patterns::recover(system, patterns, &members, surfaces, stories, check)?;
+            patterns::recover(system, patterns, members, surfaces, stories, check)?;
         let mut base = [0.0; 3];
         if let Some(state) = state {
             shape = state.results.clone();

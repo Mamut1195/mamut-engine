@@ -10,7 +10,7 @@ from typing import Generic, Literal, Sequence, TypeVar, cast
 from .types import (
     ResultBuckling_mode, ResultCase, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
-    ResultPushover_result, ResultSection_state, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
+    ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultTime_history_result,
 )
 from .units import Quantity, Units
@@ -20,6 +20,8 @@ Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 _MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
 _ACCELERATION: tuple[Quantity, ...] = ("acceleration",) * 3 + ("angle",) * 3
 _ACTION: tuple[Quantity, ...] = ("force",) * 3 + ("moment",) * 3
+# Axil y dos momentos.
+_COUPLED: tuple[Quantity, ...] = ("force", "moment", "moment")
 # Un momento por ancho es una fuerza.
 _SHELL: tuple[Quantity, ...] = (("force_per_length",) * 3 + ("force",) * 3
                                 + ("force_per_length",) * 2)
@@ -177,10 +179,12 @@ class MemberResults(_View[ResultMember]):
 
     @property
     def concurrent(self) -> list[tuple[tuple[float, ...], ...]]:
-        """Solo en Envelope: por sección, (N, My, Mz) cuando es máximo N, luego My y luego Mz.
+        """Solo en un espectro: por sección, (N, My, Mz) cuando N tiene su valor de stations,
+        luego cuando lo tiene My y luego Mz.
 
-        Los signos de una terna solo pueden cambiar todos a la vez."""
-        return [tuple(_values(self._scale, row, ("force", "moment", "moment"))
+        En Envelope, los signos de una terna solo pueden cambiar todos a la vez; en
+        SeismicCombination son los definitivos."""
+        return [tuple(_values(self._scale, row, _COUPLED)
                       for row in s["concurrent"])
                 for s in self.data["stations"] if "concurrent" in s]
 
@@ -238,6 +242,17 @@ class DriftRange:
         return self.max if abs(self.max.value) >= abs(self.min.value) else self.min
 
 
+@dataclass(frozen=True)
+class CutConcurrent:
+    """Axil y momentos que un muro resiste juntos: (Fz, Mx, My), o (Fy, Mx, Mz) en 2D.
+
+    Una terna por cada uno de los tres, cuando tiene su valor de bottom o top. En Envelope,
+    los signos de una terna solo pueden cambiar todos a la vez."""
+
+    bottom: tuple[tuple[float, ...], ...]
+    top: tuple[tuple[float, ...], ...]
+
+
 class GroupResults(_View[ResultStory_group]):
     """Fuerzas (Fx, Fy, Fz, Mx, My, Mz) que lo de arriba aplica sobre lo de abajo en los dos
     niveles de un piso, en ejes globales.
@@ -260,6 +275,18 @@ class GroupResults(_View[ResultStory_group]):
     def top(self) -> tuple[float, ...]:
         """Justo debajo del nivel superior."""
         return _values(self._scale, self.data["top"], _ACTION)
+
+    @property
+    def concurrent(self) -> CutConcurrent | None:
+        """Fuerzas que actúan juntas, para diseñar un muro; solo en un espectro."""
+        data = self.data.get("concurrent")
+        if data is None:
+            return None
+
+        def rows(values: list[list[float]]) -> tuple[tuple[float, ...], ...]:
+            return tuple(_values(self._scale, row, _COUPLED) for row in values)
+
+        return CutConcurrent(rows(data["bottom"]), rows(data["top"]))
 
 
 @dataclass(frozen=True)
@@ -658,6 +685,41 @@ class Envelope(_Responses[ResultEnvelope]):
     def base_force(self) -> tuple[float, ...]:
         """Fuerza sobre el suelo según X, Y y Z."""
         return _values(self._scale, self.data["base_force"], ("force",) * 3)
+
+
+class SeismicCombination(_View[ResultSeismic_combination]):
+    """Cargas estáticas junto con el sismo de un espectro, en los dos sentidos.
+
+    Los valores de maximum no actúan juntos, ni los de minimum. Para diseñar una sección,
+    MemberResults.concurrent y GroupResults.concurrent tienen el axil y los momentos que sí."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def spectrum_factor(self) -> float:
+        """Lo que multiplica la envolvente de todas las direcciones."""
+        return self.data["spectrum_factor"]
+
+    @property
+    def maximum(self) -> CaseResults:
+        """El mayor valor de cada respuesta, con su signo."""
+        return CaseResults(self.data["maximum"], self._scale)
+
+    @property
+    def minimum(self) -> CaseResults:
+        """El menor valor de cada respuesta, con su signo."""
+        return CaseResults(self.data["minimum"], self._scale)
+
+    @property
+    def base_force(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        """Fuerza mayor y menor sobre el suelo según X, Y y Z."""
+        force = self.data["base_force"]
+        return (_values(self._scale, force["maximum"], ("force",) * 3),
+                _values(self._scale, force["minimum"], ("force",) * 3))
 
 
 class NodeHistory(_View[ResultNode_history]):

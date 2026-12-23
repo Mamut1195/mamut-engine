@@ -119,6 +119,26 @@ pub struct SpectrumOptions {
     pub spectra: Vec<Spectrum>,
     /// Combination of the directions.
     pub directions: Directions,
+    /// Static loads that act with the earthquake, for the design of the members.
+    pub combinations: Vec<SpectrumCombination>,
+}
+
+/// Static loads together with the earthquake of all the directions, in both senses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpectrumCombination {
+    /// Identifier, for [`Results::seismic_combination`].
+    pub id: String,
+    /// Cases, such as gravity, with their factors.
+    pub static_loads: Vec<(String, f64)>,
+    /// What multiplies the earthquake; not negative.
+    pub spectrum_factor: f64,
+}
+
+fn terms_json(terms: &[(String, f64)]) -> Vec<Value> {
+    let terms = terms.iter();
+    terms
+        .map(|(case, factor)| json!({"case": case, "factor": factor}))
+        .collect()
 }
 
 /// Recorded ground acceleration along one direction, linear between points.
@@ -1028,6 +1048,7 @@ impl Structure {
     ///
     /// [`Results::envelopes`] has the greatest displacements, forces, and drifts for each
     /// direction and, last, for all of them. They have no sign and do not act together.
+    /// [`Results::seismic_combinations`] adds them to static loads, with their sign.
     pub fn response_spectrum(&self, options: &SpectrumOptions) -> Result<Results, AnalysisFault> {
         let spectra = &options.spectra;
         let acceleration = self.units.unit(Dimension::ACCELERATION);
@@ -1063,6 +1084,12 @@ impl Structure {
         if let Directions::Percentage(secondary) = options.directions {
             analysis["options"]["secondary_factor"] = json!(secondary);
         }
+        let combinations = options.combinations.iter();
+        let combinations = combinations.map(|c| {
+            json!({"id": c.id, "static_loads": terms_json(&c.static_loads),
+                "spectrum_factor": c.spectrum_factor})
+        });
+        analysis["options"]["combinations"] = combinations.collect();
         self.dynamic(analysis)
     }
 
@@ -1082,10 +1109,7 @@ impl Structure {
                 json!({"direction": m.direction, "accelerations": values.collect::<Vec<_>>()})
             })
             .collect();
-        let static_loads = options.static_loads.iter();
-        let static_loads: Vec<_> = static_loads
-            .map(|(case, factor)| json!({"case": case, "factor": factor}))
-            .collect();
+        let static_loads = terms_json(&options.static_loads);
         self.dynamic(json!({"method": "timeHistory", "options": {
             "mode_count": options.modes, "mass_kind": "lumped", "damping": options.damping,
             "time_step": options.time_step, "motions": motions, "static_loads": static_loads,

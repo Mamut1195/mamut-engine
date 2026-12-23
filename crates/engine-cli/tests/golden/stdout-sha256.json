@@ -347,8 +347,8 @@
     },
     {
       "name": "input-spectrum-building-run",
-      "bytes": 170370,
-      "sha256": "519ce20288383062a70e583866843c7cc08440deb203ea1b3f5459ef5901162c"
+      "bytes": 177416,
+      "sha256": "2fd5205ac4130700c2b0bdd8398ab06fe5389773574ce9e9b92ac55cc48577e8"
     },
     {
       "name": "input-spectrum-building-validate",
@@ -356,9 +356,19 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-spectrum-gravity-run",
+      "bytes": 565259,
+      "sha256": "dac0f9604864947b7e45b3924d4533075bd0aecf02ce04a2d9a064bd9e991dce"
+    },
+    {
+      "name": "input-spectrum-gravity-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-spectrum-torsion-run",
-      "bytes": 304716,
-      "sha256": "30326a43b209e3ddd7da051e691f28b03b6c3f5d72c9562dd9be42d3e2da3564"
+      "bytes": 308175,
+      "sha256": "330ca8a5defa8066ddbdc5eb303a2e53925cec9e04aa87e7c07fe9833f2561bf"
     },
     {
       "name": "input-spectrum-torsion-validate",
@@ -377,8 +387,8 @@
     },
     {
       "name": "input-time-history-run",
-      "bytes": 89806,
-      "sha256": "0360d18da7b3940555e43ab2354cdcb1cf7a00e2c3ebc997a780b4bd3aee7507"
+      "bytes": 89787,
+      "sha256": "557509d7b46699a8979f909db3a59ff7eda4bef95e4e35e8142ee88c40a61d4c"
     },
     {
       "name": "input-time-history-validate",

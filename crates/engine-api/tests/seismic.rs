@@ -307,6 +307,7 @@ fn a_minimum_base_shear_raises_the_whole_direction() {
                 spectrum([0.0, 1.0, 0.0], 1.0, minimum[1]),
             ],
             directions,
+            ..Default::default()
         };
         s.response_spectrum(&options).unwrap()
     };
@@ -527,6 +528,7 @@ fn a_spectrum_turns_the_building_with_its_story_shears() {
                 spectrum([-0.8, 0.6, 0.0], eccentricities[1]),
             ],
             directions,
+            ..Default::default()
         };
         s.response_spectrum(&options).unwrap()
     };

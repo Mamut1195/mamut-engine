@@ -11,7 +11,8 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .views import (
-    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, SeismicForces, Story, TimeHistory,
+    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, SeismicCombination,
+    SeismicForces, Story, TimeHistory,
 )
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
@@ -315,6 +316,21 @@ class Results:
             if load["case"] == case:
                 return SeismicForces(load, self._scale)
         raise KeyError(f"no hay carga sísmica en {case!r}; hay {[l['case'] for l in items]}")
+
+    @property
+    def seismic_combinations(self) -> list[SeismicCombination]:
+        """Las combinations de response_spectrum, en su orden."""
+        self.assert_current()
+        items = self._data.get("seismic_combinations", [])
+        return [SeismicCombination(item, self._scale) for item in items]
+
+    def seismic_combination(self, id: str) -> SeismicCombination:
+        """Cargas estáticas junto con el espectro; KeyError si no existe."""
+        items = self.seismic_combinations
+        for item in items:
+            if item.id == id:
+                return item
+        raise KeyError(f"no hay combinación con sismo {id!r}; hay {[c.id for c in items]}")
 
     @property
     def modes(self) -> list[Mode]:

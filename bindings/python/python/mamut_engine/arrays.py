@@ -221,6 +221,9 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
             block(response, ("modes", index, "spectrum_responses", response_index))
     for index, envelope in enumerate(raw["envelopes"]):
         block(envelope, ("envelopes", index))
+    for index, combination in enumerate(raw.get("seismic_combinations", [])):
+        for side in ("maximum", "minimum"):
+            block(combination[side], ("seismic_combinations", index, side))
     buckling = raw.get("buckling")
     if buckling:
         for index, mode in enumerate(buckling["modes"]):

@@ -37,11 +37,12 @@ pub use limits::{
 };
 pub use query::ResultQuery;
 pub use results::{
-    BucklingMode, CaseResults, CombinationResults, Drift, DriftRange, Envelope, FiberState, Force,
-    GroupResults, HistoryPeak, MemberHistory, MemberResults, MemberShape, Mode, NodeHistory,
-    NodeResults, Participation, PushoverCurve, PushoverPoint, Results, SeismicForces, ShapePoint,
-    ShellPoint, ShellResults, Station, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness,
-    StoryTorsion, StrainRange, TimeHistory,
+    BaseForce, BucklingMode, CaseResults, CombinationResults, CutConcurrent, Drift, DriftRange,
+    Envelope, FiberState, Force, GroupResults, HistoryPeak, MemberHistory, MemberResults,
+    MemberShape, Mode, NodeHistory, NodeResults, Participation, PushoverCurve, PushoverPoint,
+    Results, SeismicCombination, SeismicForces, ShapePoint, ShellPoint, ShellResults, Station,
+    Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StoryTorsion, StrainRange,
+    TimeHistory,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
@@ -53,7 +54,7 @@ pub use engine_core::Dof;
 pub use engine_loads::seismic::TorsionAmplification;
 pub use structure::{
     Directions, FiberBar, FiberPatch, GroundMotion, MemberOptions, PushoverOptions, SeismicLoad,
-    SeismicShear, Spectrum, SpectrumOptions, Structure, TimeHistoryOptions,
+    SeismicShear, Spectrum, SpectrumCombination, SpectrumOptions, Structure, TimeHistoryOptions,
 };
 
 use engine_core::{EntityRef, Severity};

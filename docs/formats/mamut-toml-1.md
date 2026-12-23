@@ -168,7 +168,8 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | spectrumTable | [[analysis.directions.spectra]] | D | pairs, units, damping, interpolation, extrapolation obligatorios. Espectros bajo su dirección; no existe analysis.spectra global. |
 | spectrumDirection | [[analysis.directions]] | D | direction y spectra obligatorios; spectra tiene al menos una tabla. residual_acceleration, minimum_base_shear y eccentricity opcionales, no negativos; torsion_amplification opcional. |
 | torsion_amplification | Tabla en línea en [cases.seismic_load] y [[analysis.directions]] | R | limit y maximum obligatorios. |
-| spectrumOptions | [analysis] | R | Se aplana options; seis campos obligatorios y mass_source opcional. Conserva orden de direcciones y espectros. |
+| spectrumOptions | [analysis] | R | Se aplana options; seis campos obligatorios; combinations y mass_source opcionales. Conserva orden de direcciones y espectros. |
+| spectrum_combination | [[analysis.combinations]] | D | id, spectrum_factor y static_loads obligatorios. static_loads, en [[analysis.combinations.static_loads]] con case y factor, tiene al menos uno. No son las [[combinations]] del modelo. |
 | newton_options | [analysis], nonlinearStatic | R | Se aplana options; cinco campos obligatorios; criterios adicionales conservan sus escalas positivas. Sin combinaciones ni diafragmas. |
 | fibers | [[sections.<nombre>.patches]] y [[sections.<nombre>.bars]] | R | Las dos listas forman fibers, con crushing_length y density opcionales en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" y law = "". |
 | pushover_options | [analysis], pushover | R | Se aplana options; ocho campos obligatorios. gravity, [[analysis.gravity]], puede omitirse y produce []. Sin combinaciones ni diafragmas. |
@@ -267,7 +268,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | pDelta | method, gravity, lateral, tolerance, max_iterations, displacement_scale, rotation_scale, member_parts | gravity*, lateral*, tolerance*, max_iterations*, displacement_scale*, rotation_scale*. |
 | pDeltaCombinations | method, tolerance, max_iterations, member_parts | tolerance*, max_iterations*. |
 | modal | method, mode_count, mass_kind, directions, mass_source | mode_count*, mass_kind*, directions*. |
-| responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
+| responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, secondary_factor, combinations, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
 | nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
 | pushover | method, gravity, lateral, control, targets, step, second_order, tolerance, max_iterations | lateral*, control*, targets*, step*, second_order*, tolerance*, max_iterations*. |
 | timeHistory | method, mode_count, mass_kind, damping, time_step, motions, history_nodes, history_members, static_loads, mass_source | mode_count*, mass_kind*, damping*, time_step*, motions*, history_nodes*. |
@@ -291,6 +292,7 @@ siga desconocida y ENG-ANL-006 no tenga firma de J4.
 | [analysis.reference], buckling.linear | case, factor | Ambas. case referencia un caso existente. factor es un número finito; no se inventa. |
 | [analysis.mass_source], modal, responseSpectrum o timeHistory | method, case, factor, direction, gravity, additional_cases | Todas menos additional_cases. method: masses_from_case, system_case o masses_from_system_case; case existente; factor ≥ 0; direction de tres números; gravity > 0. |
 | [[analysis.directions]], responseSpectrum | direction, spectra, residual_acceleration, minimum_base_shear, eccentricity, torsion_amplification | direction y spectra. direction de tres números; spectra con al menos un espectro. |
+| [[analysis.combinations]], responseSpectrum | id, spectrum_factor, static_loads | Todas. spectrum_factor ≥ 0; static_loads con al menos un caso existente y su factor. |
 | [[analysis.directions.spectra]] | pairs, units, damping, interpolation, extrapolation | Todas. pairs: al menos dos pares numéricos. 0 ≤ damping < 1; interpolation: linear o logLog; extrapolation: error o plateau. |
 | [[analysis.layers]], soilProfile | thickness_m, gamma_kn_m3, gamma_sat_kn_m3 | thickness_m > 0 obligatorio en esquema. Los otros dos son geo_parameter. |
 | [[analysis.layers]], consolidation1d | thickness_m, cv_m2_s, mv_per_kpa, k_m_s, elements | thickness_m y elements obligatorios en esquema; thickness_m y coeficientes son geo_parameter. elements entero 1..2048. |

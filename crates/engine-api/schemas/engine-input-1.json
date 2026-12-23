@@ -326,6 +326,14 @@
         "torsion_amplification": {"$ref": "#/$defs/torsion_amplification", "description": "Rule for the torsion of each story, with the static displacements of the floor forces and their torsion, the worse of both sides. Needs an eccentricity."}
       }
     },
+    "spectrum_combination": {
+      "type": "object", "additionalProperties": false, "required": ["id", "static_loads", "spectrum_factor"],
+      "properties": {
+        "id": {"type": "string"},
+        "static_loads": {"type": "array", "items": {"$ref": "#/$defs/term"}, "minItems": 1, "description": "Cases, such as gravity, each one with its factor and without repeating any."},
+        "spectrum_factor": {"type": "number", "minimum": 0, "description": "Multiplies the last envelope, that of all the directions, which acts in both senses."}
+      }
+    },
     "spectrumOptions": {
       "type": "object", "additionalProperties": false, "required": ["mode_count", "mass_kind", "directions", "modal_combination", "directional_combination", "directional_factors"],
       "properties": {
@@ -336,6 +344,7 @@
         "directional_combination": {"enum": ["srss", "weightedSum", "percentage", "cqc3"], "description": "percentage: the greatest of each direction in full with secondary_factor of the others. cqc3: the critical angle of the first two spectra about the third axis; the directions must be perpendicular. directional_factors multiply each spectrum in all of them."},
         "directional_factors": {"type": "array", "items": {"type": "number", "minimum": 0}, "minItems": 1},
         "secondary_factor": {"type": "number", "minimum": 0, "maximum": 1, "description": "Required by percentage and only for it, such as 0.3."},
+        "combinations": {"type": "array", "maxItems": 128, "items": {"$ref": "#/$defs/spectrum_combination"}, "description": "Static loads together with the earthquake. seismic_combinations of the results has the greatest and least value of each response."},
         "mass_source": {"$ref": "#/$defs/massSource"}
       }
     },

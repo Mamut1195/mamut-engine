@@ -57,17 +57,27 @@ Sea `C_ij` la covarianza de dos respuestas de una sección. Entre los estados co
 - Con `cqc3`, es la del ángulo crítico de `i`.
 - Con `percentage` y `weightedSum` no hay una covarianza: la fila es la suma de las filas de cada dirección con los mismos pesos que dan el máximo de `i`.
 
-Las tres filas son tres puntos de la superficie de estados posibles, no la superficie entera.
+Las tres filas son tres puntos de la superficie de estados posibles, no la superficie entera. Con `srss` y `cqc` la superficie se recupera de ellas: `C_ij = concurrent[i][j] · concurrent[i][i]`, y el máximo de `a·R` es `√(aᵀ C a)`. Con `cqc3` cada fila tiene su propio ángulo crítico y esa expresión es aproximada.
 
-## 5. Diafragmas
+La fuerza que cruza un piso o uno de sus grupos es una respuesta más, así que un muro tiene las mismas filas para `[Fz, Mx, My]` en sus dos niveles; en 2D, `[Fy, Mx, Mz]`. Si la fuerza `i` del sismo es solo redondeo, su fila es un estado cualquiera de los posibles, nunca uno mayor.
+
+## 5. Con cargas estáticas
+
+Sea `S` la respuesta estática de una combinación, suma lineal de casos con su factor, y `E` el máximo de todas las direcciones. El sismo tiene los dos signos, así que cada respuesta va de `S − f E` a `S + f E`. Los estados con el máximo y el mínimo de `i` son `S_j ± f C_ij/√C_ii`: seis por sección, con el signo ya puesto. La torsión accidental está dentro de `E` y no cambia de signo por separado.
+
+Los casos se resuelven una vez, con una sola factorización, y cada combinación los suma. El sismo se recupera en las mismas secciones que lo estático: 17 en cada barra con carga en alguna combinación, más las secciones donde su momento se anula o gira en cualquiera de ellas. Entre dos secciones, el momento de la suma puede pasar del leído en `q L²/2048`, un 0,4 % de `q L²/8`.
+
+`StaticState` lo comparten el espectro y `timeHistory`. La parte estática es de primer orden.
+
+## 6. Diafragmas
 
 La forma modal se expande a los nudos esclavos siempre. Antes solo se hacía si había grados de libertad sin masa que condensar. Con masa en todos, los esclavos quedaban en cero y faltaban en la participación: un piso con 50 t en sus cuatro nudos representaba unas 11 t en X y 13 t en Y; en `spectrum-building` el cortante salía 4,7 veces menor.
 
-## 6. Asentamientos
+## 7. Asentamientos
 
-El espectro es el cambio que causa el sismo. La entrada anula los desplazamientos impuestos de los apoyos, que el modelo puede tener para sus casos estáticos.
+El espectro es el cambio que causa el sismo. La entrada anula los desplazamientos impuestos de los apoyos, que el modelo puede tener para sus casos estáticos. Con cargas estáticas eso los perdería sin avisar, así que `combinations` los rechaza.
 
-## 7. Torsión accidental
+## 8. Torsión accidental
 
 La masa puede no estar donde el modelo la tiene. En cada dirección, el cortante de cada piso es una respuesta más: se suma en cada modo y se combina con la misma regla, `V_i`. Lo que cada planta añade es `F_i = V_i − V_{i+1}`, y su momento, `T_i = F_i e b_i`, con `b_i` el ancho del piso transversal a la dirección. Se reparte como una aceleración de giro alrededor del centro de masa, sin resultante (`ENG-LOAD-006`, §4), y los momentos de todos los pisos actúan a la vez como carga estática.
 
@@ -79,14 +89,19 @@ La amplificación es la de `ENG-LOAD-006`, con los desplazamientos estáticos de
 
 Con el mismo ancho en todos los pisos, el momento que cruza cada uno es `e b V_i`, y en la base `e b V`. Combinar por separado la fuerza máxima de cada planta daría más: esas fuerzas no son simultáneas, y en una torre de 20 pisos suman un 59 % más que el cortante basal. `F_i` puede ser negativa si el cortante combinado baja hacia la base. No se desplaza la masa en los modos, que es el otro método habitual y capta el acoplamiento dinámico.
 
-## 8. Límites
+## 9. Límites
 
-- Las envolventes no tienen signo ni están en equilibrio. Todavía no hay combinaciones con la gravedad: el espectro rechaza `combinations`.
-- `concurrent` solo existe en barras. En un muro de láminas, el axil y los momentos de su grupo en cada piso son máximos por separado.
+- Las envolventes no tienen signo ni están en equilibrio.
+- `combinations` del modelo se rechaza aquí: las del sismo van en las opciones, con su `spectrum_factor`.
+- La gravedad se suma sin P-Delta.
+- Un punto de una lámina tiene máximos por separado; `concurrent` existe en barras y en cortes de piso.
 - En una barra sobre suelo elástico el máximo puede caer entre dos estaciones.
 
-## 9. Comprobaciones
+## 10. Comprobaciones
 
+- Mástil con peso, empuje constante y sismo, en kN y m: base, deriva, corte de piso, grupo y sección, a mano, con dos combinaciones.
+- Pórtico con carga repartida en la viga y en una columna, en casos distintos: cada valor es el estático de `linearStatic` ± el espectro, y la sección del mayor momento de la viga está entre las leídas.
+- Edificio de 20 pisos, 3405 nudos, dos combinaciones con `srss`, `percentage` y `cqc3` con torsión: igual que `linearStatic` ± la envolvente con 2e-15 relativo, la diagonal de cada `concurrent` es el valor del piso con 3e-16, y con `srss` la covarianza que sale de sus filas es simétrica. Sin combinaciones, 5,5 s; con 13, 12,5 s y 219 MB de JSON, 2,1 GB de memoria.
 - Dos pisos de cortante con sus modos escritos a mano: derivas, cortantes y momentos con CQC, y diferencia con restar envolventes.
 - Un modo con masa residual, igual a los dos modos con esa aceleración en el segundo.
 - Mástil con la misma rigidez en X e Y y espectros girados 37°: las tres reglas y sus momentos a la vez, a mano.

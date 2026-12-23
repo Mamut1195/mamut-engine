@@ -153,8 +153,18 @@ pub(crate) struct Spectrum {
     /// Share of the other directions; only with `percentage`, which needs it.
     #[serde(default)]
     pub secondary_factor: Option<f64>,
+    #[serde(default)]
+    pub combinations: Vec<Object<SpectrumCombination>>,
     #[serde(default, deserialize_with = "mass_source")]
     pub mass_source: Option<Object<MassSource>>,
+}
+/// Static loads together with the earthquake of all the directions, in both senses.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SpectrumCombination {
+    pub id: String,
+    pub static_loads: Vec<Object<CaseFactor>>,
+    pub spectrum_factor: f64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

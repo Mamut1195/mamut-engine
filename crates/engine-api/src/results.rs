@@ -22,6 +22,9 @@ pub struct Results {
     /// Equivalent lateral forces, one per case with a seismic load.
     #[serde(default)]
     pub seismic_loads: Vec<SeismicForces>,
+    /// Static loads together with a response spectrum, one per combination asked for.
+    #[serde(default)]
+    pub seismic_combinations: Vec<SeismicCombination>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -144,6 +147,19 @@ pub struct StoryResults {
     /// Stiffness along a seismic load; only in the cases that have one, in a static analysis.
     #[serde(default)]
     pub lateral: Option<StoryStiffness>,
+    /// Forces of the whole story that act together; only in a response spectrum.
+    #[serde(default)]
+    pub concurrent: Option<CutConcurrent>,
+}
+
+/// Axial force and moments that a wall resists together, `[Fz, Mx, My]`, or `[Fy, Mx, Mz]` in
+/// the plane, about the points of [`Story`]. The rows are as in [`Station::concurrent`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct CutConcurrent {
+    /// Just above the lower level.
+    pub bottom: [[f64; 3]; 3],
+    /// Just below the upper level.
+    pub top: [[f64; 3]; 3],
 }
 
 /// How a story resists a seismic load along its direction. Codes limit the ratios to find
@@ -216,6 +232,9 @@ pub struct GroupResults {
     pub bottom: [f64; 6],
     /// `[Fx, Fy, Fz, Mx, My, Mz]` just below the upper level.
     pub top: [f64; 6],
+    /// Forces that act together; only in a response spectrum.
+    #[serde(default)]
+    pub concurrent: Option<CutConcurrent>,
 }
 
 /// Drifts among the vertical lines of a story: relative displacement over its height.
@@ -371,8 +390,9 @@ pub struct Station {
     /// `[N, Vy, Vz, T, My, Mz]`.
     #[serde(rename = "forces_local")]
     pub forces: [f64; 6],
-    /// Only in an [`Envelope`]: the row `i` has `[N, My, Mz]` when the `i`-th of them is
-    /// greatest. The signs of a row can only change all together.
+    /// Only in a response spectrum: the row `i` has `[N, My, Mz]` when the `i`-th of them has
+    /// its value in `forces`. In an [`Envelope`] the signs of a row can only change all
+    /// together; in a [`SeismicCombination`] they are final.
     #[serde(default)]
     pub concurrent: Option<[[f64; 3]; 3]>,
 }
@@ -520,6 +540,34 @@ impl Envelope {
     pub fn story(&self, id: &str) -> Option<&StoryResults> {
         self.stories.iter().find(|s| s.id == id)
     }
+}
+
+/// Static loads together with the earthquake of a response spectrum, in both senses.
+///
+/// The values of [`Self::maximum`] do not act together, nor those of [`Self::minimum`]. For
+/// the design of a section, [`Station::concurrent`] and [`StoryResults::concurrent`] have the
+/// axial force and moments that do.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SeismicCombination {
+    /// Identifier.
+    pub id: String,
+    /// What multiplies the envelope of all the directions.
+    pub spectrum_factor: f64,
+    /// Force on the ground.
+    pub base_force: BaseForce,
+    /// Greatest value of each response, with its sign.
+    pub maximum: CaseResults,
+    /// Least value of each response, with its sign.
+    pub minimum: CaseResults,
+}
+
+/// Greatest and least force on the ground along X, Y, and Z.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct BaseForce {
+    /// Greatest.
+    pub maximum: [f64; 3],
+    /// Least.
+    pub minimum: [f64; 3],
 }
 
 /// Response in time to ground motions; the first step is t = 0.
@@ -703,11 +751,7 @@ impl Scale {
             self.end_forces(member.id, &mut member.end_forces, identities);
             for station in &mut member.stations {
                 six(&mut station.forces, self.force, self.moment);
-                for [axial, about_y, about_z] in station.concurrent.iter_mut().flatten() {
-                    *axial = self.force.from_si(*axial);
-                    *about_y = self.moment.from_si(*about_y);
-                    *about_z = self.moment.from_si(*about_z);
-                }
+                self.concurrent(station.concurrent.iter_mut().flatten());
             }
             for section in &mut member.sections {
                 // 1/m to 1/length: the inverse of a length.
@@ -721,6 +765,15 @@ impl Scale {
                     extreme.value = self.action(moment).from_si(extreme.value);
                 }
             }
+        }
+    }
+
+    /// Rows of an axial force and two moments.
+    fn concurrent<'a>(&self, rows: impl Iterator<Item = &'a mut [f64; 3]>) {
+        for [axial, first, second] in rows {
+            *axial = self.force.from_si(*axial);
+            *first = self.moment.from_si(*first);
+            *second = self.moment.from_si(*second);
         }
     }
 
@@ -745,6 +798,10 @@ impl Scale {
                 .chain(groups)
             {
                 six(forces, self.force, self.moment);
+            }
+            let groups = story.groups.iter_mut().map(|g| &mut g.concurrent);
+            for cut in groups.chain([&mut story.concurrent]).flatten() {
+                self.concurrent(cut.bottom.iter_mut().chain(&mut cut.top));
             }
             if let Some(StoryStiffness {
                 stiffness: Some(value),
@@ -808,7 +865,19 @@ impl Results {
         self.units = units;
         let scale = Scale::new(units);
         let combined = self.combinations.iter_mut().map(|c| &mut c.results);
-        for case in self.cases.iter_mut().chain(combined) {
+        let seismic = self.seismic_combinations.iter_mut();
+        let seismic = seismic.flat_map(|c| {
+            for value in c
+                .base_force
+                .maximum
+                .iter_mut()
+                .chain(&mut c.base_force.minimum)
+            {
+                *value = scale.force.from_si(*value);
+            }
+            [&mut c.maximum, &mut c.minimum]
+        });
+        for case in self.cases.iter_mut().chain(combined).chain(seismic) {
             scale.nodes(&mut case.nodes);
             scale.members(&mut case.members, &self.identities);
             scale.shells(&mut case.shells);
@@ -892,6 +961,11 @@ impl Results {
     /// Finds the equivalent lateral force of a case.
     pub fn seismic_load(&self, case: &str) -> Option<&SeismicForces> {
         self.seismic_loads.iter().find(|l| l.case == case)
+    }
+
+    /// Finds a combination of static loads and a response spectrum.
+    pub fn seismic_combination(&self, id: &str) -> Option<&SeismicCombination> {
+        self.seismic_combinations.iter().find(|c| c.id == id)
     }
 
     /// Finds a combination.

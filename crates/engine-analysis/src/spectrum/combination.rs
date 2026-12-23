@@ -392,7 +392,7 @@ impl Combiner {
 }
 
 /// `[i][j]`: value of the response `j` when `i` is greatest.
-pub(super) type Coupled = [[Real; 3]; 3];
+pub type Coupled = [[Real; 3]; 3];
 
 /// `C_ij/√C_ii`: the expected value of `j` at the maximum of `i`.
 fn coupled(covariance: impl Fn(usize, usize) -> Real) -> Coupled {

@@ -234,6 +234,45 @@ class StructureTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.seismic_load("E", (1, 0), weight={"D": 1.0}, exponent=1)
 
+    def test_gravity_with_the_spectrum_in_both_senses(self):
+        for units, length, force in (("SI", 1, 1), ("kN-m", 1, 1e3), ("N-mm", 1e-3, 1)):
+            s = engine.Structure(dim=2, units=units)
+            s.material("m", E="20 GPa")
+            s.section("s", A="0.1 m2", I="1e-3 m4")
+            s.node(1, (0, 0))
+            s.node(2, (0, "3 m"))
+            s.fixed(1)
+            s.member(1, (1, 2), "s", "m")
+            s.story("P", 0, "3 m")
+            s.group("wall", members=[1])
+            s.node_load("D", 2, fy="-50 kN")
+            s.node_load("W", 2, fx="4 kN")
+            s.mass_from_case("D", gravity="10 m/s2")
+            table = [(0, "2 m/s2"), (9, "2 m/s2")]
+            r = s.response_spectrum(1, [((1, 0), table)], damping=0.05, combinations=[
+                ("D+E", ["D"], 1.0), ("D+W+E", [("D", 1.2), ("W", 0.5)], 1.5)])
+            self.assertEqual([c.id for c in r.seismic_combinations], ["D+E", "D+W+E"])
+            found = r.seismic_combination("D+W+E")
+            self.assertEqual(found.spectrum_factor, 1.5)
+            # A force toward +X turns the base about -Z.
+            for case, base, shear, turn in (
+                    (found.maximum, found.base_force[0], 17e3, 13e3 * 3),
+                    (found.minimum, found.base_force[1], -13e3, -17e3 * 3)):
+                self.close(base[0] * force, shear)
+                self.close(base[1] * force, -60e3)
+                story = case.story("P")
+                self.close(story.bottom[0] * force, shear)
+                for cut in (story.concurrent, story.group("wall").concurrent):
+                    self.close(cut.bottom[2][0] * force, -60e3)
+                    self.close(cut.bottom[2][2] * force * length, turn)
+                rows = case.member(1).concurrent[0]
+                self.close(rows[2][0] * force, -60e3)
+                self.close(rows[2][2], case.member(1).stations[0][1][5])
+            self.assertIsNotNone(r.envelopes[0].story("P").concurrent)
+            with self.assertRaises(KeyError):
+                r.seismic_combination("D")
+        self.assertIsNone(s.static_linear().case("D").story("P").concurrent)
+
     def test_accidental_torsion_with_its_amplification_in_any_units(self):
         expected = []
         for units, length, force in (("SI", 1, 1), ("kN-m", 1, 1e3), ("N-mm", 1e-3, 1)):

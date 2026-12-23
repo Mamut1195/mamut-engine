@@ -62,7 +62,7 @@ El problema es lineal en el espectro. Si el cortante basal `V_d` de una direcci�
 
 ## 7. Límites
 
-- La torsión accidental del espectro está en `ENG-ANL-012`, §7.
+- La torsión accidental del espectro está en `ENG-ANL-012`, §8.
 - `lateral` sale en `linearStatic`, no en P-Delta.
 
 ## 8. Comprobaciones
