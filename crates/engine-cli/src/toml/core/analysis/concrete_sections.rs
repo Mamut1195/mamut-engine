@@ -87,34 +87,53 @@ const DESIGN: &[Field] = &[
             may("reference", Text),
         ]),
     ),
-];
-const CONCRETE: &[Field] = &[
-    need("id", Text),
     may(
-        "curve",
-        Table(&[
-            need("kind", Text),
-            may("stress", Number),
-            may("depth_ratio", Number),
-            may("strength", Number),
-            may("peak_strain", Number),
-            may("exponent", Number),
-            may("points", Pairs),
-            may("modulus", Number),
-            may("last_strain", Number),
-            may(
-                "hoops",
-                Table(&[
-                    need("core", Table(CORE)),
-                    need("spacing", Number),
-                    need("clear_spacing", Number),
-                    need("strength", Number),
-                    need("longitudinal_area", Number),
-                ]),
+        "capacity_shears",
+        Tables(&[
+            need("id", Text),
+            need("members", Integers),
+            need("axis", Text),
+            need("strength", Texts),
+        ]),
+    ),
+    may(
+        "joints",
+        Tables(&[
+            need("node", Integer),
+            need("strength", Texts),
+            need(
+                "directions",
+                Tables(&[need("toward", Numbers), may("shear_strength", Number)]),
             ),
         ]),
     ),
+];
+const CONCRETE: &[Field] = &[
+    need("id", Text),
+    may("curve", Table(CONCRETE_CURVE)),
+    may("hinge_curve", Table(CONCRETE_CURVE)),
     may("service_modulus", Number),
+];
+const CONCRETE_CURVE: &[Field] = &[
+    need("kind", Text),
+    may("stress", Number),
+    may("depth_ratio", Number),
+    may("strength", Number),
+    may("peak_strain", Number),
+    may("exponent", Number),
+    may("points", Pairs),
+    may("modulus", Number),
+    may("last_strain", Number),
+    may(
+        "hoops",
+        Table(&[
+            need("core", Table(CORE)),
+            need("spacing", Number),
+            need("clear_spacing", Number),
+            need("strength", Number),
+            need("longitudinal_area", Number),
+        ]),
+    ),
 ];
 const CORE: &[Field] = &[
     need("kind", Text),
@@ -145,16 +164,15 @@ const STIRRUPS: &[Field] = &[
 ];
 const STEEL: &[Field] = &[
     need("id", Text),
-    may(
-        "curve",
-        Table(&[
-            need("kind", Text),
-            may("modulus", Number),
-            may("yield_stress", Number),
-            may("points", Pairs),
-        ]),
-    ),
+    may("curve", Table(STEEL_CURVE)),
+    may("hinge_curve", Table(STEEL_CURVE)),
     may("service_modulus", Number),
+];
+const STEEL_CURVE: &[Field] = &[
+    need("kind", Text),
+    may("modulus", Number),
+    may("yield_stress", Number),
+    may("points", Pairs),
 ];
 const SHAPE: &[Field] = &[
     need("kind", Text),
@@ -199,6 +217,15 @@ const SECTION: &[Field] = &[
                 "diagrams",
                 Tables(&[need("angle", Number), need("points", Integer)]),
             ),
+        ]),
+    ),
+    may(
+        "hinge",
+        Table(&[
+            need("crushing", Number),
+            may("uniform", Number),
+            may("steel_limit", Number),
+            may("factor", Number),
         ]),
     ),
     may(

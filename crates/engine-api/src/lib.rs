@@ -7,7 +7,9 @@
 
 mod analysis_input;
 mod areas;
+mod concrete_capacity;
 mod concrete_deflections;
+mod concrete_line;
 mod concrete_members;
 mod concrete_sections;
 mod extensions;
@@ -41,12 +43,13 @@ pub use limits::{
 pub use query::ResultQuery;
 pub use results::{
     BaseForce, BucklingMode, CaseResults, ChosenBars, ChosenOptions, ChosenStirrups,
-    CombinationResults, ConcreteBending, ConcreteDeflection, ConcreteMember, ConcreteShear,
-    CutConcurrent, Drift, DriftRange, Envelope, FiberState, Force, GroupResults, HistoryPeak,
-    MemberHistory, MemberResults, MemberShape, Mode, NodeHistory, NodeResults, Participation,
-    PushoverCurve, PushoverPoint, Results, SeismicCombination, SeismicForces, ServiceCrack,
-    ServiceStress, ShapePoint, ShellPoint, ShellResults, Station, Story, StoryForce, StoryGroup,
-    StoryResults, StoryStiffness, StoryTorsion, StrainRange, TimeHistory, Unresisted,
+    CombinationResults, ConcreteBending, ConcreteCapacityShear, ConcreteDeflection, ConcreteJoint,
+    ConcreteMember, ConcreteShear, CutConcurrent, Drift, DriftRange, Envelope, FiberState, Force,
+    GroupResults, HistoryPeak, JointShear, JointStrength, MemberHistory, MemberResults,
+    MemberShape, Mode, NodeHistory, NodeResults, Participation, PushoverCurve, PushoverPoint,
+    Results, SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ShapePoint,
+    ShellPoint, ShellResults, Station, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness,
+    StoryTorsion, StrainRange, TimeHistory, Unresisted,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,

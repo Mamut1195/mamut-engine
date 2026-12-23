@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultConcrete_deflection, ResultConcrete_member, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultTime_history_result,
@@ -943,6 +943,136 @@ class ConcreteDeflection(_View[ResultConcrete_deflection]):
     def cracked(self) -> float:
         """Mayor parte del estado fisurado en la viga, de 0 a 1."""
         return self.data["cracked"]
+
+
+class ConcreteCapacityShear(_View[ResultConcrete_capacity_shear]):
+    """Punto de una fila de barras que más usa su cortante con una rótula en cada extremo."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def source(self) -> str:
+        """Caso o combinación."""
+        return self.data["from"]
+
+    @property
+    def member(self) -> int:
+        return self.data["member"]
+
+    @property
+    def section(self) -> str:
+        return self.data["section"]
+
+    @property
+    def position(self) -> float:
+        """Posición x/L en la barra."""
+        return self.data["position"]
+
+    @property
+    def length(self) -> float:
+        """Distancia entre rótulas."""
+        return self._value(self.data["length"], "length")
+
+    @property
+    def hinges(self) -> tuple[float, float]:
+        """Momento de la rótula inicial y de la final, sin signo."""
+        start, end = self.data["hinges"]
+        return self._value(start, "moment"), self._value(end, "moment")
+
+    @property
+    def loads(self) -> float:
+        """Cortante de las cargas de la fila, como si estuviera biapoyada."""
+        return self._value(self.data["loads"], "force")
+
+    @property
+    def shear(self) -> float:
+        """Cortante con las rótulas."""
+        return self._value(self.data["shear"], "force")
+
+    @property
+    def stirrups(self) -> float:
+        """Parte usada de los estribos."""
+        return self.data["stirrups"]
+
+    @property
+    def struts(self) -> float:
+        """Parte usada de las bielas."""
+        return self.data["struts"]
+
+    @property
+    def plain(self) -> float:
+        """Parte usada de la resistencia sin estribos."""
+        return self.data["plain"]
+
+    @property
+    def utilization(self) -> float:
+        """La mayor de las tres: hasta 1 resiste."""
+        return self.data["utilization"]
+
+
+@dataclass(frozen=True)
+class JointStrength:
+    """Suma de resistencias a flexión en un nudo, sin factores, donde su cociente es menor.
+
+    source: caso o combinación. ratio: columnas entre vigas."""
+
+    source: str
+    columns: float
+    beams: float
+    ratio: float
+
+
+@dataclass(frozen=True)
+class JointShear:
+    """Mayor cortante horizontal de un nudo con rótulas en sus vigas.
+
+    chords: tracciones y compresiones de las vigas que empujan el nudo. columns: cortante de
+    las columnas, que lo alivia. shear: la diferencia. utilization: hasta 1 resiste."""
+
+    source: str
+    chords: float
+    columns: float
+    shear: float
+    utilization: float
+
+
+class ConcreteJoint(_View[ResultConcrete_joint]):
+    """Nudo de vigas y columnas en una dirección y su contraria."""
+
+    __slots__ = ()
+
+    @property
+    def node(self) -> int:
+        return self.data["node"]
+
+    @property
+    def toward(self) -> tuple[float, float, float]:
+        """Dirección, como se dio."""
+        x, y, z = self.data["toward"]
+        return x, y, z
+
+    @property
+    def strength(self) -> JointStrength | None:
+        """Columnas frente a vigas; None si ninguna viga flecta en esa dirección."""
+        found = self.data.get("strength")
+        if found is None:
+            return None
+        return JointStrength(found["from"], self._value(found["columns"], "moment"),
+                             self._value(found["beams"], "moment"), found["ratio"])
+
+    @property
+    def shear(self) -> JointShear | None:
+        """Cortante del nudo; None si no se dio su resistencia."""
+        found = self.data.get("shear")
+        if found is None:
+            return None
+        return JointShear(found["from"], self._value(found["chords"], "force"),
+                          self._value(found["columns"], "force"),
+                          self._value(found["shear"], "force"), found["utilization"])
 
 
 class ConcreteMember(_View[ResultConcrete_member]):

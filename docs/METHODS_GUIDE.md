@@ -776,10 +776,47 @@ It integrates the mean curvature of the sections that `members` give to each str
 the `end` of a cantilever. For a long load, give the concrete a `service_modulus` reduced by creep.
 It adds no shear deformation, and it does not remember cracks from a larger load before.
 
-Full examples: [checks](../crates/engine-api/fixtures/input/valid/concrete-design.json) and
-[options, slenderness, and deflections](../crates/engine-api/fixtures/input/valid/concrete-reinforcement.json).
-Derivation and limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md) and
-[ENG-SEC-006](../provenance/ENG-SEC-006.md).
+**Capacity design.** A frame survives an earthquake if its beams yield in bending before anything
+breaks in shear. The forces of the analysis do not say it, because the hinges set them. Give the
+sections a `hinge` with their strain limits, and the steel a `hinge_curve` with its likely
+strength; without it the hinge takes `curve`. `factor` in `hinge` multiplies the moment, for codes
+that amplify it instead.
+
+```toml
+[[concrete_design.capacity_shears]]
+  id = "girder"
+  members = [3, 4]
+  axis = "y"
+  strength = ["seismic"]
+
+[[concrete_design.joints]]
+  node = 12
+  strength = ["seismic"]
+
+[[concrete_design.joints.directions]]
+  toward = [1.0, 0.0, 0.0]
+  shear_strength = 9e5
+```
+
+- `capacity_shears` puts a hinge at each end of a row of members and sways it both ways.
+  `concrete_capacity_shears` has the place that uses most of the shear strength: the hinge moments
+  over their distance, plus the shear of the loads along the row as if simply supported. `axis` is
+  the local axis of bending. The moments of the analysis at the ends do not count, so a combination
+  with or without the earthquake gives the same, except for the axial force.
+- `joints` adds the bending strengths of the columns and of the beams around a node, without the
+  reduction factors, and gives their least `ratio`. Your code says how large it must be.
+- With `shear_strength`, a joint also has its horizontal shear: the chords of the beams that yield
+  less the shear of the columns, bent to zero moment at the middle of each one.
+- Use one member per storey for the columns of a joint: its height is that of the member.
+- Neither includes torsion. A `capacity_shears` entry rejects a response spectrum; use the
+  combinations of `linearStatic`. `joints` accepts it, with the worst axial force of each member.
+- Options of a section are chosen with the forces of `strength` in `members`, not with these.
+
+Full examples: [checks](../crates/engine-api/fixtures/input/valid/concrete-design.json),
+[options, slenderness, and deflections](../crates/engine-api/fixtures/input/valid/concrete-reinforcement.json),
+and [capacity design](../crates/engine-api/fixtures/input/valid/concrete-capacity.json).
+Derivation and limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md),
+[ENG-SEC-006](../provenance/ENG-SEC-006.md), and [ENG-SEC-007](../provenance/ENG-SEC-007.md).
 
 ### 7.6. Layered profile and consolidation
 

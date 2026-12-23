@@ -761,6 +761,8 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     concrete_sections: list[ResultConcrete_section]
     concrete_members: list[ResultConcrete_member]
     concrete_deflections: list[ResultConcrete_deflection]
+    concrete_capacity_shears: list[ResultConcrete_capacity_shear]
+    concrete_joints: list[ResultConcrete_joint]
 
 class VersionInfo(TypedDict):
     """Versión del motor y contratos publicados."""
@@ -1192,6 +1194,7 @@ class InputDesign_concrete(InputDesign_concreteRequired, total=False):
     """Dato de concreteSections, en SI."""
     curve: InputConcrete_block | InputConcrete_parabola | InputCurve_points | InputConcrete_mander
     service_modulus: float
+    hinge_curve: InputConcrete_block | InputConcrete_parabola | InputCurve_points | InputConcrete_mander
 
 class InputSteel_elastic_plastic(TypedDict):
     """Dato de concreteSections, en SI."""
@@ -1207,6 +1210,7 @@ class InputDesign_steel(InputDesign_steelRequired, total=False):
     """Dato de concreteSections, en SI."""
     curve: InputSteel_elastic_plastic | InputCurve_points
     service_modulus: float
+    hinge_curve: InputSteel_elastic_plastic | InputCurve_points
 
 class InputOutline_rectangleRequired(TypedDict):
     """Campos obligatorios."""
@@ -1363,6 +1367,7 @@ class InputDesign_section(InputDesign_sectionRequired, total=False):
     service: InputService_options
     webs: list[InputDesign_web]
     shear: InputShear_options
+    hinge: InputHinge_options
 
 class InputConcrete_sections_optionsRequired(TypedDict):
     """Campos obligatorios."""
@@ -1545,6 +1550,8 @@ class InputConcrete_design(InputConcrete_designRequired, total=False):
     """Dato de concrete_design, en SI."""
     steels: list[InputDesign_steel]
     deflections: list[InputBeam_deflection]
+    capacity_shears: list[InputCapacity_shear]
+    joints: list[InputConcrete_joint]
 
 
 class ResultCrack_spacing(TypedDict):
@@ -1745,3 +1752,70 @@ _ResultConcrete_deflection = TypedDict("_ResultConcrete_deflection", {"id": "str
 
 class ResultConcrete_deflection(_ResultConcrete_deflection, total=False):
     """Resultado de concrete_design, en SI."""
+
+
+class InputHinge_optionsRequired(TypedDict):
+    """Campos obligatorios."""
+    crushing: float
+
+class InputHinge_options(InputHinge_optionsRequired, total=False):
+    """Dato de concrete_design, en SI."""
+    uniform: float
+    steel_limit: float
+    factor: float
+
+
+class InputCapacity_shear(TypedDict):
+    """Dato de concrete_design, en SI."""
+    id: str
+    members: list[int]
+    axis: Literal['y', 'z']
+    strength: list[str]
+
+
+class InputJoint_directionRequired(TypedDict):
+    """Campos obligatorios."""
+    toward: list[float]
+
+class InputJoint_direction(InputJoint_directionRequired, total=False):
+    """Dato de concrete_design, en SI."""
+    shear_strength: float
+
+
+class InputConcrete_joint(TypedDict):
+    """Dato de concrete_design, en SI."""
+    node: int
+    strength: list[str]
+    directions: list[InputJoint_direction]
+
+
+_ResultConcrete_capacity_shear = TypedDict("_ResultConcrete_capacity_shear", {"id": "str", "from": "str", "member": "int", "section": "str", "position": "float", "length": "float", "hinges": "list[float]", "loads": "float", "shear": "float", "stirrups": "float", "struts": "float", "plain": "float", "utilization": "float"})
+
+
+class ResultConcrete_capacity_shear(_ResultConcrete_capacity_shear, total=False):
+    """Resultado de concrete_design, en SI."""
+
+
+_ResultJoint_strength = TypedDict("_ResultJoint_strength", {"from": "str", "columns": "float", "beams": "float", "ratio": "float"})
+
+
+class ResultJoint_strength(_ResultJoint_strength, total=False):
+    """Resultado de concrete_design, en SI."""
+
+
+_ResultJoint_shear = TypedDict("_ResultJoint_shear", {"from": "str", "chords": "float", "columns": "float", "shear": "float", "utilization": "float"})
+
+
+class ResultJoint_shear(_ResultJoint_shear, total=False):
+    """Resultado de concrete_design, en SI."""
+
+
+class ResultConcrete_jointRequired(TypedDict):
+    """Campos obligatorios."""
+    node: int
+    toward: list[float]
+
+class ResultConcrete_joint(ResultConcrete_jointRequired, total=False):
+    """Resultado de concrete_design, en SI."""
+    strength: ResultJoint_strength
+    shear: ResultJoint_shear

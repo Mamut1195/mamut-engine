@@ -83,6 +83,27 @@ impl SectionStrength {
         Ok(strength)
     }
 
+    /// The same section and limits without their reduction.
+    ///
+    /// # Errors
+    /// Those of [`Self::new`].
+    pub fn unreduced(&self) -> EResult<Self> {
+        Self::new(self.section.clone(), self.limits, Reduction::none())
+    }
+
+    /// Resultant of the bars in tension at a point of this section, N, without its factor.
+    pub fn bar_tension(&self, point: &StrengthPoint) -> Real {
+        let turned = self.turned(point.angle);
+        let slope = (point.bar_strain - point.face_strain) / turned.bar_depth;
+        let states = turned.bar_states(Plane {
+            top: point.face_strain,
+            slope,
+        });
+        let bars = self.section.bars().zip(states);
+        bars.map(|(bar, [_, stress])| bar.area * stress.max(0.0))
+            .sum()
+    }
+
     /// The section it was built from.
     pub fn section(&self) -> &Section {
         &self.section

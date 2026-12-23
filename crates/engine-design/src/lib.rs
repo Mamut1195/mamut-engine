@@ -9,11 +9,13 @@
 //! [`section`] gives the axial and biaxial bending strength of reinforced concrete sections,
 //! their cracked state under service loads, and the curve of confined concrete. [`shear`]
 //! gives the strength to shear and torsion of their webs. [`member`] turns the curvatures of a
-//! member into deflections and adds the moments of a slender one.
+//! member into deflections and adds the moments of a slender one. [`capacity`] gives the shear of
+//! members and joints whose neighbors have yielded.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
 
+pub mod capacity;
 pub mod member;
 pub mod section;
 pub mod shear;

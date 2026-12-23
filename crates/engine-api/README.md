@@ -77,7 +77,8 @@ modelo, y escribe `concrete_sections`; véase [ENG-SEC-004](../../provenance/ENG
 `concrete_design` compara esas secciones con las barras de cualquier análisis que dé fuerzas y
 escribe `concrete_members`; véase [ENG-SEC-005](../../provenance/ENG-SEC-005.md). También elige
 armadura entre opciones, suma la esbeltez y da flechas en `concrete_deflections`; véase
-[ENG-SEC-006](../../provenance/ENG-SEC-006.md).
+[ENG-SEC-006](../../provenance/ENG-SEC-006.md). Con `capacity_shears` y `joints` comprueba el cortante
+de barras y nudos con las vigas plastificadas; véase [ENG-SEC-007](../../provenance/ENG-SEC-007.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga

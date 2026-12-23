@@ -7,6 +7,7 @@ use crate::analysis_input::Analysis;
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
+use engine_design::capacity::Hinge;
 use engine_design::section::{
     Bar, Bond, Concrete, Core, Hoops, Reduction, Section, SectionStrength, Shape, Steel,
     Stiffening, StrainLimits, Unconfined,
@@ -32,9 +33,16 @@ pub(crate) struct Options {
     /// Only with a structure.
     #[serde(default)]
     pub deflections: Vec<Object<crate::concrete_deflections::Beam>>,
+    /// Only with a structure.
+    #[serde(default)]
+    pub capacity_shears: Vec<Object<crate::concrete_capacity::Sway>>,
+    /// Only with a structure.
+    #[serde(default)]
+    pub joints: Vec<Object<crate::concrete_capacity::Joint>>,
 }
 
-/// One material for the two checks: `curve` for strength and `service_modulus` for service.
+/// One material for every check: `curve` for strength, `service_modulus` for service, and
+/// `hinge_curve` for hinges, which take `curve` without it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, bound = "T: serde::de::DeserializeOwned")]
 struct Material<T> {
@@ -42,6 +50,8 @@ struct Material<T> {
     id: String,
     #[serde(default, deserialize_with = "optional")]
     curve: Option<Object<T>>,
+    #[serde(default, deserialize_with = "optional")]
+    hinge_curve: Option<Object<T>>,
     #[serde(default, deserialize_with = "optional")]
     service_modulus: Option<f64>,
 }
@@ -128,6 +138,8 @@ pub(crate) struct Input {
     pub strength: Option<Object<StrengthInput>>,
     #[serde(default, deserialize_with = "optional")]
     pub service: Option<Object<ServiceInput>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub hinge: Option<Object<HingeInput>>,
     #[serde(default)]
     pub webs: Vec<Object<WebInput>>,
     #[serde(default, deserialize_with = "optional")]
@@ -242,6 +254,19 @@ pub(crate) struct StrengthInput {
     pub demands: Vec<Object<Demand>>,
     #[serde(default)]
     pub diagrams: Vec<Object<Diagram>>,
+}
+
+/// Limits of the section once it yields, and what multiplies its moment.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HingeInput {
+    crushing: f64,
+    #[serde(default, deserialize_with = "optional")]
+    uniform: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    steel_limit: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    factor: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -455,8 +480,24 @@ impl ShearParts {
 pub(crate) struct Built {
     pub strength: Option<SectionStrength>,
     pub service: Option<Section>,
+    pub hinge: Option<Hinge>,
     pub webs: Vec<WebParts>,
     pub shear: Option<ShearParts>,
+}
+
+/// Which curves of the materials a section takes.
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    Strength,
+    Service,
+    Hinge,
+}
+
+impl<T> Material<T> {
+    fn of(&self, using: Use) -> Option<&Object<T>> {
+        let likely = self.hinge_curve.as_ref().filter(|_| using == Use::Hinge);
+        likely.or(self.curve.as_ref())
+    }
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
@@ -595,6 +636,15 @@ impl Input {
     pub fn has_options(&self) -> bool {
         let stirrups = self.webs.iter().any(|w| !w.0.stirrup_options.is_empty());
         stirrups || self.bars.iter().any(|b| !b.0.options.is_empty())
+    }
+
+    /// Whether something resists the shear along local y, 0, or z, 1.
+    pub fn resists_shear(&self, along: usize) -> bool {
+        self.shear.as_ref().is_some_and(|Object(s)| {
+            let web = [&s.y, &s.z][along].is_some();
+            let plain = s.plain.as_ref().map(|p| [p.0.y, p.0.z][along]);
+            web || plain.flatten().is_some()
+        })
     }
 
     /// Area of the bars of an option of one group, m².
@@ -747,6 +797,17 @@ impl StrengthInput {
             steel: self.steel_limit,
         };
         SectionStrength::new(section, limits, reduction)
+    }
+}
+
+impl HingeInput {
+    fn build(&self, section: Section) -> EResult<Hinge> {
+        let limits = StrainLimits {
+            crushing: self.crushing,
+            uniform: self.uniform,
+            steel: self.steel_limit,
+        };
+        Hinge::new(section, limits, self.factor.unwrap_or(1.0))
     }
 }
 
@@ -942,22 +1003,22 @@ impl Options {
 
     fn build_parts(&self, input: &Input, choice: &Choice) -> EResult<Built> {
         let shape = input.shape.0.build()?;
-        let section = |service: bool| {
+        let section = |using: Use| {
             let concrete = |id: &str| {
                 let m = material(&self.concretes, id)?;
-                let built = if service {
-                    needed(m.service_modulus, Concrete::linear, "`service_modulus`")
-                } else {
-                    needed(m.curve.as_ref(), |c| c.0.build(), "`curve`")
+                let built = match using {
+                    Use::Service => {
+                        needed(m.service_modulus, Concrete::linear, "`service_modulus`")
+                    }
+                    _ => needed(m.of(using), |c| c.0.build(), "`curve`"),
                 };
                 built.map_err(within(format!("Concrete {id}")))
             };
             let steel = |id: &str| {
                 let m = material(&self.steels, id)?;
-                let built = if service {
-                    needed(m.service_modulus, Steel::linear, "`service_modulus`")
-                } else {
-                    needed(m.curve.as_ref(), |c| c.0.build(), "`curve`")
+                let built = match using {
+                    Use::Service => needed(m.service_modulus, Steel::linear, "`service_modulus`"),
+                    _ => needed(m.of(using), |c| c.0.build(), "`curve`"),
                 };
                 built.map_err(within(format!("Steel {id}")))
             };
@@ -987,15 +1048,19 @@ impl Options {
         };
         Ok(Built {
             strength: match &input.strength {
-                Some(Object(s)) => Some(s.build(section(false)?)?),
+                Some(Object(s)) => Some(s.build(section(Use::Strength)?)?),
                 None => None,
             },
             service: match &input.service {
                 Some(Object(s)) => {
-                    let section = section(true)?;
+                    let section = section(Use::Service)?;
                     s.check(&section)?;
                     Some(section)
                 }
+                None => None,
+            },
+            hinge: match &input.hinge {
+                Some(Object(h)) => Some(h.build(section(Use::Hinge)?)?),
                 None => None,
             },
             webs,
@@ -1013,11 +1078,12 @@ impl Options {
         for Object(section) in &self.sections {
             if section.strength.is_none()
                 && section.service.is_none()
+                && section.hinge.is_none()
                 && section.webs.is_empty()
                 && section.shear.is_none()
             {
                 return Err(invalid(format!(
-                    "Section {}: it needs `strength`, `service`, `webs`, or `shear`.",
+                    "Section {}: it needs `strength`, `service`, `hinge`, `webs`, or `shear`.",
                     section.id
                 )));
             }
@@ -1102,9 +1168,11 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             "concreteSections requires an empty structural model, cases, and combinations.",
         ));
     }
-    if !options.0.members.is_empty() || !options.0.deflections.is_empty() {
+    let o = &options.0;
+    let apart = o.members.is_empty() && o.deflections.is_empty();
+    if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
         return Err(invalid(
-            "`members` and `deflections` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;

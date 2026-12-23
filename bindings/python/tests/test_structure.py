@@ -636,6 +636,24 @@ class ConcreteDesign(unittest.TestCase):
         self.assertLess(girder.deflection[1], 0)
         self.assertGreater(girder.cracked, 0.5)
 
+    def test_capacity_shears_and_joints(self):
+        """Rótulas del ejemplo: equilibrio de la viga y del nudo."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "concrete-capacity.json").read_text()))
+        girder, column = found.concrete_capacity_shears
+        self.assertEqual((girder.id, girder.member, girder.section), ("girder", 3, "beam"))
+        self.assertAlmostEqual(
+            abs(girder.shear), abs(girder.loads) + sum(girder.hinges) / girder.length, delta=1e-3)
+        self.assertEqual(girder.utilization, max(girder.stirrups, girder.struts, girder.plain))
+        self.assertAlmostEqual(column.loads, 0, delta=1e-3)
+        for joint in found.concrete_joints:
+            strength, shear = joint.strength, joint.shear
+            assert strength and shear
+            self.assertEqual(joint.toward, (1, 0, 0))
+            self.assertAlmostEqual(strength.ratio, strength.columns / strength.beams)
+            self.assertAlmostEqual(shear.shear, shear.chords - shear.columns, delta=1e-6)
+            self.assertAlmostEqual(shear.utilization, shear.shear / 9e5)
+
 
 if __name__ == "__main__":
     unittest.main()

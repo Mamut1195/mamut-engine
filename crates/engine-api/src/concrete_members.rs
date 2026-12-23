@@ -171,7 +171,9 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             .deflections
             .iter()
             .any(|d| d.0.members.iter().any(|m| check.members.contains(m)));
-        if check.strength.is_empty() && check.service.is_empty() && !deflects {
+        // The hinges and the columns of a joint can be all that a section is for.
+        let capacity = !(options.capacity_shears.is_empty() && options.joints.is_empty());
+        if check.strength.is_empty() && check.service.is_empty() && !deflects && !capacity {
             return Err(invalid(place("it needs `strength` or `service`.".into())));
         }
         if section.has_options() && check.strength.is_empty() && check.service.is_empty() {
@@ -216,5 +218,6 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             return Err(invalid(place(text.into())));
         }
     }
-    crate::concrete_deflections::validate(e, options, known.as_deref())
+    crate::concrete_deflections::validate(e, options, known.as_deref())?;
+    crate::concrete_capacity::validate(e, options, known.as_deref())
 }

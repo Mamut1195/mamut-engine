@@ -1,7 +1,9 @@
 //! Compares the sections of `concrete_design` with the forces of the finished analysis.
 //!
 //! [`forces`] reads them, [`slenderness`] adds what a slender member needs, and
-//! [`deflections`] integrates the curvature of its sections.
+//! [`deflections`] integrates the curvature of its sections. [`capacity`] replaces the forces of
+//! the analysis with those of members that have yielded.
+mod capacity;
 mod deflections;
 mod forces;
 mod slenderness;
@@ -10,7 +12,7 @@ use self::forces::{forces, Forces};
 use super::concrete_choice::{choose, cracks_fit, every, widest_crack, within_limit, Chosen};
 use super::concrete_sections::{point, section};
 use super::*;
-use crate::concrete_deflections::ends;
+use crate::concrete_line::ends;
 use crate::concrete_members::Check;
 use crate::concrete_sections::{within, Built, Input, Options};
 use crate::input::Object;
@@ -83,10 +85,17 @@ pub(super) fn execute(
         built.push(chosen.parts);
     }
     let moved = deflections::execute(e, options, &built, cancel, document)?;
+    let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
     document["concrete_members"] = json!(found);
     if !options.deflections.is_empty() {
         document["concrete_deflections"] = json!(moved);
+    }
+    if !options.capacity_shears.is_empty() {
+        document["concrete_capacity_shears"] = json!(sheared);
+    }
+    if !options.joints.is_empty() {
+        document["concrete_joints"] = json!(joined);
     }
     warn(document, &unchecked);
     Ok(())

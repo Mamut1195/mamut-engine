@@ -35,6 +35,16 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_deflections: Vec<ConcreteDeflection>,
+    /// Shear of the members of [`Structure::concrete_design`] with hinges at their ends.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_capacity_shears: Vec<ConcreteCapacityShear>,
+    /// Joints of [`Structure::concrete_design`], one per direction.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_joints: Vec<ConcreteJoint>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -539,6 +549,80 @@ pub struct ConcreteShear {
     pub torsion: f64,
     /// Tension that shear and torsion add to the longitudinal bars.
     pub longitudinal: f64,
+}
+
+/// Place of a row of members that uses most of its shear strength with a hinge at each end.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteCapacityShear {
+    /// Row ID.
+    pub id: String,
+    /// Case or combination.
+    pub from: String,
+    /// Member of the row.
+    pub member: u32,
+    /// Section of the design.
+    pub section: String,
+    /// Position x/L in the member.
+    pub position: f64,
+    /// Distance between the hinges.
+    pub length: f64,
+    /// Moment of the hinge at the start and at the end, magnitudes.
+    pub hinges: [f64; 2],
+    /// Shear of the loads along the row alone, as if simply supported.
+    pub loads: f64,
+    /// Shear with the hinges.
+    pub shear: f64,
+    /// Share of the stirrups.
+    pub stirrups: f64,
+    /// Share of the struts.
+    pub struts: f64,
+    /// Share of the strength without stirrups.
+    pub plain: f64,
+    /// The largest share: up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Joint of columns and beams in one direction and back.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteJoint {
+    /// Node ID.
+    pub node: u32,
+    /// Direction as given.
+    pub toward: [f64; 3],
+    /// Columns against beams; none if no beam bends that way.
+    #[serde(default)]
+    pub strength: Option<JointStrength>,
+    /// Shear inside the joint, if its strength was given.
+    #[serde(default)]
+    pub shear: Option<JointShear>,
+}
+
+/// Bending strengths around a joint without reduction factors, where their ratio is least.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct JointStrength {
+    /// Case or combination.
+    pub from: String,
+    /// Sum of the columns.
+    pub columns: f64,
+    /// Sum of the beams.
+    pub beams: f64,
+    /// Columns over beams.
+    pub ratio: f64,
+}
+
+/// Largest horizontal shear of a joint with hinges in its beams.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct JointShear {
+    /// Case or combination.
+    pub from: String,
+    /// Chords of the beams that push the joint.
+    pub chords: f64,
+    /// Shear of the columns, which relieves it.
+    pub columns: f64,
+    /// Chords less columns.
+    pub shear: f64,
+    /// Shear over strength: up to 1 it resists.
+    pub utilization: f64,
 }
 
 /// Largest forces that nothing in a section resists.
@@ -1122,6 +1206,27 @@ impl Results {
                 .chain([&mut beam.length, &mut beam.position])
             {
                 *value = scale.length.from_si(*value);
+            }
+        }
+        for row in &mut self.concrete_capacity_shears {
+            row.length = scale.length.from_si(row.length);
+            for moment in &mut row.hinges {
+                *moment = scale.moment.from_si(*moment);
+            }
+            for force in [&mut row.loads, &mut row.shear] {
+                *force = scale.force.from_si(*force);
+            }
+        }
+        for joint in &mut self.concrete_joints {
+            if let Some(found) = &mut joint.strength {
+                for moment in [&mut found.columns, &mut found.beams] {
+                    *moment = scale.moment.from_si(*moment);
+                }
+            }
+            if let Some(found) = &mut joint.shear {
+                for force in [&mut found.chords, &mut found.columns, &mut found.shear] {
+                    *force = scale.force.from_si(*force);
+                }
             }
         }
         for story in &mut self.stories {

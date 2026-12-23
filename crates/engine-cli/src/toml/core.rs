@@ -5252,6 +5252,7 @@ mod tests {
             "sfc010-soil.json",
             "sfc010-consolidation.json",
             "concrete-sections.json",
+            "concrete-capacity.json",
             "sfc010-cubic.json",
             "sfc010-spring3d.json",
         ] {
@@ -5270,6 +5271,7 @@ mod tests {
             let back: Json = serde_json::from_str(json.trim()).unwrap();
             assert_eq!(back["analyses"], source["analyses"], "{name}");
             assert_eq!(back["options"], source["options"], "{name}");
+            assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
         }
     }
 

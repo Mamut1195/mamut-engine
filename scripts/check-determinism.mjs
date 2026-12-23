@@ -44,7 +44,7 @@ for (const required of [
   'pushover-column', 'stories-building', 'area-loads',
   'spectrum-building', 'seismic-building', 'spectrum-torsion',
   'p-delta-combinations', 'member-parts', 'spectrum-gravity',
-  'concrete-sections', 'concrete-design', 'concrete-reinforcement',
+  'concrete-sections', 'concrete-design', 'concrete-reinforcement', 'concrete-capacity',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

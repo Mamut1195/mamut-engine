@@ -156,6 +156,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-concrete-capacity-run",
+      "bytes": 24527,
+      "sha256": "a34847062dad4e866ceacca213ea545c8aa6b2ec8895c56b4e1651ed57c02e25"
+    },
+    {
+      "name": "input-concrete-capacity-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-concrete-design-run",
       "bytes": 24489,
       "sha256": "3aac05af688f5e332deaa9de12ac01b03531ae4ef03db5e919d9884a14291cdb"

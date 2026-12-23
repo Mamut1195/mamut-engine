@@ -1,7 +1,8 @@
 //! Deflection of the beams of `concrete_design` from the curvature of their sections.
 use super::forces::{between, forces, jump, Forces};
 use super::*;
-use crate::concrete_deflections::{changes, section_at, Beam};
+use crate::concrete_deflections::{curves, Beam};
+use crate::concrete_line::{changes, line, section_at};
 use engine_core::math;
 use engine_design::member::{deflections, Piece};
 use engine_design::section::{Section, Stiffening};
@@ -71,7 +72,7 @@ fn deflection(
     name: &str,
     document: &Value,
 ) -> Result<Value, Failure> {
-    let line = beam.line(e)?;
+    let line = line(e, &beam.members)?;
     let mut curvature = Curvature {
         pieces: [vec![], vec![]],
         cracked: 0.0,
@@ -99,7 +100,7 @@ fn deflection(
             cuts.extend(changes.iter().filter(inside));
             cuts.push(b.position);
             for cut in cuts.windows(2) {
-                let section = section_at(options, place.id, (cut[0] + cut[1]) / 2.0)
+                let section = section_at(options, place.id, (cut[0] + cut[1]) / 2.0, curves)
                     .and_then(|i| parts[i].as_ref());
                 let Some((section, stiffening)) = section else {
                     let message = format!("Member {} has no section to deflect.", place.id);
