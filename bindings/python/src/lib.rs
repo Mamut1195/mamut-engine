@@ -11,6 +11,7 @@ mod unwind;
 mod parts;
 #[cfg(not(target_arch = "wasm32"))]
 mod sections;
+#[cfg(not(target_arch = "wasm32"))]
 mod shear;
 
 #[cfg(not(target_arch = "wasm32"))]
