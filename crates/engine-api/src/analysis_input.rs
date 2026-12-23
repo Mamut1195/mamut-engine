@@ -102,6 +102,9 @@ pub(crate) struct MassSource {
     pub factor: f64,
     pub direction: [f64; 3],
     pub gravity: f64,
+    /// Cases that add to `case`, each one with its own factor.
+    #[serde(default)]
+    pub additional_cases: Vec<Object<CaseFactor>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

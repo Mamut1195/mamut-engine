@@ -113,6 +113,12 @@ impl Element for Shell {
         let g = self.geometry(ctx)?;
         Self::matrix(&matrices::mass(self, &g, kind)).map(Some)
     }
+    fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
+        let force_per_area = acceleration.map(|g| self.density * self.thickness * g);
+        finite(&acceleration)?;
+        finite(&force_per_area)?;
+        Ok(MemberLoad::Surface { force_per_area })
+    }
     fn geometric_stiffness(
         &self,
         ctx: &ElementCtx<'_>,

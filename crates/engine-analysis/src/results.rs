@@ -1159,6 +1159,7 @@ fn turning_stations(
     for load in loads {
         match *load {
             MemberLoad::Uniform { .. }
+            | MemberLoad::Weight { .. }
             | MemberLoad::InitialStrain { .. }
             | MemberLoad::Surface { .. } => {}
             MemberLoad::Trapezoidal { start, end, .. } => breaks.extend([start, end]),

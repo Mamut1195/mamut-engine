@@ -55,6 +55,11 @@ impl LocalLoad {
         load.check_positions()?;
         Ok(Some(match *load {
             MemberLoad::Uniform { .. } => return Ok(None),
+            MemberLoad::Weight { .. } => {
+                return Err(crate::unsupported(
+                    "A beam takes its weight as a uniform load.",
+                ))
+            }
             MemberLoad::Surface { .. } => {
                 return Err(crate::unsupported("A beam does not take surface loads."))
             }

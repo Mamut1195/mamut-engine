@@ -1,6 +1,7 @@
 //! Adapters for domain methods.
 use super::*;
 use crate::analysis_input::{Analysis, MassSource, Table};
+use crate::input::Object;
 use engine_analysis::buckling::BucklingLinear;
 use engine_analysis::results::SecondOrderMember;
 use engine_analysis::time_history::{self, StaticState, TimeHistory};
@@ -60,44 +61,43 @@ fn prepare_mass(
             "Declare nodal masses or mass_source, without mixing sources",
         ));
     }
-    if case_has_temperature(execution, &source.case) {
-        // Its equivalent forces are self-balanced: they are not weight.
-        return Err(EngineError::new(
-            "ENG-E-0013",
-            "Mass from loads: the source case has temperature, which has no mass.",
-        )
-        .into());
-    }
+    let terms = mass_terms(execution, source)?;
     push_warning(document, "API-W-MASS-PROJECTION", "#86: mass from loads has no tolerance for negative projection; gravity not aligned with the axes may cause rejection due to rounding. Suction is rejected with ENG-E-0010.".into());
     let mut model = execution.model.clone();
-    model.masses = match source.method.as_str() {
-        "masses_from_case" => {
-            let case = model
-                .cases
-                .iter()
-                .find(|c| c.name == source.case)
-                .ok_or_else(|| EngineError::new("ENG-E-0003", "Missing mass case"))?;
-            engine_loads::mass::masses_from_case(
-                system.dof_map(),
-                case,
-                source.factor,
-                source.direction,
-                source.gravity,
-            )?
-        }
-        "system_case" | "masses_from_system_case" => engine_loads::mass::masses_from_system_case(
-            system,
-            &CaseRef(source.case.clone()),
-            source.factor,
-            source.direction,
-            source.gravity,
-        )?,
-        _ => {
-            return Err(invalid(
-                "mass_source.method requires masses_from_case or system_case",
-            ))
-        }
-    };
+    let mut masses = vec![];
+    for (name, factor) in terms {
+        masses.extend(match source.method.as_str() {
+            "masses_from_case" => {
+                let case = model
+                    .cases
+                    .iter()
+                    .find(|c| c.name == name)
+                    .ok_or_else(|| EngineError::new("ENG-E-0003", "Missing mass case"))?;
+                engine_loads::mass::masses_from_case(
+                    system.dof_map(),
+                    case,
+                    factor,
+                    source.direction,
+                    source.gravity,
+                )?
+            }
+            "system_case" | "masses_from_system_case" => {
+                engine_loads::mass::masses_from_system_case(
+                    system,
+                    &CaseRef(name.into()),
+                    factor,
+                    source.direction,
+                    source.gravity,
+                )?
+            }
+            _ => {
+                return Err(invalid(
+                    "mass_source.method requires masses_from_case or system_case",
+                ))
+            }
+        });
+    }
+    model.masses = masses;
     // The rebuild keeps the joint forces of a uniform temperature: a static state may
     // need them. There is no thermal mass formula.
     let model = super::temperature::model_for_system(&model, members, &execution.temperature)?;
@@ -109,6 +109,48 @@ fn prepare_mass(
         &execution.diaphragms,
     )?;
     Ok(())
+}
+
+/// Cases of the mass and their factors, checked so that no mass counts twice.
+fn mass_terms<'a>(
+    execution: &input::Execution,
+    source: &'a MassSource,
+) -> Result<Vec<(&'a str, f64)>, Failure> {
+    let mut terms = vec![(source.case.as_str(), source.factor)];
+    let added = source.additional_cases.iter();
+    terms.extend(added.map(|Object(term)| (term.case.as_str(), term.factor)));
+    let mut weighed = None;
+    for (i, (name, _)) in terms.iter().enumerate() {
+        if terms[..i].iter().any(|(earlier, _)| earlier == name) {
+            return Err(EngineError::new(
+                "ENG-E-0002",
+                format!("Mass from loads: case {name} is repeated."),
+            )
+            .into());
+        }
+        if case_has_temperature(execution, name) {
+            // Its equivalent forces are self-balanced: they are not weight.
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "Mass from loads: the source case has temperature, which has no mass.",
+            )
+            .into());
+        }
+        let mut cases = execution.model.cases.iter().zip(&execution.self_weight);
+        if cases.any(|(case, own)| case.name == *name && own.is_some()) {
+            if source.method == "masses_from_case" {
+                return Err(invalid(format!(
+                    "Mass from loads: case {name} has self_weight, which masses_from_case leaves out; use system_case"
+                )));
+            }
+            if let Some(first) = weighed.replace(name) {
+                return Err(invalid(format!(
+                    "Mass from loads: cases {first} and {name} have self_weight, so the mass of the structure would count twice"
+                )));
+            }
+        }
+    }
+    Ok(terms)
 }
 
 fn reject_combinations(execution: &input::Execution) -> Result<(), Failure> {

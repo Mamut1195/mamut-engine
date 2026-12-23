@@ -355,7 +355,8 @@ local x joins the middles of sides 4-1 and 2-3. IDs share a namespace with
 `model.members`. Beams and shells that share nodes work together.
 
 `cases[].surface_loads` takes `{"shell": 31, "force_per_area": [0, 0, -5000]}` in N/m² and
-global axes. Self-weight is not added; mass comes from nodes or from a load case.
+global axes. `cases[].self_weight` adds the weight of members and shells: `[0, 0, -9.80665]`,
+in m/s². Mass comes from nodes or from load cases, which may include that weight.
 
 Results are in `shells` of each case and combination: `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]`
 per meter at the center and at the corners. Tension is positive, and a positive moment

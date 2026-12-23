@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 const SUSPICIOUS_MODULUS: std::ops::Range<f64> = 1e4..1e9;
 // Osmium, the densest element: 22 590 kg/m³.
 const GREATEST_DENSITY: f64 = 22_600.0;
+// Ten times the gravity of the Earth, far below 9806.65 mm/s².
+const GREATEST_GRAVITY: f64 = 100.0;
 
 fn value(parameters: &[Parameter], name: &str) -> f64 {
     let found = parameters.iter().find(|p| p.name == name);
@@ -25,7 +27,7 @@ fn size(e: &input::Execution) -> f64 {
     math::sqrt(squares)
 }
 
-/// Materials and sections of the members and shells.
+/// Materials, sections, and gravity of the members and shells.
 pub(super) fn inputs(e: &input::Execution) -> Vec<Diagnostic> {
     let mut found = vec![];
     let mut warn = |cause| found.push(diagnostic("API-W-INPUT-SCALE", "warning", cause));
@@ -36,6 +38,14 @@ pub(super) fn inputs(e: &input::Execution) -> Vec<Diagnostic> {
         .map(|m| m.law.as_str())
         .chain(e.shells.iter().map(|s| s.law.as_str()))
         .collect();
+    // The weight of a fiber section has its own density.
+    let elastic = members.iter().zip(&e.elements);
+    let elastic = elastic.filter(|(_, beam)| beam.kind != crate::fibers::KIND);
+    let weighed: BTreeSet<&str> = elastic
+        .map(|(m, _)| m.law.as_str())
+        .chain(e.shells.iter().map(|s| s.law.as_str()))
+        .filter(|_| e.self_weight.iter().any(Option::is_some))
+        .collect();
     for law in e.model.laws.iter().filter(|l| used.contains(&*l.name)) {
         let (modulus, density) = (value(&law.parameters, "E"), value(&law.parameters, "rho"));
         if SUSPICIOUS_MODULUS.contains(&modulus) {
@@ -44,10 +54,26 @@ pub(super) fn inputs(e: &input::Execution) -> Vec<Diagnostic> {
                 law.name
             ));
         }
+        if density == 0.0 && weighed.contains(&*law.name) {
+            warn(format!(
+                "Law {}: self_weight finds no density rho in it, so its members and shells weigh nothing.",
+                law.name
+            ));
+        }
         if density > GREATEST_DENSITY {
             warn(format!(
                 "Law {}: rho = {density} kg/m³ is denser than any material. Check that it is a mass in kg/m³, not a weight in N/m³.",
                 law.name
+            ));
+        }
+    }
+    for (case, own) in e.model.cases.iter().zip(&e.self_weight) {
+        let Some(own) = own else { continue };
+        let gravity = own.iter().fold(0.0_f64, |most, g| most.max(g.abs()));
+        if gravity == 1.0 || gravity > GREATEST_GRAVITY {
+            warn(format!(
+                "Case {}: self_weight = {gravity} m/s². It is an acceleration, 9.80665 on the Earth, not a multiplier of the weight.",
+                case.name
             ));
         }
     }

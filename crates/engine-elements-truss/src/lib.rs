@@ -14,8 +14,8 @@
 //! it does not modify the tangent or turn respond into second-order analysis.
 //! [`geometric_producer`] adapts this Kg to engine-assembly: captures geometry and
 //! properties and evaluates N with total u_e, including prescribed displacements.
-//! Only uniform axial loads without moments; self-weight must be converted
-//! explicitly to q=rho A g and be parallel to the axis. Gravity is not assumed.
+//! Only uniform axial loads without moments, and the own weight at any angle
+//! ([`Element::self_weight`]). Gravity is not assumed.
 //! A bar fixed at both ends with a uniform temperature change is
 //! [`LinearTruss::fixed_end_uniform_temperature`]: tension-positive
 //! N = -(E A α ΔT), plus the equivalent joint forces of this same bar.
@@ -23,8 +23,9 @@
 //! [`LinearTruss::with_fixed_end_uniform_temperature`], including at zero
 //! displacement. The thermal term does not depend on length. A thermal
 //! gradient is not represented. That resultant is not a `MemberLoad`.
-//! Recovery returns local ends [-N_i,0,…,N_j,0,…] and stations
-//! with N on the positive face; no D3 transverse orientation is needed.
+//! Recovery returns local ends [-N_i,0,…,N_j,0,…] and stations with N on the positive
+//! face. The own weight adds the shear and moment of a bar on two hinges; in D3, local z
+//! is the one of a frame with orientation Z, or X if the bar is vertical.
 //!
 //! Nonfinite inputs/results: ENG-E-0008; invalid sizes, parameters, loads, or
 //! stations: ENG-E-0010; L≤1e-12 m: ENG-E-0005. No I/O, threads,
@@ -279,6 +280,14 @@ impl Element for LinearTruss {
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
         mass::matrix(self, &self.geometry(ctx)?, kind)
     }
+    fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
+        vector(&acceleration, 3, "g (m/s²)")?;
+        let mut force_per_length = [0.0; 3];
+        for (q, g) in force_per_length.iter_mut().zip(acceleration) {
+            *q = finite(self.density * self.area * g, "Weight (N/m)")?;
+        }
+        Ok(MemberLoad::Weight { force_per_length })
+    }
     fn geometric_stiffness(
         &self,
         ctx: &ElementCtx<'_>,
@@ -301,7 +310,7 @@ impl Element for LinearTruss {
         }
         Ok(Some(geometric::matrix(&g, n)?))
     }
-    /// The bar carries no bending: its actions stay along its own axis, which rotates.
+    /// The bar has no bending stiffness: its actions stay along its own axis, which rotates.
     /// The transverse part Kg u only projects that axial force on the undeformed axes.
     fn geometric_recover(
         &self,

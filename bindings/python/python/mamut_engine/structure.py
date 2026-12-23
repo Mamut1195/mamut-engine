@@ -150,7 +150,8 @@ class Structure:
     def fiber_section(self, name: str, *,
                       patches: Iterable[tuple[str, Values, Values, int]] = (),
                       bars: Iterable[tuple[str, Value, Value]] = (),
-                      crushing_length: Value | None = None) -> None:
+                      crushing_length: Value | None = None,
+                      density: Value | None = None) -> None:
         """Sección de fibras para fiber_member, con y local medida desde el eje de la barra.
 
         patches: (material, (y menor, y mayor), (z menor, z mayor), franjas), rectángulos
@@ -159,7 +160,8 @@ class Structure:
 
         crushing_length: longitud de barra en la que el hormigón se aplasta con las
         deformaciones de su ley; por defecto, el canto. De ella depende la resistencia después
-        del máximo, y no de en cuántas barras se divida la columna."""
+        del máximo, y no de en cuántas barras se divida la columna. density: la de toda el área
+        de los patches, para self_weight."""
         fibers: dict[str, Any] = {
             "patches": [{"law": material, "y": [self._si(v, "length") for v in y],
                          "z": [self._si(v, "length") for v in z], "strips": index(strips)}
@@ -168,6 +170,8 @@ class Structure:
                       "y": self._si(y, "length")} for material, area, y in bars]}
         if crushing_length is not None:
             fibers["crushing_length"] = self._si(crushing_length, "length")
+        if density is not None:
+            fibers["density"] = self._si(density, "density")
         self._sections.append({"id": name, "properties": [], "fibers": fibers})
 
     def fiber_member(self, id: int, nodes: Sequence[int], section: str, *,
@@ -274,9 +278,28 @@ class Structure:
         """Toma la masa de las cargas hacia abajo de un caso, incluidas las de elementos.
 
         La masa es factor por la carga entre gravity, una aceleración. Excluye mass()."""
-        down = [0.0, -1.0, 0.0] if self.dim == 2 else [0.0, 0.0, -1.0]
-        self._mass_source = {"method": "system_case", "case": case, "factor": float(factor),
-                             "direction": down, "gravity": self._si(gravity, "acceleration")}
+        self.mass_from_cases({case: factor}, gravity=gravity)
+
+    def mass_from_cases(self, factors: Mapping[str, float], *, gravity: Value) -> None:
+        """Como mass_from_case, con varios casos: {"dead": 1.0, "live": 0.25}."""
+        if not factors:
+            raise ValueError("factors necesita al menos un caso")
+        first, *others = (_term(t) for t in factors.items())
+        self._mass_source = {"method": "system_case", **first, "direction": self._down(1.0),
+                             "gravity": self._si(gravity, "acceleration")}
+        if others:
+            self._mass_source["additional_cases"] = others
+
+    def _down(self, value: float) -> list[float]:
+        return [0.0, -value, 0.0] if self.dim == 2 else [0.0, 0.0, -value]
+
+    def self_weight(self, case: str, *, gravity: Value) -> None:
+        """Añade al caso el peso de todas las barras, muros y losas, con el rho de su material.
+
+        gravity es una aceleración hacia abajo: "9.80665 m/s2" en la Tierra. Con
+        mass_from_case, el mismo caso da también la masa de la estructura."""
+        self.case(case)
+        self._cases[case]["self_weight"] = self._down(self._si(gravity, "acceleration"))
 
     def case(self, name: str) -> None:
         """Declara un caso; las cargas también declaran el suyo al usarlo."""

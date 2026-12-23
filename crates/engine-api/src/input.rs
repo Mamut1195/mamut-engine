@@ -221,6 +221,8 @@ struct Case {
     temperature_loads: Vec<Object<UniformTemperature>>,
     #[serde(default)]
     surface_loads: Vec<Object<crate::shells::SurfaceLoad>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    self_weight: Option<[f64; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -320,6 +322,8 @@ pub(crate) struct Execution {
     pub fibers: BTreeMap<String, crate::fibers::Input>,
     pub loads: Vec<Vec<(engine_core::MemberId, MemberLoad)>>,
     pub temperature: Vec<Vec<TemperatureLoad>>,
+    /// Per case, acceleration in m/s² that weighs every member and shell.
+    pub self_weight: Vec<Option<[f64; 3]>>,
     pub prescribed: Vec<engine_assembly::PrescribedDof>,
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
 }
@@ -416,6 +420,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
                 .collect()
         })
         .collect();
+    let self_weight = input.cases.iter().map(|Object(c)| c.self_weight).collect();
     let prescribed = source
         .prescribed
         .into_iter()
@@ -603,6 +608,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         fibers,
         loads,
         temperature,
+        self_weight,
         prescribed,
         diaphragms,
     })

@@ -1,4 +1,7 @@
 //! Global uniform axial forces; explicit rejection of moments/transverse loads.
+//! The own weight is the exception: a bar at any angle has it. Each node receives half,
+//! and N varies along the bar with the axial part. The part across the axis bends the
+//! bar between its hinges: that shear and moment follow from statics alone.
 //!
 //! Uniform temperature on a bar fixed at both ends is a separate axial resultant.
 //! It is not a `MemberLoad`: a force per length cannot keep N constant and
@@ -7,7 +10,38 @@ use crate::{finite, geometry::Geometry, invalid, vector as check_vector, LinearT
 use engine_contracts::MemberLoad;
 use engine_core::{EResult, Real};
 
+fn in_plane(g: &Geometry, force: &[Real; 3]) -> EResult<()> {
+    check_vector(force, 3, "Weight (N/m)")?;
+    if g.axes == 2 && force[2] != 0.0 {
+        return Err(invalid("Truss: the weight is outside the XY plane."));
+    }
+    Ok(())
+}
+
+/// Part of the own weight along local y and z; zero for the other loads.
+pub(crate) fn transverse(g: &Geometry, loads: &[MemberLoad]) -> EResult<[Real; 2]> {
+    let mut q = [0.0; 2];
+    for load in loads {
+        let MemberLoad::Weight { force_per_length } = load else {
+            continue;
+        };
+        for (q, axis) in q.iter_mut().zip(g.transverse()) {
+            let part: Real = axis.iter().zip(force_per_length).map(|(a, f)| a * f).sum();
+            *q = finite(*q + part, "Transverse weight (N/m)")?;
+        }
+    }
+    Ok(q)
+}
+
 pub(crate) fn axial(g: &Geometry, load: &MemberLoad) -> EResult<Real> {
+    if let MemberLoad::Weight { force_per_length } = *load {
+        in_plane(g, &force_per_length)?;
+        let mut q = 0.0;
+        for (d, f) in g.d.iter().zip(force_per_length) {
+            q = finite(q + d * f, "Axial weight (N/m)")?;
+        }
+        return Ok(q);
+    }
     let (force, moment) = load.uniform()?;
     check_vector(&force, 3, "q (N/m)")?;
     check_vector(&moment, 3, "Moment per length (N)")?;
@@ -49,6 +83,15 @@ pub(crate) fn mean_axial(bar: &LinearTruss, g: &Geometry, load: &MemberLoad) -> 
     }
 }
 pub(crate) fn vector(g: &Geometry, load: &MemberLoad) -> EResult<Vec<Real>> {
+    if let MemberLoad::Weight { force_per_length } = *load {
+        in_plane(g, &force_per_length)?;
+        return (0..2 * g.axes)
+            .map(|i| {
+                let half = force_per_length[i % g.axes] * (g.length / 2.0);
+                finite(half, "Weight at the node (N)")
+            })
+            .collect();
+    }
     let half = finite(axial(g, load)? * (g.length / 2.0), "Equivalent load (N)")?;
     (0..2 * g.axes)
         .map(|i| finite(half * g.d[i % g.axes], "Equivalent F (N)"))

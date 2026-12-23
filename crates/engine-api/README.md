@@ -273,9 +273,17 @@ después. Cerchas y resortes las rechazan con `ENG-E-0013`.
 `{id, nodes: [4 ids], thickness, law, axis}`, con `axis` opcional. Los nudos son D3,
 con seis GDL y en orden alrededor de un cuadrilátero convexo. La ley es `elastic` con
 E y G, y ν = E/(2G) − 1. La carga va en `surface_loads`: `{shell, force_per_area}`,
-en N/m² y ejes globales. No se añade el peso propio. Los resultados están en `shells`
+en N/m² y ejes globales. Los resultados están en `shells`
 de cada caso y combinación; en `pDelta`, en la combinación. `nonlinearStatic` las
 rechaza con `ENG-E-0013`. Véanse `provenance/ENG-ELM-008.md` y `ENG-ELM-009.md`.
+
+`self_weight`, opcional en cada caso, es la gravedad en ejes globales y m/s²:
+`[0, 0, -9.80665]` en 3D y `[0, -9.80665, 0]` en 2D. Suma a las cargas del caso el peso
+de todas las barras y láminas, con el `rho` de su ley. Los resortes y los brazos rígidos
+no pesan. Una cercha pasa medio peso a cada nudo y da el cortante y el momento de una barra
+biarticulada: en 3D, con el eje local z de un pórtico de orientación Z, o X si es vertical.
+`frame2d.fiber` necesita `density` en `fibers`, kg/m³ sobre el área de los `patches`; sin
+ella es `ENG-E-0013`. Véase `provenance/ENG-LOAD-004.md`.
 
 `temperature_loads` es un canal aparte:
 `{member, alpha_per_kelvin, delta_t_kelvin}`. En un pórtico entra como
@@ -325,7 +333,8 @@ warning y salida 1, y no cambian los resultados:
 
 - `API-W-INPUT-SCALE`, también en `validate`: ley de una barra o lámina con E entre 1e4
   y 1e9 Pa o rho mayor que 22600 kg/m³, o sección con un radio de giro mayor que el
-  modelo. E menor que 1e4 Pa no avisa, porque es usual en ejemplos sin unidades.
+  modelo. E menor que 1e4 Pa no avisa, porque es usual en ejemplos sin unidades. Con
+  `self_weight`, también una ley sin `rho`, o una gravedad de 1 m/s² o mayor que 100.
 - `API-W-LARGE-DISPLACEMENT`: un nudo se traslada más que la diagonal del modelo en un
   caso, combinación o envolvente. No se comprueba en `nonlinearStatic`, `modal` ni
   `buckling.linear`.
@@ -510,6 +519,11 @@ nodales. Se aplica factor una vez: m=(F·d̂)factor/gravity; se asigna esa masa 
 cada traslación declarada, sin inercias rotacionales. No hay gravedad implícita.
 Una fuente desde cargas y masas nodales simultáneas se rechazan con invalid/2.
 El aviso #86 se aplica también en responseSpectrum.
+
+`additional_cases`, opcional, suma la masa de otros casos:
+`[{"case":"L","factor":0.25}]`. Con `self_weight` en uno de ellos y `system_case`, la masa
+incluye la de la estructura. Un caso repetido, o `self_weight` en dos de los casos, es un
+error, porque esa masa contaría dos veces.
 
 P-Delta con dos casos declarados:
 

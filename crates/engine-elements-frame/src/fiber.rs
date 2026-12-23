@@ -122,6 +122,8 @@ pub struct FiberFrame2D {
     /// Elastic ES/(EA·r): coupling of a section whose centroid is not on the axis.
     coupling: Real,
     second_order: bool,
+    /// kg/m, if the section says it.
+    mass_per_length: Option<Real>,
 }
 
 /// Resultants of the span loads on the bar with N and Mz zero at end j and Mz zero at i.
@@ -195,7 +197,17 @@ impl FiberFrame2D {
             radius,
             coupling: coupling / (axial * radius),
             second_order,
+            mass_per_length: None,
         })
+    }
+
+    /// Same bar with its mass in kg/m, for its own weight. ENG-E-0010 if negative.
+    pub fn with_mass_per_length(mut self, mass: Real) -> EResult<Self> {
+        if !(mass.is_finite() && mass >= 0.0) {
+            return Err(invalid("frame2d.fiber: the mass must be nonnegative."));
+        }
+        self.mass_per_length = Some(mass);
+        Ok(self)
     }
 
     fn geometry(&self, ctx: &ElementCtx<'_>) -> EResult<Geometry> {
@@ -706,6 +718,23 @@ impl Element for FiberFrame2D {
 
     fn mass(&self, ctx: &ElementCtx<'_>, _kind: MassKind) -> EResult<Option<DMat>> {
         self.geometry(ctx).map(|_| None)
+    }
+
+    fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
+        let Some(mass) = self.mass_per_length else {
+            return Err(unsupported(
+                "frame2d.fiber: its section needs a density to weigh it.",
+            ));
+        };
+        if acceleration[2] != 0.0 {
+            return Err(unsupported("Self-weight is outside the XY plane."));
+        }
+        let force_per_length = acceleration.map(|g| mass * g);
+        crate::vector(&force_per_length, 3, "Self-weight (N/m)")?;
+        Ok(MemberLoad::Uniform {
+            force_per_length,
+            moment_per_length: [0.0; 3],
+        })
     }
 
     fn geometric_stiffness(

@@ -1127,6 +1127,9 @@ fn parse_cases(
             ));
         }
         let mut body = json!({"name": name, "loads": loads});
+        if let Some(gravity) = table.get("self_weight") {
+            body["self_weight"] = expect_vec3(gravity, &format!("{pointer}/self_weight"))?;
+        }
         if !member_loads.is_empty() {
             body["member_loads"] = Json::Array(member_loads);
         }
@@ -1176,8 +1179,9 @@ fn parse_loads(
     Ok(loads)
 }
 
-const CASE_KEYS: [&str; 7] = [
+const CASE_KEYS: [&str; 8] = [
     "name",
+    "self_weight",
     "loads",
     "member_loads",
     "member_trapezoidal_loads",
@@ -2867,6 +2871,10 @@ fn write_cases(
         }
         out.header("[[cases]]");
         out.entry("name", &quoted(&name));
+        if let Some(gravity) = case.get("self_weight") {
+            let gravity = json_vec3(gravity, &format!("{pointer}/self_weight"))?;
+            out.entry("self_weight", &format_vec3_text(gravity)?);
+        }
         for (load_index, load) in loads.iter().enumerate() {
             let load_pointer = format!("{pointer}/loads/{load_index}");
             let load = as_object(load, &load_pointer)?;
@@ -5525,11 +5533,26 @@ law = "concrete"
 axis = [0, 1, 0]
 [[cases]]
 name = "Q"
+self_weight = [0, 0, -9.8]
 [[cases.surface_loads]]
 shell = 7
 force_per_area = [0, 0, -5000]
+[[cases]]
+name = "L"
 [analysis]
-method = "linearStatic"
+method = "modal"
+mode_count = 1
+mass_kind = "lumped"
+directions = [[1, 0, 0]]
+[analysis.mass_source]
+method = "system_case"
+case = "Q"
+factor = 1
+direction = [0, 0, -1]
+gravity = 9.8
+[[analysis.mass_source.additional_cases]]
+case = "L"
+factor = 0.25
 "#,
             node(1, 0, 0),
             node(2, 2, 0),
@@ -5547,6 +5570,11 @@ method = "linearStatic"
             value["cases"][0]["surface_loads"],
             json!([{"shell": 7, "force_per_area": [0, 0, -5000]}])
         );
+        assert_eq!(value["cases"][0]["self_weight"], json!([0, 0, -9.8]));
+        assert_eq!(
+            value["analyses"][0]["options"]["mass_source"]["additional_cases"],
+            json!([{"case": "L", "factor": 0.25}])
+        );
         assert_eq!(toml_to_json(&json_to_toml(&json).unwrap()).unwrap(), json);
         for (from, to) in [
             ("id = 7", "id = 1"),
@@ -5556,6 +5584,8 @@ method = "linearStatic"
             ("law = \"concrete\"", "law = \"steel\""),
             ("shell = 7", "shell = 1"),
             ("force_per_area = [0, 0, -5000]", ""),
+            ("self_weight = [0, 0, -9.8]", "self_weight = -9.8"),
+            ("case = \"L\"", "case = \"W\""),
         ] {
             assert!(source.contains(from));
             assert!(toml_to_json(&source.replace(from, to)).is_err(), "{to}");

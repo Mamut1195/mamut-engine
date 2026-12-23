@@ -134,6 +134,15 @@ pub trait Element: Send + Sync {
     /// Returns mass (kg, kg·m, and kg·m² according to DOF) or None if absent;
     /// validates context and returns the errors defined above.
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>>;
+    /// Load of the element's own mass under a global acceleration, m/s²: a gravity of
+    /// `[0, 0, -9.80665]` weighs downward. Zero with a zero density.
+    /// ENG-E-0013 for an element that has no density, so that its weight is never omitted.
+    fn self_weight(&self, _acceleration: [Real; 3]) -> EResult<MemberLoad> {
+        Err(EngineError::new(
+            "ENG-E-0013",
+            format!("{}: it has no density to weigh it.", self.kind()),
+        ))
+    }
     /// Returns global Kg computed with the axial force from u_e, or None if unsupported.
     /// Same units/sizes as tangent; does not commit history.
     fn geometric_stiffness(

@@ -23,6 +23,7 @@ enum Hold {
 struct Case {
     name: String,
     lists: BTreeMap<&'static str, Vec<Value>>,
+    self_weight: Option<[f64; 3]>,
 }
 
 /// Spectrum for one direction, with pseudo-accelerations supplied by the user.
@@ -376,6 +377,15 @@ impl Structure {
         self
     }
 
+    /// Gives a fiber section the density of its whole area, for [`Self::self_weight`].
+    pub fn fiber_density(&mut self, section: &str, density: f64) -> &mut Self {
+        let [density] = si(self.units, [density], Dimension::DENSITY);
+        for found in self.sections.iter_mut().filter(|s| s["id"] == section) {
+            found["fibers"]["density"] = json!(density);
+        }
+        self
+    }
+
     /// Adds a beam or column whose section can crack and yield anywhere along it. Only in
     /// the plane, for [`Self::pushover`] and `nonlinearStatic`. It has no end releases.
     pub fn fiber_member(&mut self, id: u32, nodes: [u32; 2], section: &str) -> MemberOptions<'_> {
@@ -515,13 +525,42 @@ impl Structure {
     /// Takes the mass from the downward loads of a case, including those on elements:
     /// `factor` times the load over `gravity`, an acceleration. Excludes [`Self::mass`].
     pub fn mass_from_case(&mut self, case: &str, factor: f64, gravity: f64) -> &mut Self {
-        let down = match self.dim {
-            Dim::D2 => [0.0, -1.0, 0.0],
-            Dim::D3 => [0.0, 0.0, -1.0],
-        };
+        self.mass_from_cases((case, factor), &[], gravity)
+    }
+
+    /// [`Self::mass_from_case`] with other cases that add their mass, each one with its
+    /// factor, such as the dead load and a quarter of the live load.
+    pub fn mass_from_cases(
+        &mut self,
+        (case, factor): (&str, f64),
+        others: &[(&str, f64)],
+        gravity: f64,
+    ) -> &mut Self {
         let [gravity] = si(self.units, [gravity], Dimension::ACCELERATION);
-        self.mass_source = Some(json!({"method": "system_case", "case": case,
-            "factor": factor, "direction": down, "gravity": gravity}));
+        let mut source = json!({"method": "system_case", "case": case, "factor": factor,
+            "direction": self.down(1.0), "gravity": gravity});
+        if !others.is_empty() {
+            let term = |(case, factor): &(&str, f64)| json!({"case": case, "factor": factor});
+            source["additional_cases"] = others.iter().map(term).collect();
+        }
+        self.mass_source = Some(source);
+        self
+    }
+
+    fn down(&self, value: f64) -> [f64; 3] {
+        match self.dim {
+            Dim::D2 => [0.0, -value, 0.0],
+            Dim::D3 => [0.0, 0.0, -value],
+        }
+    }
+
+    /// Adds to a case the weight of all members and shells, from the density `rho` of their
+    /// materials. `gravity` is a downward acceleration, 9.80665 m/s² on the Earth. With
+    /// [`Self::mass_from_case`], the same case also gives the mass of the structure.
+    pub fn self_weight(&mut self, case: &str, gravity: f64) -> &mut Self {
+        let [gravity] = si(self.units, [gravity], Dimension::ACCELERATION);
+        let position = self.position(case);
+        self.cases[position].self_weight = Some(self.down(gravity));
         self
     }
 
@@ -538,6 +577,7 @@ impl Structure {
         self.cases.push(Case {
             name: name.into(),
             lists: BTreeMap::new(),
+            self_weight: None,
         });
         self.cases.len() - 1
     }
@@ -749,6 +789,9 @@ impl Structure {
             .iter()
             .map(|case| {
                 let mut value = json!({"name": case.name, "loads": []});
+                if let Some(gravity) = case.self_weight {
+                    value["self_weight"] = json!(gravity);
+                }
                 for (list, loads) in &case.lists {
                     value[*list] = json!(loads);
                 }

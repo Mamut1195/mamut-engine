@@ -177,6 +177,26 @@ class StructureTest(unittest.TestCase):
             self.close(by_case.modal(1).modes[0].participation[0]["total_mass"],
                        1e3 / 9.81 * kilogram)
 
+    def test_self_weight_is_the_load_and_the_mass_of_the_structure(self):
+        for units, length, gravity in (("SI", 1, 9.8), ("N-mm", 1e-3, "9.8 m/s2")):
+            s = engine.Structure(dim=3, units=units)
+            for id, xyz in enumerate(((0, 0, 0), (4, 0, 0), (4, 3, 0), (0, 3, 0)), 1):
+                s.node(id, tuple(x / length for x in xyz))
+                s.fixed(id) if id < 3 else None
+            s.material("c", E="30 GPa", G="12.5 GPa", rho="2500 kg/m3")
+            s.section("b", A="0.1 m2", J="1e-3 m4", Iy="1e-3 m4", Iz="1e-3 m4")
+            s.shell(1, (1, 2, 3, 4), 0.2 / length, "c")
+            s.member(2, (3, 4), "b", "c")
+            s.self_weight("D", gravity=gravity)
+            s.surface_load("L", 1, (0, 0, "-2 kPa"))
+            s.mass_from_cases({"D": 1, "L": 0.25}, gravity=gravity)
+            case = s.static_linear().case("D")
+            mass = 2500 * (4 * 3 * 0.2 + 4 * 0.1)
+            self.close(sum(case.node(n).reactions[2] for n in (1, 2)), mass * 9.8)
+            total = s.modal(1).modes[0].participation[0]["total_mass"]
+            tonnes = 1 if units == "SI" else 1e-3
+            self.close(total, (mass + 0.25 * 2000 * 12 / 9.8) * tonnes)
+
     def test_wrong_units_are_errors(self):
         s = engine.Structure(units="kN-m")
         for call, part in (

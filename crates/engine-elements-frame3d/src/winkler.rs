@@ -101,6 +101,9 @@ impl Element for WinklerFrame3D {
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
         self.beam.mass(ctx, kind)
     }
+    fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
+        self.beam.self_weight(acceleration)
+    }
     fn geometric_stiffness(
         &self,
         ctx: &ElementCtx<'_>,

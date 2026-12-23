@@ -551,6 +551,11 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
                         .collect()
                 })
                 .collect();
+            for (loads, acceleration) in loads.iter_mut().zip(&execution.self_weight) {
+                if let Some(acceleration) = *acceleration {
+                    loads.push(element.self_weight(acceleration)?);
+                }
+            }
             let temperature = temperature::for_member(
                 m.id,
                 dim,
@@ -706,7 +711,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-I-CANCELLED" => Some("Cooperative cancellation requested between stages, before combine/factorize for each consolidation interval, between blocks of up to 16 columns in its reference factorization, or before each substep. Partial responses are not emitted."),
         "API-W-COMBINED-PRESCRIBED" => Some("Follow-up #85: prescribed displacements in a combination are the sum of factor·δ, including a single weighted settlement. Check the explicit factor; multiple nonzero settlement cases are rejected."),
         "API-W-DIAPHRAGM-RECOVERY" => Some("Follow-up #84: recovery with diaphragms lacks domain test coverage. Check equilibrium and results before using them."),
-        "API-W-INPUT-SCALE" => Some("A material or a section has a value that no structure has, almost always because of its units: E below 1e9 Pa, rho above 22600 kg/m³, or an inertia too large for the size of the model. The input is SI: N, m, Pa, and kg. The results are those of the values received."),
+        "API-W-INPUT-SCALE" => Some("A material or a section has a value that no structure has, almost always because of its units: E below 1e9 Pa, rho above 22600 kg/m³, an inertia too large for the size of the model, or, with self_weight, no density or a gravity that is not an acceleration. The input is SI: N, m, Pa, and kg. The results are those of the values received."),
         "API-W-LARGE-DISPLACEMENT" => Some("A node moves more than the size of the whole model, so a linear analysis does not describe it. Check the units of E, inertias, and loads, which are Pa, m⁴, and N, and then the supports."),
         "API-W-MASS-PROJECTION" => Some("#86: load-to-mass conversion rejects any negative projection, without tolerance; gravity not aligned with the axes may cause rejection due to rounding."),
         "API-W-PUSHOVER-STOPPED" => Some("The pushover curve ends before its last target because no equilibrium was found with smaller steps or farther ahead. The results up to there are valid. It is usually the collapse of the structure; otherwise, change step or give hardening to the steel."),
@@ -850,6 +855,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     }
     let has_temperature = e.temperature.iter().any(|case| !case.is_empty());
     if has_temperature
+        || e.self_weight.iter().any(Option::is_some)
         || e.elements.iter().any(|b| {
             b.winkler.is_some()
                 || b.offsets != [[0.0; 3]; 2]

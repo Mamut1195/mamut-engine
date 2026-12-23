@@ -223,6 +223,9 @@ impl Element for EulerFrame2D {
         let g = geometry::Geometry::new(ctx)?;
         mass::matrix(self, &g, kind)
     }
+    fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
+        Self::self_weight(self, acceleration)
+    }
     fn geometric_stiffness(
         &self,
         ctx: &ElementCtx<'_>,

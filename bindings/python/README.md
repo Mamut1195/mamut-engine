@@ -70,6 +70,18 @@ Basta una barra por viga o columna: la resistencia no depende de la malla. `crus
 optativo en `fiber_section`, es la longitud en la que el hormigón se aplasta; por defecto, el
 canto. Si la curva no llega al objetivo, `r.pushover.stopped` da la causa.
 
+### Peso propio y masa
+
+```python
+s.self_weight("dead", gravity="9.80665 m/s2")       # barras, muros y losas, con su rho
+s.surface_load("live", 8, (0, 0, "-2 kPa"))
+s.mass_from_cases({"dead": 1.0, "live": 0.25}, gravity="9.80665 m/s2")
+s.modal(12)
+```
+
+El motor avisa si un material no tiene `rho`, y rechaza que el peso propio entre dos veces
+en la masa.
+
 ### Unidades
 
 Sin `units`, todo va en SI. Con `units`, los números que recibe `Structure` y los

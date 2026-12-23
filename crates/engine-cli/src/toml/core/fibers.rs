@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! `[[sections.NAME.patches]]`, `[[sections.NAME.bars]]`, and `crushing_length`, both ways.
+//! `[[sections.NAME.patches]]`, `[[sections.NAME.bars]]`, `crushing_length`, and `density`, both ways.
 
 use super::*;
 
 const LISTS: [&str; 2] = ["patches", "bars"];
-const LENGTH: &str = "crushing_length";
+const NUMBERS: [&str; 2] = ["crushing_length", "density"];
 /// Keys that are not properties of the section.
-pub(super) const KEYWORDS: [&str; 3] = [LISTS[0], LISTS[1], LENGTH];
+pub(super) const KEYWORDS: [&str; 4] = [LISTS[0], LISTS[1], NUMBERS[0], NUMBERS[1]];
 const KEYS: [&[&str]; 2] = [&["law", "y", "z", "strips"], &["law", "area", "y"]];
 pub(super) const KIND: &str = "frame2d.fiber";
 
@@ -55,9 +55,11 @@ pub(super) fn parse(section: &toml::Table, pointer: &str) -> Result<Option<Json>
         }
         fibers.insert(list.to_string(), Json::Array(records));
     }
-    if let Some(length) = section.get(LENGTH) {
-        let length = json_scalar(expect_scalar(length, pointer)?)?;
-        fibers.insert(LENGTH.to_string(), length);
+    for key in NUMBERS {
+        if let Some(value) = section.get(key) {
+            let value = json_scalar(expect_scalar(value, pointer)?)?;
+            fibers.insert(key.to_string(), value);
+        }
     }
     Ok((!fibers.is_empty()).then_some(Json::Object(fibers)))
 }
@@ -70,8 +72,10 @@ pub(super) fn write(
 ) -> Result<(), Failure> {
     let fibers = as_object(fibers, pointer)?;
     reject_json_keys(fibers, &KEYWORDS, pointer)?;
-    if let Some(length) = fibers.get(LENGTH) {
-        out.entry(LENGTH, &format_f64(json_f64(length)?)?);
+    for key in NUMBERS {
+        if let Some(value) = fibers.get(key) {
+            out.entry(key, &format_f64(json_f64(value)?)?);
+        }
     }
     for (list, keys) in LISTS.into_iter().zip(KEYS) {
         for item in json_items(fibers, list, pointer)? {

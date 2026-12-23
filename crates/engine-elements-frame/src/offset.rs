@@ -191,6 +191,10 @@ impl Element for RigidOffsets {
             .map(|m| Self::matrix(&m, self.project(&m)?))
             .transpose()
     }
+    /// Only the deformable part weighs: the arms are inside the joint.
+    fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
+        self.inner.self_weight(acceleration)
+    }
     fn geometric_stiffness(
         &self,
         ctx: &ElementCtx<'_>,

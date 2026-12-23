@@ -122,6 +122,7 @@ class InputFibers(TypedDict, total=False):
     patches: list[InputFiber_patch]
     bars: list[InputFiber_bar]
     crushing_length: float
+    density: float
 
 class InputSectionRequired(TypedDict):
     """Campos requeridos del contrato InputSection."""
@@ -177,6 +178,7 @@ class InputCase(InputCaseRequired, total=False):
     member_point_loads: list[InputPoint_load]
     temperature_loads: list[InputUniform_temperature]
     surface_loads: list[InputSurface_load]
+    self_weight: list[float]
 
 class InputCombination(TypedDict):
     """Campos requeridos del contrato InputCombination."""
@@ -212,13 +214,22 @@ class InputModel(InputModelRequired, total=False):
     springs: list[InputSpring]
     shells: list[InputShell]
 
-class InputMassSource(TypedDict):
+class InputMass_case(TypedDict):
+    """Campos requeridos del contrato InputMass_case."""
+    case: str
+    factor: float
+
+class InputMassSourceRequired(TypedDict):
     """Campos requeridos del contrato InputMassSource."""
     method: Literal['masses_from_case', 'system_case', 'masses_from_system_case']
     case: str
     factor: float
     direction: list[float]
     gravity: float
+
+class InputMassSource(InputMassSourceRequired, total=False):
+    """Campos opcionales, sin valores físicos implícitos."""
+    additional_cases: list[InputMass_case]
 
 class InputPDeltaOptions(TypedDict):
     """Campos requeridos del contrato InputPDeltaOptions."""

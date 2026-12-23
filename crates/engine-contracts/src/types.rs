@@ -103,6 +103,13 @@ pub enum MemberLoad {
         /// Global `[mx, my, mz]` in N·m/m.
         moment_per_length: [Real; 3],
     },
+    /// Own weight of an element without bending stiffness, constant over its length.
+    /// Its part across the axis goes half to each node and bends the element between them
+    /// as a beam on two hinges. Elements that bend take their weight as [`Self::Uniform`].
+    Weight {
+        /// Global `[qx, qy, qz]` in N/m.
+        force_per_length: [Real; 3],
+    },
     /// Force that varies linearly from `start` to `end`; zero outside.
     Trapezoidal {
         /// Start x/L; requires 0 ≤ start < end ≤ 1.
@@ -165,9 +172,10 @@ impl MemberLoad {
                 0.0 < position && position < 1.0,
                 "Point load: requires 0 < position < 1; at an end use a nodal load.",
             ),
-            Self::Uniform { .. } | Self::InitialStrain { .. } | Self::Surface { .. } => {
-                return Ok(())
-            }
+            Self::Uniform { .. }
+            | Self::Weight { .. }
+            | Self::InitialStrain { .. }
+            | Self::Surface { .. } => return Ok(()),
         };
         finite(&values)?;
         if !valid {
@@ -197,7 +205,12 @@ impl MemberLoad {
             Self::InitialStrain { axial, curvature } => {
                 std::iter::once(axial).chain(curvature).collect()
             }
-            Self::Surface { force_per_area } => force_per_area.iter_mut().collect(),
+            Self::Weight {
+                force_per_length: force,
+            }
+            | Self::Surface {
+                force_per_area: force,
+            } => force.iter_mut().collect(),
         };
         for value in values {
             finite(&[*value])?;

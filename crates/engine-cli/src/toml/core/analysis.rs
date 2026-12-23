@@ -13,6 +13,15 @@ use toml::Value as Toml;
 
 use super::Failure;
 
+const MASS_SOURCE: [&str; 6] = [
+    "method",
+    "case",
+    "factor",
+    "direction",
+    "gravity",
+    ADDITIONAL_CASES,
+];
+const ADDITIONAL_CASES: &str = "additional_cases";
 const MASS_METHODS: [&str; 3] = ["masses_from_case", "system_case", "masses_from_system_case"];
 const MASS_KINDS: [&str; 2] = ["lumped", "consistent"];
 const MODAL_RULES: [&str; 2] = ["srss", "cqc"];
@@ -1372,11 +1381,7 @@ fn optional_mass_source(
 
 fn mass_source_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
     let pointer = "/analysis/mass_source";
-    super::reject_toml_keys(
-        table,
-        &["method", "case", "factor", "direction", "gravity"],
-        pointer,
-    )?;
+    super::reject_toml_keys(table, &MASS_SOURCE, pointer)?;
     let method = choice_toml(table, "method", &MASS_METHODS, pointer)?;
     let case_name = text_toml(table, "case", pointer)?;
     if !cases.contains(&case_name) {
@@ -1390,13 +1395,17 @@ fn mass_source_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Jso
         Some(value) => super::expect_vec3(value, pointer)?,
         None => return Err(invalid(pointer, "A required field is missing.")),
     };
-    Ok(json!({
+    let mut source = json!({
         "method": method,
         "case": case_name,
         "factor": factor,
         "direction": direction,
         "gravity": positive_toml(table, "gravity", pointer)?,
-    }))
+    });
+    if table.contains_key(ADDITIONAL_CASES) {
+        source[ADDITIONAL_CASES] = terms_toml(table, ADDITIONAL_CASES, cases)?;
+    }
+    Ok(source)
 }
 
 fn spectrum_directions_toml(items: &[Toml], pointer: &str) -> Result<Json, Failure> {
@@ -1770,11 +1779,7 @@ fn optional_mass_source_json(
     };
     let source = super::as_object(value, &format!("{pointer}/mass_source"))?;
     let child = format!("{pointer}/mass_source");
-    super::reject_json_keys(
-        source,
-        &["method", "case", "factor", "direction", "gravity"],
-        &child,
-    )?;
+    super::reject_json_keys(source, &MASS_SOURCE, &child)?;
     json_choice(
         require_json(source, "method", &child)?,
         &MASS_METHODS,
@@ -1790,6 +1795,9 @@ fn optional_mass_source_json(
     }
     super::json_vec3(require_json(source, "direction", &child)?, &child)?;
     json_positive(require_json(source, "gravity", &child)?, &child)?;
+    for term in super::json_items(source, ADDITIONAL_CASES, &child)? {
+        json_term(term, cases, &child)?;
+    }
     Ok(())
 }
 
@@ -2078,6 +2086,15 @@ fn write_mass_source(out: &mut super::Out, value: &Json) -> Result<(), Failure> 
         "gravity",
         require_json(source, "gravity", "/analyses/0/options/mass_source")?,
     )?;
+    let pointer = "/analyses/0/options/mass_source";
+    for term in super::json_items(source, ADDITIONAL_CASES, pointer)? {
+        write_term(
+            out,
+            "[[analysis.mass_source.additional_cases]]",
+            term,
+            pointer,
+        )?;
+    }
     Ok(())
 }
 

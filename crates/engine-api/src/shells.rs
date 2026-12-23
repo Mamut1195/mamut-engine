@@ -79,10 +79,10 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     e.shells
         .iter()
         .map(|s| {
-            let loads = loads
+            let mut loads = loads
                 .remove(&s.id)
                 .unwrap_or_else(|| vec![vec![]; e.surface_loads.len()]);
-            let build = || {
+            let mut build = || {
                 let mut coords = [[0.0; 3]; 4];
                 for (point, id) in coords.iter_mut().zip(s.nodes) {
                     let node = nodes
@@ -117,12 +117,17 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                 let density = law.number("rho").unwrap_or(0.0);
                 let nu = modulus / (2.0 * shear) - 1.0;
                 let element = Shell::new(modulus, nu, s.thickness, density, s.axis)?;
+                for (loads, acceleration) in loads.iter_mut().zip(&e.self_weight) {
+                    if let Some(acceleration) = *acceleration {
+                        loads.push(element.self_weight(acceleration)?);
+                    }
+                }
                 Ok(Built {
                     id: MemberId(s.id),
                     nodes: s.nodes.map(NodeId),
                     coords,
                     element,
-                    loads,
+                    loads: std::mem::take(&mut loads),
                 })
             };
             build().map_err(|error| with_id(error, s.id))

@@ -43,6 +43,28 @@ impl Geometry {
         }
         Ok(Self { axes, length, d })
     }
+    /// Local y and z, for the bending of the own weight. In space they are those of a frame
+    /// with orientation Z, or X if the bar is vertical; a weight along −Z bends about y.
+    pub fn transverse(&self) -> [[Real; 3]; 2] {
+        let [dx, dy, dz] = self.d;
+        if self.axes == 2 {
+            return [[-dy, dx, 0.0], [0.0, 0.0, 1.0]];
+        }
+        let vertical = dx.abs() <= 1e-3 * dz.abs() && dy.abs() <= 1e-3 * dz.abs();
+        // Reference × x, normalized.
+        let (y, norm) = if vertical {
+            ([0.0, -dz, dy], math::hypot(dz, dy))
+        } else {
+            ([-dy, dx, 0.0], math::hypot(dx, dy))
+        };
+        let y = y.map(|v| v / norm);
+        let z = [
+            dy * y[2] - dz * y[1],
+            dz * y[0] - dx * y[2],
+            dx * y[1] - dy * y[0],
+        ];
+        [y, z]
+    }
     pub fn b(&self) -> Vec<Real> {
         self.d[..self.axes]
             .iter()

@@ -23,6 +23,8 @@ pub(crate) struct Input {
     bars: Vec<Object<Bar>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     crushing_length: Option<f64>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    density: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -57,12 +59,27 @@ impl Input {
 
     /// Bar of `length` meters with this section.
     pub fn bar(&self, laws: &[Law], second_order: bool, length: f64) -> EResult<FiberFrame2D> {
-        FiberFrame2D::new(
+        let bar = FiberFrame2D::new(
             self.build(laws)?,
             second_order,
             length,
             self.crushing_length()?,
-        )
+        )?;
+        match self.density {
+            None => Ok(bar),
+            Some(density) => bar.with_mass_per_length(density * self.gross_area()?),
+        }
+    }
+
+    /// Area of the patches, m²: the bars are inside them.
+    fn gross_area(&self) -> EResult<f64> {
+        if self.patches.is_empty() {
+            return Err(invalid(
+                "Fiber section: density needs patches, which give the area.",
+            ));
+        }
+        let area = |Object(p): &Object<Patch>| (p.y[1] - p.y[0]) * (p.z[1] - p.z[0]);
+        Ok(self.patches.iter().map(area).sum())
     }
 
     /// Length over which the concrete crushes, m: by default, the depth of the patches.
