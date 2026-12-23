@@ -88,6 +88,15 @@ impl LocalLoad {
         }))
     }
 
+    /// Sections x/L where the resultants of the load change their expression.
+    pub fn sections(&self) -> [Real; 2] {
+        match *self {
+            Self::Point { position, .. } => [position; 2],
+            Self::Linear { range, .. } => range,
+            Self::Strain { .. } => [0.0; 2],
+        }
+    }
+
     /// Equivalent nodal forces ∫Hᵀq dx, Hᵀ(x)P or ∫BᵀDε₀ dx of a member of length `l`.
     /// `rigidity` is `[EA, EIy, EIz]`, used only by an initial strain; `phi` holds the
     /// [`shear_ratio`] of the planes xy and xz.

@@ -429,6 +429,7 @@ fn force_displacement_energy_independent_with_explicit_scales() {
             force_scale: scale,
             displacement_scale: scale,
             energy_scale: scale,
+            shorten: false,
         };
         let r = run(&mut ground(16.0), &[1.0], options);
         assert_eq!(r.status, Status::Completed);
@@ -726,6 +727,7 @@ fn tolerance_equality_is_inclusive_for_each_criterion() {
                 force_scale: 2.0,
                 displacement_scale: 2.0,
                 energy_scale: 2.0,
+                shorten: false,
             },
         );
         assert_eq!(r.status, Status::Completed);

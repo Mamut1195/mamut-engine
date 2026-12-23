@@ -130,6 +130,54 @@ class Structure:
         self._laws.append({"name": name, "parameters": [
             {"name": key, "value": value} for key, value in values]})
 
+    def _nonlinear(self, name: str, kind: str, **values: float) -> None:
+        self._laws.append({"name": name, "kind": kind, "parameters": [
+            {"name": key, "value": value} for key, value in values.items()]})
+
+    def concrete(self, name: str, *, fc: Value, ec0: float, fcu: Value, ecu: float) -> None:
+        """Hormigón para fibras, sin resistencia a tracción.
+
+        Sube en parábola hasta fc con la deformación ec0 y baja en recta hasta fcu en ecu. Las
+        cuatro son magnitudes positivas."""
+        self._nonlinear(name, "concrete.parabolic", fc=self._si(fc, "stress"), ec0=float(ec0),
+                        fcu=self._si(fcu, "stress"), ecu=float(ecu))
+
+    def steel(self, name: str, *, E: Value, fy: Value, b: float) -> None:
+        """Acero para fibras; b es la rigidez después de fluir, dividida por E."""
+        self._nonlinear(name, "steel.bilinear_kinematic", E=self._si(E, "stress"),
+                        fy=self._si(fy, "stress"), b=float(b))
+
+    def fiber_section(self, name: str, *,
+                      patches: Iterable[tuple[str, Values, Values, int]] = (),
+                      bars: Iterable[tuple[str, Value, Value]] = (),
+                      crushing_length: Value | None = None) -> None:
+        """Sección de fibras para fiber_member, con y local medida desde el eje de la barra.
+
+        patches: (material, (y menor, y mayor), (z menor, z mayor), franjas), rectángulos
+        divididos en franjas iguales según y. bars: (material, área, y), capas de armadura; no
+        descuentan el hormigón que ocupan. Los materiales son de concrete, steel o material.
+
+        crushing_length: longitud de barra en la que el hormigón se aplasta con las
+        deformaciones de su ley; por defecto, el canto. De ella depende la resistencia después
+        del máximo, y no de en cuántas barras se divida la columna."""
+        fibers: dict[str, Any] = {
+            "patches": [{"law": material, "y": [self._si(v, "length") for v in y],
+                         "z": [self._si(v, "length") for v in z], "strips": index(strips)}
+                        for material, y, z, strips in patches],
+            "bars": [{"law": material, "area": self._si(area, "area"),
+                      "y": self._si(y, "length")} for material, area, y in bars]}
+        if crushing_length is not None:
+            fibers["crushing_length"] = self._si(crushing_length, "length")
+        self._sections.append({"id": name, "properties": [], "fibers": fibers})
+
+    def fiber_member(self, id: int, nodes: Sequence[int], section: str, *,
+                     offset_i: Values | None = None, offset_j: Values | None = None) -> None:
+        """Viga o columna que puede agrietarse y fluir en cualquier punto; solo en 2D.
+
+        La usan pushover y nonlinearStatic."""
+        self.member(id, nodes, section, "", offset_i=offset_i, offset_j=offset_j)
+        self._members[-1]["element"] = "frame2d.fiber"
+
     def section(self, name: str, *, A: Value, I: Value | None = None,
                 J: Value | None = None, Iy: Value | None = None, Iz: Value | None = None,
                 Asy: Value | None = None, Asz: Value | None = None) -> None:
@@ -417,6 +465,29 @@ class Structure:
                 for direction, record in motions],
             "static_loads": [_term(case) for case in static_loads],
             "history_nodes": list(nodes), "history_members": list(members)})
+
+    def pushover(self, lateral: str, control: tuple[int, InputDof], targets: Iterable[Value], *,
+                 step: Value, gravity: Iterable[str | tuple[str, float]] = (),
+                 second_order: bool = True) -> Results:
+        """Empuja la estructura hasta que el GDL de control pasa por targets; exige
+        allow_experimental().
+
+        gravity son casos constantes, con factor opcional. El caso lateral se escala en cada
+        punto, separados como mucho step, y la curva sigue después de la resistencia máxima.
+        Varios targets hacen ciclos. second_order suma P-Delta y exige que todas las barras
+        sean fiber_member.
+
+        pushover tiene la curva; case("gravity"), case("peak") y case("final"), los resultados
+        al empezar, con el mayor factor y al acabar. Si no llega al último objetivo, acaba
+        antes y pushover.stopped dice por qué. Basta una barra por viga o columna."""
+        node, dof = control
+        quantity: Quantity = "angle" if dof[0] == "R" else "length"
+        return self.run({"method": "pushover", "options": {
+            "gravity": [_term(case) for case in gravity], "lateral": lateral,
+            "control": {"node": index(node), "dof": dof},
+            "targets": [self._si(t, quantity) for t in targets],
+            "step": self._si(step, quantity), "second_order": bool(second_order),
+            "tolerance": 1e-8, "max_iterations": 25}})
 
     def p_delta(self, gravity: str | tuple[str, float],
                 lateral: str | tuple[str, float]) -> Results:

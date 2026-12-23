@@ -1,0 +1,473 @@
+//! `static.pushover`: constant loads and then a lateral pattern pushed by displacement.
+//!
+//! The unknowns are the displacements and the factor λ of the pattern. Each step imposes the
+//! displacement of one control DOF, so the curve continues past the greatest resistance,
+//! where a load-controlled analysis stops. With one factorization per iteration:
+//! K δr = R, K δf = F, δλ = (target − u_c − δr_c) / δf_c, δu = δr + δλ δf.
+//!
+//! Fibers that crack, close, and crush change the stiffness at once, so complete corrections
+//! can repeat the same states forever. A correction is cut or stretched to where the
+//! unbalanced forces stop working on it, which is the least energy along it. A step starts
+//! where the last one leads; if that fails, at the accepted state; and then with complete
+//! corrections.
+//!
+//! A step that does not converge is halved, up to [`MAX_HALVINGS`] times, always from the
+//! last accepted state. If there is no equilibrium nearby, as when a column crushes, the
+//! closest one farther ahead in the step is taken. Without any, the analysis ends there and
+//! says why.
+//! Derivation in `provenance/ENG-ANL-010.md`.
+
+use crate::{
+    finite,
+    newton::{free_residual, Evaluation, NewtonSystem},
+};
+use engine_contracts::{CaseRef, SystemView};
+use engine_core::{DofIndex, EResult, EngineError, Real};
+use engine_linalg::LinAlgBackend;
+
+/// Halvings of one requested step before the analysis ends.
+pub const MAX_HALVINGS: u32 = 5;
+/// Changes of length of one correction.
+const MAX_CUTS: u32 = 6;
+
+/// Explicit options of [`Pushover::run_with_check`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct PushoverOptions {
+    /// Cases and factors applied first and then held, such as gravity.
+    pub gravity: Vec<(CaseRef, Real)>,
+    /// Case with the lateral pattern that λ multiplies.
+    pub lateral: CaseRef,
+    /// Global index of the controlled displacement; it must be free.
+    pub control: DofIndex,
+    /// Displacements the control DOF visits in order, m or rad. Several make cycles.
+    pub targets: Vec<Real>,
+    /// Greatest increment between reported points, positive.
+    pub step: Real,
+    /// Greatest residual over the greatest internal or constant force.
+    pub tolerance: Real,
+    /// Iterations before halving.
+    pub max_iterations: u32,
+}
+
+/// One point of the curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PushoverStep {
+    /// Displacement of the control DOF, m or rad.
+    pub displacement: Real,
+    /// Factor of the lateral pattern.
+    pub load_factor: Real,
+    /// Iterations since the previous point, including those of halved steps.
+    pub iterations: u32,
+}
+
+/// Equilibrium state to recover results from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PushoverState {
+    /// Factor of the lateral pattern.
+    pub load_factor: Real,
+    /// Free displacements, m/rad.
+    pub free_displacements: Vec<Real>,
+    /// Histories in the order of the variable elements.
+    pub element_states: Vec<Vec<Real>>,
+}
+
+/// Curve and its three notable states.
+#[derive(Clone, Debug)]
+pub struct PushoverResults {
+    /// From the end of gravity, with λ = 0, to the last point reached.
+    pub steps: Vec<PushoverStep>,
+    /// After gravity.
+    pub gravity: PushoverState,
+    /// Greatest |λ| among the points of the curve.
+    pub peak: PushoverState,
+    /// Last point.
+    pub last: PushoverState,
+    /// Why the curve ends before the last target.
+    pub stopped: Option<EngineError>,
+}
+
+/// Displacement-controlled nonlinear static analysis.
+pub struct Pushover;
+
+/// Loads of a step: `part` of gravity + λ `lateral`, with the control displacement if any.
+struct Goal {
+    part: Real,
+    /// Position among the free DOFs and its displacement.
+    control: Option<(usize, Real)>,
+}
+
+/// Accepted path: the system and what moves with it.
+struct Path<'a, B> {
+    system: &'a mut NewtonSystem<B>,
+    options: &'a PushoverOptions,
+    gravity: Vec<Real>,
+    lateral: Vec<Real>,
+    load_factor: Real,
+    /// Free displacements and λ before the last accepted part, if λ was free.
+    before: Option<(Vec<Real>, Real)>,
+    check: &'a mut dyn FnMut() -> EResult<()>,
+}
+
+/// How a Newton solution starts and moves.
+#[derive(Clone, Copy)]
+struct Attempt {
+    /// Starts ahead, where the last accepted part leads if it continues.
+    ahead: bool,
+    /// Fits the length of the corrections to the least energy along them.
+    search: bool,
+}
+
+const ATTEMPTS: [Attempt; 3] = [
+    Attempt {
+        ahead: true,
+        search: true,
+    },
+    Attempt {
+        ahead: false,
+        search: true,
+    },
+    Attempt {
+        ahead: false,
+        search: false,
+    },
+];
+
+impl Pushover {
+    /// Method identifier.
+    pub const KIND: &'static str = "static.pushover";
+
+    /// Runs from the accepted state of `system`, normally the initial one.
+    ///
+    /// ENG-E-0010 for invalid options or a control DOF that is not free; ENG-E-0003 for a
+    /// missing case; the error of the iteration if gravity cannot be balanced. Once there
+    /// is a curve, a step that fails is reported in [`PushoverResults::stopped`].
+    pub fn run_with_check<B: LinAlgBackend>(
+        system: &mut NewtonSystem<B>,
+        options: &PushoverOptions,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<PushoverResults> {
+        let invalid = |message: &str| EngineError::new("ENG-E-0010", message);
+        finite(&options.targets)?;
+        finite(&[options.step, options.tolerance])?;
+        if options.targets.is_empty()
+            || options.step <= 0.0
+            || options.tolerance <= 0.0
+            || options.max_iterations == 0
+        {
+            return Err(invalid(
+                "Pushover: targets, step, tolerance, and iterations must be positive.",
+            ));
+        }
+        let free = system.linear.constraints().free_dofs();
+        let control = free
+            .iter()
+            .position(|dof| *dof == options.control)
+            .ok_or_else(|| invalid("Pushover: the control DOF is not free."))?;
+        let mut gravity = vec![0.0; system.linear.dof_map().len()];
+        for (case, factor) in &options.gravity {
+            for (sum, value) in gravity
+                .iter_mut()
+                .zip(system.linear.global_force(case, *factor)?)
+            {
+                *sum += value;
+            }
+        }
+        finite(&gravity)?;
+        let lateral = system.linear.global_force(&options.lateral, 1.0)?;
+
+        let mut path = Path {
+            system,
+            options,
+            gravity,
+            lateral,
+            load_factor: 0.0,
+            before: None,
+            check,
+        };
+        let (_, iterations, failure) = path.advance(|part| Goal {
+            part,
+            control: None,
+        })?;
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        let start = path.state();
+        let mut at = start.free_displacements[control];
+        let mut steps = vec![PushoverStep {
+            displacement: at,
+            load_factor: 0.0,
+            iterations,
+        }];
+        let mut peak = start.clone();
+        let mut stopped = None;
+        'targets: for &target in &options.targets {
+            let (from, length) = (at, target - at);
+            // The margin keeps 0.3/0.1 at three steps.
+            let count = (length.abs() / options.step - 1e-9).ceil().max(0.0);
+            let mut index = 0.0;
+            while index < count {
+                index += 1.0;
+                let to = if index == count {
+                    target
+                } else {
+                    from + length * (index / count)
+                };
+                let start = at;
+                let (done, iterations, failure) = path.advance(|part| Goal {
+                    part: 1.0,
+                    control: Some((control, start + (to - start) * part)),
+                })?;
+                if done > 0.0 {
+                    at = path.system.linear.accepted_displacement()[control];
+                    steps.push(PushoverStep {
+                        displacement: at,
+                        load_factor: path.load_factor,
+                        iterations,
+                    });
+                    if path.load_factor.abs() > peak.load_factor.abs() {
+                        peak = path.state();
+                    }
+                }
+                if failure.is_some() {
+                    stopped = failure;
+                    break 'targets;
+                }
+            }
+        }
+        Ok(PushoverResults {
+            steps,
+            gravity: start,
+            peak,
+            last: path.state(),
+            stopped,
+        })
+    }
+}
+
+impl<B: LinAlgBackend> Path<'_, B> {
+    fn state(&self) -> PushoverState {
+        PushoverState {
+            load_factor: self.load_factor,
+            free_displacements: self.system.linear.accepted_displacement().to_vec(),
+            element_states: self.system.accepted_states.clone(),
+        }
+    }
+
+    /// Goes from the accepted state to `goal(1)`, halving when needed. Returns the part
+    /// accepted, the iterations, and why it did not reach the end.
+    fn advance(
+        &mut self,
+        goal: impl Fn(Real) -> Goal,
+    ) -> EResult<(Real, u32, Option<EngineError>)> {
+        let (mut done, mut size, mut halvings) = (0.0, 1.0, 0);
+        let mut iterations = 0;
+        while done < 1.0 {
+            // Powers of two add exactly, so the last part is exactly 1.
+            let next = done + size;
+            match self.attempt(&goal(next), &mut iterations) {
+                Ok(()) => {
+                    done = next;
+                    // Doubles only where the larger step still ends on its own grid.
+                    let doubled = 2.0 * size;
+                    if halvings > 0 && done % doubled == 0.0 {
+                        size = doubled;
+                        halvings -= 1;
+                    }
+                }
+                Err(error) if !recoverable(&error) => return Err(error),
+                Err(error) if halvings == MAX_HALVINGS => {
+                    // No equilibrium nearby: looks for the closest one farther ahead.
+                    let mut gap = 2.0 * size;
+                    let landed = loop {
+                        let next = (done + gap).min(1.0);
+                        match self.attempt(&goal(next), &mut iterations) {
+                            Ok(()) => break Some(next),
+                            Err(error) if !recoverable(&error) => return Err(error),
+                            Err(_) if next == 1.0 => break None,
+                            Err(_) => gap *= 2.0,
+                        }
+                    };
+                    let Some(next) = landed else {
+                        return Ok((done, iterations, Some(error)));
+                    };
+                    done = next;
+                }
+                Err(_) => {
+                    size *= 0.5;
+                    halvings += 1;
+                }
+            }
+        }
+        Ok((done, iterations, None))
+    }
+
+    /// Tries every way of solving a goal until one converges.
+    fn attempt(&mut self, goal: &Goal, iterations: &mut u32) -> EResult<()> {
+        let mut outcome = Ok(());
+        for attempt in ATTEMPTS {
+            outcome = self.equilibrate(goal, attempt, iterations);
+            if !outcome.as_ref().is_err_and(recoverable) {
+                break;
+            }
+        }
+        outcome
+    }
+
+    /// One Newton solution from the accepted state, accepted only if it converges.
+    fn equilibrate(&mut self, goal: &Goal, attempt: Attempt, iterations: &mut u32) -> EResult<()> {
+        let mut u = self.system.linear.accepted_displacement().to_vec();
+        let mut factor = self.load_factor;
+        if let (true, Some((control, target)), Some((before, load_factor))) =
+            (attempt.ahead, goal.control, &self.before)
+        {
+            let ratio = (target - u[control]) / (u[control] - before[control]);
+            if ratio > 0.0 && ratio.is_finite() {
+                for (u, before) in u.iter_mut().zip(before) {
+                    *u += ratio * (*u - before);
+                }
+                factor += ratio * (factor - load_factor);
+                u[control] = target;
+            }
+        }
+        let free = self.system.linear.constraints().free_dofs();
+        let free: Vec<usize> = free.iter().map(|i| i.0 as usize).collect();
+        // Span loads change the interior of an element, so its force depends on λ.
+        let rate = [(self.options.lateral.clone(), 1.0)];
+        let cases = |factor: Real| {
+            let gravity = self.options.gravity.iter();
+            let mut out: Vec<_> = gravity
+                .map(|(case, f)| (case.clone(), f * goal.part))
+                .collect();
+            out.push((self.options.lateral.clone(), factor));
+            out
+        };
+        let mut evaluation = self
+            .system
+            .evaluate(&u, &cases(factor), &rate, self.check)?;
+        let (mut residual, _) = self.residual(goal, factor, &evaluation)?;
+        let mut imposes = true;
+        for _ in 0..self.options.max_iterations {
+            (self.check)()?;
+            *iterations = iterations.saturating_add(1);
+            let pattern: Vec<Real> = free
+                .iter()
+                .map(|&i| self.lateral[i] - evaluation.rate[i])
+                .collect();
+            let linear = &mut self.system.linear;
+            let (change, correction) = if let Some((control, target)) = goal.control {
+                let [mut from_residual, from_pattern] = linear.solve_corrections_with_check(
+                    &evaluation.tangent,
+                    [&residual, &pattern],
+                    self.check,
+                )?;
+                let missing = target - u[control] - from_residual[control];
+                let change = missing / from_pattern[control];
+                if !change.is_finite() {
+                    return Err(EngineError::new(
+                        "ENG-E-0006",
+                        "Pushover: the lateral pattern does not move the control DOF.",
+                    ));
+                }
+                for (a, b) in from_residual.iter_mut().zip(from_pattern) {
+                    *a += change * b;
+                }
+                (change, from_residual)
+            } else {
+                let correction = linear.solve_correction_with_check(
+                    &evaluation.tangent,
+                    &residual,
+                    self.check,
+                )?;
+                (0.0, correction)
+            };
+            let (from, start) = (u.clone(), factor);
+            // Work of the unbalanced forces on the correction: positive while the energy of
+            // the structure decreases along it.
+            let size = work(&correction, &residual).abs();
+            let (mut part, mut cuts) = (1.0, 0);
+            let (mut low, mut high) = ((0.0, size), None);
+            let scale = loop {
+                for ((u, from), a) in u.iter_mut().zip(&from).zip(&correction) {
+                    *u = from + part * a;
+                }
+                factor = start + part * change;
+                if let Some((control, target)) = goal.control {
+                    // Removes the rounding of the sum: the control is imposed, not solved.
+                    u[control] = target;
+                }
+                finite(&u)?;
+                evaluation = self
+                    .system
+                    .evaluate(&u, &cases(factor), &rate, self.check)?;
+                let scale;
+                (residual, scale) = self.residual(goal, factor, &evaluation)?;
+                let after = work(&correction, &residual);
+                let enough =
+                    after.abs() <= 0.1 * size || (part == 1.0 && after.abs() <= 0.9 * size);
+                // The first correction imposes the control displacement, so it is complete.
+                if imposes || !attempt.search || enough || cuts == MAX_CUTS {
+                    break scale;
+                }
+                if after < 0.0 {
+                    high = Some((part, after));
+                } else {
+                    low = (part, after);
+                }
+                part = match high {
+                    // Zero of the line between both, away from the ends.
+                    Some((end, against)) => {
+                        low.0 + (end - low.0) * (low.1 / (low.1 - against)).clamp(0.1, 0.9)
+                    }
+                    None => 2.0 * part,
+                };
+                cuts += 1;
+            };
+            imposes = false;
+            if magnitude(&residual) <= self.options.tolerance * scale {
+                (self.check)()?;
+                let accepted = self.system.linear.accepted_displacement().to_vec();
+                self.before = goal.control.map(|_| (accepted, self.load_factor));
+                self.system.linear.accept(&u)?;
+                self.system.accepted_states = evaluation.states;
+                self.load_factor = factor;
+                return Ok(());
+            }
+        }
+        Err(EngineError::new(
+            "ENG-E-0007",
+            format!(
+                "Pushover: no equilibrium in {} iterations.",
+                self.options.max_iterations
+            ),
+        ))
+    }
+
+    /// Residual at the free DOFs, and the greatest internal or constant force. Internal
+    /// forces include those at the supports, so the scale is not zero under pure sway.
+    fn residual(
+        &self,
+        goal: &Goal,
+        factor: Real,
+        evaluation: &Evaluation,
+    ) -> EResult<(Vec<Real>, Real)> {
+        let lateral = self.lateral.iter().map(|f| factor * f);
+        let constant: Vec<Real> = self.gravity.iter().map(|f| f * goal.part).collect();
+        let force: Vec<Real> = constant.iter().zip(lateral).map(|(c, l)| c + l).collect();
+        let residual = free_residual(self.system, &force, &evaluation.internal)?;
+        let scale = magnitude(&evaluation.internal).max(magnitude(&constant));
+        Ok((residual, scale))
+    }
+}
+
+fn work(correction: &[Real], residual: &[Real]) -> Real {
+    correction.iter().zip(residual).map(|(u, r)| u * r).sum()
+}
+
+fn magnitude(values: &[Real]) -> Real {
+    values.iter().fold(0.0, |greatest, v| greatest.max(v.abs()))
+}
+
+/// Failures of the numerical path, which a smaller step may avoid.
+fn recoverable(error: &EngineError) -> bool {
+    matches!(error.code, "ENG-E-0006" | "ENG-E-0007" | "ENG-E-0008")
+}

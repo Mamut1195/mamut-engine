@@ -164,6 +164,9 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | spectrumDirection | [[analysis.directions]] | D | direction y spectra obligatorios; spectra tiene al menos una tabla. |
 | spectrumOptions | [analysis] | R | Se aplana options; seis campos obligatorios y mass_source opcional. Conserva orden de direcciones y espectros. |
 | newton_options | [analysis], nonlinearStatic | R | Se aplana options; cinco campos obligatorios; criterios adicionales conservan sus escalas positivas. Sin combinaciones ni diafragmas. |
+| fibers | [[sections.<nombre>.patches]] y [[sections.<nombre>.bars]] | R | Las dos listas forman fibers, con crushing_length opcional en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" y law = "". |
+| pushover_options | [analysis], pushover | R | Se aplana options; ocho campos obligatorios. gravity, [[analysis.gravity]], puede omitirse y produce []. Sin combinaciones ni diafragmas. |
+| time_history_options | [analysis], timeHistory | R | Se aplana options; motions en [[analysis.motions]] y static_loads en [[analysis.static_loads]]. |
 | geo_parameter | Tabla en línea {value, provenance} | D | Ambos obligatorios; provenance solo measured o assumed. No se sustituye por número desnudo. |
 | soil_layer | [[analysis.layers]], soilProfile | D | thickness_m obligatorio; gamma_kn_m3 y gamma_sat_kn_m3 son geo_parameter, con requisitos físicos adicionales del motor. |
 | soil_options | [analysis], soilProfile | R | Se aplana options; layers y depths_m obligatorios. Sin valores geotécnicos implícitos; requisitos adicionales en sección 4. |
@@ -199,7 +202,9 @@ rotación tiene tres filas de tres números.
 | [defaults] | dim, dofs | Ninguna; solo aporta valores a nudos que los omiten. dim: D2 o D3. |
 | [[nodes]] | id, name, x, y, z, dim, dofs | id, x, y; name opcional. dim y dofs deben resultar de la tabla o de defaults. z ausente: 0. |
 | [sections] | Nombres de sección dinámicos | Cada valor es tabla de sección. "" permitido. |
-| `[sections.<nombre>]` | Nombres de propiedades dinámicos | Valores numéricos; forman properties. No existe clave envolvente properties. |
+| `[sections.<nombre>]` | Nombres de propiedades dinámicos | Valores numéricos; forman properties. No existe clave envolvente properties. patches y bars son listas de fibras y crushing_length su longitud de aplastamiento, no propiedades. |
+| `[[sections.<nombre>.patches]]` | law, y, z, strips | Todas. y, z: dos números en orden creciente. strips: entero ≥ 1. |
+| `[[sections.<nombre>.bars]]` | law, area, y | Todas. |
 | [laws] | Nombres de ley dinámicos | Cada valor es tabla de ley. "" permitido. |
 | `[laws.<nombre>]` | kind, points, mode y nombres dinámicos de parámetros numéricos | kind, points y mode nunca son parámetros. No existe subtabla params ni parameters. |
 | [[members]] | id, name, from, to, section, law, element, orientation, release_i, release_j, winkler, offset_i, offset_j | id, from, to, section, law; name opcional. orientation, offset_i y offset_j: tres números. release_i/j: booleano o tres booleanos, según esquema y dimensión. |
@@ -221,7 +226,7 @@ rotación tiene tres filas de tres números.
 | `[combinations.<id>]` | Nombres de caso dinámicos | Cada valor es factor numérico de un caso existente. |
 | [options] | allow_experimental | Opcional, booleano; ausente: false. |
 
-Las leyes conservan kind ∈ {elastic, steel.bilinear_kinematic,
+Las leyes conservan kind ∈ {elastic, steel.bilinear_kinematic, concrete.parabolic,
 multilinear_elastic, elastic.cubic}, mode ∈ {both, compression_only,
 tension_only} y points con entre 2 y 16384 pares numéricos.
 El conversor no añade parámetros para completar una ley.
@@ -235,7 +240,7 @@ explícitamente los GDL. type y restrained juntos son error.
 
 En springs, nodes contiene uno o dos ids; con dos, son nudos distintos.
 kind = "spring.linear" exige k ≥ 0 y prohíbe law.
-kind = "spring.nonlinear" exige law, prohíbe k y requiere nonlinearStatic.
+kind = "spring.nonlinear" exige law, prohíbe k y requiere nonlinearStatic o pushover.
 direction y rotation son mutuamente excluyentes; direction tiene tres
 componentes y rotation es 3×3. La ley se interpreta directamente como
 fuerza/desplazamiento o momento/giro, sin transformación material.
@@ -254,12 +259,14 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | modal | method, mode_count, mass_kind, directions, mass_source | mode_count*, mass_kind*, directions*. |
 | responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
 | nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
+| pushover | method, gravity, lateral, control, targets, step, second_order, tolerance, max_iterations | lateral*, control*, targets*, step*, second_order*, tolerance*, max_iterations*. |
+| timeHistory | method, mode_count, mass_kind, damping, time_step, motions, history_nodes, history_members, static_loads, mass_source | mode_count*, mass_kind*, damping*, time_step*, motions*, history_nodes*. |
 | soilProfile | method, layers, depths_m, groundwater_depth_m, water_unit_weight_kn_m3 | layers*, depths_m*. |
 | consolidation1d | method, layers, drainage, history, output_times_s, theta, max_step_s, water_unit_weight_kn_m3 | layers*, drainage*, history*, output_times_s*, theta*, max_step_s*. |
 | buckling.linear | method, mode_count, reference | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-nonlinearStatic, soilProfile, consolidation1d y buckling.linear requieren
+nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -269,6 +276,8 @@ siga desconocida y ENG-ANL-006 no tenga firma de J4.
 | Tabla o ubicación | ALLOWED | Obligatorias, tipos y condiciones |
 | --- | --- | --- |
 | [analysis.gravity], [analysis.lateral], pDelta | case, factor | Ambas en cada tabla. case referencia un caso existente. |
+| [[analysis.gravity]], pushover | case, factor | Ambas. lateral es el nombre de un caso, sin factor. |
+| analysis.control, pushover | node, dof | Ambas. |
 | [analysis.reference], buckling.linear | case, factor | Ambas. case referencia un caso existente. factor es un número finito; no se inventa. |
 | [analysis.mass_source], modal o responseSpectrum | method, case, factor, direction, gravity | Todas. method: masses_from_case, system_case o masses_from_system_case; case existente; factor ≥ 0; direction de tres números; gravity > 0. |
 | [[analysis.directions]], responseSpectrum | direction, spectra | Ambas. direction de tres números; spectra con al menos un espectro. |

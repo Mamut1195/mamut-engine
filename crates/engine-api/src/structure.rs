@@ -67,6 +67,47 @@ pub struct TimeHistoryOptions {
     pub members: Vec<u32>,
 }
 
+/// Rectangle of a fiber section, divided into equal strips along local y.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FiberPatch {
+    /// Name given to [`Structure::concrete`], [`Structure::steel`], or [`Structure::material`].
+    pub material: String,
+    /// Least and greatest local y, from the member axis.
+    pub y: [f64; 2],
+    /// Least and greatest local z.
+    pub z: [f64; 2],
+    /// Number of strips.
+    pub strips: usize,
+}
+
+/// Reinforcement at one local y of a fiber section.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FiberBar {
+    /// Name of the material.
+    pub material: String,
+    /// Area of the whole layer.
+    pub area: f64,
+    /// Local y, from the member axis.
+    pub y: f64,
+}
+
+/// Options of [`Structure::pushover`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct PushoverOptions {
+    /// Cases and factors that act first and stay.
+    pub gravity: Vec<(String, f64)>,
+    /// Case with the lateral pattern, scaled along the curve.
+    pub lateral: String,
+    /// Node and DOF whose displacement is controlled, usually the roof.
+    pub control: (u32, Dof),
+    /// Displacements to go through, length or rad; several make cycles.
+    pub targets: Vec<f64>,
+    /// Greatest increment between points of the curve, length or rad.
+    pub step: f64,
+    /// Adds P-Delta. Needs every member to be a [`Structure::fiber_member`].
+    pub second_order: bool,
+}
+
 /// A model written with functions, with Z upward.
 ///
 /// Values and results are in SI, or in the system given to [`Self::with_units`]:
@@ -167,7 +208,7 @@ fn parameters(units: UnitSystem, values: &[(&str, f64)]) -> Vec<Value> {
         .map(|(name, value)| {
             // The analysis rejects any other name.
             let quantity = match *name {
-                "E" | "G" => Dimension::STRESS,
+                "E" | "G" | "fc" | "fcu" | "fy" => Dimension::STRESS,
                 "rho" => Dimension::DENSITY,
                 "A" | "Asy" | "Asz" => Dimension::AREA,
                 "I" | "J" | "Iy" | "Iz" => Dimension::INERTIA,
@@ -283,6 +324,64 @@ impl Structure {
         }
         self.laws.push(json!({"name": name, "parameters": list}));
         self
+    }
+
+    fn nonlinear(&mut self, name: &str, kind: &str, values: &[(&str, f64)]) -> &mut Self {
+        let list = parameters(self.units, values);
+        self.laws
+            .push(json!({"name": name, "kind": kind, "parameters": list}));
+        self
+    }
+
+    /// Adds concrete for fibers, without tensile strength: strength `fc` at strain `ec0`,
+    /// then a line down to `fcu` at `ecu`. The four are positive magnitudes.
+    pub fn concrete(&mut self, name: &str, values: &[(&str, f64)]) -> &mut Self {
+        self.nonlinear(name, "concrete.parabolic", values)
+    }
+
+    /// Adds steel for fibers: modulus `E`, yield stress `fy`, and `b`, the stiffness after
+    /// yielding over `E`.
+    pub fn steel(&mut self, name: &str, values: &[(&str, f64)]) -> &mut Self {
+        self.nonlinear(name, "steel.bilinear_kinematic", values)
+    }
+
+    /// Adds a section made of fibers, for [`Self::fiber_member`]. Bars add to the patches:
+    /// the concrete they displace is not removed. `crushing_length` is the length of member
+    /// over which the concrete crushes with the strains of its law; without it, the depth of
+    /// the section. The strength past the peak depends on it, and not on the mesh.
+    pub fn fiber_section(
+        &mut self,
+        name: &str,
+        patches: &[FiberPatch],
+        bars: &[FiberBar],
+        crushing_length: Option<f64>,
+    ) -> &mut Self {
+        let units = self.units;
+        let length = |v: [f64; 2]| si(units, v, Dimension::LENGTH);
+        let patches = patches.iter().map(
+            |p| json!({"law": p.material, "y": length(p.y), "z": length(p.z), "strips": p.strips}),
+        );
+        let area = units.unit(Dimension::AREA);
+        let bars = bars.iter().map(|b| {
+            let [y, _] = length([b.y, 0.0]);
+            json!({"law": b.material, "area": area.to_si(b.area), "y": y})
+        });
+        let mut fibers = json!({"patches": patches.collect::<Vec<_>>(),
+            "bars": bars.collect::<Vec<_>>()});
+        if let Some(value) = crushing_length {
+            fibers["crushing_length"] = json!(length([value, 0.0])[0]);
+        }
+        self.sections
+            .push(json!({"id": name, "properties": [], "fibers": fibers}));
+        self
+    }
+
+    /// Adds a beam or column whose section can crack and yield anywhere along it. Only in
+    /// the plane, for [`Self::pushover`] and `nonlinearStatic`. It has no end releases.
+    pub fn fiber_member(&mut self, id: u32, nodes: [u32; 2], section: &str) -> MemberOptions<'_> {
+        let options = self.member(id, nodes, section, "");
+        options.0["element"] = json!("frame2d.fiber");
+        options
     }
 
     /// Adds a section: A for trusses; A and I in the plane; A, J, Iy, and Iz
@@ -745,6 +844,33 @@ impl Structure {
             "mode_count": options.modes, "mass_kind": "lumped", "damping": options.damping,
             "time_step": options.time_step, "motions": motions, "static_loads": static_loads,
             "history_nodes": options.nodes, "history_members": options.members}}))
+    }
+
+    /// Pushes the structure until the control DOF goes through `targets`, with constant
+    /// gravity. The curve continues past the greatest resistance.
+    ///
+    /// [`Results::pushover`] has the curve, and the cases `gravity`, `peak`, and `final` have
+    /// the results at its start, at the greatest load factor, and at its end. If it cannot
+    /// reach the last target, the curve ends earlier and [`Results::warnings`] says why.
+    /// One member per beam or column is enough. Needs [`Self::allow_experimental`].
+    pub fn pushover(&self, options: &PushoverOptions) -> Result<Results, AnalysisFault> {
+        let (node, dof) = options.control;
+        let quantity = if TRANSLATIONS.contains(&dof) {
+            Dimension::LENGTH
+        } else {
+            Dimension::ANGLE
+        };
+        let unit = self.units.unit(quantity);
+        let targets: Vec<_> = options.targets.iter().map(|t| unit.to_si(*t)).collect();
+        let gravity = options.gravity.iter();
+        let gravity: Vec<_> = gravity
+            .map(|(case, factor)| json!({"case": case, "factor": factor}))
+            .collect();
+        self.run(json!({"method": "pushover", "options": {
+            "gravity": gravity, "lateral": options.lateral,
+            "control": {"node": node, "dof": format!("{dof:?}")}, "targets": targets,
+            "step": unit.to_si(options.step), "second_order": options.second_order,
+            "tolerance": 1e-8, "max_iterations": 25}}))
     }
 
     /// P-Delta with a gravity and a lateral case, each with its factor. The

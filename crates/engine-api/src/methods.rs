@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 10] = [
+    let factories: [MethodFactory<EngineMethod>; 11] = [
         linear_static,
         combinations,
         pdelta,
@@ -75,6 +75,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         spectrum,
         time_history,
         nonlinear,
+        pushover,
         soil,
         consolidation,
         buckling,
@@ -312,6 +313,18 @@ fn nonlinear(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/sfc010-steel.json",
         "provenance/ENG-SFC-010.md · Equilibrio de resortes e historia cinemática",
         "provenance/ENG-SFC-010.md",
+    )
+}
+fn pushover(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "pushover",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::pushover::execute),
+        run::pushover::budget,
+        "crates/engine-api/fixtures/input/valid/pushover-column.json",
+        "provenance/ENG-ANL-010.md · Columna elástica con axil y articulación plástica: H L + P Δ = Mp",
+        "provenance/ENG-ANL-010.md",
     )
 }
 fn soil(_: &NumericParameters) -> Result<EngineMethod, String> {

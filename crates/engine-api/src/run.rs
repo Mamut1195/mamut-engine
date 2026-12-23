@@ -3,6 +3,7 @@ pub(crate) mod advanced;
 pub(crate) mod geo;
 pub(crate) mod nonlinear;
 mod prepared;
+pub(crate) mod pushover;
 mod scale;
 pub(crate) mod static_linear;
 mod temperature;
@@ -187,6 +188,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("buckling");
                 object.remove("shells");
                 object.remove("time_history");
+                object.remove("pushover");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -355,7 +357,7 @@ fn identities(document: &mut Value, execution: &input::Execution, members: &[Mem
     let model = &execution.model;
     // Identities/geometry above; numerical responses always within their case.
     document["nodes"] = json!(model.nodes.iter().map(|n| json!({"id": n.id.0, "dim": format!("{:?}", n.dim), "coordinates": n.coordinates, "dofs": n.dofs.iter().map(|d| format!("{d:?}")).collect::<Vec<_>>()})).collect::<Vec<_>>());
-    let mut identities: Vec<_> = model.members.iter().zip(members).map(|(m, built)| json!({"id": m.id.0, "nodes": m.nodes.map(|n| n.0), "section": m.section, "law": m.law, "element": built.element.kind()})).collect();
+    let mut identities: Vec<_> = model.members.iter().zip(members).map(|(m, built)| json!({"id": m.id.0, "nodes": m.nodes.map(|n| n.0), "section": m.section, "law": if built.element.kind() == crate::fibers::KIND { "" } else { m.law.as_str() }, "element": built.element.kind()})).collect();
     identities.extend(members.iter().skip(model.members.len()).zip(&execution.springs).map(|(m, s)| {
         let ends: &[&str] = if m.nodes.len() == 1 { &["j"] } else { &["i", "j"] };
         let labels: Vec<_> = ends.iter().flat_map(|end| m.element.dofs_per_node().iter().map(move |dof| format!("{end}.{dof:?}"))).collect();
@@ -400,6 +402,7 @@ pub(crate) fn element_kinds() -> Vec<&'static str> {
     MEMBER_ELEMENTS
         .iter()
         .map(|(kind, _)| *kind)
+        .chain([crate::fibers::KIND])
         .chain(crate::extensions::SPRING_KINDS)
         .chain(crate::shells::KINDS)
         .collect()
@@ -408,6 +411,10 @@ pub(crate) fn element_kinds() -> Vec<&'static str> {
 fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
     let model = &execution.model;
     let map = DofMap::new(&model.nodes)?;
+    let second_order = matches!(
+        execution.analyses.first(),
+        Some(Analysis::Pushover { options }) if options.0.second_order
+    );
     let mut members = Vec::new();
     for (m, beam) in model.members.iter().zip(&execution.elements) {
         let kind = &beam.kind;
@@ -433,13 +440,6 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
             } else {
                 kind.as_str()
             };
-            let factory = MEMBER_ELEMENTS
-                .iter()
-                .find(|(name, _)| *name == kind)
-                .map(|(_, factory)| factory())
-                .ok_or_else(|| {
-                    EngineError::new("ENG-E-0013", format!("Unsupported element {kind}"))
-                })?;
             let section = model
                 .sections
                 .iter()
@@ -502,10 +502,36 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
                 .map(|n| map.coordinates(*n))
                 .collect::<Result<Vec<_>, _>>()?;
             let nodes = m.nodes.iter().copied().zip(coords).collect::<Vec<_>>();
-            let element = factory.build(
-                &JsonValue::Object(fields),
-                &ModelView { dim, nodes: &nodes },
-            )?;
+            let element: Box<dyn Element> = match execution.fibers.get(&m.section) {
+                Some(_) if dim != Dim::D2 => {
+                    return Err(EngineError::new(
+                        "ENG-E-0010",
+                        "frame2d.fiber requires D2 nodes.",
+                    ))
+                }
+                Some(fibers) => {
+                    let ends = [0, 1].map(|end| {
+                        let (node, arm) = (nodes[end].1, beam.offsets[end]);
+                        [node[0] + arm[0], node[1] + arm[1]]
+                    });
+                    let [dx, dy] = [0, 1].map(|axis| ends[1][axis] - ends[0][axis]);
+                    let length = engine_core::math::hypot(dx, dy);
+                    Box::new(fibers.bar(&execution.laws, second_order, length)?)
+                }
+                None => {
+                    let factory = MEMBER_ELEMENTS
+                        .iter()
+                        .find(|(name, _)| *name == kind)
+                        .map(|(_, factory)| factory())
+                        .ok_or_else(|| {
+                            EngineError::new("ENG-E-0013", format!("Unsupported element {kind}"))
+                        })?;
+                    factory.build(
+                        &JsonValue::Object(fields),
+                        &ModelView { dim, nodes: &nodes },
+                    )?
+                }
+            };
             let element = if beam.offsets == [[0.0; 3]; 2] {
                 element
             } else {
@@ -535,7 +561,7 @@ fn build_members(execution: &input::Execution) -> Result<Vec<Member>, Failure> {
             Ok(Member {
                 id: m.id,
                 nodes: m.nodes.to_vec(),
-                variable: false,
+                variable: element.kind() == crate::fibers::KIND,
                 dim,
                 element: Arc::from(element),
                 params,
@@ -586,7 +612,8 @@ fn assemble_members(
     let map = DofMap::new(&model.nodes)?;
     members
         .iter()
-        .filter(|m| !m.variable)
+        // The loads of a variable member are constant, although its stiffness is not here.
+        .filter(|m| !m.variable || m.loads.iter().any(|case| !case.is_empty()))
         .map(|m| {
             let assemble = || -> Result<ElementContribution, EngineError> {
                 let coords = m
@@ -615,10 +642,13 @@ fn assemble_members(
                     }
                 }
                 Ok(ElementContribution {
-                    stiffness: m
-                        .element
-                        .respond(&ctx, &vec![0.0; location.len()], &[])?
-                        .tangent,
+                    stiffness: if m.variable {
+                        engine_linalg::DMat::zeros(location.len(), location.len())?
+                    } else {
+                        m.element
+                            .respond(&ctx, &vec![0.0; location.len()], &[])?
+                            .tangent
+                    },
                     location,
                     mass_lumped: None,
                     mass_consistent: None,
@@ -679,6 +709,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-INPUT-SCALE" => Some("A material or a section has a value that no structure has, almost always because of its units: E below 1e9 Pa, rho above 22600 kg/m³, or an inertia too large for the size of the model. The input is SI: N, m, Pa, and kg. The results are those of the values received."),
         "API-W-LARGE-DISPLACEMENT" => Some("A node moves more than the size of the whole model, so a linear analysis does not describe it. Check the units of E, inertias, and loads, which are Pa, m⁴, and N, and then the supports."),
         "API-W-MASS-PROJECTION" => Some("#86: load-to-mass conversion rejects any negative projection, without tolerance; gravity not aligned with the axes may cause rejection due to rounding."),
+        "API-W-PUSHOVER-STOPPED" => Some("The pushover curve ends before its last target because no equilibrium was found with smaller steps or farther ahead. The results up to there are valid. It is usually the collapse of the structure; otherwise, change step or give hardening to the steel."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
         _ => None,
     }
@@ -824,6 +855,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
                 || b.offsets != [[0.0; 3]; 2]
                 || b.release_i.is_some()
                 || b.release_j.is_some()
+                || b.kind == crate::fibers::KIND
                 || matches!(b.kind.as_str(), "frame2d.winkler" | "frame3d.winkler")
         })
     {

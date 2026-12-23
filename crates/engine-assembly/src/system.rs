@@ -679,11 +679,27 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         residual: &[Real],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Vec<Real>> {
+        let [correction] = self.solve_corrections_with_check(tangent, [residual], check)?;
+        Ok(correction)
+    }
+
+    /// Several reduced right-hand sides with ONE tangent factorization.
+    /// Errors as in [`Self::solve_correction`].
+    pub fn solve_corrections_with_check<const N: usize>(
+        &mut self,
+        tangent: &SymMatrix,
+        residuals: [&[Real]; N],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<[Vec<Real>; N]> {
         check()?;
-        size(tangent.order(), self.n_free_dofs())?;
-        size(residual.len(), self.n_free_dofs())?;
-        finite(residual)?;
-        let rhs = DMat::new(self.n_free_dofs(), 1, residual.to_vec())?;
+        let n = self.n_free_dofs();
+        size(tangent.order(), n)?;
+        for residual in residuals {
+            size(residual.len(), n)?;
+            finite(residual)?;
+        }
+        let rows = (0..n).flat_map(|row| residuals.map(|residual| residual[row]));
+        let rhs = DMat::new(n, N, rows.collect())?;
         let factorization = self
             .backend
             .factorize_with_check(tangent, check)
@@ -691,10 +707,13 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         let solution = factorization
             .solve_with_check(&rhs, check)
             .map_err(|e| self.translate_solver_error(e))?;
-        size(solution.rows(), self.n_free_dofs())?;
-        size(solution.cols(), 1)?;
+        size(solution.rows(), n)?;
+        size(solution.cols(), N)?;
         finite(solution.values())?;
-        Ok(solution.values().to_vec())
+        Ok(std::array::from_fn(|column| {
+            let values = solution.values().iter().skip(column);
+            values.step_by(N).copied().collect()
+        }))
     }
 
     /// Physical global case forces factor F (N/N·m), including supports.

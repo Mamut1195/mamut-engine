@@ -20,6 +20,8 @@ pub struct Results {
     buckling: Option<Buckling>,
     #[serde(default)]
     time_history: Option<TimeHistory>,
+    #[serde(default)]
+    pushover: Option<PushoverCurve>,
     /// Causes of the warnings.
     #[serde(rename = "diagnostics")]
     warnings: Vec<Warning>,
@@ -152,7 +154,39 @@ pub struct MemberResults {
     pub end_forces: Vec<f64>,
     /// Sections along the member.
     pub stations: Vec<Station>,
+    /// The seven computed sections of a fiber member; empty in the others.
+    #[serde(default)]
+    pub sections: Vec<FiberState>,
     extremes: Vec<Extremes>,
+}
+
+/// State of a computed section of a fiber member.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FiberState {
+    /// x/L from the first node.
+    pub position: f64,
+    /// Strain at the member axis, positive in tension.
+    pub axial_strain: f64,
+    /// Curvature, 1/length.
+    pub curvature: f64,
+    /// Axial force that the fibers resist.
+    pub axial_force: f64,
+    /// Moment about local z that the fibers resist.
+    pub moment: f64,
+    /// Least and greatest strain of each material.
+    pub strains: Vec<StrainRange>,
+}
+
+/// Least and greatest strain among the fibers of a material, positive in tension.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StrainRange {
+    /// Name of the material.
+    #[serde(rename = "law")]
+    pub material: String,
+    /// Least strain.
+    pub min: f64,
+    /// Greatest strain.
+    pub max: f64,
 }
 
 /// Internal forces at one section.
@@ -267,6 +301,32 @@ pub struct TimeHistory {
     pub nodes: Vec<NodeHistory>,
     /// The requested members and springs.
     pub members: Vec<MemberHistory>,
+}
+
+/// Resistance curve of a pushover analysis, from the end of gravity.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PushoverCurve {
+    control: Control,
+    /// Points of the curve.
+    pub steps: Vec<PushoverPoint>,
+    /// Why the curve ends before the last target, if it does.
+    pub stopped: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct Control {
+    dof: String,
+}
+
+/// Point of a pushover curve.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PushoverPoint {
+    /// Displacement of the control DOF: length or rad.
+    pub displacement: f64,
+    /// Factor of the lateral case.
+    pub load_factor: f64,
+    /// Sum of the lateral case along the control DOF: the base shear that it causes.
+    pub lateral_force: f64,
 }
 
 /// Instant of the greatest base shear along a motion, without the static loads.
@@ -403,6 +463,12 @@ impl Scale {
             for station in &mut member.stations {
                 six(&mut station.forces, self.force, self.moment);
             }
+            for section in &mut member.sections {
+                // 1/m to 1/length: the inverse of a length.
+                section.curvature = self.length.to_si(section.curvature);
+                section.axial_force = self.force.from_si(section.axial_force);
+                section.moment = self.moment.from_si(section.moment);
+            }
             for extremes in &mut member.extremes {
                 let moment = matches!(extremes.field, Force::T | Force::My | Force::Mz);
                 for extreme in [&mut extremes.min, &mut extremes.max] {
@@ -466,6 +532,15 @@ impl Results {
                 }
             }
         }
+        if let Some(curve) = &mut self.pushover {
+            let turns = curve.control.dof.starts_with('R');
+            for point in &mut curve.steps {
+                if !turns {
+                    point.displacement = scale.length.from_si(point.displacement);
+                }
+                point.lateral_force = scale.action(turns).from_si(point.lateral_force);
+            }
+        }
         for envelope in &mut self.envelopes {
             scale.nodes(&mut envelope.nodes);
             envelope.base_shear = scale.force.from_si(envelope.base_shear);
@@ -498,6 +573,11 @@ impl Results {
     /// Response in time, only after a time history analysis.
     pub fn time_history(&self) -> Option<&TimeHistory> {
         self.time_history.as_ref()
+    }
+
+    /// Resistance curve, only after a pushover analysis.
+    pub fn pushover(&self) -> Option<&PushoverCurve> {
+        self.pushover.as_ref()
     }
 
     /// Warnings as `code: cause`.

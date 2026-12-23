@@ -166,6 +166,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-pushover-column-run",
+      "bytes": 50536,
+      "sha256": "575a45d2a371d0b0a200acf39ddc10c756f9d2d2a9d8b600aa1e6eeab3e29944"
+    },
+    {
+      "name": "input-pushover-column-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-response-spectrum-run",
       "bytes": 3515,
       "sha256": "0421dedb3f299316733eca43189fbf92d81027b73df98775b1853c63734bae20"

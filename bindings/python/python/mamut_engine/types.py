@@ -73,7 +73,7 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']
 
 class InputNode(TypedDict):
     """Campos requeridos del contrato InputNode."""
@@ -104,10 +104,33 @@ class InputParameter(TypedDict):
     name: str
     value: float
 
-class InputSection(TypedDict):
+class InputFiber_patch(TypedDict):
+    """Rectángulo de una sección de fibras, dividido en franjas según y local; m."""
+    law: str
+    y: list[float]
+    z: list[float]
+    strips: int
+
+class InputFiber_bar(TypedDict):
+    """Área en una y local, m² y m, como una capa de armadura."""
+    law: str
+    area: float
+    y: float
+
+class InputFibers(TypedDict, total=False):
+    """Sección de frame2d.fiber; las barras no descuentan el hormigón que ocupan."""
+    patches: list[InputFiber_patch]
+    bars: list[InputFiber_bar]
+    crushing_length: float
+
+class InputSectionRequired(TypedDict):
     """Campos requeridos del contrato InputSection."""
     id: str
     properties: list[InputParameter]
+
+class InputSection(InputSectionRequired, total=False):
+    """Campos opcionales, sin valores físicos implícitos."""
+    fibers: InputFibers
 
 class InputLawRequired(TypedDict):
     """Campos requeridos del contrato InputLaw."""
@@ -116,7 +139,7 @@ class InputLawRequired(TypedDict):
 
 class InputLaw(InputLawRequired, total=False):
     """Selección opcional de ley uniaxial."""
-    kind: Literal["elastic", "steel.bilinear_kinematic", "multilinear_elastic", "elastic.cubic"]
+    kind: Literal["elastic", "steel.bilinear_kinematic", "concrete.parabolic", "multilinear_elastic", "elastic.cubic"]
     points: list[list[float]]
     mode: Literal["both", "compression_only", "tension_only"]
 
@@ -170,7 +193,7 @@ class InputBuckling_options(TypedDict):
     mode_count: int
     reference: InputTerm
 
-InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis"
+InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis"
 
 class InputModelRequired(TypedDict):
     """Campos requeridos del contrato InputModel."""
@@ -328,12 +351,31 @@ class ResultFieldExtremes(TypedDict):
     max: ResultExtreme
     min: ResultExtreme
 
-class ResultMember(TypedDict):
+class ResultStrainRange(TypedDict):
+    """Deformación menor y mayor de las fibras de una ley."""
+    law: str
+    min: float
+    max: float
+
+class ResultSection_state(TypedDict):
+    """Sección calculada de una barra de fibras; curvatura en 1/m."""
+    position: float
+    axial_strain: float
+    curvature: float
+    axial_force: float
+    moment: float
+    strains: list[ResultStrainRange]
+
+class ResultMemberRequired(TypedDict):
     """Campos requeridos del contrato ResultMember."""
     id: ResultId
     end_forces_local: list[float]
     stations: list[ResultStation]
     extremes: list[ResultFieldExtremes]
+
+class ResultMember(ResultMemberRequired, total=False):
+    """Campos opcionales: solo las barras de fibras tienen secciones."""
+    sections: list[ResultSection_state]
 
 class ResultShell_identity(TypedDict):
     """Campos requeridos del contrato ResultShell_identity."""
@@ -453,7 +495,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory']]
+    methods: list[Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover']]
     input_sha256: str | None
     status: Literal['ok', 'invalid', 'unsupported', 'cancelled', 'notConverged', 'unstable', 'warning', 'timeout', 'internalError']
     nodes: list[ResultNodeIdentity]
@@ -473,6 +515,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     geotechnical: ResultSoil_result | ResultConsolidation_result
     buckling: ResultBuckling_result
     time_history: ResultTime_history_result
+    pushover: ResultPushover_result
 
 class VersionInfo(TypedDict):
     """Versión del motor y contratos publicados."""
@@ -829,3 +872,37 @@ class ResultTime_history_result(TypedDict):
     peaks: list[ResultHistory_peak]
     nodes: list[ResultNode_history]
     members: list[ResultMember_history]
+
+class InputPushoverControl(TypedDict):
+    """Desplazamiento que se controla."""
+    node: int
+    dof: InputDof
+
+class InputPushover_options(TypedDict):
+    """Opciones explícitas de pushover; targets y step en m o rad."""
+    gravity: list[InputTerm]
+    lateral: str
+    control: InputPushoverControl
+    targets: list[float]
+    step: float
+    second_order: bool
+    tolerance: float
+    max_iterations: int
+
+class PushoverAnalysis(TypedDict):
+    """Selección explícita del análisis pushover."""
+    method: Literal["pushover"]
+    options: InputPushover_options
+
+class ResultPushover_step(TypedDict):
+    """Punto de la curva; m o rad, y N o N·m."""
+    displacement: float
+    load_factor: float
+    lateral_force: float
+    iterations: int
+
+class ResultPushover_result(TypedDict):
+    """Curva desde el final de la gravedad."""
+    control: InputPushoverControl
+    steps: list[ResultPushover_step]
+    stopped: str | None

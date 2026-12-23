@@ -4,7 +4,8 @@
 //! are additional contributions and must NOT also be included in K_lineal.
 //! Each evaluation uses total u (including constant prescribed displacements) and the history
 //! of the last accepted step. trial_state is committed only upon convergence.
-//! There is no line search, bisection, regularization, or retry.
+//! There is no bisection, regularization, or retry. Corrections are complete unless
+//! [`NewtonOptions::shorten`] asks to cut the ones that overshoot.
 //!
 //! R = λ F − F_int is measured AFTER applying each correction. Δu is the last
 //! applied correction and energy is |ΔuᵀR| with that updated residual.
@@ -52,10 +53,14 @@
 use crate::finite;
 use engine_assembly::{assemble::assemble_vector, LinearSystem};
 use engine_contracts::{
-    CaseRef, Element, ElementCtx, ElementParams, ElementResponse, Status, SystemView,
+    CaseRef, Element, ElementCtx, ElementParams, ElementResponse, MemberLoad, Status, SystemView,
 };
 use engine_core::{ContractId, Dim, DofIndex, EResult, EngineError, Real};
 use engine_linalg::{LinAlgBackend, SymMatrix};
+use std::sync::Arc;
+
+/// Times that one correction is shortened.
+const MAX_CUTS: u32 = 6;
 
 fn invalid(message: &str) -> EngineError {
     EngineError::new("ENG-E-0010", message)
@@ -64,11 +69,12 @@ fn invalid(message: &str) -> EngineError {
 /// Variable element with owned context and global element indices.
 /// Order is node then dofs_per_node; checked against the map when joined.
 pub struct NewtonElement {
-    element: Box<dyn Element>,
+    element: Arc<dyn Element>,
     location: Vec<DofIndex>,
     dim: Dim,
     coords: Vec<[Real; 3]>,
     params: ElementParams,
+    loads: Vec<(CaseRef, Vec<MemberLoad>)>,
 }
 
 impl NewtonElement {
@@ -76,6 +82,15 @@ impl NewtonElement {
     /// ENG-E-0010 for empty contract/sizes; ENG-E-0008 for nonfinite coordinates.
     pub fn new(
         element: Box<dyn Element>,
+        location: Vec<DofIndex>,
+        ctx: &ElementCtx<'_>,
+    ) -> EResult<Self> {
+        Self::shared(Arc::from(element), location, ctx)
+    }
+
+    /// Like [`Self::new`], for an element the caller also keeps.
+    pub fn shared(
+        element: Arc<dyn Element>,
         location: Vec<DofIndex>,
         ctx: &ElementCtx<'_>,
     ) -> EResult<Self> {
@@ -99,16 +114,44 @@ impl NewtonElement {
             dim: ctx.dim,
             coords: ctx.coords.to_vec(),
             params: ctx.params.clone(),
+            loads: Vec::new(),
         })
     }
 
-    fn respond(&self, global: &[Real], state: &[Real]) -> EResult<ElementResponse> {
+    /// Span loads of each case, for elements whose interior depends on them. Their
+    /// equivalent nodal forces still go in the linear system.
+    pub fn with_loads(mut self, loads: Vec<(CaseRef, Vec<MemberLoad>)>) -> Self {
+        self.loads = loads;
+        self
+    }
+
+    /// Loads of the element for a sum of cases with factors.
+    fn acting(&self, cases: &[(CaseRef, Real)]) -> EResult<Vec<MemberLoad>> {
+        let mut out = Vec::new();
+        for (case, factor) in cases {
+            for (_, loads) in self.loads.iter().filter(|(name, _)| name == case) {
+                for load in loads {
+                    out.push(load.scaled(*factor)?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Response and derivative of its force along the loads of `rate`.
+    fn respond(
+        &self,
+        global: &[Real],
+        state: &[Real],
+        cases: &[(CaseRef, Real)],
+        rate: &[(CaseRef, Real)],
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
         let u = self
             .location
             .iter()
             .map(|i| global[i.0 as usize])
             .collect::<Vec<_>>();
-        let response = self.element.respond(
+        let (response, rate) = self.element.respond_loaded(
             &ElementCtx {
                 dim: self.dim,
                 coords: &self.coords,
@@ -116,13 +159,15 @@ impl NewtonElement {
             },
             &u,
             state,
+            &self.acting(cases)?,
+            &self.acting(rate)?,
         )?;
         if response.trial_state.len() != self.element.state_len() {
             return Err(invalid("Newton element: invalid trial history size."));
         }
         finite(&response.trial_state)?;
         finite(response.tangent.values())?;
-        Ok(response)
+        Ok((response, rate))
     }
 }
 
@@ -130,16 +175,18 @@ impl NewtonElement {
 /// Owns the history; evaluations never mutate it. Initial displacement
 /// is the accepted LinearSystem displacement and initial history comes from each element.
 pub struct NewtonSystem<B> {
-    linear: LinearSystem<B>,
+    pub(crate) linear: LinearSystem<B>,
     elements: Vec<NewtonElement>,
-    accepted_states: Vec<Vec<Real>>,
+    pub(crate) accepted_states: Vec<Vec<Real>>,
     accepted_factor: Option<Real>,
 }
 
-struct Evaluation {
-    tangent: SymMatrix,
-    internal: Vec<Real>,
-    states: Vec<Vec<Real>>,
+pub(crate) struct Evaluation {
+    pub tangent: SymMatrix,
+    pub internal: Vec<Real>,
+    /// Derivative of `internal` along the loads of `rate`.
+    pub rate: Vec<Real>,
+    pub states: Vec<Vec<Real>>,
 }
 
 impl<B: LinAlgBackend> NewtonSystem<B> {
@@ -178,7 +225,7 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
             accepted_factor: None,
         };
         let u = result.linear.accepted_displacement().to_vec();
-        result.evaluate(&u, &mut || Ok(()))?;
+        result.evaluate(&u, &[], &[], &mut || Ok(()))?;
         Ok(result)
     }
 
@@ -197,9 +244,11 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         self.accepted_factor
     }
 
-    fn evaluate(
+    pub(crate) fn evaluate(
         &mut self,
         free: &[Real],
+        cases: &[(CaseRef, Real)],
+        rate: &[(CaseRef, Real)],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Evaluation> {
         check()?;
@@ -211,24 +260,27 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
             .zip(&self.accepted_states)
             .map(|(e, state)| {
                 check()?;
-                e.respond(&global, state)
+                e.respond(&global, state, cases, rate)
             })
             .collect::<EResult<Vec<_>>>()?;
-        for (e, response) in self.elements.iter().zip(&responses) {
+        let mut change = vec![0.0; internal.len()];
+        for (e, (response, rate)) in self.elements.iter().zip(&responses) {
             check()?;
             assemble_vector(&mut internal, &e.location, &response.internal_force)?;
+            assemble_vector(&mut change, &e.location, rate)?;
         }
         let blocks = self
             .elements
             .iter()
             .zip(&responses)
-            .map(|(e, r)| (e.location.as_slice(), &r.tangent))
+            .map(|(e, (r, _))| (e.location.as_slice(), &r.tangent))
             .collect::<Vec<_>>();
         let tangent = self.linear.tangent_with_blocks(&blocks)?;
         Ok(Evaluation {
             tangent,
             internal,
-            states: responses.into_iter().map(|r| r.trial_state).collect(),
+            rate: change,
+            states: responses.into_iter().map(|(r, _)| r.trial_state).collect(),
         })
     }
 }
@@ -251,6 +303,9 @@ pub struct NewtonOptions {
     pub displacement_scale: Real,
     /// Positive SI work scale, chosen by the caller.
     pub energy_scale: Real,
+    /// Shortens a correction whose unbalanced forces oppose it more than the initial ones
+    /// drove it. For elements that crack or crush, whose stiffness drops at once.
+    pub shorten: bool,
 }
 
 impl Default for NewtonOptions {
@@ -263,6 +318,7 @@ impl Default for NewtonOptions {
             force_scale: 1.0,
             displacement_scale: 1.0,
             energy_scale: 1.0,
+            shorten: false,
         }
     }
 }
@@ -395,21 +451,36 @@ impl StaticNewton {
             check()?;
             let force = system.linear.global_force(case, factor)?;
             let mut u = system.linear.accepted_displacement().to_vec();
-            let mut evaluation = system.evaluate(&u, check)?;
+            let cases = [(case.clone(), factor)];
+            let mut evaluation = system.evaluate(&u, &cases, &[], check)?;
             let mut residual = free_residual(system, &force, &evaluation.internal)?;
             for iteration in 1..=options.max_iterations {
                 check()?;
-                let delta = system.linear.solve_correction_with_check(
+                let mut delta = system.linear.solve_correction_with_check(
                     &evaluation.tangent,
                     &residual,
                     check,
                 )?;
-                for (value, correction) in u.iter_mut().zip(&delta) {
-                    *value += correction;
+                let first = work(&delta, &residual)?.abs();
+                let (from, full, mut part) = (u.clone(), delta.clone(), 1.0);
+                for cut in 0..=MAX_CUTS {
+                    for ((value, from), correction) in u.iter_mut().zip(&from).zip(&delta) {
+                        *value = from + correction;
+                    }
+                    finite(&u)?;
+                    evaluation = system.evaluate(&u, &cases, &[], check)?;
+                    residual = free_residual(system, &force, &evaluation.internal)?;
+                    if !options.shorten || cut == MAX_CUTS {
+                        break;
+                    }
+                    let after = work(&full, &residual)?;
+                    if after >= -first {
+                        break;
+                    }
+                    // Zero of the line between the start and here, with a floor.
+                    part *= (first / (first - after)).max(0.1);
+                    delta = full.iter().map(|d| part * d).collect();
                 }
-                finite(&u)?;
-                evaluation = system.evaluate(&u, check)?;
-                residual = free_residual(system, &force, &evaluation.internal)?;
                 let report = report(factor, iteration, &residual, &delta, options)?;
                 if report.converged {
                     check()?;
@@ -445,7 +516,7 @@ impl StaticNewton {
     }
 }
 
-fn free_residual<B: LinAlgBackend>(
+pub(crate) fn free_residual<B: LinAlgBackend>(
     system: &NewtonSystem<B>,
     force: &[Real],
     internal: &[Real],
@@ -461,6 +532,17 @@ fn free_residual<B: LinAlgBackend>(
     Ok(result)
 }
 
+fn work(delta: &[Real], residual: &[Real]) -> EResult<Real> {
+    let mut work = 0.0;
+    for (&d, &r) in delta.iter().zip(residual) {
+        let term = d * r;
+        finite(&[term])?;
+        work += term;
+        finite(&[work])?;
+    }
+    Ok(work)
+}
+
 fn report(
     factor: Real,
     iterations: u32,
@@ -469,16 +551,9 @@ fn report(
     options: NewtonOptions,
 ) -> EResult<NewtonStepReport> {
     let norm = |v: &[Real]| v.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    let mut work = 0.0;
-    for (&d, &r) in delta.iter().zip(residual) {
-        let term = d * r;
-        finite(&[term])?;
-        work += term;
-        finite(&[work])?;
-    }
     let force_norm = norm(residual);
     let displacement_norm = norm(delta);
-    let energy_norm = work.abs();
+    let energy_norm = work(delta, residual)?.abs();
     let relative_force_norm = force_norm / options.force_scale;
     let relative_displacement_norm = displacement_norm / options.displacement_scale;
     let relative_energy_norm = energy_norm / options.energy_scale;

@@ -110,6 +110,7 @@ fn solve(loads: Vec<DofValue>, force_scale: f64) -> NewtonResults {
             force_scale,
             displacement_scale: 1.0,
             energy_scale: 1.0,
+            shorten: false,
         },
     )
     .expect("corrida")

@@ -18,6 +18,7 @@
 //! `spring.nonlinear` is accepted only with `nonlinearStatic`.
 
 mod analysis;
+mod fibers;
 mod shells;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,9 +44,10 @@ const LOAD_PAIRS: [(&str, &str); 6] = [
     ("My", "Ry"),
     ("Mz", "Rz"),
 ];
-const KINDS: [&str; 4] = [
+const KINDS: [&str; 5] = [
     "elastic",
     "steel.bilinear_kinematic",
+    "concrete.parabolic",
     "multilinear_elastic",
     "elastic.cubic",
 ];
@@ -480,7 +482,11 @@ fn parse_sections(table: Option<&toml::Table>) -> Result<Vec<Named>, Failure> {
         let properties = as_table(value, &pointer)?;
         let mut names = BTreeSet::new();
         let mut pairs = Vec::new();
+        let fibers = fibers::parse(properties, &pointer)?;
         for (key, property) in properties {
+            if fibers::KEYWORDS.contains(&key.as_str()) {
+                continue;
+            }
             check_text_len(key, &pointer)?;
             if !names.insert(key.clone()) {
                 return Err(Failure::validation(
@@ -496,10 +502,14 @@ fn parse_sections(table: Option<&toml::Table>) -> Result<Vec<Named>, Failure> {
             .into_iter()
             .map(|(name, value)| json!({"name": name, "value": value}))
             .collect::<Vec<_>>();
+        let mut body = json!({"id": name, "properties": properties});
+        if let Some(fibers) = fibers {
+            body["fibers"] = fibers;
+        }
         sections.push(Named {
             name: name.clone(),
             names,
-            body: json!({"id": name, "properties": properties}),
+            body,
         });
     }
     sections.sort_by(|left, right| left.name.as_bytes().cmp(right.name.as_bytes()));
@@ -655,7 +665,14 @@ fn parse_members(
         let from = required_u32(table, "from", &pointer)?;
         let to = required_u32(table, "to", &pointer)?;
         let section = required_text(table, "section", &pointer)?;
-        let law = required_text(table, "law", &pointer)?;
+        // The laws of a fiber member are in its section.
+        let fiber =
+            matches!(table.get("element"), Some(Toml::String(kind)) if kind == fibers::KIND);
+        let law = if fiber && !table.contains_key("law") {
+            String::new()
+        } else {
+            required_text(table, "law", &pointer)?
+        };
         if !dims.contains_key(&from) || !dims.contains_key(&to) {
             return Err(Failure::validation(
                 Some(pointer),
@@ -668,13 +685,14 @@ fn parse_members(
                 "A reference does not exist.",
             ));
         };
-        let Some(parameters) = law_names.get(law.as_str()) else {
+        let parameters = law_names.get(law.as_str());
+        if parameters.is_none() && !law.is_empty() {
             return Err(Failure::validation(
                 Some(pointer.clone()),
                 "A reference does not exist.",
             ));
-        };
-        if properties.intersection(parameters).next().is_some() {
+        }
+        if parameters.is_some_and(|p| properties.intersection(p).next().is_some()) {
             return Err(Failure::validation(
                 Some("/laws".to_string()),
                 "A section property collides with a law parameter.",
@@ -2334,10 +2352,13 @@ fn write_nodes(out: &mut Out, items: &[Json]) -> Result<(), Failure> {
 fn write_sections(out: &mut Out, items: &[Json]) -> Result<(), Failure> {
     let mut sections = section_records(items)?;
     sections.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
-    for (name, properties) in sections {
+    for (name, properties, fibers) in sections {
         out.header_named("sections", &name);
         for (key, value) in properties {
             out.entry(&key, &format_f64(value)?);
+        }
+        if let Some(fibers) = fibers {
+            fibers::write(out, &name, fibers, "/model/sections")?;
         }
     }
     Ok(())
@@ -2412,7 +2433,11 @@ fn write_members(
         }
         let endpoints = member_nodes(member, &pointer)?;
         let section = json_text_field(member, "section", &pointer)?;
-        let law = json_text_field(member, "law", &pointer)?;
+        let fiber = member.get("element").and_then(Json::as_str) == Some(fibers::KIND);
+        let law = match member.get("law").and_then(Json::as_str) {
+            Some("") if fiber => String::new(),
+            _ => json_text_field(member, "law", &pointer)?,
+        };
         if !dims.contains_key(&endpoints[0]) || !dims.contains_key(&endpoints[1]) {
             return Err(Failure::validation(
                 Some(pointer),
@@ -2425,13 +2450,14 @@ fn write_members(
                 "A reference does not exist.",
             ));
         };
-        let Some(parameters) = law_names.get(law.as_str()) else {
+        let parameters = law_names.get(law.as_str());
+        if parameters.is_none() && !law.is_empty() {
             return Err(Failure::validation(
                 Some(pointer),
                 "A reference does not exist.",
             ));
-        };
-        if properties.intersection(parameters).next().is_some() {
+        }
+        if parameters.is_some_and(|p| properties.intersection(p).next().is_some()) {
             return Err(Failure::validation(
                 Some("/model/laws".to_string()),
                 "A section property collides with a law parameter.",
@@ -2442,7 +2468,9 @@ fn write_members(
         out.entry("from", &endpoints[0].to_string());
         out.entry("to", &endpoints[1].to_string());
         out.entry("section", &quoted(&section));
-        out.entry("law", &quoted(&law));
+        if !law.is_empty() {
+            out.entry("law", &quoted(&law));
+        }
         if let Some(element) = member.get("element") {
             let Some(element) = element.as_str() else {
                 return Err(Failure::validation(
@@ -3003,15 +3031,15 @@ fn write_combinations(
 }
 
 type SectionProperty = (String, f64);
-type SectionRecord = (String, Vec<SectionProperty>);
+type SectionRecord<'a> = (String, Vec<SectionProperty>, Option<&'a Json>);
 
-fn section_records(items: &[Json]) -> Result<Vec<SectionRecord>, Failure> {
+fn section_records(items: &[Json]) -> Result<Vec<SectionRecord<'_>>, Failure> {
     let mut records = Vec::new();
     let mut seen = BTreeSet::new();
     for (index, item) in items.iter().enumerate() {
         let pointer = format!("/model/sections/{index}");
         let section = as_object(item, &pointer)?;
-        reject_json_keys(section, &["id", "properties"], &pointer)?;
+        reject_json_keys(section, &["id", "properties", "fibers"], &pointer)?;
         let id = json_text_field(section, "id", &pointer)?;
         if !seen.insert(id.clone()) {
             return Err(Failure::validation(
@@ -3025,7 +3053,17 @@ fn section_records(items: &[Json]) -> Result<Vec<SectionRecord>, Failure> {
             })?,
             &pointer,
         )?;
-        records.push((id, pairs));
+        // Those names describe the fibers in TOML.
+        if pairs
+            .iter()
+            .any(|(name, _)| fibers::KEYWORDS.contains(&name.as_str()))
+        {
+            return Err(Failure::validation(
+                Some(pointer),
+                "A value is not an allowed choice.",
+            ));
+        }
+        records.push((id, pairs, section.get("fibers")));
     }
     Ok(records)
 }
@@ -4982,11 +5020,11 @@ mod tests {
         );
         assert_eq!(
             cause("[options]\nallow_experimental = true\n[[cases]]\nname = \"P\"\n[combinations.C]\nP = 1\n[analysis]\nmethod = \"nonlinearStatic\"\ncase = \"P\"\nload_factors = [1]\ntolerance = 1e-8\nmax_iterations = 2\nforce_scale = 1\n"),
-            "Nonlinear static does not allow combinations or diaphragms."
+            "A nonlinear analysis does not allow combinations or diaphragms."
         );
         assert_eq!(
             cause("[[nodes]]\nid = 1\nx = 0\ny = 0\nz = 0\ndim = \"D2\"\ndofs = [\"Ux\"]\n[[diaphragms]]\nmaster = 1\nslaves = [1]\n[options]\nallow_experimental = true\n[[cases]]\nname = \"P\"\n[analysis]\nmethod = \"nonlinearStatic\"\ncase = \"P\"\nload_factors = [1]\ntolerance = 1e-8\nmax_iterations = 2\nforce_scale = 1\n"),
-            "Nonlinear static does not allow combinations or diaphragms."
+            "A nonlinear analysis does not allow combinations or diaphragms."
         );
         assert_eq!(
             cause("[options]\nallow_experimental = true\n[[nodes]]\nid = 1\nx = 0\ny = 0\nz = 0\ndim = \"D2\"\ndofs = [\"Ux\"]\n[[cases]]\nname = \"P\"\n[[springs]]\nid = 3\nnodes = [1]\nkind = \"spring.nonlinear\"\ndof = \"Ux\"\nk = 1\nlaw = \"L\"\n[analysis]\nmethod = \"nonlinearStatic\"\ncase = \"P\"\nload_factors = [1]\ntolerance = 1e-8\nmax_iterations = 2\nforce_scale = 1\n"),
@@ -5788,6 +5826,103 @@ accelerations = [0, 0, 1]
         )
     }
 
+    #[test]
+    fn pushover_of_fibers_round_trip_runs_with_the_same_curve() {
+        let source = r#"
+format = "mamut-toml/1"
+units = "SI"
+[options]
+allow_experimental = true
+[defaults]
+dim = "D2"
+dofs = ["Ux", "Uy", "Rz"]
+[[nodes]]
+id = 1
+x = 0
+y = 0
+z = 0
+[[nodes]]
+id = 2
+x = 0
+y = 3
+z = 0
+[[members]]
+id = 1
+from = 1
+to = 2
+section = "s"
+law = ""
+element = "frame2d.fiber"
+[sections.s]
+[[sections.s.patches]]
+law = "c"
+y = [-0.2, 0.2]
+z = [-0.15, 0.15]
+strips = 10
+[[sections.s.bars]]
+law = "a"
+area = 1e-3
+y = -0.15
+[[sections.s.bars]]
+law = "a"
+area = 2e-3
+y = 0.15
+[laws.c]
+kind = "concrete.parabolic"
+fc = 28e6
+ec0 = 0.002
+fcu = 5.6e6
+ecu = 0.008
+[laws.a]
+kind = "steel.bilinear_kinematic"
+E = 200e9
+fy = 420e6
+b = 0.01
+[[supports]]
+id = "a"
+node = 1
+restrained = ["Ux", "Uy", "Rz"]
+[[cases]]
+name = "G"
+[[cases.loads]]
+node = 2
+Fy = -2e5
+[[cases]]
+name = "H"
+[[cases.loads]]
+node = 2
+Fx = 1e3
+[analysis]
+method = "pushover"
+lateral = "H"
+control = { node = 2, dof = "Ux" }
+targets = [0.02, -0.02]
+step = 0.01
+second_order = true
+tolerance = 1e-8
+max_iterations = 25
+[[analysis.gravity]]
+case = "G"
+factor = 1.2
+"#;
+        let json = toml_to_json(source).unwrap();
+        let again = toml_to_json(&json_to_toml(json.trim()).unwrap()).unwrap();
+        let first: Json = serde_json::from_str(json.trim()).unwrap();
+        let second: Json = serde_json::from_str(again.trim()).unwrap();
+        assert_eq!(first["analyses"], second["analyses"]);
+        assert_eq!(first["model"], second["model"]);
+        let fibers = &first["model"]["sections"][0]["fibers"];
+        assert_eq!(fibers["patches"][0]["z"], json!([-0.15, 0.15]));
+        assert_eq!(fibers["bars"][1]["area"], json!(2e-3));
+        let outcome = engine_api::run(json.trim(), &engine_api::CancelToken::new(), |_| {});
+        let document: Json = serde_json::from_str(&outcome.document).unwrap();
+        let steps = &document["pushover"]["steps"];
+        assert_eq!(steps.as_array().map(Vec::len), Some(7), "{document}");
+        // Unequal bars: the two directions do not resist the same.
+        let resists = |i: usize| steps[i]["lateral_force"].as_f64().unwrap();
+        assert!(resists(2) > 0.0 && resists(6) < 0.0);
+        assert!((resists(2) + resists(6)).abs() > 1e3);
+    }
     #[test]
     fn uniform_temperature_round_trip_recovers_the_fixed_end_axial() {
         let json = toml_to_json(&restrained_truss()).unwrap();

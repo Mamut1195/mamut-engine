@@ -146,7 +146,7 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
     ) {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Shells: nonlinearStatic is not supported.",
+            "Shells: nonlinearStatic and pushover are not supported.",
         ));
     }
     if let Some(s) = e.shells.iter().find(|s| !ids.insert(s.id)) {

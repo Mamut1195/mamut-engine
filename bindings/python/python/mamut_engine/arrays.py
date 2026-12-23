@@ -20,6 +20,7 @@ ELEMENT_DOFS = {
     "frame2d.euler_elastic": ("Ux", "Uy", "Rz"),
     "frame3d.euler_elastic": DOFS,
     "frame2d.winkler": ("Ux", "Uy", "Rz"),
+    "frame2d.fiber": ("Ux", "Uy", "Rz"),
     "frame3d.winkler": DOFS,
     "truss2d.linear": ("Ux", "Uy"),
     "truss3d.linear": ("Ux", "Uy", "Uz"),
@@ -183,6 +184,16 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
                                              LOCAL_FIELDS, FORCE_UNITS, "local")
             matrices["positions"] = table(positions, station_ids, station_indices,
                                           ("x/L",), ("1",), "local")
+        if any("sections" in member for member in members):
+            # row_indices: las siete secciones calculadas de cada barra de fibras.
+            states = [(m["id"], index, s) for m in members
+                      for index, s in enumerate(m.get("sections", []))]
+            matrices["fiber_sections"] = table(
+                [[s["position"], s["axial_strain"], s["curvature"], s["axial_force"],
+                  s["moment"]] for _, _, s in states],
+                [i for i, _, _ in states], [index for _, index, _ in states],
+                ("x/L", "axial_strain", "curvature", "N", "Mz"),
+                ("1", "1", "1/m", "N", "N*m"), "local")
         if "shells" in data:
             # row_indices: 0 es el centro y 1 a 4 las esquinas, en el orden de los nudos.
             points = [(shell["id"], index, point) for shell in data["shells"]
@@ -231,4 +242,13 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
                                    "global"),
             **end_forces({m["id"]: m["end_forces_local"] for m in history["members"]}),
         }))
+    curve = raw.get("pushover")
+    if curve:
+        steps = curve["steps"]
+        turns = curve["control"]["dof"][0] == "R"
+        blocks.append(ResultBlock(("pushover",), {"curve": table(
+            [[s["displacement"], s["load_factor"], s["lateral_force"]] for s in steps],
+            [curve["control"]["node"]] * len(steps), list(range(len(steps))),
+            ("displacement", "load_factor", "lateral_force"),
+            ("rad", "1", "N*m") if turns else ("m", "1", "N"), "global")}))
     return ArrayResults(document, tuple(blocks))

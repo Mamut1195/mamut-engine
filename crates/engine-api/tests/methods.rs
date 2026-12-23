@@ -92,7 +92,7 @@ fn ascii_keys(value: &Value) {
 fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
     let a = capabilities();
     let descriptors = method_descriptors().unwrap();
-    assert_eq!(descriptors.len(), 10);
+    assert_eq!(descriptors.len(), 11);
     let ids: Vec<_> = descriptors
         .iter()
         .map(|d| d.workflow.method_id.as_str())
@@ -107,6 +107,7 @@ fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
             "modal",
             "nonlinearStatic",
             "pDelta",
+            "pushover",
             "responseSpectrum",
             "soilProfile",
             "timeHistory"
@@ -222,6 +223,7 @@ fn sfc010_experimental_methods_require_explicit_job_opt_in() {
         ("responseSpectrum", MethodStatus::Validated),
         ("soilProfile", MethodStatus::Experimental),
         ("timeHistory", MethodStatus::Experimental),
+        ("pushover", MethodStatus::Experimental),
     ] {
         let descriptor = method_descriptors()
             .unwrap()

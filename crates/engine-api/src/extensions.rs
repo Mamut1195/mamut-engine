@@ -7,7 +7,8 @@ use engine_contracts::{Element, UniaxialLaw};
 use engine_core::{Dim, EResult, EngineError, NodeId};
 use engine_elements_spring::{LinearSpring, NonlinearSpring, SpringAxes, SpringConnection};
 use engine_laws::uniaxial::{
-    CubicElastic, Elastic, MultilinearElastic, MultilinearMode, SteelBilinearKinematic,
+    CubicElastic, Elastic, MultilinearElastic, MultilinearMode, ParabolicConcrete,
+    ParabolicConcreteParams, SteelBilinearKinematic,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 use std::{collections::BTreeSet, sync::Arc};
@@ -84,6 +85,18 @@ const LAWS: &[LawEntry] = &[
                 law.number("fy")?,
                 law.number("b")?,
             )?))
+        },
+    },
+    LawEntry {
+        kind: "concrete.parabolic",
+        parameters: &["fc", "ec0", "fcu", "ecu"],
+        build: |law| {
+            Ok(Arc::new(ParabolicConcrete::new(ParabolicConcreteParams {
+                fc: law.number("fc")?,
+                ec0: law.number("ec0")?,
+                fcu: law.number("fcu")?,
+                ecu: law.number("ecu")?,
+            })?))
         },
     },
     LawEntry {
@@ -319,6 +332,7 @@ impl Newton {
             energy_tolerance: self.energy_tolerance,
             displacement_scale: self.displacement_scale.unwrap_or(1.0),
             energy_scale: self.energy_scale.unwrap_or(1.0),
+            ..Default::default()
         })
     }
 }
@@ -351,6 +365,11 @@ fn result_rows(e: &Execution) -> usize {
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
         Some(Analysis::Spectrum { options }) => modes(options.0.mode_count),
         Some(Analysis::Buckling { options }) => modes(options.0.mode_count),
+        // Gravity, peak, and final states.
+        Some(Analysis::Pushover { options }) => {
+            let points = crate::run::pushover::points(&options.0);
+            (3 * (nodes + elements(e))).max(points as usize)
+        }
         Some(Analysis::TimeHistory { options }) => {
             let o = &options.0;
             let steps = o.motions.first().map_or(0, |m| m.0.accelerations.len());
@@ -364,6 +383,7 @@ fn result_rows(e: &Execution) -> usize {
 
 pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let method = e.methods.first().copied().unwrap_or("");
+    let nonlinear = matches!(method, "nonlinearStatic" | "pushover");
     if elements(e) > crate::MAX_MEMBERS {
         return Err(invalid(&format!(
             "Maximum of {} members, springs, and shells in total.",
@@ -384,10 +404,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 "Duplicate member/spring ID.",
             ));
         }
-        if s.kind == "spring.nonlinear" && method != "nonlinearStatic" {
+        if s.kind == "spring.nonlinear" && !nonlinear {
             return Err(EngineError::new(
                 "ENG-E-0013",
-                "spring.nonlinear requires nonlinearStatic.",
+                "spring.nonlinear requires nonlinearStatic or pushover.",
             ));
         }
         s.build(e).map_err(|mut error| {
@@ -410,12 +430,25 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             l.build()?;
         }
     }
+    for (id, fibers) in &e.fibers {
+        fibers.bar(&e.laws, false, 1.0).map_err(|mut error| {
+            error.message = format!("Section {id}: {}", error.message);
+            error
+        })?;
+    }
     for (member, beam) in e.model.members.iter().zip(&e.elements) {
-        if let Some(law) = e.laws.iter().find(|l| l.name == member.law) {
+        if beam.kind == crate::fibers::KIND {
+            if !nonlinear {
+                return Err(EngineError::new(
+                    "ENG-E-0013",
+                    "frame2d.fiber requires nonlinearStatic or pushover.",
+                ));
+            }
+        } else if let Some(law) = e.laws.iter().find(|l| l.name == member.law) {
             if !law.kind.is_empty() && law.kind != "elastic" {
                 return Err(EngineError::new(
                     "ENG-E-0013",
-                    "Beams require an elastic law; nonlinear laws are connected to springs.",
+                    "Beams require an elastic law; nonlinear laws go in springs or fiber sections.",
                 ));
             }
         }
@@ -438,6 +471,9 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 "Rigid offsets need a frame: a truss end cannot turn its arm.",
             ));
         }
+    }
+    if let Some(Analysis::Pushover { options: Object(o) }) = e.analyses.first() {
+        crate::run::pushover::validate(e, o)?;
     }
     if let Some(Analysis::Nonlinear { options: Object(o) }) = e.analyses.first() {
         o.options()?;

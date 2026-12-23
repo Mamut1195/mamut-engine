@@ -7,6 +7,7 @@
 
 mod analysis_input;
 mod extensions;
+mod fibers;
 mod geo_input;
 /// Embedded translations shared by all public wrappers.
 pub mod i18n;
@@ -34,9 +35,9 @@ pub use limits::{
 };
 pub use query::ResultQuery;
 pub use results::{
-    BucklingMode, CaseResults, CombinationResults, Envelope, Force, HistoryPeak, MemberHistory,
-    MemberResults, Mode, NodeHistory, NodeResults, Participation, Results, ShellPoint,
-    ShellResults, Station, TimeHistory,
+    BucklingMode, CaseResults, CombinationResults, Envelope, FiberState, Force, HistoryPeak,
+    MemberHistory, MemberResults, Mode, NodeHistory, NodeResults, Participation, PushoverCurve,
+    PushoverPoint, Results, ShellPoint, ShellResults, Station, StrainRange, TimeHistory,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
@@ -45,7 +46,10 @@ pub use run::{
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
-pub use structure::{GroundMotion, MemberOptions, Spectrum, Structure, TimeHistoryOptions};
+pub use structure::{
+    FiberBar, FiberPatch, GroundMotion, MemberOptions, PushoverOptions, Spectrum, Structure,
+    TimeHistoryOptions,
+};
 
 use engine_core::{EntityRef, Severity};
 use serde::Serialize;
@@ -177,7 +181,8 @@ pub fn version() -> Value {
         "contracts": ["engine-input/1", "results/1"]})
 }
 
-/// Actual capabilities: static, P-Delta, modal, spectrum, time history, linear buckling, and combinations.
+/// Actual capabilities: static, P-Delta, modal, spectrum, time history, pushover, linear buckling,
+/// and combinations.
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. nonlinearStatic, soilProfile, and

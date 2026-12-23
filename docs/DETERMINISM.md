@@ -400,6 +400,9 @@ includes springs and elastic foundations; `spectrum-log-cqc` and `spectrum-incli
 in the last digit. `time-history` gains static loads, a spring, member histories, and the
 instant of the peak. The other 17 hashes remain identical.
 
+MAM-1055, 2026-12-23: `pushover-column` is added and the other 20 hashes remain
+identical. Same versions and checks as MAM-67, now with 21 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -421,6 +424,7 @@ native/wasm and debug/release:
 | frame3d-sparse-modal | `0969bafaa4bc1e7e6eb5a8baf1c1de25fb0f679f563e70d6091b82bbd947a0d4` |
 | shell-wall-slab | `0c5aecd7f734bb7f2ca75a29b599f364ac4e251d4a2b8c165acd8e9cfc6a4779` |
 | time-history | `094ba57f849e0718806e1d740b3cb4911a7b0c99f649e275e5f6f01cb0a9a2d5` |
+| pushover-column | `72f7234fa4a63878edf3df947234836807cc474d41ec09b31f6cf13add50290f` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

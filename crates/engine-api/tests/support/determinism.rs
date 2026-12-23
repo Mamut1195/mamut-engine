@@ -88,6 +88,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "time-history",
         include_str!("../../fixtures/input/valid/time-history.json"),
     ),
+    (
+        "pushover-column",
+        include_str!("../../fixtures/input/valid/pushover-column.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

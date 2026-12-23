@@ -287,6 +287,44 @@ class StructureTest(unittest.TestCase):
         self.assertEqual((forces.row_ids[50], forces.row_indices[50 + step]), (2, step))
         self.assertEqual(tuple(forces.values[step]), history.member(1).end_forces[step])
 
+    def test_pushover_balances_the_overturning_and_reads_in_other_units(self):
+        # Voladizo de acero totalmente plástico: H L + P d = fy b h²/4 - P²/(4 b fy).
+        side, height, fy, axial, sway = 0.1, 3.0, 250e6, 2e5, 0.2
+        curves = []
+        for units, meter, newton in (("SI", 1, 1), ("N-mm", 1000, 1), ("kN-m", 1, 1e-3)):
+            s = engine.Structure(dim=2, units=units)
+            half = side / 2 * meter
+            s.steel("m", E="200 GPa", fy=fy * newton / meter**2, b=0)
+            s.fiber_section("s", patches=[("m", (-half, half), (-half, half), 40)],
+                            crushing_length="20 cm")
+            zone = s._document({})["model"]["sections"][0]["fibers"]["crushing_length"]
+            self.close(zone, 0.2)
+            s.node(0, (0, 0))
+            s.fixed(0)
+            for i in range(1, 9):
+                s.node(i, (0, height * meter * i / 8))
+                s.fiber_member(i, (i - 1, i), "s")
+            s.node_load("P", 8, fy=-axial * newton)
+            s.node_load("H", 8, fx=1000 * newton)
+            s.allow_experimental()
+            r = s.pushover("H", (8, "Ux"), [sway * meter], step="1 cm", gravity=["P"])
+            last = r.pushover.steps[-1]
+            self.assertIsNone(r.pushover.stopped)
+            self.close(last.displacement, sway * meter)
+            plastic = fy * side**3 / 4 - axial**2 / (4 * side * fy)
+            base = last.lateral_force / newton * height + axial * sway
+            self.assertAlmostEqual(base / plastic, 1, delta=0.02)
+            section = r.case("final").member(1).sections[0]
+            least, greatest = section.strains["m"]
+            self.close(abs(section.curvature) * side * meter * 39 / 40, greatest - least)
+            self.assertAlmostEqual(section.axial_force / newton / -axial, 1, delta=0.01)
+            self.assertAlmostEqual(abs(section.moment) / newton / meter / plastic, 1, delta=0.03)
+            curves.append(r)
+        block = curves[1].to_arrays().blocks[-1]
+        self.assertEqual((block.path, block.matrices["curve"].shape), (("pushover",), (21, 3)))
+        table = curves[1].to_arrays().blocks[0].matrices["fiber_sections"]
+        self.assertEqual((table.shape, table.row_ids[7], table.row_indices[13]), ((56, 5), 2, 6))
+
     def test_errors_keep_the_engine_code(self):
         s = engine.Structure(dim=2)
         s.node(1, (0, 0))

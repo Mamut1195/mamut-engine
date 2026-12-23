@@ -1,0 +1,270 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D2",
+        "coordinates": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D2",
+        "coordinates": [
+          0.0,
+          0.75,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D2",
+        "coordinates": [
+          0.0,
+          1.5,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D2",
+        "coordinates": [
+          0.0,
+          2.25,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 5,
+        "dim": "D2",
+        "coordinates": [
+          0.0,
+          3.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "columna",
+        "law": "",
+        "element": "frame2d.fiber"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "columna",
+        "law": "",
+        "element": "frame2d.fiber"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          3,
+          4
+        ],
+        "section": "columna",
+        "law": "",
+        "element": "frame2d.fiber"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          4,
+          5
+        ],
+        "section": "columna",
+        "law": "",
+        "element": "frame2d.fiber"
+      }
+    ],
+    "sections": [
+      {
+        "id": "columna",
+        "properties": [],
+        "fibers": {
+          "patches": [
+            {
+              "law": "hormigon",
+              "y": [
+                -0.2,
+                0.2
+              ],
+              "z": [
+                -0.2,
+                0.2
+              ],
+              "strips": 20
+            }
+          ],
+          "bars": [
+            {
+              "law": "acero",
+              "area": 0.0012,
+              "y": -0.15
+            },
+            {
+              "law": "acero",
+              "area": 0.0012,
+              "y": 0.15
+            }
+          ],
+          "crushing_length": 0.5
+        }
+      }
+    ],
+    "laws": [
+      {
+        "name": "hormigon",
+        "kind": "concrete.parabolic",
+        "parameters": [
+          {
+            "name": "fc",
+            "value": 28000000.0
+          },
+          {
+            "name": "ec0",
+            "value": 0.002
+          },
+          {
+            "name": "fcu",
+            "value": 5600000.0
+          },
+          {
+            "name": "ecu",
+            "value": 0.008
+          }
+        ]
+      },
+      {
+        "name": "acero",
+        "kind": "steel.bilinear_kinematic",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000.0
+          },
+          {
+            "name": "fy",
+            "value": 420000000.0
+          },
+          {
+            "name": "b",
+            "value": 0.01
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "base",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "gravedad",
+      "loads": [
+        {
+          "node": 5,
+          "values": [
+            {
+              "dof": "Uy",
+              "value": -400000.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lateral",
+      "loads": [
+        {
+          "node": 5,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 1000.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "pushover",
+      "options": {
+        "gravity": [
+          {
+            "case": "gravedad",
+            "factor": 1.0
+          }
+        ],
+        "lateral": "lateral",
+        "control": {
+          "node": 5,
+          "dof": "Ux"
+        },
+        "targets": [
+          0.03,
+          -0.03
+        ],
+        "step": 0.005,
+        "second_order": true,
+        "tolerance": 1e-08,
+        "max_iterations": 25
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

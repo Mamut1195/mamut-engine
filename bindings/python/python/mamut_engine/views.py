@@ -3,13 +3,14 @@
 Los valores salen en las unidades de los resultados; data es el documento, en SI."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 from typing import Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
     ResultBuckling_mode, ResultCase, ResultEnvelope, ResultHistory_peak, ResultMember,
-    ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultShell,
-    ResultTime_history_result,
+    ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
+    ResultPushover_result, ResultSection_state, ResultShell, ResultTime_history_result,
 )
 from .units import Quantity, Units
 
@@ -113,6 +114,44 @@ class NodeResults(_View[ResultNode]):
         return self.data["displacements"][5]
 
 
+class FiberState(_View[ResultSection_state]):
+    """Estado de una sección calculada de una barra de fibras; tracción positiva."""
+
+    __slots__ = ()
+
+    @property
+    def position(self) -> float:
+        """x/L desde el primer nudo."""
+        return self.data["position"]
+
+    @property
+    def axial_strain(self) -> float:
+        """Deformación en el eje de la barra."""
+        return self.data["axial_strain"]
+
+    @property
+    def curvature(self) -> float:
+        """Curvatura, 1/longitud."""
+        value = self.data["curvature"]
+        # De 1/m a 1/longitud: la inversa de una longitud.
+        return value if self._scale is None else self._scale.units.to_si(value, "length")
+
+    @property
+    def axial_force(self) -> float:
+        """Axil que resisten las fibras."""
+        return self._value(self.data["axial_force"], "force")
+
+    @property
+    def moment(self) -> float:
+        """Momento según z local que resisten las fibras."""
+        return self._value(self.data["moment"], "moment")
+
+    @property
+    def strains(self) -> dict[str, tuple[float, float]]:
+        """Deformación menor y mayor de cada material, por su nombre."""
+        return {s["law"]: (s["min"], s["max"]) for s in self.data["strains"]}
+
+
 class MemberResults(_View[ResultMember]):
     """Fuerzas internas de una barra o un resorte, en sus ejes locales."""
 
@@ -134,6 +173,11 @@ class MemberResults(_View[ResultMember]):
         """Secciones: (x/L, (N, Vy, Vz, T, My, Mz))."""
         return [(s["position"], _values(self._scale, s["forces_local"], _ACTION))
                 for s in self.data["stations"]]
+
+    @property
+    def sections(self) -> list[FiberState]:
+        """Las siete secciones calculadas de una barra de fibras; vacía en las demás."""
+        return [FiberState(s, self._scale) for s in self.data.get("sections", [])]
 
     def range(self, force: Force) -> tuple[float, float]:
         """Mínimo y máximo de "N", "Vy", "Vz", "T", "My" o "Mz" a lo largo de la barra."""
@@ -381,3 +425,36 @@ class TimeHistory(_View[ResultTime_history_result]):
             if member["id"] == id:
                 return MemberHistory(member, self._scale)
         raise KeyError(f"no hay historia de la barra {id!r}; pídala en members")
+
+
+@dataclass(frozen=True)
+class PushoverPoint:
+    """Punto de la curva de pushover."""
+
+    displacement: float
+    """Desplazamiento controlado: longitud o rad."""
+    load_factor: float
+    """Factor del caso lateral."""
+    lateral_force: float
+    """Suma del caso lateral según el GDL controlado: el cortante basal que causa."""
+
+
+class PushoverCurve(_View[ResultPushover_result]):
+    """Curva de resistencia, desde el final de la gravedad."""
+
+    __slots__ = ()
+
+    @property
+    def steps(self) -> list[PushoverPoint]:
+        """Puntos de la curva."""
+        turns = self.data["control"]["dof"][0] == "R"
+        motion: Quantity = "angle" if turns else "length"
+        action: Quantity = "moment" if turns else "force"
+        return [PushoverPoint(self._value(s["displacement"], motion), s["load_factor"],
+                              self._value(s["lateral_force"], action))
+                for s in self.data["steps"]]
+
+    @property
+    def stopped(self) -> str | None:
+        """Causa por la que la curva acaba antes del último objetivo; None si llega."""
+        return self.data["stopped"]

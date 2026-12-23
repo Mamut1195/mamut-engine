@@ -10,7 +10,9 @@ from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
 from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
-from .views import BucklingMode, CaseResults, Envelope, Mode, Scale, TimeHistory
+from .views import (
+    BucklingMode, CaseResults, Envelope, Mode, PushoverCurve, Scale, TimeHistory,
+)
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
     NotConverged, StaleResultsError, Unstable, Unsupported,
@@ -184,7 +186,8 @@ class Results:
     Los documentos incompletos pueden inspeccionarse desde EngineError.results,
     con partial=True, pero run nunca los devuelve como éxito.
 
-    case, combination, modes, buckling_modes, envelopes y time_history usan las unidades de units;
+    case, combination, modes, buckling_modes, envelopes, time_history y pushover usan las
+    unidades de units;
     data, to_json, to_dict, to_arrays y to_numpy dan el documento, siempre en SI.
     """
 
@@ -311,6 +314,13 @@ class Results:
         self.assert_current()
         history = self._data.get("time_history")
         return None if history is None else TimeHistory(history, self._scale)
+
+    @property
+    def pushover(self) -> PushoverCurve | None:
+        """Curva de resistencia; None si el análisis no fue Structure.pushover."""
+        self.assert_current()
+        curve = self._data.get("pushover")
+        return None if curve is None else PushoverCurve(curve, self._scale)
 
     @property
     def envelopes(self) -> list[Envelope]:

@@ -1,5 +1,6 @@
 //! V1 boundaries; all errors reuse EngineError from the core.
 use crate::*;
+use std::sync::Arc;
 
 /// Pure, thread-safe uniaxial law, uniaxial/1 contract.
 ///
@@ -30,6 +31,13 @@ pub trait UniaxialLaw: Send + Sync {
     /// Evaluates TOTAL strain and COMMITTED state; returns a trial response.
     /// Does not implicitly commit history; errors and units as specified by this trait.
     fn respond(&self, strain: Real, committed: &[Real]) -> EResult<UniaxialResponse>;
+    /// The same law for a point that stands for a length `1/ratio` times the one in which
+    /// the material softens: the strain lost while softening is multiplied by `ratio`, so
+    /// the shortening that crushes the material does not depend on the mesh.
+    /// None if the law does not soften.
+    fn over_length(&self, _ratio: Real) -> EResult<Option<Arc<dyn UniaxialLaw>>> {
+        Ok(None)
+    }
 }
 
 /// Pure, thread-safe section law, section/1 contract.
@@ -108,6 +116,21 @@ pub trait Element: Send + Sync {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<ElementResponse>;
+    /// [`Self::respond`] with span `loads` acting, for elements whose interior depends on
+    /// them, and the derivative of the internal force along the loads `rate`. The internal
+    /// force still balances [`Self::load_vector`]. By default the loads change nothing.
+    fn respond_loaded(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        _loads: &[MemberLoad],
+        _rate: &[MemberLoad],
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
+        let response = self.respond(ctx, u_e, committed)?;
+        let rate = vec![0.0; response.internal_force.len()];
+        Ok((response, rate))
+    }
     /// Returns mass (kg, kg·m, and kg·m² according to DOF) or None if absent;
     /// validates context and returns the errors defined above.
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>>;
@@ -163,6 +186,16 @@ pub trait Element: Send + Sync {
         loads: &[MemberLoad],
         stations: &[Real],
     ) -> EResult<ElementOutput>;
+    /// State of the sections the element integrates; empty if it has none to show.
+    fn section_states(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _u_e: &[Real],
+        _committed: &[Real],
+        _loads: &[MemberLoad],
+    ) -> EResult<Vec<SectionState>> {
+        Ok(Vec::new())
+    }
 }
 
 /// Element with a surface instead of a span: its results are resultants per width at

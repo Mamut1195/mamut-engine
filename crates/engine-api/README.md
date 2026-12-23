@@ -55,7 +55,7 @@ API pública:
   ejecutar análisis. Permite comprobar procedencia desde los adaptadores.
 
 - `Structure`: el mismo documento escrito con funciones. `document()` lo devuelve;
-  `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `p_delta()`, `buckling()` y
+  `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `p_delta()`, `buckling()`, `pushover()` y
   `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
   caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
   `with_units(UnitSystem)` elige las unidades de los números y de `Results`; el
@@ -562,6 +562,16 @@ Acelerogramas, con `options.allow_experimental = true`:
 `cases` trae `maximum` y `minimum`, los extremos en el tiempo de nudos, barras y
 láminas, no simultáneos. `time_history` trae periodos, masa representada, cortante
 basal e historia de `history_nodes`. Véase `provenance/ENG-ANL-009.md`.
+
+Empuje lateral con control de desplazamiento, también con `allow_experimental = true`:
+
+```json
+{"method":"pushover","options":{"gravity":[{"case":"G","factor":1}],"lateral":"H","control":{"node":5,"dof":"Ux"},"targets":[0.12],"step":0.004,"second_order":true,"tolerance":1e-8,"max_iterations":25}}
+```
+
+Usa barras `frame2d.fiber`, con hormigón y acero por fibras, y resortes no lineales.
+`pushover.steps` trae la curva, y `cases` los estados `gravity`, `peak` y `final`. Basta
+una barra por viga o columna. Véase `provenance/ENG-ANL-010.md`.
 
 `max_iterations`, `mode_count` y `mode_count*n_directions` se limitan a
 `MAX_JSON_ARRAY_ITEMS` (16 384); cero se rechaza. El dominio además verifica

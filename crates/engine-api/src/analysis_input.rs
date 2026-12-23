@@ -11,6 +11,8 @@ pub(crate) enum Analysis {
     Nonlinear {
         options: Object<crate::extensions::Newton>,
     },
+    #[serde(rename = "pushover")]
+    Pushover { options: Object<Pushover> },
     #[serde(rename = "soilProfile")]
     SoilProfile {
         options: Object<crate::geo_input::Soil>,
@@ -35,6 +37,7 @@ impl Analysis {
         match self {
             Self::LinearStatic { .. } => "linearStatic",
             Self::Nonlinear { .. } => "nonlinearStatic",
+            Self::Pushover { .. } => "pushover",
             Self::SoilProfile { .. } => "soilProfile",
             Self::Consolidation { .. } => "consolidation1d",
             Self::PDelta { .. } => "pDelta",
@@ -51,6 +54,26 @@ impl Analysis {
 pub(crate) struct CaseFactor {
     pub case: String,
     pub factor: f64,
+}
+/// Constant `gravity` and then the `lateral` pattern, with the displacement of `control`
+/// going through `targets` in increments of at most `step`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Pushover {
+    pub gravity: Vec<Object<CaseFactor>>,
+    pub lateral: String,
+    pub control: Object<Control>,
+    pub targets: Vec<f64>,
+    pub step: f64,
+    pub second_order: bool,
+    pub tolerance: f64,
+    pub max_iterations: u32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Control {
+    pub node: u32,
+    pub dof: crate::input::Component,
 }
 /// `mode_count` lowest finite factors of `K + λ Kg = 0`.
 /// `reference` is an existing load case and factor. Its linear solution is the

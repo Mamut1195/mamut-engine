@@ -313,6 +313,7 @@ an optional `kind`:
 | `elastic` | `E` | `F=Eδ` |
 | `steel.bilinear_kinematic` | `E`, `fy`, `b` | Post-yield slope `bE`, `0≤b<1`; history `[δp,α]` and kinematic unloading |
 | `multilinear_elastic` | `parameters: []`; `points: [[δ,F],...]`; optional `mode` | Increasing table containing `[0,0]`, nonnegative slopes, extrapolation with the end segment |
+| `concrete.parabolic` | `fc`, `ec0`, `fcu`, `ecu` | Positive magnitudes. Parabola up to `fc` at `ec0`, line down to `fcu` at `ecu`, no tension; unloads with slope `2fc/ec0` |
 | `elastic.cubic` | `E`, `C` | `F=Eδ+Cδ³`, `E>0`, `C≥0` |
 
 `mode` values are `both` (default), `compression_only` and
@@ -320,13 +321,13 @@ an optional `kind`:
 is interpreted directly as force–displacement: δ in m, F in N and E as
 stiffness in N/m. For rotations it is interpreted as moment–rotation in N·m/rad. Stress–strain
 curves are not automatically converted or multiplied by area/length.
-Nonlinear laws connect only to `spring.nonlinear`; an elastic beam
-with that reference returns `ENG-E-0013`.
+Nonlinear laws connect only to `spring.nonlinear` and to the fibers of a section
+(section 7.3.1), where they are stress–strain curves; an elastic beam with that reference returns `ENG-E-0013`.
 
 Linear springs are supported in every analysis of members. They have no mass and no
 geometric stiffness: the distance between their nodes adds no second-order moment.
 Dynamic analyses need the translations along the studied directions in every node, also
-in one that only holds springs. Nonlinear springs require `nonlinearStatic`; other
+in one that only holds springs. Nonlinear springs require `nonlinearStatic` or `pushover`; other
 analyses return `ENG-E-0013`. Output identities appear in
 `members`: empty `section`, law reference if present and `end_dofs` with the
 recovery labels. For a grounded spring the moving end is called `j`. Python tables
@@ -362,7 +363,7 @@ stretches the face of the +z normal: a slab with z up and a downward load has ne
 moments at midspan. Corner values of neighboring elements differ; the difference shrinks
 with the mesh.
 
-Every analysis of members accepts shells except `nonlinearStatic`, which returns
+Every analysis of members accepts shells except `nonlinearStatic` and `pushover`, which return
 `ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
@@ -388,7 +389,8 @@ A single `NewtonSystem` with its committed history is retained throughout all
 steps. Variable springs are excluded from the linear matrix to avoid counting
 their stiffness twice. Prescribed displacements are constant, without a load
 factor. This method does not support diaphragms or combinations (`ENG-E-0013`).
-There is no line search, automatic subdivision or retry.
+Corrections are shortened only with fiber members, when they overshoot. There is no
+automatic subdivision or retry.
 
 `convergence.steps[]` retains the factor, iterations, absolute and relative
 norms, `converged`, and for each accepted step `results` with nodes/members
@@ -406,6 +408,47 @@ and `convergence.failed_factor` are returned. Accepted results are retained with
 are emptied according to the existing error policy. Cancellation between steps
 (`newtonStep`) also removes convergence. `API-E-SFC-OPTIONS` explains incompatible
 or out-of-range options; it is available through `explain`.
+
+### 7.3.1. Fiber members and pushover
+
+A member with `"element": "frame2d.fiber"` and `"law": ""` takes its laws from the
+`fibers` of its section:
+
+```json
+{"id": "column", "properties": [], "fibers": {
+  "patches": [{"law": "concrete", "y": [-0.2, 0.2], "z": [-0.2, 0.2], "strips": 20}],
+  "bars": [{"law": "steel", "area": 1.2e-3, "y": -0.15},
+           {"law": "steel", "area": 1.2e-3, "y": 0.15}]}}
+```
+
+Local y is measured from the member axis. The bars add to the patches: the concrete they
+displace is not removed. These members run in `nonlinearStatic` and `pushover`, only in
+the plane, and each result has `sections`: strain at the axis, curvature, axial force,
+moment, and the least and greatest strain of each law at seven points. One member per
+beam or column is enough: the strength does not depend on the mesh.
+
+Where concrete crushes, the strain gathers in a short length. `crushing_length`, optional in
+`fibers`, is the length of member, m, that crushes with the strains of the law; by default,
+the depth of the section. It changes the curve past its peak more than the peak itself.
+
+```json
+{"method": "pushover", "options": {
+  "gravity": [{"case": "G", "factor": 1}], "lateral": "H",
+  "control": {"node": 5, "dof": "Ux"}, "targets": [0.12], "step": 0.004,
+  "second_order": true, "tolerance": 1e-8, "max_iterations": 25
+}}
+```
+
+Gravity stays constant while the control displacement goes through `targets`, so the curve
+continues past the greatest resistance. `pushover.steps` has the curve, and `cases` has
+the states `gravity`, `peak`, and `final`. It is `Experimental`.
+
+If a column crushes at once, the curve drops to the closest equilibrium farther ahead. If
+there is none, as when the columns cannot carry gravity, it ends there with `stopped` and
+`API-W-PUSHOVER-STOPPED`. After a base crushes there can be several equilibria, so compare
+two steps before using that part of the curve. Measurements are in [ENG-ANL-010](../provenance/ENG-ANL-010.md).
+
+Example: [concrete column](../crates/engine-api/fixtures/input/valid/pushover-column.json).
 
 ### 7.4. Layered profile and consolidation
 

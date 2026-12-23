@@ -52,6 +52,7 @@
 #![deny(missing_docs)]
 
 mod factory;
+mod fiber;
 mod fiber_stations;
 mod geometric;
 mod geometry;
@@ -71,6 +72,7 @@ use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_laws::uniaxial::Elastic;
 use engine_linalg::DMat;
 pub use factory::{FrameFactory, WinklerFactory};
+pub use fiber::FiberFrame2D;
 pub use fiber_stations::{
     FiberStationBar, FIBER_STATIONS_EXPERIMENTAL, FIBER_STATION_COUNT, MAX_RECOVER_STATIONS,
 };

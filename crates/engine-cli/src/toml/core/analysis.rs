@@ -71,6 +71,16 @@ const TIME_HISTORY: [&str; 9] = [
     "static_loads",
     "mass_source",
 ];
+const PUSHOVER: [&str; 8] = [
+    "gravity",
+    "lateral",
+    "control",
+    "targets",
+    "step",
+    "second_order",
+    "tolerance",
+    "max_iterations",
+];
 const BUCKLING: [&str; 2] = ["mode_count", "reference"];
 const CONSOLIDATION: [&str; 7] = [
     "layers",
@@ -98,7 +108,7 @@ pub(super) struct BranchContext {
 pub(super) struct MappedAnalysis {
     /// engine-input/1 analysis object.
     pub body: Json,
-    /// True only when `method` is `nonlinearStatic`.
+    /// True when `method` accepts nonlinear springs.
     pub nonlinear: bool,
 }
 
@@ -126,6 +136,7 @@ pub(super) fn from_toml(
         "modal" => modal_toml(table, cases)?,
         "responseSpectrum" => spectrum_toml(table, cases)?,
         "timeHistory" => time_history_toml(table, cases)?,
+        "pushover" => pushover_toml(table, cases)?,
         "nonlinearStatic" => newton_toml(table, cases)?,
         "soilProfile" => soil_toml(table)?,
         "consolidation1d" => consolidation_toml(table)?,
@@ -170,6 +181,7 @@ pub(super) fn from_json(
         "modal" => modal_json(analysis, cases)?,
         "responseSpectrum" => spectrum_json(analysis, cases)?,
         "timeHistory" => time_history_json(analysis, cases)?,
+        "pushover" => pushover_json(analysis, cases)?,
         "nonlinearStatic" => newton_json(analysis, cases)?,
         "soilProfile" => soil_json(analysis)?,
         "consolidation1d" => consolidation_json(analysis)?,
@@ -199,6 +211,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "modal" => write_modal(out, analysis),
         "responseSpectrum" => write_spectrum(out, analysis),
         "timeHistory" => write_time_history(out, analysis),
+        "pushover" => write_pushover(out, analysis),
         "nonlinearStatic" => write_newton(out, analysis),
         "soilProfile" => write_soil(out, analysis),
         "consolidation1d" => write_consolidation(out, analysis),
@@ -218,7 +231,12 @@ fn finish(
 ) -> Result<MappedAnalysis, Failure> {
     let experimental = matches!(
         method,
-        "nonlinearStatic" | "soilProfile" | "consolidation1d" | "buckling.linear" | "timeHistory"
+        "nonlinearStatic"
+            | "soilProfile"
+            | "consolidation1d"
+            | "buckling.linear"
+            | "timeHistory"
+            | "pushover"
     );
     if experimental && !side.experimental {
         return Err(invalid(
@@ -226,10 +244,11 @@ fn finish(
             "An experimental method requires allow_experimental.",
         ));
     }
-    if method == "nonlinearStatic" && (!side.combinations_empty || !side.diaphragms_empty) {
+    let nonlinear = matches!(method, "nonlinearStatic" | "pushover");
+    if nonlinear && (!side.combinations_empty || !side.diaphragms_empty) {
         return Err(invalid(
             pointer,
-            "Nonlinear static does not allow combinations or diaphragms.",
+            "A nonlinear analysis does not allow combinations or diaphragms.",
         ));
     }
     if matches!(method, "soilProfile" | "consolidation1d") && !side.structural_empty {
@@ -238,10 +257,7 @@ fn finish(
             "A geotechnical analysis requires an empty structural model.",
         ));
     }
-    Ok(MappedAnalysis {
-        body,
-        nonlinear: method == "nonlinearStatic",
-    })
+    Ok(MappedAnalysis { body, nonlinear })
 }
 
 fn linear_toml(table: &toml::Table) -> Result<Json, Failure> {
@@ -399,21 +415,59 @@ fn time_history_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Js
         options["history_members"] = json!(ids("history_members")?);
     }
     if table.contains_key("static_loads") {
-        let items = array_of(table, "static_loads", "/analysis")?;
-        let terms: Result<Vec<_>, _> = items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| {
-                let child = format!("/analysis/static_loads/{i}");
-                term_toml(super::as_table(item, &child)?, cases, &child)
-            })
-            .collect();
-        options["static_loads"] = json!(terms?);
+        options["static_loads"] = terms_toml(table, "static_loads", cases)?;
     }
     if let Some(source) = optional_mass_source(table, cases)? {
         options["mass_source"] = source;
     }
     Ok(json!({"method": "timeHistory", "options": options}))
+}
+
+/// Several `[[analysis.KEY]]`, each one a case and its factor.
+fn terms_toml(table: &toml::Table, key: &str, cases: &BTreeSet<String>) -> Result<Json, Failure> {
+    let items = array_of(table, key, "/analysis")?;
+    let terms: Result<Vec<_>, _> = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let child = format!("/analysis/{key}/{i}");
+            term_toml(super::as_table(item, &child)?, cases, &child)
+        })
+        .collect();
+    Ok(Json::Array(terms?))
+}
+
+fn pushover_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
+    super::reject_toml_keys(table, &with_method(&PUSHOVER), "/analysis")?;
+    let lateral = text_toml(table, "lateral", "/analysis")?;
+    if !cases.contains(&lateral) {
+        return Err(invalid("/analysis", "A reference does not exist."));
+    }
+    let child = "/analysis/control";
+    let control = nested(table, "control", "/analysis", child)?;
+    super::reject_toml_keys(control, &["node", "dof"], child)?;
+    let Toml::Boolean(second_order) = required(table, "second_order", "/analysis")? else {
+        return Err(invalid("/analysis", "A value has the wrong type."));
+    };
+    Ok(json!({"method": "pushover", "options": {
+        "gravity": if table.contains_key("gravity") {
+            terms_toml(table, "gravity", cases)?
+        } else {
+            json!([])
+        },
+        "lateral": lateral,
+        "control": {
+            "node": super::required_u32(control, "node", child)?,
+            "dof": choice_toml(control, "dof", &super::DOFS, child)?,
+        },
+        "targets": number_list_toml(
+            required(table, "targets", "/analysis")?, 1, Some(16_384), |_| true, "/analysis",
+        )?,
+        "step": positive_toml(table, "step", "/analysis")?,
+        "second_order": second_order,
+        "tolerance": positive_toml(table, "tolerance", "/analysis")?,
+        "max_iterations": int_toml(table, "max_iterations", 1, 16_384, "/analysis")?,
+    }}))
 }
 
 fn newton_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
@@ -675,6 +729,35 @@ fn time_history_json(
     optional_mass_source_json(options, cases, pointer)
 }
 
+fn pushover_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result<(), Failure> {
+    let options = options_json(analysis, &PUSHOVER)?;
+    let pointer = "/analyses/0/options";
+    for (i, term) in json_items(options, "gravity", pointer)?.iter().enumerate() {
+        json_term(term, cases, &format!("{pointer}/gravity/{i}"))?;
+    }
+    if !cases.contains(&super::json_text_field(options, "lateral", pointer)?) {
+        return Err(invalid(pointer, "A reference does not exist."));
+    }
+    let control = super::as_object(require_json(options, "control", pointer)?, pointer)?;
+    super::reject_json_keys(control, &["node", "dof"], pointer)?;
+    super::json_u32_field(control, "node", pointer)?;
+    json_choice(
+        require_json(control, "dof", pointer)?,
+        &super::DOFS,
+        pointer,
+    )?;
+    let targets = require_json(options, "targets", pointer)?;
+    json_number_list(targets, 1, Some(16_384), |_| true, pointer)?;
+    json_positive(require_json(options, "step", pointer)?, pointer)?;
+    json_positive(require_json(options, "tolerance", pointer)?, pointer)?;
+    let most = require_json(options, "max_iterations", pointer)?;
+    json_int(most, 1, 16_384, pointer)?;
+    match require_json(options, "second_order", pointer)? {
+        Json::Bool(_) => Ok(()),
+        _ => Err(invalid(pointer, "A value has the wrong type.")),
+    }
+}
+
 fn json_items<'a>(
     object: &'a Map<String, Json>,
     key: &str,
@@ -915,6 +998,26 @@ fn write_time_history(out: &mut super::Out, analysis: &Map<String, Json>) -> Res
         out.entry("direction", &super::format_vec3_text(direction)?);
         let record = require_json(motion, "accelerations", pointer)?;
         out.entry("accelerations", &format_number_list(record)?);
+    }
+    Ok(())
+}
+
+fn write_pushover(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {
+    let pointer = "/analyses/0/options";
+    let options = super::as_object(require_json(analysis, "options", "/analyses/0")?, pointer)?;
+    let field = |key| require_json(options, key, pointer);
+    emit_text(out, "lateral", field("lateral")?)?;
+    out.entry("targets", &format_number_list(field("targets")?)?);
+    emit_f64(out, "step", field("step")?)?;
+    out.entry("second_order", &field("second_order")?.to_string());
+    emit_f64(out, "tolerance", field("tolerance")?)?;
+    emit_int(out, "max_iterations", field("max_iterations")?)?;
+    let control = super::as_object(field("control")?, pointer)?;
+    out.header("[analysis.control]");
+    emit_int(out, "node", require_json(control, "node", pointer)?)?;
+    emit_text(out, "dof", require_json(control, "dof", pointer)?)?;
+    for term in json_items(options, "gravity", pointer)? {
+        write_term(out, "[[analysis.gravity]]", term, pointer)?;
     }
     Ok(())
 }

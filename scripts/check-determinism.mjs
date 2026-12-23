@@ -41,6 +41,7 @@ for (const required of [
   'scalar-trig', 'scalar-exp-log', 'scalar-powers-norm', 'load-rotation-bits',
   'scalar-sin-cos', 'frame3d-inclined-static', 'frame3d-inclined-modal',
   'frame3d-sparse-static', 'frame3d-sparse-modal', 'shell-wall-slab', 'time-history',
+  'pushover-column',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

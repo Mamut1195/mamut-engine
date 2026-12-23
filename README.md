@@ -17,7 +17,7 @@ When the commercial license is needed: [docs/COMMERCIAL_LICENSE.md](docs/COMMERC
 - [Contribution guide](CONTRIBUTING.md)
 
 Portable facade [engine-api](crates/engine-api/README.md): `run()` executes
-linearStatic, pDelta, modal, responseSpectrum and timeHistory with canonical results/1 output,
+linearStatic, pDelta, modal, responseSpectrum, timeHistory and pushover with canonical results/1 output,
 input SHA-256 and cooperative cancellation. The limitations tracked in
 [#78](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/78),
 [#84](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/84),
@@ -45,7 +45,7 @@ engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev
 | Material and section laws | `engine-laws` |
 | Soil profiles and consolidation | `engine-geo` |
 | Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
-| Static, modal, spectrum, time history, P-Delta, buckling | `engine-analysis` |
+| Static, modal, spectrum, time history, P-Delta, buckling, pushover | `engine-analysis` |
 | Everything: models written with functions, or JSON input and output | `engine-api` |
 
 `engine-api` builds and runs a model with functions:
@@ -109,7 +109,8 @@ In Rust: `Structure::plane().with_units(units)` and `units.read("200 GPa", Dimen
 JSON and TOML are always in SI. Every input, including those two, warns about values that
 suggest a unit mistake, such as E in MPa or a displacement larger than the structure.
 
-`Structure` also runs `modal`, `response_spectrum`, `time_history`, `p_delta`, and `buckling`; its `run`
+`Structure` also runs `modal`, `response_spectrum`, `time_history`, `p_delta`, `buckling`, and
+`pushover`, this one with cracked concrete and yielded steel (`fiber_section`, `fiber_member`); its `run`
 accepts any entry of the `engine-input/1` schema. `me.run` still takes a `dict` or JSON.
 
 Parts that work without a model: `mamut_engine.elements`, `.materials`, `.soils`,

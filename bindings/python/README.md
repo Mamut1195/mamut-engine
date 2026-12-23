@@ -34,13 +34,41 @@ results.combination("U").member(1).range("Mz")  # mínimo y máximo, N·m
 ```
 
 `Structure` arma `engine-input/1` y llama a `run`; `s.model(analysis)` devuelve ese
-documento. `modal`, `response_spectrum`, `time_history`, `p_delta` y `buckling` son atajos de
+documento. `modal`, `response_spectrum`, `time_history`, `p_delta`, `buckling` y `pushover` son atajos de
 `s.run(analysis)`, que admite cualquier entrada del esquema. Los resortes no lineales
 y Winkler se escriben hoy en el documento. En Rust, `engine_api::Structure` usa los
 mismos nombres, y las pruebas exigen que los dos den la misma huella.
 
 Dos valores que `Structure` elige y el documento no: los GDL de cada nudo son los que
 usan sus elementos, y `orientation` es +Z, o +X en una barra vertical.
+
+### Hormigón y acero hasta el agotamiento
+
+`fiber_member` es una barra plana que se agrieta y fluye en toda su longitud. `pushover` la
+empuja con la gravedad constante y sigue después de la resistencia máxima:
+
+```python
+s = me.Structure(dim=2, units="kN-m")
+s.concrete("c", fc="28 MPa", ec0=0.002, fcu="5.6 MPa", ecu=0.008)
+s.steel("a", E="200 GPa", fy="420 MPa", b=0.01)
+s.fiber_section("col", patches=[("c", (-0.2, 0.2), (-0.2, 0.2), 20)],
+                bars=[("a", "12 cm2", -0.15), ("a", "12 cm2", 0.15)])
+s.node(0, (0, 0))
+s.fixed(0)
+s.node(1, (0, 3))
+s.fiber_member(1, (0, 1), "col")
+s.node_load("G", 1, fy=-400)
+s.node_load("H", 1, fx=1)
+s.allow_experimental()
+
+r = s.pushover("H", (1, "Ux"), [0.06], step=0.005, gravity=["G"])
+max(p.lateral_force for p in r.pushover.steps)       # kN
+r.case("final").member(1).sections[0].strains["c"]   # deformación menor y mayor
+```
+
+Basta una barra por viga o columna: la resistencia no depende de la malla. `crushing_length`,
+optativo en `fiber_section`, es la longitud en la que el hormigón se aplasta; por defecto, el
+canto. Si la curva no llega al objetivo, `r.pushover.stopped` da la causa.
 
 ### Unidades
 
@@ -246,8 +274,8 @@ cuando el análisis falla.
 
 Cada `ResultBlock.path` localiza el origen dentro de document: `("cases", i)`,
 `("combinations", i, "results")`, `("modes", i, "shape")`,
-`("modes", i, "spectrum_responses", j)`, `("envelopes", i)` o `("time_history",)`.
-En este último, `row_indices` es el paso.
+`("modes", i, "spectrum_responses", j)`, `("envelopes", i)`, `("time_history",)` o `("pushover",)`.
+En los dos últimos, `row_indices` es el paso.
 Los índices son posiciones originales, no IDs. No se mezclan bloques.
 
 | Matriz en `block.matrices` | Shape | GDL/columnas | Unidades por columna | Ejes |

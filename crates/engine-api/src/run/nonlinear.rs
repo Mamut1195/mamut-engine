@@ -24,35 +24,9 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let Some(Analysis::Nonlinear { options: Object(o) }) = e.analyses.first() else {
         return Err(EngineError::new("ENG-E-0012", "Inconsistent Newton dispatch.").into());
     };
-    let options = o.options()?;
-    let linear = LinearSystem::from_model(Backend, &e.model, contributions, &e.prescribed)?;
-    let map = linear.dof_map();
-    let mut elements = Vec::new();
-    for spring in e.springs.iter().filter(|s| s.kind == "spring.nonlinear") {
-        cancel.check()?;
-        let (dim, element) = spring.build(e)?;
-        let coords = spring
-            .nodes
-            .iter()
-            .map(|&id| map.coordinates(engine_core::NodeId(id)))
-            .collect::<EResult<Vec<_>>>()?;
-        let mut location = Vec::new();
-        for &id in &spring.nodes {
-            for &dof in element.dofs_per_node() {
-                location.push(map.global_index(engine_core::NodeId(id), dof)?);
-            }
-        }
-        elements.push(NewtonElement::new(
-            element,
-            location,
-            &ElementCtx {
-                dim,
-                coords: &coords,
-                params: &ElementParams::default(),
-            },
-        )?);
-    }
-    let mut system = NewtonSystem::new(linear, elements)?;
+    let mut options = o.options()?;
+    options.shorten = !e.fibers.is_empty();
+    let mut system = system(e, members, contributions, cancel)?;
     let mut steps = Vec::new();
     document["convergence"] = json!({"method": "nonlinearStatic", "case": o.case, "status": "ok",
         "accepted_factor": null, "tolerance": o.tolerance, "max_iterations": o.max_iterations,
@@ -95,7 +69,21 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             .first()
             .ok_or_else(|| EngineError::new("ENG-E-0012", "Newton has no step report."))?;
         let response = if report.converged {
-            snapshot(&system, members, e, &result)?
+            let factor = result
+                .accepted_factor
+                .ok_or_else(|| EngineError::new("ENG-E-0012", "Newton has no accepted factor."))?;
+            snapshot(
+                &system,
+                members,
+                e,
+                &Accepted {
+                    case: &o.case,
+                    factor,
+                    loads: &[(case_index(e, &o.case)?, factor)],
+                    free_displacements: &result.free_displacements,
+                    element_states: &result.element_states,
+                },
+            )?
         } else {
             Value::Null
         };
@@ -127,26 +115,80 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
-fn snapshot(
+/// Linear contributions and, apart, the variable members in their order.
+pub(super) fn system(
+    e: &input::Execution,
+    members: &[Member],
+    contributions: &[ElementContribution],
+    cancel: &CancelToken,
+) -> Result<NewtonSystem<Backend>, Failure> {
+    let linear = LinearSystem::from_model(Backend, &e.model, contributions, &e.prescribed)?;
+    let map = linear.dof_map();
+    let mut elements = Vec::new();
+    for m in members.iter().filter(|m| m.variable) {
+        cancel.check()?;
+        let (coords, location) = place(map, m)?;
+        let ctx = ElementCtx {
+            dim: m.dim,
+            coords: &coords,
+            params: &m.params,
+        };
+        let cases = e.model.cases.iter().zip(&m.loads);
+        let loads = cases.map(|(case, loads)| (CaseRef(case.name.clone()), loads.clone()));
+        elements.push(
+            NewtonElement::shared(m.element.clone(), location, &ctx)?.with_loads(loads.collect()),
+        );
+    }
+    Ok(NewtonSystem::new(linear, elements)?)
+}
+
+/// Coordinates and global indices of a member.
+fn place(map: &DofMap, m: &Member) -> EResult<(Vec<[f64; 3]>, Vec<DofIndex>)> {
+    let mut coords = Vec::new();
+    let mut location = Vec::new();
+    for &id in &m.nodes {
+        coords.push(map.coordinates(id)?);
+        for &dof in m.element.dofs_per_node() {
+            location.push(map.global_index(id, dof)?);
+        }
+    }
+    Ok((coords, location))
+}
+
+pub(super) fn case_index(e: &input::Execution, name: &str) -> EResult<usize> {
+    let mut cases = e.model.cases.iter();
+    cases
+        .position(|c| c.name == name)
+        .ok_or_else(|| EngineError::new("ENG-E-0003", "Missing Newton case."))
+}
+
+/// Equilibrium state and the cases, by position, with the factors that balance it.
+pub(super) struct Accepted<'a> {
+    pub case: &'a str,
+    pub factor: f64,
+    pub loads: &'a [(usize, f64)],
+    pub free_displacements: &'a [f64],
+    pub element_states: &'a [Vec<f64>],
+}
+
+pub(super) fn snapshot(
     system: &NewtonSystem<Backend>,
     members: &[Member],
     e: &input::Execution,
-    result: &engine_analysis::newton::NewtonResults,
+    accepted: &Accepted<'_>,
 ) -> Result<Value, Failure> {
     let linear = system.linear_system();
     let map = linear.dof_map();
-    let mut internal = linear.global_internal_force(&result.free_displacements)?;
-    let factor = result
-        .accepted_factor
-        .ok_or_else(|| EngineError::new("ENG-E-0012", "Newton has no accepted factor."))?;
-    let force = linear.global_force(&result.case, factor)?;
-    let case_index = e
-        .model
-        .cases
-        .iter()
-        .position(|c| c.name == result.case.0)
-        .ok_or_else(|| EngineError::new("ENG-E-0003", "Missing Newton case."))?;
-    let mut states = result.element_states.iter();
+    let mut internal = linear.global_internal_force(accepted.free_displacements)?;
+    let displacements = linear.constraints().expand(accepted.free_displacements)?;
+    let mut force = vec![0.0; map.len()];
+    for &(case, factor) in accepted.loads {
+        let case = CaseRef(e.model.cases[case].name.clone());
+        for (sum, value) in force.iter_mut().zip(linear.global_force(&case, factor)?) {
+            *sum += value;
+        }
+    }
+    let mut states = accepted.element_states.iter();
     let mut recovered = Vec::new();
     for m in members {
         let state: &[f64] = if m.variable {
@@ -156,39 +198,33 @@ fn snapshot(
         } else {
             &[]
         };
-        let coords = m
-            .nodes
-            .iter()
-            .map(|&id| map.coordinates(id))
-            .collect::<EResult<Vec<_>>>()?;
-        let mut location = Vec::new();
-        for &id in &m.nodes {
-            for &dof in m.element.dofs_per_node() {
-                location.push(map.global_index(id, dof)?);
-            }
-        }
+        let (coords, location) = place(map, m)?;
         let u: Vec<_> = location
             .iter()
-            .map(|i| result.global_displacements[i.0 as usize])
+            .map(|i| displacements[i.0 as usize])
             .collect();
         let ctx = ElementCtx {
             dim: m.dim,
             coords: &coords,
             params: &m.params,
         };
+        let mut loads = Vec::new();
+        let mut heated = None;
+        for &(case, factor) in accepted.loads {
+            for load in &m.loads[case] {
+                loads.push(load.scaled(factor)?);
+            }
+            // Only nonlinearStatic accepts temperature, and it has one case.
+            heated = heated.or(super::temperature::recovery_bar(m, case, factor)?);
+        }
         if m.variable {
-            let response = m.element.respond(&ctx, &u, state)?;
+            let (response, _) = m.element.respond_loaded(&ctx, &u, state, &loads, &[])?;
             engine_assembly::assemble::assemble_vector(
                 &mut internal,
                 &location,
                 &response.internal_force,
             )?;
         }
-        let loads = m.loads[case_index]
-            .iter()
-            .map(|load| load.scaled(factor))
-            .collect::<Result<Vec<_>, _>>()?;
-        let heated = super::temperature::recovery_bar(m, case_index, factor)?;
         let element: &dyn Element = match &heated {
             Some(bar) => bar,
             None => m.element.as_ref(),
@@ -215,15 +251,20 @@ fn snapshot(
             }
             extremes.push(json!({"field": name, "min": {"value": min.0, "at_station": min.1}, "max": {"value": max.0, "at_station": max.1}}));
         }
-        recovered.push(json!({"id": m.id.0, "end_forces_local": out.end_forces_local,
-            "stations": out.stations.iter().map(|s| json!({"position": s.position, "forces_local": s.forces_local})).collect::<Vec<_>>(), "extremes": extremes}));
+        let mut result = json!({"id": m.id.0, "end_forces_local": out.end_forces_local,
+            "stations": out.stations.iter().map(|s| json!({"position": s.position, "forces_local": s.forces_local})).collect::<Vec<_>>(), "extremes": extremes});
+        let sections = element.section_states(&ctx, &u, state, &loads)?;
+        if !sections.is_empty() {
+            result["sections"] = sections_json(e, m.id, sections);
+        }
+        recovered.push(result);
     }
     recovered.sort_by_key(|m| m["id"].as_u64());
     let mut nodes = BTreeMap::new();
     for index in 0..map.len() {
         let (id, dof) = map.label(DofIndex(index as u32))?;
         let n = nodes.entry(id).or_insert(([0.0; 6], [None; 6], [0.0; 6]));
-        n.0[dof.index()] = result.global_displacements[index];
+        n.0[dof.index()] = displacements[index];
         n.1[dof.index()] = linear.constraints().prescribed_values()[index];
         if n.1[dof.index()].is_some() {
             let reaction = internal[index] - force[index];
@@ -234,7 +275,27 @@ fn snapshot(
         }
     }
     Ok(
-        json!({"case": result.case.0, "factor": factor, "members": recovered,
+        json!({"case": accepted.case, "factor": accepted.factor, "members": recovered,
         "nodes": nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r})).collect::<Vec<_>>()}),
     )
+}
+
+fn sections_json(
+    e: &input::Execution,
+    id: engine_core::MemberId,
+    sections: Vec<engine_contracts::SectionState>,
+) -> Value {
+    let member = e.model.members.iter().find(|m| m.id == id);
+    let fibers = member.and_then(|m| e.fibers.get(&m.section));
+    let laws = fibers.map_or_else(Vec::new, |f| f.laws());
+    let row = |s: engine_contracts::SectionState| {
+        let strains = laws
+            .iter()
+            .zip(s.strains)
+            .map(|(law, [min, max])| json!({"law": law, "min": min, "max": max}));
+        json!({"position": s.position, "axial_strain": s.axial_strain,
+            "curvature": s.curvature, "axial_force": s.axial_force, "moment": s.moment,
+            "strains": strains.collect::<Vec<_>>()})
+    };
+    sections.into_iter().map(row).collect()
 }

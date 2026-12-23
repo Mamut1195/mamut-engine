@@ -18,7 +18,6 @@ pub(crate) fn output(
 ) -> EResult<ElementOutput> {
     let u = g.local_vector(u)?;
     let loads = Loads::new(g, member_loads)?;
-    let q = loads.uniform;
     let f = loads.vector(g.length, beam)?;
     let recovered = release::displacements(beam, g, &u, &f)?;
     let mut elastic = multiply(&stiffness::local_matrix(beam, g)?, &recovered)?;
@@ -42,6 +41,20 @@ pub(crate) fn output(
     if beam.releases.j {
         ends[5] = 0.0;
     }
+    Ok(ElementOutput {
+        end_forces_local: ends.to_vec(),
+        stations: self::stations(g.length, &ends, &loads, stations)?,
+    })
+}
+
+/// `[N, Vy, 0, 0, 0, Mz]` that balance the end actions and the loads before each station.
+pub(crate) fn stations(
+    l: Real,
+    ends: &[Real; 6],
+    loads: &Loads,
+    stations: &[Real],
+) -> EResult<Vec<StationResult>> {
+    let q = loads.uniform;
     let mut out = Vec::new();
     out.try_reserve_exact(stations.len())
         .map_err(|_| invalid("Could not allocate stations."))?;
@@ -50,8 +63,8 @@ pub(crate) fn output(
         if !(0.0..=1.0).contains(&position) {
             return Err(invalid("Station is outside [0,1]."));
         }
-        let x = position * g.length;
-        let [dn, dv, dm] = loads.before(g.length, position)?;
+        let x = position * l;
+        let [dn, dv, dm] = loads.before(l, position)?;
         let n = finite(-ends[0] - q[0] * x + dn, "Station N")?;
         let v = finite(-ends[1] - q[1] * x + dv, "Station Vy")?;
         let m = finite(
@@ -63,8 +76,5 @@ pub(crate) fn output(
             forces_local: [n, v, 0.0, 0.0, 0.0, m],
         });
     }
-    Ok(ElementOutput {
-        end_forces_local: ends.to_vec(),
-        stations: out,
-    })
+    Ok(out)
 }

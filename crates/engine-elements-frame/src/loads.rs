@@ -26,10 +26,16 @@ impl Loads {
     }
     /// Equivalent nodal forces of all the loads, before releases.
     pub fn vector(&self, l: Real, beam: &EulerFrame2D) -> EResult<[Real; 6]> {
-        let phi = beam.shear_ratio(l)?;
+        self.equivalent(l, [beam.ea, 0.0, beam.ei], beam.shear_ratio(l)?)
+    }
+    /// The same for a bar without shear strain; an initial strain must not be present.
+    pub fn rigid_in_shear(&self, l: Real) -> EResult<[Real; 6]> {
+        self.equivalent(l, [0.0; 3], 0.0)
+    }
+    fn equivalent(&self, l: Real, rigidity: [Real; 3], phi: Real) -> EResult<[Real; 6]> {
         let mut f = local_vector(l, self.uniform, phi)?;
         for load in &self.others {
-            let all = load.equivalent(l, [beam.ea, 0.0, beam.ei], [phi, 0.0])?;
+            let all = load.equivalent(l, rigidity, [phi, 0.0])?;
             for (f, i) in f.iter_mut().zip([0, 1, 5, 6, 7, 11]) {
                 *f = finite(*f + all[i], "Sum of span loads")?;
             }

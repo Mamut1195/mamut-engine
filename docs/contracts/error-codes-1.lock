@@ -90,6 +90,14 @@
       "messageKey": "errors.API-W-PDELTA-INERTIA"
     },
     {
+      "id": "API-W-PUSHOVER-STOPPED",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "The pushover curve ends before its last target.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-PUSHOVER-STOPPED"
+    },
+    {
       "id": "CLI-E-CANCELLED",
       "exitCode": 5,
       "outcome": "cancelled",

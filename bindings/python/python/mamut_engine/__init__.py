@@ -38,11 +38,14 @@ from .views import (
     BucklingMode as BucklingMode,
     CaseResults as CaseResults,
     Envelope as Envelope,
+    FiberState as FiberState,
     MemberHistory as MemberHistory,
     MemberResults as MemberResults,
     Mode as Mode,
     NodeHistory as NodeHistory,
     NodeResults as NodeResults,
+    PushoverCurve as PushoverCurve,
+    PushoverPoint as PushoverPoint,
     ShellResults as ShellResults,
     TimeHistory as TimeHistory,
 )
@@ -60,7 +63,8 @@ from .types import (
 __version__: str = version()["engine_version"]
 __all__ = [
     "Structure", "BucklingMode", "CaseResults", "Envelope", "MemberResults", "Mode",
-    "MemberHistory", "NodeHistory", "NodeResults", "ShellResults", "TimeHistory",
+    "FiberState", "MemberHistory", "NodeHistory", "NodeResults", "PushoverCurve",
+    "PushoverPoint", "ShellResults", "TimeHistory",
     "UnitsWarning",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",

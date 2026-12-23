@@ -223,6 +223,22 @@ pub struct ElementOutput {
     /// Stations in the requested order, with resultants per positive face.
     pub stations: Vec<StationResult>,
 }
+/// State of one integrated section of an element made of fibers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionState {
+    /// Dimensionless position x/L in [0, 1].
+    pub position: Real,
+    /// Strain at the member axis.
+    pub axial_strain: Real,
+    /// Curvature about local z, 1/m.
+    pub curvature: Real,
+    /// Axial force, N, positive in tension.
+    pub axial_force: Real,
+    /// Moment about local z, N·m.
+    pub moment: Real,
+    /// Least and greatest fiber strain per law, in the order of the section.
+    pub strains: Vec<[Real; 2]>,
+}
 /// Resultants of a surface element at one point, per meter of width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfacePoint {

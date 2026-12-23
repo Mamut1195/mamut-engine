@@ -5,6 +5,7 @@ use engine_core::{Dim, Dof, MemberId, NodeId};
 use engine_model as domain;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 // Serde accepts positional structs as arrays; the contract requires JSON objects.
 pub(crate) struct Object<T>(pub T);
@@ -157,6 +158,8 @@ impl Parameter {
 struct Section {
     id: String,
     properties: Vec<Object<Parameter>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    fibers: Option<Object<crate::fibers::Input>>,
 }
 
 #[derive(Deserialize)]
@@ -313,6 +316,8 @@ pub(crate) struct Execution {
     pub shells: Vec<crate::shells::Input>,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
     pub laws: Vec<crate::extensions::Law>,
+    /// By section id.
+    pub fibers: BTreeMap<String, crate::fibers::Input>,
     pub loads: Vec<Vec<(engine_core::MemberId, MemberLoad)>>,
     pub temperature: Vec<Vec<TemperatureLoad>>,
     pub prescribed: Vec<engine_assembly::PrescribedDof>,
@@ -329,7 +334,28 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     }
     let Object(input): Object<Input> =
         serde_json::from_value(value).map_err(|e| ApiError::InvalidInput(e.to_string()))?;
-    let Object(source) = input.model;
+    let Object(mut source) = input.model;
+    let mut fibers = BTreeMap::new();
+    for Object(section) in &mut source.sections {
+        if let Some(Object(found)) = section.fibers.take() {
+            fibers.insert(section.id.clone(), found);
+        }
+    }
+    for Object(member) in &mut source.members {
+        let found = fibers.get(&member.section);
+        let fiber = member.element == crate::fibers::KIND;
+        if fiber != found.is_some() || (fiber && !member.law.is_empty()) {
+            return Err(ApiError::InvalidInput(format!(
+                "Member {}: {} needs a section with fibers and an empty law, and no other element accepts such a section",
+                member.id,
+                crate::fibers::KIND
+            )));
+        }
+        // The domain model wants one law per member; the section has them all.
+        if let Some(law) = found.and_then(|f| f.laws().first().map(|l| l.to_string())) {
+            member.law = law;
+        }
+    }
     let analyses: Vec<_> = input.analyses.into_iter().map(|Object(a)| a).collect();
     let methods = analyses.iter().map(Analysis::method).collect();
     let elements = source
@@ -574,6 +600,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         shells,
         surface_loads,
         laws,
+        fibers,
         loads,
         temperature,
         prescribed,

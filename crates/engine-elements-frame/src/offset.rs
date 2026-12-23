@@ -2,6 +2,7 @@
 use crate::{finite, invalid, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+    SectionState,
 };
 use engine_core::math;
 use engine_core::{ContractId, Dof, EResult, Real};
@@ -157,6 +158,28 @@ impl Element for RigidOffsets {
         response.tangent = Self::matrix(&response.tangent, values)?;
         Ok(response)
     }
+    fn respond_loaded(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+        rate: &[MemberLoad],
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        let u = self.at_ends(u_e)?;
+        let (mut response, rate) = self
+            .inner
+            .respond_loaded(&ctx, &u, committed, loads, rate)?;
+        response.internal_force = self.at_nodes(&response.internal_force)?;
+        let values = self.project(&response.tangent)?;
+        response.tangent = Self::matrix(&response.tangent, values)?;
+        Ok((response, self.at_nodes(&rate)?))
+    }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
         let coords = self.ends(ctx)?;
         let ctx = ElementCtx {
@@ -274,5 +297,20 @@ impl Element for RigidOffsets {
         };
         self.inner
             .recover(&ctx, &self.at_ends(u_e)?, committed, loads, stations)
+    }
+    fn section_states(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<SectionState>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        self.inner
+            .section_states(&ctx, &self.at_ends(u_e)?, committed, loads)
     }
 }
