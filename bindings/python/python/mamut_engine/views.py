@@ -7,8 +7,8 @@ import math
 from typing import Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultEnvelope, ResultMember, ResultMemberIdentity,
-    ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultShell,
+    ResultBuckling_mode, ResultCase, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultShell,
     ResultTime_history_result,
 )
 from .units import Quantity, Units
@@ -309,6 +309,23 @@ class NodeHistory(_View[ResultNode_history]):
         return [_values(self._scale, row, _ACCELERATION) for row in self.data["accelerations"]]
 
 
+class MemberHistory(_View[ResultMember_history]):
+    """Fuerzas de extremo de una barra o un resorte en cada paso, en sus ejes locales."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    @property
+    def end_forces(self) -> list[tuple[float, ...]]:
+        """Una fila por paso, como MemberResults.end_forces; sus valores actúan juntos."""
+        rows = self.data["end_forces_local"]
+        quantities = () if self._scale is None else self._scale.end_forces(self.id, len(rows[0]))
+        return [_values(self._scale, row, quantities) for row in rows]
+
+
 class TimeHistory(_View[ResultTime_history_result]):
     """Respuesta en el tiempo a acelerogramas; el primer paso es t = 0."""
 
@@ -335,6 +352,13 @@ class TimeHistory(_View[ResultTime_history_result]):
         return [_values(self._scale, row, ("force",) * 3) for row in self.data["base_shear"]]
 
     @property
+    def peaks(self) -> list[ResultHistory_peak]:
+        """Por acelerograma, instante (s) de su mayor cortante basal, sin static_loads.
+
+        case da el nombre del caso con todos los valores de ese instante."""
+        return self.data["peaks"]
+
+    @property
     def nodes(self) -> list[NodeHistory]:
         """Los nudos pedidos."""
         return [NodeHistory(node, self._scale) for node in self.data["nodes"]]
@@ -345,3 +369,15 @@ class TimeHistory(_View[ResultTime_history_result]):
             if node["id"] == id:
                 return NodeHistory(node, self._scale)
         raise KeyError(f"no hay historia del nudo {id!r}; pídala en nodes")
+
+    @property
+    def members(self) -> list[MemberHistory]:
+        """Las barras y los resortes pedidos."""
+        return [MemberHistory(member, self._scale) for member in self.data["members"]]
+
+    def member(self, id: int) -> MemberHistory:
+        """Historia de una barra o un resorte; KeyError si no se pidió."""
+        for member in self.data["members"]:
+            if member["id"] == id:
+                return MemberHistory(member, self._scale)
+        raise KeyError(f"no hay historia de la barra {id!r}; pídala en members")

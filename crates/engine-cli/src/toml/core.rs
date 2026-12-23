@@ -5671,6 +5671,10 @@ mass_kind = "lumped"
 damping = 0.05
 time_step = 0.1
 history_nodes = [2]
+history_members = [1]
+[[analysis.static_loads]]
+case = "W"
+factor = 1.2
 [analysis.mass_source]
 method = "masses_from_case"
 case = "W"
@@ -5692,6 +5696,11 @@ accelerations = [0, 0, 1]
         let options = &first["analyses"][0]["options"];
         assert_eq!(options["motions"][0]["accelerations"][2], -2);
         assert_eq!(options["history_nodes"], json!([2]));
+        assert_eq!(options["history_members"], json!([1]));
+        assert_eq!(
+            options["static_loads"],
+            json!([{"case": "W", "factor": 1.2}])
+        );
         let outcome = engine_api::run(json.trim(), &engine_api::CancelToken::new(), |_| {});
         let document: Json = serde_json::from_str(&outcome.document).unwrap();
         let history = &document["time_history"]["nodes"][0]["displacements"];
@@ -5700,6 +5709,9 @@ accelerations = [0, 0, 1]
             ("damping = 0.05", "damping = 1"),
             ("time_step = 0.1", "time_step = 0"),
             ("history_nodes = [2]", "history_nodes = [-2]"),
+            ("history_members = [1]", "history_members = [1.5]"),
+            ("factor = 1.2", "factor = \"1.2\""),
+            ("case = \"W\"\nfactor = 1.2", "case = \"X\"\nfactor = 1.2"),
             ("allow_experimental = true", "allow_experimental = false"),
         ] {
             assert!(toml_to_json(&source.replace(from, to)).is_err(), "{to}");

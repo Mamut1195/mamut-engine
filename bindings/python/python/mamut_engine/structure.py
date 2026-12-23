@@ -395,21 +395,28 @@ class Structure:
             "directional_factors": [1.0] * len(directions)})
 
     def time_history(self, modes: int, motions: Iterable[tuple[Vector, Sequence[Value]]], *,
-                     time_step: float, damping: float, nodes: Iterable[int] = ()) -> Results:
+                     time_step: float, damping: float,
+                     static_loads: Iterable[str | tuple[str, float]] = (),
+                     nodes: Iterable[int] = (), members: Iterable[int] = ()) -> Results:
         """Respuesta en el tiempo a acelerogramas simultáneos; exige allow_experimental().
 
         motions: pares (dirección, aceleraciones), todos con el mismo número de puntos,
         separados time_step segundos. Los primeros modes modos responden dinámicamente con el
-        amortiguamiento damping, y el resto de forma estática. case("maximum") y
-        case("minimum") tienen los extremos de cada valor, que no son simultáneos;
-        time_history, el cortante basal y el movimiento de nodes en cada paso."""
+        amortiguamiento damping, y el resto de forma estática. static_loads son casos, como la
+        gravedad, que se suman en todo instante; admiten factor, como en p_delta.
+
+        case("maximum") y case("minimum") tienen los extremos de cada valor, que no son
+        simultáneos. case("peak1"), case("peak2")… tienen los valores que actúan juntos
+        cuando el cortante basal de cada acelerograma es máximo. time_history tiene el
+        cortante basal, el movimiento de nodes y las fuerzas de members en cada paso."""
         return self._dynamic("timeHistory", {
             "mode_count": modes, "mass_kind": "lumped", "damping": float(damping),
             "time_step": float(time_step), "motions": [
                 {"direction": _vector(direction),
                  "accelerations": [self._si(a, "acceleration") for a in record]}
                 for direction, record in motions],
-            "history_nodes": list(nodes)})
+            "static_loads": [_term(case) for case in static_loads],
+            "history_nodes": list(nodes), "history_members": list(members)})
 
     def p_delta(self, gravity: str | tuple[str, float],
                 lateral: str | tuple[str, float]) -> Results:

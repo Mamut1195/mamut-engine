@@ -48,6 +48,25 @@ pub struct GroundMotion {
     pub accelerations: Vec<f64>,
 }
 
+/// Options of [`Structure::time_history`]; `..Default::default()` leaves the rest empty.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TimeHistoryOptions {
+    /// Modes that respond dynamically; the rest respond statically.
+    pub modes: usize,
+    /// Ground motions acting together, all with the same number of points.
+    pub motions: Vec<GroundMotion>,
+    /// Time between points, s.
+    pub time_step: f64,
+    /// Damping ratio of every mode.
+    pub damping: f64,
+    /// Cases, such as gravity, and factors whose linear response adds in every instant.
+    pub static_loads: Vec<(String, f64)>,
+    /// Nodes whose motion is given in each step.
+    pub nodes: Vec<u32>,
+    /// Members and springs whose end forces are given in each step.
+    pub members: Vec<u32>,
+}
+
 /// A model written with functions, with Z upward.
 ///
 /// Values and results are in SI, or in the system given to [`Self::with_units`]:
@@ -704,30 +723,28 @@ impl Structure {
 
     /// Response in time to recorded ground motions acting together, from rest.
     ///
-    /// The first `modes` modes respond dynamically with the ratio `damping`, and the rest
-    /// statically. The cases `maximum` and `minimum` of the results have the extremes of
-    /// every value, which are not simultaneous; [`Results::time_history`] has the base shear
-    /// and the motion of `nodes` in each step. Every motion has the same number of points,
-    /// `time_step` seconds apart. Needs [`Self::allow_experimental`].
-    pub fn time_history(
-        &self,
-        modes: usize,
-        motions: &[GroundMotion],
-        time_step: f64,
-        damping: f64,
-        nodes: &[u32],
-    ) -> Result<Results, AnalysisFault> {
+    /// The cases `maximum` and `minimum` of the results have the extremes of every value,
+    /// which are not simultaneous. `peak1`, `peak2`… have the values that act together when
+    /// the base shear along each motion is greatest. [`Results::time_history`] has the base
+    /// shear and the requested histories. Needs [`Self::allow_experimental`].
+    pub fn time_history(&self, options: &TimeHistoryOptions) -> Result<Results, AnalysisFault> {
         let acceleration = self.units.unit(Dimension::ACCELERATION);
-        let motions: Vec<_> = motions
+        let motions: Vec<_> = options
+            .motions
             .iter()
             .map(|m| {
                 let values = m.accelerations.iter().map(|a| acceleration.to_si(*a));
                 json!({"direction": m.direction, "accelerations": values.collect::<Vec<_>>()})
             })
             .collect();
+        let static_loads = options.static_loads.iter();
+        let static_loads: Vec<_> = static_loads
+            .map(|(case, factor)| json!({"case": case, "factor": factor}))
+            .collect();
         self.dynamic(json!({"method": "timeHistory", "options": {
-            "mode_count": modes, "mass_kind": "lumped", "damping": damping,
-            "time_step": time_step, "motions": motions, "history_nodes": nodes}}))
+            "mode_count": options.modes, "mass_kind": "lumped", "damping": options.damping,
+            "time_step": options.time_step, "motions": motions, "static_loads": static_loads,
+            "history_nodes": options.nodes, "history_members": options.members}}))
     }
 
     /// P-Delta with a gravity and a lateral case, each with its factor. The

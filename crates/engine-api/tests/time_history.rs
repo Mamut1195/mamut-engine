@@ -4,7 +4,7 @@
 //! without damping: `u = −a/ω² (1 − cos ωt)`.
 use engine_api::{
     AnalysisFault, CancelToken, Dimension, Force, GroundMotion, Results, Status, Structure,
-    UnitSystem,
+    TimeHistoryOptions, UnitSystem,
 };
 use engine_core::math;
 use serde_json::{json, Value};
@@ -41,7 +41,7 @@ fn column(units: UnitSystem) -> Structure {
     );
     s.member(1, [1, 2], "s", "m");
     s.mass(2, [si(MASS, Dimension::MASS), 0.0, 0.0, 0.0, 0.0, 0.0]);
-    // Loads belong to the static cases: this one must not change the response.
+    // A case that is not in the static loads must not change the response.
     s.node_load(
         "G",
         2,
@@ -57,7 +57,14 @@ fn shaken(s: &Structure, units: UnitSystem) -> Result<Results, AnalysisFault> {
         direction: [2.0, 0.0, 0.0],
         accelerations: vec![acceleration; 101],
     };
-    s.time_history(1, &[motion], STEP, 0.0, &[2])
+    s.time_history(&TimeHistoryOptions {
+        modes: 1,
+        motions: vec![motion],
+        time_step: STEP,
+        nodes: vec![2],
+        members: vec![1],
+        ..Default::default()
+    })
 }
 
 #[test]
@@ -72,11 +79,11 @@ fn constant_acceleration_in_every_unit_system() -> Checked {
         close(history.periods[0], std::f64::consts::TAU / omega, 1.0);
         close(history.mass_fractions[0].ok_or("fraction")?, 1.0, 1.0);
         let node = history.node(2).ok_or("node")?;
-        let mut least: f64 = 0.0;
-        for i in 0..101 {
+        let actions = &history.member(1).ok_or("member")?.end_forces;
+        assert_eq!(actions.len(), 101);
+        for (i, action) in actions.iter().enumerate() {
             let cosine = math::cos(omega * STEP * i as f64);
             let u = -ACCELERATION / (omega * omega) * (1.0 - cosine);
-            least = least.min(u);
             close(to_si(node.displacements[i][0], Dimension::LENGTH), u, peak);
             close(
                 to_si(node.accelerations[i][0], Dimension::ACCELERATION),
@@ -88,11 +95,19 @@ fn constant_acceleration_in_every_unit_system() -> Checked {
                 STIFFNESS * u,
                 STIFFNESS * peak,
             );
+            // The tip force k u in X turns the column by −k u H; the base gives the opposite.
+            close(
+                to_si(action[2], Dimension::MOMENT),
+                STIFFNESS * u * HEIGHT,
+                STIFFNESS * peak * HEIGHT,
+            );
         }
         let [maximum, minimum] = ["maximum", "minimum"].map(|name| results.case(name));
         let (maximum, minimum) = maximum.zip(minimum).ok_or("cases")?;
         let ux = |case: &engine_api::CaseResults| case.node(2).map_or(f64::NAN, |n| n.ux());
-        close(to_si(ux(minimum), Dimension::LENGTH), least, peak);
+        // The peak of the oscillation, −2 a/ω², between two points of the record.
+        let least = to_si(ux(minimum), Dimension::LENGTH);
+        assert!((0.997..=1.0 + 1e-12).contains(&(-least / peak)), "{least}");
         close(ux(maximum), 0.0, 1.0);
         // The support moment is k u H, and the diagram keeps its extremes at the base.
         let range = |case: &engine_api::CaseResults| {
@@ -136,6 +151,14 @@ fn mass_from_a_case_and_rejected_inputs() -> Checked {
     let options = "/analyses/0/options";
     rejected(&format!("{options}/history_nodes"), json!([7]))?;
     rejected(&format!("{options}/time_step"), json!(0.0))?;
+    let mut extended = valid["analyses"][0]["options"].clone();
+    extended["history_members"] = json!([7]);
+    let text = rejected(options, extended.clone())?;
+    assert!(text.contains("history_members"), "{text}");
+    extended["history_members"] = json!([1]);
+    extended["static_loads"] = json!([{"case": "Q", "factor": 1.0}]);
+    let text = rejected(options, extended)?;
+    assert!(text.contains("static_loads"), "{text}");
     rejected(&format!("{options}/damping"), json!(1.0))?;
     rejected(&format!("{options}/mode_count"), json!(0))?;
     rejected(&format!("{options}/motions"), json!([]))?;

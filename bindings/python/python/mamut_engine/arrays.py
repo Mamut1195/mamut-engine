@@ -119,6 +119,33 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
         raise checks.invalid("IDs de identidad duplicados")
     blocks: list[ResultBlock] = []
 
+    def end_labels(id: int) -> tuple[str, tuple[str, ...]]:
+        """Tabla de las fuerzas de extremo de un elemento y sus columnas."""
+        kind = identities[id]["element"]
+        if kind in ELEMENT_DOFS:
+            return kind, tuple(f"{end}.{dof}" for end in ("i", "j")
+                               for dof in ELEMENT_DOFS[kind])
+        if kind not in ("spring.linear", "spring.nonlinear"):
+            raise Unsupported(f"Etiquetas de elemento no soportadas: {kind}",
+                              code="ENG-E-0013")
+        labels = tuple(identities[id].get("end_dofs", []))
+        if (not labels or any(label not in {f"{end}.{dof}"
+                for end in ("i", "j") for dof in DOFS} for label in labels)):
+            raise checks.invalid("resorte sin etiquetas locales válidas")
+        # Resortes con distintos GDL o conexión requieren tablas distintas.
+        return kind + "/" + "_".join(labels), labels
+
+    def end_forces(rows: dict[int, list[list[float]]]) -> dict[str, ResultMatrix]:
+        """Tablas de fuerzas de extremo, con las filas de cada elemento seguidas."""
+        groups: dict[tuple[str, tuple[str, ...]], list[int]] = {}
+        for id in rows:
+            groups.setdefault(end_labels(id), []).append(id)
+        return {f"end_forces_local/{name}": table(
+            [row for id in ids for row in rows[id]], [id for id in ids for _ in rows[id]],
+            [index for id in ids for index in range(len(rows[id]))], labels,
+            tuple("N*m" if label.split(".", 1)[1].startswith("R") else "N" for label in labels),
+            "local") for (name, labels), ids in groups.items()}
+
     def block(data: dict[str, Any], path: tuple[str | int, ...],
               *, modal: bool = False) -> None:
         nodes = data["nodes"]
@@ -136,7 +163,6 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
         }
         members = data.get("members", [])
         seen: set[int] = set()
-        groups: dict[tuple[str, tuple[str, ...]], list[dict[str, Any]]] = {}
         station_rows: list[list[float]] = []
         positions: list[list[float]] = []
         station_ids: list[int] = []
@@ -146,33 +172,12 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
             if mid in seen or mid not in identities:
                 raise checks.invalid("ID de elemento duplicado o sin identidad")
             seen.add(mid)
-            kind = identities[mid]["element"]
-            if kind in ELEMENT_DOFS:
-                labels = tuple(f"{end}.{dof}" for end in ("i", "j")
-                               for dof in ELEMENT_DOFS[kind])
-                group_name = kind
-            elif kind in ("spring.linear", "spring.nonlinear"):
-                labels = tuple(identities[mid].get("end_dofs", []))
-                if (not labels or any(label not in {f"{end}.{dof}"
-                        for end in ("i", "j") for dof in DOFS} for label in labels)):
-                    raise checks.invalid("resorte sin etiquetas locales válidas")
-                # Resortes con distintos GDL o conexión requieren tablas distintas.
-                group_name = kind + "/" + "_".join(labels)
-            else:
-                raise Unsupported(f"Etiquetas de elemento no soportadas: {kind}",
-                                  code="ENG-E-0013")
-            groups.setdefault((group_name, labels), []).append(member)
             for index, station in enumerate(member["stations"]):
                 station_ids.append(mid)
                 station_indices.append(index)
                 station_rows.append(station["forces_local"])
                 positions.append([station["position"]])
-        for (kind, labels), group in groups.items():
-            force_units = tuple("N*m" if label.split(".", 1)[1].startswith("R") else "N"
-                                for label in labels)
-            matrices[f"end_forces_local/{kind}"] = table(
-                [m["end_forces_local"] for m in group], [m["id"] for m in group],
-                [0] * len(group), labels, force_units, "local")
+        matrices.update(end_forces({m["id"]: [m["end_forces_local"]] for m in members}))
         if "members" in data:
             matrices["forces_local"] = table(station_rows, station_ids, station_indices,
                                              LOCAL_FIELDS, FORCE_UNITS, "local")
@@ -211,7 +216,7 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
             block({"nodes": mode["shape"]}, ("buckling", "modes", index, "shape"))
     history = raw.get("time_history")
     if history:
-        # row_indices es el paso; las filas de cada nudo van seguidas.
+        # row_indices es el paso; las filas de cada nudo o barra van seguidas.
         shear = history["base_shear"]
         nodes = history["nodes"]
         ids = [node["id"] for node in nodes for _ in node["displacements"]]
@@ -224,5 +229,6 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
             "accelerations": table([row for node in nodes for row in node["accelerations"]],
                                    ids, steps, DOFS, ("m/s^2",) * 3 + ("rad/s^2",) * 3,
                                    "global"),
+            **end_forces({m["id"]: m["end_forces_local"] for m in history["members"]}),
         }))
     return ArrayResults(document, tuple(blocks))

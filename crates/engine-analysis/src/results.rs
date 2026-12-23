@@ -317,13 +317,15 @@ impl CaseResults {
         recovered.results(system, &members, surfaces, None, check)
     }
 
-    /// Recovers the elastic response `K u = force` to a global force that is not a load case.
-    /// Members and surfaces have no loads; the checks are those of [`Self::recover`].
+    /// Recovers the elastic response `K u = force` to a global force that is not one load
+    /// case. `nodal` is the part of it that the loads of `members` and `surfaces` do not
+    /// give. The checks are those of [`Self::recover`].
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn recover_force<B: LinAlgBackend>(
         case: CaseRef,
         system: &LinearSystem<B>,
         free: &[Real],
-        force: &[Real],
+        (nodal, force): (&[Real], &[Real]),
         members: &[MemberRecovery<'_>],
         surfaces: &[SurfaceRecovery<'_>],
         check: &mut dyn FnMut() -> EResult<()>,
@@ -333,7 +335,7 @@ impl CaseResults {
             case: &case,
             factor: 1.0,
             global: &system.constraints().expand(free)?,
-            nodal: force.to_vec(),
+            nodal: nodal.to_vec(),
             reactions: &system.reactions_of(system.stiffness(), free, force)?,
             diaphragms: &system.diaphragm_forces_of(system.stiffness(), free, force)?,
         };
@@ -1171,6 +1173,10 @@ fn turning_stations(
         return Ok(vec![]);
     };
     let length = math::hypot(math::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]);
+    if length == 0.0 {
+        // A spring between coincident nodes: constant actions.
+        return Ok(vec![]);
+    }
     breaks.extend([0.0, 1.0]);
     finite(&breaks)?;
     sort_stations(&mut breaks);

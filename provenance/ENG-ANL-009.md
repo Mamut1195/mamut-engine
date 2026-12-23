@@ -30,7 +30,9 @@ El registro es lineal entre puntos: en un paso h, `−P = p₀ + s t`. Una soluc
 
 `x(h) = (C + ζS) x + (S/ω) v`, `v(h) = (C − ζS) v − ω S x`.
 
-No hay amortiguamiento numérico, error de periodo ni límite de estabilidad: el paso puede superar el periodo. Los picos se leen en los puntos del registro. Entre dos puntos, una oscilación de n puntos por periodo puede superar el valor leído en una fracción `1 − cos(π/n)`: 4,9 % con n = 10 y 1,2 % con n = 20.
+No hay amortiguamiento numérico, error de periodo ni límite de estabilidad: el paso puede superar el periodo.
+
+Entre dos puntos, una oscilación de n puntos por periodo puede superar el valor leído en una fracción `1 − cos(π/n)`: 4,9 % con n = 10 y 0,3 % con n = 40. Para los extremos, cada paso se divide hasta que el modo más corto de los pedidos tiene 40 puntos por periodo, con 20 divisiones como máximo. Dividir no aproxima nada: el registro sigue siendo lineal en cada parte y la solución es la misma. Con más de 2²⁵ coeficientes se divide menos.
 
 ## 3. Modos omitidos
 
@@ -46,6 +48,16 @@ La parte estática se mueve con el suelo y no añade aceleración relativa: la a
 
 Cada fuerza y desplazamiento es una suma de coeficientes en el tiempo por el valor de cada patrón. Los casos `maximum` y `minimum` guardan los extremos de cada valor en su propio instante, así que sus valores no actúan juntos. Sin cargas en las barras los diagramas son lineales y los extremos están en sus secciones calculadas.
 
+`peak1`, `peak2`… son la respuesta completa en un punto del registro: el de mayor `|V·d|`, con V la fuerza dinámica sobre el suelo y d la dirección de cada acelerograma. Sus valores están en equilibrio con la inercia y el amortiguamiento de ese instante.
+
+## 4a. Cargas estáticas
+
+El problema es lineal: la respuesta a la gravedad y otros casos con factor, `K u₀ = Σ γ F`, se suma a la dinámica en todo instante. Los extremos de la suma son los dinámicos más un valor fijo por sección. En una barra cargada el diagrama estático es curvo y el dinámico lineal, así que la sección de mayor momento cambia con el tiempo; esas barras se leen en 17 secciones además de las críticas del estado estático.
+
+## 4b. Fuerza sobre el suelo
+
+El cortante basal es la suma de las fuerzas `f = K u` en cada dirección, y no la de las reacciones de los apoyos: en equilibrio son iguales, salvo que parte llegue al suelo por resortes o por un suelo elástico. El espectro de respuesta usa la misma suma. Antes omitía esa parte: una viga apoyada solo en suelo elástico daba cortante nulo en lugar de `m Sa`.
+
 El tiempo se divide en bloques de 32 pasos. El máximo y el mínimo de cada coeficiente en un bloque acotan la respuesta en él, y solo se calculan los bloques que pueden mejorar lo encontrado, con un margen por redondeo.
 
 ## 5. Comprobaciones
@@ -54,10 +66,13 @@ El tiempo se divide en bloques de 32 pasos. El máximo y el mínimo de cada coef
 - **Aceleración constante** sin amortiguamiento, `u = −a/ω² (1 − cos ωt)`, en los cinco sistemas de unidades.
 - **Modos omitidos**: equilibrio con la inercia de toda la masa con 1 a 4 modos, y respuesta estática con un solo modo y un registro lento.
 - **Edificio 3D** de tres pisos con muro y masas distintas en cada nudo, con y sin diafragmas, en dos direcciones y 400 pasos. Se comparó con un cálculo aparte: flexibilidad de casos estáticos unitarios y exponencial de matriz por paso. Todas las fuerzas, desplazamientos y aceleraciones coinciden con 2e-10 relativo, con todos los modos, 20, 6 y 1.
-- **Lectura del pico**: con registros sintéticos subdivididos, el pico leído queda hasta 3,1 % bajo con 5 a 10 puntos por periodo y menos de 0,7 % desde 20.
+- **Cargas estáticas, resortes e historias**: el mismo edificio, con la base sobre resortes, dos resortes entre nudos y dos casos con cargas en barras y losas. Extremos, diagramas, casos `peak`, historias y cortante basal coinciden con 2e-10 relativo, con 54, 20 y 3 modos.
+- **Pico entre puntos**: contra seis veces más divisiones, falta como mucho un 0,45 % de la amplitud con todos los modos, el más corto de 0,004 s, y un 0,07 % con tres. Leyendo solo el registro faltaba hasta un 35 % y un 0,7 %.
+- **Registro nulo**: los casos son la combinación estática, con temperatura en cerchas y vigas y con la masa tomada de las cargas.
+- **Resortes en cada análisis**: puntal articulado sostenido por dos resortes en serie. P-Delta `u = F/(k − P/H)`, pandeo `P = k H`, periodo, espectro y sismo contra sus soluciones cerradas.
 
-Tiempo del CLI con 24 modos y dos registros de 4000 puntos: 0,8 s con 250 nudos, 13 s con 3000 y 120 s con 10 000, con 2,6 GB. Solo los modos toman 0,2, 4,3 y 63 s.
+Tiempo del CLI con 24 modos y dos registros de 4000 puntos: 2,0 s con 250 nudos, 19 s con 3000 y 141 s con 10 000, con 5,2 GB. La memoria va casi toda al documento de resultados, que tiene cuatro casos: los dos extremos y un pico por registro.
 
 ## 6. Límites
 
-Solo respuesta lineal. No acepta desplazamientos impuestos, resortes, combinaciones ni un amortiguamiento distinto por modo. No suma la gravedad: el usuario la agrega con el caso estático.
+Solo respuesta lineal, sin efecto P-Delta. No acepta desplazamientos impuestos, resortes no lineales, combinaciones ni un amortiguamiento distinto por modo.

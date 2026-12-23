@@ -192,7 +192,8 @@ fn ground_and_oblique_variants_consistent_tangent_and_null_mass_kg() {
             for kind in [MassKind::Lumped, MassKind::Consistent] {
                 assert!(s.mass(&c, kind).unwrap().is_none());
             }
-            assert!(s.geometric_stiffness(&c, &u, &[]).unwrap().is_none());
+            let kg = s.geometric_stiffness(&c, &u, &[]).unwrap().unwrap();
+            assert_eq!(kg.values(), vec![0.0; u.len() * u.len()]);
             assert_eq!(s.load_vector(&c, &zero_load()).unwrap(), vec![0.0; u.len()]);
             let out = s.recover(&c, &u, &[], &[zero_load()], &[0.0, 1.0]).unwrap();
             assert_eq!(out.stations[0].forces_local, out.stations[1].forces_local);

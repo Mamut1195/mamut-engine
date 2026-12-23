@@ -783,9 +783,59 @@
           0.0
         ]
       }
+    ],
+    "springs": [
+      {
+        "id": 200,
+        "nodes": [
+          15
+        ],
+        "kind": "spring.linear",
+        "dof": "Ux",
+        "k": 8000000.0
+      }
     ]
   },
-  "cases": [],
+  "cases": [
+    {
+      "name": "gravity",
+      "loads": [],
+      "surface_loads": [
+        {
+          "shell": 5,
+          "force_per_area": [
+            0.0,
+            0.0,
+            -6000.0
+          ]
+        },
+        {
+          "shell": 6,
+          "force_per_area": [
+            0.0,
+            0.0,
+            -6000.0
+          ]
+        },
+        {
+          "shell": 7,
+          "force_per_area": [
+            0.0,
+            0.0,
+            -6000.0
+          ]
+        },
+        {
+          "shell": 8,
+          "force_per_area": [
+            0.0,
+            0.0,
+            -6000.0
+          ]
+        }
+      ]
+    }
+  ],
   "combinations": [],
   "analyses": [
     {
@@ -833,6 +883,16 @@
         ],
         "history_nodes": [
           15
+        ],
+        "history_members": [
+          101,
+          200
+        ],
+        "static_loads": [
+          {
+            "case": "gravity",
+            "factor": 1.2
+          }
         ]
       }
     }

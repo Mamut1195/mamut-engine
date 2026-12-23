@@ -232,16 +232,20 @@ impl Spectrum {
                 finite(&force)?;
                 let internal = multiply(system.stiffness(), &global)?;
                 let mut reactions = Vec::new();
+                // The inertia reaches the ground through supports and grounded springs.
                 let mut base_shear = 0.0;
+                for (i, value) in force.iter().enumerate() {
+                    let (_, dof) = system.dof_map().label(DofIndex(i as u32))?;
+                    if dof.index() < 3 {
+                        base_shear += value * unit_direction[dof.index()];
+                    }
+                }
+                finite(&[base_shear])?;
                 for (i, prescribed) in system.constraints().prescribed_values().iter().enumerate() {
                     if prescribed.is_some() {
                         let (node, dof) = system.dof_map().label(DofIndex(i as u32))?;
                         let value = internal[i] - force[i];
                         finite(&[value])?;
-                        if dof.index() < 3 {
-                            base_shear -= value * unit_direction[dof.index()];
-                            finite(&[base_shear])?;
-                        }
                         reactions.push(Reaction { node, dof, value });
                     }
                 }

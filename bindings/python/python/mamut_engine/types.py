@@ -796,6 +796,8 @@ class InputTime_history_optionsRequired(TypedDict):
 class InputTime_history_options(InputTime_history_optionsRequired, total=False):
     """Campos opcionales, sin valores físicos implícitos."""
     mass_source: InputMassSource
+    history_members: list[int]
+    static_loads: list[InputTerm]
 
 class TimeHistoryAnalysis(TypedDict):
     """Selección explícita del análisis timeHistory."""
@@ -808,10 +810,22 @@ class ResultNode_history(TypedDict):
     displacements: list[list[float]]
     accelerations: list[list[float]]
 
+class ResultMember_history(TypedDict):
+    """Fuerzas de extremo de una barra, una fila por paso."""
+    id: int
+    end_forces_local: list[list[float]]
+
+class ResultHistory_peak(TypedDict):
+    """Instante del mayor cortante basal de un acelerograma, s."""
+    case: str
+    time: float
+
 class ResultTime_history_result(TypedDict):
     """Respuesta en el tiempo; la primera fila es t = 0."""
     time_step: float
     periods: list[float]
     mass_fractions: list[float | None]
     base_shear: list[list[float]]
+    peaks: list[ResultHistory_peak]
     nodes: list[ResultNode_history]
+    members: list[ResultMember_history]

@@ -156,13 +156,17 @@ class StructureTest(unittest.TestCase):
             self.close(last.nodes[-1].ux, whole.nodes[-1].ux * meter)
             shaken, whole = (
                 x.time_history(1, [((1, 0), [0, 3 * m, -2 * m])], time_step=0.05, damping=0.05,
-                               nodes=[2]) for x, m in ((s, meter), (si, 1)))
+                               static_loads=[("G", 1.5)], nodes=[2], members=[1])
+                for x, m in ((s, meter), (si, 1)))
             self.close(shaken.time_history.base_shear[2][0],
                        whole.time_history.base_shear[2][0] * newton)
             for name in ("displacements", "accelerations"):
                 a, b = (getattr(r.time_history.node(2), name)[2] for r in (shaken, whole))
                 self.close(a[0], b[0] * meter)
                 self.close(a[5], b[5])
+            a, b = (r.time_history.member(1).end_forces[2] for r in (shaken, whole))
+            for value, reference, unit in zip(a, b, (newton, newton, newton * meter) * 2):
+                self.close(value, reference * unit)
             self.close(shaken.case("minimum").node(2).ux, whole.case("minimum").node(2).ux * meter)
             mode, whole = s.buckling("G", 1).buckling_modes[0], si.buckling("G", 1).buckling_modes[0]
             self.close(mode.factor, whole.factor)
@@ -260,18 +264,28 @@ class StructureTest(unittest.TestCase):
 
         # Aceleración constante sin amortiguamiento: u = -a/w² (1 - cos wt).
         shaken = s.time_history(1, [((1, 0), [3.0] * 50)], time_step=0.01, damping=0.0,
-                                nodes=[parts + 1])
+                                static_loads=["G"], nodes=[parts + 1], members=[1, 2])
         history = shaken.time_history
         expected = [-3.0 * mass / k * (1 - math.cos(math.sqrt(k / mass) * 0.01 * i))
                     for i in range(50)]
         for row, u in zip(history.node(parts + 1).displacements, expected):
             self.assertAlmostEqual(row[0], u, delta=1e-9 * mass / k)
         self.assertRaises(KeyError, history.node, 1)
+        self.assertRaises(KeyError, history.member, 3)
+        peak, = history.peaks
+        step = round(peak["time"] / 0.01)
+        self.assertEqual(peak["case"], "peak1")
+        self.assertEqual(shaken.case("peak1").member(1).end_forces,
+                         history.member(1).end_forces[step])
         self.assertIsNone(spectrum.time_history)
         block = shaken.to_arrays().blocks[-1]
         self.assertEqual(block.path, ("time_history",))
         self.assertEqual(block.matrices["displacements"].shape, (50, 6))
         self.assertEqual(block.matrices["base_shear"].shape, (50, 3))
+        forces = block.matrices["end_forces_local/frame2d.euler_elastic"]
+        self.assertEqual(forces.shape, (100, 6))
+        self.assertEqual((forces.row_ids[50], forces.row_indices[50 + step]), (2, step))
+        self.assertEqual(tuple(forces.values[step]), history.member(1).end_forces[step])
 
     def test_errors_keep_the_engine_code(self):
         s = engine.Structure(dim=2)

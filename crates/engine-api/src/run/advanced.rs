@@ -3,11 +3,12 @@ use super::*;
 use crate::analysis_input::{Analysis, MassSource, Table};
 use engine_analysis::buckling::BucklingLinear;
 use engine_analysis::results::SecondOrderMember;
-use engine_analysis::time_history::{self, TimeHistory};
+use engine_analysis::time_history::{self, StaticState, TimeHistory};
 use engine_analysis::{modal::Modal, pdelta, spectrum};
 use engine_assembly::GeometricProducer;
 use engine_contracts::{MassKind, MemberLoad};
-use engine_core::{DofIndex, NodeId};
+use engine_core::{DofIndex, MemberId, NodeId};
+use engine_elements_truss::LinearTruss;
 
 fn invalid(message: impl Into<String>) -> Failure {
     ApiError::InvalidInput(message.into()).into()
@@ -47,6 +48,7 @@ fn check_cancel(cancel: &CancelToken) -> engine_core::EResult<()> {
 }
 fn prepare_mass(
     execution: &input::Execution,
+    members: &[Member],
     contributions: &[ElementContribution],
     system: &mut LinearSystem<Backend>,
     source: Option<&MassSource>,
@@ -96,9 +98,9 @@ fn prepare_mass(
             ))
         }
     };
-    // The clone is the original model plus masses. Uniform-temperature joint
-    // forces live only on the system built for the case, so this rebuild drops
-    // them. There is no thermal mass formula.
+    // The rebuild keeps the joint forces of a uniform temperature: a static state may
+    // need them. There is no thermal mass formula.
+    let model = super::temperature::model_for_system(&model, members, &execution.temperature)?;
     *system = LinearSystem::from_model_with_diaphragms(
         Backend,
         &model,
@@ -145,6 +147,55 @@ fn scaled_loads(
         });
     }
     loads.iter().map(|load| load.scaled(factor)).collect()
+}
+
+/// Loads of several cases together on a member, each one multiplied by its factor.
+struct CombinedLoads {
+    loads: Vec<MemberLoad>,
+    /// A bar takes its temperature in its own recovery, not as a span load.
+    bar: Option<LinearTruss>,
+}
+
+fn combined_loads(
+    members: &[Member],
+    execution: &input::Execution,
+    terms: &[(&str, f64)],
+) -> Result<Vec<CombinedLoads>, EngineError> {
+    members
+        .iter()
+        .map(|m| {
+            let mut loads = Vec::new();
+            for &term in terms {
+                loads.extend(scaled_loads(m, execution, term)?);
+            }
+            let bar = super::temperature::strained_bar(m, &mut loads)?;
+            Ok(CombinedLoads { loads, bar })
+        })
+        .collect()
+}
+
+fn loaded_view<'a>(m: &'a Member, combined: &'a CombinedLoads) -> MemberRecovery<'a> {
+    MemberRecovery {
+        element: match &combined.bar {
+            Some(bar) => bar,
+            None => m.element.as_ref(),
+        },
+        loads: &combined.loads,
+        ..unloaded_view(m)
+    }
+}
+
+fn unloaded_view(m: &Member) -> MemberRecovery<'_> {
+    MemberRecovery {
+        id: m.id,
+        nodes: &m.nodes,
+        element: m.element.as_ref(),
+        dim: m.dim,
+        params: &m.params,
+        committed: &[],
+        loads: &[],
+        stations: None,
+    }
 }
 
 /// Kg producers of every member, with the span loads and temperature of the
@@ -194,40 +245,22 @@ fn second_order_results(
 ) -> Result<CaseResults, Failure> {
     let gravity = (result.gravity.case.0.as_str(), result.gravity.factor);
     let lateral = (result.lateral_case.0.as_str(), result.lateral_factor);
-    let mut loads = Vec::with_capacity(members.len());
-    let mut heated = Vec::with_capacity(members.len());
-    for m in members {
-        let reference = scaled_loads(m, execution, gravity)?;
-        let mut all = reference.clone();
-        all.extend(scaled_loads(m, execution, lateral)?);
-        // A bar takes its temperature in its own recovery, not as a span load.
-        let bar = super::temperature::strained_bar(m, &mut all)?;
-        heated.push(bar);
-        loads.push((reference, all));
-    }
+    let references = members
+        .iter()
+        .map(|m| scaled_loads(m, execution, gravity))
+        .collect::<Result<Vec<_>, _>>()?;
+    let loads = combined_loads(members, execution, &[gravity, lateral])?;
     let views: Vec<_> = members
         .iter()
-        .zip(&heated)
         .zip(&loads)
-        .map(|((m, bar), (reference, all))| SecondOrderMember {
-            member: MemberRecovery {
-                id: m.id,
-                nodes: &m.nodes,
-                element: match bar {
-                    Some(bar) => bar,
-                    None => m.element.as_ref(),
-                },
-                dim: m.dim,
-                params: &m.params,
-                committed: &[],
-                loads: all,
-                stations: None,
-            },
+        .zip(&references)
+        .map(|((m, loads), reference)| SecondOrderMember {
+            member: loaded_view(m, loads),
             reference,
         })
         .collect();
     let surface_loads =
-        crate::shells::scaled_loads(shells, &execution.model.cases, [gravity, lateral])?;
+        crate::shells::scaled_loads(shells, &execution.model.cases, &[gravity, lateral])?;
     let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
     let recovered =
         CaseResults::recover_second_order(result, system, &views, &surfaces, &mut || {
@@ -500,7 +533,7 @@ pub(crate) fn buckling(context: MethodContext<'_>) -> Result<(), Failure> {
 pub(crate) fn modal(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution,
-        members: _,
+        members,
         contributions,
         system,
         cancel,
@@ -521,6 +554,7 @@ pub(crate) fn modal(context: MethodContext<'_>) -> Result<(), Failure> {
     let kind = mass_kind(&o.mass_kind)?;
     prepare_mass(
         execution,
+        members,
         contributions,
         system,
         o.mass_source.as_ref().map(|s| &s.0),
@@ -543,7 +577,7 @@ pub(crate) fn modal(context: MethodContext<'_>) -> Result<(), Failure> {
 pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution,
-        members: _,
+        members,
         contributions,
         system,
         cancel,
@@ -603,6 +637,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         .collect();
     prepare_mass(
         execution,
+        members,
         contributions,
         system,
         o.mass_source.as_ref().map(|s| &s.0),
@@ -642,7 +677,39 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Extremes in time as the cases `maximum` and `minimum`, and the requested histories.
+/// The sum of the `static_loads`; none without them.
+fn static_state(
+    terms: &[(&str, f64)],
+    system: &mut LinearSystem<Backend>,
+    members: &[Member],
+    shells: &[crate::shells::Built],
+    execution: &input::Execution,
+    cancel: &CancelToken,
+) -> Result<Option<StaticState>, Failure> {
+    if terms.is_empty() {
+        return Ok(None);
+    }
+    let loads = combined_loads(members, execution, terms)?;
+    let views: Vec<_> = members
+        .iter()
+        .zip(&loads)
+        .map(|(m, loads)| loaded_view(m, loads))
+        .collect();
+    let surface_loads = crate::shells::scaled_loads(shells, &execution.model.cases, terms)?;
+    let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
+    let cases: Vec<_> = terms
+        .iter()
+        .map(|&(case, factor)| (CaseRef(case.into()), factor))
+        .collect();
+    let state = StaticState::solve_with_check(system, &cases, &views, &surfaces, &mut || {
+        check_cancel(cancel)
+    });
+    cancel.check()?;
+    Ok(Some(state?))
+}
+
+/// The cases `maximum` and `minimum` have the extremes in time, and `peak1`, `peak2`… the
+/// instant of the greatest base shear along each motion. `time_history` has the histories.
 pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution,
@@ -673,6 +740,26 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     for &id in &o.history_nodes {
         system.dof_map().coordinates(NodeId(id))?;
     }
+    for &id in &o.history_members {
+        if !members.iter().any(|m| m.id == MemberId(id)) {
+            let mut error =
+                EngineError::new("ENG-E-0003", "history_members: a member does not exist.");
+            error.entities.push(EntityRef::Member(MemberId(id)));
+            return Err(error.into());
+        }
+    }
+    let terms: Vec<_> = o
+        .static_loads
+        .iter()
+        .map(|t| (t.0.case.as_str(), t.0.factor))
+        .collect();
+    let cases = &execution.model.cases;
+    if terms
+        .iter()
+        .any(|(name, _)| !cases.iter().any(|c| c.name == *name))
+    {
+        return Err(EngineError::new("ENG-E-0003", "static_loads: a case does not exist.").into());
+    }
     let motions: Vec<_> = o
         .motions
         .iter()
@@ -682,35 +769,35 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
         })
         .collect();
     let source = o.mass_source.as_ref().map(|s| &s.0);
-    prepare_mass(execution, contributions, system, source, document)?;
+    prepare_mass(execution, members, contributions, system, source, document)?;
     cancel.check()?;
+    let state = static_state(&terms, system, members, shells, execution, cancel)?;
     let mut check = || check_cancel(cancel);
     let result = TimeHistory::run_with_check(system, &motions, &options, &mut check);
     cancel.check()?;
     let result = result?;
     step(cancel, progress, "timeHistory", 4, total)?;
-    // The ground moves; loads and temperature belong to the static cases.
-    let views: Vec<_> = members
-        .iter()
-        .map(|m| MemberRecovery {
-            id: m.id,
-            nodes: &m.nodes,
-            element: m.element.as_ref(),
-            dim: m.dim,
-            params: &m.params,
-            committed: &[],
-            loads: &[],
-            stations: None,
-        })
-        .collect();
+    // The ground moves; loads and temperature are in the static state.
+    let views: Vec<_> = members.iter().map(unloaded_view).collect();
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
-    let cases = result.extremes(system, &views, &surfaces, &mut check);
+    let recovery = result.recover(system, &views, &surfaces, state.as_ref(), &mut check);
     cancel.check()?;
-    document["cases"] = Value::Array(cases?.iter().map(case_json).collect());
+    let recovery = recovery?;
+    let extremes = recovery.extremes(&mut check);
+    cancel.check()?;
+    let mut cases: Vec<_> = extremes?.iter().map(case_json).collect();
+    let mut peaks = Vec::with_capacity(motions.len());
+    for (i, step) in recovery.peak_steps()?.into_iter().enumerate() {
+        let name = format!("peak{}", i + 1);
+        cases.push(case_json(&recovery.at(&name, step)?));
+        peaks.push(json!({"case": name, "time": step as f64 * o.time_step}));
+    }
+    document["cases"] = Value::Array(cases);
     let mut histories = Vec::with_capacity(o.history_nodes.len());
     for &id in &o.history_nodes {
         cancel.check()?;
-        let [displacements, accelerations] = result.node(system, NodeId(id))?;
+        let displacements = recovery.displacements(NodeId(id))?;
+        let accelerations = result.accelerations(system, NodeId(id))?;
         histories.push(with_arrays(
             json!({"id": id}),
             [
@@ -719,12 +806,24 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
             ],
         ));
     }
+    let mut actions = Vec::with_capacity(o.history_members.len());
+    for &id in &o.history_members {
+        cancel.check()?;
+        let forces = recovery.end_forces(MemberId(id))?;
+        let forces = forces.into_iter().map(Value::from).collect();
+        actions.push(with_arrays(
+            json!({"id": id}),
+            [("end_forces_local", forces)],
+        ));
+    }
     document["time_history"] = with_arrays(
         json!({"time_step": o.time_step, "periods": result.periods,
             "mass_fractions": result.modal_mass_fractions}),
         [
-            ("base_shear", rows(result.base_shear(system)?)),
+            ("base_shear", rows(recovery.base_shear()?)),
+            ("peaks", peaks),
             ("nodes", histories),
+            ("members", actions),
         ],
     );
     step(cancel, progress, "recovery", 5, total)

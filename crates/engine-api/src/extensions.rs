@@ -355,8 +355,8 @@ fn result_rows(e: &Execution) -> usize {
             let o = &options.0;
             let steps = o.motions.first().map_or(0, |m| m.0.accelerations.len());
             modes(o.mode_count)
-                .max(2 * (nodes + elements(e)))
-                .max(steps.saturating_mul(o.history_nodes.len()))
+                .max((2 + o.motions.len()).saturating_mul(nodes + elements(e)))
+                .max(steps.saturating_mul(o.history_nodes.len() + o.history_members.len()))
         }
         _ => 0,
     }
@@ -372,15 +372,9 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     if result_rows(e) > crate::MAX_RESULT_ROWS {
         return Err(invalid(&format!(
-            "Limit MAX_RESULT_ROWS exceeded (maximum {}): request fewer cases, combinations, modes, or nodes with a history per run.",
+            "Limit MAX_RESULT_ROWS exceeded (maximum {}): request fewer cases, combinations, modes, or histories per run.",
             crate::MAX_RESULT_ROWS
         )));
-    }
-    if !e.springs.is_empty() && !matches!(method, "linearStatic" | "nonlinearStatic") {
-        return Err(EngineError::new(
-            "ENG-E-0013",
-            "Springs: supported analyses are linearStatic/nonlinearStatic.",
-        ));
     }
     let mut ids: BTreeSet<_> = e.model.members.iter().map(|m| m.id.0).collect();
     for s in &e.springs {

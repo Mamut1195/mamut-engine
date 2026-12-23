@@ -395,6 +395,11 @@ identical. Same versions and checks as MAM-67, now with 19 cases.
 MAM-1055, 2026-12-23: `time-history` is added and the other 19 hashes remain
 identical. Same versions and checks as MAM-67, now with 20 cases.
 
+MAM-1055, 2026-12-23: the base shear of a spectrum is the sum of the inertia, so that it
+includes springs and elastic foundations; `spectrum-log-cqc` and `spectrum-inclined` change
+in the last digit. `time-history` gains static loads, a spring, member histories, and the
+instant of the peak. The other 17 hashes remain identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -406,16 +411,16 @@ native/wasm and debug/release:
 | modal-1dof | `bf52691f1eafd4c963e6f3947b141d8210faace668533b5673343d1926073da3` |
 | pdelta | `dfda50d4295783eeb957d8900643d092b8294093cc17d63703e5e91cf771005b` |
 | modal-coupled | `5e7f69005b39e8f4e93189aef46895770b5d1c1d4fe99d14d95b9a6ea9d8a86b` |
-| spectrum-log-cqc | `f68278ad240accbbc99bd58d0db43b161d74884af9d4cce05fab0b408c6f7dd2` |
+| spectrum-log-cqc | `7797497da34736c9d3f7d717416887fdd5ca280457bca9a55e7dc8a7f9773d2f` |
 | pdelta-inclined | `f93aec8187727716b2b5ae87f6c4d6c0d5eedb717e9ec853a20eac25c90e926e` |
 | modal-inclined | `d0ba8d1aefa2287fa6f7c2361864958aba0b1db89d68ec6e39583bf0d20913d7` |
-| spectrum-inclined | `aac5433acbe9f3a22fa5b610b1aac1d7842508503b30c8bc369c81e03b7d8baf` |
+| spectrum-inclined | `87c2897e326607d4b96e56f0ea23471386db689c00ad07aff9b07cd434fd57e0` |
 | frame3d-inclined-static | `44e60765807c2dd654fb3f018cc11993c510d61f86da737cc29387e96c2c8da1` |
 | frame3d-inclined-modal | `c74d3acbdd2299dc4a7b2ed99223e31f78d7bcf304057c1ae2400e1188816d53` |
 | frame3d-sparse-static | `5f0bfd2eb0b86e4e76a8e2d3241143c4d77f61c57c9d1a89f7f3db91b3702f11` |
 | frame3d-sparse-modal | `0969bafaa4bc1e7e6eb5a8baf1c1de25fb0f679f563e70d6091b82bbd947a0d4` |
 | shell-wall-slab | `0c5aecd7f734bb7f2ca75a29b599f364ac4e251d4a2b8c165acd8e9cfc6a4779` |
-| time-history | `c8b2f6bf6dbcf0018999bb8bc05105ecea640a3b4c4c00cef5e4fff83633bc38` |
+| time-history | `094ba57f849e0718806e1d740b3cb4911a7b0c99f649e275e5f6f01cb0a9a2d5` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

@@ -261,8 +261,32 @@ pub struct TimeHistory {
     pub mass_fractions: Vec<Option<f64>>,
     /// Force on the ground in each step, global `[X, Y, Z]`.
     pub base_shear: Vec<[f64; 3]>,
+    /// For each motion, the instant of its greatest base shear.
+    pub peaks: Vec<HistoryPeak>,
     /// The requested nodes.
     pub nodes: Vec<NodeHistory>,
+    /// The requested members and springs.
+    pub members: Vec<MemberHistory>,
+}
+
+/// Instant of the greatest base shear along a motion, without the static loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct HistoryPeak {
+    /// Case of the results with every value at that instant; they act together.
+    pub case: String,
+    /// Time, s.
+    pub time: f64,
+}
+
+/// End forces of a member in each step, in the order of [`MemberResults::end_forces`].
+/// The values of a step act together.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberHistory {
+    /// Member or spring identifier.
+    pub id: u32,
+    /// End forces, local axes.
+    #[serde(rename = "end_forces_local")]
+    pub end_forces: Vec<Vec<f64>>,
 }
 
 /// Motion of a node in each step, global `[Ux, Uy, Uz, Rx, Ry, Rz]`.
@@ -280,6 +304,10 @@ impl TimeHistory {
     /// Finds a requested node.
     pub fn node(&self, id: u32) -> Option<&NodeHistory> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+    /// Finds a requested member or spring.
+    pub fn member(&self, id: u32) -> Option<&MemberHistory> {
+        self.members.iter().find(|m| m.id == id)
     }
 }
 
@@ -360,14 +388,18 @@ impl Scale {
         }
     }
 
+    fn end_forces(&self, id: u32, values: &mut [f64], identities: &[Identity]) {
+        let identity = find(identities, id, |i| i.id);
+        for (entry, value) in values.iter_mut().enumerate() {
+            let moment = identity.is_some_and(|i| i.is_moment(entry));
+            *value = self.action(moment).from_si(*value);
+        }
+    }
+
     fn case(&self, case: &mut CaseResults, identities: &[Identity]) {
         self.nodes(&mut case.nodes);
         for member in &mut case.members {
-            let identity = find(identities, member.id, |i| i.id);
-            for (entry, value) in member.end_forces.iter_mut().enumerate() {
-                let moment = identity.is_some_and(|i| i.is_moment(entry));
-                *value = self.action(moment).from_si(*value);
-            }
+            self.end_forces(member.id, &mut member.end_forces, identities);
             for station in &mut member.stations {
                 six(&mut station.forces, self.force, self.moment);
             }
@@ -426,6 +458,11 @@ impl Results {
                 // Seconds in every system: an acceleration scales as a length.
                 for row in node.displacements.iter_mut().chain(&mut node.accelerations) {
                     six(row, scale.length, radian);
+                }
+            }
+            for member in &mut history.members {
+                for row in &mut member.end_forces {
+                    scale.end_forces(member.id, row, &self.identities);
                 }
             }
         }

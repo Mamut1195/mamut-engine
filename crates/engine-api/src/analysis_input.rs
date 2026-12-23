@@ -116,7 +116,8 @@ pub(crate) struct Table {
     pub interpolation: String,
     pub extrapolation: String,
 }
-/// Ground accelerations at equal steps from rest; `history_nodes` get their history written.
+/// Ground accelerations at equal steps from rest, together with `static_loads`, such as
+/// gravity. `history_nodes` and `history_members` get their history written.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TimeHistory {
@@ -126,6 +127,10 @@ pub(crate) struct TimeHistory {
     pub time_step: f64,
     pub motions: Vec<Object<GroundMotion>>,
     pub history_nodes: Vec<u32>,
+    #[serde(default)]
+    pub history_members: Vec<u32>,
+    #[serde(default)]
+    pub static_loads: Vec<Object<CaseFactor>>,
     #[serde(default, deserialize_with = "mass_source")]
     pub mass_source: Option<Object<MassSource>>,
 }

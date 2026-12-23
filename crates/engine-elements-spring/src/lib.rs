@@ -27,8 +27,8 @@
 //! Translations in m, forces in N, k in N/m; rotations in rad, moments in N·m, k in N·m/rad.
 //! Translations and rotations are not mixed without an explicit dimensional scale.
 //! Validated properties in self; ctx.params is unused. Coincident nodes
-//! are allowed: no physical length, span load, mass, or Kg.
-//! Mass/Kg return None after validating inputs; zero load returns zero,
+//! are allowed: no physical length, span load, or mass; Kg is zero in `spring.linear`.
+//! Mass returns None after validating inputs; zero load returns zero,
 //! any nonzero span load is rejected. Recovery returns local actions
 //! per node and constant resultants `[N,Vy,Vz,T,My,Mz]` at stations.
 //! To ground, the sole node represents the moving end j; its action is +kδ.
@@ -65,7 +65,10 @@ mod nonlinear;
 mod recover;
 mod stiffness;
 
-use engine_contracts::{Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad};
+use engine_contracts::{
+    Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+    StationResult,
+};
 use engine_core::{ContractId, Dim, Dof, EResult, EngineError, Real};
 use engine_linalg::DMat;
 pub use factory::SpringFactory;
@@ -178,6 +181,28 @@ impl Element for LinearSpring {
         committed: &[Real],
     ) -> EResult<Option<DMat>> {
         geometric::matrix(self, ctx, u_e, committed)
+    }
+    fn geometric_recover(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _reference: (&[Real], &[MemberLoad]),
+        _u_e: &[Real],
+        _committed: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<GeometricOutput>> {
+        Ok(Some(GeometricOutput {
+            added: ElementOutput {
+                end_forces_local: vec![0.0; self.size()],
+                stations: stations
+                    .iter()
+                    .map(|&position| StationResult {
+                        position,
+                        forces_local: [0.0; 6],
+                    })
+                    .collect(),
+            },
+            inclined_axial: vec![[0.0; 2]; stations.len()],
+        }))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         geometry::validate(self, ctx)?;

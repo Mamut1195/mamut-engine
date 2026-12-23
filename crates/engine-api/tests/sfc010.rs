@@ -4,8 +4,10 @@
 mod fixtures;
 mod support;
 use engine_api::{
-    canonical_json, explain, validate, CancelToken, Status, MAX_MEMBERS, MAX_RESULT_ROWS,
+    canonical_json, explain, validate, CancelToken, CaseResults, Dof, Force, GroundMotion,
+    Spectrum, Status, Structure, TimeHistoryOptions, MAX_MEMBERS, MAX_RESULT_ROWS,
 };
+use engine_core::math;
 use serde_json::{json, Value};
 use support::checked_run as run;
 fn input(name: &str) -> Value {
@@ -309,8 +311,98 @@ fn winkler_data_requires_winkler_beam_and_beams_reject_nonlinear_laws() {
     rejects_exact(&v, "ENG-E-0013", Status::Unsupported, 3);
 }
 
+/// A strut of height 4 hinged at its base, held at its top by two springs in series: a
+/// link to node 3, at the same point, and another one from there to the ground. Dynamic
+/// analyses need both translations in every node: another spring holds node 3 vertically.
 #[test]
-fn newton_rejects_combinations_and_modal_spectrum_reject_springs() {
+fn linear_springs_hold_a_hinged_strut_in_every_analysis() {
+    const HEIGHT: f64 = 4.0;
+    let stiffness = 1.0 / (1.0 / 30e3 + 1.0 / 60e3);
+    let mass = 500.0;
+    let mut s = Structure::plane();
+    s.node(1, [0.0; 3])
+        .node(2, [0.0, HEIGHT, 0.0])
+        .node(3, [0.0, HEIGHT, 0.0])
+        .pinned(1);
+    s.material("m", &[("E", 2e11)]).section("s", &[("A", 0.01)]);
+    s.truss(1, [1, 2], "s", "m");
+    s.spring(2, &[2, 3], Dof::Ux, 30e3)
+        .spring(3, &[3], Dof::Ux, 60e3)
+        .spring(4, &[3], Dof::Uy, 1e6);
+    s.mass(2, [mass, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let load = 1e4;
+    s.node_load("G", 2, [0.0, -load, 0.0, 0.0, 0.0, 0.0]);
+    s.node_load("H", 2, [300.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    let close = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-9, "{a} != {b}");
+    let actions = |case: &CaseResults, id| case.member(id).unwrap().end_forces.clone();
+
+    // The strut leans: P u / H adds to the lateral load.
+    let total = s.p_delta(("G", 1.0), ("H", 1.0)).unwrap();
+    let total = total.combination("pDelta").unwrap();
+    let lean = 300.0 / (stiffness - load / HEIGHT);
+    close(total.node(2).unwrap().ux(), lean);
+    let [link, ground] = [2, 3].map(|id| actions(total, id));
+    close(link[1], -stiffness * lean);
+    close(link[0], stiffness * lean);
+    close(ground[0], stiffness * lean);
+    let buckling = s.buckling(("G", 1.0), 1).unwrap();
+    close(
+        buckling.buckling_modes()[0].factor,
+        stiffness * HEIGHT / load,
+    );
+
+    let omega = math::sqrt(stiffness / mass);
+    let period = s.modal(1).unwrap().modes[0].period.unwrap();
+    close(period, std::f64::consts::TAU / omega);
+    let x = [1.0, 0.0, 0.0];
+    let spectrum = Spectrum {
+        direction: x,
+        points: vec![(0.0, 3.0), (10.0, 3.0)],
+        damping: 0.05,
+    };
+    let spectrum = s.response_spectrum(1, &[spectrum]).unwrap();
+    let envelope = spectrum.envelopes.last().unwrap();
+    // The ground holds the inertia through the spring: the supports have no reaction.
+    close(envelope.base_shear, 3.0 * mass);
+    close(envelope.nodes[1].ux().abs(), 3.0 * mass / stiffness);
+
+    let shaken = s
+        .time_history(&TimeHistoryOptions {
+            modes: 1,
+            motions: vec![GroundMotion {
+                direction: x,
+                accelerations: vec![3.0; 60],
+            }],
+            time_step: 0.01,
+            static_loads: vec![("H".into(), 2.0), ("G".into(), 1.0)],
+            members: vec![3],
+            ..Default::default()
+        })
+        .unwrap();
+    let history = shaken.time_history().unwrap();
+    let steps = history
+        .base_shear
+        .iter()
+        .zip(&history.member(3).unwrap().end_forces);
+    for (i, (shear, spring)) in steps.enumerate() {
+        let force = 600.0 - 3.0 * mass * (1.0 - math::cos(omega * 0.01 * i as f64));
+        assert!((shear[0] - force).abs() < 1e-6, "{} {force}", shear[0]);
+        assert!((spring[0] - force).abs() < 1e-6, "{} {force}", spring[0]);
+        close(shear[1], -load);
+    }
+    let peak = shaken.case("peak1").unwrap();
+    let step = (history.peaks[0].time / 0.01).round() as usize;
+    assert_eq!(history.peaks[0].case, "peak1");
+    assert_eq!(
+        actions(peak, 3),
+        history.member(3).unwrap().end_forces[step]
+    );
+    close(peak.member(1).unwrap().range(Force::N).unwrap().0, -load);
+}
+
+#[test]
+fn newton_rejects_combinations_and_other_analyses_reject_nonlinear_springs() {
     let mut v = input("steel");
     v["combinations"] = json!([{"id":"C","terms":[{"case":"P","factor":1}]}]);
     rejects_exact(&v, "ENG-E-0013", Status::Unsupported, 3);
@@ -319,7 +411,7 @@ fn newton_rejects_combinations_and_modal_spectrum_reject_springs() {
         include_str!("fixtures/determinism/spectrum-log-cqc.json"),
     ] {
         let reference: Value = serde_json::from_str(source).unwrap();
-        let mut v = input("spring-series");
+        let mut v = input("steel");
         v["analyses"] = reference["analyses"].clone();
         rejects_exact(&v, "ENG-E-0013", Status::Unsupported, 3);
     }

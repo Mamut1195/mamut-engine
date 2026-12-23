@@ -34,9 +34,9 @@ pub use limits::{
 };
 pub use query::ResultQuery;
 pub use results::{
-    BucklingMode, CaseResults, CombinationResults, Envelope, Force, MemberResults, Mode,
-    NodeHistory, NodeResults, Participation, Results, ShellPoint, ShellResults, Station,
-    TimeHistory,
+    BucklingMode, CaseResults, CombinationResults, Envelope, Force, HistoryPeak, MemberHistory,
+    MemberResults, Mode, NodeHistory, NodeResults, Participation, Results, ShellPoint,
+    ShellResults, Station, TimeHistory,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
@@ -45,7 +45,7 @@ pub use run::{
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
-pub use structure::{GroundMotion, MemberOptions, Spectrum, Structure};
+pub use structure::{GroundMotion, MemberOptions, Spectrum, Structure, TimeHistoryOptions};
 
 use engine_core::{EntityRef, Severity};
 use serde::Serialize;

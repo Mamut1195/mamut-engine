@@ -60,13 +60,15 @@ const SOIL: [&str; 4] = [
     "groundwater_depth_m",
     "water_unit_weight_kn_m3",
 ];
-const TIME_HISTORY: [&str; 7] = [
+const TIME_HISTORY: [&str; 9] = [
     "mode_count",
     "mass_kind",
     "damping",
     "time_step",
     "motions",
     "history_nodes",
+    "history_members",
+    "static_loads",
     "mass_source",
 ];
 const BUCKLING: [&str; 2] = ["mode_count", "reference"];
@@ -363,19 +365,20 @@ fn time_history_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Js
             )?,
         }));
     }
-    let mut nodes = Vec::new();
-    for item in array_of(table, "history_nodes", "/analysis")? {
-        match item {
-            Toml::Integer(id) if (0..=i64::from(u32::MAX)).contains(id) => nodes.push(json!(id)),
-            Toml::Integer(_) => {
-                return Err(invalid(
+    let ids = |key| {
+        let items = array_of(table, key, "/analysis")?;
+        items
+            .iter()
+            .map(|item| match item {
+                Toml::Integer(id) if (0..=i64::from(u32::MAX)).contains(id) => Ok(json!(id)),
+                Toml::Integer(_) => Err(invalid(
                     "/analysis",
                     "A value is outside the allowed range.",
-                ))
-            }
-            _ => return Err(invalid("/analysis", "A value has the wrong type.")),
-        }
-    }
+                )),
+                _ => Err(invalid("/analysis", "A value has the wrong type.")),
+            })
+            .collect::<Result<Vec<_>, Failure>>()
+    };
     let (damping, damping_json) =
         owned_number(required(table, "damping", "/analysis")?, "/analysis")?;
     if !(0.0..1.0).contains(&damping) {
@@ -390,8 +393,23 @@ fn time_history_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Js
         "damping": damping_json,
         "time_step": positive_toml(table, "time_step", "/analysis")?,
         "motions": motions,
-        "history_nodes": nodes,
+        "history_nodes": ids("history_nodes")?,
     });
+    if table.contains_key("history_members") {
+        options["history_members"] = json!(ids("history_members")?);
+    }
+    if table.contains_key("static_loads") {
+        let items = array_of(table, "static_loads", "/analysis")?;
+        let terms: Result<Vec<_>, _> = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let child = format!("/analysis/static_loads/{i}");
+                term_toml(super::as_table(item, &child)?, cases, &child)
+            })
+            .collect();
+        options["static_loads"] = json!(terms?);
+    }
     if let Some(source) = optional_mass_source(table, cases)? {
         options["mass_source"] = source;
     }
@@ -638,8 +656,21 @@ fn time_history_json(
         let record = require_json(motion, "accelerations", &child)?;
         json_number_list(record, 1, Some(16_384), |_| true, &child)?;
     }
-    for id in json_items(options, "history_nodes", pointer)? {
-        json_int(id, 0, i64::from(u32::MAX), pointer)?;
+    for key in ["history_nodes", "history_members"] {
+        if key == "history_members" && !options.contains_key(key) {
+            continue;
+        }
+        for id in json_items(options, key, pointer)? {
+            json_int(id, 0, i64::from(u32::MAX), pointer)?;
+        }
+    }
+    if options.contains_key("static_loads") {
+        for (i, term) in json_items(options, "static_loads", pointer)?
+            .iter()
+            .enumerate()
+        {
+            json_term(term, cases, &format!("{pointer}/static_loads/{i}"))?;
+        }
     }
     optional_mass_source_json(options, cases, pointer)
 }
@@ -862,11 +893,20 @@ fn write_time_history(out: &mut super::Out, analysis: &Map<String, Json>) -> Res
     emit_text(out, "mass_kind", field("mass_kind")?)?;
     emit_f64(out, "damping", field("damping")?)?;
     emit_f64(out, "time_step", field("time_step")?)?;
-    let nodes = json_items(options, "history_nodes", pointer)?;
-    let nodes: Vec<_> = nodes.iter().map(Json::to_string).collect();
-    out.entry("history_nodes", &format!("[{}]", nodes.join(", ")));
+    for key in ["history_nodes", "history_members"] {
+        if options.contains_key(key) {
+            let ids = json_items(options, key, pointer)?;
+            let ids: Vec<_> = ids.iter().map(Json::to_string).collect();
+            out.entry(key, &format!("[{}]", ids.join(", ")));
+        }
+    }
     if let Some(source) = options.get("mass_source") {
         write_mass_source(out, source)?;
+    }
+    if options.contains_key("static_loads") {
+        for term in json_items(options, "static_loads", pointer)? {
+            write_term(out, "[[analysis.static_loads]]", term, pointer)?;
+        }
     }
     for motion in json_items(options, "motions", pointer)? {
         let motion = super::as_object(motion, pointer)?;

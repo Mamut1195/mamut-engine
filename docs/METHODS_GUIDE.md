@@ -323,9 +323,11 @@ curves are not automatically converted or multiplied by area/length.
 Nonlinear laws connect only to `spring.nonlinear`; an elastic beam
 with that reference returns `ENG-E-0013`.
 
-Linear springs are supported in `linearStatic` (including combinations) and
-`nonlinearStatic`. Nonlinear springs require `nonlinearStatic`. Other analyses
-with springs return `ENG-E-0013`. Output identities appear in
+Linear springs are supported in every analysis of members. They have no mass and no
+geometric stiffness: the distance between their nodes adds no second-order moment.
+Dynamic analyses need the translations along the studied directions in every node, also
+in one that only holds springs. Nonlinear springs require `nonlinearStatic`; other
+analyses return `ENG-E-0013`. Output identities appear in
 `members`: empty `section`, law reference if present and `end_dofs` with the
 recovery labels. For a grounded spring the moving end is called `j`. Python tables
 group springs by kind and labels to preserve their widths and units.

@@ -240,14 +240,17 @@ pub(crate) fn views_with<'a>(
 pub(crate) fn scaled_loads(
     shells: &[Built],
     cases: &[engine_model::LoadCase],
-    terms: [(&str, f64); 2],
+    terms: &[(&str, f64)],
 ) -> EResult<Vec<Vec<MemberLoad>>> {
-    let terms = terms.map(|(name, factor)| (cases.iter().position(|c| c.name == name), factor));
+    let terms: Vec<_> = terms
+        .iter()
+        .map(|&(name, factor)| (cases.iter().position(|c| c.name == name), factor))
+        .collect();
     shells
         .iter()
         .map(|s| {
             let mut out = Vec::new();
-            for (case, factor) in terms {
+            for &(case, factor) in &terms {
                 for load in case.map_or(&[][..], |case| s.loads[case].as_slice()) {
                     out.push(load.scaled(factor)?);
                 }

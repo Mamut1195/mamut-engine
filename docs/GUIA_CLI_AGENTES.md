@@ -518,7 +518,7 @@ limit is an input error (exit 2), not a crash.
 | `MAX_CASES` | 64 | `cases` |
 | `MAX_COMBINATIONS` | 128 | `combinations` |
 | `MAX_LOADS` | 200 000 | Loads of every kind, all cases |
-| `MAX_RESULT_ROWS` | 250 000 | Nodes, members, springs and shells by cases and combinations, or nodes by modes |
+| `MAX_RESULT_ROWS` | 250 000 | Nodes, members, springs and shells by cases and combinations, nodes by modes, or nodes and members with a history by steps |
 | `MAX_JSON_DEPTH` | 64 | Nesting of objects and arrays |
 | `MAX_JSON_ARRAY_ITEMS` | 16 384 | Any auxiliary array |
 | `MAX_TIMEOUT_SECONDS` | 31 536 000 | Largest `--timeout` |
