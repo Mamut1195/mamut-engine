@@ -673,6 +673,19 @@ class ConcreteDesign(unittest.TestCase):
         with self.assertRaises(KeyError):
             most.strip("x")
 
+    def test_trusses(self):
+        """Muro bajo del ejemplo: tirante del borde por momentos en el pie de la biela."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "concrete-trusses.json").read_text()))
+        (low,) = found.concrete_trusses
+        self.assertEqual((low.truss, low.strip, low.source), ("low", "wall", "0.9D+E"))
+        tie = (400e3 * 3 + 200e3 * 1.5) / 3.6 - 0.9 * 250e3 / 2
+        self.assertAlmostEqual(low.bars["edge-l0"][0], tie, delta=1e-3)
+        self.assertAlmostEqual(low.bars["edge-l0"][1], tie / 400e3)
+        self.assertAlmostEqual(low.utilization, 500 / 650)
+        for value, expected in zip(low.force, (-225e3, 600e3, -1500e3)):
+            self.assertAlmostEqual(value, expected, delta=1e-3)
+
     def test_strip_of_a_beam(self):
         s = engine.Structure(units="kN-m")
         s.material("steel", E="200 GPa", G="77 GPa")

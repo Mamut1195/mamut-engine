@@ -740,7 +740,7 @@ derivation, accuracy, and limits are in [ENG-SEC-004](../provenance/ENG-SEC-004.
 
 A low wall, a short coupling beam, or a deep beam does not keep its sections plane, so 7.4 does not
 apply. `engine_design::struts` in Rust and `mamut_engine.struts` in Python model it as a plane truss
-of concrete struts and steel ties. They are not in JSON or TOML.
+of concrete struts and steel ties.
 
 ```python
 from mamut_engine import struts
@@ -754,16 +754,16 @@ wall.strength({"c": (100e3, 0)}).factor  # 4.0
 ```
 
 You give the truss and the strength of each bar, N, with the reductions of your code; `strut_width`
-gives the width of a strut at a node. The result is the largest factor of the load for which some
+gives the width of a strut at a node. To take the loads from the analysis instead, see `trusses` in
+7.5. The result is the largest factor of the load for which some
 set of forces is in equilibrium and exceeds no bar. `fixed` loads, such as gravity, do not grow with
-the factor. For an earthquake, check both senses. The loads of a wall are the forces of its group in
-7.2.2. Derivation and limits: [ENG-SEC-009](../provenance/ENG-SEC-009.md).
+the factor. For an earthquake, check both senses. Derivation and limits: [ENG-SEC-009](../provenance/ENG-SEC-009.md).
 
 ### 7.5. Concrete design of the members of a structure
 
 `concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It
 is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a list of `members`, of
-`walls`, or both:
+`walls`, `trusses`, or several of them:
 
 ```toml
 [[concrete_design.members]]
@@ -901,6 +901,40 @@ is 0 at the lower level and 1 at the upper one. Two more values help to decide o
 - `sway` has, toward each direction and back, the deepest compressed zone with the axial force of
   every case and no reduction factors. `depth` and `length` go along that direction. The floors
   keep the wall from bending the other way, so a flange counts whole.
+
+`trusses` carries the loads of strips of `model.strips` with struts and ties, for low walls, short
+coupling beams, and deep beams. Used alone, it needs no `concretes` or `sections`:
+
+```toml
+[[concrete_design.trusses]]
+  id = "low"
+  strips = ["wall"]        # its axis goes from the held end to the loads
+  across = "z"             # local axis of the strip for the second coordinate
+  supports = ["a", "b"]
+  strength = ["0.9D+E"]
+  nodes = [{ id = "a", at = [0, -1.8] }, { id = "b", at = [0, 1.8] }, { id = "c", at = [3, -1.8] }, { id = "d", at = [3, 1.8] }]
+  bars = [
+    { id = "left", nodes = ["a", "c"], compression = 1.5e6, tension = 4e5 },
+    { id = "right", nodes = ["b", "d"], compression = 1.5e6, tension = 4e5 },
+    { id = "top", nodes = ["c", "d"], compression = 1.5e6, tension = 4e5 },
+    { id = "strut1", nodes = ["b", "c"], compression = 1.1e6 },
+    { id = "strut2", nodes = ["a", "d"], compression = 1.1e6 },
+  ]
+  loads = [{ nodes = ["c", "d"] }]
+```
+
+- `at` is `[along the strip, across it]`, m from its start and its axis.
+- Each load of the strip goes to the nearest entry of `loads`, with its moment, so the truss has the
+  forces of the strip at its start. Use one entry per floor or per loaded point.
+- `nodes` of an entry share the axial force and the moment, and `shear`, or `nodes` without it, the
+  shear. A moment needs two nodes apart.
+- An earthquake acts in both senses: draw both struts and ask for both combinations.
+- With a spectrum, a truss has one entry in `loads`: use one strip and one truss per story. It joins
+  the extremes of axial force, shear, and moment in every way, which is on the safe side.
+
+`concrete_trusses` has, for each truss and strip, the case that loads it most, `utilization`, demand
+over strength, and one set of bar forces that balances it. Torsion and forces out of the plane are
+not compared. [Example](../crates/engine-api/fixtures/input/valid/concrete-trusses.json).
 
 In a response spectrum, give the group of a wall that is not parallel to X or Y the same `along` in
 `model.groups`. Otherwise its shear is the bound that the extremes along X and Y give, which can be

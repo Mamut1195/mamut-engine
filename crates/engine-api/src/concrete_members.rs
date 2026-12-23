@@ -215,9 +215,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     let known = loads(e)?;
     options.validate()?;
-    if options.members.is_empty() && options.walls.is_empty() {
+    let bare = options.members.is_empty() && options.walls.is_empty();
+    if bare && options.trusses.is_empty() {
         return Err(invalid(
-            "`concrete_design` needs at least one of `members` or `walls`.",
+            "`concrete_design` needs at least one of `members`, `walls`, or `trusses`.",
         ));
     }
     for (i, Object(check)) in options.members.iter().enumerate() {
@@ -262,6 +263,8 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         }
     }
     crate::concrete_walls::validate(e, options, known.as_deref())?;
+    let spectrum = matches!(e.analyses.first(), Some(Analysis::Spectrum { .. }));
+    crate::concrete_trusses::validate(e, options, known.as_deref(), spectrum)?;
     crate::concrete_deflections::validate(e, options, known.as_deref())?;
     crate::concrete_capacity::validate(e, options, known.as_deref())
 }

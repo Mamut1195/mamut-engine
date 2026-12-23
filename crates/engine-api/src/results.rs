@@ -40,6 +40,11 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_strips: Vec<ConcreteStrip>,
+    /// Trusses of [`Structure::concrete_design`], one per truss and strip.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_trusses: Vec<ConcreteTruss>,
     /// Largest deflection of each beam of [`Structure::concrete_design`] in each case.
     ///
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
@@ -563,6 +568,35 @@ pub struct ConcreteWall {
     /// Compressed zone in each direction of sway and back.
     #[serde(default)]
     pub sway: Vec<WallSway>,
+}
+
+/// A truss of struts and ties compared with the loads of a strip, in the case that loads it
+/// most.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteTruss {
+    /// Truss ID.
+    pub truss: String,
+    /// Strip ID.
+    pub strip: String,
+    /// Case or combination.
+    pub from: String,
+    /// Demand over strength: up to 1 the truss resists.
+    pub utilization: f64,
+    /// `[N, V, M]` at the start of the strip.
+    pub force: [f64; 3],
+    /// Bars in the order of the design, in one of the ways to balance the demand.
+    pub bars: Vec<TrussBarForce>,
+}
+
+/// Force of one bar of a [`ConcreteTruss`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TrussBarForce {
+    /// Bar ID.
+    pub id: String,
+    /// Tension positive.
+    pub force: f64,
+    /// Force over the strength of the bar in that sense.
+    pub utilization: f64,
 }
 
 /// Deepest compressed zone of a wall that bends toward a direction, with the axial force of a
@@ -1402,6 +1436,14 @@ impl Results {
         }
         for wall in &mut self.concrete_walls {
             scale.concrete_wall(wall);
+        }
+        for truss in &mut self.concrete_trusses {
+            let [axial, shear, moment] = &mut truss.force;
+            *moment = scale.moment.from_si(*moment);
+            let bars = truss.bars.iter_mut().map(|b| &mut b.force);
+            for value in bars.chain([axial, shear]) {
+                *value = scale.force.from_si(*value);
+            }
         }
         for beam in &mut self.concrete_deflections {
             for value in beam

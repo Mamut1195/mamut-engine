@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_strip, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -1273,3 +1273,44 @@ class ConcreteWall(_Checks[ResultConcrete_wall]):
                 self._value(row["depth"], "length"), self._value(row["length"], "length"),
                 self._value(row["moment"], "moment"), row.get("side")))
         return rows
+
+
+class ConcreteTruss(_View[ResultConcrete_truss]):
+    """Celosía de bielas y tirantes comparada con las cargas de una banda.
+
+    Es el caso que más la carga."""
+
+    __slots__ = ()
+
+    @property
+    def truss(self) -> str:
+        return self.data["truss"]
+
+    @property
+    def strip(self) -> str:
+        return self.data["strip"]
+
+    @property
+    def source(self) -> str:
+        """Caso o combinación."""
+        return self.data["from"]
+
+    @property
+    def utilization(self) -> float:
+        """Demanda entre resistencia: hasta 1 resiste."""
+        return self.data["utilization"]
+
+    @property
+    def force(self) -> tuple[float, float, float]:
+        """Axil, cortante y momento (N, V, M) al inicio de la banda."""
+        axial, shear, moment = self.data["force"]
+        return (self._value(axial, "force"), self._value(shear, "force"),
+                self._value(moment, "moment"))
+
+    @property
+    def bars(self) -> dict[str, tuple[float, float]]:
+        """Fuerza de cada barra, tracción positiva, y su parte de la resistencia.
+
+        Es uno de los repartos que equilibran la demanda; puede haber otros."""
+        return {bar["id"]: (self._value(bar["force"], "force"), bar["utilization"])
+                for bar in self.data["bars"]}

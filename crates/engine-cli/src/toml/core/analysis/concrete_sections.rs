@@ -58,9 +58,9 @@ const OPTIONS: &[Field] = &[
     need("sections", Tables(SECTION)),
 ];
 const DESIGN: &[Field] = &[
-    need("concretes", Tables(CONCRETE)),
+    may("concretes", Tables(CONCRETE)),
     may("steels", Tables(STEEL)),
-    need("sections", Tables(SECTION)),
+    may("sections", Tables(SECTION)),
     may(
         "members",
         Tables(&[
@@ -88,6 +88,30 @@ const DESIGN: &[Field] = &[
             may("shear_factor", Number),
             may("slenderness", Table(SLENDERNESS)),
             may("sway", Rows),
+        ]),
+    ),
+    may(
+        "trusses",
+        Tables(&[
+            need("id", Text),
+            need("strips", Texts),
+            need("across", Text),
+            need("supports", Texts),
+            need("strength", Texts),
+            need("nodes", Tables(&[need("id", Text), need("at", Numbers)])),
+            need(
+                "bars",
+                Tables(&[
+                    need("id", Text),
+                    need("nodes", Texts),
+                    may("compression", Number),
+                    may("tension", Number),
+                ]),
+            ),
+            need(
+                "loads",
+                Tables(&[need("nodes", Texts), may("shear", Texts)]),
+            ),
         ]),
     ),
     may(

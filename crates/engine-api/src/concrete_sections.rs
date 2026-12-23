@@ -23,9 +23,11 @@ const MAX_CHOICES: usize = 10_000;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Options {
+    #[serde(default)]
     concretes: Vec<Object<Material<ConcreteCurve>>>,
     #[serde(default)]
     steels: Vec<Object<Material<SteelCurve>>>,
+    #[serde(default)]
     pub sections: Vec<Object<Input>>,
     /// Only with a structure.
     #[serde(default)]
@@ -33,6 +35,9 @@ pub(crate) struct Options {
     /// Only with a structure.
     #[serde(default)]
     pub walls: Vec<Object<crate::concrete_walls::Wall>>,
+    /// Only with a structure. They need no section.
+    #[serde(default)]
+    pub trusses: Vec<Object<crate::concrete_trusses::TrussInput>>,
     /// Only with a structure.
     #[serde(default)]
     pub deflections: Vec<Object<crate::concrete_deflections::Beam>>,
@@ -1082,7 +1087,7 @@ impl Options {
         unique("concrete", self.concretes.iter().map(|m| &m.0.id))?;
         unique("steel", self.steels.iter().map(|m| &m.0.id))?;
         unique("section", self.sections.iter().map(|s| &s.0.id))?;
-        if self.sections.is_empty() {
+        if self.sections.is_empty() && self.trusses.is_empty() {
             return Err(invalid("The method needs at least one section."));
         }
         for Object(section) in &self.sections {
@@ -1156,7 +1161,7 @@ impl Options {
     }
 }
 
-fn unique<'a>(what: &str, ids: impl Iterator<Item = &'a String>) -> EResult<()> {
+pub(crate) fn unique<'a>(what: &str, ids: impl Iterator<Item = &'a String>) -> EResult<()> {
     let mut seen = BTreeSet::new();
     for id in ids {
         if !seen.insert(id) {
@@ -1179,10 +1184,13 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         ));
     }
     let o = &options.0;
-    let apart = o.members.is_empty() && o.walls.is_empty() && o.deflections.is_empty();
+    let apart = o.members.is_empty()
+        && o.walls.is_empty()
+        && o.trusses.is_empty()
+        && o.deflections.is_empty();
     if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
         return Err(invalid(
-            "`members`, `walls`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `walls`, `trusses`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;

@@ -5270,6 +5270,7 @@ mod tests {
             "concrete-capacity.json",
             "concrete-walls.json",
             "strips.json",
+            "concrete-trusses.json",
             "sfc010-cubic.json",
             "sfc010-spring3d.json",
         ] {

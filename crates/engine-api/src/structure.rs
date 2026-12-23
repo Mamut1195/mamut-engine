@@ -1080,7 +1080,8 @@ impl Structure {
     /// Reinforced concrete sections compared with the forces of the analyses that follow, in
     /// the members that have them: the `concrete_design` of the `engine-input/1` schema, in
     /// SI. It replaces the one before. [`Results::concrete_members`] has the worst place of
-    /// each member. `modal` and `buckling`, which give no forces, leave it out.
+    /// each member, and the other lists `concrete_*` those of walls, strips, and
+    /// trusses. `modal` and `buckling`, which give no forces, leave it out.
     /// Needs [`Self::allow_experimental`].
     pub fn concrete_design(&mut self, design: Value) -> &mut Self {
         self.concrete_design = Some(design);
