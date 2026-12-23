@@ -186,6 +186,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
             if let Some(object) = document.as_object_mut() {
                 object.remove("buckling");
                 object.remove("shells");
+                object.remove("time_history");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;

@@ -38,6 +38,16 @@ pub struct Spectrum {
     pub damping: f64,
 }
 
+/// Recorded ground acceleration along one direction, linear between points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroundMotion {
+    /// Global direction.
+    pub direction: [f64; 3],
+    /// Accelerations at equal time steps from t = 0, in the length unit of the structure
+    /// per s².
+    pub accelerations: Vec<f64>,
+}
+
 /// A model written with functions, with Z upward.
 ///
 /// Values and results are in SI, or in the system given to [`Self::with_units`]:
@@ -690,6 +700,34 @@ impl Structure {
             "mode_count": modes, "mass_kind": "lumped", "directions": directions,
             "modal_combination": "cqc", "directional_combination": "srss",
             "directional_factors": vec![1.0; spectra.len()]}}))
+    }
+
+    /// Response in time to recorded ground motions acting together, from rest.
+    ///
+    /// The first `modes` modes respond dynamically with the ratio `damping`, and the rest
+    /// statically. The cases `maximum` and `minimum` of the results have the extremes of
+    /// every value, which are not simultaneous; [`Results::time_history`] has the base shear
+    /// and the motion of `nodes` in each step. Every motion has the same number of points,
+    /// `time_step` seconds apart. Needs [`Self::allow_experimental`].
+    pub fn time_history(
+        &self,
+        modes: usize,
+        motions: &[GroundMotion],
+        time_step: f64,
+        damping: f64,
+        nodes: &[u32],
+    ) -> Result<Results, AnalysisFault> {
+        let acceleration = self.units.unit(Dimension::ACCELERATION);
+        let motions: Vec<_> = motions
+            .iter()
+            .map(|m| {
+                let values = m.accelerations.iter().map(|a| acceleration.to_si(*a));
+                json!({"direction": m.direction, "accelerations": values.collect::<Vec<_>>()})
+            })
+            .collect();
+        self.dynamic(json!({"method": "timeHistory", "options": {
+            "mode_count": modes, "mass_kind": "lumped", "damping": damping,
+            "time_step": time_step, "motions": motions, "history_nodes": nodes}}))
     }
 
     /// P-Delta with a gravity and a lateral case, each with its factor. The

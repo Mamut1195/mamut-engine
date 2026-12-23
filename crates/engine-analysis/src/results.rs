@@ -317,6 +317,30 @@ impl CaseResults {
         recovered.results(system, &members, surfaces, None, check)
     }
 
+    /// Recovers the elastic response `K u = force` to a global force that is not a load case.
+    /// Members and surfaces have no loads; the checks are those of [`Self::recover`].
+    pub(crate) fn recover_force<B: LinAlgBackend>(
+        case: CaseRef,
+        system: &LinearSystem<B>,
+        free: &[Real],
+        force: &[Real],
+        members: &[MemberRecovery<'_>],
+        surfaces: &[SurfaceRecovery<'_>],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Self> {
+        check()?;
+        let recovered = Recovered {
+            case: &case,
+            factor: 1.0,
+            global: &system.constraints().expand(free)?,
+            nodal: force.to_vec(),
+            reactions: &system.reactions_of(system.stiffness(), free, force)?,
+            diaphragms: &system.diaphragm_forces_of(system.stiffness(), free, force)?,
+        };
+        let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
+        recovered.results(system, &members, surfaces, None, check)
+    }
+
     /// Recovers gravity and lateral loads acting together after a P-Delta analysis.
     ///
     /// The case is named `pdelta::PDelta::KIND` with factor 1. End actions are `(K+Kg)u−f` in

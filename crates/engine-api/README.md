@@ -55,7 +55,7 @@ API pública:
   ejecutar análisis. Permite comprobar procedencia desde los adaptadores.
 
 - `Structure`: el mismo documento escrito con funciones. `document()` lo devuelve;
-  `static_linear()`, `modal()`, `response_spectrum()`, `p_delta()`, `buckling()` y
+  `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `p_delta()`, `buckling()` y
   `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
   caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
   `with_units(UnitSystem)` elige las unidades de los números y de `Results`; el
@@ -552,6 +552,16 @@ su factor, que se informa en `factor`), y al final la combinación direccional
 con factores aplicados (`direction`/`factor`: null). Cada escalar se combina
 por separado; la envolvente no representa un estado simultáneo equilibrado.
 No se recuperan esfuerzos de miembros en esta fachada espectral.
+
+Acelerogramas, con `options.allow_experimental = true`:
+
+```json
+{"method":"timeHistory","options":{"mode_count":1,"mass_kind":"lumped","damping":0.05,"time_step":0.01,"motions":[{"direction":[1,0,0],"accelerations":[0,0.3,-0.2]}],"history_nodes":[2]}}
+```
+
+`cases` trae `maximum` y `minimum`, los extremos en el tiempo de nudos, barras y
+láminas, no simultáneos. `time_history` trae periodos, masa representada, cortante
+basal e historia de `history_nodes`. Véase `provenance/ENG-ANL-009.md`.
 
 `max_iterations`, `mode_count` y `mode_count*n_directions` se limitan a
 `MAX_JSON_ARRAY_ITEMS` (16 384); cero se rechaza. El dominio además verifica

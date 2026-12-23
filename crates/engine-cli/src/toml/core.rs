@@ -5619,6 +5619,92 @@ factor = 1
             "An experimental method requires allow_experimental."
         );
     }
+    #[test]
+    fn time_history_round_trip_runs_with_the_same_options() {
+        let source = r#"
+format = "mamut-toml/1"
+units = "SI"
+[options]
+allow_experimental = true
+[defaults]
+dim = "D2"
+dofs = ["Ux", "Uy"]
+[[nodes]]
+id = 1
+x = 0
+y = 0
+z = 0
+[[nodes]]
+id = 2
+x = 4
+y = 0
+z = 0
+[[members]]
+id = 1
+from = 1
+to = 2
+section = "s"
+law = "elastic"
+element = "truss2d.linear"
+[sections.s]
+A = 2
+[laws.elastic]
+E = 200
+rho = 0
+[[supports]]
+id = "a"
+node = 1
+restrained = ["Ux", "Uy"]
+[[supports]]
+id = "b"
+node = 2
+restrained = ["Uy"]
+[[cases]]
+name = "W"
+[[cases.loads]]
+node = 2
+Fy = -49.05
+[analysis]
+method = "timeHistory"
+mode_count = 1
+mass_kind = "lumped"
+damping = 0.05
+time_step = 0.1
+history_nodes = [2]
+[analysis.mass_source]
+method = "masses_from_case"
+case = "W"
+factor = 1
+direction = [0, -1, 0]
+gravity = 9.81
+[[analysis.motions]]
+direction = [1, 0, 0]
+accelerations = [0, 1.5, -2]
+[[analysis.motions]]
+direction = [0, 1, 0]
+accelerations = [0, 0, 1]
+"#;
+        let json = toml_to_json(source).unwrap();
+        let again = toml_to_json(&json_to_toml(json.trim()).unwrap()).unwrap();
+        let first: Json = serde_json::from_str(json.trim()).unwrap();
+        let second: Json = serde_json::from_str(again.trim()).unwrap();
+        assert_eq!(first["analyses"], second["analyses"]);
+        let options = &first["analyses"][0]["options"];
+        assert_eq!(options["motions"][0]["accelerations"][2], -2);
+        assert_eq!(options["history_nodes"], json!([2]));
+        let outcome = engine_api::run(json.trim(), &engine_api::CancelToken::new(), |_| {});
+        let document: Json = serde_json::from_str(&outcome.document).unwrap();
+        let history = &document["time_history"]["nodes"][0]["displacements"];
+        assert_eq!(history.as_array().map(Vec::len), Some(3), "{document}");
+        for (from, to) in [
+            ("damping = 0.05", "damping = 1"),
+            ("time_step = 0.1", "time_step = 0"),
+            ("history_nodes = [2]", "history_nodes = [-2]"),
+            ("allow_experimental = true", "allow_experimental = false"),
+        ] {
+            assert!(toml_to_json(&source.replace(from, to)).is_err(), "{to}");
+        }
+    }
     fn restrained_truss() -> String {
         minimal(
             r#"

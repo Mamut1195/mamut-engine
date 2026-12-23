@@ -84,6 +84,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "shell-wall-slab",
         include_str!("../../fixtures/input/valid/shell-wall-slab.json"),
     ),
+    (
+        "time-history",
+        include_str!("../../fixtures/input/valid/time-history.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

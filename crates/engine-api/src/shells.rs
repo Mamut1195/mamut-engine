@@ -137,7 +137,12 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
     let method = e.methods.first().copied().unwrap_or("");
     if !matches!(
         method,
-        "linearStatic" | "modal" | "responseSpectrum" | "pDelta" | "buckling.linear"
+        "linearStatic"
+            | "modal"
+            | "responseSpectrum"
+            | "timeHistory"
+            | "pDelta"
+            | "buckling.linear"
     ) {
         return Err(EngineError::new(
             "ENG-E-0013",

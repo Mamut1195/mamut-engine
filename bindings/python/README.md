@@ -34,7 +34,7 @@ results.combination("U").member(1).range("Mz")  # mínimo y máximo, N·m
 ```
 
 `Structure` arma `engine-input/1` y llama a `run`; `s.model(analysis)` devuelve ese
-documento. `modal`, `response_spectrum`, `p_delta` y `buckling` son atajos de
+documento. `modal`, `response_spectrum`, `time_history`, `p_delta` y `buckling` son atajos de
 `s.run(analysis)`, que admite cualquier entrada del esquema. Los resortes no lineales
 y Winkler se escriben hoy en el documento. En Rust, `engine_api::Structure` usa los
 mismos nombres, y las pruebas exigen que los dos den la misma huella.
@@ -246,7 +246,8 @@ cuando el análisis falla.
 
 Cada `ResultBlock.path` localiza el origen dentro de document: `("cases", i)`,
 `("combinations", i, "results")`, `("modes", i, "shape")`,
-`("modes", i, "spectrum_responses", j)` o `("envelopes", i)`.
+`("modes", i, "spectrum_responses", j)`, `("envelopes", i)` o `("time_history",)`.
+En este último, `row_indices` es el paso.
 Los índices son posiciones originales, no IDs. No se mezclan bloques.
 
 | Matriz en `block.matrices` | Shape | GDL/columnas | Unidades por columna | Ejes |

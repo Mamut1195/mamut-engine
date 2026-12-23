@@ -25,6 +25,8 @@ pub(crate) enum Analysis {
     Modal { options: Object<Modal> },
     #[serde(rename = "responseSpectrum")]
     Spectrum { options: Object<Spectrum> },
+    #[serde(rename = "timeHistory")]
+    TimeHistory { options: Object<TimeHistory> },
     #[serde(rename = "buckling.linear")]
     Buckling { options: Object<BucklingOptions> },
 }
@@ -38,6 +40,7 @@ impl Analysis {
             Self::PDelta { .. } => "pDelta",
             Self::Modal { .. } => "modal",
             Self::Spectrum { .. } => "responseSpectrum",
+            Self::TimeHistory { .. } => "timeHistory",
             Self::Buckling { .. } => "buckling.linear",
         }
     }
@@ -112,6 +115,25 @@ pub(crate) struct Table {
     pub damping: f64,
     pub interpolation: String,
     pub extrapolation: String,
+}
+/// Ground accelerations at equal steps from rest; `history_nodes` get their history written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TimeHistory {
+    pub mode_count: usize,
+    pub mass_kind: String,
+    pub damping: f64,
+    pub time_step: f64,
+    pub motions: Vec<Object<GroundMotion>>,
+    pub history_nodes: Vec<u32>,
+    #[serde(default, deserialize_with = "mass_source")]
+    pub mass_source: Option<Object<MassSource>>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GroundMotion {
+    pub direction: [f64; 3],
+    pub accelerations: Vec<f64>,
 }
 
 fn mass_source<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Object<MassSource>>, D::Error> {

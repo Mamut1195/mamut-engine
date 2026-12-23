@@ -1,0 +1,591 @@
+//! `timeHistory.modal`: linear response to recorded ground accelerations.
+//!
+//! The displacements relative to the ground follow `M ü + C u̇ + K u = −M r a(t)`,
+//! starting at rest. Each mode is a damped oscillator with
+//! `q̈ + 2 ζ ω q̇ + ω² q = −P(t)` and `P = Σ_d Γ_d a_d`. The record is linear between
+//! points, and each interval is integrated in closed form: there is no numerical
+//! damping, period error, or stability limit. Peaks are read at the record points.
+//!
+//! The modes left out respond statically: `u = Σ_j φ_j q_j − Σ_d g_d a_d`, where
+//! `K g_d = M (r_d − Σ_j Γ_jd φ_j)` is the response to the mass outside the modes.
+//! Forces are elastic, `K u`: they balance inertia and damping together.
+//!
+//! As in [`crate::spectrum`], the mass at supports does not excite the structure or
+//! enter its base shear.
+
+use crate::finite;
+use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
+use engine_assembly::LinearSystem;
+use engine_contracts::{CaseRef, MassKind};
+use engine_core::math;
+use engine_core::{DofIndex, EResult, EngineError, NodeId, Real};
+use engine_linalg::{DMat, LinAlgBackend, SparseMatrix};
+use engine_loads::mass::rigid_translation;
+
+// Steps of a block: short against the periods that matter, so that its range is narrow.
+const BLOCK: usize = 32;
+
+fn invalid(message: &str) -> EngineError {
+    EngineError::new("ENG-E-0010", format!("Time history: {message}"))
+}
+
+/// Ground acceleration along one direction, m/s², at equal time steps from t = 0.
+#[derive(Clone, Copy, Debug)]
+pub struct GroundMotion<'a> {
+    /// Global direction, normalized by the analysis.
+    pub direction: [Real; 3],
+    /// Record; every motion has the same number of points.
+    pub accelerations: &'a [Real],
+}
+
+/// Options without defaults.
+#[derive(Clone, Copy, Debug)]
+pub struct TimeHistoryOptions {
+    /// Number of modes that respond dynamically.
+    pub mode_count: usize,
+    /// Mass type.
+    pub mass_kind: MassKind,
+    /// Damping ratio of every mode, in `[0, 1)`.
+    pub damping: Real,
+    /// Time between points of the records, s.
+    pub time_step: Real,
+}
+
+/// Linear modal time history.
+pub struct TimeHistory;
+
+/// Solution as a sum of static responses, each one with a coefficient in time.
+#[derive(Clone, Debug)]
+pub struct TimeHistoryResults {
+    /// Number of points, including t = 0.
+    pub steps: usize,
+    /// Periods of the modes, in descending order, s.
+    pub periods: Vec<Real>,
+    /// For each motion, share of the free mass that the modes represent.
+    pub modal_mass_fractions: Vec<Option<Real>>,
+    patterns: Vec<Pattern>,
+    shapes: Vec<Shape>,
+}
+
+#[derive(Clone, Debug)]
+struct Pattern {
+    free: Vec<Real>,
+    force: Vec<Real>,
+    coefficients: Vec<Real>,
+}
+
+/// Global vector whose sum with these accelerations is the absolute acceleration.
+#[derive(Clone, Debug)]
+struct Shape {
+    global: Vec<Real>,
+    accelerations: Vec<Real>,
+}
+
+impl TimeHistory {
+    /// Public method identifier.
+    pub const KIND: &'static str = "timeHistory.modal";
+
+    /// Solves the modes, the static patterns, and the coefficients in time.
+    ///
+    /// `check` can stop the analysis with its own error.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0010 for empty or different records, an invalid option, an imposed support
+    /// displacement, or a mode without stiffness; ENG-E-0008 for nonfinite values;
+    /// otherwise the errors of the modes and of the factorization.
+    pub fn run_with_check<B: LinAlgBackend>(
+        system: &mut LinearSystem<B>,
+        motions: &[GroundMotion<'_>],
+        options: &TimeHistoryOptions,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<TimeHistoryResults> {
+        check()?;
+        let steps = motions.first().map_or(0, |m| m.accelerations.len());
+        if steps == 0 || motions.iter().any(|m| m.accelerations.len() != steps) {
+            return Err(invalid("the motions need the same number of points."));
+        }
+        for motion in motions {
+            finite(motion.accelerations)?;
+        }
+        finite(&[options.damping, options.time_step])?;
+        if options.mode_count == 0
+            || options.time_step <= 0.0
+            || !(0.0..1.0).contains(&options.damping)
+        {
+            return Err(invalid(
+                "at least one mode, a positive time step, and damping in [0, 1) are required.",
+            ));
+        }
+        let prescribed = system.constraints().prescribed_values();
+        if prescribed.iter().flatten().any(|v| *v != 0.0) {
+            return Err(invalid(
+                "the model has imposed displacements; solve them in a static case.",
+            ));
+        }
+        let count = options.mode_count;
+        let spectrum = system.lowest_modes_with_check(options.mass_kind, count, check)?;
+        if spectrum.rigid_mode_count > 0 || spectrum.eigenvalues.iter().any(|&v| v <= 0.0) {
+            return Err(invalid("a mode has no stiffness."));
+        }
+        let mass = system.global_mass(options.mass_kind);
+        // Without imposed displacements, `expand` is linear.
+        let constraints = system.constraints();
+        let mut directions = Vec::with_capacity(motions.len());
+        let mut translations = Vec::with_capacity(motions.len());
+        for motion in motions {
+            let translation = rigid_translation(system.dof_map(), motion.direction)?;
+            let free: Vec<_> = constraints
+                .free_dofs()
+                .iter()
+                .map(|i| translation[i.0 as usize])
+                .collect();
+            let relative = constraints.expand(&free)?;
+            let force = multiply(mass, &relative)?;
+            directions.push((dot(&relative, &force)?, force));
+            translations.push(translation);
+        }
+        let mut represented = vec![0.0; motions.len()];
+        let mut remaining: Vec<_> = directions.iter().map(|(_, force)| force.clone()).collect();
+        let mut patterns = Vec::with_capacity(count + motions.len());
+        let mut shapes = Vec::with_capacity(count + motions.len());
+        for (mode, &eigenvalue) in spectrum.eigenvalues.iter().enumerate() {
+            check()?;
+            let free: Vec<_> = spectrum
+                .vectors
+                .values()
+                .iter()
+                .skip(mode)
+                .step_by(count)
+                .copied()
+                .collect();
+            let global = constraints.expand(&free)?;
+            let force = multiply(mass, &global)?;
+            let mut load = vec![0.0; steps];
+            for (((motion, (_, inertia)), left), total) in motions
+                .iter()
+                .zip(&directions)
+                .zip(&mut remaining)
+                .zip(&mut represented)
+            {
+                let factor = dot(&global, inertia)?;
+                for (left, f) in left.iter_mut().zip(&force) {
+                    *left -= factor * f;
+                }
+                *total += factor * factor;
+                for (value, a) in load.iter_mut().zip(motion.accelerations) {
+                    *value += factor * a;
+                }
+            }
+            let motion = oscillator(eigenvalue, options.damping, options.time_step, &load);
+            finite(&motion.accelerations)?;
+            finite(&motion.elastic)?;
+            patterns.push(Pattern {
+                free: vec![],
+                force,
+                coefficients: motion.elastic,
+            });
+            shapes.push(Shape {
+                global,
+                accelerations: motion.accelerations,
+            });
+        }
+        let modal_mass_fractions = represented
+            .iter()
+            .zip(&directions)
+            .map(|(sum, (total, _))| (*total > 0.0).then(|| sum / total))
+            .collect();
+        for ((motion, force), global) in motions.iter().zip(remaining).zip(translations) {
+            patterns.push(Pattern {
+                free: vec![],
+                force,
+                coefficients: motion.accelerations.iter().map(|a| -a).collect(),
+            });
+            shapes.push(Shape {
+                global,
+                accelerations: motion.accelerations.to_vec(),
+            });
+        }
+        let (rows, columns) = (constraints.free_dofs().len(), patterns.len());
+        let mut loads = vec![0.0; rows * columns];
+        for (column, pattern) in patterns.iter().enumerate() {
+            let reduced = constraints.project_force(&pattern.force)?;
+            for (row, value) in reduced.into_iter().enumerate() {
+                loads[row * columns + column] = value;
+            }
+        }
+        check()?;
+        let loads = DMat::new(rows, columns, loads)?;
+        let solved = system.factorize_free()?.solve_with_check(&loads, check)?;
+        for (column, pattern) in patterns.iter_mut().enumerate() {
+            let values = solved.values().iter().skip(column);
+            pattern.free = values.step_by(columns).copied().collect();
+        }
+        Ok(TimeHistoryResults {
+            steps,
+            periods: spectrum
+                .eigenvalues
+                .iter()
+                .map(|&v| std::f64::consts::TAU / math::sqrt(v))
+                .collect(),
+            modal_mass_fractions,
+            patterns,
+            shapes,
+        })
+    }
+}
+
+struct Motion {
+    /// ω² q.
+    elastic: Vec<Real>,
+    /// q̈.
+    accelerations: Vec<Real>,
+}
+
+/// `q̈ + 2 ζ ω q̇ + ω² q = −p` from rest, with p linear in each step.
+///
+/// In a step, `−p = p0 + s t` has the particular solution
+/// `(p0 + s t)/ω² − 2 ζ s/ω³`; the rest is a free vibration.
+fn oscillator(eigenvalue: Real, damping: Real, step: Real, load: &[Real]) -> Motion {
+    let omega = math::sqrt(eigenvalue);
+    let ratio = math::sqrt(1.0 - damping * damping);
+    let (sine, cosine) = math::sin_cos(omega * ratio * step);
+    let decay = math::exp(-damping * omega * step);
+    let (sine, cosine) = (decay * sine / ratio, decay * cosine);
+    let (mut q, mut velocity) = (0.0, 0.0);
+    let mut result = Motion {
+        elastic: Vec::with_capacity(load.len()),
+        accelerations: Vec::with_capacity(load.len()),
+    };
+    for (i, &p) in load.iter().enumerate() {
+        if i > 0 {
+            let (start, end) = (-load[i - 1], -p);
+            let slope = (end - start) / step;
+            let lag = 2.0 * damping * slope / (omega * eigenvalue);
+            let x = q - (start / eigenvalue - lag);
+            let v = velocity - slope / eigenvalue;
+            q = (cosine + damping * sine) * x + sine / omega * v + (end / eigenvalue - lag);
+            velocity = (cosine - damping * sine) * v - omega * sine * x + slope / eigenvalue;
+        }
+        result.elastic.push(eigenvalue * q);
+        result
+            .accelerations
+            .push(-p - 2.0 * damping * omega * velocity - eigenvalue * q);
+    }
+    result
+}
+
+fn multiply(matrix: &SparseMatrix, vector: &[Real]) -> EResult<Vec<Real>> {
+    let mut result = vec![0.0; matrix.rows()];
+    for (row, out) in result.iter_mut().enumerate() {
+        for p in matrix.row_offsets()[row]..matrix.row_offsets()[row + 1] {
+            *out += matrix.values()[p] * vector[matrix.column_indices()[p]];
+        }
+    }
+    finite(&result)?;
+    Ok(result)
+}
+
+fn dot(a: &[Real], b: &[Real]) -> EResult<Real> {
+    let sum = a.iter().zip(b).map(|(a, b)| a * b).sum();
+    finite(&[sum])?;
+    Ok(sum)
+}
+
+/// Adds `Σ_j values[j] series[j][t]` over a block of steps.
+fn accumulate(sum: &mut [Real], first: usize, values: &[Real], series: &[&[Real]]) {
+    // Four series per pass touch the sum once; the order of the additions is the same.
+    for (v, group) in values.chunks_exact(4).zip(series.chunks_exact(4)) {
+        let [p, q, r, s] = [0, 1, 2, 3].map(|j| &group[j][first..first + sum.len()]);
+        for (i, sum) in sum.iter_mut().enumerate() {
+            *sum = *sum + v[0] * p[i] + v[1] * q[i] + v[2] * r[i] + v[3] * s[i];
+        }
+    }
+    let done = values.len() - values.len() % 4;
+    for (value, series) in values[done..].iter().zip(&series[done..]) {
+        for (sum, c) in sum.iter_mut().zip(&series[first..]) {
+            *sum += value * c;
+        }
+    }
+}
+
+/// Coefficients in time with their range in each block of steps.
+///
+/// The ranges bound a response in a block without computing it: most blocks cannot hold
+/// its extremes.
+struct Search<'a> {
+    steps: usize,
+    series: Vec<&'a [Real]>,
+    /// Greatest and least coefficient of each block, by series.
+    ranges: Vec<[Vec<Real>; 2]>,
+    /// Greatest magnitude of each series.
+    peaks: Vec<Real>,
+    bounds: [Vec<Real>; 2],
+}
+
+impl<'a> Search<'a> {
+    fn new(steps: usize, series: Vec<&'a [Real]>) -> Self {
+        let peaks = series
+            .iter()
+            .map(|values| greatest(values).abs().max(least(values).abs()))
+            .collect();
+        let ranges = series
+            .iter()
+            .map(|values| {
+                let blocks = values.chunks(BLOCK);
+                [
+                    blocks.clone().map(greatest).collect(),
+                    blocks.map(least).collect(),
+                ]
+            })
+            .collect();
+        Self {
+            steps,
+            series,
+            ranges,
+            peaks,
+            bounds: [vec![], vec![]],
+        }
+    }
+
+    /// Greatest and least value of `Σ_j row[j] series[j][t]`.
+    fn extremes(&mut self, row: &[Real]) -> [Real; 2] {
+        let blocks = self.steps.div_ceil(BLOCK);
+        let [upper, lower] = &mut self.bounds;
+        for bound in [&mut *upper, &mut *lower] {
+            bound.clear();
+            bound.resize(blocks, 0.0);
+        }
+        for (value, [high, low]) in row.iter().zip(&self.ranges) {
+            let (high, low) = if *value < 0.0 {
+                (low, high)
+            } else {
+                (high, low)
+            };
+            for (bound, c) in upper.iter_mut().zip(high) {
+                *bound += value * c;
+            }
+            for (bound, c) in lower.iter_mut().zip(low) {
+                *bound += value * c;
+            }
+        }
+        // Rounding of the bounds and of the response itself.
+        let sizes = row.iter().zip(&self.peaks).map(|(v, peak)| v.abs() * peak);
+        let slack = 4.0 * row.len() as Real * Real::EPSILON * sizes.sum::<Real>();
+        let (mut max, mut min) = (Real::NEG_INFINITY, Real::INFINITY);
+        let mut visit = |block: usize| {
+            let first = block * BLOCK;
+            let mut buffer = [0.0; BLOCK];
+            let sum = &mut buffer[..BLOCK.min(self.steps - first)];
+            accumulate(sum, first, row, &self.series);
+            max = max.max(greatest(sum));
+            min = min.min(least(sum));
+            [max, min]
+        };
+        // The most promising blocks first: they discard the others.
+        let [high, low] = [greatest(upper), least(lower)];
+        let start = upper.iter().position(|&v| v == high).unwrap_or(0);
+        visit(start);
+        let start = lower.iter().position(|&v| v == low).unwrap_or(0);
+        let mut found = visit(start);
+        for (block, (upper, lower)) in upper.iter().zip(&*lower).enumerate() {
+            if upper + slack > found[0] || lower - slack < found[1] {
+                found = visit(block);
+            }
+        }
+        found
+    }
+}
+
+fn greatest(values: &[Real]) -> Real {
+    extreme(values, Real::NEG_INFINITY, |a, b| if b > a { b } else { a })
+}
+
+fn least(values: &[Real]) -> Real {
+    extreme(values, Real::INFINITY, |a, b| if b < a { b } else { a })
+}
+
+/// Reduction in four lanes, which the compiler can vectorize.
+fn extreme(values: &[Real], start: Real, pick: impl Fn(Real, Real) -> Real) -> Real {
+    let mut lanes = [start; 4];
+    let groups = values.chunks_exact(4);
+    let rest = groups.remainder().iter();
+    for group in groups {
+        for (lane, value) in lanes.iter_mut().zip(group) {
+            *lane = pick(*lane, *value);
+        }
+    }
+    rest.chain(&lanes).fold(start, |a, &b| pick(a, b))
+}
+
+/// Visits every response of a case, always in the same order.
+fn responses(case: &mut CaseResults, mut visit: impl FnMut(&mut Real)) {
+    for node in &mut case.nodes {
+        node.displacements.iter_mut().for_each(&mut visit);
+        node.reactions.iter_mut().for_each(&mut visit);
+    }
+    for member in &mut case.members {
+        member.end_forces_local.iter_mut().for_each(&mut visit);
+        for station in &mut member.stations {
+            station.forces_local.iter_mut().for_each(&mut visit);
+        }
+    }
+    for point in case.surfaces.iter_mut().flat_map(|s| &mut s.points) {
+        point.resultants.iter_mut().for_each(&mut visit);
+    }
+}
+
+impl TimeHistoryResults {
+    fn coefficients(&self) -> Vec<&[Real]> {
+        let patterns = self.patterns.iter();
+        patterns.map(|p| p.coefficients.as_slice()).collect()
+    }
+
+    /// Greatest and least value in time of every response, in that order.
+    ///
+    /// The cases are named `maximum` and `minimum`. Each value has its own instant: the
+    /// values of a case do not act together. Without loads on the members, forces are
+    /// linear along them, so the ends hold the peaks.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`CaseResults::recover`], and ENG-E-0008 for nonfinite values.
+    pub fn extremes<B: LinAlgBackend>(
+        &self,
+        system: &LinearSystem<B>,
+        members: &[MemberRecovery<'_>],
+        surfaces: &[SurfaceRecovery<'_>],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<[CaseResults; 2]> {
+        let columns = self.patterns.len();
+        // One row per response and one column per pattern.
+        let mut rows = Vec::new();
+        let mut last = None;
+        for (column, pattern) in self.patterns.iter().enumerate() {
+            let mut part = CaseResults::recover_force(
+                CaseRef(String::new()),
+                system,
+                &pattern.free,
+                &pattern.force,
+                members,
+                surfaces,
+                check,
+            )?;
+            if column == 0 {
+                let mut count = 0;
+                responses(&mut part, |_| count += 1);
+                rows.resize(count * columns, 0.0);
+            }
+            let mut slots = rows.iter_mut().skip(column).step_by(columns);
+            responses(&mut part, |value| {
+                if let Some(slot) = slots.next() {
+                    *slot = *value;
+                }
+            });
+            last = Some(part);
+        }
+        let shape = last.ok_or_else(|| invalid("there are no responses."))?;
+        let mut search = Search::new(self.steps, self.coefficients());
+        let mut found = Vec::with_capacity(rows.len() / columns);
+        for (i, row) in rows.chunks_exact(columns).enumerate() {
+            if i % BLOCK == 0 {
+                check()?;
+            }
+            found.push(search.extremes(row));
+        }
+        finite(found.as_flattened())?;
+        let mut cases = [shape.clone(), shape];
+        for (side, (case, name)) in cases.iter_mut().zip(Self::NAMES).enumerate() {
+            case.case = CaseRef(name.into());
+            let mut values = found.iter();
+            responses(case, |value| {
+                if let Some(found) = values.next() {
+                    *value = found[side];
+                }
+            });
+            for member in &mut case.members {
+                member.extremes = station_extremes(&member.stations)?;
+            }
+        }
+        Ok(cases)
+    }
+
+    /// Names of the cases that [`Self::extremes`] returns.
+    pub const NAMES: [&'static str; 2] = ["maximum", "minimum"];
+
+    /// Force on the ground in each step, global `[X, Y, Z]`, N.
+    pub fn base_shear<B: LinAlgBackend>(
+        &self,
+        system: &LinearSystem<B>,
+    ) -> EResult<Vec<[Real; 3]>> {
+        let mut parts = vec![vec![0.0; self.patterns.len()]; 3];
+        for (j, pattern) in self.patterns.iter().enumerate() {
+            for r in system.reactions_of(system.stiffness(), &pattern.free, &pattern.force)? {
+                if let Some(axis) = parts.get_mut(r.dof.index()) {
+                    axis[j] -= r.value;
+                }
+            }
+        }
+        let mut result = vec![[0.0; 3]; self.steps];
+        for (axis, values) in parts.iter().enumerate() {
+            for (row, value) in result.iter_mut().zip(self.series(values)?) {
+                row[axis] = value;
+            }
+        }
+        Ok(result)
+    }
+
+    fn series(&self, values: &[Real]) -> EResult<Vec<Real>> {
+        let mut sum = vec![0.0; self.steps];
+        accumulate(&mut sum, 0, values, &self.coefficients());
+        finite(&sum)?;
+        Ok(sum)
+    }
+
+    /// Displacements relative to the ground and absolute accelerations of a node in each
+    /// step, `[Ux, Uy, Uz, Rx, Ry, Rz]`, in m, rad, m/s², and rad/s².
+    ///
+    /// The mass outside the modes moves with the ground: it adds no acceleration to it.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0003 if the node does not exist.
+    pub fn node<B: LinAlgBackend>(
+        &self,
+        system: &LinearSystem<B>,
+        node: NodeId,
+    ) -> EResult<[Vec<[Real; 6]>; 2]> {
+        let map = system.dof_map();
+        map.coordinates(node)?;
+        let accelerations: Vec<_> = self
+            .shapes
+            .iter()
+            .map(|s| s.accelerations.as_slice())
+            .collect();
+        let patterns = self
+            .patterns
+            .iter()
+            .map(|p| system.constraints().expand(&p.free))
+            .collect::<EResult<Vec<_>>>()?;
+        let mut result = [vec![[0.0; 6]; self.steps], vec![[0.0; 6]; self.steps]];
+        for index in 0..map.len() {
+            let (id, dof) = map.label(DofIndex(index as u32))?;
+            if id != node {
+                continue;
+            }
+            let displacement: Vec<_> = patterns.iter().map(|p| p[index]).collect();
+            let shape: Vec<_> = self.shapes.iter().map(|s| s.global[index]).collect();
+            let mut acceleration = vec![0.0; self.steps];
+            accumulate(&mut acceleration, 0, &shape, &accelerations);
+            finite(&acceleration)?;
+            let [u, a] = &mut result;
+            for (row, value) in u.iter_mut().zip(self.series(&displacement)?) {
+                row[dof.index()] = value;
+            }
+            for (row, value) in a.iter_mut().zip(acceleration) {
+                row[dof.index()] = value;
+            }
+        }
+        Ok(result)
+    }
+}

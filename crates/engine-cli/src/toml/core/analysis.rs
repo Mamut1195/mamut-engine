@@ -60,6 +60,15 @@ const SOIL: [&str; 4] = [
     "groundwater_depth_m",
     "water_unit_weight_kn_m3",
 ];
+const TIME_HISTORY: [&str; 7] = [
+    "mode_count",
+    "mass_kind",
+    "damping",
+    "time_step",
+    "motions",
+    "history_nodes",
+    "mass_source",
+];
 const BUCKLING: [&str; 2] = ["mode_count", "reference"];
 const CONSOLIDATION: [&str; 7] = [
     "layers",
@@ -114,6 +123,7 @@ pub(super) fn from_toml(
         "pDelta" => p_delta_toml(table, cases)?,
         "modal" => modal_toml(table, cases)?,
         "responseSpectrum" => spectrum_toml(table, cases)?,
+        "timeHistory" => time_history_toml(table, cases)?,
         "nonlinearStatic" => newton_toml(table, cases)?,
         "soilProfile" => soil_toml(table)?,
         "consolidation1d" => consolidation_toml(table)?,
@@ -157,6 +167,7 @@ pub(super) fn from_json(
         "pDelta" => p_delta_json(analysis, cases)?,
         "modal" => modal_json(analysis, cases)?,
         "responseSpectrum" => spectrum_json(analysis, cases)?,
+        "timeHistory" => time_history_json(analysis, cases)?,
         "nonlinearStatic" => newton_json(analysis, cases)?,
         "soilProfile" => soil_json(analysis)?,
         "consolidation1d" => consolidation_json(analysis)?,
@@ -185,6 +196,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "pDelta" => write_p_delta(out, analysis),
         "modal" => write_modal(out, analysis),
         "responseSpectrum" => write_spectrum(out, analysis),
+        "timeHistory" => write_time_history(out, analysis),
         "nonlinearStatic" => write_newton(out, analysis),
         "soilProfile" => write_soil(out, analysis),
         "consolidation1d" => write_consolidation(out, analysis),
@@ -204,7 +216,7 @@ fn finish(
 ) -> Result<MappedAnalysis, Failure> {
     let experimental = matches!(
         method,
-        "nonlinearStatic" | "soilProfile" | "consolidation1d" | "buckling.linear"
+        "nonlinearStatic" | "soilProfile" | "consolidation1d" | "buckling.linear" | "timeHistory"
     );
     if experimental && !side.experimental {
         return Err(invalid(
@@ -329,6 +341,61 @@ fn spectrum_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, 
         options.insert("mass_source".to_string(), source);
     }
     Ok(json!({"method": "responseSpectrum", "options": options}))
+}
+
+fn time_history_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
+    super::reject_toml_keys(table, &with_method(&TIME_HISTORY), "/analysis")?;
+    let items = array_of(table, "motions", "/analysis")?;
+    at_least(items.len(), 1, "/analysis/motions")?;
+    let mut motions = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let child = format!("/analysis/motions/{index}");
+        let motion = super::as_table(item, &child)?;
+        super::reject_toml_keys(motion, &["direction", "accelerations"], &child)?;
+        motions.push(json!({
+            "direction": super::expect_vec3(required(motion, "direction", &child)?, &child)?,
+            "accelerations": number_list_toml(
+                required(motion, "accelerations", &child)?,
+                1,
+                Some(16_384),
+                |_| true,
+                &child,
+            )?,
+        }));
+    }
+    let mut nodes = Vec::new();
+    for item in array_of(table, "history_nodes", "/analysis")? {
+        match item {
+            Toml::Integer(id) if (0..=i64::from(u32::MAX)).contains(id) => nodes.push(json!(id)),
+            Toml::Integer(_) => {
+                return Err(invalid(
+                    "/analysis",
+                    "A value is outside the allowed range.",
+                ))
+            }
+            _ => return Err(invalid("/analysis", "A value has the wrong type.")),
+        }
+    }
+    let (damping, damping_json) =
+        owned_number(required(table, "damping", "/analysis")?, "/analysis")?;
+    if !(0.0..1.0).contains(&damping) {
+        return Err(invalid(
+            "/analysis",
+            "A value is outside the allowed range.",
+        ));
+    }
+    let mut options = json!({
+        "mode_count": int_toml(table, "mode_count", 1, 16_384, "/analysis")?,
+        "mass_kind": choice_toml(table, "mass_kind", &MASS_KINDS, "/analysis")?,
+        "damping": damping_json,
+        "time_step": positive_toml(table, "time_step", "/analysis")?,
+        "motions": motions,
+        "history_nodes": nodes,
+    });
+    if let Some(source) = optional_mass_source(table, cases)? {
+        options["mass_source"] = source;
+    }
+    Ok(json!({"method": "timeHistory", "options": options}))
 }
 
 fn newton_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
@@ -546,6 +613,47 @@ fn spectrum_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Resu
     Ok(())
 }
 
+fn time_history_json(
+    analysis: &Map<String, Json>,
+    cases: &BTreeSet<String>,
+) -> Result<(), Failure> {
+    let options = options_json(analysis, &TIME_HISTORY)?;
+    let pointer = "/analyses/0/options";
+    let count = require_json(options, "mode_count", pointer)?;
+    json_int(count, 1, 16_384, pointer)?;
+    let kind = require_json(options, "mass_kind", pointer)?;
+    json_choice(kind, &MASS_KINDS, pointer)?;
+    let damping = super::json_f64(require_json(options, "damping", pointer)?)?;
+    if !(0.0..1.0).contains(&damping) {
+        return Err(invalid(pointer, "A value is outside the allowed range."));
+    }
+    json_positive(require_json(options, "time_step", pointer)?, pointer)?;
+    let motions = json_items(options, "motions", pointer)?;
+    at_least(motions.len(), 1, pointer)?;
+    for (index, item) in motions.iter().enumerate() {
+        let child = format!("{pointer}/motions/{index}");
+        let motion = super::as_object(item, &child)?;
+        super::reject_json_keys(motion, &["direction", "accelerations"], &child)?;
+        super::json_vec3(require_json(motion, "direction", &child)?, &child)?;
+        let record = require_json(motion, "accelerations", &child)?;
+        json_number_list(record, 1, Some(16_384), |_| true, &child)?;
+    }
+    for id in json_items(options, "history_nodes", pointer)? {
+        json_int(id, 0, i64::from(u32::MAX), pointer)?;
+    }
+    optional_mass_source_json(options, cases, pointer)
+}
+
+fn json_items<'a>(
+    object: &'a Map<String, Json>,
+    key: &str,
+    pointer: &str,
+) -> Result<&'a Vec<Json>, Failure> {
+    require_json(object, key, pointer)?
+        .as_array()
+        .ok_or_else(|| invalid(pointer, "A collection has the wrong shape."))
+}
+
 fn newton_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result<(), Failure> {
     let options = options_json(analysis, &NEWTON)?;
     let pointer = "/analyses/0/options";
@@ -743,6 +851,31 @@ fn write_spectrum(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<
         write_mass_source(out, source)?;
     }
     write_spectrum_directions(out, require_json(options, "directions", pointer)?)?;
+    Ok(())
+}
+
+fn write_time_history(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {
+    let pointer = "/analyses/0/options";
+    let options = super::as_object(require_json(analysis, "options", "/analyses/0")?, pointer)?;
+    let field = |key| require_json(options, key, pointer);
+    emit_int(out, "mode_count", field("mode_count")?)?;
+    emit_text(out, "mass_kind", field("mass_kind")?)?;
+    emit_f64(out, "damping", field("damping")?)?;
+    emit_f64(out, "time_step", field("time_step")?)?;
+    let nodes = json_items(options, "history_nodes", pointer)?;
+    let nodes: Vec<_> = nodes.iter().map(Json::to_string).collect();
+    out.entry("history_nodes", &format!("[{}]", nodes.join(", ")));
+    if let Some(source) = options.get("mass_source") {
+        write_mass_source(out, source)?;
+    }
+    for motion in json_items(options, "motions", pointer)? {
+        let motion = super::as_object(motion, pointer)?;
+        out.header("[[analysis.motions]]");
+        let direction = super::json_vec3(require_json(motion, "direction", pointer)?, pointer)?;
+        out.entry("direction", &super::format_vec3_text(direction)?);
+        let record = require_json(motion, "accelerations", pointer)?;
+        out.entry("accelerations", &format_number_list(record)?);
+    }
     Ok(())
 }
 

@@ -3,10 +3,11 @@ use super::*;
 use crate::analysis_input::{Analysis, MassSource, Table};
 use engine_analysis::buckling::BucklingLinear;
 use engine_analysis::results::SecondOrderMember;
+use engine_analysis::time_history::{self, TimeHistory};
 use engine_analysis::{modal::Modal, pdelta, spectrum};
 use engine_assembly::GeometricProducer;
 use engine_contracts::{MassKind, MemberLoad};
-use engine_core::DofIndex;
+use engine_core::{DofIndex, NodeId};
 
 fn invalid(message: impl Into<String>) -> Failure {
     ApiError::InvalidInput(message.into()).into()
@@ -290,6 +291,9 @@ pub(crate) fn spectrum_budget(execution: &input::Execution) -> usize {
         5
     }
 }
+pub(crate) fn time_history_budget(_: &input::Execution) -> usize {
+    6
+}
 
 /// Combinations, then step bounds, of pDelta and `buckling.linear`.
 ///
@@ -317,7 +321,8 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
             | Analysis::SoilProfile { .. }
             | Analysis::Consolidation { .. }
             | Analysis::Modal { .. }
-            | Analysis::Spectrum { .. },
+            | Analysis::Spectrum { .. }
+            | Analysis::TimeHistory { .. },
         )
         | None => return Ok(()),
     }
@@ -635,6 +640,98 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     envelopes.push(json!({"direction":null,"factor":null,"nodes":nodes(system,&result.combined.global_displacements,&result.combined.reactions,true)?,"base_shear":result.combined.base_shear}));
     document["envelopes"] = json!(envelopes);
     Ok(())
+}
+
+/// Extremes in time as the cases `maximum` and `minimum`, and the requested histories.
+pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
+    let MethodContext {
+        execution,
+        members,
+        shells,
+        contributions,
+        system,
+        cancel,
+        progress,
+        document,
+        total,
+        ..
+    } = context;
+    reject_combinations(execution)?;
+    let Analysis::TimeHistory {
+        options: input::Object(o),
+    } = &execution.analyses[0]
+    else {
+        return Err(invalid("Inconsistent analysis adapter"));
+    };
+    bounded_steps(o.mode_count)?;
+    let options = time_history::TimeHistoryOptions {
+        mode_count: o.mode_count,
+        mass_kind: mass_kind(&o.mass_kind)?,
+        damping: o.damping,
+        time_step: o.time_step,
+    };
+    for &id in &o.history_nodes {
+        system.dof_map().coordinates(NodeId(id))?;
+    }
+    let motions: Vec<_> = o
+        .motions
+        .iter()
+        .map(|m| time_history::GroundMotion {
+            direction: m.0.direction,
+            accelerations: &m.0.accelerations,
+        })
+        .collect();
+    let source = o.mass_source.as_ref().map(|s| &s.0);
+    prepare_mass(execution, contributions, system, source, document)?;
+    cancel.check()?;
+    let mut check = || check_cancel(cancel);
+    let result = TimeHistory::run_with_check(system, &motions, &options, &mut check);
+    cancel.check()?;
+    let result = result?;
+    step(cancel, progress, "timeHistory", 4, total)?;
+    // The ground moves; loads and temperature belong to the static cases.
+    let views: Vec<_> = members
+        .iter()
+        .map(|m| MemberRecovery {
+            id: m.id,
+            nodes: &m.nodes,
+            element: m.element.as_ref(),
+            dim: m.dim,
+            params: &m.params,
+            committed: &[],
+            loads: &[],
+            stations: None,
+        })
+        .collect();
+    let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
+    let cases = result.extremes(system, &views, &surfaces, &mut check);
+    cancel.check()?;
+    document["cases"] = Value::Array(cases?.iter().map(case_json).collect());
+    let mut histories = Vec::with_capacity(o.history_nodes.len());
+    for &id in &o.history_nodes {
+        cancel.check()?;
+        let [displacements, accelerations] = result.node(system, NodeId(id))?;
+        histories.push(with_arrays(
+            json!({"id": id}),
+            [
+                ("displacements", rows(displacements)),
+                ("accelerations", rows(accelerations)),
+            ],
+        ));
+    }
+    document["time_history"] = with_arrays(
+        json!({"time_step": o.time_step, "periods": result.periods,
+            "mass_fractions": result.modal_mass_fractions}),
+        [
+            ("base_shear", rows(result.base_shear(system)?)),
+            ("nodes", histories),
+        ],
+    );
+    step(cancel, progress, "recovery", 5, total)
+}
+
+fn rows<const N: usize>(values: Vec<[f64; N]>) -> Vec<Value> {
+    values.into_iter().map(|row| row.to_vec().into()).collect()
 }
 
 fn table(t: &Table) -> Result<spectrum::TabulatedSpectrum, Failure> {

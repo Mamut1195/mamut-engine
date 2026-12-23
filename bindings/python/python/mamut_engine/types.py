@@ -73,7 +73,7 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory']
 
 class InputNode(TypedDict):
     """Campos requeridos del contrato InputNode."""
@@ -170,7 +170,7 @@ class InputBuckling_options(TypedDict):
     mode_count: int
     reference: InputTerm
 
-InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis"
+InputAnalysis: TypeAlias = "LinearStaticAnalysis | PDeltaAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis"
 
 class InputModelRequired(TypedDict):
     """Campos requeridos del contrato InputModel."""
@@ -453,7 +453,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear']]
+    methods: list[Literal['linearStatic', 'pDelta', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory']]
     input_sha256: str | None
     status: Literal['ok', 'invalid', 'unsupported', 'cancelled', 'notConverged', 'unstable', 'warning', 'timeout', 'internalError']
     nodes: list[ResultNodeIdentity]
@@ -472,6 +472,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     shells: list[ResultShell_identity]
     geotechnical: ResultSoil_result | ResultConsolidation_result
     buckling: ResultBuckling_result
+    time_history: ResultTime_history_result
 
 class VersionInfo(TypedDict):
     """Versión del motor y contratos publicados."""
@@ -777,3 +778,40 @@ class BucklingLinearAnalysis(TypedDict):
     """Selección explícita del análisis buckling.linear."""
     method: Literal["buckling.linear"]
     options: InputBuckling_options
+
+class InputGround_motion(TypedDict):
+    """Aceleración del suelo en una dirección, m/s², a pasos iguales desde t = 0."""
+    direction: list[float]
+    accelerations: list[float]
+
+class InputTime_history_optionsRequired(TypedDict):
+    """Campos requeridos del contrato InputTime_history_options."""
+    mode_count: int
+    mass_kind: Literal["lumped", "consistent"]
+    damping: float
+    time_step: float
+    motions: list[InputGround_motion]
+    history_nodes: list[int]
+
+class InputTime_history_options(InputTime_history_optionsRequired, total=False):
+    """Campos opcionales, sin valores físicos implícitos."""
+    mass_source: InputMassSource
+
+class TimeHistoryAnalysis(TypedDict):
+    """Selección explícita del análisis timeHistory."""
+    method: Literal["timeHistory"]
+    options: InputTime_history_options
+
+class ResultNode_history(TypedDict):
+    """Movimiento de un nudo, una fila por paso."""
+    id: int
+    displacements: list[list[float]]
+    accelerations: list[list[float]]
+
+class ResultTime_history_result(TypedDict):
+    """Respuesta en el tiempo; la primera fila es t = 0."""
+    time_step: float
+    periods: list[float]
+    mass_fractions: list[float | None]
+    base_shear: list[list[float]]
+    nodes: list[ResultNode_history]

@@ -154,6 +154,16 @@ class StructureTest(unittest.TestCase):
             whole = si.response_spectrum(2, [((1, 0), table)], damping=0.05).envelopes[-1]
             self.close(last.base_shear, whole.base_shear * newton)
             self.close(last.nodes[-1].ux, whole.nodes[-1].ux * meter)
+            shaken, whole = (
+                x.time_history(1, [((1, 0), [0, 3 * m, -2 * m])], time_step=0.05, damping=0.05,
+                               nodes=[2]) for x, m in ((s, meter), (si, 1)))
+            self.close(shaken.time_history.base_shear[2][0],
+                       whole.time_history.base_shear[2][0] * newton)
+            for name in ("displacements", "accelerations"):
+                a, b = (getattr(r.time_history.node(2), name)[2] for r in (shaken, whole))
+                self.close(a[0], b[0] * meter)
+                self.close(a[5], b[5])
+            self.close(shaken.case("minimum").node(2).ux, whole.case("minimum").node(2).ux * meter)
             mode, whole = s.buckling("G", 1).buckling_modes[0], si.buckling("G", 1).buckling_modes[0]
             self.close(mode.factor, whole.factor)
             self.close(mode.shape[-1].ux, whole.shape[-1].ux)
@@ -247,6 +257,21 @@ class StructureTest(unittest.TestCase):
         spectrum = s.response_spectrum(1, [((1, 0), [(0, 3.0), (10, 3.0)])], damping=0.05)
         self.close(spectrum.envelopes[-1].base_shear, 3.0 * mass)
         self.close(spectrum.envelopes[-1].nodes[-1].ux, 3.0 * mass / k)
+
+        # Aceleración constante sin amortiguamiento: u = -a/w² (1 - cos wt).
+        shaken = s.time_history(1, [((1, 0), [3.0] * 50)], time_step=0.01, damping=0.0,
+                                nodes=[parts + 1])
+        history = shaken.time_history
+        expected = [-3.0 * mass / k * (1 - math.cos(math.sqrt(k / mass) * 0.01 * i))
+                    for i in range(50)]
+        for row, u in zip(history.node(parts + 1).displacements, expected):
+            self.assertAlmostEqual(row[0], u, delta=1e-9 * mass / k)
+        self.assertRaises(KeyError, history.node, 1)
+        self.assertIsNone(spectrum.time_history)
+        block = shaken.to_arrays().blocks[-1]
+        self.assertEqual(block.path, ("time_history",))
+        self.assertEqual(block.matrices["displacements"].shape, (50, 6))
+        self.assertEqual(block.matrices["base_shear"].shape, (50, 3))
 
     def test_errors_keep_the_engine_code(self):
         s = engine.Structure(dim=2)

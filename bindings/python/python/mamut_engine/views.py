@@ -8,13 +8,15 @@ from typing import Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
     ResultBuckling_mode, ResultCase, ResultEnvelope, ResultMember, ResultMemberIdentity,
-    ResultMode, ResultNode, ResultParticipation, ResultShell,
+    ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultShell,
+    ResultTime_history_result,
 )
 from .units import Quantity, Units
 
 _D = TypeVar("_D")
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 _MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
+_ACCELERATION: tuple[Quantity, ...] = ("acceleration",) * 3 + ("angle",) * 3
 _ACTION: tuple[Quantity, ...] = ("force",) * 3 + ("moment",) * 3
 # Un momento por ancho es una fuerza.
 _SHELL: tuple[Quantity, ...] = (("force_per_length",) * 3 + ("force",) * 3
@@ -285,3 +287,61 @@ class Envelope(_View[ResultEnvelope]):
     def base_shear(self) -> float:
         """Cortante basal."""
         return self._value(self.data["base_shear"], "force")
+
+
+class NodeHistory(_View[ResultNode_history]):
+    """Movimiento de un nudo en cada paso: (Ux, Uy, Uz, Rx, Ry, Rz) en ejes globales."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    @property
+    def displacements(self) -> list[tuple[float, ...]]:
+        """Desplazamientos relativos al suelo (longitud, rad)."""
+        return [_values(self._scale, row, _MOTION) for row in self.data["displacements"]]
+
+    @property
+    def accelerations(self) -> list[tuple[float, ...]]:
+        """Aceleraciones absolutas (longitud/s², rad/s²)."""
+        return [_values(self._scale, row, _ACCELERATION) for row in self.data["accelerations"]]
+
+
+class TimeHistory(_View[ResultTime_history_result]):
+    """Respuesta en el tiempo a acelerogramas; el primer paso es t = 0."""
+
+    __slots__ = ()
+
+    @property
+    def time_step(self) -> float:
+        """Tiempo entre pasos, s."""
+        return self.data["time_step"]
+
+    @property
+    def periods(self) -> list[float]:
+        """Periodos de los modos que responden dinámicamente, s."""
+        return self.data["periods"]
+
+    @property
+    def mass_fractions(self) -> list[float | None]:
+        """Por acelerograma, parte de la masa libre que representan esos modos."""
+        return self.data["mass_fractions"]
+
+    @property
+    def base_shear(self) -> list[tuple[float, ...]]:
+        """Fuerza sobre el suelo en cada paso, (X, Y, Z) globales."""
+        return [_values(self._scale, row, ("force",) * 3) for row in self.data["base_shear"]]
+
+    @property
+    def nodes(self) -> list[NodeHistory]:
+        """Los nudos pedidos."""
+        return [NodeHistory(node, self._scale) for node in self.data["nodes"]]
+
+    def node(self, id: int) -> NodeHistory:
+        """Historia de un nudo; KeyError si no se pidió."""
+        for node in self.data["nodes"]:
+            if node["id"] == id:
+                return NodeHistory(node, self._scale)
+        raise KeyError(f"no hay historia del nudo {id!r}; pídala en nodes")

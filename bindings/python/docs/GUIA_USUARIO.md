@@ -116,6 +116,7 @@ La consulta local durante esta tarea informa:
 | `nonlinearStatic` | **Experimental** |
 | `soilProfile` | **Experimental** |
 | `consolidation1d` | **Experimental** |
+| `timeHistory` | **Experimental** |
 
 **Fuente del criterio:** la descripción de `schemas/engine-input/1.json` (línea 5)
 y el registro de `crates/engine-api/src/methods.rs` declaran `Experimental` solo

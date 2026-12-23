@@ -35,7 +35,8 @@ pub use limits::{
 pub use query::ResultQuery;
 pub use results::{
     BucklingMode, CaseResults, CombinationResults, Envelope, Force, MemberResults, Mode,
-    NodeResults, Participation, Results, ShellPoint, ShellResults, Station,
+    NodeHistory, NodeResults, Participation, Results, ShellPoint, ShellResults, Station,
+    TimeHistory,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
@@ -44,7 +45,7 @@ pub use run::{
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
-pub use structure::{MemberOptions, Spectrum, Structure};
+pub use structure::{GroundMotion, MemberOptions, Spectrum, Structure};
 
 use engine_core::{EntityRef, Severity};
 use serde::Serialize;
@@ -176,7 +177,7 @@ pub fn version() -> Value {
         "contracts": ["engine-input/1", "results/1"]})
 }
 
-/// Actual capabilities: static, P-Delta, modal, spectrum, linear buckling, and combinations.
+/// Actual capabilities: static, P-Delta, modal, spectrum, time history, linear buckling, and combinations.
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. nonlinearStatic, soilProfile, and

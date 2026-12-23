@@ -40,8 +40,10 @@ from .views import (
     Envelope as Envelope,
     MemberResults as MemberResults,
     Mode as Mode,
+    NodeHistory as NodeHistory,
     NodeResults as NodeResults,
     ShellResults as ShellResults,
+    TimeHistory as TimeHistory,
 )
 from .types import (
     Capabilities as Capabilities,
@@ -57,7 +59,7 @@ from .types import (
 __version__: str = version()["engine_version"]
 __all__ = [
     "Structure", "BucklingMode", "CaseResults", "Envelope", "MemberResults", "Mode",
-    "NodeResults", "ShellResults", "UnitsWarning",
+    "NodeHistory", "NodeResults", "ShellResults", "TimeHistory", "UnitsWarning",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",
     "EngineError", "InternalEngineError", "InvalidInputError", "NotConverged",

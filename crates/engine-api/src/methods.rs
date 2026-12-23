@@ -67,12 +67,13 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 9] = [
+    let factories: [MethodFactory<EngineMethod>; 10] = [
         linear_static,
         combinations,
         pdelta,
         modal,
         spectrum,
+        time_history,
         nonlinear,
         soil,
         consolidation,
@@ -286,6 +287,18 @@ fn spectrum(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/response-spectrum.json",
         "provenance/ENG-API-001.md · Incremento 2c: q=Gamma Sa/omega², u=Sa/omega² y V=m Sa",
         "provenance/ENG-ANL-004.md",
+    )
+}
+fn time_history(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "timeHistory",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::advanced::time_history),
+        run::advanced::time_history_budget,
+        "crates/engine-api/fixtures/input/valid/time-history.json",
+        "provenance/ENG-ANL-009.md · Oscilador con registro lineal por tramos e integral de Duhamel",
+        "provenance/ENG-ANL-009.md",
     )
 }
 

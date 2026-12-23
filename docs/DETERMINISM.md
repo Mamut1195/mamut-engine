@@ -392,6 +392,9 @@ other 16 hashes remain identical. Same versions and checks as MAM-67.
 MAM-1055, 2026-12-22: `shell-wall-slab` is added and the other 18 hashes remain
 identical. Same versions and checks as MAM-67, now with 19 cases.
 
+MAM-1055, 2026-12-23: `time-history` is added and the other 19 hashes remain
+identical. Same versions and checks as MAM-67, now with 20 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -412,6 +415,7 @@ native/wasm and debug/release:
 | frame3d-sparse-static | `5f0bfd2eb0b86e4e76a8e2d3241143c4d77f61c57c9d1a89f7f3db91b3702f11` |
 | frame3d-sparse-modal | `0969bafaa4bc1e7e6eb5a8baf1c1de25fb0f679f563e70d6091b82bbd947a0d4` |
 | shell-wall-slab | `0c5aecd7f734bb7f2ca75a29b599f364ac4e251d4a2b8c165acd8e9cfc6a4779` |
+| time-history | `c8b2f6bf6dbcf0018999bb8bc05105ecea640a3b4c4c00cef5e4fff83633bc38` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

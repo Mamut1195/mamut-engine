@@ -209,4 +209,20 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
     if buckling:
         for index, mode in enumerate(buckling["modes"]):
             block({"nodes": mode["shape"]}, ("buckling", "modes", index, "shape"))
+    history = raw.get("time_history")
+    if history:
+        # row_indices es el paso; las filas de cada nudo van seguidas.
+        shear = history["base_shear"]
+        nodes = history["nodes"]
+        ids = [node["id"] for node in nodes for _ in node["displacements"]]
+        steps = [step for node in nodes for step in range(len(node["displacements"]))]
+        blocks.append(ResultBlock(("time_history",), {
+            "base_shear": table(shear, [0] * len(shear), list(range(len(shear))),
+                                ("Fx", "Fy", "Fz"), ("N",) * 3, "global"),
+            "displacements": table([row for node in nodes for row in node["displacements"]],
+                                   ids, steps, DOFS, DISPLACEMENT_UNITS, "global"),
+            "accelerations": table([row for node in nodes for row in node["accelerations"]],
+                                   ids, steps, DOFS, ("m/s^2",) * 3 + ("rad/s^2",) * 3,
+                                   "global"),
+        }))
     return ArrayResults(document, tuple(blocks))

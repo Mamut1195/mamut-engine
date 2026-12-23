@@ -351,6 +351,13 @@ fn result_rows(e: &Execution) -> usize {
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
         Some(Analysis::Spectrum { options }) => modes(options.0.mode_count),
         Some(Analysis::Buckling { options }) => modes(options.0.mode_count),
+        Some(Analysis::TimeHistory { options }) => {
+            let o = &options.0;
+            let steps = o.motions.first().map_or(0, |m| m.0.accelerations.len());
+            modes(o.mode_count)
+                .max(2 * (nodes + elements(e)))
+                .max(steps.saturating_mul(o.history_nodes.len()))
+        }
         _ => 0,
     }
 }
@@ -365,7 +372,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     if result_rows(e) > crate::MAX_RESULT_ROWS {
         return Err(invalid(&format!(
-            "Limit MAX_RESULT_ROWS exceeded (maximum {}): request fewer cases, combinations, or modes per run.",
+            "Limit MAX_RESULT_ROWS exceeded (maximum {}): request fewer cases, combinations, modes, or nodes with a history per run.",
             crate::MAX_RESULT_ROWS
         )));
     }

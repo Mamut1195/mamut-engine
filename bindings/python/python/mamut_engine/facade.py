@@ -10,7 +10,7 @@ from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
 from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
-from .views import BucklingMode, CaseResults, Envelope, Mode, Scale
+from .views import BucklingMode, CaseResults, Envelope, Mode, Scale, TimeHistory
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
     NotConverged, StaleResultsError, Unstable, Unsupported,
@@ -184,7 +184,7 @@ class Results:
     Los documentos incompletos pueden inspeccionarse desde EngineError.results,
     con partial=True, pero run nunca los devuelve como éxito.
 
-    case, combination, modes, buckling_modes y envelopes usan las unidades de units;
+    case, combination, modes, buckling_modes, envelopes y time_history usan las unidades de units;
     data, to_json, to_dict, to_arrays y to_numpy dan el documento, siempre en SI.
     """
 
@@ -304,6 +304,13 @@ class Results:
         buckling = self._data.get("buckling")
         scale = self._scale
         return [] if buckling is None else [BucklingMode(m, scale) for m in buckling["modes"]]
+
+    @property
+    def time_history(self) -> TimeHistory | None:
+        """Respuesta en el tiempo; None si el análisis no fue Structure.time_history."""
+        self.assert_current()
+        history = self._data.get("time_history")
+        return None if history is None else TimeHistory(history, self._scale)
 
     @property
     def envelopes(self) -> list[Envelope]:

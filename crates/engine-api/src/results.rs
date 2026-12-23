@@ -18,6 +18,8 @@ pub struct Results {
     pub envelopes: Vec<Envelope>,
     #[serde(default)]
     buckling: Option<Buckling>,
+    #[serde(default)]
+    time_history: Option<TimeHistory>,
     /// Causes of the warnings.
     #[serde(rename = "diagnostics")]
     warnings: Vec<Warning>,
@@ -248,6 +250,39 @@ pub struct Envelope {
     pub base_shear: f64,
 }
 
+/// Response in time to ground motions; the first step is t = 0.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TimeHistory {
+    /// Time between steps, s.
+    pub time_step: f64,
+    /// Periods of the modes that respond dynamically, s.
+    pub periods: Vec<f64>,
+    /// For each motion, share of the free mass that those modes represent.
+    pub mass_fractions: Vec<Option<f64>>,
+    /// Force on the ground in each step, global `[X, Y, Z]`.
+    pub base_shear: Vec<[f64; 3]>,
+    /// The requested nodes.
+    pub nodes: Vec<NodeHistory>,
+}
+
+/// Motion of a node in each step, global `[Ux, Uy, Uz, Rx, Ry, Rz]`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct NodeHistory {
+    /// Node identifier.
+    pub id: u32,
+    /// Displacements relative to the ground: length and rad.
+    pub displacements: Vec<[f64; 6]>,
+    /// Absolute accelerations: length per s² and rad/s².
+    pub accelerations: Vec<[f64; 6]>,
+}
+
+impl TimeHistory {
+    /// Finds a requested node.
+    pub fn node(&self, id: u32) -> Option<&NodeHistory> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+}
+
 // The engine writes ascending ids; the scan covers any other order.
 fn find<T>(items: &[T], id: u32, key: fn(&T) -> u32) -> Option<&T> {
     match items.binary_search_by_key(&id, key) {
@@ -382,6 +417,18 @@ impl Results {
         for mode in self.buckling.iter_mut().flat_map(|b| &mut b.modes) {
             scale.shape(&mut mode.shape, 1.0);
         }
+        if let Some(history) = &mut self.time_history {
+            for value in history.base_shear.iter_mut().flatten() {
+                *value = scale.force.from_si(*value);
+            }
+            let radian = UnitSystem::Si.unit(Dimension::ANGLE);
+            for node in &mut history.nodes {
+                // Seconds in every system: an acceleration scales as a length.
+                for row in node.displacements.iter_mut().chain(&mut node.accelerations) {
+                    six(row, scale.length, radian);
+                }
+            }
+        }
         for envelope in &mut self.envelopes {
             scale.nodes(&mut envelope.nodes);
             envelope.base_shear = scale.force.from_si(envelope.base_shear);
@@ -409,6 +456,11 @@ impl Results {
     /// Buckling modes, by ascending factor.
     pub fn buckling_modes(&self) -> &[BucklingMode] {
         self.buckling.as_ref().map_or(&[], |b| &b.modes)
+    }
+
+    /// Response in time, only after a time history analysis.
+    pub fn time_history(&self) -> Option<&TimeHistory> {
+        self.time_history.as_ref()
     }
 
     /// Warnings as `code: cause`.

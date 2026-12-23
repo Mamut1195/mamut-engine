@@ -133,5 +133,5 @@ fn all_published_hashes_remain_unchanged() {
             .collect();
         assert_eq!(actual, expected, "{name}");
     }
-    assert_eq!(fixtures::case_count(), 19);
+    assert_eq!(fixtures::case_count(), 20);
 }
