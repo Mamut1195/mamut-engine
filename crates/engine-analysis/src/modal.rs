@@ -162,7 +162,6 @@ impl Modal {
             translations.push(r);
         }
         let n = free.len();
-        let condensed = system.has_massless_dofs(kind);
         let spectrum = system.lowest_modes_with_check(kind, count, &mut check)?;
         if spectrum.eigenvalues.len() != count
             || spectrum.vectors.rows() != n
@@ -194,11 +193,8 @@ impl Modal {
             for (row, index) in free.iter().enumerate() {
                 global[index.0 as usize] = spectrum.vectors.values()[row * count + col];
             }
-            if condensed && !system.constraints().diaphragms().is_empty() {
+            if !system.constraints().diaphragms().is_empty() {
                 // Homogeneous perturbation T_f φ: never add settlements.
-                // Only after Guyan reduction: the existing path without condensation preserves
-                // its results and hashes, including the pending scope of
-                // API-W-DIAPHRAGM-RECOVERY (#84). Extending it requires another change.
                 let mut expanded = vec![0.0; global.len()];
                 for (row, value) in expanded.iter_mut().enumerate() {
                     for &(index, coefficient) in system

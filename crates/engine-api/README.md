@@ -281,8 +281,8 @@ rechaza con `ENG-E-0013`. Véanse `provenance/ENG-ELM-008.md` y `ENG-ELM-009.md`
 y `model.groups`, `[{id, members, shells}]`, la parte de un muro o de unos pórticos.
 `stories` de cada caso y combinación trae la deriva mayor y menor y la fuerza
 `[Fx, Fy, Fz, Mx, My, Mz]` que lo de arriba aplica sobre lo de abajo en los dos niveles.
-`stories` en la raíz trae masa, centro de masa y centro de rigidez. El modal, el espectro
-y el pandeo solo dan la raíz; `nonlinearStatic` y `pushover` los rechazan con `ENG-E-0013`.
+`stories` en la raíz trae masa, centro de masa y centro de rigidez. Las envolventes
+del espectro también lo traen. El modal y el pandeo solo dan la raíz; `nonlinearStatic` y `pushover` los rechazan con `ENG-E-0013`.
 Véase `provenance/ENG-ANL-011.md`.
 
 `pressure_loads`, opcional en cada caso, es la presión de agua o tierra sobre láminas:
@@ -574,14 +574,18 @@ Espectro tabulado, con todas las decisiones del usuario:
 Una tabla común o una por modo. Unidades alternativas:
 `frequencyHertzAccelerationMetersPerSecondSquared`; interpolación `linear` o
 `logLog`; extrapolación `error` o `plateau`; combinación modal `srss` o `cqc`;
-direccional `srss` o `weightedSum`. No hay espectros ni coeficientes normativos.
+direccional `srss`, `weightedSum`, `percentage` con `secondary_factor`, o `cqc3` con
+direcciones perpendiculares. `residual_acceleration` en una dirección suma la masa
+que los modos no representan. No hay espectros ni coeficientes normativos.
 `modes[].spectrum_responses` conserva respuesta firmada por dirección: Sa, q,
 fuerzas equivalentes, desplazamientos/reacciones y cortante basal.
 `envelopes` contiene primero la combinación modal por dirección (sin aplicar
 su factor, que se informa en `factor`), y al final la combinación direccional
 con factores aplicados (`direction`/`factor`: null). Cada escalar se combina
 por separado; la envolvente no representa un estado simultáneo equilibrado.
-No se recuperan esfuerzos de miembros en esta fachada espectral.
+Cada envolvente trae también `members`, `shells`, `stories` y `base_force`, combinados
+después de recuperar cada modo, y en cada estación `concurrent`: `[N, My, Mz]` cuando es
+máximo cada uno de los tres. Véase `provenance/ENG-ANL-012.md`.
 
 Acelerogramas, con `options.allow_experimental = true`:
 

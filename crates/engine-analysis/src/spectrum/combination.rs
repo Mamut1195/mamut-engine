@@ -13,12 +13,22 @@ pub enum ModalCombination {
 }
 
 /// Combination of directional envelopes with explicit user factors.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DirectionalCombination {
     /// √Σ_d (a_d R_d)².
     Srss,
     /// Σ_d a_d R_d. A weighted envelope, not an equilibrated state.
     WeightedSum,
+    /// The greatest `a_p R_p + secondary Σ_{d≠p} a_d R_d` among the directions `p`, such as
+    /// 100 % of one with 30 % of the others.
+    Percentage {
+        /// Share of the other directions, in `[0, 1]`.
+        secondary: Real,
+    },
+    /// Greatest response when the first two spectra, on perpendicular axes, take any angle
+    /// about the third axis. The third direction, if any, adds with SRSS.
+    /// It is not a function of the directional envelopes: [`combine_directions`] rejects it.
+    Cqc3,
 }
 
 /// Wilson–Der Kiureghian–Bayo (1981) CQC correlation, formula from the request.
@@ -78,14 +88,6 @@ pub(super) fn validate_frequency(omega: Real) -> EResult<()> {
     Ok(())
 }
 
-pub(super) fn correlations(
-    frequencies: &[Real],
-    dampings: &[Real],
-    method: ModalCombination,
-) -> EResult<Vec<Vec<Real>>> {
-    correlations_with_check(frequencies, dampings, method, &mut || Ok(()))
-}
-
 pub(super) fn correlations_with_check(
     frequencies: &[Real],
     dampings: &[Real],
@@ -128,35 +130,41 @@ pub fn combine_modal(
     dampings: &[Real],
     method: ModalCombination,
 ) -> EResult<Real> {
-    let rho = correlations(frequencies, dampings, method)?;
+    let rho = correlations_with_check(frequencies, dampings, method, &mut || Ok(()))?;
     if values.len() != frequencies.len() {
         return Err(invalid("Incompatible response and mode dimensions."));
     }
     quadratic(values, &rho)
 }
 
-pub(super) fn quadratic(values: &[Real], rho: &[Vec<Real>]) -> EResult<Real> {
-    quadratic_with_check(values, rho, &mut || Ok(()))
+/// `Σ_iΣ_j ρ_ij a_i b_j`.
+fn bilinear(a: &[Real], b: &[Real], rho: &[Vec<Real>]) -> Real {
+    // Four partial sums, which the compiler can vectorize.
+    let dot = |row: &[Real]| {
+        let (rows, columns) = (row.chunks_exact(4), b.chunks_exact(4));
+        let mut rest = 0.0;
+        for (r, b) in rows.remainder().iter().zip(columns.remainder()) {
+            rest += r * b;
+        }
+        let mut lanes = [0.0; 4];
+        for (r, b) in rows.zip(columns) {
+            for (lane, (r, b)) in lanes.iter_mut().zip(r.iter().zip(b)) {
+                *lane += r * b;
+            }
+        }
+        lanes[0] + lanes[1] + lanes[2] + lanes[3] + rest
+    };
+    a.iter().zip(rho).map(|(a, row)| a * dot(row)).sum()
 }
 
-pub(super) fn quadratic_with_check(
-    values: &[Real],
-    rho: &[Vec<Real>],
-    check: &mut dyn FnMut() -> EResult<()>,
-) -> EResult<Real> {
-    check()?;
+fn quadratic(values: &[Real], rho: &[Vec<Real>]) -> EResult<Real> {
     finite(values)?;
-    let scale = values.iter().fold(0.0_f64, |s, v| s.max(v.abs()));
+    let scale = greatest(values);
     if scale == 0.0 {
         return Ok(0.0);
     }
-    let mut sum = 0.0;
-    for (i, &a) in values.iter().enumerate() {
-        check()?;
-        for (j, &b) in values.iter().enumerate() {
-            sum += rho[i][j] * (a / scale) * (b / scale);
-        }
-    }
+    let scaled: Vec<_> = values.iter().map(|v| v / scale).collect();
+    let sum = bilinear(&scaled, &scaled, rho);
     finite(&[sum])?;
     let tolerance = 64.0 * Real::EPSILON * math::powi(values.len() as Real, 2);
     if sum < -tolerance {
@@ -168,6 +176,217 @@ pub(super) fn quadratic_with_check(
     let result = scale * math::sqrt(sum.max(0.0));
     finite(&[result])?;
     Ok(result)
+}
+
+fn greatest(values: &[Real]) -> Real {
+    values.iter().fold(0.0, |s: Real, v| s.max(v.abs()))
+}
+
+/// One response to one direction of the ground motion with one spectrum: a value per mode,
+/// with its sign, and that of the mass outside the modes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Row {
+    pub modes: Vec<Real>,
+    pub residual: Real,
+}
+
+/// Axis of the motion and spectrum of each [`Row`], as indices of the directions.
+pub(super) type Source = (usize, usize);
+
+/// Combination between modes and then between directions, the same for every response.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Combiner {
+    /// Modal correlations of each spectrum.
+    correlations: Vec<Vec<Vec<Real>>>,
+    factors: Vec<Real>,
+    method: DirectionalCombination,
+}
+
+impl Combiner {
+    pub fn new(
+        correlations: Vec<Vec<Vec<Real>>>,
+        factors: &[Real],
+        method: DirectionalCombination,
+    ) -> Self {
+        Self {
+            correlations,
+            factors: factors.to_vec(),
+            method,
+        }
+    }
+
+    /// The rows that the combination needs: each direction with its spectrum and, in CQC3,
+    /// then the first two directions with the spectrum of the other.
+    pub fn sources(&self) -> Vec<Source> {
+        let mut sources: Vec<_> = (0..self.factors.len()).map(|d| (d, d)).collect();
+        if self.method == DirectionalCombination::Cqc3 {
+            sources.extend([(1, 0), (0, 1)]);
+        }
+        sources
+    }
+
+    /// Covariance of two responses to the spectrum `s`.
+    fn covariance(&self, s: usize, a: &Row, b: &Row) -> Real {
+        bilinear(&a.modes, &b.modes, &self.correlations[s]) + a.residual * b.residual
+    }
+
+    /// Greatest value for one direction with its spectrum, without its factor.
+    pub fn along(&self, direction: usize, row: &Row) -> EResult<Real> {
+        let modes = quadratic(&row.modes, &self.correlations[direction])?;
+        let value = math::hypot(modes, row.residual);
+        finite(&[value])?;
+        Ok(value)
+    }
+
+    /// Greatest value for each direction, without its factor, and for all of them.
+    /// `rows` follows [`Self::sources`].
+    pub fn combine(&self, rows: &[Row]) -> EResult<Vec<Real>> {
+        let mut values = Vec::with_capacity(self.factors.len() + 1);
+        for (d, row) in rows.iter().take(self.factors.len()).enumerate() {
+            values.push(self.along(d, row)?);
+        }
+        let total = if self.method == DirectionalCombination::Cqc3 {
+            let scale = rows.iter().fold(0.0, |s: Real, row| {
+                s.max(greatest(&row.modes)).max(row.residual.abs())
+            });
+            if scale == 0.0 {
+                0.0
+            } else {
+                let rows: Vec<_> = rows.iter().map(|row| row.scaled(1.0 / scale)).collect();
+                let [mean, cosine, sine] = self.turn(&rows, &rows);
+                scale * math::sqrt((mean + math::hypot(cosine, sine)).max(0.0))
+            }
+        } else {
+            combine_directions(&values, &self.factors, self.method)?
+        };
+        values.push(total);
+        finite(&values)?;
+        Ok(values)
+    }
+
+    /// Covariance of two responses when the first two spectra turn an angle θ together:
+    /// `mean + cosine cos 2θ + sine sin 2θ`. The other directions are in `mean`.
+    fn turn(&self, a: &[Row], b: &[Row]) -> [Real; 3] {
+        let n = self.factors.len();
+        let square = |s: usize| self.factors[s] * self.factors[s];
+        let term = |s: usize, i: usize, j: usize| square(s) * self.covariance(s, &a[i], &b[j]);
+        // Rows of the major spectrum along both axes, and of the minor one.
+        let (major, minor) = ([0, n], [n + 1, 1]);
+        let [major_x, major_y] = major.map(|i| term(0, i, i));
+        let [minor_x, minor_y] = minor.map(|i| term(1, i, i));
+        let crossed = |s: usize, [x, y]: [usize; 2]| term(s, x, y) + term(s, y, x);
+        let others: Real = (2..n).map(|s| term(s, s, s)).sum();
+        [
+            (major_x + major_y + minor_x + minor_y) / 2.0 + others,
+            (major_x - major_y - minor_x + minor_y) / 2.0,
+            (crossed(0, major) - crossed(1, minor)) / 2.0,
+        ]
+    }
+
+    /// The values of three responses when each of them is greatest, by the entries of
+    /// [`Self::combine`]: `[i][j]` is the value of `j` at the maximum of `i`.
+    pub fn concurrent(&self, responses: &[Vec<Row>; 3]) -> EResult<Vec<Coupled>> {
+        let directions = self.factors.len();
+        let mut result: Vec<_> = (0..directions)
+            .map(|s| coupled(|i, j| self.covariance(s, &responses[i][s], &responses[j][s])))
+            .collect();
+        let mut total = [[0.0; 3]; 3];
+        for (i, row) in total.iter_mut().enumerate() {
+            match self.method {
+                DirectionalCombination::Cqc3 => {
+                    let own = self.turn(&responses[i], &responses[i]);
+                    let radius = math::hypot(own[1], own[2]);
+                    let greatest = math::sqrt((own[0] + radius).max(0.0));
+                    if greatest == 0.0 {
+                        continue;
+                    }
+                    let (c, s) = if radius > 0.0 {
+                        (own[1] / radius, own[2] / radius)
+                    } else {
+                        (1.0, 0.0)
+                    };
+                    for (j, value) in row.iter_mut().enumerate() {
+                        let [mean, cosine, sine] = self.turn(&responses[i], &responses[j]);
+                        *value = (mean + cosine * c + sine * s) / greatest;
+                    }
+                }
+                _ => {
+                    let peaks: Vec<_> = result.iter().map(|m| m[i][i]).collect();
+                    let weights = direction_weights(&peaks, &self.factors, self.method);
+                    for (weight, part) in weights.into_iter().zip(&result) {
+                        for (value, part) in row.iter_mut().zip(part[i]) {
+                            *value += weight * part;
+                        }
+                    }
+                }
+            }
+        }
+        result.push(total);
+        for row in result.iter().flatten() {
+            finite(row)?;
+        }
+        Ok(result)
+    }
+}
+
+/// `[i][j]`: value of the response `j` when `i` is greatest.
+pub(super) type Coupled = [[Real; 3]; 3];
+
+/// `C_ij/√C_ii`: the expected value of `j` at the maximum of `i`.
+fn coupled(covariance: impl Fn(usize, usize) -> Real) -> Coupled {
+    let mut result = [[0.0; 3]; 3];
+    for (i, row) in result.iter_mut().enumerate() {
+        let peak = math::sqrt(covariance(i, i).max(0.0));
+        if peak > 0.0 {
+            for (j, value) in row.iter_mut().enumerate() {
+                *value = covariance(i, j) / peak;
+            }
+        }
+    }
+    result
+}
+
+/// Weights with which the greatest values of each direction add up to the combined one.
+fn direction_weights(
+    peaks: &[Real],
+    factors: &[Real],
+    method: DirectionalCombination,
+) -> Vec<Real> {
+    let terms: Vec<_> = peaks.iter().zip(factors).map(|(p, f)| p * f).collect();
+    match method {
+        DirectionalCombination::Srss => {
+            let total = terms.iter().fold(0.0, |s, &t| math::hypot(s, t));
+            let share = |(t, f): (&Real, &Real)| if total > 0.0 { t / total * f } else { 0.0 };
+            terms.iter().zip(factors).map(share).collect()
+        }
+        DirectionalCombination::Percentage { secondary } => {
+            let main = principal(&terms);
+            let weight = |(d, f): (usize, &Real)| if d == main { *f } else { secondary * f };
+            factors.iter().enumerate().map(weight).collect()
+        }
+        // `Cqc3` is not a sum over directions: its combination does not come here.
+        DirectionalCombination::WeightedSum | DirectionalCombination::Cqc3 => factors.to_vec(),
+    }
+}
+
+/// The first of the greatest terms.
+fn principal(terms: &[Real]) -> usize {
+    let mut main = 0;
+    for (d, term) in terms.iter().enumerate() {
+        if *term > terms[main] {
+            main = d;
+        }
+    }
+    main
+}
+
+impl Row {
+    fn scaled(&self, factor: Real) -> Self {
+        Self {
+            modes: self.modes.iter().map(|v| v * factor).collect(),
+            residual: self.residual * factor,
+        }
+    }
 }
 
 /// Combines directional scalars with finite nonnegative factors.
@@ -186,15 +405,26 @@ pub fn combine_directions(
     if factors.iter().any(|&v| v < 0.0) {
         return Err(invalid("Directional factors must be nonnegative."));
     }
-    let mut result = 0.0_f64;
-    for (&value, &factor) in values.iter().zip(factors) {
-        let term = value * factor;
-        finite(&[term])?;
-        result = match method {
-            DirectionalCombination::Srss => math::hypot(result, term),
-            DirectionalCombination::WeightedSum => result + term,
-        };
-        finite(&[result])?;
+    if let DirectionalCombination::Percentage { secondary } = method {
+        finite(&[secondary])?;
+        if !(0.0..=1.0).contains(&secondary) {
+            return Err(invalid("The secondary factor must be in [0,1]."));
+        }
     }
+    let terms: Vec<_> = values.iter().zip(factors).map(|(v, f)| v * f).collect();
+    finite(&terms)?;
+    let result = match method {
+        DirectionalCombination::Srss => terms.iter().fold(0.0, |s, &t| math::hypot(s, t)),
+        DirectionalCombination::WeightedSum => terms.iter().sum(),
+        DirectionalCombination::Percentage { secondary } => {
+            let main = principal(&terms);
+            let share = |(d, t): (usize, &Real)| if d == main { *t } else { secondary * t };
+            terms.iter().enumerate().map(share).sum()
+        }
+        DirectionalCombination::Cqc3 => {
+            return Err(invalid("CQC3 needs the modal responses of both axes."));
+        }
+    };
+    finite(&[result])?;
     Ok(result)
 }

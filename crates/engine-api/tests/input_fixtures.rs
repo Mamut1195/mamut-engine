@@ -33,23 +33,28 @@ fn valid_fixtures_validate_and_run() {
         let outcome = run(&input, &CancelToken::new(), |_| {});
         let document: Value = serde_json::from_str(&outcome.document).unwrap();
         let input: Value = serde_json::from_str(&input).unwrap();
-        if input["combinations"].as_array().unwrap().is_empty() {
-            assert_eq!(outcome.status, Status::Ok, "{path:?}: {document}");
-            assert_eq!(outcome.exit_code(), 0, "{path:?}");
-            assert_eq!(document["diagnostics"], serde_json::json!([]), "{path:?}");
+        let combined = !input["combinations"].as_array().unwrap().is_empty();
+        let mut expected = Vec::new();
+        // #84: a model with diaphragms has its own warning first.
+        if input["model"].get("diaphragms").is_some() {
+            expected.push("API-W-DIAPHRAGM-RECOVERY");
+        }
+        // #85: supports are published as zero prescribed displacements. The combination
+        // is solved, but ENG-API-001 retains this warning and exit code 1.
+        if combined {
+            expected.push("API-W-COMBINED-PRESCRIBED");
+        }
+        let (status, exit_code) = if expected.is_empty() {
+            (Status::Ok, 0)
         } else {
-            // #85: supports are published as zero prescribed displacements. The combination
-            // is solved, but ENG-API-001 retains this warning and exit code 1.
-            assert_eq!(outcome.status, Status::Warning, "{path:?}: {document}");
-            assert_eq!(outcome.exit_code(), 1, "{path:?}");
-            let diagnostics = document["diagnostics"].as_array().unwrap();
-            let codes: Vec<_> = diagnostics.iter().map(|d| &d["code"]).collect();
-            // #84: a model with diaphragms has its own warning first.
-            let expected = match input["model"].get("diaphragms") {
-                Some(_) => vec!["API-W-DIAPHRAGM-RECOVERY", "API-W-COMBINED-PRESCRIBED"],
-                None => vec!["API-W-COMBINED-PRESCRIBED"],
-            };
-            assert_eq!(codes, expected, "{path:?}: {document}");
+            (Status::Warning, 1)
+        };
+        assert_eq!(outcome.status, status, "{path:?}: {document}");
+        assert_eq!(outcome.exit_code(), exit_code, "{path:?}");
+        let diagnostics = document["diagnostics"].as_array().unwrap();
+        let codes: Vec<_> = diagnostics.iter().map(|d| &d["code"]).collect();
+        assert_eq!(codes, expected, "{path:?}: {document}");
+        if combined {
             assert_eq!(
                 document["combinations"].as_array().unwrap().len(),
                 input["combinations"].as_array().unwrap().len(),

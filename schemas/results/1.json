@@ -78,7 +78,8 @@
       "type": "object", "additionalProperties": false, "required": ["position", "forces_local"],
       "properties": {
         "position": {"type": "number", "minimum": 0, "maximum": 1},
-        "forces_local": {"$ref": "#/$defs/vector6"}
+        "forces_local": {"$ref": "#/$defs/vector6"},
+        "concurrent": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}, "description": "Only in the envelopes of a spectrum. Row i has [N, My, Mz] when the i-th of them is greatest. The signs of a row can only change all together."}
       }
     },
     "extreme": {
@@ -179,8 +180,13 @@
         "direction": {"oneOf": [{"type": "null"}, {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}]},
         "factor": {"type": ["number", "null"]},
         "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}},
-        "base_shear": {"type": "number"}
-      }
+        "base_shear": {"type": "number"},
+        "base_force": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Force on the ground along X, Y, Z, N."},
+        "members": {"type": "array", "items": {"$ref": "#/$defs/member"}},
+        "shells": {"type": "array", "items": {"$ref": "#/$defs/shell"}},
+        "stories": {"type": "array", "items": {"$ref": "#/$defs/story"}}
+      },
+      "description": "Greatest values of a spectrum: one envelope per direction, without its factor, and last their combination. They have no sign, since each one can be positive or negative, and do not act together. Each value is combined between modes and then between directions. The min of extremes is minus the max."
     },
     "caseFactor": {
       "type": "object", "additionalProperties": false, "required": ["case", "factor"],

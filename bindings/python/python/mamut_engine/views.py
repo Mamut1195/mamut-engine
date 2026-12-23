@@ -176,6 +176,15 @@ class MemberResults(_View[ResultMember]):
                 for s in self.data["stations"]]
 
     @property
+    def concurrent(self) -> list[tuple[tuple[float, ...], ...]]:
+        """Solo en Envelope: por sección, (N, My, Mz) cuando es máximo N, luego My y luego Mz.
+
+        Los signos de una terna solo pueden cambiar todos a la vez."""
+        return [tuple(_values(self._scale, row, ("force", "moment", "moment"))
+                      for row in s["concurrent"])
+                for s in self.data["stations"] if "concurrent" in s]
+
+    @property
     def sections(self) -> list[FiberState]:
         """Las siete secciones calculadas de una barra de fibras; vacía en las demás."""
         return [FiberState(s, self._scale) for s in self.data.get("sections", [])]
@@ -361,10 +370,13 @@ def _by_id(items: Sequence[_I], id: str, what: str) -> _I:
     raise KeyError(f"no hay {what} {id!r}; hay {[item.id for item in items]}")
 
 
-class CaseResults:
-    """Resultados de un caso o combinación, buscados por id."""
+_R = TypeVar("_R", ResultCase, ResultEnvelope)
 
-    def __init__(self, data: ResultCase, scale: Scale | None = None) -> None:
+
+class _Responses(Generic[_R]):
+    """Nudos, barras, láminas y pisos, buscados por id."""
+
+    def __init__(self, data: _R, scale: Scale | None = None) -> None:
         self.data = data
         self._scale = scale
         self._indices: dict[str, dict[int, object]] = {}
@@ -397,7 +409,7 @@ class CaseResults:
 
     @property
     def members(self) -> list[MemberResults]:
-        return [MemberResults(member, self._scale) for member in self.data["members"]]
+        return [MemberResults(member, self._scale) for member in self.data.get("members", [])]
 
     @property
     def shells(self) -> list[ShellResults]:
@@ -411,6 +423,10 @@ class CaseResults:
     def story(self, id: str) -> StoryResults:
         """Resultados de un piso; KeyError si no existe."""
         return _by_id(self.stories, id, "piso")
+
+
+class CaseResults(_Responses[ResultCase]):
+    """Resultados de un caso o combinación, buscados por id."""
 
 
 def _shape(nodes: Sequence[ResultNode], scale: Scale | None, factor: float) -> list[NodeResults]:
@@ -478,10 +494,12 @@ class BucklingMode(_View[ResultBuckling_mode]):
         return _shape(self.data["shape"], self._scale, 1.0)
 
 
-class Envelope(_View[ResultEnvelope]):
-    """Máximos de un espectro de respuesta; no son simultáneos."""
+class Envelope(_Responses[ResultEnvelope]):
+    """Máximos de un espectro de respuesta, buscados por id como en CaseResults.
 
-    __slots__ = ()
+    No tienen signo, porque el sismo llega a cada uno en los dos sentidos, y no actúan
+    juntos. MemberResults.range va de menos el máximo al máximo, y DriftRange.min es la
+    línea que menos deriva."""
 
     @property
     def direction(self) -> list[float] | None:
@@ -489,13 +507,14 @@ class Envelope(_View[ResultEnvelope]):
         return self.data["direction"]
 
     @property
-    def nodes(self) -> list[NodeResults]:
-        return [NodeResults(node, self._scale) for node in self.data["nodes"]]
+    def base_shear(self) -> float:
+        """Cortante basal según la dirección; en la combinación, el de todas."""
+        return _values(self._scale, (self.data["base_shear"],), ("force",))[0]
 
     @property
-    def base_shear(self) -> float:
-        """Cortante basal."""
-        return self._value(self.data["base_shear"], "force")
+    def base_force(self) -> tuple[float, ...]:
+        """Fuerza sobre el suelo según X, Y y Z."""
+        return _values(self._scale, self.data["base_force"], ("force",) * 3)
 
 
 class NodeHistory(_View[ResultNode_history]):

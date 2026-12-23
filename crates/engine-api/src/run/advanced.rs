@@ -637,6 +637,8 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution,
         members,
+        shells,
+        stories,
         contributions,
         system,
         cancel,
@@ -664,12 +666,16 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             "cqc" => spectrum::ModalCombination::Cqc,
             _ => return Err(invalid("modal_combination requires srss or cqc")),
         },
-        directional_combination: match o.directional_combination.as_str() {
-            "srss" => spectrum::DirectionalCombination::Srss,
-            "weightedSum" => spectrum::DirectionalCombination::WeightedSum,
+        directional_combination: match (o.directional_combination.as_str(), o.secondary_factor) {
+            ("srss", None) => spectrum::DirectionalCombination::Srss,
+            ("weightedSum", None) => spectrum::DirectionalCombination::WeightedSum,
+            ("cqc3", None) => spectrum::DirectionalCombination::Cqc3,
+            ("percentage", Some(secondary)) => {
+                spectrum::DirectionalCombination::Percentage { secondary }
+            }
             _ => {
                 return Err(invalid(
-                    "directional_combination requires srss or weightedSum",
+                    "directional_combination requires srss, weightedSum, cqc3, or percentage; secondary_factor goes with percentage and only with it",
                 ))
             }
         },
@@ -692,6 +698,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         .map(|(d, t)| spectrum::SpectrumDirection {
             direction: d.0.direction,
             spectra: t,
+            residual_acceleration: d.0.residual_acceleration,
         })
         .collect();
     prepare_mass(
@@ -726,14 +733,50 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         }).collect::<Result<Vec<Value>, Failure>>()?);
     }
     document["modes"] = json!(modes);
-    let mut envelopes = Vec::new();
-    for (index, d) in result.directions.iter().enumerate() {
-        envelopes.push(json!({"direction":d.unit_direction,"factor":o.directional_factors[index],
-            "nodes":nodes(system,&d.combined.global_displacements,&d.combined.reactions,true)?,"base_shear":d.combined.base_shear}));
-    }
-    envelopes.push(json!({"direction":null,"factor":null,"nodes":nodes(system,&result.combined.global_displacements,&result.combined.reactions,true)?,"base_shear":result.combined.base_shear}));
+    let views: Vec<_> = members.iter().map(unloaded_view).collect();
+    let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
+    let recovered = result.recover(system, &views, &surfaces, stories, &mut || {
+        check_cancel(cancel)
+    });
+    cancel.check()?;
+    let directions = result.directions.iter().zip(&o.directional_factors);
+    let directions = directions
+        .map(|(d, factor)| {
+            (
+                json!(d.unit_direction),
+                json!(factor),
+                d.combined.base_shear,
+            )
+        })
+        .chain([(Value::Null, Value::Null, result.combined.base_shear)]);
+    let envelopes: Vec<_> = recovered?
+        .iter()
+        .zip(directions)
+        .map(|(envelope, (direction, factor, base_shear))| {
+            let mut object = envelope_json(envelope);
+            object["direction"] = direction;
+            object["factor"] = factor;
+            object["base_shear"] = json!(base_shear);
+            object
+        })
+        .collect();
     document["envelopes"] = json!(envelopes);
     Ok(())
+}
+
+/// Nodes, members, shells, and stories as in a case, with what only an envelope has.
+fn envelope_json(envelope: &spectrum::SpectrumEnvelope) -> Value {
+    let mut object = case_json(&envelope.results);
+    if let Some(fields) = object.as_object_mut() {
+        fields.remove("case");
+    }
+    object["base_force"] = json!(envelope.base_force);
+    for (m, stations) in envelope.concurrent.iter().enumerate() {
+        for (s, values) in stations.iter().enumerate() {
+            object["members"][m]["stations"][s]["concurrent"] = json!(values);
+        }
+    }
+    object
 }
 
 /// The sum of the `static_loads`; none without them.

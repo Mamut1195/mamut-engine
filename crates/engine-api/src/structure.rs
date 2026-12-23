@@ -27,7 +27,7 @@ struct Case {
 }
 
 /// Spectrum for one direction, with pseudo-accelerations supplied by the user.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Spectrum {
     /// Global direction.
     pub direction: [f64; 3],
@@ -37,6 +37,33 @@ pub struct Spectrum {
     pub points: Vec<(f64, f64)>,
     /// Damping ratio of the table, also used by the CQC combination.
     pub damping: f64,
+    /// Acceleration of the mass that the modes do not represent, in the units of `points`;
+    /// zero leaves it out. It is usually the acceleration at period zero.
+    pub residual_acceleration: f64,
+}
+
+/// How [`Structure::response_spectrum`] adds the directions of the earthquake.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Directions {
+    /// Square root of the sum of squares.
+    #[default]
+    Srss,
+    /// Each direction in full with this share of the others, such as 0.3; the greatest.
+    Percentage(f64),
+    /// The critical angle of the first two spectra about the third axis, for each value.
+    /// The directions must be perpendicular.
+    Cqc3,
+}
+
+/// Options of [`Structure::response_spectrum`]; `..Default::default()` leaves the rest.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpectrumOptions {
+    /// Number of modes.
+    pub modes: usize,
+    /// One spectrum per direction.
+    pub spectra: Vec<Spectrum>,
+    /// Combination of the directions.
+    pub directions: Directions,
 }
 
 /// Recorded ground acceleration along one direction, linear between points.
@@ -904,12 +931,12 @@ impl Structure {
             "mass_kind": "lumped", "directions": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]}}))
     }
 
-    /// Response spectrum analysis: CQC between modes and SRSS between directions.
-    pub fn response_spectrum(
-        &self,
-        modes: usize,
-        spectra: &[Spectrum],
-    ) -> Result<Results, AnalysisFault> {
+    /// Response spectrum analysis, with CQC between modes.
+    ///
+    /// [`Results::envelopes`] has the greatest displacements, forces, and drifts for each
+    /// direction and, last, for all of them. They have no sign and do not act together.
+    pub fn response_spectrum(&self, options: &SpectrumOptions) -> Result<Results, AnalysisFault> {
+        let spectra = &options.spectra;
         let acceleration = self.units.unit(Dimension::ACCELERATION);
         let directions: Vec<_> = spectra
             .iter()
@@ -919,16 +946,26 @@ impl Structure {
                     .iter()
                     .map(|(period, value)| (period, acceleration.to_si(*value)))
                     .collect();
-                json!({"direction": s.direction, "spectra": [{"pairs": pairs,
+                json!({"direction": s.direction,
+                    "residual_acceleration": acceleration.to_si(s.residual_acceleration),
+                    "spectra": [{"pairs": pairs,
                     "units": "periodSecondsAccelerationMetersPerSecondSquared",
                     "damping": s.damping, "interpolation": "linear",
                     "extrapolation": "error"}]})
             })
             .collect();
-        self.dynamic(json!({"method": "responseSpectrum", "options": {
-            "mode_count": modes, "mass_kind": "lumped", "directions": directions,
-            "modal_combination": "cqc", "directional_combination": "srss",
-            "directional_factors": vec![1.0; spectra.len()]}}))
+        let mut analysis = json!({"method": "responseSpectrum", "options": {
+            "mode_count": options.modes, "mass_kind": "lumped", "directions": directions,
+            "modal_combination": "cqc", "directional_factors": vec![1.0; spectra.len()]}});
+        analysis["options"]["directional_combination"] = json!(match options.directions {
+            Directions::Srss => "srss",
+            Directions::Percentage(_) => "percentage",
+            Directions::Cqc3 => "cqc3",
+        });
+        if let Directions::Percentage(secondary) = options.directions {
+            analysis["options"]["secondary_factor"] = json!(secondary);
+        }
+        self.dynamic(analysis)
     }
 
     /// Response in time to recorded ground motions acting together, from rest.

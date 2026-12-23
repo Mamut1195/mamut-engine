@@ -1,8 +1,8 @@
 {
   "version": 1,
   "buildMetadata": {
-    "target": "x86_64-unknown-linux-gnu",
-    "git_commit": null
+    "git_commit": null,
+    "target": "x86_64-unknown-linux-gnu"
   },
   "cases": [
     {
@@ -107,8 +107,8 @@
     },
     {
       "name": "determinism-spectrum-inclined-run",
-      "bytes": 5299,
-      "sha256": "063993c7585d1f20950cfbfc5ede1129e3b0659e632f00da1abc2b7e5bafe3f6"
+      "bytes": 9165,
+      "sha256": "d39e9ea877d12054a6608395a1a917688006c6d8e0b396dacfac0e5bcd895541"
     },
     {
       "name": "determinism-spectrum-inclined-validate",
@@ -117,8 +117,8 @@
     },
     {
       "name": "determinism-spectrum-log-cqc-run",
-      "bytes": 5171,
-      "sha256": "9d685cdd313412516972135b0d50bbe43f578065062c68ac453a6a9def8e8409"
+      "bytes": 8325,
+      "sha256": "36921ce560f4b0a46debaa23ee5252ad18ba7172e1cb9011f0a3008ba482731d"
     },
     {
       "name": "determinism-spectrum-log-cqc-validate",
@@ -187,8 +187,8 @@
     },
     {
       "name": "input-response-spectrum-run",
-      "bytes": 3515,
-      "sha256": "0421dedb3f299316733eca43189fbf92d81027b73df98775b1853c63734bae20"
+      "bytes": 6465,
+      "sha256": "05ee86339f0f4504771150689562119595eacc6bc3afb93c573e3e7b1172d37b"
     },
     {
       "name": "input-response-spectrum-validate",
@@ -312,6 +312,16 @@
     },
     {
       "name": "input-shell-wall-slab-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-spectrum-building-run",
+      "bytes": 170370,
+      "sha256": "519ce20288383062a70e583866843c7cc08440deb203ea1b3f5459ef5901162c"
+    },
+    {
+      "name": "input-spectrum-building-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },

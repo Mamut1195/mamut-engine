@@ -410,6 +410,11 @@ MAM-67, now with 22 cases.
 MAM-1055, 2026-12-23: `area-loads` is added and the other 22 hashes remain identical. Same
 versions and checks as MAM-67, now with 23 cases.
 
+MAM-1055, 2026-12-23: the envelopes of a spectrum add member forces and the force on the
+ground, so `spectrum-log-cqc` and `spectrum-inclined` change; their previous values only do in
+the last digit. `spectrum-building` is added and the other 21 hashes remain identical. Same
+versions and checks as MAM-67, now with 24 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -421,10 +426,10 @@ native/wasm and debug/release:
 | modal-1dof | `bf52691f1eafd4c963e6f3947b141d8210faace668533b5673343d1926073da3` |
 | pdelta | `dfda50d4295783eeb957d8900643d092b8294093cc17d63703e5e91cf771005b` |
 | modal-coupled | `5e7f69005b39e8f4e93189aef46895770b5d1c1d4fe99d14d95b9a6ea9d8a86b` |
-| spectrum-log-cqc | `7797497da34736c9d3f7d717416887fdd5ca280457bca9a55e7dc8a7f9773d2f` |
+| spectrum-log-cqc | `44a40ebe0fd83abb8c4f7fab639c7ab1bffae255f652245f1c902aa30af0bad0` |
 | pdelta-inclined | `f93aec8187727716b2b5ae87f6c4d6c0d5eedb717e9ec853a20eac25c90e926e` |
 | modal-inclined | `d0ba8d1aefa2287fa6f7c2361864958aba0b1db89d68ec6e39583bf0d20913d7` |
-| spectrum-inclined | `87c2897e326607d4b96e56f0ea23471386db689c00ad07aff9b07cd434fd57e0` |
+| spectrum-inclined | `59bf8b49bb2de998556ffb9b2dbd8193801667d02bc77d7ca573319b57b86ddd` |
 | frame3d-inclined-static | `44e60765807c2dd654fb3f018cc11993c510d61f86da737cc29387e96c2c8da1` |
 | frame3d-inclined-modal | `c74d3acbdd2299dc4a7b2ed99223e31f78d7bcf304057c1ae2400e1188816d53` |
 | frame3d-sparse-static | `5f0bfd2eb0b86e4e76a8e2d3241143c4d77f61c57c9d1a89f7f3db91b3702f11` |
@@ -434,6 +439,7 @@ native/wasm and debug/release:
 | pushover-column | `72f7234fa4a63878edf3df947234836807cc474d41ec09b31f6cf13add50290f` |
 | stories-building | `cf1c2cf259ce29dc1363589b9c473a03ec90aa925a6fdea53245fd2256ff48d8` |
 | area-loads | `ad369f001884f96526271bb577c30f7642145b28fa3c14920ea5aec910851253` |
+| spectrum-building | `89ca891fe139651ed761f4b33c70ad3c7efc556954b371ee3e6e44b898e12eac` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

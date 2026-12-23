@@ -335,6 +335,7 @@ fn shear_building_own_closed_form_constant_and_linear_tables_all_modes() {
             let input = [SpectrumDirection {
                 direction: [5.0, 0.0, 0.0],
                 spectra: &spectra,
+                residual_acceleration: 0.0,
             }];
             let mut system = shear(n, k, m);
             let result = Spectrum::run(&mut system, &input, &options(n, vec![1.0])).unwrap();
@@ -423,6 +424,7 @@ fn direction_normalization_reversal_oblique_and_user_factors() {
         [[1.0, 0.0, 0.0], [-4.0, 0.0, 0.0], [1.0, 1.0, 0.0]].map(|direction| SpectrumDirection {
             direction,
             spectra: &spectra,
+            residual_acceleration: 0.0,
         });
     let mut system = shear(4, 17.0, 3.0);
     let mut opt = options(4, vec![1.0, 0.3, 0.0]);
@@ -482,6 +484,7 @@ fn per_mode_damping_tables_cqc() {
     let inputs = [SpectrumDirection {
         direction: [1.0, 0.0, 0.0],
         spectra: &spectra,
+        residual_acceleration: 0.0,
     }];
     let mut opt = options(2, vec![1.0]);
     opt.modal_combination = ModalCombination::Cqc;
@@ -559,6 +562,7 @@ fn consistent_mass_support_coupling_settlement_and_member_recovery() {
     let inputs = [SpectrumDirection {
         direction: [1.0, 0.0, 0.0],
         spectra: &spectra,
+        residual_acceleration: 0.0,
     }];
     let mut opt = options(1, vec![1.0]);
     opt.mass_kind = MassKind::Consistent;
@@ -597,6 +601,7 @@ fn input_errors_and_no_state_change_after_out_of_range() {
     let inputs = [SpectrumDirection {
         direction: [1.0, 0.0, 0.0],
         spectra: &spectra,
+        residual_acceleration: 0.0,
     }];
     assert_eq!(
         Spectrum::run(&mut system, &inputs, &options(1, vec![1.0]))
@@ -621,6 +626,7 @@ fn input_errors_and_no_state_change_after_out_of_range() {
         let bad = [SpectrumDirection {
             direction,
             spectra: &spectra,
+            residual_acceleration: 0.0,
         }];
         assert_eq!(
             Spectrum::run(&mut system, &bad, &options(1, vec![1.0]))
@@ -636,6 +642,7 @@ fn input_errors_and_no_state_change_after_out_of_range() {
     let empty = [SpectrumDirection {
         direction: [1.0, 0.0, 0.0],
         spectra: &[],
+        residual_acceleration: 0.0,
     }];
     assert_eq!(
         Spectrum::run(&mut system, &empty, &options(1, vec![1.0]))
@@ -661,6 +668,7 @@ fn input_errors_and_no_state_change_after_out_of_range() {
     let inputs = [SpectrumDirection {
         direction: [1.0, 0.0, 0.0],
         spectra: &huge,
+        residual_acceleration: 0.0,
     }];
     assert_eq!(
         Spectrum::run(&mut overflow, &inputs, &options(1, vec![1.0]))
@@ -763,6 +771,7 @@ fn multiple_supports_combine_basal_after_signed_sum() {
     let inputs = [SpectrumDirection {
         direction: [1.0, 0.0, 0.0],
         spectra: &spectra,
+        residual_acceleration: 0.0,
     }];
     let result = Spectrum::run(&mut system, &inputs, &options(2, vec![1.0])).unwrap();
     // V=(4,6) ⇒ V_SRSS=√52; summing support envelopes would give 10.
@@ -784,6 +793,7 @@ fn rigid_modes_rejected_and_log_log_numerical_ranges() {
     let inputs = [SpectrumDirection {
         direction: [1.0, 0.0, 0.0],
         spectra: &spectra,
+        residual_acceleration: 0.0,
     }];
     let mut system = shear(1, 0.0, 3.0);
     assert_eq!(

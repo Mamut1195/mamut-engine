@@ -9,7 +9,7 @@ from copy import deepcopy
 from dataclasses import replace
 from operator import index
 import sys
-from typing import Any, Iterable, Mapping, Sequence, cast
+from typing import Any, Iterable, Literal, Mapping, Sequence, cast
 import warnings
 
 from . import _validation as checks
@@ -496,19 +496,38 @@ class Structure:
                                        "directions": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]})
 
     def response_spectrum(self, modes: int, spectra: Iterable[
-            tuple[Vector, Sequence[tuple[float, Value]]]], *, damping: float) -> Results:
-        """Espectro de respuesta: CQC entre modos y SRSS entre direcciones.
+            tuple[Vector, Sequence[tuple[float, Value]]]], *, damping: float,
+                          directions: Literal["srss", "percentage", "cqc3"] = "srss",
+                          secondary: float | None = None,
+                          residual: Iterable[Value] = ()) -> Results:
+        """Espectro de respuesta, con CQC entre modos.
 
-        spectra: pares (dirección, tabla), con la tabla en (periodo en s, aceleración)."""
-        directions = [{"direction": _vector(direction), "spectra": [{
+        spectra: pares (dirección, tabla), con la tabla en (periodo en s, aceleración).
+        directions suma las direcciones: "srss"; "percentage", cada una entera con la parte
+        secondary de las demás, como 0.3, y el mayor resultado; o "cqc3", el ángulo más
+        desfavorable de los dos primeros espectros, que deben ser perpendiculares.
+        residual: la aceleración de la masa que los modos no representan, una por espectro;
+        suele ser la del periodo cero. Sin ella, esa masa no cuenta.
+
+        envelopes tiene los máximos de cada dirección y, al final, los de todas. No tienen
+        signo ni actúan juntos."""
+        excitations: list[dict[str, Any]] = [{"direction": _vector(direction), "spectra": [{
             "pairs": [[float(t), self._si(a, "acceleration")] for t, a in table],
             "units": "periodSecondsAccelerationMetersPerSecondSquared",
             "damping": float(damping), "interpolation": "linear", "extrapolation": "error"}]}
             for direction, table in spectra]
-        return self._dynamic("responseSpectrum", {
-            "mode_count": modes, "mass_kind": "lumped", "directions": directions,
-            "modal_combination": "cqc", "directional_combination": "srss",
-            "directional_factors": [1.0] * len(directions)})
+        accelerations = [self._si(a, "acceleration") for a in residual]
+        if accelerations and len(accelerations) != len(excitations):
+            raise ValueError("residual necesita una aceleración por espectro")
+        for excitation, acceleration in zip(excitations, accelerations):
+            excitation["residual_acceleration"] = acceleration
+        options: dict[str, Any] = {
+            "mode_count": modes, "mass_kind": "lumped", "directions": excitations,
+            "modal_combination": "cqc", "directional_combination": directions,
+            "directional_factors": [1.0] * len(excitations)}
+        if secondary is not None:
+            options["secondary_factor"] = float(secondary)
+        return self._dynamic("responseSpectrum", options)
 
     def time_history(self, modes: int, motions: Iterable[tuple[Vector, Sequence[Value]]], *,
                      time_step: float, damping: float,

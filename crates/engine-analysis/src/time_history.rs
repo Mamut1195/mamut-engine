@@ -17,13 +17,14 @@
 //! enter its base shear.
 
 use crate::finite;
+use crate::patterns::{self, multiply, responses, resultant};
 use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
 use crate::stories::Stories;
 use engine_assembly::LinearSystem;
 use engine_contracts::{CaseRef, MassKind};
 use engine_core::math;
 use engine_core::{DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId, Real};
-use engine_linalg::{DMat, LinAlgBackend, SparseMatrix};
+use engine_linalg::{DMat, LinAlgBackend};
 use engine_loads::mass::rigid_translation;
 use std::collections::BTreeMap;
 
@@ -402,31 +403,6 @@ fn add(sum: &mut [Real], values: &[Real]) {
     }
 }
 
-/// Sum of the translational components of a global force. In equilibrium the ground
-/// receives it, through supports or through springs.
-fn resultant<B: LinAlgBackend>(system: &LinearSystem<B>, force: &[Real]) -> EResult<[Real; 3]> {
-    let mut sum = [0.0; 3];
-    for (i, value) in force.iter().enumerate() {
-        let (_, dof) = system.dof_map().label(DofIndex(i as u32))?;
-        if let Some(axis) = sum.get_mut(dof.index()) {
-            *axis += value;
-        }
-    }
-    finite(&sum)?;
-    Ok(sum)
-}
-
-fn multiply(matrix: &SparseMatrix, vector: &[Real]) -> EResult<Vec<Real>> {
-    let mut result = vec![0.0; matrix.rows()];
-    for (row, out) in result.iter_mut().enumerate() {
-        for p in matrix.row_offsets()[row]..matrix.row_offsets()[row + 1] {
-            *out += matrix.values()[p] * vector[matrix.column_indices()[p]];
-        }
-    }
-    finite(&result)?;
-    Ok(result)
-}
-
 fn dot(a: &[Real], b: &[Real]) -> EResult<Real> {
     let sum = a.iter().zip(b).map(|(a, b)| a * b).sum();
     finite(&[sum])?;
@@ -558,26 +534,6 @@ fn extreme(values: &[Real], start: Real, pick: impl Fn(Real, Real) -> Real) -> R
     rest.chain(&lanes).fold(start, |a, &b| pick(a, b))
 }
 
-/// Visits every response of a case, always in the same order.
-fn responses(case: &mut CaseResults, mut visit: impl FnMut(&mut Real)) {
-    for node in &mut case.nodes {
-        node.displacements.iter_mut().for_each(&mut visit);
-        node.reactions.iter_mut().for_each(&mut visit);
-    }
-    for member in &mut case.members {
-        member.end_forces_local.iter_mut().for_each(&mut visit);
-        for station in &mut member.stations {
-            station.forces_local.iter_mut().for_each(&mut visit);
-        }
-    }
-    for point in case.surfaces.iter_mut().flat_map(|s| &mut s.points) {
-        point.resultants.iter_mut().for_each(&mut visit);
-    }
-    for story in &mut case.stories {
-        story.visit(&mut visit);
-    }
-}
-
 impl TimeHistoryResults {
     fn coefficients(&self) -> Vec<&[Real]> {
         let patterns = self.patterns.iter();
@@ -614,35 +570,9 @@ impl TimeHistoryResults {
             })
             .collect();
         let columns = self.patterns.len();
-        // One row per response and one column per pattern.
-        let mut rows = Vec::new();
-        let mut last = None;
-        for (column, pattern) in self.patterns.iter().enumerate() {
-            let mut part = CaseResults::recover_force(
-                CaseRef(String::new()),
-                system,
-                &pattern.free,
-                (&pattern.force, &pattern.force),
-                &members,
-                surfaces,
-                stories,
-                check,
-            )?;
-            if column == 0 {
-                let mut count = 0;
-                responses(&mut part, |_| count += 1);
-                rows.resize(count * columns, 0.0);
-            }
-            let mut slots = rows.iter_mut().skip(column).step_by(columns);
-            responses(&mut part, |value| {
-                if let Some(slot) = slots.next() {
-                    *slot = *value;
-                }
-            });
-            last = Some(part);
-        }
-        let mut shape = last.ok_or_else(|| invalid("there are no responses."))?;
-        responses(&mut shape, |value| *value = 0.0);
+        let patterns = self.patterns.iter().map(|p| (&p.free[..], &p.force[..]));
+        let (mut shape, rows) =
+            patterns::recover(system, patterns, &members, surfaces, stories, check)?;
         let mut base = [0.0; 3];
         if let Some(state) = state {
             shape = state.results.clone();
@@ -731,19 +661,7 @@ impl Recovery<'_> {
     pub const NAMES: [&'static str; 2] = ["maximum", "minimum"];
 
     fn case(&self, name: &str, values: impl IntoIterator<Item = Real>) -> EResult<CaseResults> {
-        let mut case = self.shape.clone();
-        case.case = CaseRef(name.into());
-        let mut values = values.into_iter();
-        let mut valid = true;
-        responses(&mut case, |slot| {
-            if let Some(value) = values.next() {
-                valid &= value.is_finite();
-                *slot = value;
-            }
-        });
-        if !valid {
-            finite(&[Real::NAN])?;
-        }
+        let mut case = patterns::fill(&self.shape, name, values)?;
         for member in &mut case.members {
             member.extremes = station_extremes(&member.stations)?;
         }

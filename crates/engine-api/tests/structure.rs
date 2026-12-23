@@ -1,5 +1,7 @@
 //! Models written with functions, against closed solutions.
-use engine_api::{input_sha256, Dimension, Dof, Force, Spectrum, Structure, UnitSystem};
+use engine_api::{
+    input_sha256, Dimension, Dof, Force, Spectrum, SpectrumOptions, Structure, UnitSystem,
+};
 use engine_core::math;
 use serde_json::json;
 use std::f64::consts::PI;
@@ -206,12 +208,15 @@ fn dynamics_and_buckling_in_other_units() -> Checked {
         s.mass(2, [mass, 0.0, 0.0, 0.0, 0.0, inertia]);
         (s, by_case, mass, inertia)
     };
-    let spectrum = |meter: f64| {
-        [Spectrum {
+    let spectrum = |meter: f64| SpectrumOptions {
+        modes: 1,
+        spectra: vec![Spectrum {
             direction: [1.0, 0.0, 0.0],
             points: vec![(0.0, 3.0 * meter), (10.0, 3.0 * meter)],
             damping: 0.05,
-        }]
+            residual_acceleration: 2.0 * meter,
+        }],
+        ..Default::default()
     };
     let (si, ..) = column(UnitSystem::Si, 1.0, 1.0);
     for (units, meter, newton) in [
@@ -239,12 +244,21 @@ fn dynamics_and_buckling_in_other_units() -> Checked {
         let total = by_case.modal(1)?.modes[0].participation[0].effective_mass;
         close(Some(total), 1e3 / 9.81 * newton / meter, 1e-9);
         let (a, b) = (
-            s.response_spectrum(2, &spectrum(meter))?,
-            si.response_spectrum(2, &spectrum(1.0))?,
+            s.response_spectrum(&spectrum(meter))?,
+            si.response_spectrum(&spectrum(1.0))?,
         );
         let (a, b) = a.envelopes.last().zip(b.envelopes.last()).ok_or("last")?;
         close(Some(a.base_shear), b.base_shear * newton, 1e-9);
         close(Some(a.nodes[1].ux()), b.nodes[1].ux() * meter, 1e-9);
+        close(Some(a.base_force[0]), b.base_force[0] * newton, 1e-9);
+        let (a, b) = (&a.members[0], &b.members[0]);
+        close(
+            Some(a.end_forces[2]),
+            b.end_forces[2] * newton * meter,
+            1e-9,
+        );
+        let moment = |m: &engine_api::MemberResults| m.stations[0].concurrent.map(|c| c[2][2]);
+        close(moment(a), moment(b).ok_or("moment")? * newton * meter, 1e-9);
         let (a, b) = (s.buckling(("G", 1.0), 1)?, si.buckling(("G", 1.0), 1)?);
         let (a, b) = (&a.buckling_modes()[0], &b.buckling_modes()[0]);
         close(Some(a.factor), b.factor, 1e-9);
@@ -348,11 +362,16 @@ fn dynamics_of_one_mass_on_two_bars() -> Checked {
         .section("s", &[("A", 1.0)]);
     s.truss(1, [1, 2], "s", "m").truss(2, [1, 3], "s", "m");
     s.pinned(2).pinned(3);
-    let spectra = [Spectrum {
-        direction: [1.0, 0.0, 0.0],
-        points: vec![(0.0, acceleration), (10.0, acceleration)],
-        damping: 0.05,
-    }];
+    let spectra = SpectrumOptions {
+        modes: 2,
+        spectra: vec![Spectrum {
+            direction: [1.0, 0.0, 0.0],
+            points: vec![(0.0, acceleration), (10.0, acceleration)],
+            damping: 0.05,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
     let mut by_case = s.clone();
     s.mass(1, [mass, mass, 0.0, 0.0, 0.0, 0.0]);
     by_case.node_load("weight", 1, [0.0, -mass * 9.81, 0.0, 0.0, 0.0, 0.0]);
@@ -365,7 +384,7 @@ fn dynamics_of_one_mass_on_two_bars() -> Checked {
             1e-12,
         );
         close(Some(modes[0].participation[0].effective_mass), mass, 1e-12);
-        let spectrum = s.response_spectrum(2, &spectra)?;
+        let spectrum = s.response_spectrum(&spectra)?;
         let last = spectrum.envelopes.last().ok_or("envelope")?;
         close(
             Some(last.nodes[0].ux()),

@@ -364,7 +364,12 @@ fn result_rows(e: &Execution) -> usize {
         // The lateral case has no members; the second one has everything.
         Some(Analysis::PDelta { .. }) => nodes + case,
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
-        Some(Analysis::Spectrum { options }) => modes(options.0.mode_count),
+        // Each mode has one response per direction, and the envelopes have everything.
+        Some(Analysis::Spectrum { options }) => {
+            let directions = options.0.directions.len();
+            let count = options.0.mode_count.saturating_mul(directions);
+            modes(count).max((directions + 1).saturating_mul(case))
+        }
         Some(Analysis::Buckling { options }) => modes(options.0.mode_count),
         // Gravity, peak, and final states.
         Some(Analysis::Pushover { options }) => {

@@ -124,6 +124,9 @@ pub(crate) struct Spectrum {
     pub modal_combination: String,
     pub directional_combination: String,
     pub directional_factors: Vec<f64>,
+    /// Share of the other directions; only with `percentage`, which needs it.
+    #[serde(default)]
+    pub secondary_factor: Option<f64>,
     #[serde(default, deserialize_with = "mass_source")]
     pub mass_source: Option<Object<MassSource>>,
 }
@@ -132,6 +135,9 @@ pub(crate) struct Spectrum {
 pub(crate) struct SpectrumDirection {
     pub direction: [f64; 3],
     pub spectra: Vec<Object<Table>>,
+    /// Acceleration of the mass outside the modes, m/s².
+    #[serde(default)]
+    pub residual_acceleration: f64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

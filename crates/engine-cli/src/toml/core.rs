@@ -4900,10 +4900,12 @@ mod tests {
             mode_count = 1
             mass_kind = "lumped"
             modal_combination = "cqc"
-            directional_combination = "weightedSum"
+            directional_combination = "percentage"
             directional_factors = [1, 0]
+            secondary_factor = 0.3
             [[analysis.directions]]
             direction = [0, 1, 0]
+            residual_acceleration = 1.5
             [[analysis.directions.spectra]]
             pairs = [[0, 3], [10, 3]]
             units = "periodSecondsAccelerationMetersPerSecondSquared"
@@ -4927,6 +4929,11 @@ mod tests {
         assert_eq!(
             spectrum["analyses"][0]["options"]["directions"][1]["spectra"][0]["units"],
             "frequencyHertzAccelerationMetersPerSecondSquared"
+        );
+        assert!(spectrum_toml.contains("secondary_factor = 0.3"));
+        assert_eq!(
+            spectrum["analyses"][0]["options"]["directions"][0]["residual_acceleration"],
+            1.5
         );
         let first = spectrum_toml.find("direction = [0, 1, 0]").unwrap();
         let second = spectrum_toml.find("direction = [1, 0, 0]").unwrap();

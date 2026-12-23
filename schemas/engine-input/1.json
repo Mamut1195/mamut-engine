@@ -284,7 +284,8 @@
       "type": "object", "additionalProperties": false, "required": ["direction", "spectra"],
       "properties": {
         "direction": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-        "spectra": {"type": "array", "items": {"$ref": "#/$defs/spectrumTable"}, "minItems": 1}
+        "spectra": {"type": "array", "items": {"$ref": "#/$defs/spectrumTable"}, "minItems": 1},
+        "residual_acceleration": {"type": "number", "minimum": 0, "description": "Acceleration of the mass that the modes do not represent, m/s², applied as a static load. It is usually that of the spectrum at period zero. Without it that mass is left out."}
       }
     },
     "spectrumOptions": {
@@ -294,8 +295,9 @@
         "mass_kind": {"enum": ["lumped", "consistent"]},
         "directions": {"type": "array", "items": {"$ref": "#/$defs/spectrumDirection"}, "minItems": 1},
         "modal_combination": {"enum": ["srss", "cqc"]},
-        "directional_combination": {"enum": ["srss", "weightedSum"]},
+        "directional_combination": {"enum": ["srss", "weightedSum", "percentage", "cqc3"], "description": "percentage: the greatest of each direction in full with secondary_factor of the others. cqc3: the critical angle of the first two spectra about the third axis; the directions must be perpendicular. directional_factors multiply each spectrum in all of them."},
         "directional_factors": {"type": "array", "items": {"type": "number", "minimum": 0}, "minItems": 1},
+        "secondary_factor": {"type": "number", "minimum": 0, "maximum": 1, "description": "Required by percentage and only for it, such as 0.3."},
         "mass_source": {"$ref": "#/$defs/massSource"}
       }
     },

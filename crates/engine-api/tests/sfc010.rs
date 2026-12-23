@@ -5,7 +5,7 @@ mod fixtures;
 mod support;
 use engine_api::{
     canonical_json, explain, validate, CancelToken, CaseResults, Dof, Force, GroundMotion,
-    Spectrum, Status, Structure, TimeHistoryOptions, MAX_MEMBERS, MAX_RESULT_ROWS,
+    Spectrum, SpectrumOptions, Status, Structure, TimeHistoryOptions, MAX_MEMBERS, MAX_RESULT_ROWS,
 };
 use engine_core::math;
 use serde_json::{json, Value};
@@ -360,8 +360,14 @@ fn linear_springs_hold_a_hinged_strut_in_every_analysis() {
         direction: x,
         points: vec![(0.0, 3.0), (10.0, 3.0)],
         damping: 0.05,
+        ..Default::default()
     };
-    let spectrum = s.response_spectrum(1, &[spectrum]).unwrap();
+    let options = SpectrumOptions {
+        modes: 1,
+        spectra: vec![spectrum],
+        ..Default::default()
+    };
+    let spectrum = s.response_spectrum(&options).unwrap();
     let envelope = spectrum.envelopes.last().unwrap();
     // The ground holds the inertia through the spring: the supports have no reaction.
     close(envelope.base_shear, 3.0 * mass);

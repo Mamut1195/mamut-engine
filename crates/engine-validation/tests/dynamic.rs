@@ -487,6 +487,7 @@ fn validate_spectrum(f: &Fixture) -> EResult<()> {
                 &[SpectrumDirection {
                     direction: [1.0, 0.0, 0.0],
                     spectra: &spectra,
+                    residual_acceleration: 0.0,
                 }],
                 &spectrum_options(DirectionalCombination::WeightedSum, vec![1.0]),
             )?;
@@ -671,10 +672,12 @@ fn validate_spectrum(f: &Fixture) -> EResult<()> {
                     SpectrumDirection {
                         direction: [1.0, 0.0, 0.0],
                         spectra: &sx,
+                        residual_acceleration: 0.0,
                     },
                     SpectrumDirection {
                         direction: [0.0, 1.0, 0.0],
                         spectra: &sy,
+                        residual_acceleration: 0.0,
                     },
                 ],
                 &spectrum_options(

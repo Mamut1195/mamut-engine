@@ -433,13 +433,15 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         })
         .collect();
     let self_weight = input.cases.iter().map(|Object(c)| c.self_weight).collect();
+    // A spectrum gives the change that the ground motion causes: supports do not settle.
+    let still = matches!(analyses.first(), Some(Analysis::Spectrum { .. }));
     let prescribed = source
         .prescribed
         .into_iter()
         .map(|Object(p)| engine_assembly::PrescribedDof {
             node: NodeId(p.node),
             dof: p.dof.dof(),
-            value: p.value,
+            value: if still { 0.0 } else { p.value },
         })
         .collect();
     let diaphragms = source

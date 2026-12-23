@@ -355,6 +355,7 @@ class StructureTest(unittest.TestCase):
         spectrum = s.response_spectrum(1, [((1, 0), [(0, 3.0), (10, 3.0)])], damping=0.05)
         self.close(spectrum.envelopes[-1].base_shear, 3.0 * mass)
         self.close(spectrum.envelopes[-1].nodes[-1].ux, 3.0 * mass / k)
+        self.close(spectrum.envelopes[-1].base_force[0], 3.0 * mass)
 
         # Aceleración constante sin amortiguamiento: u = -a/w² (1 - cos wt).
         shaken = s.time_history(1, [((1, 0), [3.0] * 50)], time_step=0.01, damping=0.0,

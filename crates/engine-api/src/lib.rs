@@ -50,8 +50,8 @@ pub use run::{
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
 pub use structure::{
-    FiberBar, FiberPatch, GroundMotion, MemberOptions, PushoverOptions, Spectrum, Structure,
-    TimeHistoryOptions,
+    Directions, FiberBar, FiberPatch, GroundMotion, MemberOptions, PushoverOptions, Spectrum,
+    SpectrumOptions, Structure, TimeHistoryOptions,
 };
 
 use engine_core::{EntityRef, Severity};

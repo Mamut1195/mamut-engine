@@ -296,10 +296,14 @@ class InputSpectrumTable(TypedDict):
     interpolation: Literal['linear', 'logLog']
     extrapolation: Literal['error', 'plateau']
 
-class InputSpectrumDirection(TypedDict):
+class InputSpectrumDirectionRequired(TypedDict):
     """Campos requeridos del contrato InputSpectrumDirection."""
     direction: list[float]
     spectra: list[InputSpectrumTable]
+
+class InputSpectrumDirection(InputSpectrumDirectionRequired, total=False):
+    """Campos opcionales: aceleración de la masa fuera de los modos, m/s²."""
+    residual_acceleration: float
 
 class InputSpectrumOptionsRequired(TypedDict):
     """Campos requeridos del contrato InputSpectrumOptions."""
@@ -307,11 +311,12 @@ class InputSpectrumOptionsRequired(TypedDict):
     mass_kind: Literal['lumped', 'consistent']
     directions: list[InputSpectrumDirection]
     modal_combination: Literal['srss', 'cqc']
-    directional_combination: Literal['srss', 'weightedSum']
+    directional_combination: Literal['srss', 'weightedSum', 'percentage', 'cqc3']
     directional_factors: list[float]
 
 class InputSpectrumOptions(InputSpectrumOptionsRequired, total=False):
     """Campos opcionales, sin valores físicos implícitos."""
+    secondary_factor: float
     mass_source: InputMassSource
 
 class LinearStaticAnalysis(TypedDict):
@@ -384,10 +389,14 @@ class ResultNode(TypedDict):
     prescribed_displacements: list[float | None]
     reactions: ResultVector6
 
-class ResultStation(TypedDict):
+class ResultStationRequired(TypedDict):
     """Campos requeridos del contrato ResultStation."""
     position: float
     forces_local: ResultVector6
+
+class ResultStation(ResultStationRequired, total=False):
+    """Presente solo en las envolventes de un espectro."""
+    concurrent: list[list[float]]
 
 class ResultExtreme(TypedDict):
     """Campos requeridos del contrato ResultExtreme."""
@@ -540,12 +549,19 @@ class ResultMode(TypedDict):
     participation: list[ResultParticipation]
     spectrum_responses: list[ResultSpectrumResponse]
 
-class ResultEnvelope(TypedDict):
+class ResultEnvelopeRequired(TypedDict):
     """Campos requeridos del contrato ResultEnvelope."""
     direction: None | list[float]
     factor: float | None
     nodes: list[ResultNode]
     base_shear: float
+
+class ResultEnvelope(ResultEnvelopeRequired, total=False):
+    """Ausentes en resultados anteriores, o si el modelo no tiene láminas o pisos."""
+    base_force: list[float]
+    members: list[ResultMember]
+    shells: list[ResultShell]
+    stories: list[ResultStory]
 
 class ResultCaseFactor(TypedDict):
     """Campos requeridos del contrato ResultCaseFactor."""

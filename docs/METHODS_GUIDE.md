@@ -417,10 +417,46 @@ combination has:
 the point that stays in place when a torque turns the diaphragm of the upper level. Move the
 moments to one point before adding groups.
 
-`linearStatic`, `pDelta`, and `timeHistory` give all of it. `modal`, `responseSpectrum`, and
-`buckling.linear` only give the root. `nonlinearStatic` and `pushover` return `ENG-E-0013`.
+`linearStatic`, `pDelta`, `timeHistory`, and the envelopes of `responseSpectrum` give all of it.
+`modal` and `buckling.linear` only give the root. `nonlinearStatic` and `pushover` return `ENG-E-0013`.
 Example: [building](../crates/engine-api/fixtures/input/valid/stories-building.json).
 Derivation: [ENG-ANL-011](../provenance/ENG-ANL-011.md).
+
+### 7.2.3. Response spectrum
+
+`responseSpectrum` solves each mode, recovers every displacement, force, and drift with its
+sign, and only then combines them: between modes with `srss` or `cqc`, and between directions
+with `directional_combination`:
+
+- `srss`: square root of the sum of squares;
+- `weightedSum`: the sum;
+- `percentage`: each direction in full with `secondary_factor` of the others, such as 0.3, and
+  the greatest of those sums. It includes a vertical direction like any other;
+- `cqc3`: the greatest value when the first two spectra turn together about the third axis.
+  The directions must be perpendicular. With the same table in both, `directional_factors`
+  such as `[1, 0.85]` say how much weaker the second one is.
+
+The tables, the factors, and the shares come from the user or from a code: the engine has none
+built in. `directional_factors` multiply each spectrum in every rule.
+
+A few modes leave mass out, above all in stiff or low stories. `residual_acceleration` in a
+direction applies it to that mass as a static load, which adds with SRSS. It is usually the
+acceleration of the spectrum at period zero. Compare `cumulative_mass_fraction` before
+leaving it out.
+
+`envelopes` has one entry per direction, without its factor, and last their combination. Each
+one has `nodes`, `members`, `shells`, `stories`, `base_shear` along the direction, and
+`base_force` along X, Y, and Z. Read them as `±`: they have no sign and do not act together.
+Do not add or subtract them to get another response, because the result is not its greatest
+value; that is why drifts and story forces are given. `extremes` goes from minus the greatest
+value to it, and `drift_x.min` is the line that drifts least.
+
+A column needs its axial force and both moments at once. `concurrent` in each station has
+three rows of `[N, My, Mz]`: the values when N is greatest, when My is, and when Mz is. The signs
+of a row can only change all together. The greatest three taken together are safe but heavier.
+
+Example: [building](../crates/engine-api/fixtures/input/valid/spectrum-building.json).
+Derivation: [ENG-ANL-012](../provenance/ENG-ANL-012.md).
 
 ### 7.3. Full Newton with load control
 

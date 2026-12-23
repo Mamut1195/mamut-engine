@@ -25,7 +25,9 @@ const ADDITIONAL_CASES: &str = "additional_cases";
 const MASS_METHODS: [&str; 3] = ["masses_from_case", "system_case", "masses_from_system_case"];
 const MASS_KINDS: [&str; 2] = ["lumped", "consistent"];
 const MODAL_RULES: [&str; 2] = ["srss", "cqc"];
-const DIRECTIONAL_RULES: [&str; 2] = ["srss", "weightedSum"];
+const DIRECTIONAL_RULES: [&str; 4] = ["srss", "weightedSum", "percentage", "cqc3"];
+const RESIDUAL: &str = "residual_acceleration";
+const SPECTRUM_DIRECTION: [&str; 3] = ["direction", "spectra", RESIDUAL];
 const SPECTRUM_UNITS: [&str; 2] = [
     "periodSecondsAccelerationMetersPerSecondSquared",
     "frequencyHertzAccelerationMetersPerSecondSquared",
@@ -43,13 +45,14 @@ const P_DELTA: [&str; 6] = [
     "rotation_scale",
 ];
 const MODAL: [&str; 4] = ["mode_count", "mass_kind", "directions", "mass_source"];
-const SPECTRUM: [&str; 7] = [
+const SPECTRUM: [&str; 8] = [
     "mode_count",
     "mass_kind",
     "directions",
     "modal_combination",
     "directional_combination",
     "directional_factors",
+    "secondary_factor",
     "mass_source",
 ];
 const NEWTON: [&str; 9] = [
@@ -364,6 +367,11 @@ fn spectrum_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, 
             "/analysis",
         )?,
     );
+    if let Some(value) = table.get("secondary_factor") {
+        let (_, value) = owned_number(value, "/analysis")?;
+        options.insert("secondary_factor".to_string(), value);
+    }
+    secondary_factor(&options, "/analysis")?;
     if let Some(source) = optional_mass_source(table, cases)? {
         options.insert("mass_source".to_string(), source);
     }
@@ -690,8 +698,24 @@ fn spectrum_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Resu
         |value| value >= 0.0,
         pointer,
     )?;
+    secondary_factor(options, pointer)?;
     optional_mass_source_json(options, cases, pointer)?;
     Ok(())
+}
+
+/// `percentage` needs the share of the other directions, and nothing else takes it.
+fn secondary_factor(options: &Map<String, Json>, pointer: &str) -> Result<(), Failure> {
+    let percentage = options.get("directional_combination") == Some(&json!("percentage"));
+    match options.get("secondary_factor") {
+        None if percentage => Err(invalid(pointer, "A required field is missing.")),
+        None => Ok(()),
+        Some(_) if !percentage => Err(invalid(
+            pointer,
+            "secondary_factor goes only with percentage.",
+        )),
+        Some(value) if (0.0..=1.0).contains(&super::json_f64(value)?) => Ok(()),
+        Some(_) => Err(invalid(pointer, "A value is outside the allowed range.")),
+    }
 }
 
 fn time_history_json(
@@ -970,6 +994,9 @@ fn write_spectrum(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<
         "directional_factors",
         &format_number_list(require_json(options, "directional_factors", pointer)?)?,
     );
+    if let Some(value) = options.get("secondary_factor") {
+        emit_f64(out, "secondary_factor", value)?;
+    }
     if let Some(source) = options.get("mass_source") {
         write_mass_source(out, source)?;
     }
@@ -1414,7 +1441,7 @@ fn spectrum_directions_toml(items: &[Toml], pointer: &str) -> Result<Json, Failu
     for (index, item) in items.iter().enumerate() {
         let child = format!("{pointer}/{index}");
         let table = super::as_table(item, &child)?;
-        super::reject_toml_keys(table, &["direction", "spectra"], &child)?;
+        super::reject_toml_keys(table, &SPECTRUM_DIRECTION, &child)?;
         let direction = match table.get("direction") {
             Some(value) => super::expect_vec3(value, &child)?,
             None => return Err(invalid(&child, "A required field is missing.")),
@@ -1424,7 +1451,15 @@ fn spectrum_directions_toml(items: &[Toml], pointer: &str) -> Result<Json, Failu
             Some(_) => return Err(invalid(&child, "A collection has the wrong shape.")),
             None => return Err(invalid(&child, "A required field is missing.")),
         };
-        directions.push(json!({"direction": direction, "spectra": spectra}));
+        let mut record = json!({"direction": direction, "spectra": spectra});
+        if let Some(value) = table.get(RESIDUAL) {
+            let (value, json) = owned_number(value, &child)?;
+            if value < 0.0 {
+                return Err(invalid(&child, "A value is outside the allowed range."));
+            }
+            record[RESIDUAL] = json;
+        }
+        directions.push(record);
     }
     Ok(Json::Array(directions))
 }
@@ -1809,7 +1844,12 @@ fn json_spectrum_directions(value: &Json, pointer: &str) -> Result<(), Failure> 
     for (index, item) in items.iter().enumerate() {
         let child = format!("{pointer}/{index}");
         let table = super::as_object(item, &child)?;
-        super::reject_json_keys(table, &["direction", "spectra"], &child)?;
+        super::reject_json_keys(table, &SPECTRUM_DIRECTION, &child)?;
+        if let Some(value) = table.get(RESIDUAL) {
+            if super::json_f64(value)? < 0.0 {
+                return Err(invalid(&child, "A value is outside the allowed range."));
+            }
+        }
         super::json_vec3(require_json(table, "direction", &child)?, &child)?;
         let spectra = match table.get("spectra") {
             Some(Json::Array(items)) => items,
@@ -2115,6 +2155,9 @@ fn write_spectrum_directions(out: &mut super::Out, value: &Json) -> Result<(), F
                 "/analyses/0/options",
             )?)?,
         );
+        if let Some(value) = table.get(RESIDUAL) {
+            emit_f64(out, RESIDUAL, value)?;
+        }
         let Some(spectra) = table.get("spectra").and_then(Json::as_array) else {
             return Err(invalid(
                 "/analyses/0/options",

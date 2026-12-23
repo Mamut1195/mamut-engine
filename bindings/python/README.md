@@ -114,9 +114,28 @@ r.story("P1").center_of_rigidity          # y mass, center_of_mass
 
 Las fuerzas `(Fx, Fy, Fz, Mx, My, Mz)` son las que lo de arriba aplica sobre lo de abajo: la
 gravedad sale negativa. Los momentos son respecto a `r.story("P1").bottom_point`, y los de
-un grupo, respecto al suyo. `p_delta` y `time_history` también las dan. `modal` y
-`response_spectrum` solo dan la masa y los centros, y `pushover` no acepta pisos.
+un grupo, respecto al suyo. `p_delta`, `time_history` y las envolventes de
+`response_spectrum` también las dan. `modal` solo da la masa y los centros, y `pushover` no
+acepta pisos.
 `to_arrays()` y `to_numpy()` no incluyen los pisos; `to_dict()` sí.
+
+### Espectro de respuesta
+
+```python
+table = [(0, 3.0), (0.1, 7.5), (0.5, 7.5), (2, 1.9)]       # periodo en s, aceleración
+r = s.response_spectrum(12, [((1, 0), table), ((0, 1), table)], damping=0.05,
+                        directions="percentage", secondary=0.3,  # o "srss", o "cqc3"
+                        residual=[3.0, 3.0])               # la masa fuera de los modos
+e = r.envelopes[-1]                       # todas las direcciones; antes, una por cada una
+e.story("P1").drift_x.peak                # deriva
+e.member(11).range("Mz")                  # de menos el máximo al máximo
+e.member(11).concurrent[0]                # (N, My, Mz) en el máximo de N, de My y de Mz
+e.base_force                              # fuerza sobre el suelo según X, Y y Z
+```
+
+Los valores no tienen signo ni actúan juntos: no los sume ni los reste para sacar otra
+respuesta. En una columna, cada terna de `concurrent` sí actúa junta, y sus signos solo
+cambian todos a la vez.
 
 ### Unidades
 

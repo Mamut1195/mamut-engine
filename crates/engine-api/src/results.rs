@@ -304,6 +304,10 @@ pub struct Station {
     /// `[N, Vy, Vz, T, My, Mz]`.
     #[serde(rename = "forces_local")]
     pub forces: [f64; 6],
+    /// Only in an [`Envelope`]: the row `i` has `[N, My, Mz]` when the `i`-th of them is
+    /// greatest. The signs of a row can only change all together.
+    #[serde(default)]
+    pub concurrent: Option<[[f64; 3]; 3]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -380,15 +384,47 @@ pub struct BucklingMode {
     pub shape: Vec<NodeResults>,
 }
 
-/// Maximum values of a response spectrum analysis; they are not simultaneous.
+/// Greatest values of a response spectrum analysis. They have no sign, since the earthquake
+/// reaches each of them in both senses, and they do not act together.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Envelope {
     /// Direction; none for the combination of all of them.
     pub direction: Option<[f64; 3]>,
+    /// Base shear along the direction; in the combination, that of all the directions.
+    pub base_shear: f64,
+    /// Force on the ground along X, Y, and Z.
+    #[serde(default)]
+    pub base_force: [f64; 3],
     /// Nodes.
     pub nodes: Vec<NodeResults>,
-    /// Base shear.
-    pub base_shear: f64,
+    /// Members and springs. [`MemberResults::range`] goes from minus the greatest value to it.
+    #[serde(default)]
+    pub members: Vec<MemberResults>,
+    /// Walls and slabs.
+    #[serde(default)]
+    pub shells: Vec<ShellResults>,
+    /// Drifts and forces by story. [`DriftRange::min`] is the line that drifts least.
+    #[serde(default)]
+    pub stories: Vec<StoryResults>,
+}
+
+impl Envelope {
+    /// Finds a node.
+    pub fn node(&self, id: u32) -> Option<&NodeResults> {
+        find(&self.nodes, id, |n| n.id)
+    }
+    /// Finds a member or spring.
+    pub fn member(&self, id: u32) -> Option<&MemberResults> {
+        find(&self.members, id, |m| m.id)
+    }
+    /// Finds a wall or slab element.
+    pub fn shell(&self, id: u32) -> Option<&ShellResults> {
+        find(&self.shells, id, |s| s.id)
+    }
+    /// Finds a story.
+    pub fn story(&self, id: &str) -> Option<&StoryResults> {
+        self.stories.iter().find(|s| s.id == id)
+    }
 }
 
 /// Response in time to ground motions; the first step is t = 0.
@@ -567,12 +603,16 @@ impl Scale {
         }
     }
 
-    fn case(&self, case: &mut CaseResults, identities: &[Identity]) {
-        self.nodes(&mut case.nodes);
-        for member in &mut case.members {
+    fn members(&self, members: &mut [MemberResults], identities: &[Identity]) {
+        for member in members {
             self.end_forces(member.id, &mut member.end_forces, identities);
             for station in &mut member.stations {
                 six(&mut station.forces, self.force, self.moment);
+                for [axial, about_y, about_z] in station.concurrent.iter_mut().flatten() {
+                    *axial = self.force.from_si(*axial);
+                    *about_y = self.moment.from_si(*about_y);
+                    *about_z = self.moment.from_si(*about_z);
+                }
             }
             for section in &mut member.sections {
                 // 1/m to 1/length: the inverse of a length.
@@ -587,14 +627,20 @@ impl Scale {
                 }
             }
         }
-        for point in case.shells.iter_mut().flat_map(|s| &mut s.points) {
+    }
+
+    fn shells(&self, shells: &mut [ShellResults]) {
+        for point in shells.iter_mut().flat_map(|s| &mut s.points) {
             for (i, value) in point.resultants.iter_mut().enumerate() {
                 // A moment per length is a force.
                 let moment = (3..6).contains(&i);
                 *value = if moment { self.force } else { self.per_length }.from_si(*value);
             }
         }
-        for story in &mut case.stories {
+    }
+
+    fn stories(&self, stories: &mut [StoryResults]) {
+        for story in stories {
             let groups = story
                 .groups
                 .iter_mut()
@@ -645,7 +691,10 @@ impl Results {
         let scale = Scale::new(units);
         let combined = self.combinations.iter_mut().map(|c| &mut c.results);
         for case in self.cases.iter_mut().chain(combined) {
-            scale.case(case, &self.identities);
+            scale.nodes(&mut case.nodes);
+            scale.members(&mut case.members, &self.identities);
+            scale.shells(&mut case.shells);
+            scale.stories(&mut case.stories);
         }
         for story in &mut self.stories {
             scale.story(story);
@@ -689,6 +738,12 @@ impl Results {
         }
         for envelope in &mut self.envelopes {
             scale.nodes(&mut envelope.nodes);
+            scale.members(&mut envelope.members, &self.identities);
+            scale.shells(&mut envelope.shells);
+            scale.stories(&mut envelope.stories);
+            for force in &mut envelope.base_force {
+                *force = scale.force.from_si(*force);
+            }
             envelope.base_shear = scale.force.from_si(envelope.base_shear);
         }
     }

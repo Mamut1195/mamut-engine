@@ -14,32 +14,38 @@
 //! SRSS/CQC combine EACH scalar after recovery, using its modal
 //! sign. Their envelopes are not a simultaneous or equilibrated state:
 //! combined base shear is computed from the shears per mode,
-//! never by summing reaction envelopes. For members, extract u_e from
-//! each `global_displacements`, use `Element::recover` without static loads, and
-//! combine each scalar with [`combine_modal`]. The assembled system retains
-//! no Element objects/contexts and has no complete results facade.
+//! never by summing reaction envelopes. [`SpectrumResults::recover`] does the same with the
+//! forces of members and surfaces, drifts, and story forces.
+//!
+//! `combination` knows how values add between modes and directions, `residual` the mass
+//! outside the modes, and `recovery` how to obtain the values. `provenance/ENG-ANL-012.md`.
 //!
 //! The user chooses table(s), damping ratio(s), interpolation, extrapolation,
 //! direction(s), factors, and combination. There are no codes, built-in spectra,
 //! damping correction, gravity, or default factors.
 
 mod combination;
+mod recovery;
+mod residual;
 mod table;
 
 pub use combination::{
     combine_directions, combine_modal, cqc_correlation, DirectionalCombination, ModalCombination,
 };
+pub use recovery::SpectrumEnvelope;
 pub use table::{Extrapolation, Interpolation, SpectrumUnits, TabulatedSpectrum};
 
 use crate::{
     finite,
     modal::{Modal, ModalResults},
+    patterns::{multiply, resultant},
 };
+use combination::Combiner;
 use engine_assembly::{LinearSystem, Reaction};
 use engine_contracts::MassKind;
 use engine_core::math;
 use engine_core::{DofIndex, EResult, EngineError, Real};
-use engine_linalg::{LinAlgBackend, SparseMatrix};
+use engine_linalg::LinAlgBackend;
 
 fn invalid(message: &str) -> EngineError {
     EngineError::new("ENG-E-0010", format!("Spectrum: {message}"))
@@ -60,6 +66,9 @@ pub struct SpectrumDirection<'a> {
     pub direction: [Real; 3],
     /// Length 1 (common ζ) or `mode_count` (ζ/tables per mode); never empty.
     pub spectra: &'a [TabulatedSpectrum],
+    /// Acceleration of the mass outside the modes, m/s²; zero leaves it out. That mass moves
+    /// with the ground, so it is usually the acceleration of the spectrum at period zero.
+    pub residual_acceleration: Real,
 }
 
 /// Explicit user options; does not implement Default.
@@ -78,7 +87,7 @@ pub struct SpectrumOptions {
 }
 
 /// Displacements, reactions, and base shear of a mode or envelope.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpectrumResponse {
     /// Free displacements in reduced order, m/rad.
     pub free_displacements: Vec<Real>,
@@ -115,7 +124,9 @@ pub struct SpectrumDirectionResult {
     pub spectra: Vec<TabulatedSpectrum>,
     /// Responses per mode, in the same order as `modal.modes`.
     pub modes: Vec<SpectrumModeResponse>,
-    /// SRSS or CQC envelope per component.
+    /// Signed static response of the mass outside the modes, if a direction asks for it.
+    pub residual: Option<SpectrumResponse>,
+    /// SRSS or CQC envelope per component, with the residual added by SRSS.
     pub combined: SpectrumResponse,
 }
 
@@ -130,7 +141,13 @@ pub struct SpectrumResults {
     pub directions: Vec<SpectrumDirectionResult>,
     /// Directional envelope; base shear combines the projections of each direction.
     /// This is neither a projection onto a new direction nor simultaneous equilibrium.
+    /// With CQC3 the base shear is the SRSS of the directional ones: each is along its axis.
     pub combined: SpectrumResponse,
+    combiner: Combiner,
+    /// One per row of the combination.
+    sources: Vec<Excitation>,
+    /// One per direction, or none.
+    residuals: Vec<residual::Pattern>,
 }
 
 /// Stateless linear spectral method without a default spectrum.
@@ -178,14 +195,32 @@ impl Spectrum {
             return Err(invalid("Nonempty modes and directions are required."));
         }
         // Validates factors even if all responses are zero.
+        let cqc3 = options.directional_combination == DirectionalCombination::Cqc3;
         combine_directions(
             &vec![0.0; directions.len()],
             &options.directional_factors,
-            options.directional_combination,
+            if cqc3 {
+                DirectionalCombination::Srss
+            } else {
+                options.directional_combination
+            },
         )?;
+        let units = directions
+            .iter()
+            .map(|d| unit(d.direction))
+            .collect::<EResult<Vec<_>>>()?;
+        if cqc3 && !perpendicular(&units) {
+            return Err(invalid(
+                "CQC3 needs two or three mutually perpendicular directions.",
+            ));
+        }
         for input in directions {
             if input.spectra.len() != 1 && input.spectra.len() != options.mode_count {
                 return Err(invalid("Declare one shared table or one table per mode."));
+            }
+            finite(&[input.residual_acceleration])?;
+            if input.residual_acceleration < 0.0 {
+                return Err(invalid("The residual acceleration must be nonnegative."));
             }
         }
         let input_directions: Vec<_> = directions.iter().map(|d| d.direction).collect();
@@ -198,104 +233,145 @@ impl Spectrum {
             &mut check,
         )?;
         let frequencies: Vec<_> = modal.modes.iter().map(|m| m.angular_frequency).collect();
-        let mut results = Vec::new();
-        for (d, input) in directions.iter().enumerate() {
-            check()?;
-            let unit_direction = unit(input.direction)?;
+        let table = |d: usize, n: usize| {
+            let spectra = directions[d].spectra;
+            &spectra[if spectra.len() == 1 { 0 } else { n }]
+        };
+        let mut correlations = Vec::with_capacity(directions.len());
+        let mut spectral = Vec::with_capacity(directions.len());
+        for d in 0..directions.len() {
             let dampings: Vec<_> = (0..options.mode_count)
-                .map(|n| input.spectra[if input.spectra.len() == 1 { 0 } else { n }].damping())
+                .map(|n| table(d, n).damping())
                 .collect();
-            let rho = combination::correlations_with_check(
+            correlations.push(combination::correlations_with_check(
                 &frequencies,
                 &dampings,
                 options.modal_combination,
                 &mut check,
-            )?;
-            let mut modes = Vec::new();
+            )?);
+            let mut values = Vec::with_capacity(options.mode_count);
             for (n, mode) in modal.modes.iter().enumerate() {
-                check()?;
-                let table = &input.spectra[if input.spectra.len() == 1 { 0 } else { n }];
                 let period = mode
                     .period
                     .ok_or_else(|| invalid("Rigid mode has no finite period."))?;
-                let sa = table.acceleration(period)?;
-                let acceleration = mode.participation[d].factor * sa;
+                values.push(table(d, n).acceleration(period)?);
+            }
+            spectral.push(values);
+        }
+        let combiner = Combiner::new(
+            correlations,
+            &options.directional_factors,
+            options.directional_combination,
+        );
+        let residuals = residual::patterns(
+            system,
+            &modal,
+            &units,
+            directions.iter().any(|d| d.residual_acceleration > 0.0),
+            &mut check,
+        )?;
+        let sources: Vec<_> = combiner
+            .sources()
+            .into_iter()
+            .map(|(axis, spectrum)| Excitation {
+                axis,
+                modes: modal
+                    .modes
+                    .iter()
+                    .zip(&spectral[spectrum])
+                    .map(|(mode, sa)| mode.participation[axis].factor * sa)
+                    .collect(),
+                residual: directions[spectrum].residual_acceleration,
+            })
+            .collect();
+        let mut results = Vec::with_capacity(directions.len());
+        let mut responses = Vec::with_capacity(sources.len());
+        for (d, source) in sources.iter().enumerate() {
+            check()?;
+            let direction = units[source.axis];
+            let mut modes = Vec::with_capacity(options.mode_count);
+            for (n, mode) in modal.modes.iter().enumerate() {
+                check()?;
+                let acceleration = source.modes[n];
                 let q = acceleration / mode.eigenvalue;
                 finite(&[acceleration, q])?;
                 let global: Vec<_> = mode.global_shape.iter().map(|v| v * q).collect();
-                finite(&global)?;
                 let mut force =
                     multiply(system.global_mass(options.mass_kind), &mode.global_shape)?;
                 for value in &mut force {
                     *value *= acceleration;
                 }
-                finite(&force)?;
-                let internal = multiply(system.stiffness(), &global)?;
-                let mut reactions = Vec::new();
-                // The inertia reaches the ground through supports and grounded springs.
-                let mut base_shear = 0.0;
-                for (i, value) in force.iter().enumerate() {
-                    let (_, dof) = system.dof_map().label(DofIndex(i as u32))?;
-                    if dof.index() < 3 {
-                        base_shear += value * unit_direction[dof.index()];
-                    }
+                let response = SpectrumResponse::of(system, global, &force, direction)?;
+                modes.push((q, force, response));
+                if d < directions.len() {
+                    checkpoint("spectrumMode", d * options.mode_count + n + 1)?;
                 }
-                finite(&[base_shear])?;
-                for (i, prescribed) in system.constraints().prescribed_values().iter().enumerate() {
-                    if prescribed.is_some() {
-                        let (node, dof) = system.dof_map().label(DofIndex(i as u32))?;
-                        let value = internal[i] - force[i];
-                        finite(&[value])?;
-                        reactions.push(Reaction { node, dof, value });
-                    }
-                }
-                let free_displacements = system
-                    .constraints()
-                    .free_dofs()
-                    .iter()
-                    .map(|i| global[i.0 as usize])
-                    .collect();
-                modes.push(SpectrumModeResponse {
-                    damping: table.damping(),
-                    spectral_acceleration: sa,
-                    modal_displacement: q,
-                    equivalent_forces: force,
-                    response: SpectrumResponse {
-                        free_displacements,
-                        global_displacements: global,
-                        reactions,
-                        base_shear,
-                    },
-                });
-                checkpoint("spectrumMode", d * options.mode_count + n + 1)?;
             }
-            let responses: Vec<_> = modes.iter().map(|m| &m.response).collect();
-            let combined = combine_responses(&responses, |v| {
-                combination::quadratic_with_check(v, &rho, &mut check)
-            })?;
-            results.push(SpectrumDirectionResult {
-                unit_direction,
-                spectra: input.spectra.to_vec(),
-                modes,
-                combined,
-            });
-            checkpoint("spectrumDirection", d + 1)?;
+            let residual = match residuals.get(source.axis) {
+                Some(pattern) => {
+                    let scale = |v: &[Real]| v.iter().map(|v| v * source.residual).collect();
+                    let global = system.constraints().expand(&pattern.free)?;
+                    let (global, force): (Vec<_>, Vec<_>) = (scale(&global), scale(&pattern.force));
+                    Some(SpectrumResponse::of(system, global, &force, direction)?)
+                }
+                None => None,
+            };
+            let parts: Vec<_> = modes.iter().map(|(_, _, r)| r.clone()).collect();
+            responses.push((parts, residual.clone()));
+            if let Some(input) = directions.get(d) {
+                let modes = modes.into_iter().enumerate();
+                results.push(SpectrumDirectionResult {
+                    unit_direction: direction,
+                    spectra: input.spectra.to_vec(),
+                    modes: modes
+                        .map(|(n, (q, force, response))| SpectrumModeResponse {
+                            damping: table(d, n).damping(),
+                            spectral_acceleration: spectral[d][n],
+                            modal_displacement: q,
+                            equivalent_forces: force,
+                            response,
+                        })
+                        .collect(),
+                    residual,
+                    combined: SpectrumResponse::default(),
+                });
+                checkpoint("spectrumDirection", d + 1)?;
+            }
         }
-        let responses: Vec<_> = results.iter().map(|d| &d.combined).collect();
-        let combined = combine_responses(&responses, |v| {
-            check()?;
-            combine_directions(
-                v,
-                &options.directional_factors,
-                options.directional_combination,
-            )
-        })?;
+        let mut combined = combine_responses(&responses, &combiner, options, &mut check)?;
+        let total = combined.pop().ok_or_else(|| invalid("Empty responses."))?;
+        for (result, combined) in results.iter_mut().zip(combined) {
+            result.combined = combined;
+        }
         Ok(SpectrumResults {
             modal,
             options: options.clone(),
             directions: results,
-            combined,
+            combined: total,
+            combiner,
+            sources,
+            residuals,
         })
+    }
+}
+
+/// Accelerations that multiply the unit patterns of one row of the combination.
+#[derive(Clone, Debug, PartialEq)]
+struct Excitation {
+    axis: usize,
+    /// Γ_n Sa_n, m/s² by the normalization of φ.
+    modes: Vec<Real>,
+    /// Acceleration of the mass outside the modes, m/s².
+    residual: Real,
+}
+
+impl Excitation {
+    /// Row of a response, from its values for the unit patterns.
+    fn row(&self, modes: &[Real], residual: Real) -> combination::Row {
+        combination::Row {
+            modes: modes.iter().zip(&self.modes).map(|(v, a)| v * a).collect(),
+            residual: residual * self.residual,
+        }
     }
 }
 
@@ -310,66 +386,126 @@ fn unit(direction: [Real; 3]) -> EResult<[Real; 3]> {
     Ok(d.map(|v| v / norm))
 }
 
-fn multiply(matrix: &SparseMatrix, vector: &[Real]) -> EResult<Vec<Real>> {
-    if matrix.cols() != vector.len() {
-        return Err(EngineError::new(
-            "ENG-E-0012",
-            "Incompatible matrix product.",
-        ));
-    }
-    finite(vector)?;
-    let mut result = vec![0.0; matrix.rows()];
-    for (i, out) in result.iter_mut().enumerate() {
-        for p in matrix.row_offsets()[i]..matrix.row_offsets()[i + 1] {
-            let term = matrix.values()[p] * vector[matrix.column_indices()[p]];
-            finite(&[term])?;
-            *out += term;
-            finite(&[*out])?;
-        }
-    }
-    Ok(result)
+fn perpendicular(units: &[[Real; 3]]) -> bool {
+    let along = |a: &[Real; 3], b: &[Real; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let pairs = units
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| units[..i].iter().map(move |b| (a, b)));
+    (2..=3).contains(&units.len()) && pairs.into_iter().all(|(a, b)| along(a, b).abs() < 1e-9)
 }
 
+impl SpectrumResponse {
+    /// Response with these displacements to a global force.
+    fn of<B: LinAlgBackend>(
+        system: &LinearSystem<B>,
+        global: Vec<Real>,
+        force: &[Real],
+        direction: [Real; 3],
+    ) -> EResult<Self> {
+        finite(&global)?;
+        finite(force)?;
+        let internal = multiply(system.stiffness(), &global)?;
+        // The inertia reaches the ground through supports and grounded springs.
+        let base = resultant(system, force)?;
+        let base_shear = base.iter().zip(direction).map(|(f, d)| f * d).sum();
+        finite(&[base_shear])?;
+        let mut reactions = Vec::new();
+        for (i, prescribed) in system.constraints().prescribed_values().iter().enumerate() {
+            if prescribed.is_some() {
+                let (node, dof) = system.dof_map().label(DofIndex(i as u32))?;
+                let value = internal[i] - force[i];
+                finite(&[value])?;
+                reactions.push(Reaction { node, dof, value });
+            }
+        }
+        let free = system.constraints().free_dofs();
+        Ok(Self {
+            free_displacements: free.iter().map(|i| global[i.0 as usize]).collect(),
+            global_displacements: global,
+            reactions,
+            base_shear,
+        })
+    }
+
+    fn values(&self) -> impl Iterator<Item = Real> + '_ {
+        let reactions = self.reactions.iter().map(|r| r.value);
+        let displacements = self
+            .global_displacements
+            .iter()
+            .chain(&self.free_displacements);
+        displacements.copied().chain(reactions)
+    }
+
+    fn visit(&mut self, mut visit: impl FnMut(&mut Real)) {
+        self.global_displacements.iter_mut().for_each(&mut visit);
+        self.free_displacements.iter_mut().for_each(&mut visit);
+        self.reactions.iter_mut().for_each(|r| visit(&mut r.value));
+    }
+}
+
+/// Signed responses per mode and to the mass outside the modes, for one source.
+type Parts = (Vec<SpectrumResponse>, Option<SpectrumResponse>);
+
+/// One response per direction and, last, their combination.
 fn combine_responses(
-    responses: &[&SpectrumResponse],
-    mut combine: impl FnMut(&[Real]) -> EResult<Real>,
-) -> EResult<SpectrumResponse> {
-    let first = responses
+    sources: &[Parts],
+    combiner: &Combiner,
+    options: &SpectrumOptions,
+    check: &mut dyn FnMut() -> EResult<()>,
+) -> EResult<Vec<SpectrumResponse>> {
+    let first = sources
         .first()
+        .and_then(|(modes, _)| modes.first())
         .ok_or_else(|| invalid("Empty responses."))?;
-    let mut global = Vec::new();
-    for i in 0..first.global_displacements.len() {
-        global.push(combine(
-            &responses
-                .iter()
-                .map(|r| r.global_displacements[i])
-                .collect::<Vec<_>>(),
-        )?);
+    // One row per value and source.
+    let count = first.values().count();
+    let mut rows = vec![vec![combination::Row::default(); sources.len()]; count];
+    for (s, (modes, residual)) in sources.iter().enumerate() {
+        for mode in modes {
+            for (row, value) in rows.iter_mut().zip(mode.values()) {
+                row[s].modes.push(value);
+            }
+        }
+        for (row, value) in rows
+            .iter_mut()
+            .zip(residual.iter().flat_map(|r| r.values()))
+        {
+            row[s].residual = value;
+        }
     }
-    let mut free = Vec::new();
-    for i in 0..first.free_displacements.len() {
-        free.push(combine(
-            &responses
-                .iter()
-                .map(|r| r.free_displacements[i])
-                .collect::<Vec<_>>(),
-        )?);
+    let directions = options.directional_factors.len();
+    let mut combined = vec![first.clone(); directions + 1];
+    let mut values = Vec::with_capacity(count);
+    for row in &rows {
+        check()?;
+        values.push(combiner.combine(row)?);
     }
-    let mut reactions = Vec::new();
-    for (i, reaction) in first.reactions.iter().enumerate() {
-        let value = combine(
-            &responses
-                .iter()
-                .map(|r| r.reactions[i].value)
-                .collect::<Vec<_>>(),
-        )?;
-        reactions.push(Reaction { value, ..*reaction });
+    for (d, response) in combined.iter_mut().enumerate() {
+        let mut values = values.iter();
+        response.visit(|slot| {
+            if let Some(value) = values.next() {
+                *slot = value[d];
+            }
+        });
     }
-    let base_shear = combine(&responses.iter().map(|r| r.base_shear).collect::<Vec<_>>())?;
-    Ok(SpectrumResponse {
-        free_displacements: free,
-        global_displacements: global,
-        reactions,
-        base_shear,
-    })
+    // Each direction has its own shear, along itself: they are combined as magnitudes.
+    let mut shears = Vec::with_capacity(directions);
+    for (d, (modes, residual)) in sources.iter().take(directions).enumerate() {
+        let row = combination::Row {
+            modes: modes.iter().map(|r| r.base_shear).collect(),
+            residual: residual.as_ref().map_or(0.0, |r| r.base_shear),
+        };
+        shears.push(combiner.along(d, &row)?);
+    }
+    for (response, shear) in combined.iter_mut().zip(&shears) {
+        response.base_shear = *shear;
+    }
+    let method = match options.directional_combination {
+        DirectionalCombination::Cqc3 => DirectionalCombination::Srss,
+        other => other,
+    };
+    let total = combine_directions(&shears, &options.directional_factors, method)?;
+    combined[directions].base_shear = total;
+    Ok(combined)
 }

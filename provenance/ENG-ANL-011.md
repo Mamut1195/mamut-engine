@@ -59,7 +59,7 @@ Se resuelve un par por piso con una sola factorización. Los demás pisos quedan
 
 ## 7. Límites
 
-- `responseSpectrum` y `modal` dan la masa y los centros, pero no derivas ni fuerzas por piso. En el espectro hay que combinarlas modo a modo: restar o sumar envolventes sería falso.
+- `modal` da la masa y los centros, pero no derivas ni fuerzas por piso. El espectro las combina modo a modo: véase `ENG-ANL-012.md`.
 - `nonlinearStatic` y `pushover` rechazan pisos con `ENG-E-0013`.
 - La exportación a tablas de Python no incluye pisos.
 
