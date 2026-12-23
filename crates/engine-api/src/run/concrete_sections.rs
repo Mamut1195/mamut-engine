@@ -30,6 +30,9 @@ pub(crate) fn execute(
     }
     step(cancel, progress, "concreteSections", total - 1, total)?;
     document["concrete_sections"] = json!(found);
+    if !options.trusses.is_empty() {
+        document["concrete_trusses"] = json!(super::concrete_trusses::alone(e, options, cancel)?);
+    }
     Ok(())
 }
 

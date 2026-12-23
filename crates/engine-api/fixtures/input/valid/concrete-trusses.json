@@ -1175,6 +1175,114 @@
           "D",
           "0.9D+E"
         ]
+      },
+      {
+        "id": "drawn",
+        "strips": [
+          "wall"
+        ],
+        "across": "z",
+        "strength": [
+          "D",
+          "0.9D+E"
+        ],
+        "section": "face",
+        "grid": {
+          "planes": [
+            1.5,
+            3
+          ],
+          "size": [
+            0.4,
+            0.4
+          ],
+          "edge": "edge",
+          "floor": "floor",
+          "web": "floor"
+        },
+        "concrete": {
+          "thickness": 0.2,
+          "faces": [
+            -2,
+            2
+          ],
+          "strut_stress": 12000000,
+          "node_stress": 14000000
+        },
+        "ties": [
+          {
+            "id": "edge",
+            "stress": 350000000,
+            "areas": [
+              0.0006,
+              0.0009,
+              0.0012
+            ]
+          },
+          {
+            "id": "floor",
+            "stress": 350000000,
+            "areas": [
+              0.0008,
+              0.0015
+            ]
+          }
+        ]
+      }
+    ],
+    "concretes": [
+      {
+        "id": "c30",
+        "curve": {
+          "kind": "block",
+          "stress": 25500000,
+          "depth_ratio": 0.85
+        }
+      }
+    ],
+    "steels": [
+      {
+        "id": "mild",
+        "curve": {
+          "kind": "elastic_plastic",
+          "modulus": 200000000000,
+          "yield_stress": 420000000
+        }
+      }
+    ],
+    "sections": [
+      {
+        "id": "face",
+        "concrete": "c30",
+        "centered": true,
+        "shape": {
+          "kind": "rectangle",
+          "width": 4,
+          "height": 0.2
+        },
+        "bars": [
+          {
+            "steel": "mild",
+            "area": 0.0001,
+            "layout": {
+              "kind": "rectangle",
+              "width": 4,
+              "height": 0.2,
+              "cover": 0.04,
+              "along_width": 14,
+              "along_height": 2
+            }
+          }
+        ],
+        "strength": {
+          "crushing": 0.003
+        },
+        "shear": {
+          "plain": {
+            "y": 300000,
+            "torsion": 60000
+          }
+        }
       }
     ]
   },

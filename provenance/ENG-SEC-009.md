@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, bielas y tirantes. Sin PR.
 - Autor: Amp, modelo Claude Opus 5.6 · 2026-12-23 (America/Guayaquil).
 - Rol: implementador.
-- Contrato implementado: módulo `struts` de `engine-design`, `mamut_engine.struts`, `trusses` de `concrete_design` en `engine-input/1` y `concrete_trusses` en `results/1`.
+- Contrato implementado: módulo `struts` de `engine-design`, `mamut_engine.struts`, `trusses` de `concrete_design` y `concreteSections` en `engine-input/1` y `concrete_trusses` en `results/1`.
 - Fuentes permitidas usadas: ninguna externa. El teorema del límite inferior de la plasticidad y el método símplex con la regla de Bland son conocimiento general. No se abrió ninguna norma.
 - Derivaciones propias: las de este documento.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -38,7 +38,19 @@ En un plano, `N` y `C` se reparten como bajo una placa rígida, `N/n + (C − N 
 
 Con espectro no se conocen las fuerzas simultáneas en los cortes. Se admite un solo plano de carga y se prueban las ocho combinaciones de los extremos: `N` y `V` del inicio, que tienen todas las cargas, y `C` del corte más cercano al plano, aumentado en `|V|` por la distancia entre ambos. Las cargas que la celosía resiste forman un conjunto convexo, así que resistir los vértices basta para resistir todo lo que hay entre ellos.
 
-## 5. Comprobaciones
+## 5. Hormigón, celosía propuesta y elección del acero
+
+Cada nudo es un rectángulo de lados `a` (a lo largo) y `b` (a lo ancho). Una biela de dirección `(cos θ, sen θ)` muestra en él el ancho `|cos θ| b + |sen θ| a`; el menor de los dos extremos, por el espesor y la tensión, es su resistencia. En cada cara, la suma de las componentes de las bielas que empujan sobre ella no supera su área por su tensión: `Σ cᵢ |eᵢ| ≤ A σ`. Es otra fila lineal del mismo problema.
+
+Dos bielas sin nudo común cuyos rectángulos se cruzan usan el mismo hormigón. Con tensiones uniaxiales `σ₁` y `σ₂`, la mayor compresión de la suma no pasa de `σ₁ + σ₂`, así que `c₁/C₁ + c₂/C₂ ≤ 1` queda del lado seguro. No se cuenta el solape de bielas que comparten nudo: ahí mandan las caras.
+
+La celosía propuesta tiene columnas de nudos de cara a cara en el apoyo y en cada plano de carga, con bielas en los dos sentidos en cada paño. Las barras que no ayudan quedan a cero, porque se busca la mayor carga. El número de columnas deja las bielas del primer paño lo más cerca posible de 45°.
+
+Entre las áreas de los tirantes se prueban las combinaciones de menos a más volumen de acero. Más área nunca quita resistencia, así que se saltan las que no superan en nada a otra que ya falló. La primera que resiste todos los casos es la de menor volumen.
+
+La sección que acompaña a la celosía recibe el axil, el momento y el cortante fuera del plano y la torsión, con el cortante y el momento del plano a cero. El axil está en los dos cálculos porque es la misma fuerza, excéntrica en las dos direcciones. Las barras, no: las de la sección deben ser otras que las de los tirantes.
+
+## 6. Comprobaciones
 
 - Muro con las dos diagonales: la suma de dos caminos, cada uno con una barra distinta que manda, a 1e-9.
 - Las mismas resistencias de 1e-6 a 1e9 veces, y una barra 1e13 veces más fuerte: el mismo resultado.
@@ -47,16 +59,21 @@ Con espectro no se conocen las fuerzas simultáneas en los cortes. Se admite un 
 - Doce paños en fila, con tirante o biela que manda en cada uno.
 - Doce celosías irregulares de 20 nudos: el mismo factor al partir cada barra en dos y cambiar el orden. Con la regla de Bland sola, falla por redondeo.
 - Fuera del repositorio, 4496 celosías al azar de 4 a 72 nudos contra `linprog` de SciPy: el mismo factor, a 4e-12, y las mismas celosías sin solución. La más lenta tardó 0,06 s.
-
+- Fuera del repositorio, 1497 celosías al azar con hormigón, 2740 cruces de bielas y las caras y cruces calculados aparte, contra `linprog`: el mismo factor, a 1e-13, y las mismas sin solución. En 137 manda la cara de un nudo.
 - Muro de láminas con dos pisos, empuje en una esquina y gravedad excéntrica: tirantes y bielas de cada panel por momentos a mano, a 1e-7, en los dos sentidos, con los dos ejes locales y con un panel o dos.
 - Con espectro: el uso es el de la peor combinación de extremos y cubre el momento en la base.
+- Biela, cara a lo largo, cara a lo ancho y dos barras sobre una cara: cada una manda en su caso, con la carga calculada a mano.
+- Áreas a un 0,1 % por debajo y por encima de la necesaria: elige la segunda. Sin ninguna suficiente, la mayor y `enough: false`.
+- Empuje fuera del plano en una esquina: cortante, momento y torsión de la sección a mano, y aviso solo si falta la sección.
+- Ménsula sin estructura: tirante y cara del nudo a mano.
 
-## 6. Límites
+## 7. Límites
 
-- Solo celosías planas, y la celosía la dibuja quien llama. No propone una.
-- No comprueba el tamaño de los nudos ni que las bielas quepan en la pieza.
+- Solo celosías planas. La propuesta es para piezas rectangulares sin huecos; con huecos hay que darla.
+- La celosía propuesta no mueve sus nudos para gastar menos acero, y el tamaño de los nudos lo da quien llama.
+- Los nudos son rectángulos con una tensión por nudo. Que la biela no salga por los lados solo se comprueba en los nudos.
 - La resistencia de bielas y nudos, la armadura mínima que da ductilidad y el ángulo mínimo los pone cada norma.
 - No calcula flechas ni fisuras.
-- No compara la torsión ni las fuerzas fuera del plano de la celosía.
+- La celosía y la sección que resiste el resto se comprueban por separado: el hormigón que usan las dos no se suma, y la esbeltez fuera del plano no se añade.
 - Al llevar una carga al plano más próximo, las barras entre su sitio y ese plano la notan de forma aproximada; la base, no.
 - Con espectro, un plano de carga por celosía, y del lado seguro.

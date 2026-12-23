@@ -116,6 +116,10 @@ fn bar(truss: &ConcreteTruss, id: &str) -> f64 {
     truss.bars.iter().find(|b| b.id == id).unwrap().force
 }
 
+fn force(truss: &ConcreteTruss) -> [f64; 3] {
+    truss.force.unwrap()
+}
+
 /// The tie of the lower panel, by moments about the foot of its strut: the push at 3 and
 /// 1.5 m, less the gravity, that of the lower floor 1 m beyond the center.
 fn lower_tie(push: f64) -> f64 {
@@ -130,7 +134,8 @@ fn a_low_wall_takes_the_loads_of_each_floor() {
     let mut s = wall(UnitSystem::Si);
     let results = found(&mut s, &[truss("t", "wall", "z", 2, 500e3)]);
     let t = &results.concrete_trusses[0];
-    assert_eq!([&t.truss, &t.strip, &t.from], ["t", "wall", "both"]);
+    assert_eq!([&t.truss, &t.from], ["t", "both"]);
+    assert_eq!(t.strip.as_deref(), Some("wall"));
     let tie = lower_tie(1.0);
     near(t.utilization, tie / 500e3);
     near(bar(t, "edge-l0"), tie);
@@ -147,10 +152,10 @@ fn a_low_wall_takes_the_loads_of_each_floor() {
         .strip("wall")
         .unwrap()
         .stations[0];
-    for (a, b) in t.force.iter().zip([0, 2, 4].map(|i| start.forces[i])) {
+    for (a, b) in force(t).iter().zip([0, 2, 4].map(|i| start.forces[i])) {
         near(*a, b);
     }
-    near(t.force[0], -180e3);
+    near(force(t)[0], -180e3);
 }
 
 #[test]
@@ -173,9 +178,9 @@ fn the_worst_case_and_the_local_axis_do_not_matter_to_the_truss() {
     near(y.utilization, z.utilization);
     near(bar(z, "edge-l0"), lower_tie(1.0));
     near(bar(y, "edge-l0"), lower_tie(1.0));
-    near(y.force[1], z.force[1]);
+    near(force(y)[1], force(z)[1]);
     // Mz = −∫ N y and My = ∫ N z.
-    near(y.force[2], -z.force[2]);
+    near(force(y)[2], -force(z)[2]);
     // The push back pulls the other edge.
     let mut back = truss("t", "wall", "z", 2, 500e3);
     back["strength"] = json!(["back"]);
@@ -202,7 +207,7 @@ fn units_of_the_structure_reach_the_results() {
     let t = &results.concrete_trusses[0];
     near(t.utilization, lower_tie(1.0) / 500e3);
     near(bar(t, "edge-l0"), lower_tie(1.0) / 1e3);
-    near(t.force[1], 600.0);
+    near(force(t)[1], 600.0);
 }
 
 /// Loads far from the gates of a truss keep their moment.
@@ -268,6 +273,147 @@ fn a_spectrum_joins_the_extremes_on_the_safe_side() {
     assert!(fault.contains("one entry in `loads`"), "{fault}");
 }
 
+/// A grid of two columns, with nodes of 0.4 m at 1.8 m from the axis.
+fn drawn(edge: &[f64]) -> Value {
+    json!({"id": "t", "strips": ["wall"], "across": "z", "strength": ["both"],
+        "grid": {"planes": [1.5, 3.0], "columns": 2, "size": [0.4, 0.4], "edge": "edge", "floor": "floor"},
+        "concrete": {"thickness": 0.2, "faces": [-2.0, 2.0], "strut_stress": 20e6, "node_stress": 20e6},
+        "ties": [{"id": "edge", "stress": 400e6, "areas": edge},
+            {"id": "floor", "stress": 400e6, "areas": [2e-3]}]})
+}
+
+#[test]
+fn a_grid_takes_the_least_steel_that_resists() {
+    let mut s = wall(UnitSystem::KilonewtonMeter);
+    let needed = lower_tie(1.0) / 400e6;
+    // In any order; the first one is just too small.
+    let areas = [3.0 * needed, 0.999 * needed, 1.001 * needed];
+    let results = found(&mut s, &[drawn(&areas)]);
+    let t = &results.concrete_trusses[0];
+    near(bar(t, "edge0.1"), lower_tie(1.0) / 1e3);
+    near(t.utilization, 1.0 / 1.001);
+    // The floor takes half of its load and all that comes from above.
+    near(bar(t, "floor0.1"), 500.0);
+    let chosen = t.chosen.as_ref().unwrap();
+    assert!(chosen.enough);
+    assert_eq!([chosen.ties[0].option, chosen.ties[1].option], [2, 0]);
+    near(chosen.volume, 1.001 * needed * 6.0 + 2e-3 * 7.2);
+    // The strut of the lower panel pushes on the foot with 600 kN along the wall.
+    let foot = t.nodes.iter().find(|n| n.id == "node1.0").unwrap();
+    near(foot.at.unwrap()[1], ARM);
+    near(foot.utilization, 600e3 / (0.4 * 0.2 * 20e6));
+
+    let results = found(&mut s, &[drawn(&[0.3 * needed, 0.5 * needed])]);
+    let t = &results.concrete_trusses[0];
+    let chosen = t.chosen.as_ref().unwrap();
+    assert_eq!((chosen.enough, chosen.ties[0].option), (false, 1));
+    near(t.utilization, 2.0);
+}
+
+/// Wall also pushed out of its plane with 10 kN at an upper corner.
+fn pushed_out() -> Structure {
+    let mut s = wall(UnitSystem::Si);
+    s.node_load("push", node(4, 4), [0.0, 10e3, 0.0, 0.0, 0.0, 0.0]);
+    s
+}
+
+#[test]
+fn what_the_truss_leaves_out_goes_to_a_section_or_to_a_warning() {
+    let mut s = pushed_out();
+    let mut one = truss("t", "wall", "z", 2, 500e3);
+    let results = found(&mut s, std::slice::from_ref(&one));
+    let t = &results.concrete_trusses[0];
+    let left = t.outside.as_ref().unwrap();
+    near(left.shear, 10e3);
+    near(left.moment, 30e3);
+    near(left.torsion, 20e3);
+    let warned = |r: &Results| r.to_json().contains("API-W-UNCHECKED-SHEAR");
+    assert!(warned(&results));
+    near(t.utilization, lower_tie(1.0) / 500e3);
+    // In its plane alone there is nothing to warn about.
+    assert!(!warned(&found(
+        &mut wall(UnitSystem::Si),
+        std::slice::from_ref(&one)
+    )));
+
+    one["section"] = json!("face");
+    let bars = |y: f64| json!([[y, -1.0], [y, 1.0]]);
+    s.concrete_design(json!({"trusses": [one],
+        "concretes": [{"id": "c", "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.8}}],
+        "steels": [{"id": "s", "curve": {"kind": "elastic_plastic", "modulus": 2e11, "yield_stress": 4e8}}],
+        "sections": [{"id": "face", "concrete": "c", "centered": true,
+            "shape": {"kind": "rectangle", "width": 4.0, "height": 0.2},
+            "bars": [{"steel": "s", "area": 5e-4, "layout": {"kind": "points", "points": bars(-0.06)}},
+                {"steel": "s", "area": 5e-4, "layout": {"kind": "points", "points": bars(0.06)}}],
+            "strength": {"crushing": 0.003},
+            "shear": {"plain": {"y": 40e3, "torsion": 100e3}}}]}));
+    let results = s.static_linear().unwrap();
+    assert!(!warned(&results));
+    let strip = &results.concrete_strips[0];
+    assert_eq!(
+        (strip.truss.as_deref(), &*strip.section),
+        (Some("t"), "face")
+    );
+    // At the start: all the gravity, and only the moment out of the plane.
+    let bending = strip.strength.as_ref().unwrap();
+    near(bending.force[0], -180e3);
+    near(bending.force[2].abs(), 30e3);
+    assert_eq!(bending.force[1], 0.0);
+    // Both add up: 10 / 40 + 20 / 100.
+    near(strip.plain.as_ref().unwrap().utilization, 0.45);
+    assert_eq!(strip.unresisted.as_ref().unwrap().shear, [0.0, 0.0]);
+}
+
+/// The corbel of the example: 0.45 m out and 0.45 m deep.
+#[test]
+fn a_truss_works_without_a_structure() {
+    let fixture = include_str!("../fixtures/input/valid/concrete-sections.json");
+    let mut input: Value = serde_json::from_str(fixture).unwrap();
+    let options = &mut input["analyses"][0]["options"];
+    let alone = options["trusses"].clone();
+    *options = json!({"trusses": alone});
+    let solve = |input: &Value| {
+        let outcome = engine_api::run(&input.to_string(), &engine_api::CancelToken::new(), |_| {});
+        serde_json::from_str::<Value>(&outcome.document).unwrap()
+    };
+    let results = solve(&input);
+    let [gravity, pull] = [0, 1].map(|i| &results["concrete_trusses"][i]);
+    let number = |v: &Value| v.as_f64().unwrap();
+    assert_eq!([&gravity["from"], &pull["from"]], ["gravity", "pull"]);
+    near(number(&gravity["bars"][1]["force"]), 200e3);
+    // 280 kN by the strut at 45° and 40 kN pulled: 320 kN need 914 mm².
+    near(number(&pull["bars"][1]["force"]), 320e3);
+    assert_eq!(pull["chosen"]["ties"][0]["area"], 1e-3);
+    // The face of the loaded node has 0.15 · 0.4 m² and 10 MPa, less than the strut.
+    near(number(&pull["nodes"][2]["utilization"]), 280e3 / 600e3);
+    near(number(&pull["utilization"]), 320.0 / 350.0);
+    assert!(pull.get("strip").is_none() && pull.get("outside").is_none());
+
+    for (change, text) in [
+        (json!({"demands": []}), "needs `demands`"),
+        (json!({"section": "x"}), "need a structure"),
+        (
+            json!({"ties": [{"id": "main", "stress": 0, "areas": [1]}]}),
+            "positive",
+        ),
+        (
+            json!({"concrete": {"thickness": 0.4, "faces": [0.0, 0.5], "strut_stress": 1e7, "node_stress": 1e7}}),
+            "does not fit",
+        ),
+        (
+            json!({"demands": [{"id": "a", "forces": [{"node": "foot", "force": [1, 0]}]}]}),
+            "outside the supports",
+        ),
+    ] {
+        let mut wrong = input.clone();
+        for (key, value) in change.as_object().unwrap() {
+            wrong["analyses"][0]["options"]["trusses"][0][key] = value.clone();
+        }
+        let document = solve(&wrong).to_string();
+        assert!(document.contains(text), "{text}: {document}");
+    }
+}
+
 #[test]
 fn wrong_trusses_say_what_is_wrong() {
     let check = |code: &str, text: &str, change: &dyn Fn(&mut Value)| {
@@ -305,6 +451,16 @@ fn wrong_trusses_say_what_is_wrong() {
     check("ENG-E-0010", "two nodes apart", &|t| {
         t["loads"][0] = json!({"nodes": ["l1"]});
     });
+    check("ENG-E-0010", "no bar has tie x", &|t| {
+        t["ties"] = json!([{"id": "x", "stress": 1.0, "areas": [1.0]}]);
+    });
+    check("ENG-E-0010", "`grid` replaces", &|t| {
+        t["grid"] = json!({"size": [0.4, 0.4], "edge": "x", "floor": "x"});
+    });
+    check("ENG-E-0010", "`strut` needs `concrete`", &|t| {
+        t["bars"][0] = json!({"id": "a", "nodes": ["l0", "l1"], "strut": true});
+    });
+    check("ENG-E-0003", "section x", &|t| t["section"] = json!("x"));
     // Without the strut of its sense, nothing takes the shear.
     check("ENG-E-0007", "work in both senses", &|t| {
         let bars = t["bars"].as_array_mut().unwrap();

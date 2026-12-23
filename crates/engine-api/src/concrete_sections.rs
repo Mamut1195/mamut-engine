@@ -35,7 +35,7 @@ pub(crate) struct Options {
     /// Only with a structure.
     #[serde(default)]
     pub walls: Vec<Object<crate::concrete_walls::Wall>>,
-    /// Only with a structure. They need no section.
+    /// They need no section.
     #[serde(default)]
     pub trusses: Vec<Object<crate::concrete_trusses::TrussInput>>,
     /// Only with a structure.
@@ -1088,7 +1088,7 @@ impl Options {
         unique("steel", self.steels.iter().map(|m| &m.0.id))?;
         unique("section", self.sections.iter().map(|s| &s.0.id))?;
         if self.sections.is_empty() && self.trusses.is_empty() {
-            return Err(invalid("The method needs at least one section."));
+            return Err(invalid("It needs at least one section or truss."));
         }
         for Object(section) in &self.sections {
             if section.strength.is_none()
@@ -1154,10 +1154,9 @@ impl Options {
                 .saturating_add(service.saturating_mul(bars))
                 .saturating_add(webs)
         };
-        self.sections
-            .iter()
-            .map(count)
-            .fold(0, usize::saturating_add)
+        let trusses = self.trusses.iter().map(|t| t.0.rows());
+        let sections = self.sections.iter().map(count);
+        sections.chain(trusses).fold(0, usize::saturating_add)
     }
 }
 
@@ -1184,16 +1183,14 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         ));
     }
     let o = &options.0;
-    let apart = o.members.is_empty()
-        && o.walls.is_empty()
-        && o.trusses.is_empty()
-        && o.deflections.is_empty();
+    let apart = o.members.is_empty() && o.walls.is_empty() && o.deflections.is_empty();
     if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
         return Err(invalid(
-            "`members`, `walls`, `trusses`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `walls`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;
+    crate::concrete_trusses::validate_alone(e, o)?;
     for Object(section) in &options.0.sections {
         if section.has_options() && !section.has_demands() {
             return Err(invalid(format!(

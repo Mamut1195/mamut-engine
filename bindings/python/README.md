@@ -204,7 +204,7 @@ carga en kN en lugar de N no se puede detectar: es una carga pequeña válida.
 | `mamut_engine.materials` | Leyes uniaxiales con historia y momento-curvatura de secciones de hormigón armado |
 | `mamut_engine.sections` | Secciones de hormigón armado de cualquier forma, con varios hormigones y aceros: resistencia a N, My y Mz, tensiones y fisuras en servicio. Las curvas, límites y factores los da quien llama |
 | `mamut_engine.shear` | Resistencia a cortante, en una o dos direcciones, y torsión con estribos, todo a la vez |
-| `mamut_engine.struts` | Bielas y tirantes: mayor carga de una celosía plana, para muros bajos, vigas de acople cortas y de gran canto |
+| `mamut_engine.struts` | Bielas y tirantes: mayor carga de una celosía plana, dada o propuesta, con sus nudos, para muros bajos, vigas de acople cortas y de gran canto |
 | `mamut_engine.soils` | Tensiones verticales y consolidación en una dimensión |
 | `mamut_engine.linalg` | Sistemas simétricos dispersos y modos de K v = w M v |
 | `mamut_engine.units` | Sistemas de unidades compatibles, conversión y lectura de valores con unidad |

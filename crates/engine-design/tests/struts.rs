@@ -1,6 +1,8 @@
 //! Struts and ties against equilibrium by hand; see `provenance/ENG-SEC-009.md`.
 use engine_core::math;
-use engine_design::struts::{strut_width, Truss, TrussBar, TrussStrength};
+use engine_design::struts::{
+    strut_width, Concrete, Grid, Part, Truss, TrussBar, TrussStrength, Zone,
+};
 
 const PINNED: [bool; 2] = [true, true];
 
@@ -207,5 +209,146 @@ fn irregular_trusses_do_not_depend_on_how_their_bars_are_listed() {
             (factors[0] - factors[1]).abs() < 1e-8 * factors[0].max(1.0),
             "{case}: {factors:?}"
         );
+    }
+}
+
+/// Part of 4 m by 0.2 m held at x = 0, with nodes of 0.4 m.
+fn concrete(count: usize, node_stress: f64) -> Concrete {
+    let zone = Zone {
+        size: [0.4, 0.4],
+        stress: node_stress,
+    };
+    Concrete {
+        thickness: 0.2,
+        strut_stress: 10e6,
+        faces: [-2.0, 2.0],
+        zones: vec![zone; count],
+    }
+}
+
+const FEET: [[f64; 2]; 4] = [[0.0, -1.8], [0.0, 1.8], [3.0, -1.8], [3.0, 1.8]];
+
+/// The strut goes 3 m along x and 3.6 m along y.
+#[test]
+fn the_size_of_struts_and_nodes_limits_the_load() {
+    let points = FEET[..3].to_vec();
+    let shear = |node_stress, size: [f64; 2]| {
+        let mut concrete = concrete(3, node_stress);
+        concrete.zones[2].size = size;
+        let bars = vec![
+            TrussBar::strut([1, 2], concrete.strut(&points, [1, 2]).unwrap()),
+            TrussBar::tie([0, 2], 1e9),
+        ];
+        let truss = Truss::new(points.clone(), bars, vec![(0, PINNED), (1, PINNED)]).unwrap();
+        resisted(&truss.within(&concrete).unwrap(), &[], [0.0, 1.0]).factor
+    };
+    // Strut: 2 MN/m by its width, and the shear is its part along y.
+    let squared = 3.0 * 3.0 + 3.6 * 3.6;
+    close(
+        shear(50e6, [0.4, 0.4]),
+        2e6 * 0.4 * (3.0 + 3.6) * 3.6 / squared,
+    );
+    // The upper node is the narrow one, and its sides are not alike.
+    close(
+        shear(50e6, [0.2, 0.3]),
+        2e6 * (3.0 * 0.3 + 3.6 * 0.2) * 3.6 / squared,
+    );
+    // Face along x of the node, on which all the shear pushes.
+    close(shear(8e6, [0.4, 0.4]), 8e6 * 0.2 * 0.4);
+    // With a narrow bearing, the force along x governs: 3 / 3.6 of the shear.
+    close(shear(8e6, [0.4, 0.3]), 8e6 * 0.2 * 0.3 * 1.2);
+}
+
+/// Bars that push on the same face of a node add up.
+#[test]
+fn bars_share_the_face_of_a_node() {
+    let concrete = concrete(4, 8e6);
+    let strut = |nodes| TrussBar::strut(nodes, concrete.strut(&FEET, nodes).unwrap());
+    let bars = vec![strut([1, 2]), strut([1, 3]), TrussBar::tie([0, 2], 1e9)];
+    // The free corner needs something along y.
+    let supports = vec![(0, PINNED), (1, PINNED), (3, [false, true])];
+    let truss = Truss::new(FEET.to_vec(), bars, supports).unwrap();
+    let truss = truss.within(&concrete).unwrap();
+    // The chord brings 1 for each 1 of shear, and the strut 3 / 3.6.
+    let load = [(2, [0.0, 1.0]), (3, [-1.0, 0.0])];
+    let strength = truss.strength(&[], &load).unwrap().unwrap();
+    close(strength.factor, 8e6 * 0.2 * 0.4 / (1.0 + 3.0 / 3.6));
+    close(strength.faces[1], 1.0);
+    // Along y, where all the shear pushes.
+    close(strength.faces[2], strength.factor / (8e6 * 0.2 * 0.4));
+}
+
+/// Two struts that cross use the same concrete.
+#[test]
+fn crossed_struts_share_their_concrete() {
+    let concrete = concrete(4, 1e9);
+    let diagonal = concrete.strut(&FEET, [0, 3]).unwrap();
+    let bars = vec![
+        TrussBar::strut([0, 3], diagonal),
+        TrussBar::strut([1, 2], diagonal / 2.0),
+        TrussBar::tie([2, 3], 1e9),
+    ];
+    let truss = Truss::new(FEET.to_vec(), bars, vec![(0, PINNED), (1, PINNED)]).unwrap();
+    let load = [(2, [-1.0, 0.0]), (3, [-1.0, 0.0])];
+    let factor = |truss: &Truss| truss.strength(&[], &load).unwrap().unwrap().factor;
+    let slope = 3.0 / math::hypot(3.0, 3.6);
+    // Alone, the weaker one governs. Together, C / D + C / (D / 2) = 1.
+    close(factor(&truss), diagonal / 2.0 * slope);
+    close(
+        factor(&truss.within(&concrete).unwrap()),
+        diagonal / 3.0 * slope,
+    );
+}
+
+#[test]
+fn nodes_that_do_not_fit_are_rejected() {
+    let bars = || vec![TrussBar::tie([0, 2], 1.0)];
+    let within = |points: Vec<[f64; 2]>, concrete: &Concrete| {
+        let count = points.len();
+        let truss = Truss::new(points, bars(), vec![]).unwrap();
+        let fault = truss.within(concrete).map(|_| count).unwrap_err();
+        fault.message
+    };
+    let mut points = FEET.to_vec();
+    points[3][1] = 1.81;
+    assert!(within(points.clone(), &concrete(4, 1e6)).contains("does not fit"));
+    points[3] = [2.7, -1.5];
+    assert!(within(points.clone(), &concrete(4, 1e6)).contains("overlap"));
+    assert!(within(points, &concrete(3, 1e6)).contains("one zone"));
+}
+
+#[test]
+fn a_grid_draws_a_wall() {
+    let grid = |faces, planes: Vec<f64>, columns| Grid {
+        planes,
+        faces,
+        node: [0.4, 0.4],
+        columns,
+    };
+    // 3.6 m by 3 m is near 45° with one bay, and 7.6 m by 3 m with three.
+    let layout = grid([-2.0, 2.0], vec![3.0], None).layout().unwrap();
+    assert_eq!(layout.nodes, FEET);
+    let names: Vec<_> = layout.bars.iter().map(|b| (b.name(), b.nodes)).collect();
+    let expected = [
+        ("edge0.1", [0, 2]),
+        ("edge1.1", [1, 3]),
+        ("floor0.1", [2, 3]),
+        ("rising0.1", [0, 3]),
+        ("falling0.1", [1, 2]),
+    ];
+    assert_eq!(names, expected.map(|(n, nodes)| (n.to_owned(), nodes)));
+    let wide = grid([0.0, 8.0], vec![3.0, 5.0], None).layout().unwrap();
+    assert_eq!((wide.columns, wide.nodes.len()), (4, 12));
+    assert_eq!(wide.node_name(6), "node2.1");
+    let webs = wide.bars.iter().filter(|b| b.part == Part::Web).count();
+    assert_eq!(webs, 4);
+    for (faces, planes, columns) in [
+        ([0.0, 0.7], vec![3.0], None),
+        ([0.0, 4.0], vec![], None),
+        ([0.0, 4.0], vec![3.0, 3.0], None),
+        ([0.0, 4.0], vec![3.0], Some(1)),
+        ([0.0, 4.0], vec![3.0], Some(usize::MAX)),
+    ] {
+        assert!(grid(faces, planes, columns).layout().is_err());
     }
 }

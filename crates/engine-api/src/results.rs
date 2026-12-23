@@ -491,6 +491,9 @@ pub struct ConcreteMember {
 pub struct ConcreteStrip {
     /// Strip ID.
     pub strip: String,
+    /// Truss whose section this is: the forces leave out the shear and moment that it takes.
+    #[serde(default)]
+    pub truss: Option<String>,
     /// Section ID.
     pub section: String,
     /// Part of the length compared, x/L; `None` is all of it.
@@ -571,21 +574,77 @@ pub struct ConcreteWall {
 }
 
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
-/// most.
+/// most, or with a demand of `concreteSections`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ConcreteTruss {
     /// Truss ID.
     pub truss: String,
-    /// Strip ID.
-    pub strip: String,
-    /// Case or combination.
+    /// Strip ID; `None` without a structure.
+    #[serde(default)]
+    pub strip: Option<String>,
+    /// Case or combination, or demand without a structure.
     pub from: String,
     /// Demand over strength: up to 1 the truss resists.
     pub utilization: f64,
     /// `[N, V, M]` at the start of the strip.
-    pub force: [f64; 3],
+    #[serde(default)]
+    pub force: Option<[f64; 3]>,
     /// Bars in the order of the design, in one of the ways to balance the demand.
     pub bars: Vec<TrussBarForce>,
+    /// Nodes, in the same way to balance it, when the truss has `concrete`.
+    #[serde(default)]
+    pub nodes: Vec<TrussNodeUse>,
+    /// What the truss does not resist in a strip.
+    #[serde(default)]
+    pub outside: Option<TrussOutside>,
+    /// Areas taken, when a tie has several.
+    #[serde(default)]
+    pub chosen: Option<ChosenTies>,
+}
+
+/// Busiest face of a node of a [`ConcreteTruss`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TrussNodeUse {
+    /// Node ID.
+    pub id: String,
+    /// Compression on the face over its strength.
+    pub utilization: f64,
+    /// Place along and across the strip, only with `grid`.
+    #[serde(default)]
+    pub at: Option<[f64; 2]>,
+}
+
+/// Largest forces of a strip, in any place and case, that a truss does not resist.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TrussOutside {
+    /// Shear out of the plane.
+    pub shear: f64,
+    /// Moment out of the plane.
+    pub moment: f64,
+    /// Torsion.
+    pub torsion: f64,
+}
+
+/// Areas of the ties with least steel that resist every demand.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ChosenTies {
+    /// Those that some bar has.
+    pub ties: Vec<ChosenTie>,
+    /// Volume of steel in all their bars.
+    pub volume: f64,
+    /// Whether they resist; if not, they are the largest ones.
+    pub enough: bool,
+}
+
+/// Area taken for a tie.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ChosenTie {
+    /// Tie ID.
+    pub id: String,
+    /// Place in `areas`, from 0.
+    pub option: usize,
+    /// Area.
+    pub area: f64,
 }
 
 /// Force of one bar of a [`ConcreteTruss`].
@@ -597,6 +656,9 @@ pub struct TrussBarForce {
     pub force: f64,
     /// Force over the strength of the bar in that sense.
     pub utilization: f64,
+    /// IDs of its nodes, only with `grid`.
+    #[serde(default)]
+    pub nodes: Option<[String; 2]>,
 }
 
 /// Deepest compressed zone of a wall that bends toward a direction, with the axial force of a
@@ -1438,11 +1500,31 @@ impl Results {
             scale.concrete_wall(wall);
         }
         for truss in &mut self.concrete_trusses {
-            let [axial, shear, moment] = &mut truss.force;
-            *moment = scale.moment.from_si(*moment);
-            let bars = truss.bars.iter_mut().map(|b| &mut b.force);
-            for value in bars.chain([axial, shear]) {
-                *value = scale.force.from_si(*value);
+            if let Some([axial, shear, moment]) = &mut truss.force {
+                *moment = scale.moment.from_si(*moment);
+                *axial = scale.force.from_si(*axial);
+                *shear = scale.force.from_si(*shear);
+            }
+            for bar in &mut truss.bars {
+                bar.force = scale.force.from_si(bar.force);
+            }
+            for value in truss
+                .nodes
+                .iter_mut()
+                .flat_map(|n| n.at.iter_mut().flatten())
+            {
+                *value = scale.length.from_si(*value);
+            }
+            if let Some(chosen) = &mut truss.chosen {
+                for tie in &mut chosen.ties {
+                    tie.area = scale.area.from_si(tie.area);
+                }
+                chosen.volume = scale.length.from_si(scale.area.from_si(chosen.volume));
+            }
+            if let Some(outside) = &mut truss.outside {
+                outside.shear = scale.force.from_si(outside.shear);
+                outside.moment = scale.moment.from_si(outside.moment);
+                outside.torsion = scale.moment.from_si(outside.torsion);
             }
         }
         for beam in &mut self.concrete_deflections {

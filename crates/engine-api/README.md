@@ -82,7 +82,8 @@ de barras y nudos con las vigas plastificadas; véase [ENG-SEC-007](../../proven
 Con `walls` compara muros enteros en cada piso y escribe `concrete_walls`; véase
 [ENG-SEC-008](../../provenance/ENG-SEC-008.md). Con `trusses` lleva las cargas de una banda a una
 celosía de bielas y tirantes y escribe `concrete_trusses`; véase
-[ENG-SEC-009](../../provenance/ENG-SEC-009.md).
+[ENG-SEC-009](../../provenance/ENG-SEC-009.md). También propone la celosía, comprueba los nudos y
+elige el acero de los tirantes; `concreteSections` lo hace sin estructura.
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga

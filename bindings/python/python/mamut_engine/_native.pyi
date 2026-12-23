@@ -160,8 +160,16 @@ _Truss = tuple[list[list[float]], list[tuple[list[int], float, float]],
                list[tuple[int, list[bool]]]]
 _NodeForces = list[tuple[int, list[float]]]
 
+_TrussConcrete = tuple[float, float, list[float], list[tuple[list[float], float]]]
+
+def truss_struts(concrete: _TrussConcrete, nodes: list[list[float]],
+                 struts: list[list[int]]) -> list[float]: ...
+def truss_grid(planes: list[float], faces: list[float], node: list[float], columns: int | None,
+               ) -> tuple[list[tuple[str, list[float]]], int,
+                          list[tuple[str, str, list[int]]]]: ...
 def truss_strength(truss: _Truss, fixed: _NodeForces, load: _NodeForces,
-                   ) -> tuple[float, list[float], list[list[float]]] | None: ...
+                   concrete: _TrussConcrete | None,
+                   ) -> tuple[float, list[float], list[list[float]], list[float]] | None: ...
 def truss_strut_width(bearing: float, tie: float, angle: float) -> float: ...
 
 _Struts = tuple[float, float]

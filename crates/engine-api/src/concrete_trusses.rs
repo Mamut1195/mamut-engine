@@ -1,29 +1,56 @@
-//! Trusses of `concrete_design`: struts and ties that carry the forces of a strip.
+//! Trusses of `concrete_design`: struts and ties that carry the forces of a strip, or given
+//! forces in `concreteSections`.
 //!
 //! The truss lies on the axis of the strip and on one of its local axes, so one truss serves
-//! every strip with the same shape. Here are the input and how a force enters its nodes; see
-//! [`crate::run`] for the comparison and [`engine_design::struts`] for the strength.
-use crate::concrete_members::named;
+//! every strip with the same shape. Here are the input, how it becomes a [`Shape`], and how a
+//! force enters its nodes; see [`crate::run`] for the comparison and the choice of ties, and
+//! [`engine_design::struts`] for the strength.
+use crate::concrete_members::{named, Asked};
 use crate::concrete_sections::{unique, within, Options};
+use crate::extensions::optional;
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
-use engine_design::struts::{NodeForce, Truss, TrussBar};
+use engine_design::struts::{Concrete, Grid, NodeForce, Part, Truss, TrussBar, Zone};
 use serde::Deserialize;
+
+/// Most ways of taking one area for each tie.
+const MAX_CHOICES: usize = 1000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TrussInput {
     pub id: String,
     /// Strips of the model that have this truss. Its supports are at their start.
+    #[serde(default)]
     pub strips: Vec<String>,
     /// Local axis of the strip along which the second coordinate goes.
-    pub across: Across,
+    #[serde(default, deserialize_with = "optional")]
+    across: Option<Across>,
+    #[serde(default)]
     nodes: Vec<Object<NodeInput>>,
-    pub bars: Vec<Object<BarInput>>,
+    #[serde(default)]
+    bars: Vec<Object<BarInput>>,
+    #[serde(default)]
     supports: Vec<String>,
+    #[serde(default)]
     loads: Vec<Object<Entry>>,
+    /// Draws the truss instead of the four lists above.
+    #[serde(default, deserialize_with = "optional")]
+    grid: Option<Object<GridInput>>,
+    /// Gives the strength of the struts and nodes from their size.
+    #[serde(default, deserialize_with = "optional")]
+    concrete: Option<Object<ConcreteInput>>,
+    #[serde(default)]
+    ties: Vec<Object<TieInput>>,
+    /// Section that resists what the truss does not: forces out of its plane and torsion.
+    #[serde(default, deserialize_with = "optional")]
+    pub section: Option<String>,
     /// Cases and combinations that load it.
+    #[serde(default)]
     pub strength: Vec<String>,
+    /// Only without a structure.
+    #[serde(default)]
+    pub demands: Vec<Object<DemandInput>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
@@ -39,17 +66,29 @@ struct NodeInput {
     id: String,
     /// Distances from the start of the strip along its axis, and from its axis, m.
     at: [f64; 2],
+    /// Sides along and across the strip, m; with `concrete`.
+    #[serde(default, deserialize_with = "optional")]
+    size: Option<[f64; 2]>,
+    /// Stress of its faces, Pa; that of `concrete` without this.
+    #[serde(default, deserialize_with = "optional")]
+    stress: Option<f64>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct BarInput {
-    pub id: String,
+struct BarInput {
+    id: String,
     nodes: [String; 2],
     #[serde(default)]
-    pub compression: f64,
+    compression: f64,
     #[serde(default)]
-    pub tension: f64,
+    tension: f64,
+    /// Whether `concrete` gives its compression.
+    #[serde(default)]
+    strut: bool,
+    /// Entry of `ties` that gives its tension.
+    #[serde(default, deserialize_with = "optional")]
+    tie: Option<String>,
 }
 
 /// Nodes in one plane normal to the axis, where the loads near it enter.
@@ -61,6 +100,56 @@ struct Entry {
     /// Those that take the shear in equal parts; `nodes` without this.
     #[serde(default)]
     shear: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GridInput {
+    /// Distances of the loaded planes from the start; the end of the strips without this.
+    #[serde(default)]
+    planes: Vec<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    columns: Option<usize>,
+    /// Sides of every node along and across the strip, m.
+    size: [f64; 2],
+    /// Entries of `ties` of the bars at the faces, at each plane, and between the faces.
+    edge: String,
+    floor: String,
+    #[serde(default, deserialize_with = "optional")]
+    web: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConcreteInput {
+    thickness: f64,
+    /// Lower and upper coordinate of the part across the strip, m.
+    faces: [f64; 2],
+    strut_stress: f64,
+    node_stress: f64,
+}
+
+/// Steel of one or several bars: `areas` has one, or those to choose from.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TieInput {
+    id: String,
+    stress: f64,
+    areas: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DemandInput {
+    pub id: String,
+    forces: Vec<Object<ForceInput>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForceInput {
+    node: String,
+    force: [f64; 2],
 }
 
 /// Axial force, shear, and couple `Σ N·c` at a plane of the strip, with `c` the distance from
@@ -154,10 +243,36 @@ impl Gate {
     }
 }
 
-/// A truss with its gates, from the start of the strip on.
-pub(crate) struct Built {
-    pub truss: Truss,
+/// Bar of a [`Shape`].
+pub(crate) struct ShapeBar {
+    pub id: String,
+    pub nodes: [usize; 2],
+    pub compression: f64,
+    tension: f64,
+    tie: Option<usize>,
+}
+
+/// Areas of a tie, from the least one, with their places in the input.
+pub(crate) struct Tie {
+    pub id: String,
+    pub areas: Vec<(usize, f64)>,
+    stress: f64,
+    /// Length of all its bars, m; zero for the `web` of a grid with two columns.
+    pub length: f64,
+}
+
+/// A truss ready to take one area for each tie.
+pub(crate) struct Shape {
+    pub names: Vec<String>,
+    pub points: Vec<[f64; 2]>,
+    pub bars: Vec<ShapeBar>,
+    pub ties: Vec<Tie>,
+    supports: Vec<usize>,
+    concrete: Option<Concrete>,
+    /// From the start of the strip on.
     pub gates: Vec<Gate>,
+    /// Whether a grid drew it, so the results tell where everything is.
+    pub drawn: bool,
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
@@ -168,47 +283,294 @@ fn missing(message: String) -> EngineError {
     EngineError::new("ENG-E-0003", message)
 }
 
-impl TrussInput {
-    fn node(&self, id: &str) -> EResult<usize> {
-        let found = self.nodes.iter().position(|n| n.0.id == id);
-        found.ok_or_else(|| missing(format!("node {id} is missing.")))
+fn find<'a>(what: &str, id: &str, mut ids: impl Iterator<Item = &'a String>) -> EResult<usize> {
+    ids.position(|other| other == id)
+        .ok_or_else(|| missing(format!("{what} {id} is missing.")))
+}
+
+impl Shape {
+    /// The truss with one area of each tie, by its place in [`Tie::areas`].
+    pub fn truss(&self, choice: &[usize]) -> EResult<Truss> {
+        let bar = |bar: &ShapeBar| TrussBar {
+            nodes: bar.nodes,
+            compression: bar.compression,
+            tension: self.tension(bar, choice),
+        };
+        let bars = self.bars.iter().map(bar).collect();
+        let supports = self.supports.iter().map(|n| (*n, [true, true])).collect();
+        let truss = Truss::new(self.points.clone(), bars, supports)?;
+        match &self.concrete {
+            Some(concrete) => truss.within(concrete),
+            None => Ok(truss),
+        }
     }
 
-    pub fn build(&self) -> EResult<Built> {
-        let bar = |Object(b): &Object<BarInput>| {
-            Ok(TrussBar {
-                nodes: [self.node(&b.nodes[0])?, self.node(&b.nodes[1])?],
-                compression: b.compression,
-                tension: b.tension,
+    /// Strength in tension of a bar.
+    pub fn tension(&self, bar: &ShapeBar, choice: &[usize]) -> f64 {
+        bar.tie.map_or(bar.tension, |tie| {
+            self.ties[tie].stress * self.ties[tie].areas[choice[tie]].1
+        })
+    }
+
+    /// Whether some tie has more than one area.
+    pub fn chooses(&self) -> bool {
+        self.ties.iter().any(|t| t.areas.len() > 1)
+    }
+
+    /// Volume of steel in the ties, m³.
+    pub fn steel(&self, choice: &[usize]) -> f64 {
+        let ties = self.ties.iter().zip(choice);
+        ties.map(|(tie, taken)| tie.areas[*taken].1 * tie.length)
+            .sum()
+    }
+
+    pub fn has_faces(&self) -> bool {
+        self.concrete.is_some()
+    }
+
+    /// Places of a demand on the nodes.
+    pub fn demand(&self, demand: &DemandInput) -> EResult<Vec<NodeForce>> {
+        let force = |Object(f): &Object<ForceInput>| {
+            Ok((find("node", &f.node, self.names.iter())?, f.force))
+        };
+        demand.forces.iter().map(force).collect()
+    }
+}
+
+impl TrussInput {
+    pub fn across(&self) -> Across {
+        self.across.unwrap_or(Across::Y)
+    }
+
+    /// Rows that its demands give to the results: a grid has at most some 5 bars per node.
+    pub fn rows(&self) -> usize {
+        let bars = match &self.grid {
+            Some(_) => 5 * engine_design::struts::MAX_GRID_NODES,
+            None => self.bars.len(),
+        };
+        self.demands.len().saturating_mul(bars)
+    }
+
+    /// `section` as something to compare with the cases of the truss.
+    pub fn asked<'a>(&'a self, options: &'a Options) -> EResult<Option<Asked<'a>>> {
+        let Some(id) = &self.section else {
+            return Ok(None);
+        };
+        Ok(Some(Asked {
+            section: options.section(id)?,
+            strength: &self.strength,
+            service: &[],
+            shear_tension: false,
+            slenderness: None,
+        }))
+    }
+
+    /// Resolves names, draws the grid, and sizes the struts. `e` gives the length of the strips.
+    pub fn shape(&self, e: &Execution) -> EResult<Shape> {
+        let tie = |Object(t): &Object<TieInput>| {
+            if t.stress <= 0.0 || t.areas.is_empty() || t.areas.iter().any(|a| *a <= 0.0) {
+                return Err(invalid(format!(
+                    "tie {} needs a positive `stress` and at least one positive area.",
+                    t.id
+                )));
+            }
+            let mut areas: Vec<_> = t.areas.iter().copied().enumerate().collect();
+            areas.sort_by(|a, b| a.1.total_cmp(&b.1));
+            Ok(Tie {
+                id: t.id.clone(),
+                areas,
+                stress: t.stress,
+                length: 0.0,
             })
         };
-        let bars = self.bars.iter().map(bar).collect::<EResult<_>>()?;
-        let hold = |id: &String| Ok((self.node(id)?, [true, true]));
-        let supports = self.supports.iter().map(hold).collect::<EResult<_>>()?;
-        let truss = Truss::new(self.nodes.iter().map(|n| n.0.at).collect(), bars, supports)?;
-        let mut gates = Vec::with_capacity(self.loads.len());
-        for Object(entry) in &self.loads {
-            gates.push(self.gate(entry)?);
+        let ties = self.ties.iter().map(tie).collect::<EResult<Vec<_>>>()?;
+        let choices = ties.iter().map(|t| t.areas.len());
+        if choices.fold(1, usize::saturating_mul) > MAX_CHOICES {
+            return Err(invalid(format!(
+                "the areas of `ties` make more than {MAX_CHOICES} choices."
+            )));
         }
+        let mut shape = Shape {
+            names: Vec::new(),
+            points: Vec::new(),
+            bars: Vec::new(),
+            ties,
+            supports: Vec::new(),
+            concrete: None,
+            gates: Vec::new(),
+            drawn: self.grid.is_some(),
+        };
+        match &self.grid {
+            Some(Object(grid)) => self.draw(grid, e, &mut shape)?,
+            None => self.read(&mut shape)?,
+        }
+        for bar in &shape.bars {
+            if let Some(tie) = bar.tie {
+                let [a, b] = bar.nodes.map(|n| shape.points[n]);
+                shape.ties[tie].length += engine_core::math::hypot(b[0] - a[0], b[1] - a[1]);
+            }
+        }
+        Ok(shape)
+    }
+
+    fn tie(&self, id: &str) -> EResult<usize> {
+        find("tie", id, self.ties.iter().map(|t| &t.0.id))
+    }
+
+    fn all_used(&self, used: impl Fn(usize) -> bool) -> EResult<()> {
+        match (0..self.ties.len()).find(|tie| !used(*tie)) {
+            Some(tie) => Err(invalid(format!("no bar has tie {}.", self.ties[tie].0.id))),
+            None => Ok(()),
+        }
+    }
+
+    fn draw(&self, grid: &GridInput, e: &Execution, shape: &mut Shape) -> EResult<()> {
+        let apart = self.nodes.is_empty() && self.bars.is_empty();
+        if !(apart && self.supports.is_empty() && self.loads.is_empty()) {
+            return Err(invalid(
+                "`grid` replaces `nodes`, `bars`, `supports`, and `loads`.",
+            ));
+        }
+        let Some(Object(concrete)) = &self.concrete else {
+            return Err(invalid("`grid` needs `concrete`."));
+        };
+        let mut planes = grid.planes.clone();
+        if planes.is_empty() {
+            let own = e.strips.iter().filter(|s| self.strips.contains(&s.id));
+            let lengths: Vec<_> = own.map(|s| s.axis().1).collect();
+            let first = lengths.first().copied().unwrap_or(0.0);
+            if lengths.is_empty() || lengths.iter().any(|l| (l - first).abs() > 1e-6 * first) {
+                return Err(invalid(
+                    "`grid` needs `planes`, unless all its strips have the same length.",
+                ));
+            }
+            planes.push(first);
+        }
+        let layout = Grid {
+            planes: planes.clone(),
+            faces: concrete.faces,
+            node: grid.size,
+            columns: grid.columns,
+        }
+        .layout()?;
+        let count = layout.columns;
+        let edge = self.tie(&grid.edge)?;
+        let floor = self.tie(&grid.floor)?;
+        let web = grid.web.as_ref().map(|id| self.tie(id)).transpose()?;
+        shape.names = (0..layout.nodes.len())
+            .map(|n| layout.node_name(n))
+            .collect();
+        shape.points = layout.nodes;
+        shape.supports = (0..count).collect();
+        shape.gates = (planes.iter().enumerate())
+            .map(|(i, at)| {
+                let nodes = (i + 1) * count..(i + 2) * count;
+                Gate {
+                    at: *at,
+                    nodes: nodes.clone().map(|n| (n, shape.points[n][1])).collect(),
+                    shear: nodes.collect(),
+                }
+            })
+            .collect();
+        let zone = Zone {
+            size: grid.size,
+            stress: concrete.node_stress,
+        };
+        let concrete = concrete.build(vec![zone; shape.points.len()]);
+        for bar in &layout.bars {
+            shape.bars.push(ShapeBar {
+                id: bar.name(),
+                nodes: bar.nodes,
+                compression: concrete.strut(&shape.points, bar.nodes)?,
+                tension: 0.0,
+                tie: match bar.part {
+                    Part::Edge => Some(edge),
+                    Part::Floor => Some(floor),
+                    Part::Web => web,
+                    Part::Rising | Part::Falling => None,
+                },
+            });
+        }
+        shape.concrete = Some(concrete);
+        let given = [Some(edge), Some(floor), web];
+        self.all_used(|tie| given.contains(&Some(tie)))
+    }
+
+    fn read(&self, shape: &mut Shape) -> EResult<()> {
+        if self.nodes.is_empty() || self.bars.is_empty() || self.supports.is_empty() {
+            return Err(invalid(
+                "it needs `grid`, or `nodes`, `bars`, and `supports`.",
+            ));
+        }
+        shape.names = self.nodes.iter().map(|n| n.0.id.clone()).collect();
+        shape.points = self.nodes.iter().map(|n| n.0.at).collect();
+        let node = |id: &String| find("node", id, self.nodes.iter().map(|n| &n.0.id));
+        shape.supports = self.supports.iter().map(node).collect::<EResult<_>>()?;
+        shape.concrete = match &self.concrete {
+            Some(Object(c)) => {
+                let zone = |Object(n): &Object<NodeInput>| {
+                    let size = n.size.ok_or_else(|| {
+                        let text = "needs `size`, because the truss has `concrete`.";
+                        invalid(format!("node {} {text}", n.id))
+                    })?;
+                    let stress = n.stress.unwrap_or(c.node_stress);
+                    Ok(Zone { size, stress })
+                };
+                Some(c.build(self.nodes.iter().map(zone).collect::<EResult<_>>()?))
+            }
+            None if self
+                .nodes
+                .iter()
+                .any(|n| (n.0.size, n.0.stress) != (None, None)) =>
+            {
+                return Err(invalid("`size` and `stress` of a node need `concrete`."));
+            }
+            None => None,
+        };
+        for Object(b) in &self.bars {
+            let wrong = |text: &str| Err(invalid(format!("bar {}: {text}", b.id)));
+            let nodes = [node(&b.nodes[0])?, node(&b.nodes[1])?];
+            let compression = match (&shape.concrete, b.strut) {
+                (_, false) => b.compression,
+                (Some(_), true) if b.compression != 0.0 => {
+                    return wrong("it takes `strut` or `compression`, not both.");
+                }
+                (Some(concrete), true) => concrete.strut(&shape.points, nodes)?,
+                (None, true) => return wrong("`strut` needs `concrete`."),
+            };
+            if b.tie.is_some() && b.tension != 0.0 {
+                return wrong("it takes `tie` or `tension`, not both.");
+            }
+            shape.bars.push(ShapeBar {
+                id: b.id.clone(),
+                nodes,
+                compression,
+                tension: b.tension,
+                tie: b.tie.as_ref().map(|id| self.tie(id)).transpose()?,
+            });
+        }
+        self.all_used(|tie| shape.bars.iter().any(|b| b.tie == Some(tie)))?;
+        for Object(entry) in &self.loads {
+            shape.gates.push(self.gate(entry, &shape.points)?);
+        }
+        let gates = &mut shape.gates;
         gates.sort_by(|a, b| a.at.total_cmp(&b.at));
         if gates.windows(2).any(|pair| pair[0].at == pair[1].at) {
             return Err(invalid("two entries of `loads` are in the same plane."));
         }
-        if gates.is_empty() {
-            return Err(invalid("it needs at least one entry in `loads`."));
-        }
-        Ok(Built { truss, gates })
+        Ok(())
     }
 
-    fn gate(&self, entry: &Entry) -> EResult<Gate> {
+    fn gate(&self, entry: &Entry, points: &[[f64; 2]]) -> EResult<Gate> {
         let shear = if entry.shear.is_empty() {
             &entry.nodes
         } else {
             &entry.shear
         };
+        let node = |id: &String| find("node", id, self.nodes.iter().map(|n| &n.0.id));
         let mut at = None;
         for id in entry.nodes.iter().chain(shear) {
-            let x = self.nodes[self.node(id)?].0.at[0];
+            let x = points[node(id)?][0];
             if self.supports.contains(id) {
                 return Err(invalid(format!("node {id} has a support and a load.")));
             }
@@ -218,30 +580,46 @@ impl TrussInput {
                 ));
             }
         }
-        let place = |id: &String| self.node(id).map(|i| (i, self.nodes[i].0.at[1]));
         if entry.nodes.is_empty() {
             return Err(invalid("an entry of `loads` needs `nodes`."));
         }
+        let place = |id: &String| node(id).map(|i| (i, points[i][1]));
         Ok(Gate {
             at: at.unwrap_or(0.0),
             nodes: entry.nodes.iter().map(place).collect::<EResult<_>>()?,
-            shear: shear
-                .iter()
-                .map(|id| self.node(id))
-                .collect::<EResult<_>>()?,
+            shear: shear.iter().map(node).collect::<EResult<_>>()?,
         })
     }
 
-    fn check(&self, e: &Execution, known: Option<&[&str]>, spectrum: bool) -> EResult<()> {
+    /// What does not depend on where the loads come from.
+    fn check(&self, e: &Execution) -> EResult<Shape> {
         unique("node", self.nodes.iter().map(|n| &n.0.id))?;
         unique("bar", self.bars.iter().map(|b| &b.0.id))?;
+        unique("tie", self.ties.iter().map(|t| &t.0.id))?;
+        let shape = self.shape(e)?;
+        shape.truss(&vec![0; shape.ties.len()])?;
+        Ok(shape)
+    }
+
+    fn check_strips(
+        &self,
+        e: &Execution,
+        options: &Options,
+        known: Option<&[&str]>,
+        spectrum: bool,
+    ) -> EResult<()> {
+        if !self.demands.is_empty() {
+            return Err(invalid(
+                "`demands` are for `concreteSections`; with a structure, use `strips` and `strength`.",
+            ));
+        }
+        if self.strips.is_empty() || self.strength.is_empty() || self.across.is_none() {
+            return Err(invalid("it needs `strips`, `across`, and `strength`."));
+        }
         unique("strip", self.strips.iter())?;
         for entry in &self.loads {
             unique("node in `loads`:", entry.0.nodes.iter())?;
             unique("node in `shear`:", entry.0.shear.iter())?;
-        }
-        if self.strips.is_empty() || self.strength.is_empty() {
-            return Err(invalid("it needs `strips` and `strength`."));
         }
         for id in &self.strips {
             let strip = e.strips.iter().find(|s| s.id == *id);
@@ -251,27 +629,85 @@ impl TrussInput {
             }
         }
         named(known, &self.strength).map_err(missing)?;
-        let built = self.build()?;
-        if spectrum && built.gates.len() > 1 {
+        if let Some(asked) = self.asked(options)? {
+            asked.validate(known)?;
+        }
+        let shape = self.check(e)?;
+        if shape.gates.is_empty() {
+            return Err(invalid("it needs at least one entry in `loads`."));
+        }
+        if spectrum && shape.gates.len() > 1 {
             return Err(invalid(
-                "with a spectrum it takes one entry in `loads`, because the loads of each one do not act together: use one strip and one truss per story.",
+                "with a spectrum it takes one entry in `loads`, or one plane in `grid`, because the loads of each one do not act together: use one strip and one truss per story.",
             ));
+        }
+        Ok(())
+    }
+
+    fn check_demands(&self, e: &Execution) -> EResult<()> {
+        let apart = self.strips.is_empty() && self.strength.is_empty() && self.across.is_none();
+        if !(apart && self.section.is_none() && self.loads.is_empty()) {
+            return Err(invalid(
+                "`strips`, `across`, `strength`, `section`, and `loads` need a structure: use `concrete_design` with another analysis.",
+            ));
+        }
+        if self.demands.is_empty() {
+            return Err(invalid("it needs `demands`."));
+        }
+        unique("demand", self.demands.iter().map(|d| &d.0.id))?;
+        let shape = self.check(e)?;
+        for Object(demand) in &self.demands {
+            let forces = shape.demand(demand)?;
+            let loaded = |(node, force): &NodeForce| {
+                !shape.supports.contains(node) && force.iter().any(|v| *v != 0.0)
+            };
+            if !forces.iter().any(loaded) {
+                return Err(invalid(format!(
+                    "demand {} has no force outside the supports.",
+                    demand.id
+                )));
+            }
         }
         Ok(())
     }
 }
 
+impl ConcreteInput {
+    fn build(&self, zones: Vec<Zone>) -> Concrete {
+        Concrete {
+            thickness: self.thickness,
+            strut_stress: self.strut_stress,
+            faces: self.faces,
+            zones,
+        }
+    }
+}
+
+/// Trusses of `concrete_design`.
 pub(crate) fn validate(
     e: &Execution,
     options: &Options,
     known: Option<&[&str]>,
     spectrum: bool,
 ) -> EResult<()> {
+    each(options, "concrete_design", |truss| {
+        truss.check_strips(e, options, known, spectrum)
+    })
+}
+
+/// Trusses of `concreteSections`.
+pub(crate) fn validate_alone(e: &Execution, options: &Options) -> EResult<()> {
+    each(options, "concreteSections", |truss| truss.check_demands(e))
+}
+
+fn each(
+    options: &Options,
+    parent: &str,
+    check: impl Fn(&TrussInput) -> EResult<()>,
+) -> EResult<()> {
     unique("truss", options.trusses.iter().map(|t| &t.0.id))?;
     for (i, Object(truss)) in options.trusses.iter().enumerate() {
-        truss
-            .check(e, known, spectrum)
-            .map_err(within(format!("concrete_design.trusses[{i}]")))?;
+        check(truss).map_err(within(format!("{parent}.trusses[{i}]")))?;
     }
     Ok(())
 }

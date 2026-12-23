@@ -356,7 +356,8 @@ class Results:
 
     @property
     def concrete_trusses(self) -> list[ConcreteTruss]:
-        """Bielas y tirantes de Structure.concrete_design, uno por celosía y banda."""
+        """Bielas y tirantes: uno por celosía y banda de Structure.concrete_design, o uno por
+        celosía y demanda de concreteSections."""
         self.assert_current()
         items = self._data.get("concrete_trusses", [])
         return [ConcreteTruss(item, self._scale) for item in items]

@@ -677,14 +677,33 @@ class ConcreteDesign(unittest.TestCase):
         """Muro bajo del ejemplo: tirante del borde por momentos en el pie de la biela."""
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-trusses.json").read_text()))
-        (low,) = found.concrete_trusses
+        low, drawn = found.concrete_trusses
         self.assertEqual((low.truss, low.strip, low.source), ("low", "wall", "0.9D+E"))
         tie = (400e3 * 3 + 200e3 * 1.5) / 3.6 - 0.9 * 250e3 / 2
         self.assertAlmostEqual(low.bars["edge-l0"][0], tie, delta=1e-3)
         self.assertAlmostEqual(low.bars["edge-l0"][1], tie / 400e3)
         self.assertAlmostEqual(low.utilization, 500 / 650)
-        for value, expected in zip(low.force, (-225e3, 600e3, -1500e3)):
+        for value, expected in zip(low.force or (), (-225e3, 600e3, -1500e3), strict=True):
             self.assertAlmostEqual(value, expected, delta=1e-3)
+        self.assertEqual((low.nodes, low.points, low.chosen), ({}, {}, None))
+        assert drawn.chosen and drawn.outside
+        self.assertTrue(drawn.chosen.enough and drawn.utilization <= 1)
+        self.assertEqual(set(drawn.chosen.areas), {"edge", "floor"})
+        self.assertEqual(set(drawn.nodes), set(drawn.points))
+        for ends in drawn.bar_nodes.values():
+            self.assertLessEqual(set(ends), set(drawn.nodes))
+        self.assertLess(drawn.outside.shear, 1e-3)
+        (face,) = found.concrete_strips
+        self.assertEqual((face.truss, face.section), ("drawn", "face"))
+
+    def test_trusses_without_structure(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "concrete-sections.json").read_text()))
+        gravity, pull = found.concrete_trusses
+        self.assertEqual((pull.source, pull.strip, pull.force), ("pull", None, None))
+        self.assertAlmostEqual(gravity.bars["top"][0], 200e3, delta=1e-3)
+        assert pull.chosen and pull.outside is None
+        self.assertEqual(pull.chosen.options, {"main": 1})
 
     def test_strip_of_a_beam(self):
         s = engine.Structure(units="kN-m")

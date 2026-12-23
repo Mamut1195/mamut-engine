@@ -53,9 +53,10 @@ const fn may(key: &'static str, kind: Kind) -> Field {
 }
 
 const OPTIONS: &[Field] = &[
-    need("concretes", Tables(CONCRETE)),
+    may("concretes", Tables(CONCRETE)),
     may("steels", Tables(STEEL)),
-    need("sections", Tables(SECTION)),
+    may("sections", Tables(SECTION)),
+    may("trusses", Tables(TRUSS)),
 ];
 const DESIGN: &[Field] = &[
     may("concretes", Tables(CONCRETE)),
@@ -90,30 +91,7 @@ const DESIGN: &[Field] = &[
             may("sway", Rows),
         ]),
     ),
-    may(
-        "trusses",
-        Tables(&[
-            need("id", Text),
-            need("strips", Texts),
-            need("across", Text),
-            need("supports", Texts),
-            need("strength", Texts),
-            need("nodes", Tables(&[need("id", Text), need("at", Numbers)])),
-            need(
-                "bars",
-                Tables(&[
-                    need("id", Text),
-                    need("nodes", Texts),
-                    may("compression", Number),
-                    may("tension", Number),
-                ]),
-            ),
-            need(
-                "loads",
-                Tables(&[need("nodes", Texts), may("shear", Texts)]),
-            ),
-        ]),
-    ),
+    may("trusses", Tables(TRUSS)),
     may(
         "deflections",
         Tables(&[
@@ -140,6 +118,76 @@ const DESIGN: &[Field] = &[
             need(
                 "directions",
                 Tables(&[need("toward", Numbers), may("shear_strength", Number)]),
+            ),
+        ]),
+    ),
+];
+const TRUSS: &[Field] = &[
+    need("id", Text),
+    may("strips", Texts),
+    may("across", Text),
+    may("supports", Texts),
+    may("section", Text),
+    may("strength", Texts),
+    may(
+        "grid",
+        Table(&[
+            may("planes", Numbers),
+            may("columns", Integer),
+            need("size", Numbers),
+            need("edge", Text),
+            need("floor", Text),
+            may("web", Text),
+        ]),
+    ),
+    may(
+        "concrete",
+        Table(&[
+            need("thickness", Number),
+            need("faces", Numbers),
+            need("strut_stress", Number),
+            need("node_stress", Number),
+        ]),
+    ),
+    may(
+        "ties",
+        Tables(&[
+            need("id", Text),
+            need("stress", Number),
+            need("areas", Numbers),
+        ]),
+    ),
+    may(
+        "nodes",
+        Tables(&[
+            need("id", Text),
+            need("at", Numbers),
+            may("size", Numbers),
+            may("stress", Number),
+        ]),
+    ),
+    may(
+        "bars",
+        Tables(&[
+            need("id", Text),
+            need("nodes", Texts),
+            may("compression", Number),
+            may("tension", Number),
+            may("strut", Flag),
+            may("tie", Text),
+        ]),
+    ),
+    may(
+        "loads",
+        Tables(&[need("nodes", Texts), may("shear", Texts)]),
+    ),
+    may(
+        "demands",
+        Tables(&[
+            need("id", Text),
+            need(
+                "forces",
+                Tables(&[need("node", Text), need("force", Numbers)]),
             ),
         ]),
     ),

@@ -753,9 +753,12 @@ wall = struts.Truss(
 wall.strength({"c": (100e3, 0)}).factor  # 4.0
 ```
 
-You give the truss and the strength of each bar, N, with the reductions of your code; `strut_width`
-gives the width of a strut at a node. To take the loads from the analysis instead, see `trusses` in
-7.5. The result is the largest factor of the load for which some
+You give the truss and the strength of each bar, N, with the reductions of your code. With
+`concrete`, the struts take their strength from their width, the faces of the nodes are checked, and
+struts that cross share their concrete. `struts.grid` draws the truss of a rectangular part.
+`concreteSections` does the same from JSON and TOML with `trusses`, which have the fields of 7.5 and
+`demands` instead of strips; it then needs no `concretes` or `sections`. To take the loads from the
+analysis, see `trusses` in 7.5. The result is the largest factor of the load for which some
 set of forces is in equilibrium and exceeds no bar. `fixed` loads, such as gravity, do not grow with
 the factor. For an earthquake, check both senses. Derivation and limits: [ENG-SEC-009](../provenance/ENG-SEC-009.md).
 
@@ -932,9 +935,35 @@ coupling beams, and deep beams. Used alone, it needs no `concretes` or `sections
 - With a spectrum, a truss has one entry in `loads`: use one strip and one truss per story. It joins
   the extremes of axial force, shear, and moment in every way, which is on the safe side.
 
+The engine can also draw the truss, size the struts, and choose the steel:
+
+```toml
+[[concrete_design.trusses]]
+  id = "low"
+  strips = ["wall"]
+  across = "z"
+  strength = ["0.9D+E"]
+  section = "face"         # resists what the truss does not
+  grid = { planes = [1.5, 3], size = [0.4, 0.4], edge = "edge", floor = "floor", web = "floor" }
+  concrete = { thickness = 0.2, faces = [-2, 2], strut_stress = 12e6, node_stress = 14e6 }
+  ties = [{ id = "edge", stress = 350e6, areas = [6e-4, 9e-4, 12e-4] }, { id = "floor", stress = 350e6, areas = [8e-4] }]
+```
+
+- `grid` puts columns of nodes from face to face at the start and at every plane, with struts both
+  ways in each panel. Without `planes` it takes the end of the strip, and without `columns`, those
+  that bring the struts of the first panel closest to 45°. `size` is that of every node, along and
+  across the strip.
+- `concrete` gives the strength of the struts from their width and limits the push on each face of
+  a node. In a truss of your own, give each node its `size`, and `strut = true` to the struts.
+- `ties` have one or several `areas`, m². The engine takes those with least steel that resist every
+  case. `enough: false` in `chosen` means that none does. A bar names its tie in `tie`.
+- `section` resists the torsion and the forces out of the plane, with the axial force, and adds a
+  record to `concrete_strips` with the name of the truss. Give it bars that are not those of
+  `ties`. Without it, `outside` has those forces and `API-W-UNCHECKED-SHEAR` warns.
+
 `concrete_trusses` has, for each truss and strip, the case that loads it most, `utilization`, demand
-over strength, and one set of bar forces that balances it. Torsion and forces out of the plane are
-not compared. [Example](../crates/engine-api/fixtures/input/valid/concrete-trusses.json).
+over strength, and one set of bar forces that balances it, with the use of the nodes if it has
+`concrete`. [Example](../crates/engine-api/fixtures/input/valid/concrete-trusses.json).
 
 In a response spectrum, give the group of a wall that is not parallel to X or Y the same `along` in
 `model.groups`. Otherwise its shear is the bound that the extremes along X and Y give, which can be

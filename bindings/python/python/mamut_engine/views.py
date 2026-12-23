@@ -1218,6 +1218,12 @@ class ConcreteStrip(_Checks[ResultConcrete_strip]):
         return self.data["strip"]
 
     @property
+    def truss(self) -> str | None:
+        """Celosía de la que es la sección: las fuerzas no llevan el cortante y el momento que
+        ella resiste."""
+        return self.data.get("truss")
+
+    @property
     def range(self) -> tuple[float, float] | None:
         """Parte comparada de la longitud, x/L; None es toda."""
         found = self.data.get("range")
@@ -1275,10 +1281,32 @@ class ConcreteWall(_Checks[ResultConcrete_wall]):
         return rows
 
 
-class ConcreteTruss(_View[ResultConcrete_truss]):
-    """Celosía de bielas y tirantes comparada con las cargas de una banda.
+@dataclass(frozen=True)
+class TrussOutside:
+    """Mayores fuerzas de una banda que su celosía no resiste: cortante y momento fuera de su
+    plano, y torsión."""
 
-    Es el caso que más la carga."""
+    shear: float
+    moment: float
+    torsion: float
+
+
+@dataclass(frozen=True)
+class ChosenTies:
+    """Áreas de tirante con menos acero que resisten todo.
+
+    areas: la de cada tirante. options: su lugar en la lista, desde 0. volume: acero de todas
+    las barras. enough: si resisten; cuando ninguna lo hace, son las mayores."""
+
+    areas: dict[str, float]
+    options: dict[str, int]
+    volume: float
+    enough: bool
+
+
+class ConcreteTruss(_View[ResultConcrete_truss]):
+    """Celosía de bielas y tirantes comparada con el caso que más la carga en una banda, o con
+    una demanda de concreteSections."""
 
     __slots__ = ()
 
@@ -1287,12 +1315,13 @@ class ConcreteTruss(_View[ResultConcrete_truss]):
         return self.data["truss"]
 
     @property
-    def strip(self) -> str:
-        return self.data["strip"]
+    def strip(self) -> str | None:
+        """Banda; None sin estructura."""
+        return self.data.get("strip")
 
     @property
     def source(self) -> str:
-        """Caso o combinación."""
+        """Caso o combinación, o demanda sin estructura."""
         return self.data["from"]
 
     @property
@@ -1301,9 +1330,12 @@ class ConcreteTruss(_View[ResultConcrete_truss]):
         return self.data["utilization"]
 
     @property
-    def force(self) -> tuple[float, float, float]:
-        """Axil, cortante y momento (N, V, M) al inicio de la banda."""
-        axial, shear, moment = self.data["force"]
+    def force(self) -> tuple[float, float, float] | None:
+        """Axil, cortante y momento (N, V, M) al inicio de la banda; None sin estructura."""
+        found = self.data.get("force")
+        if found is None:
+            return None
+        axial, shear, moment = found
         return (self._value(axial, "force"), self._value(shear, "force"),
                 self._value(moment, "moment"))
 
@@ -1314,3 +1346,42 @@ class ConcreteTruss(_View[ResultConcrete_truss]):
         Es uno de los repartos que equilibran la demanda; puede haber otros."""
         return {bar["id"]: (self._value(bar["force"], "force"), bar["utilization"])
                 for bar in self.data["bars"]}
+
+    @property
+    def bar_nodes(self) -> dict[str, tuple[str, str]]:
+        """Nudos de cada barra de una celosía propuesta con grid; vacío en las demás."""
+        return {bar["id"]: (bar["nodes"][0], bar["nodes"][1])
+                for bar in self.data["bars"] if "nodes" in bar}
+
+    @property
+    def nodes(self) -> dict[str, float]:
+        """Parte de la resistencia que usa la cara más cargada de cada nudo, si hay concrete."""
+        return {node["id"]: node["utilization"] for node in self.data.get("nodes", [])}
+
+    @property
+    def points(self) -> dict[str, tuple[float, float]]:
+        """Lugar de cada nudo a lo largo y a lo ancho, en una celosía propuesta con grid."""
+        return {node["id"]: (self._value(node["at"][0], "length"),
+                             self._value(node["at"][1], "length"))
+                for node in self.data.get("nodes", []) if "at" in node}
+
+    @property
+    def outside(self) -> TrussOutside | None:
+        """Lo que la celosía no resiste en la banda; None sin estructura."""
+        found = self.data.get("outside")
+        if found is None:
+            return None
+        return TrussOutside(self._value(found["shear"], "force"),
+                            self._value(found["moment"], "moment"),
+                            self._value(found["torsion"], "moment"))
+
+    @property
+    def chosen(self) -> ChosenTies | None:
+        """Áreas elegidas, si algún tirante tiene varias."""
+        found = self.data.get("chosen")
+        if found is None:
+            return None
+        return ChosenTies(
+            {tie["id"]: self._value(tie["area"], "area") for tie in found["ties"]},
+            {tie["id"]: tie["option"] for tie in found["ties"]},
+            self._value(self._value(found["volume"], "area"), "length"), found["enough"])

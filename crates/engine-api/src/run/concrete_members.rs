@@ -28,12 +28,16 @@ struct Demands<'a> {
     service: Vec<Forces<'a>>,
 }
 
-/// Largest shear and torsion without anything to resist them.
+/// Forces without anything to resist them.
 struct Unchecked {
     place: String,
-    section: String,
-    forces: [f64; 3],
+    /// The largest of them.
+    size: f64,
+    forces: String,
 }
+
+/// Forces smaller than this part of the largest one are what rounding leaves.
+const ROUNDING: f64 = 1e-6;
 
 /// The largest of a value and its record.
 #[derive(Default)]
@@ -100,7 +104,7 @@ pub(super) fn execute(
         built.push(chosen.parts);
     }
     let walls = walls::execute(e, options, cancel, document, &mut unchecked)?;
-    let carried = trusses::execute(e, options, cancel, document)?;
+    let carried = trusses::execute(e, options, cancel, document, &mut strips, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
     let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
@@ -359,33 +363,34 @@ fn left_out(
     let left = record.get("unresisted")?;
     let number = |v: &Value| v.as_f64().unwrap_or(0.0);
     let forces = [&left["shear"][0], &left["shear"][1], &left["torsion"]].map(number);
+    let [vy, vz, torsion] = forces;
+    let above = forces.iter().any(|v| *v > ROUNDING * size(demands));
+    above.then(|| Unchecked {
+        place: format!("{place}, section {}", asked.section.id),
+        size: forces.iter().fold(0.0, |m: f64, v| m.max(*v)),
+        forces: format!("Vy {vy:.4e} N, Vz {vz:.4e} N, T {torsion:.4e} N·m"),
+    })
+}
+
+/// Largest value among the forces of strength.
+fn size(demands: &Demands<'_>) -> f64 {
     let all = demands.strength.iter().flat_map(|f| {
         let bending = f.bending.iter().flatten().copied();
         bending.chain(f.shear).chain([f.torsion])
     });
-    let largest = all.fold(0.0, |m: f64, v| m.max(v.abs()));
-    forces
-        .iter()
-        .any(|v| *v > 1e-6 * largest)
-        .then(|| Unchecked {
-            place,
-            section: asked.section.id.clone(),
-            forces,
-        })
+    all.fold(0.0, |m: f64, v| m.max(v.abs()))
 }
 
 /// One warning for all the checks, with the one that leaves out most.
 fn warn(document: &mut Value, unchecked: &[Unchecked]) {
-    let size = |u: &Unchecked| u.forces.iter().fold(0.0, |m: f64, v| m.max(*v));
-    let Some(worst) = unchecked.iter().max_by(|a, b| size(a).total_cmp(&size(b))) else {
+    let Some(worst) = unchecked.iter().max_by(|a, b| a.size.total_cmp(&b.size)) else {
         return;
     };
-    let [vy, vz, torsion] = worst.forces;
     let message = format!(
-        "{} checks of concrete_design have shear or torsion that nothing in their section resists, so it is not checked. Worst: {}, section {}, Vy {vy:.4e} N, Vz {vz:.4e} N, T {torsion:.4e} N·m.",
+        "{} checks of concrete_design have forces that nothing in them resists, so they are not checked. Worst: {}, {}.",
         unchecked.len(),
         worst.place,
-        worst.section
+        worst.forces
     );
     push_warning(document, "API-W-UNCHECKED-SHEAR", message);
 }

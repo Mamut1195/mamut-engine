@@ -207,6 +207,23 @@ class PartsTest(unittest.TestCase):
         self.assertIsNone(wall.strength({"c": (1, 0)}, fixed={"c": (0, 60)}))
         with self.assertRaises(ValueError):
             wall.strength({"e": (1, 0)})
+        # Biela de 3 por 3,6 m: manda la cara del nudo, de 0,2 por 0,4 m.
+        zone = struts.Zone((0.4, 0.4), 8e6)
+        low = struts.Truss(
+            nodes={"a": (0, -1.8), "b": (0, 1.8), "c": (3, -1.8)},
+            bars={"edge": struts.tie("a", "c", 1e9), "strut": struts.strut("b", "c")},
+            supports={"a": (True, True), "b": (True, True)},
+            concrete=struts.Concrete(0.2, 50e6, (-2, 2), {n: zone for n in "abc"}),
+        )
+        found = low.strength({"c": (0, 1)})
+        self.close(found.factor, 640e3)
+        self.close(found.faces["c"], 1)
+        drawn = struts.grid([3], faces=(-2, 2), node=(0.4, 0.4), thickness=0.2,
+                            strut_stress=50e6, node_stress=8e6, edge=1e9, floor=1e9)
+        self.assertEqual(drawn.nodes["node1.1"], (3, 1.8))
+        self.close(drawn.strength({"node0.1": (0, 1)}).factor, 640e3)
+        with self.assertRaises(ValueError):
+            struts.Truss(low.nodes, low.bars, low.supports).strength({"c": (0, 1)})
         self.close(struts.strut_width(bearing=0.4, tie_height=0.2, angle=math.pi / 6),
                    0.2 + 0.1 * math.sqrt(3))
 

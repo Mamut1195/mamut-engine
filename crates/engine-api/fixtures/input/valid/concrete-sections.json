@@ -424,6 +424,116 @@
               }
             ]
           }
+        ],
+        "trusses": [
+          {
+            "id": "corbel",
+            "supports": [
+              "foot",
+              "anchor"
+            ],
+            "concrete": {
+              "thickness": 0.4,
+              "faces": [
+                0,
+                0.6
+              ],
+              "strut_stress": 10000000,
+              "node_stress": 12000000
+            },
+            "nodes": [
+              {
+                "id": "foot",
+                "at": [
+                  0,
+                  0.075
+                ],
+                "size": [
+                  0.15,
+                  0.15
+                ]
+              },
+              {
+                "id": "anchor",
+                "at": [
+                  0,
+                  0.525
+                ],
+                "size": [
+                  0.15,
+                  0.15
+                ],
+                "stress": 10000000
+              },
+              {
+                "id": "load",
+                "at": [
+                  0.45,
+                  0.525
+                ],
+                "size": [
+                  0.15,
+                  0.15
+                ],
+                "stress": 10000000
+              }
+            ],
+            "ties": [
+              {
+                "id": "main",
+                "stress": 350000000,
+                "areas": [
+                  0.0006,
+                  0.001,
+                  0.0014
+                ]
+              }
+            ],
+            "bars": [
+              {
+                "id": "strut",
+                "nodes": [
+                  "foot",
+                  "load"
+                ],
+                "strut": true
+              },
+              {
+                "id": "top",
+                "nodes": [
+                  "anchor",
+                  "load"
+                ],
+                "tie": "main"
+              }
+            ],
+            "demands": [
+              {
+                "id": "gravity",
+                "forces": [
+                  {
+                    "node": "load",
+                    "force": [
+                      0,
+                      -200000
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "pull",
+                "forces": [
+                  {
+                    "node": "load",
+                    "force": [
+                      40000,
+                      -280000
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
         ]
       }
     }
