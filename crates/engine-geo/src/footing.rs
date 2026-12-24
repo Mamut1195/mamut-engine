@@ -47,11 +47,13 @@ use engine_core::math;
 use engine_core::{EResult, EngineError, Real};
 
 mod combined;
+mod extremes;
 mod geometry;
 mod stability;
 mod strap;
 
 pub use combined::{Bending, Column, Combined, Forces, Peak, Section, Side};
+pub use extremes::{largest_in_box, Extreme};
 use geometry::{clip_into, linear, pressed, Moments};
 pub use stability::{sliding, EdgeMoments, Friction, Sliding, SlidingInput, Uplift};
 pub use strap::{Strap, StrapFailure, StrapFooting};
