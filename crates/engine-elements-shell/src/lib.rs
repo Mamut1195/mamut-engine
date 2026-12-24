@@ -1,6 +1,7 @@
-//! Elastic four-node shell for walls and slabs, with six DOFs per node.
+//! Elastic shells for walls and slabs, with six DOFs per node: [`Shell`] has four nodes and
+//! [`Triangle`] three.
 //!
-//! Flat element on the mean plane of its nodes, thin or moderately thick:
+//! [`Shell`] is a flat element on the mean plane of its nodes, thin or moderately thick:
 //! - membrane: bilinear displacements plus two incompatible modes per component, so a
 //!   wall one element deep bends without locking;
 //! - normal rotation: tied with modulus G to the rotation of the membrane, including the
@@ -9,12 +10,14 @@
 //!   the midpoints of the sides, so thin plates do not lock;
 //! - nodes out of the mean plane are joined to it by rigid arms along the normal.
 //!
-//! Isotropic, linear, small displacements. Derivation in `provenance/ENG-ELM-008.md`.
+//! Both are isotropic and linear, for small displacements. Derivations in
+//! `provenance/ENG-ELM-008.md` and `provenance/ENG-ELM-012.md`.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 mod geometry;
 mod matrices;
+mod triangle;
 
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad, SurfaceElement,
@@ -24,8 +27,9 @@ use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_linalg::DMat;
 use geometry::Geometry;
 use matrices::{Condensed, Vector};
+pub use triangle::Triangle;
 
-/// Isotropic shell of constant thickness, SI properties.
+/// Isotropic four-node shell of constant thickness, SI properties.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shell {
     e: Real,

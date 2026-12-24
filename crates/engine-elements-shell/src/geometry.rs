@@ -62,14 +62,7 @@ impl Geometry {
         }
         let z = unit(normal);
         let side = std::array::from_fn(|i| b[i] + c[i] - a[i] - d[i]);
-        let x = axis.unwrap_or(side);
-        let out = dot(x, z);
-        let x: [Real; 3] = std::array::from_fn(|i| x[i] - out * z[i]);
-        if norm(x) <= 1e-6 * norm(axis.unwrap_or(side)) || norm(x) == 0.0 {
-            return Err(invalid("Shell: the local axis is normal to the shell."));
-        }
-        let x = unit(x);
-        let axes = [x, cross(z, x), z];
+        let axes = frame(z, axis.unwrap_or(side))?;
         let center: [Real; 3] = std::array::from_fn(|i| (a[i] + b[i] + c[i] + d[i]) / 4.0);
         let local = [a, b, c, d].map(|p| axes.map(|e| dot(e, sub(p, center))));
         let g = Self {
@@ -208,20 +201,30 @@ impl Geometry {
     }
 }
 
-fn dot(a: [Real; 3], b: [Real; 3]) -> Real {
+/// Axes of a surface of normal `z`, with x along the projection of `direction` on it.
+pub(crate) fn frame(z: [Real; 3], direction: [Real; 3]) -> EResult<[[Real; 3]; 3]> {
+    let out = dot(direction, z);
+    let x: [Real; 3] = std::array::from_fn(|i| direction[i] - out * z[i]);
+    if norm(x) <= 1e-6 * norm(direction) || norm(x) == 0.0 {
+        return Err(invalid("Shell: the local axis is normal to the shell."));
+    }
+    let x = unit(x);
+    Ok([x, cross(z, x), z])
+}
+pub(crate) fn dot(a: [Real; 3], b: [Real; 3]) -> Real {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-fn cross(a: [Real; 3], b: [Real; 3]) -> [Real; 3] {
+pub(crate) fn cross(a: [Real; 3], b: [Real; 3]) -> [Real; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     ]
 }
-fn norm(a: [Real; 3]) -> Real {
+pub(crate) fn norm(a: [Real; 3]) -> Real {
     math::hypot(math::hypot(a[0], a[1]), a[2])
 }
-fn unit(a: [Real; 3]) -> [Real; 3] {
+pub(crate) fn unit(a: [Real; 3]) -> [Real; 3] {
     let n = norm(a);
     a.map(|v| v / n)
 }

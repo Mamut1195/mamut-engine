@@ -79,8 +79,8 @@ fn rows(p: &Point, center: &Point, sides: &[Vector; 4]) -> Rows {
     Rows { nodal, modes }
 }
 
-/// Elastic moduli per area, symmetric 9×9 in the order of [`Rows`].
-fn moduli(shell: &Shell) -> [[Real; 9]; 9] {
+/// Elastic moduli per area, symmetric 9×9: membrane, bending, shear, and normal rotation.
+pub(crate) fn moduli(shell: &Shell) -> [[Real; 9]; 9] {
     let (t, nu) = (shell.thickness, shell.nu);
     let plane = shell.e / (1.0 - nu * nu);
     let shear = shell.e / (2.0 * (1.0 + nu));
@@ -241,13 +241,16 @@ pub(crate) fn mass(shell: &Shell, g: &Geometry, kind: MassKind) -> Matrix {
     }
 }
 
-fn dot(a: &[Real], b: &[Real]) -> Real {
+pub(crate) fn dot(a: &[Real], b: &[Real]) -> Real {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-/// Solves the 4×4 positive definite system of the modes by elimination.
-fn solve(mut a: [[Real; 4]; 4], mut b: [Vector; 4]) -> EResult<[Vector; 4]> {
-    for k in 0..4 {
+/// Solves the positive definite system of the N internal modes by elimination.
+pub(crate) fn solve<const N: usize, const C: usize>(
+    mut a: [[Real; N]; N],
+    mut b: [[Real; C]; N],
+) -> EResult<[[Real; C]; N]> {
+    for k in 0..N {
         let pivot = a[k][k];
         if pivot <= 0.0 || !pivot.is_finite() {
             return Err(EngineError::new(
@@ -255,7 +258,7 @@ fn solve(mut a: [[Real; 4]; 4], mut b: [Vector; 4]) -> EResult<[Vector; 4]> {
                 "Shell: the stiffness of the internal modes is not positive.",
             ));
         }
-        for i in 0..4 {
+        for i in 0..N {
             if i == k {
                 continue;
             }
