@@ -12,13 +12,15 @@
 //! member into deflections and adds the moments of a slender one. [`capacity`] gives the shear of
 //! members and joints whose neighbors have yielded. [`struts`] gives the
 //! strength of deep parts, such as low walls, as a truss. [`slab`] gives the bars that a slab
-//! needs for its moments and torsion.
+//! needs for its moments and torsion. [`punching`] gives the control perimeter of a column in a
+//! slab or footing and the punching shear stress on it.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
 
 pub mod capacity;
 pub mod member;
+pub mod punching;
 pub mod section;
 pub mod shear;
 pub mod slab;
