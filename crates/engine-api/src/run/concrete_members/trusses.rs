@@ -290,15 +290,6 @@ fn outside<'a>(
     };
     let least = ROUNDING * size(&whole);
     if let Some(slenderness) = input.slenderness() {
-        // It adds nothing at the ends, so they alone would hide it.
-        let mut places = whole.strength.iter().map(|f| f.position);
-        if !places.any(|at| (0.25..=0.75).contains(&at)) {
-            let text = format!(
-                "strip {strip}: `slenderness` of truss {} needs a position between 0.25 and 0.75.",
-                input.id
-            );
-            return Err(EngineError::new("ENG-E-0010", text).into());
-        }
         slenderness::bend(&slenderness, length, &mut whole.strength).map_err(within(format!(
             "In truss {}, strip {strip}, {name}",
             input.id

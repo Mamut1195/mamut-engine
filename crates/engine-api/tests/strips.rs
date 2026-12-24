@@ -361,6 +361,7 @@ fn the_design_reads_a_strip_as_a_member() {
             from: [0.0; 3],
             to: [3.0, 0.0, 0.0],
             orientation: Some([0.0, 1.0, 0.0]),
+            positions: vec![0.0, 0.5, 1.0],
             ..Strip::default()
         },
     );
@@ -430,6 +431,7 @@ fn the_design_reads_a_strip_as_a_member() {
         (json!({"positions": [0.5, 0.2]}), "increasing order"),
         (json!({"to": [9.0, 0.0, 0.0]}), "none of its parts crosses"),
         (json!({"positions": [0.0, 0.5]}), "positions 0 and 1"),
+        (json!({"positions": [0.0, 1.0]}), "between 0.25 and 0.75"),
         (json!({"id": "other"}), "strip first is missing"),
     ] {
         let mut wrong = document.clone();

@@ -1,11 +1,16 @@
 //! Moments that a slender member adds between its ends.
 use super::forces::{diagram, Forces};
 use crate::concrete_members::Slenderness;
-use engine_core::EResult;
+use engine_core::{EResult, EngineError};
 use engine_design::member::{slender_moments, Slender};
 
 /// Adds them to the forces of one case or combination, which cover the whole member.
 pub(super) fn bend(input: &Slenderness, length: f64, found: &mut [Forces<'_>]) -> EResult<()> {
+    // It adds nothing at the ends, so they alone would hide it.
+    if !found.iter().any(|f| (0.25..=0.75).contains(&f.position)) {
+        let text = "`slenderness` needs a position between 0.25 and 0.75.";
+        return Err(EngineError::new("ENG-E-0010", text));
+    }
     let factors = input.length_factors.unwrap_or([1.0; 2]);
     let member = |axis: usize, axial: f64| Slender {
         length,
