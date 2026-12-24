@@ -10,11 +10,15 @@ use crate::concrete_sections::{unique, within, Options};
 use crate::extensions::optional;
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
-use engine_design::struts::{Concrete, Grid, NodeForce, Part, Truss, TrussBar, Zone};
+use engine_design::struts::{Concrete, Grid, Layout, NodeForce, Part, Truss, TrussBar, Zone};
 use serde::Deserialize;
 
 /// Most ways of taking one area for each tie.
 const MAX_CHOICES: usize = 1000;
+
+/// Sizes that a node can take when the engine chooses it: this many per meter, and how many.
+const SIZES_PER_METER: usize = 20;
+const MAX_SIZES: usize = 40;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,7 +46,8 @@ pub(crate) struct TrussInput {
     concrete: Option<Object<ConcreteInput>>,
     #[serde(default)]
     ties: Vec<Object<TieInput>>,
-    /// Section that resists what the truss does not: forces out of its plane and torsion.
+    /// The whole section, which resists what the truss does not: forces out of its plane and
+    /// torsion. The shares of both add up, so they can have the same bars.
     #[serde(default, deserialize_with = "optional")]
     pub section: Option<String>,
     /// Cases and combinations that load it.
@@ -110,8 +115,12 @@ struct GridInput {
     planes: Vec<f64>,
     #[serde(default, deserialize_with = "optional")]
     columns: Option<usize>,
-    /// Sides of every node along and across the strip, m.
-    size: [f64; 2],
+    /// Sides of every node along and across the strip, m. Without it the engine chooses them.
+    #[serde(default, deserialize_with = "optional")]
+    size: Option<[f64; 2]>,
+    /// Largest area of a tie over that of the concrete that it grips; instead of `size`.
+    #[serde(default, deserialize_with = "optional")]
+    steel_ratio: Option<f64>,
     /// Entries of `ties` of the bars at the faces, at each plane, and between the faces.
     edge: String,
     floor: String,
@@ -273,6 +282,19 @@ pub(crate) struct Shape {
     pub gates: Vec<Gate>,
     /// Whether a grid drew it, so the results tell where everything is.
     pub drawn: bool,
+    /// Side of its nodes, if the engine chooses it.
+    pub size: Option<f64>,
+    /// Largest area of a tie that fits in the nodes.
+    largest_area: f64,
+}
+
+/// What a grid needs besides its input.
+struct Drawing<'a> {
+    grid: &'a GridInput,
+    concrete: &'a ConcreteInput,
+    planes: &'a [f64],
+    columns: Option<usize>,
+    size: [f64; 2],
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
@@ -312,9 +334,15 @@ impl Shape {
         })
     }
 
-    /// Whether some tie has more than one area.
+    /// Whether the nodes hold the area of every tie.
+    pub fn fits(&self, choice: &[usize]) -> bool {
+        let mut ties = self.ties.iter().zip(choice);
+        ties.all(|(tie, taken)| tie.length == 0.0 || tie.areas[*taken].1 <= self.largest_area)
+    }
+
+    /// Whether the engine chooses its nodes or the area of some tie.
     pub fn chooses(&self) -> bool {
-        self.ties.iter().any(|t| t.areas.len() > 1)
+        self.size.is_some() || self.ties.iter().any(|t| t.areas.len() > 1)
     }
 
     /// Volume of steel in the ties, m³.
@@ -356,17 +384,84 @@ impl TrussInput {
         let Some(id) = &self.section else {
             return Ok(None);
         };
+        let section = options.section(id)?;
         Ok(Some(Asked {
-            section: options.section(id)?,
+            section,
             strength: &self.strength,
             service: &[],
-            shear_tension: false,
+            shear_tension: section.strength.is_some() && section.shear.is_some(),
             slenderness: None,
         }))
     }
 
-    /// Resolves names, draws the grid, and sizes the struts. `e` gives the length of the strips.
-    pub fn shape(&self, e: &Execution) -> EResult<Shape> {
+    /// The truss, once for each size that its nodes can take, from the least one. `e` gives the
+    /// length of the strips.
+    pub fn shapes(&self, e: &Execution) -> EResult<Vec<Shape>> {
+        let Some(Object(grid)) = &self.grid else {
+            return Ok(vec![self.shape(None)?]);
+        };
+        let Some(Object(concrete)) = &self.concrete else {
+            return Err(invalid("`grid` needs `concrete`."));
+        };
+        let planes = &self.planes(grid, e)?;
+        let drawing = |size, columns| Drawing {
+            grid,
+            concrete,
+            planes,
+            columns,
+            size,
+        };
+        let ratio = match (grid.size, grid.steel_ratio) {
+            (Some(size), None) => return Ok(vec![self.shape(Some(&drawing(size, grid.columns)))?]),
+            (None, Some(ratio)) if ratio > 0.0 => ratio,
+            _ => {
+                return Err(invalid(
+                    "`grid` needs `size`, or a positive `steel_ratio` to choose it.",
+                ))
+            }
+        };
+        let side = |i: usize| i as f64 / SIZES_PER_METER as f64;
+        // The columns of the least nodes serve all, so the names do not depend on the size.
+        let columns = drawing([side(1); 2], grid.columns).layout()?.columns;
+        let starts = [0.0].iter().chain(planes);
+        let gaps = starts.zip(planes).map(|(from, to)| to - from);
+        let depth = concrete.faces[1] - concrete.faces[0];
+        let room = gaps.fold(depth / columns as f64, f64::min) * (1.0 + 1e-9);
+        let sizes = (1..=MAX_SIZES).map(side).filter(|size| *size <= room);
+        let shape = |size: f64| {
+            let mut shape = self.shape(Some(&drawing([size; 2], Some(columns))))?;
+            shape.size = Some(size);
+            shape.largest_area = ratio * size * concrete.thickness * (1.0 + 1e-9);
+            Ok(shape)
+        };
+        let shapes = sizes.map(shape).collect::<EResult<Vec<_>>>()?;
+        if shapes.is_empty() {
+            return Err(invalid(format!(
+                "nodes of {} m do not fit in the part: give `size`.",
+                side(1)
+            )));
+        }
+        Ok(shapes)
+    }
+
+    /// Distances of the loaded planes of a grid.
+    fn planes(&self, grid: &GridInput, e: &Execution) -> EResult<Vec<f64>> {
+        if !grid.planes.is_empty() {
+            return Ok(grid.planes.clone());
+        }
+        let own = e.strips.iter().filter(|s| self.strips.contains(&s.id));
+        let lengths: Vec<_> = own.map(|s| s.axis().1).collect();
+        let first = lengths.first().copied().unwrap_or(0.0);
+        if lengths.is_empty() || lengths.iter().any(|l| (l - first).abs() > 1e-6 * first) {
+            return Err(invalid(
+                "`grid` needs `planes`, unless all its strips have the same length.",
+            ));
+        }
+        Ok(vec![first])
+    }
+
+    /// Resolves names, draws the grid, and sizes the struts.
+    fn shape(&self, drawing: Option<&Drawing<'_>>) -> EResult<Shape> {
         let tie = |Object(t): &Object<TieInput>| {
             if t.stress <= 0.0 || t.areas.is_empty() || t.areas.iter().any(|a| *a <= 0.0) {
                 return Err(invalid(format!(
@@ -398,10 +493,12 @@ impl TrussInput {
             supports: Vec::new(),
             concrete: None,
             gates: Vec::new(),
-            drawn: self.grid.is_some(),
+            drawn: drawing.is_some(),
+            size: None,
+            largest_area: f64::INFINITY,
         };
-        match &self.grid {
-            Some(Object(grid)) => self.draw(grid, e, &mut shape)?,
+        match drawing {
+            Some(drawing) => self.draw(drawing, &mut shape)?,
             None => self.read(&mut shape)?,
         }
         for bar in &shape.bars {
@@ -424,35 +521,15 @@ impl TrussInput {
         }
     }
 
-    fn draw(&self, grid: &GridInput, e: &Execution, shape: &mut Shape) -> EResult<()> {
+    fn draw(&self, drawing: &Drawing<'_>, shape: &mut Shape) -> EResult<()> {
         let apart = self.nodes.is_empty() && self.bars.is_empty();
         if !(apart && self.supports.is_empty() && self.loads.is_empty()) {
             return Err(invalid(
                 "`grid` replaces `nodes`, `bars`, `supports`, and `loads`.",
             ));
         }
-        let Some(Object(concrete)) = &self.concrete else {
-            return Err(invalid("`grid` needs `concrete`."));
-        };
-        let mut planes = grid.planes.clone();
-        if planes.is_empty() {
-            let own = e.strips.iter().filter(|s| self.strips.contains(&s.id));
-            let lengths: Vec<_> = own.map(|s| s.axis().1).collect();
-            let first = lengths.first().copied().unwrap_or(0.0);
-            if lengths.is_empty() || lengths.iter().any(|l| (l - first).abs() > 1e-6 * first) {
-                return Err(invalid(
-                    "`grid` needs `planes`, unless all its strips have the same length.",
-                ));
-            }
-            planes.push(first);
-        }
-        let layout = Grid {
-            planes: planes.clone(),
-            faces: concrete.faces,
-            node: grid.size,
-            columns: grid.columns,
-        }
-        .layout()?;
+        let layout = drawing.layout()?;
+        let Drawing { grid, concrete, .. } = drawing;
         let count = layout.columns;
         let edge = self.tie(&grid.edge)?;
         let floor = self.tie(&grid.floor)?;
@@ -462,7 +539,7 @@ impl TrussInput {
             .collect();
         shape.points = layout.nodes;
         shape.supports = (0..count).collect();
-        shape.gates = (planes.iter().enumerate())
+        shape.gates = (drawing.planes.iter().enumerate())
             .map(|(i, at)| {
                 let nodes = (i + 1) * count..(i + 2) * count;
                 Gate {
@@ -473,7 +550,7 @@ impl TrussInput {
             })
             .collect();
         let zone = Zone {
-            size: grid.size,
+            size: drawing.size,
             stress: concrete.node_stress,
         };
         let concrete = concrete.build(vec![zone; shape.points.len()]);
@@ -592,13 +669,15 @@ impl TrussInput {
     }
 
     /// What does not depend on where the loads come from.
-    fn check(&self, e: &Execution) -> EResult<Shape> {
+    fn check(&self, e: &Execution) -> EResult<Vec<Shape>> {
         unique("node", self.nodes.iter().map(|n| &n.0.id))?;
         unique("bar", self.bars.iter().map(|b| &b.0.id))?;
         unique("tie", self.ties.iter().map(|t| &t.0.id))?;
-        let shape = self.shape(e)?;
-        shape.truss(&vec![0; shape.ties.len()])?;
-        Ok(shape)
+        let shapes = self.shapes(e)?;
+        for shape in &shapes {
+            shape.truss(&vec![0; shape.ties.len()])?;
+        }
+        Ok(shapes)
     }
 
     fn check_strips(
@@ -631,8 +710,13 @@ impl TrussInput {
         named(known, &self.strength).map_err(missing)?;
         if let Some(asked) = self.asked(options)? {
             asked.validate(known)?;
+            if asked.section.has_options() {
+                return Err(invalid(
+                    "its section cannot have options: the engine chooses the areas of `ties` with what the section leaves.",
+                ));
+            }
         }
-        let shape = self.check(e)?;
+        let shape = &self.check(e)?[0];
         if shape.gates.is_empty() {
             return Err(invalid("it needs at least one entry in `loads`."));
         }
@@ -655,7 +739,7 @@ impl TrussInput {
             return Err(invalid("it needs `demands`."));
         }
         unique("demand", self.demands.iter().map(|d| &d.0.id))?;
-        let shape = self.check(e)?;
+        let shape = &self.check(e)?[0];
         for Object(demand) in &self.demands {
             let forces = shape.demand(demand)?;
             let loaded = |(node, force): &NodeForce| {
@@ -669,6 +753,18 @@ impl TrussInput {
             }
         }
         Ok(())
+    }
+}
+
+impl Drawing<'_> {
+    fn layout(&self) -> EResult<Layout> {
+        let grid = Grid {
+            planes: self.planes.to_vec(),
+            faces: self.concrete.faces,
+            node: self.size,
+            columns: self.columns,
+        };
+        grid.layout()
     }
 }
 

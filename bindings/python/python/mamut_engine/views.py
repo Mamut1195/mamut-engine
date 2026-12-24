@@ -1284,11 +1284,14 @@ class ConcreteWall(_Checks[ResultConcrete_wall]):
 @dataclass(frozen=True)
 class TrussOutside:
     """Mayores fuerzas de una banda que su celosía no resiste: cortante y momento fuera de su
-    plano, y torsión."""
+    plano, y torsión.
+
+    utilization: lo que usan de la sección en el caso del registro; None sin sección."""
 
     shear: float
     moment: float
     torsion: float
+    utilization: float | None
 
 
 @dataclass(frozen=True)
@@ -1296,12 +1299,14 @@ class ChosenTies:
     """Áreas de tirante con menos acero que resisten todo.
 
     areas: la de cada tirante. options: su lugar en la lista, desde 0. volume: acero de todas
-    las barras. enough: si resisten; cuando ninguna lo hace, son las mayores."""
+    las barras. enough: si resisten; cuando ninguna lo hace, son las mayores. node_size: lado de
+    los nudos, si lo elige el motor."""
 
     areas: dict[str, float]
     options: dict[str, int]
     volume: float
     enough: bool
+    node_size: float | None
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):
@@ -1326,7 +1331,7 @@ class ConcreteTruss(_View[ResultConcrete_truss]):
 
     @property
     def utilization(self) -> float:
-        """Demanda entre resistencia: hasta 1 resiste."""
+        """Demanda entre resistencia, con lo que usa la sección: hasta 1 resiste."""
         return self.data["utilization"]
 
     @property
@@ -1373,15 +1378,16 @@ class ConcreteTruss(_View[ResultConcrete_truss]):
             return None
         return TrussOutside(self._value(found["shear"], "force"),
                             self._value(found["moment"], "moment"),
-                            self._value(found["torsion"], "moment"))
+                            self._value(found["torsion"], "moment"), found.get("utilization"))
 
     @property
     def chosen(self) -> ChosenTies | None:
-        """Áreas elegidas, si algún tirante tiene varias."""
+        """Áreas elegidas, si algún tirante tiene varias o el motor elige los nudos."""
         found = self.data.get("chosen")
         if found is None:
             return None
         return ChosenTies(
             {tie["id"]: self._value(tie["area"], "area") for tie in found["ties"]},
             {tie["id"]: tie["option"] for tie in found["ties"]},
-            self._value(self._value(found["volume"], "area"), "length"), found["enough"])
+            self._value(self._value(found["volume"], "area"), "length"), found["enough"],
+            self._value(found["node_size"], "length") if "node_size" in found else None)

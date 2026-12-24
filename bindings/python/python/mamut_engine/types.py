@@ -1936,12 +1936,13 @@ class InputTruss_bar(InputTruss_barRequired, total=False):
 
 class InputTruss_gridRequired(TypedDict):
     """Campos obligatorios."""
-    size: list[float]
     edge: str
     floor: str
 
 class InputTruss_grid(InputTruss_gridRequired, total=False):
     """Dato de concrete_design, en SI."""
+    size: list[float]
+    steel_ratio: float
     planes: list[float]
     columns: int
     web: str
@@ -2024,11 +2025,15 @@ class ResultTruss_node_use(ResultTruss_node_useRequired, total=False):
     at: list[float]
 
 
-class ResultTruss_outside(TypedDict):
-    """Resultado de una celosía, en SI."""
+class ResultTruss_outsideRequired(TypedDict):
+    """Campos obligatorios."""
     shear: float
     moment: float
     torsion: float
+
+class ResultTruss_outside(ResultTruss_outsideRequired, total=False):
+    """Resultado de una celosía, en SI."""
+    utilization: float
 
 
 class ResultChosen_tie(TypedDict):
@@ -2038,11 +2043,15 @@ class ResultChosen_tie(TypedDict):
     area: float
 
 
-class ResultChosen_ties(TypedDict):
-    """Resultado de una celosía, en SI."""
+class ResultChosen_tiesRequired(TypedDict):
+    """Campos obligatorios."""
     ties: list[ResultChosen_tie]
     volume: float
     enough: bool
+
+class ResultChosen_ties(ResultChosen_tiesRequired, total=False):
+    """Resultado de una celosía, en SI."""
+    node_size: float
 
 
 ResultConcrete_trussRequired = TypedDict("ResultConcrete_trussRequired", {"truss": "str", "from": "str", "utilization": "float", "bars": "list[ResultTruss_bar_force]"})

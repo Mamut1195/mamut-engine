@@ -584,7 +584,8 @@ pub struct ConcreteTruss {
     pub strip: Option<String>,
     /// Case or combination, or demand without a structure.
     pub from: String,
-    /// Demand over strength: up to 1 the truss resists.
+    /// Demand over strength, with what the forces out of the plane and the torsion use of the
+    /// section: up to 1 the part resists.
     pub utilization: f64,
     /// `[N, V, M]` at the start of the strip.
     #[serde(default)]
@@ -597,7 +598,7 @@ pub struct ConcreteTruss {
     /// What the truss does not resist in a strip.
     #[serde(default)]
     pub outside: Option<TrussOutside>,
-    /// Areas taken, when a tie has several.
+    /// Areas taken, when a tie has several or the engine chooses the nodes.
     #[serde(default)]
     pub chosen: Option<ChosenTies>,
 }
@@ -623,6 +624,9 @@ pub struct TrussOutside {
     pub moment: f64,
     /// Torsion.
     pub torsion: f64,
+    /// What they use of the section in the case of the record; `None` without a section.
+    #[serde(default)]
+    pub utilization: Option<f64>,
 }
 
 /// Areas of the ties with least steel that resist every demand.
@@ -634,6 +638,9 @@ pub struct ChosenTies {
     pub volume: f64,
     /// Whether they resist; if not, they are the largest ones.
     pub enough: bool,
+    /// Side of the nodes, when the engine chooses it.
+    #[serde(default)]
+    pub node_size: Option<f64>,
 }
 
 /// Area taken for a tie.
@@ -1520,6 +1527,9 @@ impl Results {
                     tie.area = scale.area.from_si(tie.area);
                 }
                 chosen.volume = scale.length.from_si(scale.area.from_si(chosen.volume));
+                if let Some(size) = &mut chosen.node_size {
+                    *size = scale.length.from_si(*size);
+                }
             }
             if let Some(outside) = &mut truss.outside {
                 outside.shear = scale.force.from_si(outside.shear);

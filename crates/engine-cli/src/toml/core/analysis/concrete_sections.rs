@@ -134,7 +134,8 @@ const TRUSS: &[Field] = &[
         Table(&[
             may("planes", Numbers),
             may("columns", Integer),
-            need("size", Numbers),
+            may("size", Numbers),
+            may("steel_ratio", Number),
             need("edge", Text),
             need("floor", Text),
             may("web", Text),

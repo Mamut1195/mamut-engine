@@ -1192,10 +1192,7 @@
             1.5,
             3
           ],
-          "size": [
-            0.4,
-            0.4
-          ],
+          "steel_ratio": 0.02,
           "edge": "edge",
           "floor": "floor",
           "web": "floor"

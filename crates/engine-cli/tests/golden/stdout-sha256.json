@@ -197,8 +197,8 @@
     },
     {
       "name": "input-concrete-trusses-run",
-      "bytes": 57216,
-      "sha256": "0882709717e8f998faf57f5c0273c33aa8681847d0fa57af9c7a5884c631b9c7"
+      "bytes": 58191,
+      "sha256": "a3cdf8ef5c86521f8a56e9c44ad257860924d311eb8e9a8eb4dd61795a684b22"
     },
     {
       "name": "input-concrete-trusses-validate",

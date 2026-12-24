@@ -962,7 +962,7 @@ The engine can also draw the truss, size the struts, and choose the steel:
   across = "z"
   strength = ["0.9D+E"]
   section = "face"         # resists what the truss does not
-  grid = { planes = [1.5, 3], size = [0.4, 0.4], edge = "edge", floor = "floor", web = "floor" }
+  grid = { planes = [1.5, 3], steel_ratio = 0.02, edge = "edge", floor = "floor", web = "floor" }
   concrete = { thickness = 0.2, faces = [-2, 2], strut_stress = 12e6, node_stress = 14e6 }
   ties = [{ id = "edge", stress = 350e6, areas = [6e-4, 9e-4, 12e-4] }, { id = "floor", stress = 350e6, areas = [8e-4] }]
 ```
@@ -971,13 +971,21 @@ The engine can also draw the truss, size the struts, and choose the steel:
   ways in each panel. Without `planes` it takes the end of the strip, and without `columns`, those
   that bring the struts of the first panel closest to 45°. `size` is that of every node, along and
   across the strip.
+- `steel_ratio`, instead of `size`, lets the engine choose square nodes, every 5 cm: with the least
+  steel that resists, the least node. It is the largest area of a tie over that of the concrete
+  around it, the side of the node by the thickness: with 0.02, a tie of 800 mm² in a wall of 0.2 m
+  needs nodes of 0.2 m. `chosen.node_size` has the result.
 - `concrete` gives the strength of the struts from their width and limits the push on each face of
   a node. In a truss of your own, give each node its `size`, and `strut = true` to the struts.
 - `ties` have one or several `areas`, m². The engine takes those with least steel that resist every
   case. `enough: false` in `chosen` means that none does. A bar names its tie in `tie`.
-- `section` resists the torsion and the forces out of the plane, with the axial force, and adds a
-  record to `concrete_strips` with the name of the truss. Give it bars that are not those of
-  `ties`. Without it, `outside` has those forces and `API-W-UNCHECKED-SHEAR` warns.
+- `section` is the whole section of the wall or beam, with all its bars. It resists the torsion and
+  the forces out of the plane, and adds a record to `concrete_strips` with the name of the truss.
+  The truss and the section can count on the same bars, because their uses add up: if the section
+  uses 0.3, the truss has 0.7 left. `utilization` is the sum, and `outside.utilization` the part of
+  the section. It takes no options: the engine chooses `ties` with what the section leaves.
+- Build the bars of `section` and the areas of `ties`. Bars that are in both are placed once, but a
+  smaller area in `ties` does not let you remove bars from `section`. Without `section`, `outside` has those forces and `API-W-UNCHECKED-SHEAR` warns.
 
 `concrete_trusses` has, for each truss and strip, the case that loads it most, `utilization`, demand
 over strength, and one set of bar forces that balances it, with the use of the nodes if it has
