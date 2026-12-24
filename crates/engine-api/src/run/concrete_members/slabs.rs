@@ -14,7 +14,8 @@ use super::*;
 use crate::concrete_sections::Input;
 use crate::concrete_slabs::{Panel, Slab, Spot};
 use engine_core::math;
-use engine_design::slab::{strip_utilization, Demand, StripStrength};
+pub(super) use engine_design::slab::strip_utilization;
+use engine_design::slab::{Demand, StripStrength};
 
 pub(super) const FACES: [&str; 2] = ["bottom", "top"];
 pub(super) const DIRECTIONS: [&str; 2] = ["along", "across"];
@@ -252,9 +253,8 @@ impl<'a> Run<'a, '_> {
         let whole = math::hypot(shear[0], shear[1]);
         let mut tension = [0.0; 2];
         for ((tension, parts), own) in tension.iter_mut().zip(webs).zip(shear) {
-            if let (Some(web), true) = (&parts.shear, whole > 0.0) {
-                let width = width(parts);
-                let pull = web.usage([0.0, whole * width], 0.0)?.longitudinal / width;
+            if whole > 0.0 {
+                let pull = pull(parts, whole)?;
                 // Bars that are not normal to each other have no such share: each takes all.
                 let share = if self.slab.is_skew() {
                     1.0
@@ -518,6 +518,15 @@ fn required(fronts: &Fronts<'_>, strips: Option<&[StripStrength; 2]>) -> Vec<Val
         }
     }
     all
+}
+
+/// Tension per width that the struts of a shear per width give to the bars; none without a web.
+pub(super) fn pull(parts: &Built, shear: f64) -> Result<f64, EngineError> {
+    let Some(web) = &parts.shear else {
+        return Ok(0.0);
+    };
+    let width = width(parts);
+    Ok(web.usage([0.0, shear * width], 0.0)?.longitudinal / width)
 }
 
 /// Width of a section, across its bars.

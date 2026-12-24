@@ -38,6 +38,13 @@ pub(crate) struct Footing {
     /// From the faces of the column to where the shear is compared, along each side, m.
     #[serde(default)]
     pub shear_distances: [f64; 2],
+    /// Adds the tension of the struts of shear to the bars, there where it is compared.
+    #[serde(default)]
+    pub shear_tension: bool,
+    /// Width centered on the column that has the bars of each direction, across them, m;
+    /// without it, that of the footing.
+    #[serde(default, deserialize_with = "optional")]
+    bands: Option<[f64; 2]>,
     #[serde(default, deserialize_with = "optional")]
     punching: Option<Object<Punching>>,
 }
@@ -66,6 +73,17 @@ impl Footing {
         Ok(match shape(self.size, self.diameter)? {
             Column::Rectangle { size, .. } => size.map(|s| s / 2.0),
             Column::Circle { diameter, .. } => [diameter * FRAC_1_SQRT_2 / 2.0; 2],
+        })
+    }
+
+    /// Width whose bars take the whole moment of each direction, inside the footing.
+    pub fn widths(&self, base: &Base) -> [f64; 2] {
+        let Some(bands) = self.bands else {
+            return [base.size[1], base.size[0]];
+        };
+        [0, 1].map(|i| {
+            let [low, high] = limits(base, 1 - i);
+            high.min(bands[i] / 2.0) - low.max(-bands[i] / 2.0)
         })
     }
 
@@ -116,10 +134,21 @@ impl Footing {
         if distances.into_iter().any(|d| !d.is_finite() || *d < 0.0) {
             return Err(invalid("`shear_distances` cannot be negative."));
         }
+        // The bars of each direction go across the other side of the column.
+        for (band, half) in self.bands.into_iter().flatten().zip([half[1], half[0]]) {
+            if !band.is_finite() || band < 2.0 * half {
+                return Err(invalid("`bands` must be at least as wide as the column."));
+            }
+        }
+        let sections = self.sections(options)?;
+        let sheared = |sections: &[&Input; 2]| sections.iter().all(|s| s.shear.is_some());
+        if self.shear_tension && !sections.as_ref().is_some_and(sheared) {
+            return Err(invalid("`shear_tension` needs `sections` with `shear`."));
+        }
         if !self.service.is_empty() && self.sections.is_none() {
             return Err(invalid("`service` needs `sections`."));
         }
-        for section in self.sections(options)?.into_iter().flatten() {
+        for section in sections.into_iter().flatten() {
             let strength = strip_section(options, section, !self.service.is_empty())?;
             not_turned(section, &strength, base.thickness)?;
         }

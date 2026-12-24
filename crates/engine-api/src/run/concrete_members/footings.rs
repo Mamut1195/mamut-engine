@@ -1,23 +1,94 @@
 //! Footings of `concrete_design`: bending and shear at the faces of the column, and punching,
 //! with the pressure of the ground that balances each case.
-use super::slabs::{resists_shear, shear_strength, strip, width, DIRECTIONS, FACES};
+use super::slabs::{
+    pull, resists_shear, shear_strength, strip, strip_utilization, width, DIRECTIONS, FACES,
+};
 use super::*;
 use crate::concrete_footings::{limits, Footing};
 use crate::concrete_sections::Input;
 use crate::foundations::Footing as Base;
 use crate::run::foundations::{states, State};
 use engine_design::punching::Loads;
+use engine_design::slab::StripStrength;
 use engine_geo::footing::{Line, Plan, Plane};
 
 /// Largest value and the case that gives it.
 type Most<'a> = Option<(f64, &'a str)>;
 
 /// What one direction of bars takes, per unit width.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Demand<'a> {
     /// Largest moment that stretches each face.
     moments: [Most<'a>; 2],
     shear: Most<'a>,
+    /// Where the shear is compared, if it pulls the bars.
+    pulled: Vec<Pulled<'a>>,
+}
+
+/// Moment and shear of one case where the shear is compared, at one side of the column.
+///
+/// At the face of the column the struts fan out from it, and the moment there is all that the
+/// bars take. From there outward the moment falls, and each strut also pulls the bars.
+#[derive(Clone, Copy)]
+struct Pulled<'a> {
+    /// The one that the moment stretches at the face of the column.
+    face: usize,
+    /// Positive if it stretches that face.
+    moment: f64,
+    shear: f64,
+    /// Width of the footing over that of the bars.
+    crowded: f64,
+    from: &'a str,
+}
+
+/// The state that asks most of the bars of a face.
+struct Governing<'a> {
+    from: &'a str,
+    moment: f64,
+    tension: f64,
+    share: f64,
+}
+
+impl<'a> Demand<'a> {
+    /// `None` if nothing stretches the face. `resisted` is what the bars resist without
+    /// tension, and it is positive.
+    fn governing(
+        &self,
+        parts: &Built,
+        strip: &StripStrength,
+        face: usize,
+        resisted: f64,
+    ) -> Result<Option<Governing<'a>>, EngineError> {
+        let Some((moment, from)) = self.moments[face] else {
+            return Ok(None);
+        };
+        let mut most = Governing {
+            from,
+            moment,
+            tension: 0.0,
+            share: moment / resisted,
+        };
+        for at in self.pulled.iter().filter(|p| p.face == face) {
+            let tension = pull(parts, at.shear)? * at.crowded;
+            // The struts go up to the column and press the other face.
+            let mut moments = [f64::MIN; 2];
+            moments[face] = at.moment;
+            let share = strip_utilization(moments, tension, strip)?.unwrap_or(f64::INFINITY);
+            if share > most.share {
+                most = Governing {
+                    from: at.from,
+                    moment: at.moment,
+                    tension,
+                    share,
+                };
+            }
+        }
+        Ok(Some(most))
+    }
+
+    fn is_pulled(&self) -> bool {
+        !self.pulled.is_empty()
+    }
 }
 
 fn take<'a>(most: &mut Most<'a>, value: f64, from: &'a str) {
@@ -85,13 +156,15 @@ fn demands<'a>(
     states: &[State<'a>],
 ) -> Result<[Demand<'a>; 2], EngineError> {
     let half = footing.faces()?;
-    let mut found = [Demand::default(); 2];
+    let bands = footing.widths(base);
+    let mut found = <[Demand<'_>; 2]>::default();
     for state in states {
         let Some(contact) = &state.contact else {
             continue;
         };
         for (i, demand) in found.iter_mut().enumerate() {
             let width = base.size[1 - i];
+            let crowded = width / bands[i];
             for (side, sense) in [(0, -1.0), (1, 1.0)] {
                 let end = limits(base, i)[side] * sense;
                 // Upward force beyond a line at `at` from the node, and its moment about it.
@@ -113,10 +186,23 @@ fn demands<'a>(
                     ])
                 };
                 let [_, moment] = beyond(half[i])?;
-                let [shear, _] = beyond(half[i] + footing.shear_distances[i])?;
+                let [shear, farther] = beyond(half[i] + footing.shear_distances[i])?;
                 let face = usize::from(moment < 0.0);
-                take(&mut demand.moments[face], moment.abs(), state.from);
+                take(
+                    &mut demand.moments[face],
+                    moment.abs() * crowded,
+                    state.from,
+                );
                 take(&mut demand.shear, shear.abs(), state.from);
+                if footing.shear_tension && shear != 0.0 {
+                    demand.pulled.push(Pulled {
+                        face,
+                        moment: if face == 0 { farther } else { -farther } * crowded,
+                        shear: shear.abs(),
+                        crowded,
+                        from: state.from,
+                    });
+                }
             }
         }
     }
@@ -157,24 +243,37 @@ impl Bars<'_> {
                     record["chosen"][*direction] = options.clone();
                 }
             }
-            let strip = built.as_ref().map(|(_, c)| strip(&c.parts, false));
-            let left = strip.transpose()?.map(|s| s.at(0.0).unwrap_or([0.0; 2]));
+            let strip = match &built {
+                Some((_, chosen)) => Some(strip(&chosen.parts, demand.is_pulled())?),
+                None => None,
+            };
             for (face, name) in FACES.iter().enumerate() {
                 let Some((moment, from)) = demand.moments[face] else {
                     continue;
                 };
                 let mut entry =
                     json!({"direction": direction, "face": name, "from": from, "moment": moment});
-                if let (Some(left), Some((section, _))) = (left, &built) {
-                    if left[face] <= 0.0 {
+                if let (Some(strip), Some((section, chosen))) = (&strip, &built) {
+                    let resisted = strip.at(0.0).unwrap_or([0.0; 2])[face];
+                    if resisted <= 0.0 {
                         let text = format!(
                             "footing {}: section {} resists nothing with its {name} face stretched.",
                             footing.footing, section.id
                         );
                         return Err(EngineError::new("ENG-E-0010", text).into());
                     }
-                    entry["resisted"] = json!(left[face]);
-                    entry["utilization"] = json!(moment / left[face]);
+                    entry["resisted"] = json!(resisted);
+                    let most = demand.governing(&chosen.parts, strip, face, resisted)?;
+                    if let Some(most) = most {
+                        entry["from"] = json!(most.from);
+                        entry["moment"] = json!(most.moment);
+                        if most.tension > 0.0 {
+                            entry["tension"] = json!(most.tension);
+                            let left = strip.at(most.tension).map_or(0.0, |r| r[face]);
+                            entry["resisted"] = json!(left.max(0.0));
+                        }
+                        entry["utilization"] = json!(most.share);
+                    }
                 }
                 bending.push(entry);
             }
@@ -249,9 +348,17 @@ impl Bars<'_> {
             self.cancel,
             |parts| resists_shear(parts, value(demand.shear)),
             |parts| {
-                let left = strip(parts, false)?.at(0.0).unwrap_or([0.0; 2]);
-                if (0..2).any(|face| left[face] < value(demand.moments[face])) {
-                    return Ok(false);
+                let strip = strip(parts, demand.is_pulled())?;
+                let left = strip.at(0.0).unwrap_or([0.0; 2]);
+                for (face, left) in left.into_iter().enumerate() {
+                    if left < value(demand.moments[face]) {
+                        return Ok(false);
+                    }
+                    // Here both are zero or the moment is not.
+                    let most = demand.governing(parts, &strip, face, left)?;
+                    if most.is_some_and(|m| m.share > 1.0) {
+                        return Ok(false);
+                    }
                 }
                 for (force, ..) in self.service(parts, i) {
                     if !cracks_fit(asked, parts, force)? {

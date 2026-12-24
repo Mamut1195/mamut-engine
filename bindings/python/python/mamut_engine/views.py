@@ -1577,8 +1577,10 @@ class FootingDistortion:
 
 @dataclass(frozen=True)
 class FootingBending:
-    """Mayor momento por metro en las caras de la columna para las barras de una dirección y
-    una cara. resisted y utilization: None sin sección."""
+    """Momento por metro que más pide a las barras de una dirección y una cara.
+
+    Es el mayor en las caras de la columna, o el de donde se compara el cortante, con la tracción
+    por metro de sus bielas (tension). resisted y utilization: None sin sección."""
 
     direction: Literal["along", "across"]
     face: Literal["bottom", "top"]
@@ -1586,6 +1588,7 @@ class FootingBending:
     source: str
     resisted: float | None = None
     utilization: float | None = None
+    tension: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -1726,7 +1729,9 @@ class ConcreteFooting(_View[ResultConcrete_footing]):
         """Una entrada por dirección y cara que necesita barras."""
         return [FootingBending(b["direction"], b["face"], self._value(b["moment"], "force"),
                                b["from"], self._strength(b.get("resisted"), "force"),
-                               b.get("utilization")) for b in self.data["bending"]]
+                               b.get("utilization"),
+                               self._value(b.get("tension", 0.0), "force_per_length"))
+                for b in self.data["bending"]]
 
     @property
     def shear(self) -> list[FootingShear]:

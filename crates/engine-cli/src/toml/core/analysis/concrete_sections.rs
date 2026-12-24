@@ -92,6 +92,8 @@ const DESIGN: &[Field] = &[
             may("service", Texts),
             may("sections", Texts),
             may("shear_distances", Numbers),
+            may("shear_tension", Flag),
+            may("bands", Numbers),
             may("punching", Table(PUNCHING)),
         ]),
     ),

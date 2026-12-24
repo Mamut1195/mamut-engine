@@ -2250,6 +2250,8 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     service: list[str]
     sections: list[str]
     shear_distances: list[float]
+    shear_tension: bool
+    bands: list[float]
     punching: InputSlab_punching
 
 
@@ -2297,6 +2299,7 @@ ResultFooting_bendingRequired = TypedDict("ResultFooting_bendingRequired", {"dir
 
 class ResultFooting_bending(ResultFooting_bendingRequired, total=False):
     """Resultado de una zapata, en SI."""
+    tension: float
     resisted: float
     utilization: float
 

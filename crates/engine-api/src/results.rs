@@ -933,7 +933,7 @@ pub struct ConcreteFooting {
     pub unstable: Vec<String>,
 }
 
-/// Moment of a [`ConcreteFooting`], per width.
+/// Moment of a [`ConcreteFooting`], per width of its bars.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct FootingBending {
     /// `along` or `across`: that of the bars.
@@ -942,9 +942,12 @@ pub struct FootingBending {
     pub face: String,
     /// Case or combination.
     pub from: String,
-    /// Mean over the width of the footing.
+    /// Mean over the width that has the bars.
     pub moment: f64,
-    /// By the section of that direction.
+    /// That the struts of shear give to the bars there, with `shear_tension`.
+    #[serde(default)]
+    pub tension: f64,
+    /// By the section of that direction, with that tension.
     #[serde(default)]
     pub resisted: Option<f64>,
     /// Demand over strength: up to 1 it resists.
@@ -1715,6 +1718,7 @@ impl Scale {
         // A moment per length is a force.
         for b in &mut footing.bending {
             b.moment = self.force.from_si(b.moment);
+            b.tension = self.per_length.from_si(b.tension);
             b.resisted = b.resisted.map(|v| self.force.from_si(v));
         }
         for s in &mut footing.shear {

@@ -1152,7 +1152,12 @@ worst case of each check:
 - The weight of the footing and the water do not bend it when they press the ground evenly.
 - The pressure inside a perimeter of punching is taken off. A perimeter that goes beyond every side
   does not punch.
-- The shear does not add tension to the bars.
+- `shear_tension = true` adds to the bars the tension of the struts of shear, at `shear_distances` from
+  the column. At its faces the struts fan out and the moment is enough. If that distance is at least half
+  the lever arm times the cotangent of the struts, the moment at the face always governs. With `plain`
+  there is no truss and it adds nothing.
+- `bands = [2.0, 1.2]` puts the bars of each direction in a width centered on the column, across them, and
+  they take the whole moment of the footing. Without it they are spread over the whole width.
 
 [Example](../crates/engine-api/fixtures/input/valid/foundations.json). Derivation and limits:
 [ENG-GEO-010](../provenance/ENG-GEO-010.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),

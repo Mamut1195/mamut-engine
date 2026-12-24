@@ -442,6 +442,73 @@ fn wrong_foundations_say_what_is_wrong() {
     s.concrete_design(design(json!({})));
     let error = s.static_linear().unwrap_err().to_string();
     assert!(error.contains("needs those of `foundations`"), "{error}");
+    s.foundations(json!({"footings": [footing(json!({}))]}));
+    for (change, text) in [
+        (json!({"bands": [0.2, 0.9]}), "`bands`"),
+        (
+            json!({"shear_tension": true, "sections": null}),
+            "`shear_tension`",
+        ),
+    ] {
+        let mut design = design(change);
+        let one = design["footings"][0].as_object_mut().unwrap();
+        one.retain(|_, value| !value.is_null());
+        s.concrete_design(design);
+        let error = s.static_linear().unwrap_err().to_string();
+        assert!(error.contains(text), "{error}");
+    }
+}
+
+#[test]
+fn the_struts_pull_the_bars_away_from_the_column() {
+    let bars = 4e-4;
+    let run = |change: Value| {
+        let mut one = design(change);
+        let section = &mut one["sections"][0];
+        section["bars"][0] = json!({"steel": "s", "area": bars, "layout": {"kind": "points",
+            "points": [[-0.375, -0.18], [-0.125, -0.18], [0.125, -0.18], [0.375, -0.18]]}});
+        section["webs"] = json!([{"id": "w", "width": 1.0, "lever_arm": 0.36, "concrete": 0,
+            "strut_stress": 12e6, "strut_cot": 1.5,
+            "stirrups": {"area": 1e-4, "legs": 4, "spacing": 0.2, "strength": 4e8}}]);
+        section["shear"] = json!({"z": "w"});
+        let mut s = columns(
+            UnitSystem::KilonewtonMeter,
+            &[([0.0; 2], [0.0, 0.0, -DOWN])],
+        );
+        let ground = json!({"footings": [footing(json!({}))]});
+        let results = solve(&mut s, ground, Some(one));
+        results.concrete_footings[0].bending[0].clone()
+    };
+    // The block and the bars balance the tension, and give the moment about mid depth.
+    let left = |tension: f64| {
+        let pull = 4.0 * bars * 4e8;
+        let press = pull - tension;
+        pull * 0.18 + press * (0.25 - press / 20e6 / 2.0)
+    };
+    let mean = DOWN / 5.0;
+    let face = mean * 1.05 * 1.05 / 2.0;
+
+    // Compared at the face itself, the shear there pulls too.
+    let at_face = run(json!({"shear_tension": true, "shear_distances": [0, 0]}));
+    let tension = 1.5 * mean * 1.05;
+    near(at_face.moment, face / 1e3);
+    near(at_face.tension, tension / 1e3);
+    let share = at_face.utilization.unwrap();
+    // The engine joins 16 points of this curve with lines below it.
+    let exact = face / share / left(tension / share);
+    assert!((0.995..=1.0 + 1e-9).contains(&exact), "{exact}");
+    assert!(share > 1.1 * face / left(0.0));
+
+    // Farther than 0.36·1.5/2 = 0.27 m, what it adds is less than the moment has fallen.
+    let farther = run(json!({"shear_tension": true}));
+    assert_eq!((farther.moment, farther.tension), (at_face.moment, 0.0));
+    near(farther.utilization.unwrap(), face / left(0.0));
+
+    // In 0.8 m of the 2 m, the bars take 2.5 times as much.
+    let band = run(json!({"bands": [0.8, 0.9]}));
+    near(band.moment, 2.5 * face / 1e3);
+    let band = run(json!({"bands": [0.8, 0.9], "shear_tension": true, "shear_distances": [0, 0]}));
+    near(band.tension, 2.5 * tension / 1e3);
 }
 
 #[test]

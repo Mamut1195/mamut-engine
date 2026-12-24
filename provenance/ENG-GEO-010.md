@@ -33,6 +33,10 @@ Un espectro da extremos que no actúan a la vez. Se prueban las 32 combinaciones
 
 La parte de la zapata más allá de una línea paralela a la cara de la columna está en equilibrio como un voladizo: presión del suelo hacia arriba, menos el peso repartido y más el agua. Su momento en la cara y su cortante a la distancia dada se dividen entre el ancho. Una columna redonda se cambia por el cuadrado inscrito, que da más momento.
 
+**Tracción del cortante.** Con `shear_tension`, las barras de la cara que estira el momento llevan `M(x)/z + V(x) cot θ / 2`. En la cara de la columna las bielas salen en abanico de ella y basta `M/z`; por eso la suma se comprueba solo a la distancia `d` donde se compara el cortante. Si el cortante no crece hacia fuera, `M(cara) ≥ M(d) + V(d) d`, así que con `d ≥ z cot θ / 2` manda siempre el momento de la cara. La cara opuesta no se comprueba con esa tracción: las bielas suben hacia la columna y la comprimen.
+
+**Franja.** Con `bands`, las barras de una franja centrada en la columna llevan todo el momento de la zapata: el momento por metro se multiplica por el ancho de la zapata entre el de la franja que cae dentro de ella. La tracción del cortante se multiplica igual. Fuera de la franja no se cuenta con ninguna barra.
+
 En el punzonamiento se equilibra la parte de dentro del perímetro: por él pasa lo que da la columna menos la presión de dentro. Los arcos se cortan con cuerdas interiores, que descuentan de menos. El perímetro siempre rodea la columna y los bordes solo lo recortan, porque en una zapata el suelo empuja también junto al borde.
 
 ## 5. Comprobaciones
@@ -41,12 +45,12 @@ En el punzonamiento se equilibra la parte de dentro del perímetro: por él pasa
 - Asientos de dos zapatas vecinas contra la suma de capas finas (20 000 rebanadas).
 - Momento, cortante y punzonamiento contra la integral de la presión lineal, en SI y en kN-m.
 - Contacto parcial con las dos caras traccionadas: triángulo de presiones a mano.
+- Tracción del cortante con el equilibrio del bloque de tensiones resuelto en la prueba, a distancia 0, donde manda, y a 0,43 m, donde no; y franja con el momento multiplicado a mano.
 - Espectro en dos direcciones: presión en la esquina contra la suma de los extremos.
 
 ## 6. Límites
 
 - Zapatas rígidas, rectangulares y con una sola columna. Faltan las combinadas, las corridas y las vigas de amarre.
-- La flexión se compara con la media del ancho, sin concentrar barras cerca de la columna.
-- El cortante no suma tracción a las barras.
+- El momento se reparte por igual en el ancho de las barras, entero o en su franja.
 - Capacidad de un solo suelo, sin estratos, sismo ni rotura local.
 - Los apoyos del análisis no se mueven con el asiento.
