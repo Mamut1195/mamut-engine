@@ -91,6 +91,9 @@ pub mod settlement;
 
 pub mod footing;
 
+pub mod earth_pressure;
+pub mod retaining;
+
 mod profile;
 pub use profile::StratifiedProfile;
 
