@@ -721,6 +721,15 @@ impl Input {
                     web.id
                 )));
             }
+            let compared = self.shear.as_ref().is_some_and(|Object(s)| {
+                [&s.y, &s.z].into_iter().flatten().any(|id| *id == web.id)
+            });
+            if !web.stirrup_options.is_empty() && !compared && web.demands.is_empty() {
+                return Err(invalid(format!(
+                    "Web {}: nothing would check its `stirrup_options`; name it in `y` or `z` of `shear`.",
+                    web.id
+                )));
+            }
             if !web.stirrup_options.is_empty() && web.stirrup_options.len() != count {
                 return Err(invalid(
                     "The webs share their hoops: they need the same number of `stirrup_options`.",

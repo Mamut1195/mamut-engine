@@ -54,6 +54,7 @@ Todas las almas con opciones usan la misma, porque son ramas de los mismos cerco
 - Flecha fisurada de una viga continua de dos vanos, con fluencia y retracción, contra una integración aparte por 4 000 fibras y 1 200 puntos: 4e-5 en el máximo. No está entre las pruebas guardadas.
 - Esbeltez: momentos distintos en los extremos, carga uniforme y momento constante contra sus soluciones exactas, a 1e-7. Columna en el espacio con flexión en los dos ejes contra `pDeltaCombinations` con 8 partes, al 80 % de la carga de pandeo: 1e-4. Esta última no está entre las pruebas guardadas.
 - Elección: cada opción fijada una a una; la elegida es la de menos acero que resiste.
+- `stirrup_options` en un alma que nada compara es un error: sin él, la opción más ligera parecía bastar. Lo descubrió el cuaderno, sin intervenir otro programa.
 
 ## 7. Límites
 

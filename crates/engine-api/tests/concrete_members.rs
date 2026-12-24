@@ -314,6 +314,27 @@ fn mistakes_say_where_they_are() {
         assert!(outcome.document.contains(words), "{}", outcome.document);
         assert!(!outcome.document.contains("concrete_members"));
     }
+    // Without `shear`, the lightest stirrups would look enough.
+    let mut unchecked = design(json!([one]));
+    let section = &mut unchecked["sections"][0];
+    let stirrups = section["webs"][0]["stirrups"].take();
+    section["webs"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("stirrups");
+    section["webs"][0]["stirrup_options"] = json!([stirrups]);
+    s.concrete_design(unchecked.clone());
+    s.static_linear().unwrap();
+    unchecked["sections"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("shear");
+    s.concrete_design(unchecked);
+    let error = s.static_linear().unwrap_err().to_string();
+    assert!(
+        error.contains("nothing would check its `stirrup_options`"),
+        "{error}"
+    );
     // A case and a combination with one name.
     s.combination("dead", &[("dead", 1.0)]);
     s.concrete_design(design(json!([one])));

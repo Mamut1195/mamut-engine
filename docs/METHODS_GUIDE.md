@@ -706,7 +706,7 @@ a different pressure in each direction.
 no web or tube.
 
 **Options.** A group of bars can have `options`, each with its `area` and `layout`, instead of one
-`area` and `layout`. A web can have `stirrup_options` instead of `stirrups`. The engine takes the
+`area` and `layout`. A web that `shear` names can have `stirrup_options` instead of `stirrups`. The engine takes the
 stirrups with least steel that resist, and then the bars with least steel that resist every demand.
 `chosen` says which ones; `enough: false` means that no option resists. `widest_crack` in `service`
 also limits the options of the bars. Put in the options only bars that fit and that your code
