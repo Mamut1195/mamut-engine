@@ -65,7 +65,7 @@ El plano en los ejes de la planta, `a = k θ₀ − b eₓ − c e_y`, `b = k θ
 
 ## 5. Cortes
 
-Para una recta con punto `p₀` y dirección `t`, la parte integrada es la que queda a la izquierda, con normal `n = (−t_y, t_x)/|t|`. Se recorta la planta por la recta (Sutherland–Hodgman) y luego por `q ≥ 0`, como en 3.6. Resultados: `fuerza = ∫ q dA` y `momento = ∫ q n·(x − p₀) dA`. Sirven para la flexión en la cara de la columna y el cortante a una distancia. La suma de los dos lados es `N`, y la diferencia de sus momentos es `N` por la distancia con signo de la resultante a la recta.
+Para una recta con punto `p₀` y dirección `t`, la parte integrada es la que queda a la izquierda, con normal `n = (−t_y, t_x)/|t|`. Se recorta la planta por la recta (Sutherland–Hodgman) y luego por `q ≥ 0`, como en 3.6. Resultados: `fuerza = ∫ q dA` y `momento = ∫ q n·(x − p₀) dA`. Con contacto completo se integra directamente `a + b x + c y`: los ejes de 3.6 parten de la recta `q = 0`, que se aleja sin límite cuando la presión es casi uniforme, y allí la resta de números enormes perdía todas las cifras. Una prueba cubre excentricidades de 0 a 1 mm. Sirven para la flexión en la cara de la columna y el cortante a una distancia. La suma de los dos lados es `N`, y la diferencia de sus momentos es `N` por la distancia con signo de la resultante a la recta.
 
 ## 6. Área efectiva
 

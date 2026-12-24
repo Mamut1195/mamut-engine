@@ -445,7 +445,15 @@ impl Plan {
         let q = [plane.a + plane.b * p[0] + plane.c * p[1], plane.b, plane.c];
         let mut side = Vec::with_capacity(shifted.len() + 2);
         clip_into(&shifted, [0.0, normal[0], normal[1]], &mut side);
-        let [force, mx, my] = pressed(&side, q).load;
+        // With full contact the coefficients are small and the sums direct. The line of no
+        // pressure of `pressed` goes away without limit as the pressure becomes even.
+        let [force, mx, my] = if shifted.iter().all(|&v| linear(q, v) >= 0.0) {
+            Moments::of(&side)
+                .matrix()
+                .map(|row| row[0] * q[0] + row[1] * q[1] + row[2] * q[2])
+        } else {
+            pressed(&side, q).load
+        };
         Ok(CutLoad {
             force: finite(force, "cut force (N)")?,
             moment: finite(normal[0] * mx + normal[1] * my, "cut moment (N·m)")?,

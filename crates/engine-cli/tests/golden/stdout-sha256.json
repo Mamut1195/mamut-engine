@@ -227,8 +227,8 @@
     },
     {
       "name": "input-foundations-run",
-      "bytes": 24071,
-      "sha256": "50ac76494e3797f4ba2375f075363ffb3d291e459575922890031f3826832b5d"
+      "bytes": 24078,
+      "sha256": "7a362c6add3db774de3a990c6c37d9b870803dd8e698d96ba97d46c69f4a3d66"
     },
     {
       "name": "input-foundations-validate",

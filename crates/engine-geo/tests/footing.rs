@@ -824,3 +824,36 @@ fn time_per_call() {
         }
     }
 }
+
+#[test]
+fn cuts_keep_their_digits_when_the_pressure_is_almost_even() {
+    // Half of a 2 m × 3 m plan under 600 kN: 300 kN at 0.5 m, plus what the slope adds.
+    for angle in [0.0, 0.7] {
+        for center in [[0.0, 0.0], [5.0, 3.0]] {
+            for e in [0.0, 1e-14, 1e-9, 1e-6, 1e-3] {
+                let plan = Plan::rectangle(2.0, 3.0, center, angle).unwrap();
+                let (sin, cos) = math::sin_cos(angle);
+                let load = Load {
+                    n: 600e3,
+                    mx: -600e3 * e * sin,
+                    my: 600e3 * e * cos,
+                    about: center,
+                };
+                let Contact::Pressed(p) = plan.contact(load).unwrap() else {
+                    panic!()
+                };
+                let line = Line {
+                    point: center,
+                    direction: [sin, -cos],
+                };
+                let cut = plan.cut(p.plane, line).unwrap();
+                // Slope 12·N·e/(B³·L) on the half where it adds.
+                let slope = 12.0 * 600e3 * e / (8.0 * 3.0);
+                let force = 300e3 + slope * 3.0 / 2.0;
+                let moment = 150e3 + slope * 3.0 / 3.0;
+                assert!((cut.force / force - 1.0).abs() < 1e-12, "{e}: {cut:?}");
+                assert!((cut.moment / moment - 1.0).abs() < 1e-12, "{e}: {cut:?}");
+            }
+        }
+    }
+}

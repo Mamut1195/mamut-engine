@@ -443,3 +443,21 @@ fn wrong_foundations_say_what_is_wrong() {
     let error = s.static_linear().unwrap_err().to_string();
     assert!(error.contains("needs those of `foundations`"), "{error}");
 }
+
+#[test]
+fn a_moment_of_rounding_size_does_not_change_the_design() {
+    let foundations = json!({"footings": [footing(json!({"along": [0.8, 0.6, 0.0]}))]});
+    let bending = |push: f64| {
+        let mut s = columns(UnitSystem::Si, &[([0.0; 2], [push, 0.0, -DOWN])]);
+        let results = solve(&mut s, foundations.clone(), Some(design(json!({}))));
+        let all = results.concrete_footings[0].bending.clone();
+        [all[0].moment, all[1].moment]
+    };
+    let even = bending(0.0);
+    near(even[0], DOWN / 5.0 * 1.05 * 1.05 / 2.0);
+    for push in [1e-6, 1e-3] {
+        let almost = bending(push);
+        near(almost[0], even[0]);
+        near(almost[1], even[1]);
+    }
+}
