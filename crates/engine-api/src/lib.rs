@@ -12,6 +12,7 @@ mod concrete_deflections;
 mod concrete_line;
 mod concrete_members;
 mod concrete_sections;
+mod concrete_slabs;
 mod concrete_trusses;
 mod concrete_walls;
 mod extensions;
@@ -47,13 +48,14 @@ pub use query::ResultQuery;
 pub use results::{
     BaseForce, BucklingMode, CaseResults, ChosenBars, ChosenOptions, ChosenStirrups, ChosenTie,
     ChosenTies, CombinationResults, ConcreteBending, ConcreteCapacityShear, ConcreteDeflection,
-    ConcreteJoint, ConcreteMember, ConcreteShear, ConcreteStrip, ConcreteTruss, ConcreteWall,
-    CutConcurrent, Drift, DriftRange, Envelope, FiberState, Force, GroupResults, HistoryPeak,
-    JointShear, JointStrength, MemberHistory, MemberResults, MemberShape, Mode, NodeHistory,
-    NodeResults, Participation, PushoverCurve, PushoverPoint, Results, SeismicCombination,
-    SeismicForces, ServiceCrack, ServiceStress, ShapePoint, ShellPoint, ShellResults, Station,
-    Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StoryTorsion, StrainRange,
-    StripResults, TimeHistory, TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallSway,
+    ConcreteJoint, ConcreteMember, ConcreteShear, ConcreteSlab, ConcreteStrip, ConcreteTruss,
+    ConcreteWall, CutConcurrent, Drift, DriftRange, Envelope, FiberState, Force, GroupResults,
+    HistoryPeak, JointShear, JointStrength, MemberHistory, MemberResults, MemberShape, Mode,
+    NodeHistory, NodeResults, Participation, PushoverCurve, PushoverPoint, Results,
+    SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ShapePoint, ShellPoint,
+    ShellResults, SlabMoment, SlabOptions, SlabTension, SlabUse, Station, Story, StoryForce,
+    StoryGroup, StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory,
+    TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallSway,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,

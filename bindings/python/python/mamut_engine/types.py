@@ -767,6 +767,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     concrete_strips: list[ResultConcrete_strip]
     concrete_walls: list[ResultConcrete_wall]
     concrete_trusses: list[ResultConcrete_truss]
+    concrete_slabs: list[ResultConcrete_slab]
     concrete_deflections: list[ResultConcrete_deflection]
     concrete_capacity_shears: list[ResultConcrete_capacity_shear]
     concrete_joints: list[ResultConcrete_joint]
@@ -1547,7 +1548,8 @@ class InputMember_design(InputMember_designRequired, total=False):
 
 
 class InputConcrete_design(TypedDict, total=False):
-    """Dato de concrete_design, en SI. Solo trusses puede ir sin concretes ni sections."""
+    """Dato de concrete_design, en SI. Solo trusses y slabs pueden ir sin concretes ni
+    sections."""
     concretes: list[InputDesign_concrete]
     sections: list[InputDesign_section]
     steels: list[InputDesign_steel]
@@ -1557,6 +1559,7 @@ class InputConcrete_design(TypedDict, total=False):
     joints: list[InputConcrete_joint]
     walls: list[InputWall_design]
     trusses: list[InputTruss_design]
+    slabs: list[InputSlab_design]
 
 
 class ResultCrack_spacing(TypedDict):
@@ -1982,6 +1985,52 @@ class InputTruss_loadRequired(TypedDict):
 class InputTruss_load(InputTruss_loadRequired, total=False):
     """Dato de concrete_design, en SI."""
     shear: list[str]
+
+
+class InputSlab_designRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    shells: list[int]
+    along: list[float]
+    strength: list[str]
+
+class InputSlab_design(InputSlab_designRequired, total=False):
+    """Dato de concrete_design, en SI."""
+    across: list[float]
+    up: list[float]
+    sections: list[str]
+    centers: bool
+
+
+ResultSlab_momentRequired = TypedDict("ResultSlab_momentRequired", {"face": "Literal['bottom', 'top']", "direction": "Literal['along', 'across']", "moment": "float", "from": "str", "shell": "int", "position": "list[float]"})
+
+class ResultSlab_moment(ResultSlab_momentRequired, total=False):
+    """Resultado de una losa, en SI."""
+    resisted: float
+
+
+ResultSlab_use = TypedDict("ResultSlab_use", {"utilization": "float", "moments": "list[float]", "from": "str", "shell": "int", "position": "list[float]"})
+
+
+ResultSlab_tension = TypedDict("ResultSlab_tension", {"force": "float", "from": "str", "shell": "int", "position": "list[float]"})
+
+
+class ResultSlab_options(TypedDict, total=False):
+    """Resultado de una losa, en SI."""
+    along: ResultChosen_options
+    across: ResultChosen_options
+
+
+class ResultConcrete_slabRequired(TypedDict):
+    """Campos obligatorios."""
+    slab: str
+    required: list[ResultSlab_moment]
+
+class ResultConcrete_slab(ResultConcrete_slabRequired, total=False):
+    """Resultado de concrete_design, en SI."""
+    strength: ResultSlab_use
+    tension: ResultSlab_tension
+    chosen: ResultSlab_options
 
 
 class InputTruss_slendernessRequired(TypedDict):

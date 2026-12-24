@@ -45,6 +45,11 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_trusses: Vec<ConcreteTruss>,
+    /// Slabs of [`Structure::concrete_design`], in the order it asks for.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_slabs: Vec<ConcreteSlab>,
     /// Largest deflection of each beam of [`Structure::concrete_design`] in each case.
     ///
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
@@ -571,6 +576,84 @@ pub struct ConcreteWall {
     /// Compressed zone in each direction of sway and back.
     #[serde(default)]
     pub sway: Vec<WallSway>,
+}
+
+/// Shells of a slab with the moments that their bars need, per width.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteSlab {
+    /// Slab ID.
+    pub slab: String,
+    /// Largest moment for the bars of each face and direction that need it.
+    pub required: Vec<SlabMoment>,
+    /// Largest use of the bars of its sections, where they are; `None` without sections.
+    #[serde(default)]
+    pub strength: Option<SlabUse>,
+    /// Largest tension in its plane, which the comparison leaves out.
+    #[serde(default)]
+    pub tension: Option<SlabTension>,
+    /// Options that its sections took.
+    #[serde(default)]
+    pub chosen: SlabOptions,
+}
+
+/// Moment that the bars of a face of a [`ConcreteSlab`] need with torsion, with the least steel.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabMoment {
+    /// `bottom` or `top`.
+    pub face: String,
+    /// `along` or `across`: that of the bars.
+    pub direction: String,
+    /// Moment per width across the bars.
+    pub moment: f64,
+    /// What the section of that direction resists.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Case or combination.
+    pub from: String,
+    /// Shell ID.
+    pub shell: u32,
+    /// Natural coordinates in the shell.
+    pub position: [f64; 2],
+}
+
+/// Moments of a [`ConcreteSlab`] where its bars are closest to their strength.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabUse {
+    /// Demand over strength in the worst direction: up to 1 the bars resist.
+    pub utilization: f64,
+    /// `[along, across, torsion]` per width, in the axes of the bars `along`; positive ones
+    /// stretch the bottom face.
+    pub moments: [f64; 3],
+    /// Case or combination.
+    pub from: String,
+    /// Shell ID.
+    pub shell: u32,
+    /// Natural coordinates in the shell.
+    pub position: [f64; 2],
+}
+
+/// Tension in the plane of a [`ConcreteSlab`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabTension {
+    /// Largest principal value, per width.
+    pub force: f64,
+    /// Case or combination.
+    pub from: String,
+    /// Shell ID.
+    pub shell: u32,
+    /// Natural coordinates in the shell.
+    pub position: [f64; 2],
+}
+
+/// Options of the sections of a [`ConcreteSlab`], for those that have them.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct SlabOptions {
+    /// Of the bars along the first direction.
+    #[serde(default)]
+    pub along: Option<ChosenOptions>,
+    /// Of the others.
+    #[serde(default)]
+    pub across: Option<ChosenOptions>,
 }
 
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
@@ -1533,6 +1616,21 @@ impl Results {
                 outside.moment = scale.moment.from_si(outside.moment);
                 outside.torsion = scale.moment.from_si(outside.torsion);
             }
+        }
+        for slab in &mut self.concrete_slabs {
+            // A moment per length is a force.
+            for m in &mut slab.required {
+                m.moment = scale.force.from_si(m.moment);
+                m.resisted = m.resisted.map(|v| scale.force.from_si(v));
+            }
+            if let Some(used) = &mut slab.strength {
+                used.moments = used.moments.map(|v| scale.force.from_si(v));
+            }
+            if let Some(tension) = &mut slab.tension {
+                tension.force = scale.per_length.from_si(tension.force);
+            }
+            scale.chosen(&mut slab.chosen.along);
+            scale.chosen(&mut slab.chosen.across);
         }
         for beam in &mut self.concrete_deflections {
             for value in beam

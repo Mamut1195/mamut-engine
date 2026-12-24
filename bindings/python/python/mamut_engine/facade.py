@@ -11,7 +11,7 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .views import (
-    BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteJoint, ConcreteMember, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Mode, PushoverCurve, Scale,
+    BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Mode, PushoverCurve, Scale,
     SeismicCombination,
     SeismicForces, Story, TimeHistory,
 )
@@ -361,6 +361,13 @@ class Results:
         self.assert_current()
         items = self._data.get("concrete_trusses", [])
         return [ConcreteTruss(item, self._scale) for item in items]
+
+    @property
+    def concrete_slabs(self) -> list[ConcreteSlab]:
+        """Losas de Structure.concrete_design, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("concrete_slabs", [])
+        return [ConcreteSlab(item, self._scale) for item in items]
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

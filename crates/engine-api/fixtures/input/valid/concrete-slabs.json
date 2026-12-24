@@ -1,0 +1,1926 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          1.5,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          3,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          4.5,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 5,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 6,
+        "dim": "D3",
+        "coordinates": [
+          7.2,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 11,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          1.25,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 12,
+        "dim": "D3",
+        "coordinates": [
+          1.5,
+          1.25,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 13,
+        "dim": "D3",
+        "coordinates": [
+          3,
+          1.25,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 14,
+        "dim": "D3",
+        "coordinates": [
+          4.5,
+          1.25,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 15,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          1.25,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 16,
+        "dim": "D3",
+        "coordinates": [
+          7.2,
+          1.25,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 21,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          2.5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 22,
+        "dim": "D3",
+        "coordinates": [
+          1.5,
+          2.5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 23,
+        "dim": "D3",
+        "coordinates": [
+          3,
+          2.5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 24,
+        "dim": "D3",
+        "coordinates": [
+          4.5,
+          2.5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 25,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          2.5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 26,
+        "dim": "D3",
+        "coordinates": [
+          7.2,
+          2.5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 31,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          3.75,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 32,
+        "dim": "D3",
+        "coordinates": [
+          1.5,
+          3.75,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 33,
+        "dim": "D3",
+        "coordinates": [
+          3,
+          3.75,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 34,
+        "dim": "D3",
+        "coordinates": [
+          4.5,
+          3.75,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 35,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          3.75,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 36,
+        "dim": "D3",
+        "coordinates": [
+          7.2,
+          3.75,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 41,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 42,
+        "dim": "D3",
+        "coordinates": [
+          1.5,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 43,
+        "dim": "D3",
+        "coordinates": [
+          3,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 44,
+        "dim": "D3",
+        "coordinates": [
+          4.5,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 45,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 46,
+        "dim": "D3",
+        "coordinates": [
+          7.2,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 101,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 102,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 103,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          5,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 104,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          5,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 101,
+        "nodes": [
+          101,
+          1
+        ],
+        "section": "40x40",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 102,
+        "nodes": [
+          102,
+          5
+        ],
+        "section": "40x40",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 103,
+        "nodes": [
+          103,
+          41
+        ],
+        "section": "40x40",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 104,
+        "nodes": [
+          104,
+          45
+        ],
+        "section": "40x40",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "40x40",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.16
+          },
+          {
+            "name": "Iy",
+            "value": 0.00213
+          },
+          {
+            "name": "Iz",
+            "value": 0.00213
+          },
+          {
+            "name": "J",
+            "value": 0.0036
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 25000000000
+          },
+          {
+            "name": "G",
+            "value": 10400000000
+          },
+          {
+            "name": "rho",
+            "value": 2400
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "base-0",
+        "node": 101,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "base-1",
+        "node": 102,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "base-2",
+        "node": 103,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "base-3",
+        "node": 104,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "shells": [
+      {
+        "id": 201,
+        "nodes": [
+          1,
+          2,
+          12,
+          11
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 202,
+        "nodes": [
+          2,
+          3,
+          13,
+          12
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 203,
+        "nodes": [
+          3,
+          4,
+          14,
+          13
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 204,
+        "nodes": [
+          4,
+          5,
+          15,
+          14
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 205,
+        "nodes": [
+          6,
+          16,
+          15,
+          5
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 211,
+        "nodes": [
+          11,
+          12,
+          22,
+          21
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 212,
+        "nodes": [
+          12,
+          13,
+          23,
+          22
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 213,
+        "nodes": [
+          13,
+          14,
+          24,
+          23
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 214,
+        "nodes": [
+          14,
+          15,
+          25,
+          24
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 215,
+        "nodes": [
+          16,
+          26,
+          25,
+          15
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 221,
+        "nodes": [
+          21,
+          22,
+          32,
+          31
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 222,
+        "nodes": [
+          22,
+          23,
+          33,
+          32
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 223,
+        "nodes": [
+          23,
+          24,
+          34,
+          33
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 224,
+        "nodes": [
+          24,
+          25,
+          35,
+          34
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 225,
+        "nodes": [
+          26,
+          36,
+          35,
+          25
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 231,
+        "nodes": [
+          31,
+          32,
+          42,
+          41
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 232,
+        "nodes": [
+          32,
+          33,
+          43,
+          42
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 233,
+        "nodes": [
+          33,
+          34,
+          44,
+          43
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 234,
+        "nodes": [
+          34,
+          35,
+          45,
+          44
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 235,
+        "nodes": [
+          36,
+          46,
+          45,
+          35
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "D",
+      "loads": [],
+      "self_weight": [
+        0,
+        0,
+        -9.80665
+      ],
+      "surface_loads": [
+        {
+          "shell": 201,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 202,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 203,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 204,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 205,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 211,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 212,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 213,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 214,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 215,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 221,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 222,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 223,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 224,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 225,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 231,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 232,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 233,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 234,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        },
+        {
+          "shell": 235,
+          "force_per_area": [
+            0,
+            0,
+            -1500
+          ]
+        }
+      ]
+    },
+    {
+      "name": "L",
+      "loads": [],
+      "surface_loads": [
+        {
+          "shell": 201,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 202,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 203,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 204,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 205,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 211,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 212,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 213,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 214,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 215,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 221,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 222,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 223,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 224,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 225,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 231,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 232,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 233,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 234,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        },
+        {
+          "shell": 235,
+          "force_per_area": [
+            0,
+            0,
+            -2000
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "1.2D+1.6L",
+      "terms": [
+        {
+          "case": "D",
+          "factor": 1.2
+        },
+        {
+          "case": "L",
+          "factor": 1.6
+        }
+      ]
+    }
+  ],
+  "concrete_design": {
+    "concretes": [
+      {
+        "id": "c30",
+        "curve": {
+          "kind": "block",
+          "stress": 25500000,
+          "depth_ratio": 0.85
+        }
+      }
+    ],
+    "steels": [
+      {
+        "id": "mild",
+        "curve": {
+          "kind": "elastic_plastic",
+          "modulus": 200000000000,
+          "yield_stress": 420000000
+        }
+      }
+    ],
+    "sections": [
+      {
+        "id": "x",
+        "concrete": "c30",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.2,
+          "height": 1
+        },
+        "bars": [
+          {
+            "steel": "mild",
+            "options": [
+              {
+                "area": 7.9e-05,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.07
+                    ],
+                    [
+                      -0.2,
+                      -0.07
+                    ],
+                    [
+                      0,
+                      -0.07
+                    ],
+                    [
+                      0.2,
+                      -0.07
+                    ],
+                    [
+                      0.4,
+                      -0.07
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000113,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.07
+                    ],
+                    [
+                      -0.2,
+                      -0.07
+                    ],
+                    [
+                      0,
+                      -0.07
+                    ],
+                    [
+                      0.2,
+                      -0.07
+                    ],
+                    [
+                      0.4,
+                      -0.07
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000201,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.07
+                    ],
+                    [
+                      -0.2,
+                      -0.07
+                    ],
+                    [
+                      0,
+                      -0.07
+                    ],
+                    [
+                      0.2,
+                      -0.07
+                    ],
+                    [
+                      0.4,
+                      -0.07
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000314,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.07
+                    ],
+                    [
+                      -0.2,
+                      -0.07
+                    ],
+                    [
+                      0,
+                      -0.07
+                    ],
+                    [
+                      0.2,
+                      -0.07
+                    ],
+                    [
+                      0.4,
+                      -0.07
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "steel": "mild",
+            "options": [
+              {
+                "area": 7.9e-05,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.07
+                    ],
+                    [
+                      -0.2,
+                      0.07
+                    ],
+                    [
+                      0,
+                      0.07
+                    ],
+                    [
+                      0.2,
+                      0.07
+                    ],
+                    [
+                      0.4,
+                      0.07
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000113,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.07
+                    ],
+                    [
+                      -0.2,
+                      0.07
+                    ],
+                    [
+                      0,
+                      0.07
+                    ],
+                    [
+                      0.2,
+                      0.07
+                    ],
+                    [
+                      0.4,
+                      0.07
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000201,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.07
+                    ],
+                    [
+                      -0.2,
+                      0.07
+                    ],
+                    [
+                      0,
+                      0.07
+                    ],
+                    [
+                      0.2,
+                      0.07
+                    ],
+                    [
+                      0.4,
+                      0.07
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000314,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.07
+                    ],
+                    [
+                      -0.2,
+                      0.07
+                    ],
+                    [
+                      0,
+                      0.07
+                    ],
+                    [
+                      0.2,
+                      0.07
+                    ],
+                    [
+                      0.4,
+                      0.07
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "strength": {
+          "crushing": 0.003,
+          "factors": [
+            [
+              0.002,
+              0.65
+            ],
+            [
+              0.005,
+              0.9
+            ]
+          ]
+        }
+      },
+      {
+        "id": "y",
+        "concrete": "c30",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.2,
+          "height": 1
+        },
+        "bars": [
+          {
+            "steel": "mild",
+            "options": [
+              {
+                "area": 7.9e-05,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.058
+                    ],
+                    [
+                      -0.2,
+                      -0.058
+                    ],
+                    [
+                      0,
+                      -0.058
+                    ],
+                    [
+                      0.2,
+                      -0.058
+                    ],
+                    [
+                      0.4,
+                      -0.058
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000113,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.058
+                    ],
+                    [
+                      -0.2,
+                      -0.058
+                    ],
+                    [
+                      0,
+                      -0.058
+                    ],
+                    [
+                      0.2,
+                      -0.058
+                    ],
+                    [
+                      0.4,
+                      -0.058
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000201,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.058
+                    ],
+                    [
+                      -0.2,
+                      -0.058
+                    ],
+                    [
+                      0,
+                      -0.058
+                    ],
+                    [
+                      0.2,
+                      -0.058
+                    ],
+                    [
+                      0.4,
+                      -0.058
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000314,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.058
+                    ],
+                    [
+                      -0.2,
+                      -0.058
+                    ],
+                    [
+                      0,
+                      -0.058
+                    ],
+                    [
+                      0.2,
+                      -0.058
+                    ],
+                    [
+                      0.4,
+                      -0.058
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "steel": "mild",
+            "options": [
+              {
+                "area": 7.9e-05,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.058
+                    ],
+                    [
+                      -0.2,
+                      0.058
+                    ],
+                    [
+                      0,
+                      0.058
+                    ],
+                    [
+                      0.2,
+                      0.058
+                    ],
+                    [
+                      0.4,
+                      0.058
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000113,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.058
+                    ],
+                    [
+                      -0.2,
+                      0.058
+                    ],
+                    [
+                      0,
+                      0.058
+                    ],
+                    [
+                      0.2,
+                      0.058
+                    ],
+                    [
+                      0.4,
+                      0.058
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000201,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.058
+                    ],
+                    [
+                      -0.2,
+                      0.058
+                    ],
+                    [
+                      0,
+                      0.058
+                    ],
+                    [
+                      0.2,
+                      0.058
+                    ],
+                    [
+                      0.4,
+                      0.058
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.000314,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      0.058
+                    ],
+                    [
+                      -0.2,
+                      0.058
+                    ],
+                    [
+                      0,
+                      0.058
+                    ],
+                    [
+                      0.2,
+                      0.058
+                    ],
+                    [
+                      0.4,
+                      0.058
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "strength": {
+          "crushing": 0.003,
+          "factors": [
+            [
+              0.002,
+              0.65
+            ],
+            [
+              0.005,
+              0.9
+            ]
+          ]
+        }
+      }
+    ],
+    "slabs": [
+      {
+        "id": "floor",
+        "shells": [
+          201,
+          202,
+          203,
+          204,
+          211,
+          212,
+          213,
+          214,
+          221,
+          222,
+          223,
+          224,
+          231,
+          232,
+          233,
+          234
+        ],
+        "along": [
+          1,
+          0,
+          0
+        ],
+        "sections": [
+          "x",
+          "y"
+        ],
+        "strength": [
+          "1.2D+1.6L"
+        ],
+        "centers": true
+      },
+      {
+        "id": "balcony",
+        "shells": [
+          205,
+          215,
+          225,
+          235
+        ],
+        "along": [
+          1,
+          0.5,
+          0
+        ],
+        "across": [
+          0,
+          1,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          1
+        ],
+        "strength": [
+          "D",
+          "1.2D+1.6L"
+        ]
+      }
+    ]
+  },
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

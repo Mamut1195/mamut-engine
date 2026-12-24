@@ -777,14 +777,15 @@ slabs.Mesh().required(mx=10e3, my=-8e3, mxy=3e3)
 
 Angles go from local x of the shell toward y, and `positive` is the face of its +z normal.
 `utilization` compares given bars. In-plane forces and shear are not included, and the moment of the
-bars comes from a section 1 m wide. Derivation and limits:
+bars comes from a section 1 m wide. To take the moments from the analysis, see `slabs` in 7.5.
+Derivation and limits:
 [ENG-SEC-010](../provenance/ENG-SEC-010.md).
 
 ### 7.5. Concrete design of the members of a structure
 
 `concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It
 is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a list of `members`, of
-`walls`, `trusses`, or several of them:
+`walls`, `trusses`, `slabs`, or several of them:
 
 ```toml
 [[concrete_design.members]]
@@ -802,7 +803,8 @@ the length, x/L, for beams whose bars or stirrups change; without it every stati
 `stirrups`, `struts`, `plain`, `concrete_stress`, `steel_stress`, and `crack_width`.
 
 - `strips`, instead of `members` or beside it, compares strips of `model.strips` in the same way.
-  `concrete_strips` has their results. For the slenderness of a strip, its cuts cover both ends.
+  `concrete_strips` has their results. For the slenderness of a strip, its cuts cover both ends and some
+  place between 0.25 and 0.75 of its length.
 - Up to 1 it resists. The engine does not say whether a member is acceptable.
 - If the section has options, every member of the entry gets the same ones: those that all of them
   need. Use one entry per group of members that you will build alike.
@@ -1000,6 +1002,38 @@ The engine can also draw the truss, size the struts, and choose the steel:
 `concrete_trusses` has, for each truss and strip, the case that loads it most, `utilization`, demand
 over strength, and one set of bar forces that balances it, with the use of the nodes if it has
 `concrete`. [Example](../crates/engine-api/fixtures/input/valid/concrete-trusses.json).
+
+**Slabs.** `slabs` takes the bending and the torsion of shells to bars in two directions:
+
+```toml
+[[concrete_design.slabs]]
+  id = "floor"
+  shells = [201, 202, 203]
+  along = [1, 0, 0]              # first bars; the others are normal to them, or along `across`
+  sections = ["slab_x", "slab_y"]
+  strength = ["1.2D+1.6L"]
+  centers = true
+```
+
+- `concrete_slabs` has in `required` the largest moment that the bars of each face and direction
+  need, N·m per meter, with the torsion and the least steel (Wood and Armer), and where it is.
+- `sections` is optional: the section with the bars along each direction. Its width goes along local
+  y, and can be any, such as 1 m or the spacing of the bars. The thickness goes along z, with the
+  top face on the +z side. For a `rectangle`, that is `height` for the width and `width` for the
+  thickness.
+- `strength` compares the bars of both sections in every direction: up to 1 they resist. If a section
+  has options, the engine takes the least bars that cover the moments of `required`, in `chosen`.
+- The local axes of the shells do not matter. `up` is the direction that the top face looks at, Z
+  without it: give it for a wall or a tank.
+- Without `centers` it takes the center and the corners of each shell. The moment over a column
+  grows without limit with a finer mesh, so there use `centers`, or a strip as wide as the code says
+  in `members`.
+- With a spectrum, every combination of the extremes counts, which is on the safe side.
+- Shear, punching, cracks, and forces in the plane are not compared. `tension` has the largest
+  tension in the plane, for you to judge.
+
+[Example](../crates/engine-api/fixtures/input/valid/concrete-slabs.json). Derivation and limits:
+[ENG-SEC-010](../provenance/ENG-SEC-010.md).
 
 In a response spectrum, give the group of a wall that is not parallel to X or Y the same `along` in
 `model.groups`. Otherwise its shear is the bound that the extremes along X and Y give, which can be

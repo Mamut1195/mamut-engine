@@ -93,6 +93,19 @@ const DESIGN: &[Field] = &[
     ),
     may("trusses", Tables(TRUSS)),
     may(
+        "slabs",
+        Tables(&[
+            need("id", Text),
+            need("shells", Integers),
+            need("along", Numbers),
+            may("across", Numbers),
+            may("up", Numbers),
+            need("strength", Texts),
+            may("sections", Texts),
+            may("centers", Flag),
+        ]),
+    ),
+    may(
         "deflections",
         Tables(&[
             need("id", Text),

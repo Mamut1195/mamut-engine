@@ -214,6 +214,7 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("concrete_strips");
                 object.remove("concrete_walls");
                 object.remove("concrete_trusses");
+                object.remove("concrete_slabs");
                 object.remove("concrete_deflections");
                 object.remove("concrete_capacity_shears");
                 object.remove("concrete_joints");

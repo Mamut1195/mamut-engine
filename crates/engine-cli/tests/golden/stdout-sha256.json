@@ -196,6 +196,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-concrete-slabs-run",
+      "bytes": 115924,
+      "sha256": "b41710e76d05b6fc6350ed2a15920c22b06ccd1c262caf4682d73f6cb7852ca9"
+    },
+    {
+      "name": "input-concrete-slabs-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-concrete-trusses-run",
       "bytes": 58633,
       "sha256": "ed282c9a61963f5f6b9f81600e89f49fa59814c4305276af6daaf29d60ebb27a"

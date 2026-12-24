@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -70,6 +70,14 @@ class _View(Generic[_D]):
 
     def _value(self, value: float, quantity: Quantity) -> float:
         return value if self._scale is None else self._scale.units.from_si(value, quantity)
+
+    def _options(self, found: ResultChosen_options) -> ChosenOptions:
+        return ChosenOptions(
+            tuple(ChosenBars(b["group"], b["option"], self._value(b["area"], "area"), b["count"])
+                  for b in found["bars"]),
+            tuple(ChosenStirrups(s["web"], s["option"], self._value(s["area"], "area"), s["legs"],
+                                 self._value(s["spacing"], "length")) for s in found["stirrups"]),
+            self._value(found["bar_area"], "area"), found["enough"])
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.data!r})"
@@ -1154,14 +1162,7 @@ class _Checks(_View[_C]):
     def chosen(self) -> ChosenOptions | None:
         """Barras y estribos elegidos, si la sección tiene opciones."""
         found = self.data.get("chosen")
-        if found is None:
-            return None
-        return ChosenOptions(
-            tuple(ChosenBars(b["group"], b["option"], self._value(b["area"], "area"), b["count"])
-                  for b in found["bars"]),
-            tuple(ChosenStirrups(s["web"], s["option"], self._value(s["area"], "area"), s["legs"],
-                                 self._value(s["spacing"], "length")) for s in found["stirrups"]),
-            self._value(found["bar_area"], "area"), found["enough"])
+        return None if found is None else self._options(found)
 
     @property
     def unresisted(self) -> Unresisted | None:
@@ -1305,6 +1306,90 @@ class ChosenTies:
     options: dict[str, int]
     volume: float
     enough: bool
+
+
+@dataclass(frozen=True)
+class SlabMoment:
+    """Mayor momento por metro que piden las barras de una cara en una dirección, con la torsión.
+
+    face: bottom o top. direction: along o across. resisted: lo que resiste su sección. source,
+    shell y position: caso, lámina y coordenadas naturales en ella."""
+
+    face: Literal["bottom", "top"]
+    direction: Literal["along", "across"]
+    moment: float
+    source: str
+    shell: int
+    position: tuple[float, float]
+    resisted: float | None = None
+
+
+@dataclass(frozen=True)
+class SlabUse:
+    """Punto donde las barras están más cerca de su resistencia: hasta 1 resisten.
+
+    moments: según las barras along, perpendicular a ellas y torsión, por metro; los positivos
+    estiran la cara inferior."""
+
+    utilization: float
+    moments: tuple[float, float, float]
+    source: str
+    shell: int
+    position: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class SlabTension:
+    """Mayor tracción principal en el plano, por metro; la comparación no la incluye."""
+
+    force: float
+    source: str
+    shell: int
+    position: tuple[float, float]
+
+
+class ConcreteSlab(_View[ResultConcrete_slab]):
+    """Láminas de una losa con lo que piden sus barras en dos direcciones."""
+
+    __slots__ = ()
+
+    @property
+    def slab(self) -> str:
+        return self.data["slab"]
+
+    @property
+    def required(self) -> list[SlabMoment]:
+        """Una entrada por cara y dirección que necesita barras."""
+        return [SlabMoment(m["face"], m["direction"], self._value(m["moment"], "force"),
+                           m["from"], m["shell"], (m["position"][0], m["position"][1]),
+                           self._value(m["resisted"], "force") if "resisted" in m else None)
+                for m in self.data["required"]]
+
+    @property
+    def strength(self) -> SlabUse | None:
+        """Mayor uso de las barras; None sin secciones."""
+        found = self.data.get("strength")
+        if found is None:
+            return None
+        along, across, torsion = (self._value(m, "force") for m in found["moments"])
+        return SlabUse(found["utilization"], (along, across, torsion), found["from"],
+                       found["shell"], (found["position"][0], found["position"][1]))
+
+    @property
+    def tension(self) -> SlabTension | None:
+        found = self.data.get("tension")
+        if found is None:
+            return None
+        return SlabTension(self._value(found["force"], "force_per_length"), found["from"],
+                           found["shell"], (found["position"][0], found["position"][1]))
+
+    @property
+    def chosen(self) -> dict[str, ChosenOptions]:
+        """Barras elegidas en along y across, si su sección tiene opciones."""
+        chosen = self.data.get("chosen", {})
+        return {name: self._options(found)
+                for name, found in (("along", chosen.get("along")),
+                                    ("across", chosen.get("across"))) if found is not None}
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):

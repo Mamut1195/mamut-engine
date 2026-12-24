@@ -479,5 +479,8 @@ fn mistakes_say_where_they_are() {
     let text = fault(same, |d| d["sections"][0]["centered"] = json!(false));
     assert!(text.contains("`origin`"), "{text}");
     let text = fault(same, |d| d["walls"] = json!([]));
-    assert!(text.contains("`members`, `walls`, or `trusses`"), "{text}");
+    assert!(
+        text.contains("`members`, `walls`, `trusses`, or `slabs`"),
+        "{text}"
+    );
 }

@@ -460,6 +460,9 @@ Same versions and checks as MAM-67, now with 36 cases.
 MAM-1055, 2026-12-24: `concrete-trusses` has nodes that the engine sizes, and slenderness. The other 35 hashes remain
 identical.
 
+MAM-1055, 2026-12-24: `concrete-slabs` is added. The other 36 hashes remain identical.
+Same versions and checks as MAM-67, now with 37 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -497,6 +500,7 @@ native/wasm and debug/release:
 | concrete-walls | `fff1e9e0cd8d2f216aa672aa41090b130e9e59765b29e53f396de8a66672ec4c` |
 | strips | `a500e9ab30a48d5ee46cf7dcf4b01bd27e368b8052eabc3c458b4fadd70ab28e` |
 | concrete-trusses | `66dc768d61746d95b7affdae03f31ae29747c2b75a8ab0dc1f33ee9a9f1ec32f` |
+| concrete-slabs | `441ff650db0ce9dbea7780a29a13194dc93d1665301c3ca63cf89dc2d22cbd95` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

@@ -161,6 +161,13 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
         .collect()
 }
 
+/// Global directions of local x, y, and z of every shell.
+pub(crate) fn axes(e: &Execution) -> EResult<Vec<[[f64; 3]; 3]>> {
+    let shells = build(e)?;
+    let axes = shells.iter().map(|s| s.with_ctx(|ctx| s.element.axes(ctx)));
+    axes.collect()
+}
+
 pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
     if e.shells.is_empty() {
         return Ok(());

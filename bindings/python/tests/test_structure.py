@@ -702,6 +702,30 @@ class ConcreteDesign(unittest.TestCase):
         (face,) = found.concrete_strips
         self.assertEqual((face.truss, face.section), ("drawn", "face"))
 
+    def test_slabs(self):
+        """Losa sobre cuatro columnas, con barras elegidas, y su voladizo, sin secciones."""
+        from mamut_engine import slabs
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "concrete-slabs.json").read_text())
+        found = engine.run(document)
+        floor, balcony = found.concrete_slabs
+        self.assertEqual((floor.slab, balcony.slab), ("floor", "balcony"))
+        assert floor.strength and floor.required[0].resisted
+        self.assertLessEqual(floor.strength.utilization, 1)
+        self.assertEqual(set(floor.chosen), {"along", "across"})
+        self.assertTrue(all(c.enough for c in floor.chosen.values()))
+        for m in floor.required:
+            self.assertLessEqual(m.moment, m.resisted or 0)
+            self.assertEqual(m.position, (0.0, 0.0))
+        self.assertEqual((balcony.strength, balcony.chosen), (None, {}))
+        self.assertIsNone(balcony.required[0].resisted)
+        # Lo que pide el punto peor sale también de slabs, con los ejes de esa lámina.
+        worst = next(m for m in floor.required if (m.face, m.direction) == ("bottom", "along"))
+        points = found.combination("1.2D+1.6L").shell(worst.shell).points
+        mx, my, mxy = points[0][3:6]
+        needed = slabs.Mesh().required(-mx, -my, -mxy)
+        self.assertAlmostEqual(needed.positive[0], worst.moment)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

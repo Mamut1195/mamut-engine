@@ -38,6 +38,9 @@ pub(crate) struct Options {
     /// They need no section.
     #[serde(default)]
     pub trusses: Vec<Object<crate::concrete_trusses::TrussInput>>,
+    /// Only with a structure; they need no section.
+    #[serde(default)]
+    pub slabs: Vec<Object<crate::concrete_slabs::Slab>>,
     /// Only with a structure.
     #[serde(default)]
     pub deflections: Vec<Object<crate::concrete_deflections::Beam>>,
@@ -1087,8 +1090,8 @@ impl Options {
         unique("concrete", self.concretes.iter().map(|m| &m.0.id))?;
         unique("steel", self.steels.iter().map(|m| &m.0.id))?;
         unique("section", self.sections.iter().map(|s| &s.0.id))?;
-        if self.sections.is_empty() && self.trusses.is_empty() {
-            return Err(invalid("It needs at least one section or truss."));
+        if self.sections.is_empty() && self.trusses.is_empty() && self.slabs.is_empty() {
+            return Err(invalid("It needs at least one section, truss, or slab."));
         }
         for Object(section) in &self.sections {
             if section.strength.is_none()
@@ -1184,9 +1187,9 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     let o = &options.0;
     let apart = o.members.is_empty() && o.walls.is_empty() && o.deflections.is_empty();
-    if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
+    if !(apart && o.slabs.is_empty() && o.capacity_shears.is_empty() && o.joints.is_empty()) {
         return Err(invalid(
-            "`members`, `walls`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `walls`, `slabs`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;

@@ -548,8 +548,8 @@ class Structure:
         design es el concrete_design del esquema engine-input/1, en SI: materiales, secciones y
         las barras que las llevan, con los casos y combinaciones que las cargan. Reemplaza al
         anterior. Results.concrete_members da el peor punto de cada barra;
-        concrete_walls, concrete_strips y concrete_trusses, el de muros, bandas y celosías. modal y buckling no
-        dan fuerzas y lo omiten. Requiere allow_experimental."""
+        concrete_walls, concrete_strips, concrete_trusses y concrete_slabs, el de muros, bandas,
+        celosías y losas. modal y buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
         self._concrete_design = deepcopy(cast("dict[str, Any]", design))
 
     def run(self, analysis: Mapping[str, Any], *,

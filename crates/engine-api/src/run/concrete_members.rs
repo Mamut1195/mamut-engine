@@ -4,10 +4,11 @@
 //! member needs. [`deflections`] integrates the curvature of its sections. [`capacity`] replaces the forces of
 //! the analysis with those of members that have yielded. [`walls`] takes the forces of a group
 //! at each story, and from there on compares them as those of a member. [`trusses`] takes the loads
-//! of a strip to a truss of struts and ties.
+//! of a strip to a truss of struts and ties, and [`slabs`] the moments of shells to their bars.
 mod capacity;
 mod deflections;
 mod forces;
+mod slabs;
 mod slenderness;
 mod trusses;
 mod walls;
@@ -105,6 +106,7 @@ pub(super) fn execute(
     }
     let walls = walls::execute(e, options, cancel, document, &mut unchecked)?;
     let carried = trusses::execute(e, options, cancel, document, &mut strips, &mut unchecked)?;
+    let flat = slabs::execute(e, options, cancel, document)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
     let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
@@ -117,6 +119,9 @@ pub(super) fn execute(
     }
     if !options.trusses.is_empty() {
         document["concrete_trusses"] = json!(carried);
+    }
+    if !options.slabs.is_empty() {
+        document["concrete_slabs"] = json!(flat);
     }
     if !options.deflections.is_empty() {
         document["concrete_deflections"] = json!(moved);
