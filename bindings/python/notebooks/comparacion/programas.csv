@@ -1,0 +1,10 @@
+program,version,license,data
+OpenSees (OpenSeesPy),3.8.0,"gratis para investigación, docencia y uso interno; redistribuirlo con fines comerciales pide otra licencia",medidos
+PyNite,3.3.0,MIT,medidos
+Frame3DD,"20140514+, commit 73a022ad de 2026-10-29",GPL-3.0-or-later,medidos con el binario para Linux que trae su repositorio
+Stabileo (stabileo-engine),"0.2.0, revisión 22364e6f de Stabileo",AGPL-3.0-only,"medidos con el paquete de npm de un tercero, porque Stabileo no publica binarios"
+SAP2000,no indicada en sus documentos,comercial,publicados
+ETABS,no indicada en sus documentos,comercial,publicados
+SeismoStruct,2025,comercial,publicados
+ENERCALC 3D,Build 20,comercial,publicados
+SAFE,,comercial,sin datos

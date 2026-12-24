@@ -1,0 +1,28 @@
+program,model,threads,reason
+con_opensees,portico_pandeo,1,sin una orden directa para el factor de pandeo
+con_pynite,portico_simple,1,sin deformación por cortante en las barras
+con_pynite,portico_pandeo,1,sin pandeo lineal
+con_pynite,portico_7_pisos_modos,1,sin masa distinta en cada dirección
+con_pynite,edificio_2_pisos,1,sin diafragma rígido
+con_frame3dd,portico_pandeo,1,sin factor de pandeo
+con_frame3dd,portico_7_pisos_modos,1,sin masa distinta en cada dirección
+con_frame3dd,edificio_2_pisos,1,sin masa distinta en cada dirección
+con_frame3dd,cubierta_4,1,sin láminas
+con_frame3dd,cubierta_6,1,sin láminas
+con_frame3dd,cubierta_8,1,sin láminas
+con_frame3dd,cubierta_16,1,sin láminas
+con_frame3dd,cubierta_32,1,sin láminas
+con_frame3dd,placa_4,1,sin láminas
+con_frame3dd,placa_16,1,sin láminas
+con_frame3dd,edificio_8x12_modos,1,no terminó dos vueltas en 300 s
+con_frame3dd,edificio_10x20_modos,1,no terminó dos vueltas en 300 s
+con_stabileo,portico_7_pisos_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,bathe_wilson,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,edificio_2_pisos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,voladizo_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,edificio_2x2_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,edificio_4x4_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,edificio_6x8_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,edificio_8x12_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,edificio_10x20,1,RuntimeError: StabileoEngineError: solve3D failed: unreachable
+con_stabileo,edificio_10x20_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
