@@ -1,0 +1,2609 @@
+"""Types of engine-input/1 and results/1. Written by scripts/generate-fields.py: change the schema."""
+from __future__ import annotations
+
+from typing import Literal, TypeAlias, TypedDict
+
+class InputUniformLoad(TypedDict):
+    member: InputId
+    force_per_length: list[float]
+    moment_per_length: list[float]
+
+class InputTrapezoidal_load(TypedDict):
+    """Force per length that varies linearly between two sections and is zero outside. Global axes,
+    N/m. Elastic and Winkler frames only."""
+    member: InputId
+    # Start section x/L from node i, less than end.
+    start: float
+    # End section x/L.
+    end: float
+    force_per_length_start: InputVector3
+    force_per_length_end: InputVector3
+
+class InputPoint_load(TypedDict):
+    """Concentrated force (N) and moment (N·m) inside a member. Global axes. Elastic and Winkler
+    frames only. At an end, use a nodal load."""
+    member: InputId
+    # Section x/L from node i.
+    position: float
+    force: InputVector3
+    moment: InputVector3
+
+class InputSurface_load(TypedDict):
+    """Uniform force per area over one shell. Global axes, N/m²."""
+    shell: InputId
+    force_per_area: InputVector3
+
+class InputPressure_loadRequired(TypedDict):
+    shells: list[InputId]
+    # Global Z of the free surface, m.
+    level: float
+
+class InputPressure_load(InputPressure_loadRequired, total=False):
+    """Pressure of a fluid or a soil over some shells, along the local +z of each one: pressure +
+    unit_weight * (level - Z) where Z is below level, and zero above. The surface may cut a shell.
+    Negative values push along -z."""
+    # Increase of the pressure per meter of depth, N/m³: 9806.65 for water, or the coefficient of
+    # the soil by its weight.
+    unit_weight: float
+    # Pressure at the free surface and below, N/m², such as a surcharge.
+    pressure: float
+
+class InputArea_loadRequired(TypedDict):
+    # Corners in order around the panel. Nodes between two corners are found, not listed.
+    nodes: list[InputId]
+    # Global axes, N/m² of panel, also if it is inclined.
+    force_per_area: InputVector3
+
+class InputArea_load(InputArea_loadRequired, total=False):
+    """Uniform force over a flat convex panel without shells, such as a floor, a roof, or a facade.
+    Its edges pass it to the members along them, or to the sides of the shells where there is no
+    member."""
+    # Global direction that the panel spans, one way. Without it, two ways, and the panel must be a
+    # rectangle.
+    span: InputVector3
+
+class InputTorsion_amplification(TypedDict):
+    """Multiplies an accidental torsion by (r / limit)^2, from 1 to maximum. r is the greatest
+    displacement of the nodes of the upper level along the direction over the mean of the greatest
+    and the least. Both numbers come from a code."""
+    limit: float
+    maximum: float
+
+class InputSeismic_loadRequired(TypedDict):
+    # Horizontal global direction; normalized.
+    direction: InputVector3
+    # Cases whose downward loads are the seismic weight, with nonnegative factors: nodal loads,
+    # loads on elements, and self_weight.
+    weight: list[InputTerm]
+    # k of the height above the base: 1 is an inverted triangle.
+    exponent: float
+
+class InputSeismic_load(InputSeismic_loadRequired, total=False):
+    """Equivalent lateral force of an earthquake: a base shear V shared among model.stories as V W
+    h^k / sum(W h^k), and in each story among its nodes by their weight. It becomes nodal loads,
+    so every analysis and combination accepts the case, which has no other loads. Declare either
+    coefficient or base_shear. No code values are built in."""
+    # Base shear over the weight above the base.
+    coefficient: float
+    # Base shear, N.
+    base_shear: float
+    # Accidental eccentricity over the width of the nodes at the upper level, across the direction,
+    # such as 0.05. The torsion is force by eccentricity by width, positive about +Z. Only 0 in D2.
+    eccentricity: float
+    # Rule for the torsion of each story, with the displacements of this case and its torsion
+    # without amplification. Needs an eccentricity and a structure without nonlinear springs.
+    torsion_amplification: InputTorsion_amplification
+    # Height of the base, m; by default the lowest story level. Weight at the base or below it gets
+    # no force.
+    base: float
+
+class InputShellRequired(TypedDict):
+    id: InputId
+    # Distinct D3 nodes with six DOFs, in order around a convex quadrilateral. The normal z follows
+    # the right-hand rule.
+    nodes: list[InputId]
+    # Constant thickness, m.
+    thickness: float
+    law: str
+
+class InputShell(InputShellRequired, total=False):
+    """Four-node elastic element for walls and slabs, with membrane and bending. Every analysis of
+    members except nonlinearStatic and pushover. Its law is elastic with E and G; nu = E/(2G) - 1.
+    rho counts only for self_weight: mass comes from nodes or from load cases. Ids share one
+    sequence with members and springs."""
+    # Global direction whose projection on the shell is local x. Absent: from the middle of side 4-1
+    # to the middle of side 2-3.
+    axis: InputVector3
+
+class InputUniform_temperatureRequired(TypedDict):
+    member: InputId
+    # Linear expansion coefficient, 1/K.
+    alpha_per_kelvin: float
+    # Temperature change at the centroid, K.
+    delta_t_kelvin: float
+
+class InputUniform_temperature(InputUniform_temperatureRequired, total=False):
+    # Linear change along local y, K/m. Frames only.
+    gradient_y_kelvin_per_m: float
+    # Linear change along local z, K/m. frame3d kinds only.
+    gradient_z_kelvin_per_m: float
+
+class InputPrescribed(TypedDict):
+    node: InputId
+    dof: InputDof
+    value: float
+
+class InputStory(TypedDict):
+    """Story between two heights in m, Z in D3 and Y in D2, with nodes at both (within 1 mm). Adds
+    drifts, forces that cross each level, mass, and centers to the results. Loads at a level
+    belong to the story below it. Every analysis of members accepts it."""
+    id: str
+    bottom: float
+    top: float
+
+class InputGroupRequired(TypedDict):
+    id: str
+
+class InputGroup(InputGroupRequired, total=False):
+    """Members, springs, and shells whose forces are read together in each story, such as a wall or
+    all the frames. Not empty; it may share members with other groups. Needs stories. along is the
+    horizontal direction of the first axis of its forces, and Z that of the third; without it,
+    they are in global axes. A spectrum combines the forces in these axes, so a wall in any
+    direction needs it to have its own shear."""
+    members: list[InputId]
+    shells: list[InputId]
+    along: list[float]
+
+class InputDiaphragm(TypedDict):
+    master: InputId
+    slaves: list[InputId]
+
+class InputNode(TypedDict):
+    id: InputId
+    dim: Literal['D2', 'D3']
+    coordinates: list[float]
+    dofs: list[InputDof]
+
+class InputMemberRequired(TypedDict):
+    id: InputId
+    nodes: list[InputId]
+    section: str
+    # Empty in frame2d.fiber, whose laws are in the section.
+    law: str
+
+class InputMember(InputMemberRequired, total=False):
+    # If absent: frame2d.euler_elastic for D2, frame3d.euler_elastic for D3. frame2d.fiber takes a
+    # section with fibers and runs in nonlinearStatic and pushover. Unknown kind: Unsupported.
+    element: str
+    orientation: list[float]
+    # Local z moment in D2; local [T,My,Mz] in D3. Euler only.
+    release_i: bool | list[bool]
+    release_j: bool | list[bool]
+    winkler: InputWinkler
+    # Rigid arm: global vector from the first node to the start of the deformable part, m. Z must be
+    # 0 in D2. Frames only. Loads, stations and end forces refer to the deformable part.
+    offset_i: InputVector3
+    # Rigid arm at the second node, from the node to the end of the deformable part, m.
+    offset_j: InputVector3
+
+class InputParameter(TypedDict):
+    name: str
+    value: float
+
+class InputSectionRequired(TypedDict):
+    id: str
+    properties: list[InputParameter]
+
+class InputSection(InputSectionRequired, total=False):
+    fibers: InputFibers
+
+class InputFibers(TypedDict, total=False):
+    """Section of frame2d.fiber, with at least one patch or bar and at most 1000 strips and bars.
+    Local y is measured from the member axis, wherever the centroid is. Bars add to the patches:
+    the area they displace is not removed. crushing_length is the length of member, m, over which
+    the concrete crushes with the strains of its law; by default, the depth of the section along
+    y. density, in kg/m³ over the area of the patches, is only for self_weight. The properties of
+    the section are not used."""
+    patches: list[InputFiber_patch]
+    bars: list[InputFiber_bar]
+    crushing_length: float
+    density: float
+
+class InputFiber_patch(TypedDict):
+    """Rectangle between two values of local y and two of local z, m, in ascending order. It is
+    divided into equal strips along y."""
+    law: str
+    y: list[float]
+    z: list[float]
+    strips: int
+
+class InputFiber_bar(TypedDict):
+    """Area at one local y, m2 and m, such as a layer of reinforcement."""
+    law: str
+    area: float
+    y: float
+
+class InputLawRequired(TypedDict):
+    name: str
+    parameters: list[InputParameter]
+
+class InputLaw(InputLawRequired, total=False):
+    # If absent, preserves historical parameter handling. Nonlinear laws connect to spring.nonlinear
+    # and to the fibers of a section. concrete.parabolic takes fc, ec0, fcu, and ecu as positive
+    # magnitudes, Pa and strain: a parabola up to fc at ec0, a line down to fcu at ecu, and no
+    # tension; it unloads with slope 2 fc/ec0.
+    kind: Literal['elastic', 'steel.bilinear_kinematic', 'concrete.parabolic', 'multilinear_elastic', 'elastic.cubic']
+    points: list[list[float]]
+    mode: Literal['both', 'compression_only', 'tension_only']
+
+class InputSupport(TypedDict):
+    id: str
+    node: InputId
+    restrained: list[InputDof]
+
+class InputDofValue(TypedDict):
+    dof: InputDof
+    value: float
+
+class InputMass(TypedDict):
+    id: str
+    node: InputId
+    values: list[InputDofValue]
+
+class InputLoad(TypedDict):
+    node: InputId
+    values: list[InputDofValue]
+
+class InputCaseRequired(TypedDict):
+    name: str
+    # At most 200000 load records of any kind in all cases.
+    loads: list[InputLoad]
+
+class InputCase(InputCaseRequired, total=False):
+    member_loads: list[InputUniformLoad]
+    member_trapezoidal_loads: list[InputTrapezoidal_load]
+    member_point_loads: list[InputPoint_load]
+    # Temperature change of one member, constant along its length: linear expansion coefficient per
+    # kelvin, change at the centroid in kelvin, and on frames an optional linear gradient over the
+    # section. At most one record per member and case.
+    temperature_loads: list[InputUniform_temperature]
+    surface_loads: list[InputSurface_load]
+    pressure_loads: list[InputPressure_load]
+    area_loads: list[InputArea_load]
+    seismic_load: InputSeismic_load
+    # Gravity in global axes, m/s², such as [0, 0, -9.80665], or [0, -9.80665, 0] in the plane. It
+    # weighs all members and shells with their density, besides the loads of the case. Springs do
+    # not weigh, and rigid arms do not either. A truss passes half of its weight to each node, and
+    # its results have the shear and moment of a bar on two hinges.
+    self_weight: list[float]
+
+class InputCombination(TypedDict):
+    id: str
+    terms: list[InputTerm]
+
+class InputTerm(TypedDict):
+    case: str
+    factor: float
+
+class LinearStaticAnalysis(TypedDict):
+    method: Literal['linearStatic']
+
+class PDeltaAnalysis(TypedDict):
+    method: Literal['pDelta']
+    options: InputPDeltaOptions
+
+class PDeltaCombinationsAnalysis(TypedDict):
+    method: Literal['pDeltaCombinations']
+    options: InputP_delta_combinations_options
+
+class ModalAnalysis(TypedDict):
+    method: Literal['modal']
+    options: InputModalOptions
+
+class SpectrumAnalysis(TypedDict):
+    method: Literal['responseSpectrum']
+    options: InputSpectrumOptions
+
+class NonlinearStaticAnalysis(TypedDict):
+    method: Literal['nonlinearStatic']
+    options: InputNewton_options
+
+class SoilProfileAnalysis(TypedDict):
+    method: Literal['soilProfile']
+    options: InputSoil_options
+
+class Consolidation1dAnalysis(TypedDict):
+    method: Literal['consolidation1d']
+    options: InputConsolidation_options
+
+class BucklingLinearAnalysis(TypedDict):
+    method: Literal['buckling.linear']
+    options: InputBuckling_options
+
+class TimeHistoryAnalysis(TypedDict):
+    method: Literal['timeHistory']
+    options: InputTime_history_options
+
+class PushoverAnalysis(TypedDict):
+    method: Literal['pushover']
+    options: InputPushover_options
+
+class ConcreteSectionsAnalysis(TypedDict):
+    method: Literal['concreteSections']
+    options: InputConcrete_sections_options
+
+class InputModelRequired(TypedDict):
+    axes: Literal['Z-up']
+    nodes: list[InputNode]
+    members: list[InputMember]
+    sections: list[InputSection]
+    laws: list[InputLaw]
+    supports: list[InputSupport]
+    masses: list[InputMass]
+
+class InputModel(InputModelRequired, total=False):
+    prescribed: list[InputPrescribed]
+    diaphragms: list[InputDiaphragm]
+    springs: list[InputSpring]
+    shells: list[InputShell]
+    stories: list[InputStory]
+    groups: list[InputGroup]
+    strips: list[InputStrip]
+
+class InputMassSourceRequired(TypedDict):
+    method: Literal['masses_from_case', 'system_case', 'masses_from_system_case']
+    case: str
+    factor: float
+    direction: list[float]
+    gravity: float
+
+class InputMassSource(InputMassSourceRequired, total=False):
+    # Other cases whose mass adds to that of case, each one with its factor.
+    additional_cases: list[InputMass_case]
+
+class InputMass_case(TypedDict):
+    case: str
+    factor: float
+
+class InputPDeltaOptionsRequired(TypedDict):
+    gravity: InputTerm
+    lateral: InputTerm
+    tolerance: float
+    max_iterations: int
+    displacement_scale: float
+    rotation_scale: float
+
+class InputPDeltaOptions(InputPDeltaOptionsRequired, total=False):
+    member_parts: InputMember_parts
+
+class InputP_delta_combinations_optionsRequired(TypedDict):
+    tolerance: float
+    max_iterations: int
+
+class InputP_delta_combinations_options(InputP_delta_combinations_optionsRequired, total=False):
+    """Second order of every combination of the model, which needs at least one: (K + Kg)u = sum of
+    factor * load, with Kg from the axial forces of the same solution. tolerance is the last
+    correction over the solution, in the energy norm."""
+    member_parts: InputMember_parts
+
+class InputModalOptionsRequired(TypedDict):
+    mode_count: int
+    mass_kind: Literal['lumped', 'consistent']
+    directions: list[list[float]]
+
+class InputModalOptions(InputModalOptionsRequired, total=False):
+    mass_source: InputMassSource
+
+class InputSpectrumTable(TypedDict):
+    pairs: list[list[float]]
+    units: Literal['periodSecondsAccelerationMetersPerSecondSquared', 'frequencyHertzAccelerationMetersPerSecondSquared']
+    damping: float
+    interpolation: Literal['linear', 'logLog']
+    extrapolation: Literal['error', 'plateau']
+
+class InputSpectrumDirectionRequired(TypedDict):
+    direction: list[float]
+    spectra: list[InputSpectrumTable]
+
+class InputSpectrumDirection(InputSpectrumDirectionRequired, total=False):
+    # Acceleration of the mass that the modes do not represent, m/s², applied as a static load. It
+    # is usually that of the spectrum at period zero. Without it that mass is left out.
+    residual_acceleration: float
+    # Least base shear along the direction, before directional_factors, N. A smaller one multiplies
+    # the spectrum of this direction, so all its values grow in the same proportion; scale in its
+    # envelope says how much.
+    minimum_base_shear: float
+    # Accidental eccentricity over the width of the nodes at the upper level of each story, across
+    # the direction, such as 0.05. What each floor adds to the story shear, combined between modes,
+    # by that distance is a static torsion to both sides, added to every value of the envelope.
+    # Needs model.stories in D3 and a horizontal direction.
+    eccentricity: float
+    # Rule for the torsion of each story, with the static displacements of the floor forces and
+    # their torsion, the worse of both sides. Needs an eccentricity.
+    torsion_amplification: InputTorsion_amplification
+
+class InputSpectrum_combination(TypedDict):
+    id: str
+    # Cases, such as gravity, each one with its factor and without repeating any.
+    static_loads: list[InputTerm]
+    # Multiplies the last envelope, that of all the directions, which acts in both senses.
+    spectrum_factor: float
+
+class InputSpectrumOptionsRequired(TypedDict):
+    mode_count: int
+    mass_kind: Literal['lumped', 'consistent']
+    directions: list[InputSpectrumDirection]
+    modal_combination: Literal['srss', 'cqc']
+    # percentage: the greatest of each direction in full with secondary_factor of the others. cqc3:
+    # the critical angle of the first two spectra about the third axis; the directions must be
+    # perpendicular. directional_factors multiply each spectrum in all of them.
+    directional_combination: Literal['srss', 'weightedSum', 'percentage', 'cqc3']
+    directional_factors: list[float]
+
+class InputSpectrumOptions(InputSpectrumOptionsRequired, total=False):
+    # Required by percentage and only for it, such as 0.3.
+    secondary_factor: float
+    # Static loads together with the earthquake. seismic_combinations of the results has the
+    # greatest and least value of each response.
+    combinations: list[InputSpectrum_combination]
+    mass_source: InputMassSource
+
+class InputWinklerK(TypedDict):
+    k: float
+
+class InputWinklerKyKz(TypedDict):
+    ky: float
+    kz: float
+
+class InputSpringRequired(TypedDict):
+    id: InputId
+    nodes: list[InputId]
+    kind: Literal['spring.linear', 'spring.nonlinear']
+    dof: InputDof
+
+class InputSpring(InputSpringRequired, total=False):
+    """One node to ground, two between distinct nodes; id shares the members namespace. One local DOF
+    per spring. direction/rotation are mutually exclusive. spring.linear requires k without law;
+    spring.nonlinear requires law without k, and also requires the nonlinearStatic or pushover
+    method. The law is interpreted as F(δ) or M(θ), without material or geometry conversion."""
+    k: float
+    law: str
+    direction: list[float]
+    rotation: list[list[float]]
+
+class InputNewton_optionsRequired(TypedDict):
+    case: str
+    load_factors: list[float]
+    tolerance: float
+    max_iterations: int
+    force_scale: float
+
+class InputNewton_options(InputNewton_optionsRequired, total=False):
+    """Absolute factors, allowing unloading/repetitions. tolerance measures the residual infinity
+    norm/force_scale. Each additional criterion requires its positive scale; all active criteria
+    must be satisfied. Diaphragms and combinations are not supported."""
+    displacement_tolerance: float
+    energy_tolerance: float
+    displacement_scale: float
+    energy_scale: float
+
+class InputGeo_parameter(TypedDict):
+    value: float
+    provenance: Literal['measured', 'assumed']
+
+class InputSoil_layerRequired(TypedDict):
+    thickness_m: float
+
+class InputSoil_layer(InputSoil_layerRequired, total=False):
+    gamma_kn_m3: InputGeo_parameter
+    gamma_sat_kn_m3: InputGeo_parameter
+
+class InputSoil_optionsRequired(TypedDict):
+    layers: list[InputSoil_layer]
+    depths_m: list[float]
+
+class InputSoil_options(InputSoil_optionsRequired, total=False):
+    """γ required in each layer; γsat required below zw; zw and γw required even in dry conditions.
+    Missing data produces ENG-E-0003. The structural model, cases, and combinations must be empty.
+    Depth positive downward; stresses in kPa with compression positive."""
+    groundwater_depth_m: InputGeo_parameter
+    water_unit_weight_kn_m3: InputGeo_parameter
+
+class InputConsolidation_layerRequired(TypedDict):
+    thickness_m: InputGeo_parameter
+    elements: int
+
+class InputConsolidation_layer(InputConsolidation_layerRequired, total=False):
+    cv_m2_s: InputGeo_parameter
+    mv_per_kpa: InputGeo_parameter
+    k_m_s: InputGeo_parameter
+
+class InputConsolidation_loadRequired(TypedDict):
+    time_s: float
+
+class InputConsolidation_load(InputConsolidation_loadRequired, total=False):
+    delta_stress_kpa: InputGeo_parameter
+
+class InputConsolidation_optionsRequired(TypedDict):
+    layers: list[InputConsolidation_layer]
+    drainage: Literal['top', 'bottom', 'double']
+    history: list[InputConsolidation_load]
+    output_times_s: list[float]
+    theta: float
+    max_step_s: float
+
+class InputConsolidation_options(InputConsolidation_optionsRequired, total=False):
+    """Explicit cv,k,mv and γw with provenance; cv=k/(mv γw). The domain limits are 2048 elements and
+    8000000 nodal values; the dense budget at this boundary further restricts the effective mesh.
+    Increasing history starting at 0; increasing outputs without extrapolation. The structural
+    model, cases, and combinations must be empty. Maximum total work
+    MAX_CONSOLIDATION_WORK=50000000: sum of substeps across the entire history (load breakpoints
+    and outputs) multiplied by the total element count; exceeding the bound is rejected during
+    validation with API-E-CONSOLIDATION-WORK. Also MAX_CONSOLIDATION_COST=500000000: Σ intervals
+    n³ + Σ substeps n², n free nodes (elements for single drainage, elements−1 for double
+    drainage). Saturating u128 arithmetic, without deducting reused factors;
+    MAX_CONSOLIDATION_SEGMENTS=256 when joining breakpoints and outputs across the entire history
+    (at most 257 load points), MAX_CONSOLIDATION_SUBSTEPS=100000. Exceeding any of these three
+    limits produces API-E-CONSOLIDATION-COST (invalid / exit 2) before integration. This implies
+    at most 793 elements for single drainage or 794 for double drainage. Cancellation before
+    combine/factorize for each interval, between blocks of up to 16 columns in the reference
+    backend and at each substep (API-I-CANCELLED)."""
+    water_unit_weight_kn_m3: InputGeo_parameter
+
+class InputGround_motion(TypedDict):
+    """Ground acceleration along a global direction, m/s², at equal steps from t = 0 and linear
+    between points. Every motion of an analysis has the same number of points."""
+    direction: list[float]
+    accelerations: list[float]
+
+class InputTime_history_optionsRequired(TypedDict):
+    mode_count: int
+    mass_kind: Literal['lumped', 'consistent']
+    damping: float
+    time_step: float
+    motions: list[InputGround_motion]
+    history_nodes: list[InputId]
+
+class InputTime_history_options(InputTime_history_optionsRequired, total=False):
+    """Linear response from rest to motions acting together. The first mode_count modes respond
+    dynamically with the same damping ratio, integrated in closed form; the rest respond
+    statically. time_step in s. history_nodes lists the nodes whose motion is written in each
+    step, and history_members the members and springs whose end forces are. static_loads are
+    cases, such as gravity, each one with its factor: their linear response adds to every instant."""
+    history_members: list[InputId]
+    static_loads: list[InputTerm]
+    mass_source: InputMassSource
+
+class InputPushoverControl(TypedDict):
+    node: InputId
+    dof: InputDof
+
+class InputPushover_options(TypedDict):
+    """The gravity cases act first and stay. Then the lateral case is scaled so that the control
+    displacement goes through targets, m or rad, in increments of at most step; several targets
+    make cycles. A step that does not converge is halved up to ten times. second_order adds
+    P-Delta and needs every member to be frame2d.fiber. tolerance is the greatest residual over
+    the greatest internal force. Diaphragms, temperature, shells, and combinations are not
+    supported."""
+    gravity: list[InputTerm]
+    lateral: str
+    control: InputPushoverControl
+    targets: list[float]
+    step: float
+    second_order: bool
+    tolerance: float
+    max_iterations: int
+
+class InputBuckling_optionsRequired(TypedDict):
+    mode_count: int
+    reference: InputTerm
+
+class InputBuckling_options(InputBuckling_optionsRequired, total=False):
+    """mode_count is the number of lowest finite factors of K + lambda Kg = 0. Zero returns an empty
+    spectrum and does not require a compression metric. reference is an existing case and factor;
+    its linear solution is the geometric reference and lambda multiplies that Kg. Axial force is
+    positive in tension. The Timoshenko-Gere page and table are unknown; see provenance/ENG-
+    ANL-006.md."""
+    member_parts: InputMember_parts
+
+class InputConcrete_block(TypedDict):
+    """Constant stress over depth_ratio times the depth of the neutral axis. It gives strength only."""
+    kind: Literal['block']
+    stress: float
+    depth_ratio: float
+
+class InputConcrete_parabola(TypedDict):
+    """strength (1 - (1 - strain/peak_strain)^exponent) up to peak_strain, then constant."""
+    kind: Literal['parabola']
+    strength: float
+    peak_strain: float
+    exponent: float
+
+class InputCurve_points(TypedDict):
+    """Straight lines through [strain, stress] from the origin, both positive, constant after the
+    last one."""
+    kind: Literal['points']
+    points: list[list[float]]
+
+class InputDesign_concreteRequired(TypedDict):
+    id: str
+
+class InputDesign_concrete(InputDesign_concreteRequired, total=False):
+    """curve gives the strength, with any reduction of the material already in it; service_modulus
+    gives the cracked state."""
+    curve: InputConcrete_block | InputConcrete_parabola | InputCurve_points | InputConcrete_mander
+    hinge_curve: InputConcrete_block | InputConcrete_parabola | InputCurve_points | InputConcrete_mander
+    service_modulus: float
+
+class InputSteel_elastic_plastic(TypedDict):
+    kind: Literal['elastic_plastic']
+    modulus: float
+    yield_stress: float
+
+class InputDesign_steelRequired(TypedDict):
+    id: str
+
+class InputDesign_steel(InputDesign_steelRequired, total=False):
+    curve: InputSteel_elastic_plastic | InputCurve_points
+    hinge_curve: InputSteel_elastic_plastic | InputCurve_points
+    service_modulus: float
+
+class InputOutline_rectangleRequired(TypedDict):
+    kind: Literal['rectangle']
+    width: float
+    height: float
+
+class InputOutline_rectangle(InputOutline_rectangleRequired, total=False):
+    """Centered at the origin: width along z and height along y."""
+    holes: list[list[list[float]]]
+
+class InputOutline_circleRequired(TypedDict):
+    kind: Literal['circle']
+    diameter: float
+
+class InputOutline_circle(InputOutline_circleRequired, total=False):
+    holes: list[list[list[float]]]
+
+class InputOutline_polygonRequired(TypedDict):
+    kind: Literal['polygon']
+    points: list[list[float]]
+
+class InputOutline_polygon(InputOutline_polygonRequired, total=False):
+    """Vertices [y, z] in either sense, without repeating the first one."""
+    holes: list[list[list[float]]]
+
+class InputSection_region(TypedDict):
+    """Another concrete inside the outline, such as a confined core. Regions cannot overlap."""
+    concrete: str
+    shape: InputSection_outline
+
+class InputBars_points(TypedDict):
+    kind: Literal['points']
+    points: list[list[float]]
+
+class InputBars_rectangle(TypedDict):
+    """Bars next to the four faces of a centered rectangle. cover goes to the center of the bar; the
+    counts include the corners."""
+    kind: Literal['rectangle']
+    width: float
+    height: float
+    cover: float
+    along_width: int
+    along_height: int
+
+class InputBars_circle(TypedDict):
+    kind: Literal['circle']
+    radius: float
+    count: int
+
+class InputSection_barsRequired(TypedDict):
+    steel: str
+
+class InputSection_bars(InputSection_barsRequired, total=False):
+    """Equal bars of one steel; area is that of each one, m². With options instead of area and
+    layout, the engine takes the one with least steel that resists."""
+    area: float
+    layout: InputBars_points | InputBars_rectangle | InputBars_circle
+    options: list[InputBar_option]
+
+class InputSection_demand(TypedDict):
+    """[axial, My, Mz], N and N·m, tension positive, on the axes of concurrent in the results."""
+    id: str
+    force: list[float]
+
+class InputSection_diagram(TypedDict):
+    """Interaction curve with the compressed face at angle, rad, from +y toward +z."""
+    angle: float
+    points: int
+
+class InputStrength_optionsRequired(TypedDict):
+    crushing: float
+
+class InputStrength_options(InputStrength_optionsRequired, total=False):
+    """Strain limits, positive. factors are [strain of the most tensioned bar, factor] for codes that
+    reduce the section; compression_cap is the share of the reduced pure compression that can be
+    used. Without them nothing is reduced."""
+    uniform: float
+    steel_limit: float
+    factors: list[list[float]]
+    compression_cap: float
+    demands: list[InputSection_demand]
+    diagrams: list[InputSection_diagram]
+
+class InputSection_cracks(TypedDict):
+    """Crack spacing, m, and mean strain that the concrete between cracks takes away."""
+    spacing: float
+    stiffening: float
+
+class InputService_options(TypedDict, total=False):
+    """cracks gives the spacing, and bond calculates it. At most one of them. curvature gives the
+    mean strains, for deflections. widest_crack, m, limits the options of the bars."""
+    cracks: InputSection_cracks
+    bond: InputBond_options
+    widest_crack: float
+    curvature: InputCurvature_options
+    demands: list[InputSection_demand]
+
+class InputWeb_stirrups(TypedDict):
+    """area is that of all the legs that cross a shear crack, m²; torsion loads only the outer ones,
+    one per wall."""
+    area: float
+    legs: int
+    spacing: float
+    strength: float
+
+class InputWeb_torsion_options(TypedDict):
+    """Wall of the tube just inside the outline, m, and all the bars around it. Holes do not count."""
+    thickness: float
+    longitudinal_area: float
+    longitudinal_strength: float
+
+class InputWeb_demandRequired(TypedDict):
+    id: str
+    shear: float
+
+class InputWeb_demand(InputWeb_demandRequired, total=False):
+    """Magnitudes, N and N·m."""
+    torsion: float
+
+class InputDesign_webRequired(TypedDict):
+    id: str
+    width: float
+    lever_arm: float
+    concrete: float
+    strut_stress: float
+
+class InputDesign_web(InputDesign_webRequired, total=False):
+    """Truss for one direction of shear. concrete is the shear that it takes without stirrups, N. It
+    needs strut_cot, or strut_cot_range for the angle that resists most between two limits. It
+    needs stirrups, or stirrup_options to take those with least steel that resist; all the webs
+    with options take the same one, because they share their hoops."""
+    strut_cot: float
+    strut_cot_range: list[float]
+    stirrups: InputWeb_stirrups
+    stirrup_options: list[InputWeb_stirrups]
+    torsion: InputWeb_torsion_options
+    demands: list[InputWeb_demand]
+
+class InputDesign_sectionRequired(TypedDict):
+    id: str
+    concrete: str
+    shape: InputSection_outline
+
+class InputDesign_section(InputDesign_sectionRequired, total=False):
+    """centered moves the origin to the centroid of the outline, where the analysis puts the member
+    axis. It needs strength, service, hinge, webs, or shear."""
+    centered: bool
+    regions: list[InputSection_region]
+    bars: list[InputSection_bars]
+    strength: InputStrength_options
+    hinge: InputHinge_options
+    service: InputService_options
+    webs: list[InputDesign_web]
+    shear: InputShear_options
+
+class InputConcrete_sections_options(TypedDict, total=False):
+    """Reinforced concrete sections, and trusses of struts and ties, with given forces. It needs one
+    of either. The structural model, cases, and combinations must be empty. The input gives every
+    curve, limit, and factor: the engine knows no code."""
+    concretes: list[InputDesign_concrete]
+    steels: list[InputDesign_steel]
+    sections: list[InputDesign_section]
+    trusses: list[InputTruss_design]
+
+class InputBond_optionsRequired(TypedDict):
+    depth: float
+    cover_factor: float
+    bond_factor: float
+    tensile_strength: float
+    modular_ratio: float
+    mean_tension: float
+
+class InputBond_options(InputBond_optionsRequired, total=False):
+    """Crack spacing, cover_factor times the clear cover plus bond_factor times the bar diameter over
+    the steel ratio of a strip of depth along the face with most tension, m. The concrete between
+    cracks takes away mean_tension times the strain of a crack that has just opened, and leaves at
+    least least_strain of that of the bar."""
+    least_strain: float
+
+class InputShear_demandRequired(TypedDict):
+    id: str
+    shear: list[float]
+
+class InputShear_demand(InputShear_demandRequired, total=False):
+    """[Vy, Vz], N, and torsion, N·m, with any sign."""
+    torsion: float
+
+class InputShear_options(TypedDict, total=False):
+    """Webs that resist the shear along local y and z at once. exponent joins their shares a and b as
+    (a^n + b^n)^(1/n): 1 adds them and 2 is an ellipse, exact for a round section. It is needed
+    with two webs."""
+    y: str
+    z: str
+    exponent: float
+    plain: InputPlain_strength
+    demands: list[InputShear_demand]
+
+class InputMember_designRequired(TypedDict):
+    section: str
+
+class InputMember_design(InputMember_designRequired, total=False):
+    """Members with one section in a part of their length, x/L from the first node. strength and
+    service name the cases and combinations that load it. shear_tension adds the longitudinal
+    tension of shear and torsion to the axial force. slenderness adds moments to those of
+    strength. Members of one entry with options share the choice. strips lists strips of the
+    model, compared in the same way. It needs members or strips."""
+    members: list[int]
+    strips: list[str]
+    range: list[float]
+    strength: list[str]
+    service: list[str]
+    shear_tension: bool
+    slenderness: InputSlenderness_options
+
+class InputConcrete_design(TypedDict, total=False):
+    """Experimental. Reinforced concrete sections compared with the forces of the analysis in the
+    members and walls that have them; concrete_members, concrete_strips, and concrete_walls of the
+    results have the worst place of each one. trusses compares struts and ties with the loads of
+    strips and gives concrete_trusses. slabs gives the moments that the bars of shells need and
+    compares them, in concrete_slabs. footings takes those of foundations and gives
+    concrete_footings. It needs members, walls, trusses, slabs, or footings; concretes and
+    sections are optional without members and walls. The input gives every curve, limit, and
+    factor: the engine knows no code."""
+    concretes: list[InputDesign_concrete]
+    steels: list[InputDesign_steel]
+    sections: list[InputDesign_section]
+    members: list[InputMember_design]
+    walls: list[InputWall_design]
+    trusses: list[InputTruss_design]
+    slabs: list[InputSlab_design]
+    footings: list[InputFooting_design]
+    deflections: list[InputBeam_deflection]
+    capacity_shears: list[InputCapacity_shear]
+    joints: list[InputConcrete_joint]
+
+class InputHoops_circle(TypedDict):
+    """Round hoops: diameter between center lines, m, and area of the bar, m²."""
+    kind: Literal['circle']
+    diameter: float
+    area: float
+
+class InputHoops_spiral(TypedDict):
+    """Spiral, with the fields of round hoops."""
+    kind: Literal['spiral']
+    diameter: float
+    area: float
+
+class InputHoops_rectangle(TypedDict):
+    """Rectangular hoops and ties: width along z and height along y, between center lines, m; area of
+    all the legs that run along each one, m²; and clear distances between neighboring longitudinal
+    bars held by a corner or a tie, all around the core, m."""
+    kind: Literal['rectangle']
+    width: float
+    height: float
+    area_along_width: float
+    area_along_height: float
+    gaps: list[float]
+
+class InputConcrete_hoops(TypedDict):
+    """Hoops around a core: spacing along the member between centers and clear, m, yield stress, Pa,
+    and area of the longitudinal bars, m²."""
+    core: InputHoops_circle | InputHoops_spiral | InputHoops_rectangle
+    spacing: float
+    clear_spacing: float
+    strength: float
+    longitudinal_area: float
+
+class InputConcrete_manderRequired(TypedDict):
+    kind: Literal['mander']
+    strength: float
+    peak_strain: float
+    modulus: float
+    last_strain: float
+
+class InputConcrete_mander(InputConcrete_manderRequired, total=False):
+    """Curve of Mander, Priestley, and Park (1988). With hoops, a confined core up to last_strain.
+    Without them, a cover that falls in a line from twice peak_strain to zero at last_strain."""
+    hoops: InputConcrete_hoops
+
+class InputBar_option(TypedDict):
+    """Bars that a group can have; area is that of each one, m²."""
+    area: float
+    layout: InputBars_points | InputBars_rectangle | InputBars_circle
+
+class InputCurvature_optionsRequired(TypedDict):
+    tensile_strength: float
+    persistence: float
+
+class InputCurvature_options(InputCurvature_optionsRequired, total=False):
+    """Mean strains between those without cracks and those of a crack. The share of the crack is 1 -
+    persistence (tensile_strength / tension)^2, with the largest tension of the concrete without
+    cracks. shrinkage is the free strain of the concrete, positive."""
+    shrinkage: float
+
+class InputPlain_strength(TypedDict, total=False):
+    """Shear along local y and z, N, and torsion, N·m, that the section resists without stirrups,
+    where it has no web or tube. The shares of the three add up."""
+    y: float
+    z: float
+    torsion: float
+
+class InputSlenderness_optionsRequired(TypedDict):
+    stiffness: list[float]
+
+class InputSlenderness_options(InputSlenderness_optionsRequired, total=False):
+    """Moments that a compressed member adds when it bends between its ends, which do not move
+    sideways. Values about local y and z: bending stiffness, N·m²; effective length over length, 1
+    without it; and initial bow, m, that each bending finds, not both at once."""
+    length_factors: list[float]
+    bow: list[float]
+
+class InputBeam_deflectionRequired(TypedDict):
+    id: str
+    members: list[int]
+    service: list[str]
+
+class InputBeam_deflection(InputBeam_deflectionRequired, total=False):
+    """Members in a row that deflect as one beam, from its start to its end, in the cases and
+    combinations of service. reference is the line between both ends, or the tangent at the start
+    or at the end for a cantilever. Their sections in members need service.curvature."""
+    reference: Literal['chord', 'start', 'end']
+
+class InputHinge_optionsRequired(TypedDict):
+    crushing: float
+
+class InputHinge_options(InputHinge_optionsRequired, total=False):
+    """Section that has yielded: strain limits as in strength, without reduction, and hinge_curve of
+    each material or its curve without it. factor multiplies the moment and the chords, 1 without
+    it."""
+    uniform: float
+    steel_limit: float
+    factor: float
+
+class InputCapacity_shear(TypedDict):
+    """Shear of members in a row with a hinge at each end, in both senses of sway. axis is the local
+    axis about which they bend: y goes with the shear along z. strength names the cases and
+    combinations that give the axial force and the loads along the row; their moments at the ends
+    do not count. An end that turns freely has no hinge. Torsion is not included."""
+    id: str
+    members: list[int]
+    axis: Literal['y', 'z']
+    strength: list[str]
+
+class InputJoint_directionRequired(TypedDict):
+    toward: list[float]
+
+class InputJoint_direction(InputJoint_directionRequired, total=False):
+    """Horizontal direction toward which the structure sways, and back. shear_strength is what the
+    joint resists that way, N; without it, the shear of the joint is not calculated."""
+    shear_strength: float
+
+class InputConcrete_joint(TypedDict):
+    """Joint of columns and beams. strength names the cases and combinations that give the axial
+    forces. Members that turn freely in the node do not count. A member nearer to the vertical
+    than to the horizontal is a column."""
+    node: int
+    strength: list[str]
+    directions: list[InputJoint_direction]
+
+class InputWall_designRequired(TypedDict):
+    group: str
+    section: str
+    along: list[float]
+
+class InputWall_design(InputWall_designRequired, total=False):
+    """Wall in space: a group of model.groups with one section in some stories, all those that it
+    crosses without stories. Its forces are those of the group at both levels of each story. along
+    is the horizontal direction of local y of the section, and local x points up. origin is the
+    global [x, y] of the origin of the section, m; without it, a centered section has its centroid
+    where the group has it at each level. shear_factor multiplies the shear of strength.
+    slenderness bends the wall between floors that hold it. sway lists horizontal directions in
+    which the wall bends, both ways, to give its compressed zone. The rest is as in members. Its
+    stories share the options of the section."""
+    stories: list[str]
+    origin: list[float]
+    strength: list[str]
+    service: list[str]
+    shear_tension: bool
+    shear_factor: float
+    slenderness: InputSlenderness_options
+    sway: list[list[float]]
+
+InputStripRequired = TypedDict("InputStripRequired", {
+    "id": "str",
+    "from": "list[float]",
+    "to": "list[float]",
+})
+
+class InputStrip(InputStripRequired, total=False):
+    """Members, springs, and shells read as one bar in space, such as a coupling beam, a wall in any
+    direction, or a band of a slab. Its axis goes from a point to another, m, and the results have
+    its forces [N, Vy, Vz, T, My, Mz] about the axis, on planes normal to it, in local axes like
+    those of a member. orientation is the reference for local z: by default Z, or X for a vertical
+    strip. positions, x/L in increasing order, are where to cut; without them, at both ends and at
+    every line of nodes. A plane between nodes takes the loads of the elements that it crosses as
+    acting on their nodes."""
+    members: list[InputId]
+    shells: list[InputId]
+    orientation: list[float]
+    positions: list[float]
+
+class InputTruss_nodeRequired(TypedDict):
+    id: str
+    at: list[float]
+
+class InputTruss_node(InputTruss_nodeRequired, total=False):
+    """Node of a truss: distance from the start of the strip along its axis, and from the axis along
+    the local axis `across`, m. With concrete, size gives its sides along and across the strip, m,
+    and stress what its faces resist, Pa, when it is not node_stress."""
+    size: list[float]
+    stress: float
+
+class InputTruss_barRequired(TypedDict):
+    id: str
+    nodes: list[str]
+
+class InputTruss_bar(InputTruss_barRequired, total=False):
+    """Strut, tie, or both: strength in compression and in tension, N, with the reductions of the
+    code. Without one of them, 0. strut takes the compression from concrete, and tie the tension
+    from the entry of ties with that id."""
+    compression: float
+    tension: float
+    strut: bool
+    tie: str
+
+class InputTruss_loadRequired(TypedDict):
+    nodes: list[str]
+
+class InputTruss_load(InputTruss_loadRequired, total=False):
+    """Nodes at the same distance along the strip, where the loads of the strip near them enter.
+    nodes share the axial force and the moment, as under a rigid plate: a moment needs two of them
+    apart. shear lists those that take the shear in equal parts, and it is nodes without it."""
+    shear: list[str]
+
+class InputSlab_reinforcement(TypedDict):
+    area: float
+    spacing: float
+    strength: float
+    strut_cot: float
+
+class InputSlab_perimeterRequired(TypedDict):
+    distance: float
+    depth: float
+    strength: float
+
+class InputSlab_perimeter(InputSlab_perimeterRequired, total=False):
+    reinforcement: InputSlab_reinforcement
+
+class InputSlab_punchingRequired(TypedDict):
+    corners: Literal['rounded', 'square']
+    moment_shares: list[float]
+    perimeters: list[InputSlab_perimeter]
+
+class InputSlab_punching(InputSlab_punchingRequired, total=False):
+    """Shear of a slab around a column, SI, with the force and the moments that its node gives to the
+    shells of the slab in the cases of strength. Every perimeter goes at distance from the faces,
+    with rounded or square corners, and takes the shortest way near the free edges. depth is the
+    effective one, and strength the stress that the concrete resists; reinforcement adds that of
+    the rows of area at spacing from the column, with struts of cotangent strut_cot. moment_shares
+    is the part of the moments about along and about its normal that this shear carries. The
+    outline and the openings come from the shells: overhang is what the slab goes beyond them at
+    its free edges, and opening_distance leaves out the openings farther from the faces. The load
+    inside a perimeter is not taken off, which is on the safe side."""
+    overhang: float
+    opening_distance: float
+
+class InputSlab_columnRequired(TypedDict):
+    id: str
+    node: InputId
+
+class InputSlab_column(InputSlab_columnRequired, total=False):
+    """Column of a slab, m, with size or diameter, and bands, punching, or both. size has its sides
+    along the bars of along and normal to them. bands has the width that shares the moment of the
+    bars of each direction, across them and centered on the column: the slab is compared there
+    with the mean over that width, from the faces of the column outward, and not with the peak of
+    the mesh."""
+    size: list[float]
+    diameter: float
+    bands: list[float]
+    punching: InputSlab_punching
+
+class InputFoundation_footingRequired(TypedDict):
+    id: str
+    node: InputId
+    size: list[float]
+    thickness: float
+
+class InputFoundation_footing(InputFoundation_footingRequired, total=False):
+    """Rigid rectangular footing under a node with a support in Uz, which is at its top face; SI.
+    size has the sides along along, global X without it, and normal to it, and offset its center
+    from the node in those directions. The base takes the reactions, with the moment of the
+    horizontal ones over thickness. weight, N, is that of the footing and of what lies on it,
+    water_pressure, Pa, acts up under the base, and passive, N, is the horizontal force of the
+    ground in front. depth is that of the base below the ground surface, and overburden, Pa, the
+    effective stress of the ground there before building. strength names the cases and
+    combinations compared with the ground, and soil what it resists."""
+    along: list[float]
+    offset: list[float]
+    weight: float
+    water_pressure: float
+    passive: float
+    depth: float
+    overburden: float
+    soil: str
+    strength: list[str]
+
+class InputFoundation_slidingRequired(TypedDict):
+    friction: float
+
+class InputFoundation_sliding(InputFoundation_slidingRequired, total=False):
+    adhesion: float
+
+class InputFoundation_bearingRequired(TypedDict):
+    methods: list[Literal['terzaghi', 'meyerhof', 'hansen', 'vesic']]
+    cohesion: float
+    friction_angle: float
+    unit_weight: float
+
+class InputFoundation_bearing(InputFoundation_bearingRequired, total=False):
+    base_adhesion: float
+
+class InputFoundation_soilRequired(TypedDict):
+    id: str
+
+class InputFoundation_soil(InputFoundation_soilRequired, total=False):
+    """What the ground resists, SI. pressure is the largest contact pressure. sliding has the
+    coefficient of friction and the adhesion of the area in contact, Pa. bearing gives the bearing
+    capacity by each of its methods, with friction_angle in rad and the effective unit_weight in
+    N/m³."""
+    pressure: float
+    sliding: InputFoundation_sliding
+    bearing: InputFoundation_bearing
+
+class InputFoundation_indicesRequired(TypedDict):
+    compression: float
+    recompression: float
+    void_ratio: float
+
+class InputFoundation_indices(InputFoundation_indicesRequired, total=False):
+    preconsolidation: float
+    overconsolidation_ratio: float
+
+class InputFoundation_consolidation(TypedDict, total=False):
+    volume_compressibility: float
+    indices: InputFoundation_indices
+
+class InputFoundation_layerRequired(TypedDict):
+    thickness: float
+    modulus: float
+    poisson: float
+    unit_weight: float
+
+class InputFoundation_layer(InputFoundation_layerRequired, total=False):
+    """Layer under the bases, SI, with the effective unit_weight, N/m³. consolidation has
+    volume_compressibility, 1/Pa, or indices: those of compression and recompression per decade,
+    with preconsolidation, Pa, or overconsolidation_ratio."""
+    consolidation: InputFoundation_consolidation
+
+InputFoundation_weight_factor = TypedDict("InputFoundation_weight_factor", {
+    "from": "str",
+    "factor": "float",
+})
+
+class InputFoundation_resistance_factors(TypedDict, total=False):
+    overturning: float
+    sliding: float
+    uplift: float
+    bearing: float
+
+class InputFoundation_settlement(TypedDict):
+    service: list[str]
+    layers: list[InputFoundation_layer]
+
+class InputFoundationsRequired(TypedDict):
+    footings: list[InputFoundation_footing]
+
+class InputFoundations(InputFoundationsRequired, total=False):
+    """Experimental. Rigid footings compared with their ground, with the reactions of the analysis;
+    footings of the results have the worst case of each check. weight_factors multiplies the
+    weight of the footings in a case or combination, and resistance_factors what the ground
+    resists; each is 1 unless given. settlement takes the mean pressure of every footing above its
+    overburden, in cases whose forces act together, to the layers from the base down: the bases
+    are at the same level, and their sides parallel to X and Y. Footings do not change the
+    stiffness of the supports. The engine knows no code."""
+    soils: list[InputFoundation_soil]
+    weight_factors: list[InputFoundation_weight_factor]
+    resistance_factors: InputFoundation_resistance_factors
+    settlement: InputFoundation_settlement
+
+class InputFooting_designRequired(TypedDict):
+    footing: str
+    strength: list[str]
+
+class InputFooting_design(InputFooting_designRequired, total=False):
+    """Concrete of a footing of foundations, SI. size has the sides of the column along those of the
+    footing, or diameter. The moment of each direction is taken at the faces of the column, or of
+    the square inside a round one, and the shear at shear_distances from them; both are the mean
+    over the width of the footing. bands has the width, across the bars of each direction and
+    centered on the column, whose bars take the whole moment. shear_tension adds to the bars the
+    tension that the struts of shear give them at shear_distances. sections names the section with
+    the bars along each side, with the thickness along z and the top face on the +z side; with
+    options, it takes the least bars that resist. service names the cases for stresses and cracks.
+    The perimeters of punching close around the column and the edges only cut them; the pressure
+    inside is taken off, and one that goes beyond every side does not punch. overhang and
+    opening_distance are only for slabs."""
+    size: list[float]
+    diameter: float
+    service: list[str]
+    sections: list[str]
+    shear_distances: list[float]
+    shear_tension: bool
+    bands: list[float]
+    punching: InputSlab_punching
+
+class InputSlab_designRequired(TypedDict):
+    id: str
+    shells: list[InputId]
+    along: list[float]
+    strength: list[str]
+
+class InputSlab_design(InputSlab_designRequired, total=False):
+    """Shells with bars in two directions, compared at the center and corners of each one, or only at
+    the center with centers. along is the global direction of the first bars, projected on each
+    shell, and across that of the others, normal to the first ones without it. up is the global
+    direction that the top face looks at, Z without it. strength names the cases and combinations.
+    The engine gives the moments that the bars of each face need with torsion, with the least
+    steel. sections names the section with the bars along each direction: any width along its
+    local y, the thickness along z, and the top face on the +z side. With options, it takes the
+    least bars that resist the moment and the tension of each face. The forces in the plane count
+    when they stretch the bars. The shear strength of each section comes from its shear along z, a
+    web or plain. shear_tension adds to the bars the tension that the struts of shear give them.
+    service names the cases for stresses and cracks, which take the service of the sections.
+    columns shares the moments over each column, and compares its punching."""
+    across: list[float]
+    up: list[float]
+    sections: list[str]
+    shear_tension: bool
+    centers: bool
+    service: list[str]
+    columns: list[InputSlab_column]
+
+class InputTruss_designRequired(TypedDict):
+    id: str
+
+class InputTruss_design(InputTruss_designRequired, total=False):
+    """Struts and ties: low walls, short coupling beams, or deep beams. It takes nodes, bars, and
+    supports, or grid with concrete. In concrete_design it carries the forces of strips of
+    model.strips, in the plane of the strip axis and of the local axis across, and needs strips,
+    across, and strength, which names the cases and combinations. supports are pinned nodes at the
+    start of the strip; the forces at its other end count as loads, also when they come from a
+    support. Every load of the strip goes to the nearest entry of loads, or plane of grid, with
+    its moment. In a combination with a spectrum there can be one, and every combination of the
+    extremes of its axial force, shear, and moment counts, which is on the safe side. section is
+    the whole section of the part, with all its bars: it resists the torsion and the forces out of
+    the plane, gives a record in concrete_strips, and its utilization adds to that of the truss,
+    so both can count on the same bars. With options, the engine takes the stirrups with least
+    steel that some bars and ties can go with, and then the bars and ties with least steel
+    together, adding the bars of section over the length of the strip. slenderness adds to the
+    moment out of the plane what the compression of the strip causes. The part needs the bars of
+    section and the areas of ties; bars that are in both are placed once. In concreteSections it
+    has demands instead of strips."""
+    strips: list[str]
+    across: Literal['y', 'z']
+    supports: list[str]
+    section: str
+    slenderness: InputTruss_slenderness
+    strength: list[str]
+    grid: InputTruss_grid
+    concrete: InputTruss_concrete
+    ties: list[InputTruss_tie]
+    nodes: list[InputTruss_node]
+    bars: list[InputTruss_bar]
+    loads: list[InputTruss_load]
+    demands: list[InputTruss_demand]
+
+class InputTruss_slendernessRequired(TypedDict):
+    stiffness: float
+
+class InputTruss_slenderness(InputTruss_slendernessRequired, total=False):
+    """Moments out of the plane of a truss that the axial force of its strip adds when it bends
+    between its ends, which do not move sideways: bending stiffness out of the plane, N·m²;
+    effective length over that of the strip, 1 without it; and initial bow, m. It needs a strip
+    with positions 0 and 1, a place near the middle, and section with strength."""
+    length_factor: float
+    bow: float
+
+class InputTruss_gridRequired(TypedDict):
+    edge: str
+    floor: str
+
+class InputTruss_grid(InputTruss_gridRequired, total=False):
+    """Draws the truss of a rectangular part: columns of nodes from face to face at the start and at
+    every plane, with struts both ways in each panel. planes are the distances of the loaded
+    planes from the start, m; without them, the end of the strips. Without columns, those that
+    make the struts of the first panel closest to 45°. It needs size or steel_ratio. size gives
+    the sides of every node along and across the strip, m. With steel_ratio the engine takes the
+    sides, every 0.05 m, that resist with the least steel: one across the strip for the columns at
+    the faces, one for those between them, and one along it for the start and for each plane.
+    steel_ratio is the largest area of a tie over that of the concrete around it, the side of the
+    node that it crosses by the thickness. edge, floor, and web name the entries of ties of the
+    bars at the faces, at each plane, and between the faces."""
+    planes: list[float]
+    columns: int
+    size: list[float]
+    steel_ratio: float
+    web: str
+
+class InputTruss_concrete(TypedDict):
+    """Concrete that contains a truss: thickness, m, lower and upper coordinate of the part across
+    the strip, m, and stresses that struts and faces of nodes resist, Pa, with the reductions of
+    the code. Nodes cannot overlap or leave the part, the push on each face of a node is limited,
+    and struts that cross share their concrete."""
+    thickness: float
+    faces: list[float]
+    strut_stress: float
+    node_stress: float
+
+class InputTruss_tie(TypedDict):
+    """Steel of one or several bars: stress, Pa, with the reduction of the code, and area, m². With
+    several areas, the engine takes those with least steel that resist."""
+    id: str
+    stress: float
+    areas: list[float]
+
+class InputTruss_force(TypedDict):
+    """Force on a node along and across the truss, N."""
+    node: str
+    force: list[float]
+
+class InputTruss_demand(TypedDict):
+    """Forces that act together on a truss without a structure."""
+    id: str
+    forces: list[InputTruss_force]
+
+class InputOptions(TypedDict, total=False):
+    # Explicitly enables Experimental methods for this job.
+    allow_experimental: bool
+
+class ModelDocumentRequired(TypedDict):
+    schema: Literal['engine-input/1']
+    units: Literal['SI']
+    model: InputModel
+    cases: list[InputCase]
+    combinations: list[InputCombination]
+    analyses: list[InputAnalysis]
+    options: InputOptions
+
+class ModelDocument(ModelDocumentRequired, total=False):
+    """SI: m, kg, s, N, Pa, rad; moments N·m. D2 in XY, Z=0; D3 with Z up. run: linearStatic, pDelta,
+    pDeltaCombinations, modal, responseSpectrum, timeHistory, pushover, buckling.linear and
+    combinations. pDelta is Stable and enabled by default (ENG-BENCH-002 (PR #132),
+    provenance/ENG-BENCH-002.md). nonlinearStatic, soilProfile and consolidation1d are
+    Experimental pending ENG-VAL-006 and require options.allow_experimental=true at the job root
+    (Jonathan's decision via J0 2026-10-20). buckling.linear is Experimental while provenance/ENG-
+    ANL-006.md stays unsigned and the Timoshenko-Gere page stays unknown; it requires the same
+    opt-in, and so do timeHistory, pDeltaCombinations and concreteSections, which checks sections
+    without a structure. One analysis per run; explicit dynamic options. Nodal masses or a mass
+    source from loads, without implicit summation; no suction tolerance (#86). Optional
+    extensions: Winkler, releases, springs, uniaxial laws, nonlinearStatic, soilProfile and
+    consolidation1d. Geotechnics: units with explicit prefixes kPa and kN/m³."""
+    foundations: InputFoundations
+    concrete_design: InputConcrete_design
+
+InputVector3: TypeAlias = list[float]
+
+InputId: TypeAlias = int
+
+InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
+
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections']
+
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis
+
+InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
+
+InputWinkler: TypeAlias = InputWinklerK | InputWinklerKyKz
+
+InputSection_outline: TypeAlias = InputOutline_rectangle | InputOutline_circle | InputOutline_polygon
+
+class ResultNodeIdentity(TypedDict):
+    id: ResultId
+    dim: Literal['D2', 'D3']
+    coordinates: list[float]
+    dofs: list[ResultDof]
+
+class ResultMemberIdentityRequired(TypedDict):
+    id: ResultId
+    nodes: list[ResultId]
+    element: str
+    section: str
+    law: str
+
+class ResultMemberIdentity(ResultMemberIdentityRequired, total=False):
+    # Local end_forces_local labels for springs, including moving end j connected to ground.
+    # Optional; absent from historical members.
+    end_dofs: list[str]
+
+class ResultShell_identity(TypedDict):
+    """Walls and slabs of the model. Present only when it has shells."""
+    id: ResultId
+    nodes: list[ResultId]
+    thickness: float
+    law: str
+    kind: str
+    # Global directions of local x, y and the normal z.
+    axes: list[list[float]]
+
+class ResultShellPoint(TypedDict):
+    # Natural coordinates of the point.
+    position: list[float]
+    # [Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy] in N/m, N·m/m and N/m. Tension is positive; a positive
+    # moment stretches the face of the +z normal.
+    resultants: list[float]
+
+class ResultShell(TypedDict):
+    """Resultants per meter of width in local axes: the center first, then the corners in node order."""
+    id: ResultId
+    points: list[ResultShellPoint]
+
+class ResultCombination(TypedDict):
+    id: str
+    results: ResultCase
+
+class ResultNode(TypedDict):
+    id: ResultId
+    displacements: ResultVector6
+    prescribed_displacements: list[float | None]
+    reactions: ResultVector6
+
+class ResultStationRequired(TypedDict):
+    position: float
+    forces_local: ResultVector6
+
+class ResultStation(ResultStationRequired, total=False):
+    # Only in the envelopes and seismic_combinations of a spectrum. Row i has [N, My, Mz] when the
+    # i-th of them has the value in forces_local. In an envelope, the signs of a row can only change
+    # all together; in a combination they are final.
+    concurrent: list[list[float]]
+
+class ResultExtreme(TypedDict):
+    value: float
+    at_station: float
+
+class ResultFieldExtremes(TypedDict):
+    field: Literal['N', 'Vy', 'Vz', 'T', 'My', 'Mz']
+    max: ResultExtreme
+    min: ResultExtreme
+
+class ResultMemberRequired(TypedDict):
+    id: ResultId
+    end_forces_local: list[float]
+    stations: list[ResultStation]
+    extremes: list[ResultFieldExtremes]
+
+class ResultMember(ResultMemberRequired, total=False):
+    sections: list[ResultSection_state]
+
+class ResultCaseRequired(TypedDict):
+    case: str
+    factor: float
+    nodes: list[ResultNode]
+    members: list[ResultMember]
+
+class ResultCase(ResultCaseRequired, total=False):
+    shells: list[ResultShell]
+    stories: list[ResultStory]
+    strips: list[ResultStrip]
+
+class ResultEntity(TypedDict):
+    kind: Literal['node', 'member', 'dof', 'case', 'law']
+    id: int | str
+
+class ResultDiagnostic(TypedDict):
+    code: str
+    severity: Literal['info', 'warning', 'error']
+    entities: list[ResultEntity]
+    cause: str
+    hint: str | None
+
+class ResultParticipation(TypedDict):
+    direction: list[float]
+    total_mass: float
+    free_mass: float
+    factor: float
+    effective_mass: float
+    cumulative_effective_mass: float
+    mass_fraction: float | None
+    cumulative_mass_fraction: float | None
+
+class ResultSpectrumResponse(TypedDict):
+    direction: list[float]
+    damping: float
+    spectral_acceleration: float
+    modal_displacement: float
+    equivalent_forces: list[float]
+    nodes: list[ResultNode]
+    base_shear: float
+
+class ResultMode(TypedDict):
+    mode: int
+    eigenvalue: float
+    angular_frequency: float
+    frequency_hz: float
+    period: float | None
+    normalization: Literal['mass']
+    shape: list[ResultNode]
+    participation: list[ResultParticipation]
+    spectrum_responses: list[ResultSpectrumResponse]
+
+class ResultEnvelopeRequired(TypedDict):
+    direction: None | list[float]
+    factor: float | None
+    nodes: list[ResultNode]
+    base_shear: float
+
+class ResultEnvelope(ResultEnvelopeRequired, total=False):
+    """Greatest values of a spectrum: one envelope per direction, without its factor, and last their
+    combination. They have no sign, since each one can be positive or negative, and do not act
+    together. Each value is combined between modes and then between directions. The min of
+    extremes is minus the max."""
+    # What multiplied the spectrum to reach minimum_base_shear, already in every value. Only in the
+    # directions that ask for it.
+    scale: float
+    # Only in the directions with an eccentricity, one per story. Already in the other values.
+    accidental_torsion: list[ResultStory_torsion]
+    # Force on the ground along X, Y, Z, N.
+    base_force: list[float]
+    members: list[ResultMember]
+    shells: list[ResultShell]
+    stories: list[ResultStory]
+    strips: list[ResultStrip]
+
+class ResultCaseFactor(TypedDict):
+    case: str
+    factor: float
+
+class ResultPDeltaIterationRequired(TypedDict):
+    iteration: int
+    relative_displacement_change: float
+    free_residual_norm: float
+    relative_free_residual: float
+
+class ResultPDeltaIteration(ResultPDeltaIterationRequired, total=False):
+    # Maximum over free DOFs of |r_i|/(tolerance·ref_group + 64·m_i·eps·(|K+Kg||u|)_i); forces and
+    # moments have separate references. Converges if <= 1 and the relative displacement change
+    # criterion is satisfied.
+    residual_convergence_ratio: float
+
+class ResultPDeltaConvergence(TypedDict):
+    method: Literal['pDelta']
+    status: Literal['ok', 'notConverged', 'unstable']
+    gravity: ResultCaseFactor
+    lateral: ResultCaseFactor
+    tolerance: float
+    max_iterations: int
+    displacement_scale: float
+    rotation_scale: float
+    inertia: list[int]
+    inertia_uses_2x2: bool | None
+    iterations: list[ResultPDeltaIteration]
+
+class ResultP_delta_combinations_convergence(TypedDict):
+    method: Literal['pDeltaCombinations']
+    status: Literal['ok', 'notConverged', 'unstable']
+    tolerance: float
+    max_iterations: int
+    combinations: list[ResultP_delta_combination_report]
+
+class ResultP_delta_combination_report(TypedDict):
+    """correction is the last change of the displacements over the solution, in the energy norm,
+    without units. inertia counts the positive, negative and zero eigenvalues of K + Kg: any
+    negative one means that the combination buckles the structure."""
+    id: str
+    status: Literal['ok', 'notConverged', 'unstable']
+    iterations: int
+    correction: float
+    inertia: list[int]
+
+class ResultNewton_step(TypedDict):
+    load_factor: float
+    iterations: int
+    converged: bool
+    force_norm: float
+    displacement_norm: float
+    energy_norm: float
+    relative_force_norm: float
+    relative_displacement_norm: float
+    relative_energy_norm: float
+    results: None | ResultCase
+    element_states: None | list[list[float]]
+
+class ResultNewton_convergenceRequired(TypedDict):
+    method: Literal['nonlinearStatic']
+    case: str
+    status: Literal['ok', 'notConverged', 'unstable']
+    accepted_factor: float | None
+    tolerance: float
+    max_iterations: int
+    force_scale: float
+    displacement_tolerance: float | None
+    energy_tolerance: float | None
+    displacement_scale: float
+    energy_scale: float
+    steps: list[ResultNewton_step]
+
+class ResultNewton_convergence(ResultNewton_convergenceRequired, total=False):
+    # Factor whose attempted step produced a singular tangent; no trial displacements.
+    failed_factor: float
+
+class ResultSoil_state(TypedDict):
+    depth_m: float
+    total_vertical_kpa: float
+    pore_pressure_kpa: float
+    effective_vertical_kpa: float
+    assumed_parameters: list[str]
+
+class ResultSoil_result(TypedDict):
+    method: Literal['soilProfile']
+    states: list[ResultSoil_state]
+
+class ResultConsolidation_state(TypedDict):
+    time_s: float
+    delta_stress_kpa: float
+    excess_pore_pressure_kpa: list[float]
+    settlement_m: float
+    mean_degree: float | None
+
+class ResultConsolidation_result(TypedDict):
+    method: Literal['consolidation1d']
+    depths_m: list[float]
+    assumed_parameters: list[str]
+    states: list[ResultConsolidation_state]
+
+class ResultStory_identity(TypedDict):
+    """Stories of the model; only when it has them. bottom_point and top_point are the centroids of
+    the areas that cross each level, m: the moments of the cases are about them, and null means
+    that nothing crosses. mass is the nodal mass along X and Y above the lower level and up to the
+    upper one, kg, as the analysis used it. center_of_rigidity is the point of the upper diaphragm
+    that a torque leaves in place; null without exactly one free diaphragm at that level. Centers
+    are [x, y] in m, null in D2."""
+    id: str
+    bottom: float
+    top: float
+    bottom_point: list[float] | None
+    top_point: list[float] | None
+    mass: list[float]
+    center_of_mass: list[float] | None
+    center_of_rigidity: list[float] | None
+    groups: list[ResultStory_points]
+
+class ResultStory_points(TypedDict):
+    id: str
+    bottom_point: list[float] | None
+    top_point: list[float] | None
+
+class ResultStoryRequired(TypedDict):
+    id: str
+    drift_x: None | ResultDrift_range
+    drift_y: None | ResultDrift_range
+    bottom: ResultVector6
+    top: ResultVector6
+    groups: list[ResultStory_group]
+
+class ResultStory(ResultStoryRequired, total=False):
+    """Forces [Fx, Fy, Fz, Mx, My, Mz] that the part above applies on the part below, just above the
+    lower level (bottom) and just below the upper one (top), global axes, N and N·m; those of a
+    group with along, in its axes. Moments about bottom_point and top_point of the same story or
+    group. groups has only those that reach the story."""
+    lateral: ResultStory_stiffness
+    concurrent: ResultCut_concurrent
+
+class ResultStory_stiffness(TypedDict):
+    """Only in the linearStatic cases with seismic_load, along its direction. stiffness, N/m, is the
+    force at the upper level over the mean of the greatest and least relative displacements of the
+    vertical lines; null without force or displacement. The ratios are over the story above and
+    over the mean of the three stories above, or of those that there are. torsion_ratio is the
+    greatest drift over that mean."""
+    stiffness: float | None
+    ratio_above: float | None
+    ratio_three_above: float | None
+    torsion_ratio: float | None
+
+class ResultSeismic_forces(TypedDict):
+    """Forces of a case with seismic_load: weight above the base and base shear, N, and one entry per
+    story of the model."""
+    case: str
+    direction: list[float]
+    weight: float
+    base_shear: float
+    stories: list[ResultStory_force]
+
+class ResultStory_forceRequired(TypedDict):
+    id: str
+    weight: float
+    force: float
+    torsion: float
+    center: list[float] | None
+
+class ResultStory_force(ResultStory_forceRequired, total=False):
+    """Weight above the lower level and up to the upper one, N; force along the direction, N, at
+    center, [x, y] of the weight in m; accidental torsion about Z, N·m, already multiplied by
+    amplification, which is only there with torsion_amplification. center is null without weight
+    or in D2."""
+    amplification: float
+
+class ResultStory_torsion(TypedDict):
+    """What a floor adds to the greatest shear of the story above along the direction, N, and its
+    accidental torsion about Z to either side, N·m, already multiplied by amplification."""
+    id: str
+    force: float
+    torsion: float
+    amplification: float
+
+class ResultStory_groupRequired(TypedDict):
+    id: str
+    bottom: ResultVector6
+    top: ResultVector6
+
+class ResultStory_group(ResultStory_groupRequired, total=False):
+    concurrent: ResultCut_concurrent
+
+class ResultCut_concurrent(TypedDict):
+    """Only where a station has concurrent, and with the same meaning, for [Fz, Mx, My] in D3 and
+    [Fy, Mx, Mz] in D2: the axial force and moments that a wall resists together at each level."""
+    bottom: ResultCoupled
+    top: ResultCoupled
+
+class ResultSeismic_combination_base_force(TypedDict):
+    """Force on the ground along X, Y, Z, N."""
+    maximum: ResultVector3
+    minimum: ResultVector3
+
+class ResultSeismic_combination(TypedDict):
+    """Greatest and least value of every response to static loads and a spectrum in both senses. The
+    values of a case do not act together; those of a row of concurrent do."""
+    id: str
+    spectrum_factor: float
+    # Force on the ground along X, Y, Z, N.
+    base_force: ResultSeismic_combination_base_force
+    maximum: ResultCase
+    minimum: ResultCase
+
+class ResultDrift_range(TypedDict):
+    """Greatest and least drift among the vertical lines with a node at both levels; null without
+    any."""
+    max: ResultDrift
+    min: ResultDrift
+
+class ResultDrift(TypedDict):
+    """Relative displacement over the height of the story, and the upper node of the line."""
+    value: float
+    node: ResultId
+
+class ResultBuckling_modeRequired(TypedDict):
+    mode: int
+    eigenvalue: float
+    normalization: Literal['negative_kg']
+    shape: list[ResultNode]
+
+class ResultBuckling_mode(ResultBuckling_modeRequired, total=False):
+    """lambda of K + lambda Kg = 0. negative_kg means the free shape satisfies phi^T (-Kg) phi = 1.
+    The global shape is a displacement in m and rad. members has the shape between the nodes, only
+    with member_parts above 1: a column can buckle between two nodes that do not move."""
+    members: list[ResultMember_shape]
+
+class ResultShape_point(TypedDict):
+    position: float
+    displacements: ResultVector6
+
+class ResultMember_shape(TypedDict):
+    """Movement of interior sections of a member, x/L, in global axes."""
+    id: ResultId
+    points: list[ResultShape_point]
+
+class ResultBuckling_result(TypedDict):
+    """Lowest finite buckling factors. A numerically zero factor is a mechanism or rigid mode of K."""
+    rigid_mode_count: int
+    modes: list[ResultBuckling_mode]
+
+class ResultNode_history(TypedDict):
+    """One row per step. Displacements relative to the ground, m and rad; absolute accelerations,
+    m/s² and rad/s²."""
+    id: ResultId
+    displacements: list[ResultVector6]
+    accelerations: list[ResultVector6]
+
+class ResultMember_history(TypedDict):
+    """One row per step, as end_forces_local of a case. The values of a row act together."""
+    id: ResultId
+    end_forces_local: list[list[float]]
+
+class ResultHistory_peak(TypedDict):
+    """Instant of the greatest base shear along a motion, without static_loads, s. The case has every
+    response at that instant."""
+    case: str
+    time: float
+
+class ResultStrainRange(TypedDict):
+    law: str
+    min: float
+    max: float
+
+class ResultSection_state(TypedDict):
+    """Integrated section of a fiber member at x/L: strain at the member axis, curvature in 1/m, the
+    forces its fibers resist in N and N·m, and the least and greatest fiber strain of each law."""
+    position: float
+    axial_strain: float
+    curvature: float
+    axial_force: float
+    moment: float
+    strains: list[ResultStrainRange]
+
+class ResultPushover_step(TypedDict):
+    displacement: float
+    load_factor: float
+    lateral_force: float
+    iterations: int
+
+class ResultPushover_result(TypedDict):
+    """Curve from the end of gravity: displacement of the control DOF, factor of the lateral case,
+    and the sum of that case along the control DOF, which is the base shear it causes. stopped has
+    the cause when the curve ends before the last target. The cases gravity, peak, and final have
+    the results at the start, at the greatest absolute factor, and at the end."""
+    control: InputPushoverControl
+    steps: list[ResultPushover_step]
+    stopped: str | None
+
+class ResultTime_history_result(TypedDict):
+    """The first row is t = 0. periods in s, of the modes that respond dynamically; mass_fractions
+    has the share of the free mass that they represent in each motion. base_shear is the force on
+    the ground, global X, Y, Z, N. cases has maximum and minimum, the extremes in time of each
+    value, which are not simultaneous, and one case per motion with the values that act together
+    at its peak. Everything includes static_loads."""
+    time_step: float
+    periods: list[float]
+    mass_fractions: list[float | None]
+    base_shear: list[list[float]]
+    peaks: list[ResultHistory_peak]
+    nodes: list[ResultNode_history]
+    members: list[ResultMember_history]
+
+class ResultStrength_point(TypedDict):
+    """Point of the strength surface; force has the factor."""
+    force: list[float]
+    factor: float
+    angle: float
+    face_strain: float
+    bar_strain: float
+    capped: bool
+
+class ResultStrength_demandRequired(TypedDict):
+    id: str
+    utilization: float
+
+class ResultStrength_demand(ResultStrength_demandRequired, total=False):
+    """utilization is demand over strength with the three forces growing together: up to 1 it
+    resists. A demand of zero has no resisted."""
+    resisted: ResultStrength_point
+
+class ResultStrength_diagram(TypedDict):
+    angle: float
+    points: list[ResultStrength_point]
+
+class ResultSection_strength(TypedDict):
+    pure_compression: float
+    pure_tension: float
+    demands: list[ResultStrength_demand]
+    diagrams: list[ResultStrength_diagram]
+
+class ResultBar_state(TypedDict):
+    strain: float
+    stress: float
+
+class ResultCrack_width(TypedDict):
+    """At the most tensioned bar and at the face beyond it, m."""
+    bar: float
+    face: float
+
+class ResultService_demandRequired(TypedDict):
+    id: str
+    strains: list[float]
+    angle: float
+    face_strain: float
+    far_strain: float
+    concrete_stress: list[float]
+    bars: list[ResultBar_state]
+
+class ResultService_demand(ResultService_demandRequired, total=False):
+    """strains are those of the plane: at the origin, and curvatures about y and z, 1/m.
+    concrete_stress has one value for the outline and one per region. stiffness is moment over
+    curvature, N·m²."""
+    stiffness: float
+    crack_width: ResultCrack_width
+    cracks: ResultCrack_spacing
+    mean: ResultMean_strains
+
+class ResultSection_service(TypedDict):
+    demands: list[ResultService_demand]
+
+class ResultWeb_shear(TypedDict):
+    """N."""
+    concrete: float
+    steel: float
+    crushing: float
+    total: float
+
+class ResultWeb_torsion(TypedDict):
+    """N·m."""
+    stirrups: float
+    longitudinal: float
+    crushing: float
+    total: float
+
+class ResultWeb_usageRequired(TypedDict):
+    id: str
+    stirrups: float
+    struts: float
+    longitudinal: float
+
+class ResultWeb_usage(ResultWeb_usageRequired, total=False):
+    """Shares of the stirrups and of the struts, up to 1, and tension that shear and torsion add to
+    the longitudinal bars, N."""
+    plain: float
+
+class ResultSection_webRequired(TypedDict):
+    id: str
+    shear: ResultWeb_shear
+    demands: list[ResultWeb_usage]
+    strut_cot: float
+
+class ResultSection_web(ResultSection_webRequired, total=False):
+    torsion: ResultWeb_torsion
+
+class ResultConcrete_sectionRequired(TypedDict):
+    id: str
+
+class ResultConcrete_section(ResultConcrete_sectionRequired, total=False):
+    strength: ResultSection_strength
+    service: ResultSection_service
+    webs: list[ResultSection_web]
+    shear: ResultSection_shear
+    chosen: ResultChosen_options
+
+class ResultCrack_spacing(TypedDict):
+    """From bond: spacing, m, mean strain taken away, steel ratio, clear cover, m, and equal
+    diameter, m."""
+    spacing: float
+    stiffening: float
+    ratio: float
+    cover: float
+    diameter: float
+
+class ResultSection_shear(TypedDict):
+    demands: list[ResultWeb_usage]
+
+ResultMember_strengthRequired = TypedDict("ResultMember_strengthRequired", {
+    "from": "str",
+    "position": "float",
+    "utilization": "float",
+    "force": "list[float]",
+})
+
+class ResultMember_strength(ResultMember_strengthRequired, total=False):
+    """Station with the largest utilization, up to 1 it resists. force is [N, My, Mz] compared, N and
+    N·m."""
+    side: Literal['maximum', 'minimum']
+    resisted: ResultStrength_point
+
+ResultMember_shearRequired = TypedDict("ResultMember_shearRequired", {
+    "from": "str",
+    "position": "float",
+    "utilization": "float",
+    "shear": "list[float]",
+    "torsion": "float",
+    "longitudinal": "float",
+})
+
+class ResultMember_shear(ResultMember_shearRequired, total=False):
+    """Station with the largest share of the stirrups or of the struts, up to 1; longitudinal is the
+    tension that shear and torsion add to the bars, N."""
+    side: Literal['maximum', 'minimum']
+
+ResultMember_stressRequired = TypedDict("ResultMember_stressRequired", {
+    "from": "str",
+    "position": "float",
+    "force": "list[float]",
+    "stress": "float",
+})
+
+class ResultMember_stress(ResultMember_stressRequired, total=False):
+    """Largest service stress, Pa."""
+    side: Literal['maximum', 'minimum']
+
+ResultMember_crackRequired = TypedDict("ResultMember_crackRequired", {
+    "from": "str",
+    "position": "float",
+    "force": "list[float]",
+    "width": "float",
+})
+
+class ResultMember_crack(ResultMember_crackRequired, total=False):
+    """Widest crack, m."""
+    side: Literal['maximum', 'minimum']
+
+class ResultMember_unresisted(TypedDict):
+    """Largest [Vy, Vz], N, and torsion, N·m, that nothing in the section resists. They are not
+    checked."""
+    shear: list[float]
+    torsion: float
+
+class ResultConcrete_memberRequired(TypedDict):
+    member: int
+    section: str
+
+class ResultConcrete_member(ResultConcrete_memberRequired, total=False):
+    """A section of concrete_design compared with every station of a member, and where each value is
+    largest."""
+    range: list[float]
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    crack_width: ResultMember_crack
+    plain: ResultMember_shear
+    chosen: ResultChosen_options
+
+class ResultMean_strains(TypedDict):
+    """Mean strains between cracks, on the axes of strains, and share of the cracked state."""
+    strains: list[float]
+    cracked: float
+
+class ResultChosen_bars(TypedDict):
+    """Option of a group of bars, both counted from 0, with the area of each bar, m², and how many
+    there are."""
+    group: int
+    option: int
+    area: float
+    count: int
+
+class ResultChosen_stirrups(TypedDict):
+    web: str
+    option: int
+    area: float
+    legs: int
+    spacing: float
+
+class ResultChosen_options(TypedDict):
+    """Options with least steel that resist every demand. enough is false when none does; then they
+    are those with most steel. bar_area adds all the bars, m²."""
+    bars: list[ResultChosen_bars]
+    stirrups: list[ResultChosen_stirrups]
+    bar_area: float
+    enough: bool
+
+ResultConcrete_deflection = TypedDict("ResultConcrete_deflection", {
+    "id": "str",
+    "from": "str",
+    "length": "float",
+    "position": "float",
+    "deflection": "list[float]",
+    "cracked": "float",
+})
+
+ResultConcrete_capacity_shear = TypedDict("ResultConcrete_capacity_shear", {
+    "id": "str",
+    "from": "str",
+    "member": "int",
+    "section": "str",
+    "position": "float",
+    "length": "float",
+    "hinges": "list[float]",
+    "loads": "float",
+    "shear": "float",
+    "stirrups": "float",
+    "struts": "float",
+    "plain": "float",
+    "utilization": "float",
+})
+
+ResultJoint_strength = TypedDict("ResultJoint_strength", {
+    "from": "str",
+    "columns": "float",
+    "beams": "float",
+    "ratio": "float",
+})
+
+ResultJoint_shear = TypedDict("ResultJoint_shear", {
+    "from": "str",
+    "chords": "float",
+    "columns": "float",
+    "shear": "float",
+    "utilization": "float",
+})
+
+class ResultConcrete_jointRequired(TypedDict):
+    node: int
+    toward: list[float]
+
+class ResultConcrete_joint(ResultConcrete_jointRequired, total=False):
+    """Joint in one direction and back. strength is missing if no beam bends that way."""
+    strength: ResultJoint_strength
+    shear: ResultJoint_shear
+
+ResultWall_swayRequired = TypedDict("ResultWall_swayRequired", {
+    "toward": "list[float]",
+    "from": "str",
+    "position": "float",
+    "axial": "float",
+    "depth": "float",
+    "length": "float",
+    "moment": "float",
+})
+
+class ResultWall_sway(ResultWall_swayRequired, total=False):
+    """Deepest compressed zone of a wall that bends toward a direction, with the axial force of a
+    case, N, and strength without reduction factors: depth from the compressed face to the neutral
+    axis and length of the section, both along that direction, m, and moment, N·m. Beyond the
+    axial strength, the depth is the whole length, or zero in tension."""
+    side: Literal['maximum', 'minimum']
+
+class ResultConcrete_wallRequired(TypedDict):
+    group: str
+    story: str
+    section: str
+
+class ResultConcrete_wall(ResultConcrete_wallRequired, total=False):
+    """A section of concrete_design compared with the forces of a wall in one story. position is 0 at
+    the lower level and 1 at the upper one. gross_compression is the largest compression of the
+    gross section if it stayed elastic, Pa. The rest is as in concrete_member."""
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    plain: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    crack_width: ResultMember_crack
+    chosen: ResultChosen_options
+    gross_compression: ResultMember_stress
+    sway: list[ResultWall_sway]
+
+class ResultStrip(TypedDict):
+    """Forces of a strip of the model, on the positive face in its local axes. A cut inside the strip
+    has two stations: before and after the loads and supports at its nodes."""
+    id: str
+    stations: list[ResultStation]
+
+class ResultConcrete_stripRequired(TypedDict):
+    strip: str
+    section: str
+
+class ResultConcrete_strip(ResultConcrete_stripRequired, total=False):
+    """A section of concrete_design compared with every station of a strip, as in concrete_member.
+    With truss, it is the section of that truss, and the forces leave out the shear and moment
+    that the truss takes."""
+    truss: str
+    range: list[float]
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    crack_width: ResultMember_crack
+    plain: ResultMember_shear
+    chosen: ResultChosen_options
+
+class ResultTruss_bar_forceRequired(TypedDict):
+    id: str
+    force: float
+    utilization: float
+
+class ResultTruss_bar_force(ResultTruss_bar_forceRequired, total=False):
+    """Force of a bar, N, tension positive, and its part of the strength in that sense. nodes only
+    with grid."""
+    nodes: list[str]
+
+ResultSlab_momentRequired = TypedDict("ResultSlab_momentRequired", {
+    "face": "Literal['bottom', 'top']",
+    "direction": "Literal['along', 'across']",
+    "moment": "float",
+    "from": "str",
+    "shell": "ResultId",
+    "position": "list[float]",
+})
+
+class ResultSlab_moment(ResultSlab_momentRequired, total=False):
+    """Largest moment that the bars of a face in a direction need, N·m per meter across them, with
+    their tension in N/m, and what their section resists with it. column is that whose band shares
+    the forces. position has the natural coordinates in the shell."""
+    column: str
+    tension: float
+    resisted: float
+
+ResultSlab_useRequired = TypedDict("ResultSlab_useRequired", {
+    "utilization": "float",
+    "moments": "list[float]",
+    "from": "str",
+    "shell": "ResultId",
+    "position": "list[float]",
+})
+
+class ResultSlab_use(ResultSlab_useRequired, total=False):
+    """Point where the bars are closest to their strength in any direction, or in the one of
+    direction over a column. tension is that of the bars along and across, N/m. moments are
+    [along, across, torsion], N·m/m, in the axes of the bars along; positive ones stretch the
+    bottom face."""
+    column: str
+    direction: Literal['along', 'across']
+    tension: list[float]
+
+ResultSlab_tensionRequired = TypedDict("ResultSlab_tensionRequired", {
+    "force": "float",
+    "from": "str",
+    "shell": "ResultId",
+    "position": "list[float]",
+})
+
+class ResultSlab_tension(ResultSlab_tensionRequired, total=False):
+    """Largest tension that the forces in the plane give to the bars of a direction, N/m, with the
+    shear in the plane."""
+    column: str
+
+ResultSlab_shearRequired = TypedDict("ResultSlab_shearRequired", {
+    "force": "float",
+    "from": "str",
+    "shell": "ResultId",
+    "position": "list[float]",
+})
+
+class ResultSlab_shear(ResultSlab_shearRequired, total=False):
+    """Shear in the direction with most, N/m, where it is closest to the strength of the sections, or
+    where it is largest if they give none. The bands of the columns are left out."""
+    utilization: float
+
+ResultSlab_punching = TypedDict("ResultSlab_punching", {
+    "column": "str",
+    "distance": "float",
+    "length": "float",
+    "from": "str",
+    "shear": "float",
+    "moments": "list[float]",
+    "stress": "float",
+    "point": "list[float]",
+    "resisted": "float",
+    "utilization": "float",
+})
+
+ResultSlab_stressRequired = TypedDict("ResultSlab_stressRequired", {
+    "stress": "float",
+    "face": "Literal['bottom', 'top']",
+    "direction": "Literal['along', 'across']",
+    "moment": "float",
+    "from": "str",
+    "shell": "ResultId",
+    "position": "list[float]",
+})
+
+class ResultSlab_stress(ResultSlab_stressRequired, total=False):
+    """Largest stress in service, Pa, with the moment, N·m/m, and the tension, N/m, of the bars of a
+    face and direction."""
+    tension: float
+    column: str
+
+ResultSlab_crackRequired = TypedDict("ResultSlab_crackRequired", {
+    "width": "float",
+    "face": "Literal['bottom', 'top']",
+    "direction": "Literal['along', 'across']",
+    "moment": "float",
+    "from": "str",
+    "shell": "ResultId",
+    "position": "list[float]",
+})
+
+class ResultSlab_crack(ResultSlab_crackRequired, total=False):
+    """Widest crack in service, m, at the bars or at the face, with the moment, N·m/m, and the
+    tension, N/m, of the bars of a face and direction."""
+    tension: float
+    column: str
+
+ResultFooting_pressureRequired = TypedDict("ResultFooting_pressureRequired", {
+    "from": "str",
+    "pressure": "float",
+    "point": "list[float]",
+})
+
+class ResultFooting_pressure(ResultFooting_pressureRequired, total=False):
+    """Largest contact pressure, Pa, and its place from the node along the sides of the footing, m.
+    utilization compares it with the pressure of its soil."""
+    utilization: float
+
+ResultFooting_contact = TypedDict("ResultFooting_contact", {
+    "from": "str",
+    "fraction": "float",
+})
+
+ResultFooting_check = TypedDict("ResultFooting_check", {
+    "from": "str",
+    "demand": "float",
+    "resisted": "float",
+    "utilization": "float",
+})
+
+ResultFooting_bearing = TypedDict("ResultFooting_bearing", {
+    "method": "Literal['terzaghi', 'meyerhof', 'hansen', 'vesic']",
+    "from": "str",
+    "pressure": "float",
+    "area": "float",
+    "demand": "float",
+    "resisted": "float",
+    "utilization": "float",
+})
+
+ResultFooting_settlement = TypedDict("ResultFooting_settlement", {
+    "from": "str",
+    "pressure": "float",
+    "immediate": "float",
+    "consolidation": "float",
+    "total": "float",
+})
+
+ResultFooting_distortion = TypedDict("ResultFooting_distortion", {
+    "from": "str",
+    "other": "str",
+    "settlement": "float",
+    "distance": "float",
+    "slope": "float",
+})
+
+class ResultFootingRequired(TypedDict):
+    footing: str
+
+class ResultFooting(ResultFootingRequired, total=False):
+    """Footing of foundations compared with its ground, each value in the case where it is worst.
+    unstable names the cases that something in the ground cannot balance, which have no
+    utilization there."""
+    pressure: ResultFooting_pressure
+    contact: ResultFooting_contact
+    overturning: ResultFooting_check
+    sliding: ResultFooting_check
+    uplift: ResultFooting_check
+    bearing: list[ResultFooting_bearing]
+    settlement: ResultFooting_settlement
+    distortion: ResultFooting_distortion
+    unstable: list[str]
+
+ResultFooting_bendingRequired = TypedDict("ResultFooting_bendingRequired", {
+    "direction": "Literal['along', 'across']",
+    "face": "Literal['bottom', 'top']",
+    "from": "str",
+    "moment": "float",
+})
+
+class ResultFooting_bending(ResultFooting_bendingRequired, total=False):
+    """Moment, N·m/m, that asks most of the bars of a direction and face: the largest one at the
+    faces of the column, or the one where the shear is compared, with the tension, N/m, of its
+    struts."""
+    tension: float
+    resisted: float
+    utilization: float
+
+ResultFooting_shearRequired = TypedDict("ResultFooting_shearRequired", {
+    "direction": "Literal['along', 'across']",
+    "from": "str",
+    "force": "float",
+})
+
+class ResultFooting_shear(ResultFooting_shearRequired, total=False):
+    """Largest shear, N/m."""
+    resisted: float
+    utilization: float
+
+ResultFooting_punching = TypedDict("ResultFooting_punching", {
+    "distance": "float",
+    "length": "float",
+    "from": "str",
+    "shear": "float",
+    "moments": "list[float]",
+    "stress": "float",
+    "point": "list[float]",
+    "resisted": "float",
+    "utilization": "float",
+})
+
+ResultFooting_stress = TypedDict("ResultFooting_stress", {
+    "stress": "float",
+    "direction": "Literal['along', 'across']",
+    "face": "Literal['bottom', 'top']",
+    "from": "str",
+    "moment": "float",
+})
+
+ResultFooting_crack = TypedDict("ResultFooting_crack", {
+    "width": "float",
+    "direction": "Literal['along', 'across']",
+    "face": "Literal['bottom', 'top']",
+    "from": "str",
+    "moment": "float",
+})
+
+class ResultSlab_options(TypedDict, total=False):
+    along: ResultChosen_options
+    across: ResultChosen_options
+
+class ResultConcrete_footingRequired(TypedDict):
+    footing: str
+    bending: list[ResultFooting_bending]
+    shear: list[ResultFooting_shear]
+
+class ResultConcrete_footing(ResultConcrete_footingRequired, total=False):
+    """Concrete of a footing, each value in the case where it is worst. unstable names the cases
+    without equilibrium with the ground, which are not compared. Up to 1 in utilization it
+    resists."""
+    punching: list[ResultFooting_punching]
+    concrete_stress: ResultFooting_stress
+    steel_stress: ResultFooting_stress
+    crack_width: ResultFooting_crack
+    chosen: ResultSlab_options
+    unstable: list[str]
+
+class ResultConcrete_slabRequired(TypedDict):
+    slab: str
+    required: list[ResultSlab_moment]
+
+class ResultConcrete_slab(ResultConcrete_slabRequired, total=False):
+    """Moments that the bars of a slab need in each face and direction. strength compares those of
+    its sections: up to 1 they resist."""
+    strength: ResultSlab_use
+    tension: ResultSlab_tension
+    shear: ResultSlab_shear
+    punching: list[ResultSlab_punching]
+    concrete_stress: ResultSlab_stress
+    steel_stress: ResultSlab_stress
+    crack_width: ResultSlab_crack
+    chosen: ResultSlab_options
+
+ResultConcrete_trussRequired = TypedDict("ResultConcrete_trussRequired", {
+    "truss": "str",
+    "from": "str",
+    "utilization": "float",
+    "bars": "list[ResultTruss_bar_force]",
+})
+
+class ResultConcrete_truss(ResultConcrete_trussRequired, total=False):
+    """Truss compared with the case that loads it most in a strip, or with each demand in
+    concreteSections. utilization is demand over strength: up to 1 it resists. force is the axial
+    force, shear, and moment [N, V, M] at the start of the strip, N and N·m, with the signs of the
+    strip. bars are one way to balance the demand; there can be others. nodes only with concrete,
+    and chosen when a tie has several areas or the engine chooses the nodes. With section,
+    utilization is that of the bars and nodes plus that of the section."""
+    strip: str
+    force: list[float]
+    nodes: list[ResultTruss_node_use]
+    outside: ResultTruss_outside
+    chosen: ResultChosen_ties
+
+class ResultTruss_node_useRequired(TypedDict):
+    id: str
+    utilization: float
+
+class ResultTruss_node_use(ResultTruss_node_useRequired, total=False):
+    """Compression on the busiest face of a node over its strength, in the same way to balance the
+    demand. at, its place, and size, its sides, along and across the strip, m, only with grid."""
+    at: list[float]
+    size: list[float]
+
+class ResultTruss_outsideRequired(TypedDict):
+    shear: float
+    moment: float
+    torsion: float
+
+class ResultTruss_outside(ResultTruss_outsideRequired, total=False):
+    """Largest shear, N, and moment, N·m, out of the plane of a truss, and torsion, N·m, in any place
+    and case. The truss does not resist them. utilization, only with section, is what they use of
+    it in the case of the record; that of the truss includes it. moment has what slenderness adds."""
+    utilization: float
+
+class ResultChosen_tie(TypedDict):
+    """Area taken for a tie, m², and its place in areas."""
+    id: str
+    option: int
+    area: float
+
+class ResultChosen_ties(TypedDict):
+    """Areas with least steel that resist every demand, and the volume of all the ties, m³. enough is
+    false when none resists; then they are the largest ones."""
+    ties: list[ResultChosen_tie]
+    volume: float
+    enough: bool
+
+class ResultsDocumentRequired(TypedDict):
+    schema: Literal['results/1']
+    engine_version: str
+    contracts: list[str]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections']]
+    # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
+    # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
+    input_sha256: str | None
+    status: Literal['ok', 'invalid', 'unsupported', 'cancelled', 'notConverged', 'unstable', 'warning', 'timeout', 'internalError']
+    nodes: list[ResultNodeIdentity]
+    members: list[ResultMemberIdentity]
+    modes: list[ResultMode]
+    cases: list[ResultCase]
+    envelopes: list[ResultEnvelope]
+    combinations: list[ResultCombination]
+    convergence: None | ResultPDeltaConvergence | ResultP_delta_combinations_convergence | ResultNewton_convergence
+    diagnostics: list[ResultDiagnostic]
+
+class ResultsDocument(ResultsDocumentRequired, total=False):
+    """Canonical SI results. Mass-normalized modes φᵀMφ=1. buckling holds the factors of K + lambda
+    Kg = 0; modes stays the mass-normalized list and is empty for that method. normalization
+    negative_kg means phi^T (-Kg) phi = 1. The Timoshenko-Gere page is unknown. P-Delta: cases
+    holds the lateral displacements/reactions independent of gravity, with empty members;
+    combinations holds one entry, pDelta, with both cases acting together on K + Kg: nodes, end
+    actions and diagrams. Its forces keep the axes of the undeformed member and its moments
+    include the axial force acting on the deflection. pDeltaCombinations: cases is empty and
+    combinations has one entry per combination, solved with all its loads at once and the axial
+    forces they cause; convergence has one entry for each, also when another one fails. Spectrum:
+    signed modal responses and component envelopes, without simultaneous equilibrium. null
+    direction/factor marks the final directional envelope. Errors have no partial responses;
+    convergence retains P-Delta diagnostics for notConverged/unstable. SFC-010: geotechnical
+    appears only in geotechnical analyses. Newton convergence retains results and histories of
+    accepted steps, even after a subsequent failure; cases contains only the last step if the
+    entire run completes. Newton extrema are sampled at five stations."""
+    # Revision supplied through MAMUT_ENGINE_GIT_COMMIT at build time; null if absent or not a
+    # 40/64-character hexadecimal revision. Optional for older documents.
+    git_commit: str | None
+    # Cargo TARGET triple captured at build time. Optional for older documents.
+    target: str
+    shells: list[ResultShell_identity]
+    stories: list[ResultStory_identity]
+    seismic_loads: list[ResultSeismic_forces]
+    seismic_combinations: list[ResultSeismic_combination]
+    geotechnical: ResultSoil_result | ResultConsolidation_result
+    buckling: ResultBuckling_result
+    time_history: ResultTime_history_result
+    pushover: ResultPushover_result
+    concrete_sections: list[ResultConcrete_section]
+    concrete_members: list[ResultConcrete_member]
+    concrete_strips: list[ResultConcrete_strip]
+    concrete_walls: list[ResultConcrete_wall]
+    concrete_trusses: list[ResultConcrete_truss]
+    concrete_slabs: list[ResultConcrete_slab]
+    footings: list[ResultFooting]
+    concrete_footings: list[ResultConcrete_footing]
+    concrete_deflections: list[ResultConcrete_deflection]
+    concrete_capacity_shears: list[ResultConcrete_capacity_shear]
+    concrete_joints: list[ResultConcrete_joint]
+
+ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
+
+ResultId: TypeAlias = int
+
+ResultVector6: TypeAlias = list[float]
+
+ResultCoupled: TypeAlias = list[list[float]]
+
+ResultVector3: TypeAlias = list[float]

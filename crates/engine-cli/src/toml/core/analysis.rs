@@ -9,6 +9,8 @@
 pub(super) mod concrete_sections;
 mod fields;
 pub(super) mod foundations;
+#[rustfmt::skip] // Written by scripts/generate-fields.py.
+mod schema_fields;
 mod spectrum_combinations;
 
 use std::collections::BTreeSet;

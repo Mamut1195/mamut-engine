@@ -112,6 +112,25 @@ fuentes CLI sin registrar, kinds duplicados, enlaces, archivos especiales,
 archivos publicados huérfanos y directorios vacíos sobrantes. La regeneración
 rechaza huérfanos existentes para que su eliminación sea explícita y revisable.
 
+## Código que sale de los esquemas
+
+Cada campo de `engine-input/1` y `results/1` se escribe una sola vez, en su esquema. De ahí salen:
+
+- `bindings/python/python/mamut_engine/_schema_types.py`, los tipos de Python con sus
+  explicaciones y unidades;
+- `crates/engine-cli/src/toml/core/analysis/schema_fields.rs`, los campos de los bloques TOML
+  iguales a su JSON: `concreteSections`, `concrete_design` y `foundations`.
+
+Después de cambiar un esquema:
+
+```sh
+python3 -I scripts/generate-fields.py --write
+```
+
+La prueba `schema_publication` falla si falta ese paso. El orden de los campos en el esquema es el
+del TOML exportado. Para que otro bloque use el mismo camino, añadir su definición a `BLOCKS`; el
+nombre en Python de un objeto sin nombre en `$defs` se elige en `NAMES`.
+
 ## Preparación local del release
 
 Con el árbol revisado y versionado:

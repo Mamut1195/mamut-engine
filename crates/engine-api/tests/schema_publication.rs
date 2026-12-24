@@ -56,3 +56,14 @@ fn schema_tools_and_release_archive_are_reproducible() -> Result<(), Box<dyn std
         .success());
     Ok(())
 }
+
+#[test]
+fn code_written_from_the_schemas_is_current() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(Command::new("python3")
+        .args(["-I", "scripts/generate-fields.py", "--check"])
+        .current_dir(root)
+        .status()?
+        .success());
+    Ok(())
+}
