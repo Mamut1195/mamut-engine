@@ -3,6 +3,7 @@ use super::*;
 use engine_design::member::Piece;
 
 /// Forces of one member in one place that act together.
+#[derive(Clone)]
 pub(super) struct Forces<'a> {
     pub from: &'a str,
     pub side: Option<&'static str>,

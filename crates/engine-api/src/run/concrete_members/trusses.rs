@@ -1,8 +1,10 @@
 //! Trusses of `concrete_design`: the loads of a strip, from its cuts to the nodes of a truss.
 use super::forces::{number, results, Extremes};
 use super::*;
+use crate::concrete_sections::Choice;
 use crate::concrete_trusses::{Across, PlaneForce, Shape, TrussInput};
-use crate::run::concrete_trusses::{fit, Load, Usage};
+use crate::run::concrete_choice::{bar_orders, describe, stirrup_orders};
+use crate::run::concrete_trusses::{fit, trim, Fitted, Load, Usage};
 use engine_design::struts::NodeForce;
 
 /// Loads on the nodes, and the force at the start of the strip that they balance.
@@ -40,38 +42,26 @@ pub(super) fn execute(
 ) -> Result<Vec<Value>, Failure> {
     let mut found = Vec::new();
     for Object(input) in &options.trusses {
-        let shapes = input.shapes(e)?;
-        let section = match input.asked(options)? {
-            Some(asked) => Some((asked, reinforce(options, &asked, &[], cancel)?)),
-            None => None,
-        };
+        let asked = input.asked(options)?;
         let place = |strip: &str, name: &str| {
             within(format!("In truss {}, strip {strip}, {name}", input.id))
         };
-        let (mut rest, mut taken) = (vec![], vec![]);
+        // Forces that the truss does not take, for each strip and case.
+        let mut rest = Vec::new();
+        let mut longest = 0.0_f64;
         for strip in &input.strips {
-            let mut all = Vec::new();
+            let length = length(e, Bar::Strip(strip))?;
+            longest = longest.max(length);
             for name in &input.strength {
                 cancel.check()?;
-                let mut own = Demands {
-                    strength: outside(input, strip, name, document)?,
+                let strength = outside(input, strip, length, name, document)?;
+                rest.push(Demands {
+                    strength,
                     service: Vec::new(),
-                };
-                if let Some((asked, chosen)) = &section {
-                    let mut record = json!({});
-                    compare(&format!("strip {strip}"), &mut record, asked, chosen, &own)?;
-                    taken.push(share(&record));
-                } else {
-                    taken.push(0.0);
-                }
-                all.append(&mut own.strength);
+                });
             }
-            rest.push(Demands {
-                strength: all,
-                service: Vec::new(),
-            });
         }
-        let carried = |shape: &Shape| -> Result<(Vec<Load>, Vec<Source<'_>>), Failure> {
+        let carried = |shape: &Shape, taken: &[f64]| -> Result<_, Failure> {
             let (mut all, mut from) = (vec![], vec![]);
             let mut taken = taken.iter();
             for (i, strip) in input.strips.iter().enumerate() {
@@ -94,9 +84,29 @@ pub(super) fn execute(
             }
             Ok((all, from))
         };
-        let fitted = fit(&shapes, |shape| Ok(carried(shape)?.0), cancel)?;
-        let (all, from) = carried(fitted.shape)?;
-        for (i, (strip, demands)) in input.strips.iter().zip(&rest).enumerate() {
+        let shapes = input.shapes(e)?;
+        let Pair {
+            section,
+            taken,
+            fitted,
+        } = pair(
+            options,
+            asked,
+            &rest,
+            longest,
+            |taken| fit(&shapes, |shape| Ok(carried(shape, taken)?.0), cancel),
+            |fitted, taken| Ok(fitted.resists(&carried(&fitted.shape, taken)?.0, &mut 0)?),
+            cancel,
+        )?;
+        let (all, from) = carried(&fitted.shape, &taken)?;
+        let fitted = trim(input, e, fitted, &all, cancel)?;
+        let mut rest = rest.into_iter();
+        for (i, strip) in input.strips.iter().enumerate() {
+            let own = rest.by_ref().take(input.strength.len());
+            let demands = &Demands {
+                strength: own.flat_map(|d| d.strength).collect(),
+                service: Vec::new(),
+            };
             let mut worst: Option<(Usage, &Source<'_>)> = None;
             for (load, source) in all.iter().zip(&from).filter(|(_, s)| s.strip == i) {
                 cancel.check()?;
@@ -114,12 +124,12 @@ pub(super) fn execute(
             fitted.write(&usage, &mut record);
             let [shear, moment, torsion] = largest(input, demands);
             record["outside"] = json!({"shear": shear, "moment": moment, "torsion": torsion});
-            if section.is_some() {
+            if asked.is_some() {
                 record["outside"]["utilization"] = json!(source.taken);
             }
             found.push(record);
             let place = format!("truss {}, strip {strip}", input.id);
-            if let Some((asked, chosen)) = &section {
+            if let (Some(asked), Some(chosen)) = (&asked, &section) {
                 let mut record =
                     json!({"strip": strip, "truss": input.id, "section": asked.section.id});
                 compare(&place, &mut record, asked, chosen, demands)?;
@@ -133,6 +143,126 @@ pub(super) fn execute(
     Ok(found)
 }
 
+/// The section and the truss that share the forces.
+struct Pair {
+    section: Option<Chosen>,
+    /// What the section uses in each strip and case.
+    taken: Vec<f64>,
+    fitted: Fitted,
+}
+
+/// Takes the stirrups with least steel that resist with some bars and ties, and with them the
+/// bars and ties with least steel together, on the `length` of a strip. If none resists, the
+/// largest ones.
+///
+/// `fit` gives the ties for what the section uses, and `resists` tells whether they are enough
+/// when there was nothing to choose.
+fn pair(
+    options: &Options,
+    asked: Option<Asked<'_>>,
+    rest: &[Demands<'_>],
+    length: f64,
+    fit: impl Fn(&[f64]) -> Result<Fitted, Failure>,
+    resists: impl Fn(&Fitted, &[f64]) -> Result<bool, Failure>,
+    cancel: &CancelToken,
+) -> Result<Pair, Failure> {
+    let nothing = vec![0.0; rest.len()];
+    let Some(asked) = asked else {
+        return Ok(Pair {
+            section: None,
+            fitted: fit(&nothing)?,
+            taken: nothing,
+        });
+    };
+    let input = asked.section;
+    let build = |choice: &Choice, tries: bool| -> Result<(Chosen, Vec<f64>), Failure> {
+        let parts = options.build(input, choice)?;
+        let chosen = Chosen {
+            parts,
+            record: None,
+        };
+        let mut taken = Vec::with_capacity(rest.len());
+        for demands in rest {
+            let mut record = json!({});
+            match compare("the section", &mut record, &asked, &chosen, demands) {
+                Ok(()) => taken.push(share(&record)),
+                // No equilibrium: another option may have it.
+                Err(Failure(Status::NotConverged, _)) if tries => taken.push(f64::INFINITY),
+                Err(failure) => return Err(failure),
+            }
+        }
+        Ok((chosen, taken))
+    };
+    if !input.has_options() {
+        let (chosen, taken) = build(&Choice::default(), false)?;
+        return Ok(Pair {
+            section: Some(chosen),
+            fitted: fit(&taken)?,
+            taken,
+        });
+    }
+    let bars = bar_orders(input)?;
+    let hoops = stirrup_orders(input)?;
+    // No section leaves more than all the strength to the truss.
+    let free = fit(&nothing)?;
+    let possible = resists(&free, &nothing)?;
+    // Uses of the section that left too little to every truss.
+    let mut short: Vec<Vec<f64>> = Vec::new();
+    for &stirrups in hoops.iter().filter(|_| possible) {
+        let mut best: Option<(f64, Pair)> = None;
+        for (area, taken) in &bars {
+            cancel.check()?;
+            let steel = area * length;
+            if (best.as_ref()).is_some_and(|(least, _)| steel + free.volume >= *least) {
+                break;
+            }
+            let choice = Choice {
+                bars: taken.clone(),
+                stirrups,
+            };
+            let (mut chosen, taken) = build(&choice, true)?;
+            let more = |other: &Vec<f64>| taken.iter().zip(other).all(|(a, b)| a >= b);
+            if taken.iter().any(|share| *share > 1.0) || short.iter().any(more) {
+                continue;
+            }
+            let fitted = fit(&taken)?;
+            if !resists(&fitted, &taken)? {
+                short.push(taken);
+                continue;
+            }
+            let all = steel + fitted.volume;
+            if best.as_ref().is_none_or(|(least, _)| all < *least) {
+                chosen.record = Some(describe(input, &choice, *area, true)?);
+                let section = Some(chosen);
+                best = Some((
+                    all,
+                    Pair {
+                        section,
+                        taken,
+                        fitted,
+                    },
+                ));
+            }
+        }
+        if let Some((_, pair)) = best {
+            return Ok(pair);
+        }
+    }
+    let (area, bars) = bars.last().cloned().unwrap_or_default();
+    let choice = Choice {
+        bars,
+        stirrups: hoops.last().copied().unwrap_or(0),
+    };
+    let (mut chosen, taken) = build(&choice, false)?;
+    let alone = taken.iter().all(|share| *share <= 1.0);
+    chosen.record = Some(describe(input, &choice, area, alone)?);
+    Ok(Pair {
+        section: Some(chosen),
+        fitted: fit(&taken)?,
+        taken,
+    })
+}
+
 /// Largest share of the strength in the record of a section.
 fn share(record: &Value) -> f64 {
     let keys = ["strength", "stirrups", "struts", "plain"];
@@ -141,10 +271,12 @@ fn share(record: &Value) -> f64 {
 }
 
 /// Forces of a strip without those that its truss takes: the axial force and, in its plane, the
-/// shear and the moment. What rounding leaves counts as zero.
+/// shear and the moment. The moment out of its plane has what slenderness adds. What rounding
+/// leaves counts as zero.
 fn outside<'a>(
     input: &TrussInput,
     strip: &str,
+    length: f64,
     name: &'a str,
     document: &Value,
 ) -> Result<Vec<Forces<'a>>, Failure> {
@@ -157,6 +289,21 @@ fn outside<'a>(
         service: Vec::new(),
     };
     let least = ROUNDING * size(&whole);
+    if let Some(slenderness) = input.slenderness() {
+        // It adds nothing at the ends, so they alone would hide it.
+        let mut places = whole.strength.iter().map(|f| f.position);
+        if !places.any(|at| (0.25..=0.75).contains(&at)) {
+            let text = format!(
+                "strip {strip}: `slenderness` of truss {} needs a position between 0.25 and 0.75.",
+                input.id
+            );
+            return Err(EngineError::new("ENG-E-0010", text).into());
+        }
+        slenderness::bend(&slenderness, length, &mut whole.strength).map_err(within(format!(
+            "In truss {}, strip {strip}, {name}",
+            input.id
+        )))?;
+    }
     let clean = |v: &mut f64| {
         if v.abs() <= least {
             *v = 0.0;

@@ -688,9 +688,12 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual((low.nodes, low.points, low.chosen), ({}, {}, None))
         assert drawn.chosen and drawn.outside
         self.assertTrue(drawn.chosen.enough and drawn.utilization <= 1)
-        # 800 mm² entre 0.02 y 0.2 m de espesor.
-        self.assertAlmostEqual(drawn.chosen.node_size or 0, 0.2)
-        self.assertEqual(drawn.outside.utilization, 0)
+        # 600 y 800 mm² entre 0.02 y 0.2 m de espesor.
+        self.assertEqual(drawn.sizes["node0.1"], (0.2, 0.15))
+        self.assertEqual(set(drawn.sizes), set(drawn.points))
+        # La gravedad con 1 cm de curvatura inicial.
+        self.assertGreater(drawn.outside.moment, 2500)
+        self.assertGreater(drawn.outside.utilization or 0, 0)
         self.assertEqual(set(drawn.chosen.areas), {"edge", "floor"})
         self.assertEqual(set(drawn.nodes), set(drawn.points))
         for ends in drawn.bar_nodes.values():

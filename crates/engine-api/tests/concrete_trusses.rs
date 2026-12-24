@@ -310,32 +310,48 @@ fn a_grid_takes_the_least_steel_that_resists() {
     near(t.utilization, 2.0);
 }
 
-/// Moments about the foot with nodes of 0.25 m: the tie is at 1.875 m from the axis.
+/// Forces on the nodes by hand, with the tie at `arm` from the axis.
 #[test]
-fn a_grid_chooses_the_least_nodes_that_hold_the_steel_and_the_push() {
+fn a_grid_chooses_the_least_sides_that_hold_the_steel_and_the_push() {
     let mut s = wall(UnitSystem::KilonewtonMeter);
     let mut one = drawn(&[0.8e-3, 0.9e-3, 2e-3]);
     one["grid"].as_object_mut().unwrap().remove("size");
     one["grid"]["steel_ratio"] = json!(0.031);
     one["ties"][1]["areas"] = json!([1.3e-3]);
+    one["concrete"]["node_stress"] = json!(19e6);
     let arm = |size: f64| (4.0 - size) / 2.0;
     let tie = |arm: f64| (1500e3 - 72e3 * arm - 108e3 * (arm - 1.0)) / (2.0 * arm);
+    #[track_caller]
+    fn sides(t: &ConcreteTruss, rows: [f64; 3], outer: f64) {
+        for (row, along) in rows.into_iter().enumerate() {
+            for column in 0..2 {
+                let id = format!("node{column}.{row}");
+                let node = t.nodes.iter().find(|n| n.id == id).unwrap();
+                let size = node.size.unwrap();
+                near(size[0], along);
+                near(size[1], outer);
+            }
+        }
+    }
     let results = found(&mut s, std::slice::from_ref(&one));
     let t = &results.concrete_trusses[0];
     let chosen = t.chosen.as_ref().unwrap();
-    // The floor needs 1.3e-3 / (0.031 · 0.2) = 0.21 m.
-    near(chosen.node_size.unwrap(), 0.25);
+    // The edge needs 0.9e-3 / (0.031 · 0.2) = 0.145 m and the floors 0.21 m. The foot takes
+    // 600 kN on its side: 0.158 m.
+    sides(t, [0.2, 0.25, 0.25], 0.15);
     assert_eq!((chosen.enough, chosen.ties[0].option), (true, 1));
-    near(bar(t, "edge0.1"), tie(arm(0.25)) / 1e3);
-    // The floor governs, with 500 kN.
-    near(t.utilization, 500.0 / 520.0);
-    // The foot takes 600 kN on its side: 0.41 m with 7.3 MPa.
+    near(bar(t, "edge0.1"), tie(arm(0.15)) / 1e3);
+    // With 7.3 MPa: 600 kN at the foot and where its strut starts, 400 kN at the top, and all
+    // the compression of the edge, 537 kN with 0.4 m and 530 kN with 0.35 m, 0.363 m.
     one["concrete"]["node_stress"] = json!(7.3e6);
     let results = found(&mut s, std::slice::from_ref(&one));
     let t = &results.concrete_trusses[0];
-    near(t.chosen.as_ref().unwrap().node_size.unwrap(), 0.45);
+    sides(t, [0.45, 0.45, 0.3], 0.4);
     let foot = t.nodes.iter().find(|n| n.id == "node1.0").unwrap();
-    near(foot.utilization, 600e3 / (0.45 * 0.2 * 7.3e6));
+    near(
+        foot.utilization,
+        (tie(arm(0.4)) + 180e3) / (0.4 * 0.2 * 7.3e6),
+    );
     // No node that fits holds so little steel per area.
     one["grid"]["steel_ratio"] = json!(1e-3);
     let results = found(&mut s, std::slice::from_ref(&one));
@@ -417,12 +433,106 @@ fn what_the_truss_leaves_out_goes_to_a_section_or_to_a_warning() {
     assert_eq!(t.chosen.as_ref().unwrap().ties[0].option, 1);
     near(t.utilization, 0.549 + 0.45);
 
-    let group = design["sections"][0]["bars"][0].as_object_mut().unwrap();
-    let option = json!({"area": group.remove("area"), "layout": group.remove("layout")});
-    group.insert("options".into(), json!([option]));
+    // With options, the least steel of both, as when each section is tried alone.
+    design["trusses"][0]["ties"][0]["areas"] = json!([1.1, 1.5, 1.9, 2.5, 4.0].map(|k| k * needed));
+    let areas = [4e-4, 6e-4, 9e-4, 2e-3];
+    let mut solve = |set: &dyn Fn(&mut Value, usize)| {
+        let mut design = design.clone();
+        for (i, group) in design["sections"][0]["bars"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            set(group, i);
+        }
+        s.concrete_design(design);
+        let results = s.static_linear().unwrap();
+        let options = results.concrete_strips[0].chosen.clone();
+        (results.concrete_trusses[0].clone(), options)
+    };
+    let mut least = (f64::INFINITY, [0; 2], 0);
+    for i in 0..4 {
+        for j in 0..4 {
+            let (t, _) = solve(&|group, k| group["area"] = json!(areas[[i, j][k]]));
+            let ties = t.chosen.unwrap();
+            let all = 2.0 * (areas[i] + areas[j]) * 3.0 + ties.volume;
+            if ties.enough && all < least.0 - 1e-12 {
+                least = (all, [i, j], ties.ties[0].option);
+            }
+        }
+    }
+    let (t, options) = solve(&|group, _| {
+        let group = group.as_object_mut().unwrap();
+        let layout = group.remove("layout").unwrap();
+        group.remove("area");
+        let option = |area: &f64| json!({"area": area, "layout": layout});
+        group.insert("options".into(), areas.iter().map(option).collect());
+    });
+    let options = options.unwrap();
+    assert!(options.enough && t.utilization <= 1.0);
+    let taken: f64 = options.bar_area;
+    near(taken, 2.0 * (areas[least.1[0]] + areas[least.1[1]]));
+    assert_eq!(t.chosen.unwrap().ties[0].option, least.2);
+    // Neither the least section nor the least ties.
+    assert!(least.1 != [0, 0] || least.2 > 0, "{least:?}");
+}
+
+/// Compression of 180 kN with a bow of 2 cm, and twice the length of the wall to buckle.
+#[test]
+fn slenderness_bends_the_section_out_of_the_plane() {
+    let mut s = wall(UnitSystem::Si);
+    let mut one = truss("t", "wall", "z", 2, 500e3);
+    one["section"] = json!("face");
+    let stiffness = 4.0 * 180e3 * 36.0 / (std::f64::consts::PI * std::f64::consts::PI);
+    one["slenderness"] = json!({"stiffness": stiffness, "length_factor": 2, "bow": 0.02});
+    let design = json!({"trusses": [one],
+        "concretes": [{"id": "c", "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.8}}],
+        "steels": [{"id": "s", "curve": {"kind": "elastic_plastic", "modulus": 2e11, "yield_stress": 4e8}}],
+        "sections": [{"id": "face", "concrete": "c", "centered": true,
+            "shape": {"kind": "rectangle", "width": 4.0, "height": 0.2},
+            "bars": [{"steel": "s", "area": 5e-4, "layout": {"kind": "points",
+                "points": [[-0.06, -1.0], [-0.06, 1.0], [0.06, -1.0], [0.06, 1.0]]}}],
+            "strength": {"crushing": 0.003}}]});
+    s.concrete_design(design.clone());
+    let results = s.static_linear().unwrap();
+    let t = &results.concrete_trusses[0];
+    let outside = t.outside.as_ref().unwrap();
+    // The load is a quarter of that of buckling.
+    near(outside.moment, 180e3 * 0.02 / (1.0 - 0.25));
+    let strength = results.concrete_strips[0].strength.as_ref().unwrap();
+    assert_eq!(strength.position, 0.5);
+    near(t.utilization, lower_tie(1.0) / 500e3 + strength.utilization);
+    assert!(strength.utilization > 0.05);
+
+    let mut fails = |text: &str, change: &dyn Fn(&mut Value)| {
+        let mut design = design.clone();
+        change(&mut design["trusses"][0]);
+        s.concrete_design(design);
+        let fault = format!("{:?}", s.static_linear().unwrap_err());
+        assert!(fault.contains(text), "{text}: {fault}");
+    };
+    fails("buckling load", &|t| {
+        t["slenderness"]["stiffness"] = json!(0.24 * stiffness);
+    });
+    fails("needs `section`", &|t| {
+        t.as_object_mut().unwrap().remove("section");
+    });
+    let ends = Strip {
+        shells: (101..117).collect(),
+        from: [2.0, 0.0, 0.0],
+        to: [2.0, 0.0, 3.0],
+        positions: vec![0.0, 1.0],
+        ..Strip::default()
+    };
+    s.strip("ends", &ends);
+    let mut design = design.clone();
+    let one = &mut design["trusses"][0];
+    one["strips"] = json!(["ends"]);
+    one["loads"] = json!([{"nodes": ["l2", "r2"]}]);
     s.concrete_design(design);
     let fault = s.static_linear().unwrap_err().to_string();
-    assert!(fault.contains("cannot have options"), "{fault}");
+    assert!(fault.contains("between 0.25 and 0.75"), "{fault}");
 }
 
 /// The corbel of the example: 0.45 m out and 0.45 m deep.

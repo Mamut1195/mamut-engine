@@ -613,6 +613,9 @@ pub struct TrussNodeUse {
     /// Place along and across the strip, only with `grid`.
     #[serde(default)]
     pub at: Option<[f64; 2]>,
+    /// Sides along and across the strip, only with `grid`.
+    #[serde(default)]
+    pub size: Option<[f64; 2]>,
 }
 
 /// Largest forces of a strip, in any place and case, that a truss does not resist.
@@ -620,7 +623,7 @@ pub struct TrussNodeUse {
 pub struct TrussOutside {
     /// Shear out of the plane.
     pub shear: f64,
-    /// Moment out of the plane.
+    /// Moment out of the plane, with what slenderness adds.
     pub moment: f64,
     /// Torsion.
     pub torsion: f64,
@@ -638,9 +641,6 @@ pub struct ChosenTies {
     pub volume: f64,
     /// Whether they resist; if not, they are the largest ones.
     pub enough: bool,
-    /// Side of the nodes, when the engine chooses it.
-    #[serde(default)]
-    pub node_size: Option<f64>,
 }
 
 /// Area taken for a tie.
@@ -1518,7 +1518,7 @@ impl Results {
             for value in truss
                 .nodes
                 .iter_mut()
-                .flat_map(|n| n.at.iter_mut().flatten())
+                .flat_map(|n| n.at.iter_mut().chain(&mut n.size).flatten())
             {
                 *value = scale.length.from_si(*value);
             }
@@ -1527,9 +1527,6 @@ impl Results {
                     tie.area = scale.area.from_si(tie.area);
                 }
                 chosen.volume = scale.length.from_si(scale.area.from_si(chosen.volume));
-                if let Some(size) = &mut chosen.node_size {
-                    *size = scale.length.from_si(*size);
-                }
             }
             if let Some(outside) = &mut truss.outside {
                 outside.shear = scale.force.from_si(outside.shear);

@@ -4,17 +4,19 @@
 use super::concrete_choice::every;
 use super::*;
 use crate::concrete_sections::{within, Options};
-use crate::concrete_trusses::{Shape, ShapeBar};
+use crate::concrete_trusses::{sides, Shape, ShapeBar, TrussInput};
 use crate::input::Object;
 use engine_design::struts::{NodeForce, Truss};
 
-/// A truss with one area for each tie and one size for its nodes.
-pub(super) struct Fitted<'a> {
-    pub shape: &'a Shape,
+/// A truss with one area for each tie and the sides of its nodes.
+pub(super) struct Fitted {
+    pub shape: Shape,
     truss: Truss,
     choice: Vec<usize>,
-    /// Whether it resists all the loads that chose the areas.
-    enough: bool,
+    /// Whether it resists all the loads that chose the areas; true if there was no choice.
+    pub enough: bool,
+    /// Steel of its ties with the lengths of the first shape, m³.
+    pub volume: f64,
 }
 
 /// Forces on the nodes that act together.
@@ -50,7 +52,9 @@ pub(super) fn alone(
         };
         let place = |id: &str| within(format!("In truss {}, demand {id}", input.id));
         let fitted = fit(&shapes, loads, cancel)?;
-        for (Object(demand), load) in input.demands.iter().zip(loads(fitted.shape)?) {
+        let all = loads(&fitted.shape)?;
+        let fitted = trim(input, e, fitted, &all, cancel)?;
+        for (Object(demand), load) in input.demands.iter().zip(all) {
             cancel.check()?;
             let usage = fitted.usage(&load).map_err(place(&demand.id))?;
             let mut record = json!({"truss": input.id, "from": demand.id});
@@ -61,25 +65,26 @@ pub(super) fn alone(
     Ok(found)
 }
 
-/// Takes the areas with least steel, and with them the least nodes, that resist every load. If
-/// none does, the largest ones.
+/// Takes the areas with least steel, and with them the least nodes at the faces, that resist
+/// every load. If none does, the largest ones.
 ///
 /// The steel is compared with the lengths of the first shape, because real bars go from face
 /// to face: larger nodes would only seem to save it.
-pub(super) fn fit<'a>(
-    shapes: &'a [Shape],
+pub(super) fn fit(
+    shapes: &[Shape],
     loads: impl Fn(&Shape) -> Result<Vec<Load>, Failure>,
     cancel: &CancelToken,
-) -> Result<Fitted<'a>, Failure> {
-    let with = |shape: &'a Shape, choice: Vec<usize>| -> Result<Fitted<'a>, EngineError> {
+) -> Result<Fitted, Failure> {
+    let first = &shapes[0];
+    let with = |shape: &Shape, choice: Vec<usize>| -> Result<Fitted, EngineError> {
         Ok(Fitted {
-            shape,
             truss: shape.truss(&choice)?,
-            choice,
+            shape: shape.clone(),
             enough: true,
+            volume: first.steel(&choice),
+            choice,
         })
     };
-    let first = &shapes[0];
     if !first.chooses() {
         return Ok(with(first, vec![0; first.ties.len()])?);
     }
@@ -116,10 +121,15 @@ pub(super) fn fit<'a>(
                 continue;
             }
             let fitted = with(shape, choice.clone())?;
-            if every(loads, last, |load| {
-                Ok(load.taken <= 1.0 && fitted.usage(load)?.share <= 1.0)
-            })? {
+            if fitted.resists(loads, last)? {
                 return Ok(fitted);
+            }
+            if short.is_empty() {
+                // If the most steel that fits does not resist, no other does.
+                let largest = with(shape, shape.largest())?;
+                if !largest.resists(loads, last)? {
+                    short.push(largest.choice);
+                }
             }
             short.push(fitted.choice);
         }
@@ -131,7 +141,50 @@ pub(super) fn fit<'a>(
     })
 }
 
-impl Fitted<'_> {
+/// Makes the sides of the nodes less, one by one, while the truss resists.
+pub(super) fn trim(
+    input: &TrussInput,
+    e: &input::Execution,
+    mut fitted: Fitted,
+    loads: &[Load],
+    cancel: &CancelToken,
+) -> Result<Fitted, Failure> {
+    let Some(mut taken) = fitted.shape.sides.clone().filter(|_| fitted.enough) else {
+        return Ok(fitted);
+    };
+    let mut last = 0;
+    for place in 0..taken.free() {
+        for side in sides(*taken.free_side(place)) {
+            cancel.check()?;
+            let mut less = taken.clone();
+            *less.free_side(place) = side;
+            let shape = input.resized(e, less.clone())?;
+            if !shape.fits(&fitted.choice) {
+                continue;
+            }
+            let trimmed = Fitted {
+                truss: shape.truss(&fitted.choice)?,
+                shape,
+                choice: fitted.choice.clone(),
+                ..fitted
+            };
+            if trimmed.resists(loads, &mut last)? {
+                (fitted, taken) = (trimmed, less);
+                break;
+            }
+        }
+    }
+    Ok(fitted)
+}
+
+impl Fitted {
+    /// Whether it resists every load, starting with the one that failed `last`.
+    pub fn resists(&self, loads: &[Load], last: &mut usize) -> Result<bool, EngineError> {
+        every(loads, last, |load| {
+            Ok(load.taken <= 1.0 && self.usage(load)?.share <= 1.0)
+        })
+    }
+
     /// Demand over strength, with the forces of the bars and nodes under the demand.
     pub fn usage(&self, Load { nodes, taken }: &Load) -> Result<Usage, EngineError> {
         if nodes.iter().flat_map(|(_, f)| f).all(|v| *v == 0.0) {
@@ -157,7 +210,7 @@ impl Fitted<'_> {
 
     /// Adds to a record the bars, nodes, and chosen areas.
     pub fn write(&self, usage: &Usage, record: &mut Value) {
-        let shape = self.shape;
+        let shape = &self.shape;
         let bar = |(bar, force): (&ShapeBar, &f64)| {
             let strength = if *force < 0.0 {
                 bar.compression
@@ -182,6 +235,7 @@ impl Fitted<'_> {
                 let mut record = json!({"id": shape.names[n], "utilization": share});
                 if shape.drawn {
                     record["at"] = json!(shape.points[n]);
+                    record["size"] = json!(shape.size(n));
                 }
                 record
             };
@@ -196,9 +250,6 @@ impl Fitted<'_> {
             let ties: Vec<_> = ties.filter(|(t, _)| t.length > 0.0).map(tie).collect();
             record["chosen"] = json!({"ties": ties, "volume": shape.steel(&self.choice),
                 "enough": self.enough});
-            if let Some(size) = shape.size {
-                record["chosen"]["node_size"] = json!(size);
-            }
         }
     }
 }

@@ -1299,14 +1299,12 @@ class ChosenTies:
     """Áreas de tirante con menos acero que resisten todo.
 
     areas: la de cada tirante. options: su lugar en la lista, desde 0. volume: acero de todas
-    las barras. enough: si resisten; cuando ninguna lo hace, son las mayores. node_size: lado de
-    los nudos, si lo elige el motor."""
+    las barras. enough: si resisten; cuando ninguna lo hace, son las mayores."""
 
     areas: dict[str, float]
     options: dict[str, int]
     volume: float
     enough: bool
-    node_size: float | None
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):
@@ -1371,6 +1369,13 @@ class ConcreteTruss(_View[ResultConcrete_truss]):
                 for node in self.data.get("nodes", []) if "at" in node}
 
     @property
+    def sizes(self) -> dict[str, tuple[float, float]]:
+        """Lados de cada nudo a lo largo y a lo ancho, en una celosía propuesta con grid."""
+        return {node["id"]: (self._value(node["size"][0], "length"),
+                             self._value(node["size"][1], "length"))
+                for node in self.data.get("nodes", []) if "size" in node}
+
+    @property
     def outside(self) -> TrussOutside | None:
         """Lo que la celosía no resiste en la banda; None sin estructura."""
         found = self.data.get("outside")
@@ -1389,5 +1394,4 @@ class ConcreteTruss(_View[ResultConcrete_truss]):
         return ChosenTies(
             {tie["id"]: self._value(tie["area"], "area") for tie in found["ties"]},
             {tie["id"]: tie["option"] for tie in found["ties"]},
-            self._value(self._value(found["volume"], "area"), "length"), found["enough"],
-            self._value(found["node_size"], "length") if "node_size" in found else None)
+            self._value(self._value(found["volume"], "area"), "length"), found["enough"])

@@ -971,10 +971,12 @@ The engine can also draw the truss, size the struts, and choose the steel:
   ways in each panel. Without `planes` it takes the end of the strip, and without `columns`, those
   that bring the struts of the first panel closest to 45°. `size` is that of every node, along and
   across the strip.
-- `steel_ratio`, instead of `size`, lets the engine choose square nodes, every 5 cm: with the least
-  steel that resists, the least node. It is the largest area of a tie over that of the concrete
-  around it, the side of the node by the thickness: with 0.02, a tie of 800 mm² in a wall of 0.2 m
-  needs nodes of 0.2 m. `chosen.node_size` has the result.
+- `steel_ratio`, instead of `size`, lets the engine choose the nodes, every 5 cm: with the least
+  steel that resists, the least sides. The columns at the faces share one side across the strip and
+  those between them another; the start and each plane have their own side along it. It is the
+  largest area of a tie over that of the concrete around it, the side of the node by the thickness:
+  with 0.02, a tie of 800 mm² in a wall of 0.2 m needs a side of 0.2 m. `size` in each entry of
+  `nodes` has the result.
 - `concrete` gives the strength of the struts from their width and limits the push on each face of
   a node. In a truss of your own, give each node its `size`, and `strut = true` to the struts.
 - `ties` have one or several `areas`, m². The engine takes those with least steel that resist every
@@ -983,7 +985,15 @@ The engine can also draw the truss, size the struts, and choose the steel:
   the forces out of the plane, and adds a record to `concrete_strips` with the name of the truss.
   The truss and the section can count on the same bars, because their uses add up: if the section
   uses 0.3, the truss has 0.7 left. `utilization` is the sum, and `outside.utilization` the part of
-  the section. It takes no options: the engine chooses `ties` with what the section leaves.
+  the section. Its bars and stirrups can have `options`: the engine takes the stirrups with least
+  steel that can work, and then the bars and `ties` with least steel together. The sum counts the
+  bars of `section` over the length of the strip, and those that are in both, twice.
+- `slenderness = { stiffness = 4e7, bow = 0.01 }` adds to the moment out of the plane what the
+  axial force of the strip causes when it bends between its ends. `stiffness` is that of the cracked
+  section out of the plane, N·m², and `length_factor` is optional: with floors that hold the wall,
+  use one strip per story. The strip needs a place near its middle. As in columns, methods that
+  already bend the members reject it. It takes the whole width for the axial force, so a compressed
+  edge that can buckle alone needs its own check.
 - Build the bars of `section` and the areas of `ties`. Bars that are in both are placed once, but a
   smaller area in `ties` does not let you remove bars from `section`. Without `section`, `outside` has those forces and `API-W-UNCHECKED-SHEAR` warns.
 

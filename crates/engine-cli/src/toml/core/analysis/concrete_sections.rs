@@ -128,6 +128,14 @@ const TRUSS: &[Field] = &[
     may("across", Text),
     may("supports", Texts),
     may("section", Text),
+    may(
+        "slenderness",
+        Table(&[
+            need("stiffness", Number),
+            may("length_factor", Number),
+            may("bow", Number),
+        ]),
+    ),
     may("strength", Texts),
     may(
         "grid",

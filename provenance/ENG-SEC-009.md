@@ -48,13 +48,16 @@ La celosía propuesta tiene columnas de nudos de cara a cara en el apoyo y en ca
 
 Entre las áreas de los tirantes se prueban las combinaciones de menos a más volumen de acero. Más área nunca quita resistencia, así que se saltan las que no superan en nada a otra que ya falló. La primera que resiste todos los casos es la de menor volumen.
 
-El tamaño de los nudos también se puede elegir. Se prueban nudos cuadrados de 5 en 5 cm, hasta 40 o lo que quepa. El dato es `steel_ratio`, la mayor razón entre el área de un tirante y la del hormigón que abraza, lado por espesor: sin ella ganaría siempre el nudo que solo cumple la compresión, aunque las barras no cupieran. Se elige primero el menor acero y, con él, el nudo menor. El acero se mide con las longitudes de los nudos de 5 cm, porque un nudo mayor acorta la barra del modelo, no la de la obra. El número de columnas es el de esos nudos, y no cambia con el tamaño.
+El tamaño de los nudos también se puede elegir, de 5 en 5 cm. Las columnas de las caras comparten un ancho y las interiores otro; el inicio y cada plano tienen su propio alto. Así las barras de un tirante conservan su reparto en toda su longitud, y las rectas siguen rectas. El dato es `steel_ratio`, la mayor razón entre el área de un tirante y la del hormigón que abraza, lado por espesor: sin ella ganaría siempre el nudo que solo cumple la compresión, aunque las barras no cupieran. Para cada ancho en las caras, que es el único que mueve los nudos, se prueban dos celosías: con nudos cuadrados, y con los otros lados a la mitad de la distancia al nudo vecino. Se elige primero el menor acero y, con él, el menor ancho en las caras. Después se reducen el ancho interior y cada alto, uno a uno, hasta el menor con el que la celosía aún resiste. El resultado siempre se comprueba entero y no gasta más acero que con nudos cuadrados, pero no se busca el mínimo de todos los lados a la vez. El acero se mide con las longitudes de los nudos de 5 cm, porque un nudo mayor acorta la barra del modelo, no la de la obra. El número de columnas es el de esos nudos, y no cambia con el tamaño.
 
 La sección que acompaña a la celosía recibe el momento y el cortante fuera del plano y la torsión. El axil, el cortante y el momento del plano van enteros en la celosía. La sección es la de la pieza, con todas sus barras, también las de los tirantes.
 
 Los dos usos se suman. Sea `K` el conjunto de tensiones que resiste un punto del hormigón o del acero, convexo y con el cero dentro. Si la celosía equilibra sus fuerzas con uso `u₁`, sus tensiones están en `u₁ K`; las de la sección, en `u₂ K`. La suma equilibra todas las fuerzas y está en `(u₁ + u₂) K`, dentro de `K` si `u₁ + u₂ ≤ 1`. Queda del lado seguro, porque los dos máximos pueden estar en sitios distintos. El uso de la sección es el mayor de sus comprobaciones en ese caso de carga.
 
-El razonamiento pide que en la obra estén las barras de la sección y las áreas de los tirantes; las comunes se ponen una vez. Un tirante elegido con menos área que las barras de la sección no permite quitar estas. Por eso la sección no admite opciones: los tirantes se eligen con lo que ella deja libre.
+El razonamiento pide que en la obra estén las barras de la sección y las áreas de los tirantes; las comunes se ponen una vez. Un tirante elegido con menos área que las barras de la sección no permite quitar estas. 
+Si la sección tiene opciones, los estribos van primero, como en las demás secciones: el de menos acero con el que resiste alguna combinación. Con él se recorren las barras de menos a más y se eligen los tirantes para cada una. Gana la menor suma de área de barras por largo de la banda más volumen de tirantes. Se deja de buscar cuando las barras solas, con los tirantes que harían falta sin sección, ya pesan más.
+
+Con `slenderness`, la compresión de la banda añade momento fuera del plano, con el mismo cálculo que en columnas (`ENG-SEC-006`). Ese momento va a la sección; el axil sigue entero en la celosía.
 
 ## 6. Comprobaciones
 
@@ -71,17 +74,20 @@ El razonamiento pide que en la obra estén las barras de la sección y las área
 - Biela, cara a lo largo, cara a lo ancho y dos barras sobre una cara: cada una manda en su caso, con la carga calculada a mano.
 - Áreas a un 0,1 % por debajo y por encima de la necesaria: elige la segunda. Sin ninguna suficiente, la mayor y `enough: false`.
 - Empuje fuera del plano en una esquina: cortante, momento y torsión de la sección a mano, y aviso solo si falta la sección. El uso total es la suma, y el tirante elegido es el primero que cabe en lo que la sección deja libre.
-- Tamaño de nudo que piden el acero, 0,21 m, y el empuje de la biela, 0,41 m: elige 0,25 y 0,45 m.
-- Fuera del repositorio, 16 casos de `steel_ratio` y tensión contra todas las parejas de tamaño fijo y áreas, una a una: el mismo nudo y el mismo acero.
+- Lados que piden el acero y el empuje en cada cara, calculados a mano con dos tensiones: los seis nudos coinciden.
+- Sección con cuatro áreas en cada uno de dos grupos y cinco tirantes: la misma elección que al calcular las 16 secciones una a una.
+- Esbeltez con curvatura inicial y un cuarto de la carga de pandeo: `N e/(1 − 1/4)`. Con menos rigidez, avisa del pandeo.
+- Fuera del repositorio, 16 casos de `steel_ratio` y tensión: la misma celosía escrita a mano, con esos lados, da el mismo uso a 1e-9, y ningún lado interior ni alto puede bajar 5 cm sin que falle.
 - Ménsula sin estructura: tirante y cara del nudo a mano.
 
 ## 7. Límites
 
 - Solo celosías planas. La propuesta es para piezas rectangulares sin huecos; con huecos hay que darla.
-- La celosía propuesta no mueve sus nudos para gastar menos acero. Los nudos que elige son cuadrados e iguales.
+- La celosía propuesta no mueve sus nudos para gastar menos acero. Los lados elegidos son los menores uno a uno, no el mínimo conjunto.
 - Los nudos son rectángulos con una tensión por nudo. Que la biela no salga por los lados solo se comprueba en los nudos.
 - La resistencia de bielas y nudos, la armadura mínima que da ductilidad y el ángulo mínimo los pone cada norma.
 - No calcula flechas ni fisuras.
-- La suma de los usos de la celosía y de la sección puede pedir más de lo necesario, y la esbeltez fuera del plano no se añade.
+- La suma de los usos de la celosía y de la sección puede pedir más de lo necesario.
+- La esbeltez reparte la compresión en todo el ancho. Un borde comprimido que pueda pandear solo necesita su propia comprobación.
 - Al llevar una carga al plano más próximo, las barras entre su sitio y ese plano la notan de forma aproximada; la base, no.
 - Con espectro, un plano de carga por celosía, y del lado seguro.

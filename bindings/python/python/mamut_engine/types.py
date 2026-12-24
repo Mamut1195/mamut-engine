@@ -1984,6 +1984,16 @@ class InputTruss_load(InputTruss_loadRequired, total=False):
     shear: list[str]
 
 
+class InputTruss_slendernessRequired(TypedDict):
+    """Campos obligatorios."""
+    stiffness: float
+
+class InputTruss_slenderness(InputTruss_slendernessRequired, total=False):
+    """Dato de concrete_design, en SI."""
+    length_factor: float
+    bow: float
+
+
 class InputTruss_designRequired(TypedDict):
     """Campos obligatorios."""
     id: str
@@ -2001,6 +2011,7 @@ class InputTruss_design(InputTruss_designRequired, total=False):
     concrete: InputTruss_concrete
     ties: list[InputTruss_tie]
     section: str
+    slenderness: InputTruss_slenderness
     demands: list[InputTruss_demand]
 
 
@@ -2023,6 +2034,7 @@ class ResultTruss_node_useRequired(TypedDict):
 class ResultTruss_node_use(ResultTruss_node_useRequired, total=False):
     """Resultado de una celosía, en SI."""
     at: list[float]
+    size: list[float]
 
 
 class ResultTruss_outsideRequired(TypedDict):
@@ -2043,15 +2055,11 @@ class ResultChosen_tie(TypedDict):
     area: float
 
 
-class ResultChosen_tiesRequired(TypedDict):
-    """Campos obligatorios."""
+class ResultChosen_ties(TypedDict):
+    """Resultado de una celosía, en SI."""
     ties: list[ResultChosen_tie]
     volume: float
     enough: bool
-
-class ResultChosen_ties(ResultChosen_tiesRequired, total=False):
-    """Resultado de una celosía, en SI."""
-    node_size: float
 
 
 ResultConcrete_trussRequired = TypedDict("ResultConcrete_trussRequired", {"truss": "str", "from": "str", "utilization": "float", "bars": "list[ResultTruss_bar_force]"})

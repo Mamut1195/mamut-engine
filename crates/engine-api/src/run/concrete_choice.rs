@@ -33,15 +33,10 @@ pub(super) fn choose(
             record: None,
         });
     }
-    let groups = input.bar_options();
-    choice.bars = vec![0; groups.len()];
-    let mut hoops = Vec::with_capacity(input.stirrup_options());
-    for option in 0..input.stirrup_options() {
-        hoops.push((input.stirrup_area(option)?, option));
-    }
-    hoops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    choice.bars = vec![0; input.bar_options().len()];
+    let hoops = stirrup_orders(input)?;
     let mut enough = false;
-    for (_, option) in hoops {
+    for option in hoops {
         cancel.check()?;
         choice.stirrups = option;
         enough = stirrups(&options.build(input, &choice)?)?;
@@ -49,24 +44,7 @@ pub(super) fn choose(
             break;
         }
     }
-    let mut areas = Vec::with_capacity(groups.len());
-    for (group, &count) in groups.iter().enumerate() {
-        let area = |option| input.bar_area(group, option);
-        areas.push((0..count).map(area).collect::<Result<Vec<_>, _>>()?);
-    }
-    let mut candidates = vec![(0.0, vec![])];
-    for area in &areas {
-        let grow = |(sum, taken): &(f64, Vec<usize>)| {
-            let (sum, taken) = (*sum, taken.clone());
-            area.iter().enumerate().map(move |(option, a)| {
-                let mut taken = taken.clone();
-                taken.push(option);
-                (sum + a, taken)
-            })
-        };
-        candidates = candidates.iter().flat_map(grow).collect();
-    }
-    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let candidates = bar_orders(input)?;
     let mut last = None;
     for (area, taken) in candidates {
         cancel.check()?;
@@ -81,13 +59,51 @@ pub(super) fn choose(
     let Some((parts, area, resists)) = last else {
         return Err(EngineError::new("ENG-E-0012", "A section has no option to check.").into());
     };
-    let mut record = input.describe(&choice)?;
+    let record = Some(describe(input, &choice, area, enough && resists)?);
+    Ok(Chosen { parts, record })
+}
+
+/// Options of the stirrups, from the least steel.
+pub(super) fn stirrup_orders(input: &Input) -> Result<Vec<usize>, EngineError> {
+    let mut hoops = Vec::with_capacity(input.stirrup_options());
+    for option in 0..input.stirrup_options() {
+        hoops.push((input.stirrup_area(option)?, option));
+    }
+    hoops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(hoops.into_iter().map(|(_, option)| option).collect())
+}
+
+/// Every way of taking one option for each group of bars, with its area, from the least steel.
+pub(super) fn bar_orders(input: &Input) -> Result<Vec<(f64, Vec<usize>)>, EngineError> {
+    let mut candidates = vec![(0.0, vec![])];
+    for (group, &count) in input.bar_options().iter().enumerate() {
+        let area = |option| input.bar_area(group, option);
+        let area = (0..count).map(area).collect::<Result<Vec<_>, _>>()?;
+        let grow = |(sum, taken): &(f64, Vec<usize>)| {
+            let (sum, taken) = (*sum, taken.clone());
+            area.iter().enumerate().map(move |(option, a)| {
+                let mut taken = taken.clone();
+                taken.push(option);
+                (sum + a, taken)
+            })
+        };
+        candidates = candidates.iter().flat_map(grow).collect();
+    }
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(candidates)
+}
+
+/// Record of the options that a section took.
+pub(super) fn describe(
+    input: &Input,
+    choice: &Choice,
+    area: f64,
+    enough: bool,
+) -> Result<Value, EngineError> {
+    let mut record = input.describe(choice)?;
     record["bar_area"] = json!(area);
-    record["enough"] = json!(enough && resists);
-    Ok(Chosen {
-        parts,
-        record: Some(record),
-    })
+    record["enough"] = json!(enough);
+    Ok(record)
 }
 
 /// Whether every item passes, starting with the one that failed last: it is often the one
