@@ -9,6 +9,7 @@
 //! local displacement.
 //! [`settlement`] gives the stress and final settlement of shallow footings in unprefixed SI (Pa, N, m).
 //! [`footing`] gives contact pressure and stability of rigid footings in N, m, and Pa.
+//! [`base_springs`] gives the static stiffness of the ground under a rigid footing in N/m and N·m/rad.
 //! [`bearing`] gives the ultimate bearing capacity of shallow footings in Pa, N, m, N/m³ and rad.
 //!
 //! # Units, axes, and assumptions
@@ -78,6 +79,7 @@
 
 pub use engine_core::{ContractId, Diagnostic, Real};
 
+pub mod base_springs;
 pub mod bearing;
 pub mod pile;
 pub mod winkler;

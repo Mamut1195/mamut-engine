@@ -53,7 +53,7 @@ pub struct PointLoad {
     pub force: Real,
 }
 
-fn point(x: Real, y: Real, z: Real) -> EResult<()> {
+pub(super) fn point(x: Real, y: Real, z: Real) -> EResult<()> {
     finite(x, "x (m)")?;
     finite(y, "y (m)")?;
     non_negative(z, "depth z (m)").map(|_| ())
@@ -64,37 +64,66 @@ fn solid_angle(x: Real, y: Real, z: Real, r: Real) -> Real {
     math::atan2(x * y, z * r)
 }
 
-/// Integral of the point-load stress over `[0, x] × [0, y]`, over the pressure.
-/// Odd in `x` and in `y`, so four signed corners give any rectangle.
-fn stress_kernel(x: Real, y: Real, z: Real) -> Real {
+/// `1 / (a² + z²)`, the part of [`stress_kernel`] that depends on one side only.
+pub(super) fn stress_side(a: Real, z: Real) -> Real {
+    1.0 / (a * a + z * z)
+}
+
+/// Integral of the point-load stress over `[0, x] × [0, y]`, over the pressure, with
+/// [`stress_side`] of `x` and of `y`. Odd in `x` and in `y`, so four signed corners give any
+/// rectangle; and the same, bit for bit, when `x` and `y` change places.
+pub(super) fn stress_kernel(x: Real, y: Real, z: Real, side_x: Real, side_y: Real) -> Real {
     let r = math::sqrt(x * x + y * y + z * z);
     let edges = if z == 0.0 {
         0.0
     } else {
-        x * y * z / r * (1.0 / (x * x + z * z) + 1.0 / (y * y + z * z))
+        x * y * z / r * (side_x + side_y)
     };
     (solid_angle(x, y, z, r) + edges) / (2.0 * PI)
 }
 
+/// `ln √(a² + z²)`, the part of [`Displacement::kernel`] that depends on one side only.
+pub(super) fn displacement_side(a: Real, z: Real) -> Real {
+    math::ln(math::hypot(a, z))
+}
+
 /// `a asinh(b / √(a² + z²))`, written with logarithms that stay finite as `a` and `z` vanish.
-fn log_term(a: Real, b: Real, z: Real, r: Real) -> Real {
+fn log_term(a: Real, b: Real, r: Real, side: Real) -> Real {
     if a == 0.0 || b == 0.0 {
         return 0.0;
     }
-    a * b.signum() * (math::ln(b.abs() + r) - math::ln(math::hypot(a, z)))
+    a * b.signum() * (math::ln(b.abs() + r) - side)
 }
 
-/// Integral of the point-load displacement over `[0, x] × [0, y]`, times 2πE / (1 + ν).
-/// Odd in `x` and in `y`.
-fn displacement_kernel(x: Real, y: Real, z: Real, poisson: Real) -> Real {
-    let r = math::sqrt(x * x + y * y + z * z);
-    let angle = z * solid_angle(x, y, z, r);
-    let inverse_distance = log_term(x, y, z, r) + log_term(y, x, z, r) - angle;
-    angle + 2.0 * (1.0 - poisson) * inverse_distance
+/// Integral of the point-load displacement over a rectangle from the origin, times
+/// 2πE / (1 + ν), in the two parts that do not depend on ν.
+#[derive(Clone, Copy)]
+pub(super) struct Displacement {
+    /// `∫∫ z² / R³`.
+    angle: Real,
+    /// `∫∫ 1 / R`.
+    inverse_distance: Real,
+}
+
+impl Displacement {
+    /// Over `[0, x] × [0, y]`, with [`displacement_side`] of `x` and of `y`. Odd in `x` and in
+    /// `y`, and the same, bit for bit, when they change places.
+    pub(super) fn kernel(x: Real, y: Real, z: Real, side_x: Real, side_y: Real) -> Self {
+        let r = math::sqrt(x * x + y * y + z * z);
+        let angle = z * solid_angle(x, y, z, r);
+        Self {
+            angle,
+            inverse_distance: log_term(x, y, r, side_x) + log_term(y, x, r, side_y) - angle,
+        }
+    }
+
+    pub(super) fn with(self, poisson: Real) -> Real {
+        self.angle + 2.0 * (1.0 - poisson) * self.inverse_distance
+    }
 }
 
 impl Footing {
-    fn check(&self) -> EResult<()> {
+    pub(super) fn check(&self) -> EResult<()> {
         finite(self.x, "footing centre x (m)")?;
         finite(self.y, "footing centre y (m)")?;
         positive(self.width_x, "footing side along x (m)")?;
@@ -107,16 +136,24 @@ impl Footing {
         self.width_x * self.width_y
     }
 
-    /// Sum of `kernel` over the four corners, measured from the point, with alternating signs.
-    fn corners(&self, x: Real, y: Real, kernel: impl Fn(Real, Real) -> Real) -> Real {
-        let (x1, x2) = (
+    /// Sides `[x1, x2, y1, y2]` of the rectangle measured from the point.
+    pub(super) fn sides_from(&self, x: Real, y: Real) -> [Real; 4] {
+        [
             self.x - 0.5 * self.width_x - x,
             self.x + 0.5 * self.width_x - x,
-        );
-        let (y1, y2) = (
             self.y - 0.5 * self.width_y - y,
             self.y + 0.5 * self.width_y - y,
-        );
+        ]
+    }
+
+    /// Displacement for a unit value of the summed [`Displacement::with`], m.
+    pub(super) fn displacement_scale(&self, soil: Elastic) -> Real {
+        self.pressure * (1.0 + soil.poisson) / (2.0 * PI * soil.modulus)
+    }
+
+    /// Sum of `kernel` over the four corners, measured from the point, with alternating signs.
+    fn corners(&self, x: Real, y: Real, kernel: impl Fn(Real, Real) -> Real) -> Real {
+        let [x1, x2, y1, y2] = self.sides_from(x, y);
         kernel(x2, y2) - kernel(x1, y2) - kernel(x2, y1) + kernel(x1, y1)
     }
 
@@ -136,7 +173,9 @@ impl Footing {
     pub fn stress_at(&self, x: Real, y: Real, z: Real) -> EResult<Real> {
         self.check()?;
         point(x, y, z)?;
-        let factor = self.corners(x, y, |a, b| stress_kernel(a, b, z));
+        let factor = self.corners(x, y, |a, b| {
+            stress_kernel(a, b, z, stress_side(a, z), stress_side(b, z))
+        });
         finite(self.pressure * factor, "stress increase (Pa)")
     }
 
@@ -154,9 +193,11 @@ impl Footing {
         self.check()?;
         soil.check()?;
         point(x, y, z)?;
-        let factor = self.corners(x, y, |a, b| displacement_kernel(a, b, z, soil.poisson));
-        let scale = self.pressure * (1.0 + soil.poisson) / (2.0 * PI * soil.modulus);
-        finite(scale * factor, "displacement (m)")
+        let factor = self.corners(x, y, |a, b| {
+            let sides = [displacement_side(a, z), displacement_side(b, z)];
+            Displacement::kernel(a, b, z, sides[0], sides[1]).with(soil.poisson)
+        });
+        finite(self.displacement_scale(soil) * factor, "displacement (m)")
     }
 
     /// Estimate of the settlement of a rigid footing on a homogeneous half space, m:

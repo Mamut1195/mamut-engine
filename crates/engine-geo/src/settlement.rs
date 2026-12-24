@@ -18,6 +18,8 @@
 //! - Primary consolidation, final value only: [`Compressibility`] for the strain, [`Ground`]
 //!   for the sum over sublayers. The time history belongs to
 //!   [`consolidation`](crate::consolidation), which takes [`LayerSettlement::volume_compressibility`].
+//! - [`Ground::flexibility`] tells how the settlements react to the forces, to iterate with the
+//!   structure above.
 //! - [`Settlement::differential`] gives differential settlement and angular distortion.
 //!   No limits: those belong to each code.
 //!
@@ -35,6 +37,7 @@
 //! ```
 
 mod ground;
+mod influence;
 mod load;
 mod soil;
 

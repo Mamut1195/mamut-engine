@@ -870,3 +870,240 @@ fn every_error() {
     assert_eq!(code(s.layers[0].volume_compressibility(0.0)), "ENG-E-0010");
     assert_eq!(code(s.layers[0].volume_compressibility(nan)), "ENG-E-0008");
 }
+
+// ---------------------------------------------------------------- many footings
+
+/// Three layers: mv, overconsolidated and crossing σ'p, and not consolidating.
+fn three_layers() -> Vec<SoilLayer> {
+    vec![
+        SoilLayer {
+            thickness: 1.5,
+            elastic: SOIL,
+            compressibility: Some(Compressibility::Volume(1e-7)),
+        },
+        SoilLayer {
+            thickness: 5.0,
+            elastic: Elastic {
+                modulus: 8e6,
+                poisson: 0.45,
+            },
+            compressibility: Some(Compressibility::Indices {
+                compression: 0.3,
+                recompression: 0.04,
+                void_ratio: 0.9,
+                preconsolidation: Preconsolidation::Ratio(1.4),
+            }),
+        },
+        elastic_layer(8.0, SOIL),
+    ]
+}
+
+/// 9 × 8 footings of two sizes with different pressures; shifted ones share no distances.
+fn many_footings(shifted: bool) -> Vec<Footing> {
+    (0..72)
+        .map(|i| {
+            let (column, row) = ((i % 9) as Real, (i / 9) as Real);
+            let shift = if shifted {
+                0.37 * math::sin(i as Real)
+            } else {
+                0.0
+            };
+            let size = if i % 5 == 0 { 2.3 } else { 1.7 };
+            footing(
+                5.1 * column + shift,
+                4.7 * row - 2.0 * shift,
+                size,
+                1.9 + 0.1 * shift,
+                1e3 * (90 + i) as Real,
+            )
+        })
+        .collect()
+}
+
+/// Consolidation of a layer by the documented midpoint rule, footing by footing and point by point.
+fn plain_consolidation(
+    layer: &SoilLayer,
+    top: Real,
+    n: usize,
+    loads: &[Footing],
+    at: [Real; 2],
+    initial: &dyn Fn(Real) -> Real,
+) -> Real {
+    let soil = layer.compressibility.unwrap();
+    let step = layer.thickness / n as Real;
+    let mut total = 0.0;
+    for i in 0..n {
+        let z = top + (i as Real + 0.5) * step;
+        let increase = stress_at(loads, at[0], at[1], z).unwrap();
+        total += soil.strain(initial(z), increase).unwrap() * step;
+    }
+    total
+}
+
+#[test]
+fn many_footings_equal_the_plain_sums_bit_for_bit() {
+    let soil_profile = profile(40.0, 18.0, 19.5, 2.0);
+    let ground = Ground::new(three_layers(), &soil_profile, 1.2).unwrap();
+    let initial = |z: Real| {
+        use engine_geo::StressProfile;
+        soil_profile.effective_vertical_stress_at(1.2 + z).unwrap() * 1e3
+    };
+    for shifted in [false, true] {
+        let loads = many_footings(shifted);
+        let together = ground.under_footings(&loads).unwrap();
+        assert_eq!(together.len(), loads.len());
+        for (i, (settlement, own)) in together.iter().zip(&loads).enumerate() {
+            assert_eq!((settlement.x, settlement.y), (own.x, own.y));
+            if i % 7 != 0 {
+                continue;
+            }
+            let alone = ground.settlement_at(&loads, own.x, own.y).unwrap();
+            assert_eq!(*settlement, alone);
+            for (layer, found) in three_layers().iter().zip(&settlement.layers) {
+                let mut immediate = 0.0;
+                for load in &loads {
+                    let at = |z| {
+                        load.displacement_at(own.x, own.y, z, layer.elastic)
+                            .unwrap()
+                    };
+                    immediate += at(found.top) - at(found.bottom);
+                }
+                assert_eq!(found.immediate.to_bits(), immediate.to_bits());
+                if layer.compressibility.is_some() {
+                    let n = found.sublayers;
+                    let sum = |n| {
+                        plain_consolidation(layer, found.top, n, &loads, [own.x, own.y], &initial)
+                    };
+                    let (fine, coarse) = (sum(n), sum(n / 2));
+                    assert_eq!(found.consolidation.to_bits(), fine.to_bits());
+                    assert_eq!(found.error.to_bits(), (fine - coarse).abs().to_bits());
+                }
+            }
+        }
+    }
+    assert!(ground.under_footings(&[]).unwrap().is_empty());
+}
+
+#[test]
+fn slope_of_the_strain_on_both_sides_of_the_past_stress() {
+    // Cc = 0.4, Cr = 0.05, 1 + e0 = 2, σ'p = 200 kPa: C / (2 ln 10 σ'f).
+    let soil = Compressibility::Indices {
+        compression: 0.4,
+        recompression: 0.05,
+        void_ratio: 1.0,
+        preconsolidation: Preconsolidation::Stress(200e3),
+    };
+    let slope = |last: Real| soil.tangent(50e3, last - 50e3).unwrap();
+    close(slope(100e3), 0.025 / (LN_10 * 100e3), 1e-14);
+    close(slope(199e3), 0.025 / (LN_10 * 199e3), 1e-14);
+    close(slope(200e3), 0.2 / (LN_10 * 200e3), 1e-14);
+    close(slope(350e3), 0.2 / (LN_10 * 350e3), 1e-14);
+    let volume = Compressibility::Volume(3e-7);
+    assert_eq!(volume.tangent(30e3, 80e3).unwrap(), 3e-7);
+    assert_eq!(code(soil.tangent(50e3, -1.0)), "ENG-E-0010");
+    assert_eq!(code(soil.tangent(Real::NAN, 1.0)), "ENG-E-0008");
+    assert_eq!(code(volume.tangent(1.0, Real::INFINITY)), "ENG-E-0008");
+}
+
+#[test]
+fn flexibility_matches_finite_differences_of_the_settlement() {
+    let soil_profile = profile(40.0, 18.0, 19.5, 2.0);
+    let ground = Ground::new(three_layers(), &soil_profile, 1.2).unwrap();
+    // 72 shifted footings are worked out in two blocks: look at rows of both.
+    for (loads, rows, columns) in [
+        (
+            vec![
+                footing(0.0, 0.0, 2.0, 1.5, 160e3),
+                footing(3.5, 0.6, 1.8, 2.4, 210e3),
+                footing(1.0, 4.0, 3.0, 2.0, 120e3),
+            ],
+            vec![0, 1, 2],
+            vec![0, 1, 2],
+        ),
+        (many_footings(true), vec![3, 70], vec![4, 70]),
+    ] {
+        let flexibility = ground.flexibility(&loads).unwrap();
+        assert_eq!(flexibility.len(), loads.len());
+        for &i in &rows {
+            assert_eq!(flexibility[i].len(), loads.len());
+            for &j in &columns {
+                let moved = |force: Real| {
+                    let mut loads = loads.clone();
+                    loads[j].pressure += force / loads[j].area();
+                    let at = ground.settlement_at(&loads, loads[i].x, loads[i].y);
+                    at.unwrap().total
+                };
+                let step = 50.0;
+                let slope = (moved(step) - moved(-step)) / (2.0 * step);
+                close(flexibility[i][j], slope, 1e-6);
+            }
+        }
+    }
+    assert!(ground.flexibility(&[]).unwrap().is_empty());
+}
+
+#[test]
+fn flexibility_of_elastic_ground_gives_the_whole_settlement() {
+    // Linear ground: w = F P, whatever the state.
+    let soil_profile = profile(20.0, 18.0, 19.5, 2.0);
+    let mut layers = three_layers();
+    layers[1].compressibility = None;
+    let ground = Ground::new(layers, &soil_profile, 0.0).unwrap();
+    let loads = [
+        footing(0.0, 0.0, 2.0, 1.5, 160e3),
+        footing(3.5, 0.6, 1.8, 2.4, 0.0),
+        footing(1.0, 4.0, 3.0, 2.0, 120e3),
+    ];
+    let flexibility = ground.flexibility(&loads).unwrap();
+    let settlements = ground.under_footings(&loads).unwrap();
+    for (row, settlement) in flexibility.iter().zip(&settlements) {
+        let forces = loads.iter().map(|f| f.pressure * f.area());
+        let total: Real = row.iter().zip(forces).map(|(f, p)| f * p).sum();
+        close(total, settlement.total, 1e-12);
+    }
+    // Not symmetric: footings 0 and 1 have different sides.
+    assert!((flexibility[0][1] / flexibility[1][0] - 1.0).abs() > 1e-3);
+}
+
+#[test]
+fn flexibility_converges_in_few_steps_with_a_stiff_beam_on_three_footings() {
+    // Continuous beam of two spans L = 6 m, EI = 4e8 N·m²: settlements w change its reactions
+    // by −k v (v·w) with v = (1, −2, 1) and k = 3EI / (2L³), by hand.
+    let v = [1.0, -2.0, 1.0];
+    let k = 1.5 * 4e8 / (6.0 * 6.0 * 6.0);
+    let fixed = [600e3, 1700e3, 750e3];
+    let soil_profile = profile(40.0, 18.0, 19.5, 2.0);
+    let ground = Ground::new(three_layers(), &soil_profile, 1.2).unwrap();
+    let sides = [(2.0, 2.0), (3.0, 2.6), (2.2, 2.0)];
+    let loads = |forces: [Real; 3]| -> Vec<Footing> {
+        (0..3)
+            .map(|i| {
+                let (a, b) = sides[i];
+                footing(6.0 * i as Real, 0.0, a, b, forces[i] / (a * b))
+            })
+            .collect()
+    };
+    let bend = |values: &dyn Fn(usize) -> Real| (0..3).map(|i| v[i] * values(i)).sum::<Real>();
+    // What the reactions lack to agree with the settlements that they cause.
+    let residual = |forces: [Real; 3]| {
+        let settlements = ground.under_footings(&loads(forces)).unwrap();
+        let bent = bend(&|i| settlements[i].total);
+        [0, 1, 2].map(|i| fixed[i] - k * v[i] * bent - forces[i])
+    };
+    let size = |gap: [Real; 3]| gap.iter().fold(0.0, |m: Real, g| m.max(g.abs()));
+    let mut forces = fixed;
+    let mut sizes = vec![size(residual(forces))];
+    for _ in 0..4 {
+        // (I + k v vᵀF) ΔR = gap, by Sherman and Morrison.
+        let flexibility = ground.flexibility(&loads(forces)).unwrap();
+        let a = [0, 1, 2].map(|j| bend(&|i| flexibility[i][j]));
+        let gap = residual(forces);
+        let along: Real = (0..3).map(|j| a[j] * gap[j]).sum();
+        let factor = 1.0 + k * (0..3).map(|j| a[j] * v[j]).sum::<Real>();
+        // Passing the settlements back without the matrix would diverge.
+        assert!(factor > 2.0, "factor {factor}");
+        forces = [0, 1, 2].map(|i| forces[i] + gap[i] - k * v[i] * along / factor);
+        sizes.push(size(residual(forces)));
+    }
+    assert!(sizes[4] < 1e-3, "{sizes:?}");
+}

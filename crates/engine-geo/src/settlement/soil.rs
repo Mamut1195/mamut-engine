@@ -2,6 +2,7 @@
 use super::{finite, invalid, non_negative, positive};
 use engine_core::math;
 use engine_core::{EResult, Real};
+use std::f64::consts::LN_10;
 
 /// Largest effective stress the soil has carried.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +31,21 @@ pub enum Compressibility {
     Volume(Real),
 }
 
+/// Checked data of one strain.
+enum Law {
+    /// mv, 1/Pa.
+    Volume(Real),
+    Indices {
+        compression: Real,
+        recompression: Real,
+        void_ratio: Real,
+        /// σ'p, Pa.
+        past: Real,
+        /// σ'f, Pa.
+        last: Real,
+    },
+}
+
 impl Compressibility {
     /// Vertical strain when the effective stress rises from `initial` by `increase`, Pa.
     ///
@@ -43,12 +59,60 @@ impl Compressibility {
     /// (swelling is not modelled), indices or mv that are not positive, Cr > Cc, a ratio
     /// below 1, a non-positive initial stress with indices, or σ'p below σ'0.
     pub fn strain(&self, initial: Real, increase: Real) -> EResult<Real> {
+        match self.law(initial, increase)? {
+            Law::Volume(mv) => finite(mv * increase, "strain"),
+            Law::Indices {
+                compression,
+                recompression,
+                void_ratio,
+                past,
+                last,
+            } => {
+                let recompressed = recompression * math::log10(last.min(past) / initial);
+                let compressed = compression * math::log10(last.max(past) / past);
+                finite((recompressed + compressed) / (1.0 + void_ratio), "strain")
+            }
+        }
+    }
+
+    /// Slope of [`Self::strain`] against the stress increase, 1/Pa: how much more the soil
+    /// strains under a little more stress.
+    ///
+    /// `mv`, or `C / ((1 + e0) ln 10 σ'f)` with `C = Cr` below σ'p and `C = Cc` from σ'p on. At
+    /// σ'p itself the slope jumps, and this is the one for further loading.
+    ///
+    /// # Errors
+    /// As [`Self::strain`].
+    pub fn tangent(&self, initial: Real, increase: Real) -> EResult<Real> {
+        match self.law(initial, increase)? {
+            Law::Volume(mv) => Ok(mv),
+            Law::Indices {
+                compression,
+                recompression,
+                void_ratio,
+                past,
+                last,
+            } => {
+                let index = if last < past {
+                    recompression
+                } else {
+                    compression
+                };
+                finite(
+                    index / ((1.0 + void_ratio) * LN_10 * last),
+                    "slope of the strain (1/Pa)",
+                )
+            }
+        }
+    }
+
+    /// Checks the data and gives the stresses that decide the strain.
+    fn law(&self, initial: Real, increase: Real) -> EResult<Law> {
         finite(initial, "initial effective stress (Pa)")?;
         non_negative(increase, "effective stress increase (Pa)")?;
         match *self {
             Self::Volume(mv) => {
-                positive(mv, "coefficient of volume compressibility (1/Pa)")?;
-                finite(mv * increase, "strain")
+                positive(mv, "coefficient of volume compressibility (1/Pa)").map(Law::Volume)
             }
             Self::Indices {
                 compression,
@@ -85,9 +149,13 @@ impl Compressibility {
                     )));
                 }
                 let last = finite(initial + increase, "final effective stress (Pa)")?;
-                let recompressed = recompression * math::log10(last.min(past) / initial);
-                let compressed = compression * math::log10(last.max(past) / past);
-                finite((recompressed + compressed) / (1.0 + void_ratio), "strain")
+                Ok(Law::Indices {
+                    compression,
+                    recompression,
+                    void_ratio,
+                    past,
+                    last,
+                })
             }
         }
     }

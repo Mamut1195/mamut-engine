@@ -1,5 +1,6 @@
 //! Layered ground under several footings: settlement per layer and between footings.
-use super::load::{stress_at, Elastic, Footing};
+use super::influence::{aligned, Influence};
+use super::load::{point, Elastic, Footing};
 use super::soil::Compressibility;
 use super::{finite, invalid, non_negative, positive};
 use crate::StressProfile;
@@ -11,6 +12,10 @@ const FEWEST_SUBLAYERS: usize = 32;
 const MOST_SUBLAYERS: usize = 4096;
 /// Sublayers per narrowest footing side.
 const SUBLAYERS_PER_SIDE: Real = 8.0;
+/// Pairs of footing and point worked out together: many when they repeat work, up to some
+/// 50 MB; otherwise few, so that they stay in the cache of the processor.
+const PAIRS_TO_SHARE: usize = 1 << 18;
+const PAIRS_IN_CACHE: usize = 1 << 12;
 
 /// Horizontal layer under the loaded plane; layers are listed from the top.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,6 +94,27 @@ pub struct Settlement {
     pub error: Real,
 }
 
+/// Midpoints of `n` equal sublayers and the thickness of each one.
+struct Sublayers {
+    top: Real,
+    step: Real,
+    n: usize,
+}
+
+impl Sublayers {
+    fn new(top: Real, thickness: Real, n: usize) -> Self {
+        Self {
+            top,
+            step: thickness / n as Real,
+            n,
+        }
+    }
+
+    fn midpoints(&self) -> impl Iterator<Item = Real> + '_ {
+        (0..self.n).map(|i| self.top + (i as Real + 0.5) * self.step)
+    }
+}
+
 /// Differential settlement between two points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Differential {
@@ -118,6 +144,27 @@ impl LayerSettlement {
 }
 
 impl Settlement {
+    /// Adds up the layers of a point.
+    fn of([x, y]: [Real; 2], layers: Vec<LayerSettlement>) -> EResult<Self> {
+        let immediate = finite(
+            layers.iter().map(|l| l.immediate).sum(),
+            "immediate settlement (m)",
+        )?;
+        let consolidation = finite(
+            layers.iter().map(|l| l.consolidation).sum(),
+            "consolidation settlement (m)",
+        )?;
+        Ok(Self {
+            x,
+            y,
+            immediate,
+            consolidation,
+            total: finite(immediate + consolidation, "settlement (m)")?,
+            error: finite(layers.iter().map(|l| l.error).sum(), "settlement error (m)")?,
+            layers,
+        })
+    }
+
     /// Differential settlement and angular distortion from this point to `other`.
     ///
     /// # Errors
@@ -139,6 +186,41 @@ impl Settlement {
             angular_distortion: finite(settlement.abs() / distance, "angular distortion")?,
         })
     }
+}
+
+/// Runs `work`, which gets the narrowest side, the influence of the footings, and the centres
+/// where it is wanted, over the centre of every footing, and joins its results in order.
+fn at_centres<T>(
+    footings: &[Footing],
+    work: impl Fn(Real, &Influence, &[[Real; 2]]) -> EResult<Vec<T>>,
+) -> EResult<Vec<T>> {
+    let mut results = Vec::with_capacity(footings.len());
+    if footings.is_empty() {
+        return Ok(results);
+    }
+    let narrowest = narrowest(footings)?;
+    let centres: Vec<[Real; 2]> = footings.iter().map(|f| [f.x, f.y]).collect();
+    let pairs = if aligned(footings) {
+        PAIRS_TO_SHARE
+    } else {
+        PAIRS_IN_CACHE
+    };
+    for points in centres.chunks((pairs / footings.len()).max(1)) {
+        results.extend(work(narrowest, &Influence::new(footings, points), points)?);
+    }
+    Ok(results)
+}
+
+/// Checks the footings and gives their narrowest side, m.
+fn narrowest(footings: &[Footing]) -> EResult<Real> {
+    for footing in footings {
+        footing.check()?;
+    }
+    footings
+        .iter()
+        .map(|f| f.width_x.min(f.width_y))
+        .reduce(Real::min)
+        .ok_or_else(|| invalid("give at least one footing.".into()))
 }
 
 fn sublayers(thickness: Real, narrowest: Real) -> usize {
@@ -213,92 +295,193 @@ impl<'a> Ground<'a> {
     /// [`Footing::displacement_at`], and [`Compressibility::strain`], whose message
     /// names the layer and depth; and those of the stress profile.
     pub fn settlement_at(&self, footings: &[Footing], x: Real, y: Real) -> EResult<Settlement> {
-        let narrowest = footings
-            .iter()
-            .map(|f| f.width_x.min(f.width_y))
-            .reduce(Real::min)
-            .ok_or_else(|| invalid("give at least one footing.".into()))?;
-        let mut layers = Vec::with_capacity(self.layers.len());
-        let mut top = 0.0;
-        for (index, layer) in self.layers.iter().enumerate() {
-            let bottom = top + layer.thickness;
-            let mut immediate = 0.0;
-            for footing in footings {
-                immediate += footing.displacement_at(x, y, top, layer.elastic)?
-                    - footing.displacement_at(x, y, bottom, layer.elastic)?;
-            }
-            let (consolidation, sublayers, error) = match &layer.compressibility {
-                None => (0.0, 0, 0.0),
-                Some(soil) => {
-                    let n = sublayers(layer.thickness, narrowest);
-                    let fine =
-                        self.consolidate(soil, index, top, layer.thickness, n, footings, x, y)?;
-                    let coarse =
-                        self.consolidate(soil, index, top, layer.thickness, n / 2, footings, x, y)?;
-                    (fine, n, (fine - coarse).abs())
-                }
-            };
-            layers.push(LayerSettlement {
-                top,
-                bottom,
-                immediate: finite(immediate, "immediate settlement (m)")?,
-                consolidation,
-                sublayers,
-                error,
-            });
-            top = bottom;
-        }
-        let immediate = finite(
-            layers.iter().map(|l| l.immediate).sum(),
-            "immediate settlement (m)",
-        )?;
-        let consolidation = finite(
-            layers.iter().map(|l| l.consolidation).sum(),
-            "consolidation settlement (m)",
-        )?;
-        Ok(Settlement {
-            x,
-            y,
-            immediate,
-            consolidation,
-            total: finite(immediate + consolidation, "settlement (m)")?,
-            error: finite(layers.iter().map(|l| l.error).sum(), "settlement error (m)")?,
-            layers,
-        })
+        let narrowest = narrowest(footings)?;
+        point(x, y, 0.0)?;
+        let influence = Influence::new(footings, &[[x, y]]);
+        let mut settlements = self.settle(footings, narrowest, &influence, &[[x, y]])?;
+        Ok(settlements.remove(0))
     }
 
     /// Settlement at the centre of each footing under all of them, in the same order.
     ///
+    /// Much faster than asking point by point when the footings form a regular grid, with the
+    /// same result bit for bit.
+    ///
     /// # Errors
     /// As [`Self::settlement_at`].
     pub fn under_footings(&self, footings: &[Footing]) -> EResult<Vec<Settlement>> {
-        footings
+        at_centres(footings, |narrowest, influence, centres| {
+            self.settle(footings, narrowest, influence, centres)
+        })
+    }
+
+    /// Tangent flexibility, m/N: row `i`, column `j` is how much the total settlement at the
+    /// centre of footing `i` grows per newton of vertical force added to footing `j`, spread
+    /// over its area, around the state that the pressures of `footings` give.
+    ///
+    /// It is the derivative of what [`Self::under_footings`] computes. The elastic part does not
+    /// depend on the state. The consolidation part does: with indices the soil stiffens as its
+    /// stress grows, and softens where it passes σ'p. Where a sublayer lies exactly at σ'p, as
+    /// normally consolidated soil without load does, the matrix is the one for more load; see
+    /// [`Compressibility::tangent`].
+    ///
+    /// The matrix is not symmetric: it takes the settlement of a point under the load of an
+    /// area, and the slope of the soil under that point.
+    ///
+    /// # Errors
+    /// As [`Self::settlement_at`]. Without footings it is an empty matrix.
+    pub fn flexibility(&self, footings: &[Footing]) -> EResult<Vec<Vec<Real>>> {
+        at_centres(footings, |narrowest, influence, _| {
+            self.flexibility_at(footings, narrowest, influence)
+        })
+    }
+
+    /// Settlement at each point under all the footings.
+    fn settle(
+        &self,
+        footings: &[Footing],
+        narrowest: Real,
+        influence: &Influence,
+        points: &[[Real; 2]],
+    ) -> EResult<Vec<Settlement>> {
+        let mut layers = vec![Vec::with_capacity(self.layers.len()); points.len()];
+        let mut top = 0.0;
+        let mut top_corners = influence.displaced_corners(top);
+        for (index, layer) in self.layers.iter().enumerate() {
+            let bottom = top + layer.thickness;
+            let bottom_corners = influence.displaced_corners(bottom);
+            let poisson = layer.elastic.poisson;
+            let at_top = influence.displacement(&top_corners, poisson);
+            let at_bottom = influence.displacement(&bottom_corners, poisson);
+            let scales: Vec<Real> = footings
+                .iter()
+                .map(|f| f.displacement_scale(layer.elastic))
+                .collect();
+            let immediate = influence.sum(|f, r| scales[f] * at_top[r] - scales[f] * at_bottom[r]);
+            let (fine, coarse, sublayers) = match &layer.compressibility {
+                None => (vec![0.0; points.len()], vec![0.0; points.len()], 0),
+                Some(soil) => {
+                    let n = sublayers(layer.thickness, narrowest);
+                    let rule = |n| {
+                        let sublayers = Sublayers::new(top, layer.thickness, n);
+                        self.consolidate(soil, index, &sublayers, footings, influence)
+                    };
+                    (rule(n)?, rule(n / 2)?, n)
+                }
+            };
+            for (i, layers) in layers.iter_mut().enumerate() {
+                layers.push(LayerSettlement {
+                    top,
+                    bottom,
+                    immediate: finite(immediate[i], "immediate settlement (m)")?,
+                    consolidation: fine[i],
+                    sublayers,
+                    error: (fine[i] - coarse[i]).abs(),
+                });
+            }
+            top = bottom;
+            top_corners = bottom_corners;
+        }
+        points
             .iter()
-            .map(|footing| self.settlement_at(footings, footing.x, footing.y))
+            .zip(layers)
+            .map(|(&at, layers)| Settlement::of(at, layers))
             .collect()
     }
 
-    /// Midpoint rule for the consolidation of one layer on `n` sublayers.
-    #[allow(clippy::too_many_arguments)]
+    /// Consolidation of one layer at each point of `influence`, by the midpoint rule.
     fn consolidate(
         &self,
         soil: &Compressibility,
         index: usize,
-        top: Real,
-        thickness: Real,
-        n: usize,
+        sublayers: &Sublayers,
         footings: &[Footing],
-        x: Real,
-        y: Real,
-    ) -> EResult<Real> {
-        let step = thickness / n as Real;
-        let mut total = 0.0;
-        for i in 0..n {
-            let z = top + (i as Real + 0.5) * step;
-            let increase = stress_at(footings, x, y, z)?;
+        influence: &Influence,
+    ) -> EResult<Vec<Real>> {
+        let mut totals = vec![0.0; influence.points()];
+        for z in sublayers.midpoints() {
+            let factors = influence.stress(z);
+            let increases = influence.sum(|f, r| footings[f].pressure * factors[r]);
             let initial = self.effective_stress(z).map_err(at_layer(index, z))?;
-            total += soil.strain(initial, increase).map_err(at_layer(index, z))? * step;
+            for (total, increase) in totals.iter_mut().zip(increases) {
+                let increase = finite(increase, "stress increase (Pa)")?;
+                let strain = soil.strain(initial, increase);
+                *total += strain.map_err(at_layer(index, z))? * sublayers.step;
+            }
         }
-        finite(total, "consolidation settlement (m)")
+        for &total in &totals {
+            finite(total, "consolidation settlement (m)")?;
+        }
+        Ok(totals)
+    }
+
+    /// Rows of [`Self::flexibility`] for the points of `influence`.
+    fn flexibility_at(
+        &self,
+        footings: &[Footing],
+        narrowest: Real,
+        influence: &Influence,
+    ) -> EResult<Vec<Vec<Real>>> {
+        let points = influence.points();
+        // One newton on each footing.
+        let units: Vec<Footing> = footings
+            .iter()
+            .map(|f| Footing {
+                pressure: 1.0 / f.area(),
+                ..*f
+            })
+            .collect();
+        // Like the pairs of `influence`: all the points of the first footing first.
+        let mut columns = vec![0.0; footings.len() * points];
+        let mut top = 0.0;
+        let mut top_corners = influence.displaced_corners(top);
+        for (index, layer) in self.layers.iter().enumerate() {
+            let bottom = top + layer.thickness;
+            let bottom_corners = influence.displaced_corners(bottom);
+            let poisson = layer.elastic.poisson;
+            let at_top = influence.displacement(&top_corners, poisson);
+            let at_bottom = influence.displacement(&bottom_corners, poisson);
+            let shares = columns.chunks_exact_mut(points);
+            for ((column, rectangles), unit) in shares.zip(influence.by_footing()).zip(&units) {
+                let scale = unit.displacement_scale(layer.elastic);
+                for (value, &r) in column.iter_mut().zip(rectangles) {
+                    *value += scale * (at_top[r as usize] - at_bottom[r as usize]);
+                }
+            }
+            if let Some(soil) = &layer.compressibility {
+                let n = sublayers(layer.thickness, narrowest);
+                let sublayers = Sublayers::new(top, layer.thickness, n);
+                for z in sublayers.midpoints() {
+                    let factors = influence.stress(z);
+                    let increases = influence.sum(|f, r| footings[f].pressure * factors[r]);
+                    let initial = self.effective_stress(z).map_err(at_layer(index, z))?;
+                    let slopes = increases
+                        .into_iter()
+                        .map(|increase| {
+                            let increase = finite(increase, "stress increase (Pa)")?;
+                            let slope = soil.tangent(initial, increase);
+                            Ok(slope.map_err(at_layer(index, z))? * sublayers.step)
+                        })
+                        .collect::<EResult<Vec<Real>>>()?;
+                    let shares = columns.chunks_exact_mut(points);
+                    for ((column, rectangles), unit) in
+                        shares.zip(influence.by_footing()).zip(&units)
+                    {
+                        for ((value, &r), slope) in column.iter_mut().zip(rectangles).zip(&slopes) {
+                            *value += slope * (unit.pressure * factors[r as usize]);
+                        }
+                    }
+                }
+            }
+            top = bottom;
+            top_corners = bottom_corners;
+        }
+        (0..points)
+            .map(|i| {
+                let row = columns.iter().skip(i).step_by(points);
+                row.map(|&value| finite(value, "flexibility (m/N)"))
+                    .collect()
+            })
+            .collect()
     }
 }
