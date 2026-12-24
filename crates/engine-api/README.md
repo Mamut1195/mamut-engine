@@ -381,7 +381,8 @@ warning y salida 1, y no cambian los resultados:
   `buckling.linear`.
 
 - `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión
-  sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor.
+  sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor, y en las
+  losas, `shear`.
 - `API-W-MODES-ADDED`: `modal`, `responseSpectrum` y `timeHistory` dan más modos que los
   pedidos, porque el último tiene otros con la misma frecuencia. Con una tabla por modo,
   los añadidos usan la última.

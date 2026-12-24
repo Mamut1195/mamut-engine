@@ -1987,6 +1987,50 @@ class InputTruss_load(InputTruss_loadRequired, total=False):
     shear: list[str]
 
 
+class InputSlab_reinforcement(TypedDict):
+    """Pernos o ramas verticales que cruzan un perímetro, en SI."""
+    area: float
+    spacing: float
+    strength: float
+    strut_cot: float
+
+
+class InputSlab_perimeterRequired(TypedDict):
+    """Campos obligatorios."""
+    distance: float
+    depth: float
+    strength: float
+
+class InputSlab_perimeter(InputSlab_perimeterRequired, total=False):
+    """Perímetro de punzonamiento, en SI."""
+    reinforcement: InputSlab_reinforcement
+
+
+class InputSlab_punchingRequired(TypedDict):
+    """Campos obligatorios."""
+    corners: Literal["rounded", "square"]
+    moment_shares: list[float]
+    perimeters: list[InputSlab_perimeter]
+
+class InputSlab_punching(InputSlab_punchingRequired, total=False):
+    """Punzonamiento de una losa en una columna, en SI."""
+    overhang: float
+    opening_distance: float
+
+
+class InputSlab_columnRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    node: int
+
+class InputSlab_column(InputSlab_columnRequired, total=False):
+    """Columna de una losa, en SI, con size o diameter."""
+    size: list[float]
+    diameter: float
+    bands: list[float]
+    punching: InputSlab_punching
+
+
 class InputSlab_designRequired(TypedDict):
     """Campos obligatorios."""
     id: str
@@ -2000,6 +2044,8 @@ class InputSlab_design(InputSlab_designRequired, total=False):
     up: list[float]
     sections: list[str]
     centers: bool
+    service: list[str]
+    columns: list[InputSlab_column]
 
 
 ResultSlab_momentRequired = TypedDict("ResultSlab_momentRequired", {"face": "Literal['bottom', 'top']", "direction": "Literal['along', 'across']", "moment": "float", "from": "str", "shell": "int", "position": "list[float]"})
@@ -2007,12 +2053,50 @@ ResultSlab_momentRequired = TypedDict("ResultSlab_momentRequired", {"face": "Lit
 class ResultSlab_moment(ResultSlab_momentRequired, total=False):
     """Resultado de una losa, en SI."""
     resisted: float
+    tension: float
+    column: str
 
 
-ResultSlab_use = TypedDict("ResultSlab_use", {"utilization": "float", "moments": "list[float]", "from": "str", "shell": "int", "position": "list[float]"})
+ResultSlab_useRequired = TypedDict("ResultSlab_useRequired", {"utilization": "float", "moments": "list[float]", "from": "str", "shell": "int", "position": "list[float]"})
+
+class ResultSlab_use(ResultSlab_useRequired, total=False):
+    """Resultado de una losa, en SI."""
+    tension: list[float]
+    direction: Literal["along", "across"]
+    column: str
 
 
-ResultSlab_tension = TypedDict("ResultSlab_tension", {"force": "float", "from": "str", "shell": "int", "position": "list[float]"})
+ResultSlab_tensionRequired = TypedDict("ResultSlab_tensionRequired", {"force": "float", "from": "str", "shell": "int", "position": "list[float]"})
+
+class ResultSlab_tension(ResultSlab_tensionRequired, total=False):
+    """Resultado de una losa, en SI."""
+    column: str
+
+
+ResultSlab_shearRequired = TypedDict("ResultSlab_shearRequired", {"force": "float", "from": "str", "shell": "int", "position": "list[float]"})
+
+class ResultSlab_shear(ResultSlab_shearRequired, total=False):
+    """Resultado de una losa, en SI."""
+    utilization: float
+
+
+ResultSlab_punching = TypedDict("ResultSlab_punching", {"column": "str", "distance": "float", "length": "float", "from": "str", "shear": "float", "moments": "list[float]", "stress": "float", "point": "list[float]", "resisted": "float", "utilization": "float"})
+
+
+ResultSlab_stressRequired = TypedDict("ResultSlab_stressRequired", {"stress": "float", "face": "Literal['bottom', 'top']", "direction": "Literal['along', 'across']", "moment": "float", "from": "str", "shell": "int", "position": "list[float]"})
+
+class ResultSlab_stress(ResultSlab_stressRequired, total=False):
+    """Resultado de una losa, en SI."""
+    tension: float
+    column: str
+
+
+ResultSlab_crackRequired = TypedDict("ResultSlab_crackRequired", {"width": "float", "face": "Literal['bottom', 'top']", "direction": "Literal['along', 'across']", "moment": "float", "from": "str", "shell": "int", "position": "list[float]"})
+
+class ResultSlab_crack(ResultSlab_crackRequired, total=False):
+    """Resultado de una losa, en SI."""
+    tension: float
+    column: str
 
 
 class ResultSlab_options(TypedDict, total=False):
@@ -2030,6 +2114,11 @@ class ResultConcrete_slab(ResultConcrete_slabRequired, total=False):
     """Resultado de concrete_design, en SI."""
     strength: ResultSlab_use
     tension: ResultSlab_tension
+    shear: ResultSlab_shear
+    punching: list[ResultSlab_punching]
+    concrete_stress: ResultSlab_stress
+    steel_stress: ResultSlab_stress
+    crack_width: ResultSlab_crack
     chosen: ResultSlab_options
 
 

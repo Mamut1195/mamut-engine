@@ -103,6 +103,43 @@ const DESIGN: &[Field] = &[
             need("strength", Texts),
             may("sections", Texts),
             may("centers", Flag),
+            may("service", Texts),
+            may(
+                "columns",
+                Tables(&[
+                    need("id", Text),
+                    need("node", Integer),
+                    may("size", Numbers),
+                    may("diameter", Number),
+                    may("bands", Numbers),
+                    may(
+                        "punching",
+                        Table(&[
+                            need("corners", Text),
+                            need("moment_shares", Numbers),
+                            may("overhang", Number),
+                            may("opening_distance", Number),
+                            need(
+                                "perimeters",
+                                Tables(&[
+                                    need("distance", Number),
+                                    need("depth", Number),
+                                    need("strength", Number),
+                                    may(
+                                        "reinforcement",
+                                        Table(&[
+                                            need("area", Number),
+                                            need("spacing", Number),
+                                            need("strength", Number),
+                                            need("strut_cot", Number),
+                                        ]),
+                                    ),
+                                ]),
+                            ),
+                        ]),
+                    ),
+                ]),
+            ),
         ]),
     ),
     may(

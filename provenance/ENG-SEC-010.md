@@ -32,7 +32,23 @@ La resistencia de cada dirección es la de su sección con axil cero y la compre
 
 Los extremos de un espectro no son simultáneos. Se prueban las ocho combinaciones de `Mx`, `My` y `Mxy`. Los momentos que unas barras resisten forman un conjunto convexo, así que resistir los vértices basta para todo lo que hay entre ellos.
 
-## 4. Comprobaciones
+## 4. Tracción en el plano, cortante, servicio y columnas
+
+**Tracción.** Las fuerzas `[Nx, Ny, Nxy]` piden a las barras una tracción por metro `n₁` y `n₂` con la misma regla de la sección 2, aplicada a la tracción. La compresión cuenta como cero. Cada dirección resiste el momento `R(n)` de su sección con esa tracción centrada. En una losa con la misma armadura en las dos caras, a distancia `z`, coincide con repartir la fuerza y el momento entre dos caras: cada una pide `n/2 + m/z`.
+
+`R(n)` se guarda en 17 puntos, de cero al 99,9 % de la tracción que agota las barras, y entre ellos va una recta. La curva es cóncava si el factor de la sección no cambia, así que la recta queda por debajo. Además nunca crece con la tracción. Por eso basta comprobar las parejas de tracción y momento que ninguna otra supera en las dos.
+
+Con tracción, `R` de una cara puede ser negativo: barras cerca de la otra cara, tiradas a media altura, necesitan flexión que las estire. Entonces ningún reparto con `r ≥ 0` sirve, y se usa `r₁ = a + |c|`, `r₂ = b + |c|`, que cumple la sección 1 con cualquier signo. Al elegir barras se prueban los dos repartos y se toma el de menos acero. El uso es la inversa de la mayor escala que resiste con momentos y tracciones creciendo juntos.
+
+**Cortante.** En barras perpendiculares el uso es `√((v₁/s₁)² + (v₂/s₂)²)`, con `s` la resistencia por metro de cada sección. Con resistencias iguales es el cortante principal `√(v₁² + v₂²)` entre `s`. Con barras oblicuas se compara el principal con la menor.
+
+**Servicio.** La sección fisurada de cada dirección recibe el momento que piden sus barras con la torsión, y su tracción. La fisura es la que cruza esas barras.
+
+**Columnas.** En la zona de las franjas, cada lámina toma en su centro la media de las fuerzas sobre la línea perpendicular a las barras, a lo ancho de la franja. Cada lámina pesa por el largo de línea que tiene dentro. No se compara nada entre las caras de la columna. Cada dirección tiene su propia línea, así que usa `a + |c|`, que no cuenta con la otra.
+
+**Punzonamiento.** La fuerza y los momentos son la suma de lo que el nudo da a las láminas de la losa que lo tocan. Es lineal en la respuesta, así que con espectro sale de cada modo, sin restar extremos de la columna de arriba y la de abajo. El contorno y los huecos son los lados de lámina que nadie comparte. La mecánica del perímetro está en ENG-SEC-011.
+
+## 5. Comprobaciones
 
 - Casos a mano: torsión sola, torsión que se suma a las dos direcciones y momentos de signo contrario.
 - Cuatro parejas de ángulos y cuatro estados, en las dos caras: las barras cubren el momento en 720 direcciones, y ningún reparto con un 0,2 % menos de acero lo hace.
@@ -42,10 +58,18 @@ Los extremos de un espectro no son simultáneos. Se prueban las ocho combinacion
 - Resistencia por metro de una sección de medio metro y uso combinado, a mano. Áreas a un 0,1 % por debajo y por encima de la necesaria: elige la segunda.
 - Con espectro, lo mismo que al probar a mano las ocho combinaciones de cada punto.
 
-## 5. Límites
+- Tracción: sección con una sola capa y bloque de hormigón, a mano; dos capas que se agotan a tracción; la escala que da el uso deja la sección justo en su límite. En la placa, el determinante de la sección 2 a la escala del uso queda entre 1 y 1,001.
+- Voladizo con carga y tracción en la punta: cortante, tensión de las barras y del hormigón, y fisura, con la sección fisurada resuelta por bisección en la prueba.
+- Franja sobre una columna con momentos distintos en cada fila de láminas: la media coincide con el equilibrio a 1e-6.
+- Losa sobre una columna central con otra encima que baja 500 kN: el punzonamiento ve solo los 160 kN de la losa. Con una fuerza a un lado, la tensión coincide con `V/(u d) + M c/J` a mano, y no cambia al girar los ejes. Un hueco quita justo la parte que tapa; en un borde y una esquina salen los perímetros cortos.
+- Con espectro de seis modos y columnas arriba y abajo, el cortante dinámico es 406 501 N; la diferencia de los axiles ya combinados da 406 555 N y su suma 407 370 N.
 
-- Solo flexión y torsión. No incluye las fuerzas en el plano de la losa, el cortante ni el punzonamiento.
+## 6. Límites
+
+- La compresión en el plano no se descuenta de las barras ni se compara con el hormigón.
+- El cortante con estribos no añade tracción a las barras. En las franjas de las columnas se comprueba el punzonamiento, no el cortante en una dirección.
+- La fisura se calcula por direcciones: en barras oblicuas a la fisura es una aproximación.
 - El momento de cada barra lo da quien llama, con su brazo y sus factores; en Python y Rust sale de una sección de un metro.
 - La losa debe poder girar lo suficiente para que las barras se repartan el momento. La armadura mínima que lo asegura la pone cada norma.
-- El momento sobre una columna crece al afinar la malla. El centro de cada lámina o una franja lo promedian; el ancho lo pone cada norma.
-- No comprueba fisuras en servicio. La tensión en el plano se da, pero no se suma.
+- El momento sobre una columna crece al afinar la malla: sin `bands` no tiene un valor propio. El ancho lo pone cada norma.
+- El punzonamiento no descuenta la carga dentro del perímetro, y pide que el contorno de la losa no se toque a sí mismo.

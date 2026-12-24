@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember, ResultSlab_crack, ResultSlab_stress,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -1312,8 +1312,9 @@ class ChosenTies:
 class SlabMoment:
     """Mayor momento por metro que piden las barras de una cara en una dirección, con la torsión.
 
-    face: bottom o top. direction: along o across. resisted: lo que resiste su sección. source,
-    shell y position: caso, lámina y coordenadas naturales en ella."""
+    face: bottom o top. direction: along o across. tension: tracción de esas barras por metro.
+    resisted: lo que resiste su sección con ella. source, shell y position: caso, lámina y
+    coordenadas naturales en ella. column: la columna cuya franja reparte las fuerzas."""
 
     face: Literal["bottom", "top"]
     direction: Literal["along", "across"]
@@ -1322,6 +1323,8 @@ class SlabMoment:
     shell: int
     position: tuple[float, float]
     resisted: float | None = None
+    tension: float = 0.0
+    column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1329,23 +1332,78 @@ class SlabUse:
     """Punto donde las barras están más cerca de su resistencia: hasta 1 resisten.
 
     moments: según las barras along, perpendicular a ellas y torsión, por metro; los positivos
-    estiran la cara inferior."""
+    estiran la cara inferior. tension: la de las barras along y across, por metro. direction:
+    sobre una columna cada dirección se compara sola."""
 
     utilization: float
     moments: tuple[float, float, float]
     source: str
     shell: int
     position: tuple[float, float]
+    tension: tuple[float, float] = (0.0, 0.0)
+    direction: Literal["along", "across"] | None = None
+    column: str | None = None
 
 
 @dataclass(frozen=True)
 class SlabTension:
-    """Mayor tracción principal en el plano, por metro; la comparación no la incluye."""
+    """Mayor tracción que las fuerzas del plano dan a las barras de una dirección, por metro."""
 
     force: float
     source: str
     shell: int
     position: tuple[float, float]
+    column: str | None = None
+
+
+@dataclass(frozen=True)
+class SlabShear:
+    """Cortante por metro donde está más cerca de la resistencia: hasta 1 resiste.
+
+    utilization: None si las secciones no dan resistencia; entonces es el mayor cortante."""
+
+    force: float
+    source: str
+    shell: int
+    position: tuple[float, float]
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class SlabPunching:
+    """Cortante de una losa alrededor de una columna, en el caso que más carga el perímetro.
+
+    distance: de las caras al perímetro. length: su largo, sin lo que quitan bordes y huecos.
+    shear: fuerza de la columna sobre la losa, positiva hacia su cara superior. moments: según
+    along y su perpendicular en el nudo, con la mano derecha. point: dónde está la mayor tensión
+    desde el nudo, en esas direcciones. utilization: hasta 1 resiste."""
+
+    column: str
+    distance: float
+    length: float
+    source: str
+    shear: float
+    moments: tuple[float, float]
+    stress: float
+    point: tuple[float, float]
+    resisted: float
+    utilization: float
+
+
+@dataclass(frozen=True)
+class SlabService:
+    """Mayor tensión, o ancho de fisura, en servicio, con el momento y la tracción por metro de
+    las barras de una cara y una dirección que lo causan."""
+
+    value: float
+    face: Literal["bottom", "top"]
+    direction: Literal["along", "across"]
+    moment: float
+    tension: float
+    source: str
+    shell: int
+    position: tuple[float, float]
+    column: str | None = None
 
 
 class ConcreteSlab(_View[ResultConcrete_slab]):
@@ -1362,7 +1420,9 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
         """Una entrada por cara y dirección que necesita barras."""
         return [SlabMoment(m["face"], m["direction"], self._value(m["moment"], "force"),
                            m["from"], m["shell"], (m["position"][0], m["position"][1]),
-                           self._value(m["resisted"], "force") if "resisted" in m else None)
+                           self._value(m["resisted"], "force") if "resisted" in m else None,
+                           self._value(m.get("tension", 0.0), "force_per_length"),
+                           m.get("column"))
                 for m in self.data["required"]]
 
     @property
@@ -1372,8 +1432,11 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
         if found is None:
             return None
         along, across, torsion = (self._value(m, "force") for m in found["moments"])
+        first, second = (self._value(n, "force_per_length")
+                         for n in found.get("tension", [0.0, 0.0]))
         return SlabUse(found["utilization"], (along, across, torsion), found["from"],
-                       found["shell"], (found["position"][0], found["position"][1]))
+                       found["shell"], (found["position"][0], found["position"][1]),
+                       (first, second), found.get("direction"), found.get("column"))
 
     @property
     def tension(self) -> SlabTension | None:
@@ -1381,7 +1444,58 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
         if found is None:
             return None
         return SlabTension(self._value(found["force"], "force_per_length"), found["from"],
-                           found["shell"], (found["position"][0], found["position"][1]))
+                           found["shell"], (found["position"][0], found["position"][1]),
+                           found.get("column"))
+
+    @property
+    def shear(self) -> SlabShear | None:
+        """Mayor cortante fuera de las franjas de las columnas."""
+        found = self.data.get("shear")
+        if found is None:
+            return None
+        return SlabShear(self._value(found["force"], "force_per_length"), found["from"],
+                         found["shell"], (found["position"][0], found["position"][1]),
+                         found.get("utilization"))
+
+    @property
+    def punching(self) -> list[SlabPunching]:
+        """Una entrada por perímetro de cada columna que lo pide."""
+        return [SlabPunching(
+            p["column"], self._value(p["distance"], "length"),
+            self._value(p["length"], "length"), p["from"], self._value(p["shear"], "force"),
+            (self._value(p["moments"][0], "moment"), self._value(p["moments"][1], "moment")),
+            self._value(p["stress"], "stress"),
+            (self._value(p["point"][0], "length"), self._value(p["point"][1], "length")),
+            self._value(p["resisted"], "stress"), p["utilization"])
+            for p in self.data.get("punching", [])]
+
+    def _service(self, value: float, at: ResultSlab_stress | ResultSlab_crack) -> SlabService:
+        return SlabService(value, at["face"], at["direction"],
+                           self._value(at["moment"], "force"),
+                           self._value(at.get("tension", 0.0), "force_per_length"), at["from"],
+                           at["shell"], (at["position"][0], at["position"][1]),
+                           at.get("column"))
+
+    @property
+    def concrete_stress(self) -> SlabService | None:
+        """Mayor compresión del hormigón en servicio."""
+        found = self.data.get("concrete_stress")
+        return None if found is None else self._service(
+            self._value(found["stress"], "stress"), found)
+
+    @property
+    def steel_stress(self) -> SlabService | None:
+        """Mayor tracción de las barras en servicio."""
+        found = self.data.get("steel_stress")
+        return None if found is None else self._service(
+            self._value(found["stress"], "stress"), found)
+
+    @property
+    def crack_width(self) -> SlabService | None:
+        """Fisura más ancha en servicio, en las barras o en la cara."""
+        found = self.data.get("crack_width")
+        return None if found is None else self._service(
+            self._value(found["width"], "length"), found)
 
     @property
     def chosen(self) -> dict[str, ChosenOptions]:

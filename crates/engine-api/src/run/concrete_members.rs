@@ -106,7 +106,7 @@ pub(super) fn execute(
     }
     let walls = walls::execute(e, options, cancel, document, &mut unchecked)?;
     let carried = trusses::execute(e, options, cancel, document, &mut strips, &mut unchecked)?;
-    let flat = slabs::execute(e, options, cancel, document)?;
+    let flat = slabs::execute(e, options, cancel, document, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
     let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
@@ -133,6 +133,40 @@ pub(super) fn execute(
         document["concrete_joints"] = json!(joined);
     }
     warn(document, &unchecked);
+    hide_joints(e, document)
+}
+
+/// Takes out of the results the strips that only the design reads.
+fn hide_joints(e: &input::Execution, document: &mut Value) -> Result<(), Failure> {
+    let hidden: Vec<_> = crate::concrete_punching::joints(e)?
+        .into_iter()
+        .map(|joint| joint.id)
+        .collect();
+    if hidden.is_empty() {
+        return Ok(());
+    }
+    let clean = |results: &mut Value| {
+        let Some(results) = results.as_object_mut() else {
+            return;
+        };
+        if let Some(strips) = results.get_mut("strips").and_then(Value::as_array_mut) {
+            strips.retain(|s| hidden.iter().all(|id| s["id"] != **id));
+            if strips.is_empty() {
+                results.remove("strips");
+            }
+        }
+    };
+    for key in ["cases", "combinations", "seismic_combinations", "envelopes"] {
+        let list = document.get_mut(key).and_then(Value::as_array_mut);
+        for case in list.into_iter().flatten() {
+            clean(case);
+            for part in ["results", "maximum", "minimum"] {
+                if let Some(part) = case.get_mut(part) {
+                    clean(part);
+                }
+            }
+        }
+    }
     Ok(())
 }
 

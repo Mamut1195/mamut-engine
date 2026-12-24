@@ -1319,7 +1319,8 @@
           "kind": "block",
           "stress": 25500000,
           "depth_ratio": 0.85
-        }
+        },
+        "service_modulus": 10000000000
       }
     ],
     "steels": [
@@ -1329,7 +1330,8 @@
           "kind": "elastic_plastic",
           "modulus": 200000000000,
           "yield_stress": 420000000
-        }
+        },
+        "service_modulus": 200000000000
       }
     ],
     "sections": [
@@ -1589,6 +1591,18 @@
               0.9
             ]
           ]
+        },
+        "service": {
+          "cracks": {
+            "spacing": 0.2,
+            "stiffening": 0.0003
+          },
+          "widest_crack": 0.0004
+        },
+        "shear": {
+          "plain": {
+            "z": 110000
+          }
         }
       },
       {
@@ -1847,6 +1861,18 @@
               0.9
             ]
           ]
+        },
+        "service": {
+          "cracks": {
+            "spacing": 0.2,
+            "stiffening": 0.0003
+          },
+          "widest_crack": 0.0004
+        },
+        "shear": {
+          "plain": {
+            "z": 110000
+          }
         }
       }
     ],
@@ -1883,7 +1909,96 @@
         "strength": [
           "1.2D+1.6L"
         ],
-        "centers": true
+        "centers": true,
+        "service": [
+          "D"
+        ],
+        "columns": [
+          {
+            "id": "C1",
+            "node": 1,
+            "size": [
+              0.4,
+              0.4
+            ],
+            "bands": [
+              2.5,
+              2.5
+            ],
+            "punching": {
+              "corners": "square",
+              "moment_shares": [
+                0.4,
+                0.4
+              ],
+              "overhang": 0.2,
+              "perimeters": [
+                {
+                  "distance": 0.085,
+                  "depth": 0.17,
+                  "strength": 1100000
+                }
+              ]
+            }
+          },
+          {
+            "id": "C2",
+            "node": 5,
+            "size": [
+              0.4,
+              0.4
+            ],
+            "bands": [
+              2.5,
+              2.5
+            ]
+          },
+          {
+            "id": "C3",
+            "node": 41,
+            "size": [
+              0.4,
+              0.4
+            ],
+            "bands": [
+              2.5,
+              2.5
+            ],
+            "punching": {
+              "corners": "rounded",
+              "moment_shares": [
+                0.4,
+                0.4
+              ],
+              "overhang": 0.2,
+              "perimeters": [
+                {
+                  "distance": 0.34,
+                  "depth": 0.17,
+                  "strength": 500000,
+                  "reinforcement": {
+                    "area": 0.0004,
+                    "spacing": 0.1,
+                    "strength": 420000000,
+                    "strut_cot": 1
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "C4",
+            "node": 45,
+            "size": [
+              0.4,
+              0.4
+            ],
+            "bands": [
+              2.5,
+              2.5
+            ]
+          }
+        ]
       },
       {
         "id": "balcony",

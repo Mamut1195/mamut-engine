@@ -3,7 +3,6 @@
 use engine_api::{
     ConcreteSlab, Results, Spectrum, SpectrumCombination, SpectrumOptions, Structure,
 };
-use engine_core::math;
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
 use engine_design::slab::{Mesh, Moments};
@@ -91,10 +90,12 @@ fn layout() -> Value {
     json!({"kind": "points", "points": [[-0.125, -0.06], [0.125, -0.06]]})
 }
 
-/// Moment per meter of those bars, in all of area `steel`, at `depth` from the compressed face.
-fn resisted(steel: f64, depth: f64) -> f64 {
-    let pull = 4e8 * steel;
-    2.0 * pull * (depth - pull / (20e6 * 0.5) / 2.0)
+/// Moment per meter of those bars, in all of area `steel`, at `depth` from the compressed face,
+/// when a `tension` per meter at mid depth takes part of them.
+fn left(steel: f64, depth: f64, tension: f64) -> f64 {
+    let pull = 2.0 * 4e8 * steel;
+    let push = pull - tension;
+    pull * (depth - 0.1) + push * (0.1 - push / 20e6 / 2.0)
 }
 
 fn solve(s: &mut Structure, design: Value) -> Results {
@@ -179,30 +180,55 @@ fn sections_of_any_width_resist_per_meter() {
     let results = solve(&mut s, design(one.clone(), &bars));
     let found = &results.concrete_slabs[0];
     // The bars near the bottom also resist a little with the top stretched.
-    let [bottom, top] = [resisted(2e-4, 0.16), resisted(2e-4, 0.04)];
+    let faces = |tension: f64| [0.16, 0.04].map(|depth| left(2e-4, depth, tension));
     for m in &found.required {
-        let expected = if m.face == "bottom" { bottom } else { top };
-        near(m.resisted.unwrap(), expected / 1e3);
+        let pull = if m.direction == "along" { PULL } else { 0.0 };
+        near(m.tension, pull / 1e3);
+        let expected = faces(pull)[usize::from(m.face == "top")] / 1e3;
+        // Between two tensions of its table, the engine takes a line just below the curve.
+        let share = m.resisted.unwrap() / expected;
+        assert!((0.999..1.0 + 1e-9).contains(&share), "{share}");
     }
     let used = found.strength.as_ref().unwrap();
-    let largest = |a: f64, c: f64| a / 2.0 + math::hypot(a / 2.0, c);
-    let shares = [
-        largest(BEND / bottom, TWIST / bottom),
-        largest(-BEND / top, TWIST / top),
-    ];
-    near(used.utilization, shares[0].max(shares[1]));
+    near(used.tension[0], PULL / 1e3);
+    assert_eq!(used.tension[1], 0.0);
+    // At the scale that it gives, the face with less left is about to yield in one direction.
+    let scale = 1.0 / used.utilization;
+    let [along, across] = [faces(scale * PULL), faces(0.0)];
+    let spare = [(BEND, 0), (-BEND, 1)].map(|(bend, face)| {
+        let torsion = scale * TWIST;
+        (along[face] - scale * bend) * across[face] / (torsion * torsion)
+    });
+    let least = spare[0].min(spare[1]);
+    assert!((1.0..1.001).contains(&least), "{spare:?}");
     near(used.moments[0], BEND / 1e3);
     near(used.moments[2], -TWIST / 1e3);
     assert!(used.moments[1].abs() < 1e-9);
 
     // The least bars: 13 kN·m/m along, and across 0.9 with the top stretched, which asks for
     // more than 3 with the bottom.
-    let steel =
-        |moment: f64, depth: f64| 1e7 * (depth - math::sqrt(depth * depth - moment / 1e7)) / 4e8;
-    let across = 1.001 * steel(900.0, 0.04);
-    assert!(across > steel(3e3, 0.16));
-    let along = [1.001, 0.999].map(|k| k * steel(13e3, 0.16));
-    let areas = [2e-3, along[0], along[1], across, 1.001 * steel(3e3, 0.16)];
+    let steel = |moment: f64, depth: f64, tension: f64| {
+        let (mut low, mut high) = (tension / 8e8, 3e-3);
+        for _ in 0..100 {
+            let area = 0.5 * (low + high);
+            if left(area, depth, tension) < moment {
+                low = area;
+            } else {
+                high = area;
+            }
+        }
+        high
+    };
+    let across = 1.001 * steel(900.0, 0.04, 0.0);
+    assert!(across > steel(3e3, 0.16, 0.0));
+    let along = [1.001, 0.999].map(|k| k * steel(13e3, 0.16, PULL));
+    let areas = [
+        2e-3,
+        along[0],
+        along[1],
+        across,
+        1.001 * steel(3e3, 0.16, 0.0),
+    ];
     let options = areas.map(|a| json!({"area": a / 2.0, "layout": layout()}));
     let design = design(one, &json!([{"steel": "s", "options": options}]));
     let results = solve(&mut s, design);
@@ -291,6 +317,376 @@ fn wrong_slabs_say_what_is_wrong() {
         let mut s = plate(UnitSystem::Si);
         s.concrete_design(design);
         let fault = format!("{:?}", s.static_linear().unwrap_err());
+        assert!(fault.contains(text), "{text}: {fault}");
+    }
+}
+
+/// Strip of slab 1 m wide and 4 m long, hanging from its start, in shells of 0.5 m by
+/// `width / rows`: a cantilever whose forces follow from its loads at any mesh.
+fn cantilever(loads: &[(&str, [f64; 3])]) -> Structure {
+    let mut s = Structure::space();
+    s.material("c", &[("E", 25e9), ("G", 12.5e9)]);
+    let at = |i: u32, j: u32| 1 + i + 9 * j;
+    for j in 0..3 {
+        for i in 0..9 {
+            s.node(at(i, j), [0.5 * f64::from(i), 0.5 * f64::from(j), 0.0]);
+        }
+        s.support(
+            at(0, j),
+            &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz],
+        );
+    }
+    for j in 0..2 {
+        for i in 0..8 {
+            let nodes = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            s.shell(100 + i + 8 * j, nodes, 0.2, "c", None);
+        }
+    }
+    for (case, force) in loads {
+        for (j, share) in [(0, 0.25), (1, 0.5), (2, 0.25)] {
+            let [x, y, z] = force.map(|v| v * share);
+            s.node_load(case, at(8, j), [x, y, z, 0.0, 0.0, 0.0]);
+        }
+    }
+    s.allow_experimental();
+    s
+}
+
+fn cantilever_design(extra: Value) -> Value {
+    let bars = json!([{"steel": "s", "area": 2e-4,
+        "layout": {"kind": "points", "points": [[-0.125, 0.06], [0.125, 0.06]]}}]);
+    let mut slab = json!({"id": "s", "along": [1, 0, 0], "strength": ["all"], "centers": true,
+        "shells": (100..116).collect::<Vec<_>>(), "sections": ["strip", "strip"]});
+    for (key, value) in extra.as_object().unwrap() {
+        slab[key] = value.clone();
+    }
+    slab.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+    let mut design = design(slab, &bars);
+    design["concretes"][0]["service_modulus"] = json!(1e10);
+    design["steels"][0]["service_modulus"] = json!(2e11);
+    let section = &mut design["sections"][0];
+    section["service"] = json!({"cracks": {"spacing": 0.2, "stiffening": 0.0002}});
+    section["shear"] = json!({"plain": {"z": 40e3}});
+    design
+}
+
+#[test]
+fn shear_and_service_of_a_cantilever() {
+    let force = 20e3;
+    let pull = 60e3;
+    let mut s = cantilever(&[("all", [pull, 0.0, -force])]);
+    let results = solve(&mut s, cantilever_design(json!({"service": ["all"]})));
+    let found = &results.concrete_slabs[0];
+    let shear = found.shear.as_ref().unwrap();
+    // Nu is zero, so all the shells of a row share the load of 20 kN on 1 m.
+    let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-6, "{a} is not {b}");
+    near(shear.force, force);
+    // Half a meter of section resists 40 kN.
+    near(shear.utilization.unwrap(), force / 80e3);
+    // At the center of the first shell, 3.75 m from the load.
+    let moment = 3.75 * force;
+    let steel = found.steel_stress.as_ref().unwrap();
+    assert_eq!(
+        (steel.at.face.as_str(), steel.at.direction.as_str()),
+        ("top", "along")
+    );
+    near(steel.at.moment, moment);
+    near(steel.at.tension, pull);
+    // Cracked section by hand, per meter: 8 cm² at 0.16 from the bottom, n = 20. Equilibrium
+    // about the bars gives the compression, and the axial force, the stress of the bars.
+    let (area, depth, ratio) = (8e-4, 0.16, 20.0);
+    let about = moment - pull * (depth - 0.1);
+    let (mut low, mut high) = (1e-4, depth);
+    for _ in 0..200 {
+        let x = 0.5 * (low + high);
+        let concrete = about / (0.5 * x * (depth - x / 3.0));
+        let steel = ratio * concrete * (depth - x) / x;
+        if steel * area - 0.5 * concrete * x > pull {
+            low = x;
+        } else {
+            high = x;
+        }
+    }
+    let concrete = about / (0.5 * low * (depth - low / 3.0));
+    let stress = ratio * concrete * (depth - low) / low;
+    near(found.concrete_stress.as_ref().unwrap().stress, concrete);
+    near(steel.stress, stress);
+    let face = stress / 2e11 * (0.2 - low) / (depth - low);
+    near(
+        found.crack_width.as_ref().unwrap().width,
+        0.2 * (face - 0.0002),
+    );
+
+    // Without a strength to shear, it says it and compares the rest.
+    let mut design = cantilever_design(json!({}));
+    let section = design["sections"][0].as_object_mut().unwrap();
+    section.remove("shear");
+    let results = solve(&mut s, design);
+    let shear = results.concrete_slabs[0].shear.clone().unwrap();
+    near(shear.force, force);
+    assert_eq!(shear.utilization, None);
+    let mut warnings = results.warnings();
+    assert!(warnings.any(|w| w.contains("nothing in them resists")));
+}
+
+#[test]
+fn bars_of_one_face_resist_tension_with_the_bending_that_stretches_them() {
+    // 60 kN pull 12 cm² of bars at 6 cm over mid depth: alone, the bottom would need bars.
+    let mut s = cantilever(&[("all", [180e3, 0.0, -10e3])]);
+    let options: Vec<_> = [6e-4, 3e-4, 1e-4]
+        .iter()
+        .map(|area| {
+            json!({"area": area, "layout": {"kind": "points", "points": [[-0.125, 0.06], [0.125, 0.06]]}})
+        })
+        .collect();
+    let mut design = cantilever_design(json!({"shells": [100, 108]}));
+    design["sections"][0]["bars"] = json!([{"steel": "s", "options": options}]);
+    let results = solve(&mut s, design);
+    let found = &results.concrete_slabs[0];
+    let chosen = found.chosen.along.as_ref().unwrap();
+    // 37.5 kN·m/m and 180 kN/m: 0.06 T + (T − N)(0.1 − (T − N)/(2·20 MPa)) with T = 400 MPa·A.
+    let resisted = |bar: f64| left(2.0 * bar, 0.16, 180e3);
+    assert!(resisted(3e-4) > 37.5e3 && resisted(1e-4) < 37.5e3);
+    assert!(chosen.enough);
+    assert_eq!(chosen.bars[0].option, 1);
+    assert!(found.strength.as_ref().unwrap().utilization <= 1.0);
+}
+
+#[test]
+fn a_column_shares_its_moments_over_a_width() {
+    // A couple at one side of the column leaves a different moment in each row of shells.
+    let mut s = cantilever(&[]);
+    let node = |i: u32, j: u32| 1 + i + 9 * j;
+    for (j, force) in [(0, 5e3), (1, 15e3), (2, 10e3)] {
+        s.node_load("all", node(8, j), [0.0, 0.0, -force, 0.0, 0.0, 0.0]);
+    }
+    s.node_load("all", node(3, 0), [0.0, 0.0, 0.0, 0.0, 40e3, 0.0]);
+    let column = |bands: Value| {
+        json!({"columns": [{"id": "C1", "node": node(4, 1), "size": [0.6, 0.6], "bands": bands}],
+            "sections": null})
+    };
+    let mut solve = |change: Value| {
+        let results = solve(&mut s, cantilever_design(change));
+        (results.concrete_slabs[0].clone(), results)
+    };
+    let (_, all) = solve(json!({"sections": null}));
+    let own = |shell: u32| {
+        let shells = all.case("all").unwrap();
+        shells.shell(shell).unwrap().points[0].resultants[3].abs()
+    };
+    // The band takes shells 102 to 105 and 110 to 113, whose centers are at 0.25 and 0.75 m.
+    // Those at 0.25 are between the faces, and the mean of both rows is that of their widths.
+    let (found, _) = solve(column(json!([1.0, 1.6])));
+    let over: Vec<_> = found
+        .required
+        .iter()
+        .filter(|m| m.column.is_some())
+        .collect();
+    assert!(over.is_empty(), "the clamped end has more: {over:?}");
+    let mut near_column = column(json!([1.0, 1.6]));
+    near_column["shells"] = json!([102, 103, 104, 105, 110, 111, 112, 113]);
+    let (found, _) = solve(near_column);
+    let along = found
+        .required
+        .iter()
+        .find(|m| m.face == "top" && m.direction == "along")
+        .unwrap();
+    assert_eq!(along.column.as_deref(), Some("C1"));
+    assert_eq!(along.shell % 8, 102 % 8);
+    let twist = |shell: u32| {
+        let points = &all.case("all").unwrap().shell(shell).unwrap().points;
+        points[0].resultants[5]
+    };
+    let torsion = (0.5 * (twist(102) + twist(110))).abs();
+    let mean = 0.5 * (own(102) + own(110));
+    assert!((along.moment / (mean + torsion) - 1.0).abs() < 1e-9);
+    // By equilibrium that mean is the moment of the loads and the couple on 1 m.
+    let whole = 30e3 * 2.75 + 40e3;
+    assert!((mean / whole - 1.0).abs() < 1e-6, "{mean}");
+    assert!((own(102) / own(110) - 1.0).abs() > 0.01);
+
+    for (change, text) in [
+        (column(json!([0.1, 0.1])), "finer mesh"),
+        (column(json!([0.0, 1.0])), "strictly positive"),
+        (
+            json!({"columns": [{"id": "C1", "node": 99, "size": [1, 1], "bands": [1, 1]}]}),
+            "node 99 is missing",
+        ),
+        (json!({"service": ["x"]}), "called x"),
+    ] {
+        s.concrete_design(cantilever_design(change));
+        let fault = format!("{:?}", s.static_linear().unwrap_err());
+        assert!(fault.contains(text), "{text}: {fault}");
+    }
+}
+
+/// Square slab of 4 m held by a column at its center, below, and loaded with an area load and
+/// the force and couples of a column above.
+fn flat(hole: bool, side: u32) -> Structure {
+    let mut s = Structure::space();
+    s.material("c", &[("E", 25e9), ("G", 1e10)]);
+    s.section(
+        "40x40",
+        &[("A", 0.16), ("Iy", 2.1e-3), ("Iz", 2.1e-3), ("J", 3.6e-3)],
+    );
+    let step = 4.0 / f64::from(side);
+    let at = |i: u32, j: u32| 1 + i + 100 * j;
+    for j in 0..=side {
+        for i in 0..=side {
+            s.node(at(i, j), [step * f64::from(i), step * f64::from(j), 3.0]);
+        }
+    }
+    let middle = side / 2;
+    for j in 0..side {
+        for i in 0..side {
+            if !(hole && i == middle + 1 && j == middle) {
+                let nodes = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                let id = 10_000 + i + 100 * j;
+                s.shell(id, nodes, 0.25, "c", None);
+                s.surface_load("q", id, [0.0, 0.0, -10e3]);
+            }
+        }
+    }
+    s.node(90_001, [2.0, 2.0, 0.0]);
+    s.node(90_002, [2.0, 2.0, 6.0]);
+    s.support(
+        90_001,
+        &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz],
+    );
+    let node = at(middle, middle);
+    s.member(90_001, [90_001, node], "40x40", "c")
+        .orientation([1.0, 0.0, 0.0]);
+    s.member(90_002, [node, 90_002], "40x40", "c")
+        .orientation([1.0, 0.0, 0.0]);
+    s.node_load("q", 90_002, [20e3, 0.0, -500e3, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    s
+}
+
+fn punched(column: Value, side: u32, hole: bool) -> Value {
+    let shells: Vec<u32> = (0..side * side)
+        .filter(|k| !(hole && k % side == side / 2 + 1 && k / side == side / 2))
+        .map(|k| 10_000 + k % side + 100 * (k / side))
+        .collect();
+    json!({"slabs": [{"id": "s", "shells": shells, "along": [1, 0, 0], "strength": ["q"],
+        "columns": [column]}]})
+}
+
+#[test]
+fn punching_takes_what_the_node_gives_to_the_slab() {
+    let node = 1 + 4 + 100 * 4;
+    let column = json!({"id": "C", "node": node, "size": [0.4, 0.4], "punching": {
+        "corners": "square", "moment_shares": [1, 1],
+        "perimeters": [{"distance": 0.1, "depth": 0.2, "strength": 1e6},
+            {"distance": 0.3, "depth": 0.2, "strength": 0.6e6, "reinforcement":
+                {"area": 1e-3, "spacing": 0.1, "strength": 4e8, "strut_cot": 1}}]}});
+    let mut s = flat(false, 8);
+    let results = solve(&mut s, punched(column.clone(), 8, false));
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6 * b.abs().max(1.0), "{a}, {b}");
+    let found = &results.concrete_slabs[0].punching;
+    assert_eq!(found.len(), 2);
+    // The load of 16 m², and not the 500 kN that go from one column to the other. The slab is
+    // free, so it takes no moment from them either.
+    near(found[0].shear, 160e3);
+    assert!(
+        found[0].moments.iter().all(|m| m.abs() < 1e-3),
+        "{:?}",
+        found[0].moments
+    );
+    near(found[0].length, 4.0 * 0.6);
+    near(found[0].stress, 160e3 / (2.4 * 0.2));
+    near(found[0].utilization, 160e3 / (2.4 * 0.2) / 1e6);
+    // The rows add 400 MPa · 10 cm² / 0.1 m along 4 m.
+    near(found[1].resisted, 0.6e6 + 1e-3 * 4e8 / (0.1 * 4.0));
+    // The strip that reads it does not reach the results.
+    assert!(results
+        .to_json()
+        .to_string()
+        .find("concrete_design.slabs")
+        .is_none());
+
+    // A force at a side gives a moment about Y: 10 kN at 2 m push down the +X side, so the
+    // column holds more there. Its axes turn with `along`.
+    s.node_load("q", 1 + 8 + 100 * 4, [0.0, 0.0, -10e3, 0.0, 0.0, 0.0]);
+    let results = solve(&mut s, punched(column.clone(), 8, false));
+    let first = &results.concrete_slabs[0].punching[0];
+    near(first.shear, 170e3);
+    near(first.moments[1], -20e3);
+    // J/c of a square of side b by hand: ∫x² ds = 2·b³/12 + 2·b·b²/4 = 2b³/3.
+    let inertia = 2.0 * 0.6_f64 * 0.6 * 0.6 / 3.0;
+    near(
+        first.stress,
+        170e3 / (2.4 * 0.2) + 20e3 * 0.3 / (inertia * 0.2),
+    );
+    near(first.point[0], 0.3);
+    let mut turned = punched(column.clone(), 8, false);
+    turned["slabs"][0]["along"] = json!([0, 1, 0]);
+    let results = solve(&mut s, turned);
+    let other = &results.concrete_slabs[0].punching[0];
+    near(other.stress, first.stress);
+    near(other.moments[0], -20e3);
+    near(other.point[1], -0.3);
+}
+
+#[test]
+fn edges_and_openings_come_from_the_shells() {
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6 * b.abs().max(1.0), "{a}, {b}");
+    let punching = |more: Value| {
+        let mut punching = json!({"corners": "square", "moment_shares": [0, 0],
+            "perimeters": [{"distance": 0.1, "depth": 0.2, "strength": 1e6}]});
+        for (key, value) in more.as_object().unwrap() {
+            punching[key] = value.clone();
+        }
+        punching
+    };
+    let column = |node: u32, more: Value| json!({"id": "C", "node": node, "size": [0.4, 0.4], "punching": punching(more)});
+    // The opening goes from 0.5 to 1 m along X and from 0 to 0.5 m along Y. Seen from the
+    // center it hides from 0 to 45°: from (0.3, 0) to the corner, 0.3 m.
+    let center = 1 + 4 + 100 * 4;
+    let mut s = flat(true, 8);
+    let mut length = |column: Value, hole: bool| {
+        let s = if hole { &mut s } else { &mut flat(false, 8) };
+        let design = punched(column, 8, hole);
+        s.concrete_design(design);
+        let results = s.static_linear();
+        results.map(|r| r.concrete_slabs[0].punching[0].clone())
+    };
+    near(
+        length(column(center, json!({})), true).unwrap().length,
+        2.4 - 0.3,
+    );
+    // It is 0.3 m from the face.
+    let far = length(column(center, json!({"opening_distance": 0.29})), true);
+    near(far.unwrap().length, 2.4);
+    let close = length(column(center, json!({"opening_distance": 0.31})), true);
+    near(close.unwrap().length, 2.1);
+    // At a corner of the shells, with 0.2 m more of slab: two sides of 0.3 + 0.2.
+    let corner = length(column(1, json!({"overhang": 0.2})), false).unwrap();
+    near(corner.length, 1.0);
+    // At an edge: 0.6 and two legs of 0.5.
+    let edge = length(column(1 + 100 * 4, json!({"overhang": 0.2})), false).unwrap();
+    near(edge.length, 1.6);
+    for (column, text) in [
+        (column(1, json!({})), "give `overhang`"),
+        (column(90_002, json!({})), "not in the slab"),
+        (
+            column(center, json!({"corners": "oval"})),
+            "`rounded` or `square`",
+        ),
+        (
+            column(center, json!({"moment_shares": [2, 0]})),
+            "between 0 and 1",
+        ),
+        (
+            json!({"id": "C", "node": center, "size": [0.4, 0.4]}),
+            "`bands`, `punching`",
+        ),
+        (
+            json!({"id": "C", "node": center, "bands": [1, 1]}),
+            "`size` and `diameter`",
+        ),
+    ] {
+        let fault = format!("{:?}", length(column, false).unwrap_err());
         assert!(fault.contains(text), "{text}: {fault}");
     }
 }

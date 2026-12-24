@@ -1025,15 +1025,46 @@ over strength, and one set of bar forces that balances it, with the use of the n
   has options, the engine takes the least bars that cover the moments of `required`, in `chosen`.
 - The local axes of the shells do not matter. `up` is the direction that the top face looks at, Z
   without it: give it for a wall or a tank.
+- Forces in the plane count when they stretch the bars, with their shear: the section resists the
+  moment that this tension leaves. `tension` has the largest one. Compression counts as zero.
+- `shear` in a section, with `plain.z` or a web along z, gives the strength to the shear of the
+  slab. `concrete_slabs` has in `shear` where it is closest to it. Without it, the engine warns.
+- `service` names the cases for `concrete_stress`, `steel_stress`, and `crack_width`, with the
+  `service` of the sections. The bars of each direction take their moment with the torsion.
 - Without `centers` it takes the center and the corners of each shell. The moment over a column
-  grows without limit with a finer mesh, so there use `centers`, or a strip as wide as the code says
-  in `members`.
+  grows without limit with a finer mesh, so there use `columns` with `bands`.
 - With a spectrum, every combination of the extremes counts, which is on the safe side.
-- Shear, punching, cracks, and forces in the plane are not compared. `tension` has the largest
-  tension in the plane, for you to judge.
+
+**Columns of a slab.** `columns` shares the moments over each column and compares its punching:
+
+```toml
+[[concrete_design.slabs.columns]]
+  id = "C1"
+  node = 1
+  size = [0.4, 0.4]              # along the first bars and normal to them; or `diameter`
+  bands = [2.5, 2.5]             # width that shares the moment of the bars of each direction
+
+  [concrete_design.slabs.columns.punching]
+    corners = "square"           # or "rounded"
+    moment_shares = [0.4, 0.4]   # part of each moment that the shear around the column carries
+    overhang = 0.2               # what the slab goes beyond its shells at the free edges
+    perimeters = [{ distance = 0.085, depth = 0.17, strength = 1.1e6 }]
+```
+
+- Inside the bands, each section is compared with the mean moment over the width, from the faces of
+  the column outward. Every code says how wide they are.
+- The shear and the moments of punching are what the node gives to the shells of the slab. They
+  count the columns above and below, the supports, and the beams, and with a spectrum they come from
+  each mode. The load inside the perimeter is not taken off, which is on the safe side.
+- The free edges and the openings come from the shells. A perimeter near an edge takes the shortest
+  way. `opening_distance` leaves out the openings farther from the faces.
+- `reinforcement` in a perimeter adds the rows that cross it: `area` of a row around the column,
+  `spacing` between rows, `strength`, and `strut_cot`.
+- The code gives the distances, the strengths, and the shares. `punching` of `concrete_slabs` has the
+  stress, its place, and its use.
 
 [Example](../crates/engine-api/fixtures/input/valid/concrete-slabs.json). Derivation and limits:
-[ENG-SEC-010](../provenance/ENG-SEC-010.md).
+[ENG-SEC-010](../provenance/ENG-SEC-010.md) and [ENG-SEC-011](../provenance/ENG-SEC-011.md).
 
 In a response spectrum, give the group of a wall that is not parallel to X or Y the same `along` in
 `model.groups`. Otherwise its shear is the bound that the extremes along X and Y give, which can be

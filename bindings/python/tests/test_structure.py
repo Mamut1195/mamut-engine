@@ -718,6 +718,20 @@ class ConcreteDesign(unittest.TestCase):
             self.assertLessEqual(m.moment, m.resisted or 0)
             self.assertEqual(m.position, (0.0, 0.0))
         self.assertEqual((balcony.strength, balcony.chosen), (None, {}))
+        assert floor.shear and floor.shear.utilization and balcony.shear
+        self.assertAlmostEqual(floor.shear.utilization, floor.shear.force / 110e3)
+        self.assertIsNone(balcony.shear.utilization)
+        assert floor.crack_width and floor.steel_stress and floor.concrete_stress
+        self.assertLessEqual(floor.crack_width.value, 0.4e-3)
+        self.assertEqual(floor.steel_stress.source, "D")
+        corner, edge = floor.punching
+        self.assertEqual((corner.column, edge.column), ("C1", "C3"))
+        self.assertAlmostEqual(corner.length, 2 * (0.4 + 0.085))
+        self.assertGreater(corner.shear, 0)
+        self.assertAlmostEqual(edge.resisted, 0.5e6 + 4e-4 * 420e6 / (0.1 * edge.length))
+        self.assertEqual(balcony.punching, [])
+        self.assertGreater(floor.steel_stress.value, floor.concrete_stress.value)
+        self.assertTrue(all(m.column for m in floor.required if m.face == "top"))
         self.assertIsNone(balcony.required[0].resisted)
         # Lo que pide el punto peor sale también de slabs, con los ejes de esa lámina.
         worst = next(m for m in floor.required if (m.face, m.direction) == ("bottom", "along"))

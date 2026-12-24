@@ -147,7 +147,7 @@ impl std::fmt::Display for Bar<'_> {
 }
 
 impl Bar<'_> {
-    fn result<'d>(&self, case: &'d Value) -> Option<&'d Value> {
+    pub fn result<'d>(&self, case: &'d Value) -> Option<&'d Value> {
         match self {
             // Every list of members has the order of the model; some cases have none.
             Self::Member(id, index) => Some(&case["members"][index]).filter(|m| m["id"] == *id),

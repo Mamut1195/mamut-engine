@@ -1,34 +1,28 @@
-//! Slabs of `concrete_design`: the moments that the bars of each face need at every point of
-//! their shells, and what the bars of two sections resist.
-use super::forces::{number, results, Extremes};
+//! Slabs of `concrete_design`: what the bars of each face need at every point of their shells,
+//! and what two sections resist.
+//!
+//! [`points`] reads the forces, or shares them over a column, and [`front`] keeps those that
+//! can govern. [`punching`] takes the shear around each column.
+mod front;
+mod points;
+mod punching;
+
+use self::front::{Front, Pair};
+use self::points::{visit, Point, Sample};
+use super::forces::{number, results};
 use super::*;
-use crate::concrete_slabs::{Panel, Slab};
+use crate::concrete_sections::Input;
+use crate::concrete_slabs::{Panel, Slab, Spot};
 use engine_core::math;
-use engine_design::slab::{FaceMoments, Moments};
-use std::f64::consts::FRAC_PI_2;
+use engine_design::slab::{strip_utilization, Demand, StripStrength};
 
 const FACES: [&str; 2] = ["bottom", "top"];
 const DIRECTIONS: [&str; 2] = ["along", "across"];
 
-/// Point of a shell in a case.
-#[derive(Clone, Copy)]
-struct Point<'a> {
-    from: &'a str,
-    shell: u32,
-    position: [f64; 2],
-}
-
-impl Point<'_> {
-    fn record(&self) -> Value {
-        json!({"from": self.from, "shell": self.shell, "position": self.position})
-    }
-}
-
-/// Position in a shell and its `[Nx, Ny, Nxy, Mx, My, Mxy]`.
-type Resultants = ([f64; 2], [f64; 6]);
-
 /// Largest value and its point.
 type Most<'a> = Option<(f64, Point<'a>)>;
+/// By direction of the bars and face.
+type Fronts<'a> = [[Front<'a>; 2]; 2];
 
 fn take<'a>(most: &mut Most<'a>, value: f64, point: Point<'a>) {
     if value > most.map_or(0.0, |(v, _)| v) {
@@ -42,236 +36,491 @@ pub(super) fn execute(
     options: &Options,
     cancel: &CancelToken,
     document: &Value,
+    unchecked: &mut Vec<Unchecked>,
 ) -> Result<Vec<Value>, Failure> {
     let mut found = Vec::with_capacity(options.slabs.len());
     for Object(slab) in &options.slabs {
-        found.push(compare_slab(e, options, slab, cancel, document)?);
+        let spots = slab.spots(e)?;
+        let run = Run {
+            e,
+            slab,
+            spots: &spots,
+            document,
+            cancel,
+        };
+        let mut record = run.compare(options, unchecked)?;
+        if slab.columns.iter().any(|c| c.0.punching.is_some()) {
+            record["punching"] = json!(punching::execute(e, slab, document)?);
+        }
+        found.push(record);
     }
     Ok(found)
 }
 
-fn compare_slab(
-    e: &input::Execution,
-    options: &Options,
-    slab: &Slab,
-    cancel: &CancelToken,
-    document: &Value,
-) -> Result<Value, Failure> {
-    let panels = slab.panels(e)?;
-    let mut cases = Vec::with_capacity(slab.strength.len());
-    for name in &slab.strength {
-        cases.push((name.as_str(), results(document, name)?));
-    }
-    // By face and direction, and the pull in the plane.
-    let mut needed: [[Most<'_>; 2]; 2] = [[None; 2]; 2];
-    let mut tension: Most<'_> = None;
-    let mut size = 0.0_f64;
-    visit(
-        e,
-        slab,
-        &panels,
-        &cases,
-        cancel,
-        |panel, point, moments, pull| {
-            let needs = faces(panel.mesh.required(moments)?);
-            for (most, need) in needed.iter_mut().flatten().zip(needs.into_iter().flatten()) {
-                take(most, need, point);
+/// How the bars of both directions share the torsion at a point.
+#[derive(Clone, Copy, PartialEq)]
+enum Sharing {
+    /// With the least steel; no face counts on less than zero.
+    Least,
+    /// Each direction takes all of it. Bars of one face alone, pulled at mid depth, resist
+    /// this way with the moment that stretches them.
+    Apart,
+}
+
+/// Values that rounding leaves, for moments and for tensions, per unit width.
+#[derive(Clone, Copy)]
+struct Least {
+    moment: f64,
+    tension: f64,
+}
+
+impl Least {
+    fn clean(self, mut demand: Demand) -> Demand {
+        for tension in &mut demand.tension {
+            if *tension <= self.tension {
+                *tension = 0.0;
             }
-            take(&mut tension, pull, point);
-            size = [moments.x, moments.y, moments.xy]
-                .iter()
-                .fold(size, |m, v| m.max(v.abs()));
-            Ok(())
-        },
-    )?;
-    let least = ROUNDING * size;
-    let need = |face: usize, i: usize| {
-        let value = needed[face][i].map_or(0.0, |(v, _)| v);
-        if value > least {
-            value
-        } else {
-            0.0
         }
-    };
-    let mut record = json!({"slab": slab.id});
-    let mut resisted = None;
-    if let Some(sections) = slab.sections(options)? {
-        let mut all = [[0.0; 2]; 2];
-        for (i, section) in sections.into_iter().enumerate() {
-            let fits = |parts: &Built| {
-                let r = strengths(parts)?;
-                Ok((0..2).all(|face| r[face] >= need(face, i)))
-            };
-            let chosen = choose(options, section, cancel, |_| Ok(true), fits)?;
-            let r = strengths(&chosen.parts)?;
-            for face in 0..2 {
-                if r[face] == 0.0 && need(face, i) > 0.0 {
+        demand
+    }
+}
+
+/// What the sections of both directions resist, per unit width.
+struct Resisted {
+    strips: [StripStrength; 2],
+    /// To shear, if both sections have it.
+    shear: Option<[f64; 2]>,
+}
+
+struct Run<'a, 'd> {
+    e: &'a input::Execution,
+    slab: &'a Slab,
+    spots: &'a [Spot<'a>],
+    document: &'d Value,
+    cancel: &'d CancelToken,
+}
+
+impl<'a> Run<'a, '_> {
+    fn compare(&self, options: &Options, unchecked: &mut Vec<Unchecked>) -> Result<Value, Failure> {
+        let slab = self.slab;
+        let least = self.least(&slab.strength)?;
+        let mut pulled: Most<'_> = None;
+        let mut sheared: Most<'_> = None;
+        self.visit(&slab.strength, |s| {
+            for tension in least.clean(s.demand).tension {
+                take(&mut pulled, tension, s.point);
+            }
+            take(&mut sheared, math::hypot(s.shear[0], s.shear[1]), s.point);
+            Ok(())
+        })?;
+        let mut fronts = self.fronts(&slab.strength, least, Sharing::Least)?;
+        let service_least = self.least(&slab.service)?;
+        let in_service = self.fronts(&slab.service, service_least, Sharing::Least)?;
+        let mut record = json!({"slab": slab.id});
+        if let Some((force, point)) = pulled {
+            record["tension"] = point.record();
+            record["tension"]["force"] = json!(force);
+        }
+        let Some(sections) = slab.sections(options)? else {
+            record["required"] = json!(required(&fronts, None));
+            if let Some((force, point)) = sheared {
+                record["shear"] = point.record();
+                record["shear"]["force"] = json!(force);
+            }
+            return Ok(record);
+        };
+        let shear = sheared.map_or(0.0, |(v, _)| v);
+        // With the area of their bars, or infinity if they are not enough.
+        let take = |fronts: &Fronts<'_>| -> Result<(Vec<Chosen>, f64), Failure> {
+            let mut taken = Vec::with_capacity(2);
+            let mut steel = 0.0;
+            for (i, section) in sections.iter().enumerate() {
+                let chosen = self.choose(options, section, &fronts[i], &in_service[i], shear)?;
+                if !bends(&chosen.parts, &fronts[i])? {
+                    steel = f64::INFINITY;
+                }
+                steel += chosen
+                    .record
+                    .as_ref()
+                    .map_or(0.0, |r| number(&r["bar_area"]));
+                taken.push(chosen);
+            }
+            Ok((taken, steel))
+        };
+        let (mut taken, steel) = take(&fronts)?;
+        if fronts.iter().any(stretched) {
+            let apart = self.fronts(&slab.strength, least, Sharing::Apart)?;
+            let (other, less) = take(&apart)?;
+            if less < steel {
+                (fronts, taken) = (apart, other);
+            }
+        }
+        let mut parts = Vec::with_capacity(2);
+        let mut strips = Vec::with_capacity(2);
+        for (i, (section, chosen)) in sections.into_iter().zip(taken).enumerate() {
+            let strip = strip(&chosen.parts, stretched(&fronts[i]))?;
+            for (face, resisted) in strip.at(0.0).unwrap_or([0.0; 2]).iter().enumerate() {
+                if *resisted == 0.0 && fronts[i][face].pairs().iter().any(|p| p.moment > 0.0) {
                     let text = format!(
                         "slab {}: section {} resists nothing with its {} face stretched.",
                         slab.id, section.id, FACES[face]
                     );
                     return Err(EngineError::new("ENG-E-0010", text).into());
                 }
-                all[face][i] = r[face];
             }
-            if let Some(options) = chosen.record {
-                record["chosen"][DIRECTIONS[i]] = options;
+            if let Some(options) = &chosen.record {
+                record["chosen"][DIRECTIONS[i]] = options.clone();
             }
+            strips.push(strip);
+            parts.push((section, chosen.parts));
         }
-        resisted = Some(all);
-    }
-    let entry = |value: f64, face: usize, i: usize, point: Point<'_>| {
-        let mut entry = point.record();
-        entry["face"] = json!(FACES[face]);
-        entry["direction"] = json!(DIRECTIONS[i]);
-        entry["moment"] = json!(value);
-        if let Some(r) = resisted {
-            entry["resisted"] = json!(r[face][i]);
+        let (Ok(strips), [(first, one), (second, other)]) =
+            (<[StripStrength; 2]>::try_from(strips), parts.as_slice())
+        else {
+            return Err(EngineError::new("ENG-E-0012", "A slab needs two sections.").into());
+        };
+        let shear = [shear_strength(one)?, shear_strength(other)?];
+        let resisted = Resisted {
+            strips,
+            shear: shear[0].zip(shear[1]).map(|(a, b)| [a, b]),
+        };
+        record["required"] = json!(required(&fronts, Some(&resisted.strips)));
+        self.strength(&mut record, &resisted, least)?;
+        if let (Some((force, point)), None) = (sheared, resisted.shear) {
+            record["shear"] = point.record();
+            record["shear"]["force"] = json!(force);
+            unchecked.push(Unchecked {
+                place: format!("slab {}, sections {} and {}", slab.id, first.id, second.id),
+                size: force,
+                forces: format!("V {force:.4e} N/m"),
+            });
         }
-        entry
-    };
-    let mut required = Vec::with_capacity(4);
-    for (face, row) in needed.iter().enumerate() {
-        for (i, most) in row.iter().enumerate() {
-            if let Some((value, point)) = most.filter(|(v, _)| *v > least) {
-                required.push(entry(value, face, i, point));
-            }
-        }
+        let services = [(*first, one), (*second, other)];
+        service(&mut record, &services, &in_service)?;
+        Ok(record)
     }
-    record["required"] = json!(required);
-    if let Some((pull, point)) = tension.filter(|(v, _)| *v > least) {
-        record["tension"] = point.record();
-        record["tension"]["force"] = json!(pull);
+
+    fn visit(
+        &self,
+        names: &'a [String],
+        each: impl FnMut(Sample<'a>) -> Result<(), EngineError>,
+    ) -> Result<(), Failure> {
+        visit(
+            self.e,
+            self.slab,
+            self.spots,
+            names,
+            self.document,
+            self.cancel,
+            each,
+        )
     }
-    let Some(r) = resisted else {
-        return Ok(record);
-    };
-    let bars = FaceMoments {
-        positive: r[0],
-        negative: r[1],
-    };
-    let mut worst: Option<(f64, Point<'_>, [f64; 3])> = None;
-    visit(
-        e,
-        slab,
-        &panels,
-        &cases,
-        cancel,
-        |panel, point, moments, _| {
-            let share = match panel.mesh.utilization(moments, bars)? {
-                Some(share) => share,
-                // Only rounding asks for bars that are not there.
-                None => {
-                    let needs = faces(panel.mesh.required(moments)?);
-                    let pairs = needs.iter().flatten().zip(r.iter().flatten());
-                    let shares = pairs.filter(|(_, r)| **r > 0.0).map(|(need, r)| need / r);
-                    shares.fold(0.0, f64::max)
+
+    /// Rounding of the forces beside the largest ones.
+    fn least(&self, names: &'a [String]) -> Result<Least, Failure> {
+        let (mut moment, mut tension) = (0.0_f64, 0.0_f64);
+        self.visit(names, |s| {
+            let m = s.demand.moments;
+            moment = [m.x, m.y, m.xy].iter().fold(moment, |a, v| a.max(v.abs()));
+            tension = s.demand.tension.iter().fold(tension, |a, v| a.max(*v));
+            Ok(())
+        })?;
+        let thickness = self.slab.shells.iter().filter_map(|id| {
+            let shell = self.e.shells.iter().find(|s| s.id == *id);
+            shell.map(|s| s.thickness)
+        });
+        let thickness = thickness.fold(f64::INFINITY, f64::min);
+        Ok(Least {
+            moment: ROUNDING * moment.max(tension * thickness),
+            tension: ROUNDING * tension.max(moment / thickness),
+        })
+    }
+
+    /// The pairs that can govern each face of the bars in each direction, in the cases of
+    /// `names`.
+    fn fronts(
+        &self,
+        names: &'a [String],
+        least: Least,
+        sharing: Sharing,
+    ) -> Result<Fronts<'a>, Failure> {
+        let mut fronts = Fronts::default();
+        self.visit(names, |s| {
+            let demand = least.clean(s.demand);
+            let needs = needs(&s, &demand, sharing)?;
+            for i in directions(s.only) {
+                for (face, row) in needs.iter().enumerate() {
+                    let tension = demand.tension[i];
+                    let moment = if row[i].abs() > least.moment {
+                        row[i]
+                    } else {
+                        0.0
+                    };
+                    if moment > 0.0 || tension > 0.0 {
+                        fronts[i][face].add(Pair {
+                            tension,
+                            moment,
+                            point: s.point,
+                        });
+                    }
                 }
-            };
-            if worst.is_none_or(|(most, ..)| share > most) {
-                worst = Some((share, point, panel.along(moments)));
             }
             Ok(())
-        },
-    )?;
-    if let Some((share, point, moments)) = worst {
-        record["strength"] = point.record();
-        record["strength"]["utilization"] = json!(share);
-        record["strength"]["moments"] = json!(moments);
+        })?;
+        Ok(fronts)
     }
-    Ok(record)
-}
 
-/// By face and direction, as [`FACES`] and [`DIRECTIONS`].
-fn faces(m: FaceMoments) -> [[f64; 2]; 2] {
-    [m.positive, m.negative]
-}
+    /// The least bars that resist every pair, with the stirrups for the largest shear, which
+    /// is enough for its parts in both directions.
+    fn choose(
+        &self,
+        options: &Options,
+        section: &Input,
+        strength: &[Front<'_>; 2],
+        cracking: &[Front<'_>; 2],
+        shear: f64,
+    ) -> Result<Chosen, Failure> {
+        let asked = section.service.as_ref().map(|s| &s.0);
+        choose(
+            options,
+            section,
+            self.cancel,
+            |parts| Ok(shear_strength(parts)?.is_none_or(|strength| shear <= strength)),
+            |parts| {
+                if !bends(parts, strength)? {
+                    return Ok(false);
+                }
+                for (force, ..) in states(width(parts), cracking) {
+                    if !cracks_fit(asked, parts, force)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            },
+        )
+    }
 
-/// Moments per width that a section resists without axial force: with the bottom face in
-/// tension, and with the top one.
-fn strengths(parts: &Built) -> Result<[f64; 2], EngineError> {
-    let Some(strength) = &parts.strength else {
-        return Ok([0.0; 2]);
-    };
-    let width = strength.height(0.0);
-    let toward = |angle: f64| -> Result<f64, EngineError> {
-        let point = strength.strength_toward(0.0, angle)?;
-        // The moment that compresses the +z face is negative about y.
-        let moment = point.map_or(0.0, |p| -angle.signum() * p.force[1]);
-        Ok(moment.max(0.0) / width)
-    };
-    Ok([toward(FRAC_PI_2)?, toward(-FRAC_PI_2)?])
-}
-
-/// Calls `each` with the moments that stretch the bottom face and the largest tension in the
-/// plane, at every point and in every case.
-///
-/// The extremes of a spectrum do not act together: every combination of them counts. The
-/// moments that some bars resist are a convex set, so those between resist too.
-fn visit<'a>(
-    e: &input::Execution,
-    slab: &Slab,
-    panels: &[Panel],
-    cases: &[(&'a str, Extremes<'_>)],
-    cancel: &CancelToken,
-    mut each: impl FnMut(&Panel, Point<'a>, Moments, f64) -> Result<(), EngineError>,
-) -> Result<(), Failure> {
-    let count = if slab.centers { 1 } else { 5 };
-    for (from, extremes) in cases {
-        cancel.check()?;
-        for panel in panels {
-            let shell = e.shells[panel.index].id;
-            let points = |case: &Value| -> Result<Vec<Resultants>, EngineError> {
-                let row = &case["shells"][panel.index];
-                let points = row["points"].as_array().filter(|_| row["id"] == shell);
-                let points = points.ok_or_else(|| {
-                    let text = format!("The results have no forces of shell {shell}.");
-                    EngineError::new("ENG-E-0012", text)
-                })?;
-                let read = |p: &Value| {
-                    let at = [0, 1].map(|i| number(&p["position"][i]));
-                    (at, [0, 1, 2, 3, 4, 5].map(|i| number(&p["resultants"][i])))
-                };
-                Ok(points.iter().take(count).map(read).collect())
+    /// Adds where the bars, and the concrete to shear, are closest to their strength.
+    fn strength(
+        &self,
+        record: &mut Value,
+        resisted: &Resisted,
+        least: Least,
+    ) -> Result<(), Failure> {
+        let mut worst: Option<(f64, Value)> = None;
+        let mut sheared: Option<(f64, f64, Point<'_>)> = None;
+        self.visit(&self.slab.strength, |s| {
+            let demand = least.clean(s.demand);
+            let needs = needs(&s, &demand, Sharing::Least)?;
+            let most = worst.as_ref().map_or(0.0, |(most, _)| *most);
+            // Most points resist at the scale of the worst one, and that is fast to see.
+            let resists = |i: usize| {
+                let left = resisted.strips[i].at(demand.tension[i] / most);
+                left.is_some_and(|r| (0..2).all(|face| r[face] >= needs[face][i] / most))
             };
-            let [first, rest @ ..] = extremes.as_slice() else {
+            if most == 0.0 || !directions(s.only).all(resists) {
+                let share = share(&s, &demand, needs, &resisted.strips)?;
+                if share > most || worst.is_none() {
+                    let mut place = s.point.record();
+                    place["utilization"] = json!(share);
+                    place["moments"] = json!(s.panel.along(demand.moments));
+                    if demand.tension != [0.0; 2] {
+                        place["tension"] = json!(demand.tension);
+                    }
+                    if let Some(i) = s.only {
+                        place["direction"] = json!(DIRECTIONS[i]);
+                    }
+                    worst = Some((share, place));
+                }
+            }
+            if let Some([along, across]) = resisted.shear {
+                let force = math::hypot(s.shear[0], s.shear[1]);
+                let share = if self.slab.is_skew() {
+                    force / along.min(across)
+                } else {
+                    math::hypot(s.shear[0] / along, s.shear[1] / across)
+                };
+                if share > sheared.map_or(0.0, |(most, ..)| most) {
+                    sheared = Some((share, force, s.point));
+                }
+            }
+            Ok(())
+        })?;
+        if let Some((_, place)) = worst {
+            record["strength"] = place;
+        }
+        if let Some((share, force, point)) = sheared {
+            record["shear"] = point.record();
+            record["shear"]["force"] = json!(force);
+            record["shear"]["utilization"] = json!(share);
+        }
+        Ok(())
+    }
+}
+
+fn directions(only: Option<usize>) -> std::ops::Range<usize> {
+    only.map_or(0..2, |i| i..i + 1)
+}
+
+/// Moments for the bars, by face and direction. Over a column each direction has its own
+/// place, so none counts on the other.
+fn needs(s: &Sample<'_>, demand: &Demand, sharing: Sharing) -> Result<[[f64; 2]; 2], EngineError> {
+    let mesh = &s.panel.mesh;
+    let apart = s.only.is_some() || (sharing == Sharing::Apart && demand.tension != [0.0; 2]);
+    let found = if apart {
+        mesh.apart(demand.moments)?
+    } else {
+        mesh.required(demand.moments)?
+    };
+    Ok([found.positive, found.negative])
+}
+
+/// Whether a section resists every pair of its direction.
+fn bends(parts: &Built, fronts: &[Front<'_>; 2]) -> Result<bool, EngineError> {
+    let strip = strip(parts, stretched(fronts))?;
+    let resists = |pair: &Pair<'_>, face: usize| {
+        let left = strip.at(pair.tension);
+        left.is_some_and(|left| left[face] >= pair.moment)
+    };
+    let mut faces = fronts.iter().enumerate();
+    Ok(faces.all(|(face, front)| front.pairs().iter().all(|pair| resists(pair, face))))
+}
+
+fn stretched(fronts: &[Front<'_>; 2]) -> bool {
+    let mut pairs = fronts.iter().flat_map(Front::pairs);
+    pairs.any(|p| p.tension > 0.0)
+}
+
+fn strip(parts: &Built, tension: bool) -> Result<StripStrength, EngineError> {
+    let strength = parts.strength.as_ref();
+    let strength = strength
+        .ok_or_else(|| EngineError::new("ENG-E-0012", "A slab section has no strength."))?;
+    StripStrength::new(strength, tension)
+}
+
+/// Shear per width that a section resists, or `None` if nothing in it does.
+fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> {
+    let Some(shear) = &parts.shear else {
+        return Ok(None);
+    };
+    let whole = shear.strength(1)?;
+    Ok(whole.map(|whole| whole / width(parts)))
+}
+
+/// Use of the bars at a point.
+fn share(
+    s: &Sample<'_>,
+    demand: &Demand,
+    needs: [[f64; 2]; 2],
+    strips: &[StripStrength; 2],
+) -> Result<f64, EngineError> {
+    let found = match s.only {
+        Some(i) => strip_utilization([needs[0][i], needs[1][i]], demand.tension[i], &strips[i])?,
+        None => {
+            let [first, second] = strips;
+            s.panel
+                .mesh
+                .utilization_with_tension(demand, [first, second])?
+        }
+    };
+    if let Some(share) = found {
+        return Ok(share);
+    }
+    // Only rounding asks for bars that are not there.
+    let mut most = 0.0_f64;
+    for i in directions(s.only) {
+        let resisted = strips[i].at(0.0).unwrap_or([0.0; 2]);
+        for (face, r) in resisted.iter().enumerate().filter(|(_, r)| **r > 0.0) {
+            most = most.max(needs[face][i] / r);
+        }
+    }
+    Ok(most)
+}
+
+/// Largest moment for the bars of each face and direction that need it.
+fn required(fronts: &Fronts<'_>, strips: Option<&[StripStrength; 2]>) -> Vec<Value> {
+    let mut all = Vec::with_capacity(4);
+    for (face, name) in FACES.iter().enumerate() {
+        for (i, direction) in DIRECTIONS.iter().enumerate() {
+            // The last pair has the largest moment.
+            let last = fronts[i][face].pairs().last();
+            let Some(pair) = last.filter(|p| p.moment > 0.0) else {
                 continue;
             };
-            let most = points(first.0)?;
-            let least = rest.first().map(|(case, _)| points(case)).transpose()?;
-            for (i, &(position, high)) in most.iter().enumerate() {
-                let low = least.as_ref().map_or(high, |l| l[i].1);
-                let pull = principal([0, 1, 2].map(|k| {
-                    if k == 2 {
-                        high[k].abs().max(low[k].abs())
-                    } else {
-                        high[k].max(low[k])
-                    }
-                }));
-                let point = Point {
-                    from,
-                    shell,
-                    position,
-                };
-                let vertices = if least.is_some() { 8 } else { 1 };
-                for v in 0..vertices {
-                    let pick = |k: usize| {
-                        if v >> k & 1 == 0 {
-                            high[3 + k]
-                        } else {
-                            low[3 + k]
-                        }
-                    };
-                    let moments = panel.moments([pick(0), pick(1), pick(2)]);
-                    each(panel, point, moments, pull)?;
+            let mut entry = pair.point.record();
+            entry["face"] = json!(name);
+            entry["direction"] = json!(direction);
+            entry["moment"] = json!(pair.moment);
+            if pair.tension > 0.0 {
+                entry["tension"] = json!(pair.tension);
+            }
+            if let Some(strips) = strips {
+                let left = strips[i].at(pair.tension).map_or(0.0, |r| r[face]);
+                entry["resisted"] = json!(left.max(0.0));
+            }
+            all.push(entry);
+        }
+    }
+    all
+}
+
+/// Width of a section, across its bars.
+fn width(parts: &Built) -> f64 {
+    parts.strength.as_ref().map_or(0.0, |s| s.height(0.0))
+}
+
+/// Forces `[N, My, Mz]` on a section in service, with their face and pair. Where the bars of a
+/// face have no moment, those of the other one say it all.
+fn states<'f>(width: f64, fronts: &'f [Front<'f>; 2]) -> Vec<([f64; 3], usize, &'f Pair<'f>)> {
+    let mut all = Vec::new();
+    for (face, sense) in [(0, -1.0), (1, 1.0)] {
+        for pair in fronts[face].pairs().iter().filter(|p| p.moment > 0.0) {
+            let force = [pair.tension * width, sense * pair.moment * width, 0.0];
+            all.push((force, face, pair));
+        }
+    }
+    all
+}
+
+/// Adds the largest stresses and cracks.
+fn service(
+    record: &mut Value,
+    sections: &[(&Input, &Built); 2],
+    fronts: &Fronts<'_>,
+) -> Result<(), Failure> {
+    let (mut concrete, mut steel, mut cracks) = <(Worst, Worst, Worst)>::default();
+    for (i, (input, parts)) in sections.iter().enumerate() {
+        let (Some(section), Some(Object(limits))) = (&parts.service, &input.service) else {
+            continue;
+        };
+        for (force, face, pair) in states(width(parts), &fronts[i]) {
+            let at = within(format!("section {}, shell {}", input.id, pair.point.shell));
+            let state = section.service_state(force).map_err(&at)?;
+            let entry = |key: &str, value: f64| {
+                let mut entry = pair.point.record();
+                entry["face"] = json!(FACES[face]);
+                entry["direction"] = json!(DIRECTIONS[i]);
+                entry["moment"] = json!(pair.moment);
+                if pair.tension > 0.0 {
+                    entry["tension"] = json!(pair.tension);
                 }
+                entry[key] = json!(value);
+                entry
+            };
+            let most = state
+                .concrete_stress
+                .iter()
+                .fold(0.0, |m: f64, s| m.max(*s));
+            concrete.add(most, || entry("stress", most));
+            let most = state.bars.iter().fold(0.0, |m: f64, b| m.max(b[1]));
+            steel.add(most, || entry("stress", most));
+            if let Some(width) = widest_crack(limits, section, &state).map_err(&at)? {
+                cracks.add(width, || entry("width", width));
             }
         }
     }
+    concrete.write(record, "concrete_stress");
+    steel.write(record, "steel_stress");
+    cracks.write(record, "crack_width");
     Ok(())
-}
-
-/// Largest principal value of `[x, y, xy]`.
-fn principal([x, y, xy]: [f64; 3]) -> f64 {
-    (x + y) / 2.0 + math::hypot((x - y) / 2.0, xy)
 }

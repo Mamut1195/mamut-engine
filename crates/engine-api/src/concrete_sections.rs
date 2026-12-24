@@ -476,6 +476,15 @@ impl ShearParts {
         self.plain.iter().any(Option::is_some).then(|| shares.sum())
     }
 
+    /// Shear along local y, 0, or z, 1, that the section resists alone, N; `None` when nothing
+    /// in it does.
+    pub fn strength(&self, along: usize) -> EResult<Option<f64>> {
+        match &self.sides[along] {
+            Some(parts) => Ok(Some(parts.web.strength(&parts.stirrups)?.total)),
+            None => Ok(self.plain[along]),
+        }
+    }
+
     /// The part of `[Vy, Vz, T]` that nothing in the section resists, in magnitude.
     pub fn unresisted(&self, [vy, vz]: [f64; 2], torsion: f64) -> [f64; 3] {
         let left = |value: f64, resisted: bool| if resisted { 0.0 } else { value.abs() };

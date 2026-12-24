@@ -11,6 +11,7 @@ mod concrete_capacity;
 mod concrete_deflections;
 mod concrete_line;
 mod concrete_members;
+mod concrete_punching;
 mod concrete_sections;
 mod concrete_slabs;
 mod concrete_trusses;
@@ -53,9 +54,10 @@ pub use results::{
     HistoryPeak, JointShear, JointStrength, MemberHistory, MemberResults, MemberShape, Mode,
     NodeHistory, NodeResults, Participation, PushoverCurve, PushoverPoint, Results,
     SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ShapePoint, ShellPoint,
-    ShellResults, SlabMoment, SlabOptions, SlabTension, SlabUse, Station, Story, StoryForce,
-    StoryGroup, StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory,
-    TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallSway,
+    ShellResults, SlabCrack, SlabMoment, SlabOptions, SlabPunching, SlabService, SlabShear,
+    SlabStress, SlabTension, SlabUse, Station, Story, StoryForce, StoryGroup, StoryResults,
+    StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory, TrussBarForce,
+    TrussNodeUse, TrussOutside, Unresisted, WallSway,
 };
 pub use run::{
     exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,

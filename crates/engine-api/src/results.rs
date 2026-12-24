@@ -588,9 +588,25 @@ pub struct ConcreteSlab {
     /// Largest use of the bars of its sections, where they are; `None` without sections.
     #[serde(default)]
     pub strength: Option<SlabUse>,
-    /// Largest tension in its plane, which the comparison leaves out.
+    /// Largest tension that the forces in its plane give to the bars of a direction; the
+    /// comparison counts it.
     #[serde(default)]
     pub tension: Option<SlabTension>,
+    /// Largest shear, away from the columns.
+    #[serde(default)]
+    pub shear: Option<SlabShear>,
+    /// Shear around each of its columns, one for each perimeter.
+    #[serde(default)]
+    pub punching: Vec<SlabPunching>,
+    /// Largest compression of the concrete in service.
+    #[serde(default)]
+    pub concrete_stress: Option<SlabStress>,
+    /// Largest tension of the bars in service.
+    #[serde(default)]
+    pub steel_stress: Option<SlabStress>,
+    /// Widest crack in service, at the bars or at the face.
+    #[serde(default)]
+    pub crack_width: Option<SlabCrack>,
     /// Options that its sections took.
     #[serde(default)]
     pub chosen: SlabOptions,
@@ -605,7 +621,10 @@ pub struct SlabMoment {
     pub direction: String,
     /// Moment per width across the bars.
     pub moment: f64,
-    /// What the section of that direction resists.
+    /// Tension of the same bars, per width.
+    #[serde(default)]
+    pub tension: f64,
+    /// What the section of that direction resists with that tension.
     #[serde(default)]
     pub resisted: Option<f64>,
     /// Case or combination.
@@ -614,6 +633,9 @@ pub struct SlabMoment {
     pub shell: u32,
     /// Natural coordinates in the shell.
     pub position: [f64; 2],
+    /// Column whose band shares the forces.
+    #[serde(default)]
+    pub column: Option<String>,
 }
 
 /// Moments of a [`ConcreteSlab`] where its bars are closest to their strength.
@@ -624,6 +646,48 @@ pub struct SlabUse {
     /// `[along, across, torsion]` per width, in the axes of the bars `along`; positive ones
     /// stretch the bottom face.
     pub moments: [f64; 3],
+    /// Tension of the bars `along` and of the others, per width.
+    #[serde(default)]
+    pub tension: [f64; 2],
+    /// `along` or `across` over a column, where each direction is compared alone.
+    #[serde(default)]
+    pub direction: Option<String>,
+    /// Case or combination.
+    pub from: String,
+    /// Shell ID.
+    pub shell: u32,
+    /// Natural coordinates in the shell.
+    pub position: [f64; 2],
+    /// Column whose band shares the forces.
+    #[serde(default)]
+    pub column: Option<String>,
+}
+
+/// Tension of the bars of a [`ConcreteSlab`] by the forces in its plane.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabTension {
+    /// Per width across the bars.
+    pub force: f64,
+    /// Case or combination.
+    pub from: String,
+    /// Shell ID.
+    pub shell: u32,
+    /// Natural coordinates in the shell.
+    pub position: [f64; 2],
+    /// Column whose band shares the forces.
+    #[serde(default)]
+    pub column: Option<String>,
+}
+
+/// Shear of a [`ConcreteSlab`] where it is closest to its strength, or where it is largest if
+/// its sections give none.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabShear {
+    /// In the direction with most, per width.
+    pub force: f64,
+    /// Demand over strength: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
     /// Case or combination.
     pub from: String,
     /// Shell ID.
@@ -632,17 +696,72 @@ pub struct SlabUse {
     pub position: [f64; 2],
 }
 
-/// Tension in the plane of a [`ConcreteSlab`].
+/// Shear of a [`ConcreteSlab`] on a perimeter around a column, in the case that loads it most.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct SlabTension {
-    /// Largest principal value, per width.
-    pub force: f64,
+pub struct SlabPunching {
+    /// Column ID.
+    pub column: String,
+    /// From the faces of the column to the perimeter.
+    pub distance: f64,
+    /// Of the perimeter, without what free edges and openings take.
+    pub length: f64,
+    /// Case or combination.
+    pub from: String,
+    /// Force that the column gives the slab, positive toward its top face.
+    pub shear: f64,
+    /// About the first bars and about the normal to them at the node, by the right-hand rule.
+    pub moments: [f64; 2],
+    /// Largest stress, in magnitude.
+    pub stress: f64,
+    /// Where it is, from the node: along the first bars and normal to them.
+    pub point: [f64; 2],
+    /// Stress that the concrete and its reinforcement resist.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Stress of a section of a [`ConcreteSlab`] in service.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabStress {
+    /// Stress.
+    pub stress: f64,
+    /// Moment and tension that cause it.
+    #[serde(flatten)]
+    pub at: SlabService,
+}
+
+/// Crack of a [`ConcreteSlab`] in service.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabCrack {
+    /// Width.
+    pub width: f64,
+    /// Moment and tension that cause it.
+    #[serde(flatten)]
+    pub at: SlabService,
+}
+
+/// What bends a section of a [`ConcreteSlab`] in service, and where.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabService {
+    /// `bottom` or `top`: the face that it stretches.
+    pub face: String,
+    /// `along` or `across`: that of the bars.
+    pub direction: String,
+    /// Moment with the torsion, per width.
+    pub moment: f64,
+    /// Tension of the same bars, per width.
+    #[serde(default)]
+    pub tension: f64,
     /// Case or combination.
     pub from: String,
     /// Shell ID.
     pub shell: u32,
     /// Natural coordinates in the shell.
     pub position: [f64; 2],
+    /// Column whose band shares the forces.
+    #[serde(default)]
+    pub column: Option<String>,
 }
 
 /// Options of the sections of a [`ConcreteSlab`], for those that have them.
@@ -1311,6 +1430,12 @@ impl Scale {
         }
     }
 
+    fn slab(&self, at: &mut SlabService) {
+        // A moment per length is a force.
+        at.moment = self.force.from_si(at.moment);
+        at.tension = self.per_length.from_si(at.tension);
+    }
+
     fn action(&self, moment: bool) -> UnitExpression {
         if moment {
             self.moment
@@ -1622,9 +1747,35 @@ impl Results {
             for m in &mut slab.required {
                 m.moment = scale.force.from_si(m.moment);
                 m.resisted = m.resisted.map(|v| scale.force.from_si(v));
+                m.tension = scale.per_length.from_si(m.tension);
             }
             if let Some(used) = &mut slab.strength {
                 used.moments = used.moments.map(|v| scale.force.from_si(v));
+                used.tension = used.tension.map(|v| scale.per_length.from_si(v));
+            }
+            if let Some(shear) = &mut slab.shear {
+                shear.force = scale.per_length.from_si(shear.force);
+            }
+            for p in &mut slab.punching {
+                for value in [&mut p.distance, &mut p.length]
+                    .into_iter()
+                    .chain(&mut p.point)
+                {
+                    *value = scale.length.from_si(*value);
+                }
+                p.shear = scale.force.from_si(p.shear);
+                p.moments = p.moments.map(|m| scale.moment.from_si(m));
+                p.stress = scale.stress.from_si(p.stress);
+                p.resisted = scale.stress.from_si(p.resisted);
+            }
+            let stresses = [&mut slab.concrete_stress, &mut slab.steel_stress];
+            for found in stresses.into_iter().flatten() {
+                found.stress = scale.stress.from_si(found.stress);
+                scale.slab(&mut found.at);
+            }
+            if let Some(crack) = &mut slab.crack_width {
+                crack.width = scale.length.from_si(crack.width);
+                scale.slab(&mut crack.at);
             }
             if let Some(tension) = &mut slab.tension {
                 tension.force = scale.per_length.from_si(tension.force);

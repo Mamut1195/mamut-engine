@@ -1,6 +1,10 @@
 //! Bars of slabs against the normal moment in every direction; see `provenance/ENG-SEC-010.md`.
 use engine_core::math;
-use engine_design::slab::{FaceMoments, Mesh, Moments};
+use engine_core::Real;
+use engine_design::section::{
+    Bar, Concrete, Reduction, Section, SectionStrength, Shape, Steel, StrainLimits,
+};
+use engine_design::slab::{strip_utilization, Demand, FaceMoments, Mesh, Moments, StripStrength};
 
 const PI: f64 = std::f64::consts::PI;
 
@@ -139,4 +143,129 @@ fn wrong_values_are_rejected() {
         negative: [0.0; 2],
     };
     assert!(Mesh::ORTHOGONAL.utilization(one, bars).is_err());
+}
+
+/// A meter of slab 0.2 m thick with bars of 400 MPa, 0.06 m from mid depth, `below` and `above`.
+fn strip(below: f64, above: f64) -> SectionStrength {
+    let mut bars = vec![];
+    for (area, z) in [(below, -0.06), (above, 0.06)] {
+        if area > 0.0 {
+            bars.push(Bar { area, y: 0.0, z });
+        }
+    }
+    // A stiff steel, so that all of it yields.
+    let steel = Steel::elastic_plastic(2e13, 4e8).unwrap();
+    let concrete = Concrete::block(20e6, 0.8).unwrap();
+    let shape = Shape::polygon(vec![[-0.5, -0.1], [0.5, -0.1], [0.5, 0.1], [-0.5, 0.1]]).unwrap();
+    let section = Section::new(shape, concrete)
+        .with_bars(bars, steel)
+        .unwrap();
+    let limits = StrainLimits {
+        crushing: 0.003,
+        uniform: None,
+        steel: None,
+    };
+    SectionStrength::new(section, limits, Reduction::none()).unwrap()
+}
+
+/// Moment about mid depth with bars only below and an axial tension: the bars yield, and a
+/// block of concrete under the top face takes what the tension leaves.
+fn left(area: f64, tension: f64) -> f64 {
+    let push = 4e8 * area - tension;
+    4e8 * area * 0.06 + push * (0.1 - push / 20e6 / 2.0)
+}
+
+#[test]
+fn tension_in_the_plane_takes_part_of_the_bars() {
+    let single = StripStrength::new(&strip(1e-3, 0.0), true).unwrap();
+    let whole = left(1e-3, 0.0);
+    close(single.at(0.0).unwrap()[0] / whole, 1.0);
+    // At a place of the table, and between two, where the line is just below the curve.
+    close(single.at(2e5).unwrap()[0] / left(1e-3, 2e5), 1.0);
+    let between = single.at(2.1e5).unwrap()[0] / left(1e-3, 2.1e5);
+    assert!((0.999..1.0).contains(&between), "{between}");
+    // Pulled at mid depth, bars below need a moment that stretches them: 0.06 of the force.
+    let pulled = single.at(0.999 * 4e5).unwrap();
+    assert!((pulled[1] / (-0.06 * 4e5) - 1.0).abs() < 0.01, "{pulled:?}");
+    assert_eq!(single.at(4e5), None);
+    assert_eq!(
+        StripStrength::new(&strip(1e-3, 0.0), false)
+            .unwrap()
+            .at(1.0),
+        None
+    );
+
+    let double = StripStrength::new(&strip(1e-3, 1e-3), true).unwrap();
+    let mesh = Mesh::ORTHOGONAL;
+    let share = |m: Moments, tension, strength: &StripStrength| {
+        let demand = Demand {
+            moments: m,
+            tension,
+        };
+        mesh.utilization_with_tension(&demand, [strength; 2])
+            .unwrap()
+    };
+    // Tension alone, in either direction: both layers yield.
+    let none = moments(0.0, 0.0, 0.0);
+    close(share(none, [4e5, 0.0], &double).unwrap(), 0.5 / 0.999);
+    close(share(none, [1e5, 2e5], &double).unwrap(), 0.25 / 0.999);
+    // The scale that reaches the strength does it with both forces, whatever side of 1 it is.
+    for (moment, tension) in [(5e3, 3e4), (60e3, 2e5)] {
+        let used = share(moments(moment, 0.0, 0.0), [tension, 0.0], &single).unwrap();
+        close(single.at(tension / used).unwrap()[0] * used / moment, 1.0);
+    }
+    // Alone at mid depth, the concrete of the near face balances the bars: with C = T − N,
+    // 0.06 T = C (0.1 − C / 40 MN/m). With the moment of the bars, all of them take tension.
+    let alone = share(none, [1e5, 0.0], &single).unwrap();
+    let push = 2e7 * (0.1 - math::sqrt(0.01 - 4.0 * 24e3 / 4e7));
+    let exact = 1e5 / (4e5 - push);
+    assert!((alone / exact - 1.0).abs() < 2e-3, "{alone} {exact}");
+    let bent = share(moments(6e3, 0.0, 0.0), [1e5, 0.0], &single).unwrap();
+    close(bent, 0.25 / 0.999);
+    // Torsion stretches both faces, and the needs of each direction are enough.
+    let demand = Demand {
+        moments: moments(9e3, -4e3, 6e3),
+        tension: [1.5e5, 4e4],
+    };
+    let needs = mesh.apart(demand.moments).unwrap();
+    assert_eq!(needs.positive, [15e3, 2e3]);
+    assert_eq!(needs.negative, [-3e3, 10e3]);
+    let used = mesh
+        .utilization_with_tension(&demand, [&double; 2])
+        .unwrap()
+        .unwrap();
+    let apart = [0, 1].map(|i| {
+        let faces = [needs.positive[i], needs.negative[i]];
+        let share = strip_utilization(faces, demand.tension[i], &double);
+        share.unwrap().unwrap()
+    });
+    assert!(
+        used <= apart[0].max(apart[1]) && used > 0.3,
+        "{used} {apart:?}"
+    );
+}
+
+#[test]
+fn the_plane_gives_its_shear_to_the_bars_and_no_credit_for_compression() {
+    let mesh = Mesh::ORTHOGONAL;
+    assert_eq!(mesh.tension([3.0, 1.0, -2.0]).unwrap(), [5.0, 3.0]);
+    assert_eq!(mesh.tension([-8.0, 1.0, 2.0]).unwrap(), [0.0, 1.5]);
+    assert_eq!(mesh.tension([-8.0, -1.0, 2.0]).unwrap(), [0.0, 0.0]);
+    let strength = StripStrength::new(&strip(1e-3, 0.0), true).unwrap();
+    let wrong = Demand {
+        moments: moments(1.0, 0.0, 0.0),
+        tension: [-1.0, 0.0],
+    };
+    assert_eq!(
+        mesh.utilization_with_tension(&wrong, [&strength; 2])
+            .unwrap_err()
+            .code,
+        "ENG-E-0010"
+    );
+    let error = strip_utilization([Real::NAN, 0.0], 0.0, &strength).unwrap_err();
+    assert_eq!(error.code, "ENG-E-0008");
+    assert_eq!(
+        strip_utilization([-1.0, 0.0], 0.0, &strength).unwrap(),
+        Some(0.0)
+    );
 }

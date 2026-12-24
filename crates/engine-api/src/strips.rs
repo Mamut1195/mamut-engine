@@ -54,7 +54,8 @@ pub(crate) fn rows(e: &Execution) -> usize {
 }
 
 pub(crate) fn build(e: &Execution) -> EResult<Strips> {
-    if e.strips.is_empty() {
+    let joints = crate::concrete_punching::joints(e)?;
+    if e.strips.is_empty() && joints.is_empty() {
         return Ok(Strips::default());
     }
     if e.model.nodes.iter().any(|n| n.dim != Dim::D3) {
@@ -104,5 +105,5 @@ pub(crate) fn build(e: &Execution) -> EResult<Strips> {
             positions: strip.positions.clone(),
         });
     }
-    Strips::new(&strips)
+    Strips::new(&strips)?.with_joints(&joints)
 }

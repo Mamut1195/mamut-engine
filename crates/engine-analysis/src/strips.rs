@@ -36,6 +36,21 @@ pub struct Strip {
     pub positions: Vec<Real>,
 }
 
+/// What a node gives to some of its elements, read as a strip with one station: for example, a
+/// column to its slab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Joint {
+    /// Unique among the strips.
+    pub id: String,
+    /// Elements that receive it, with the coordinates of their nodes.
+    pub parts: Vec<(MemberId, Vec<[Real; 3]>)>,
+    /// Place of the node, m.
+    pub node: [Real; 3],
+    /// Unit vectors normal to each other. The station has the force along them and then the
+    /// moment about them.
+    pub axes: [[Real; 3]; 3],
+}
+
 /// Resultants of a strip in one case.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StripResult {
@@ -235,6 +250,46 @@ impl Strips {
             });
         }
         Ok(result)
+    }
+
+    /// Adds joints after the strips.
+    ///
+    /// ENG-E-0002 for a repeated identifier; ENG-E-0010 for a joint that no part has.
+    pub fn with_joints(mut self, joints: &[Joint]) -> EResult<Self> {
+        for joint in joints {
+            if self.shape.iter().any(|s| s.id == joint.id) {
+                let text = format!("Strip {} is repeated.", joint.id);
+                return Err(EngineError::new("ENG-E-0002", text));
+            }
+            let strip = self.shape.len();
+            let mut found = false;
+            for (id, points) in &joint.parts {
+                let arms = points.iter().map(|p| minus(*p, joint.node)).enumerate();
+                let nodes: Vec<_> = arms.filter(|(_, d)| unit(*d).1 <= TOLERANCE).collect();
+                found |= !nodes.is_empty();
+                self.cuts.entry(*id).or_default().push(Cut {
+                    strip,
+                    station: 0,
+                    sign: 1.0,
+                    nodes,
+                });
+            }
+            if !found {
+                return Err(invalid(format!(
+                    "Strip {}: no part has its node.",
+                    joint.id
+                )));
+            }
+            self.axes.push(joint.axes);
+            self.shape.push(StripResult {
+                id: joint.id.clone(),
+                stations: vec![StationResult {
+                    position: 0.0,
+                    forces_local: [0.0; 6],
+                }],
+            });
+        }
+        Ok(self)
     }
 
     /// Stations of all the strips.

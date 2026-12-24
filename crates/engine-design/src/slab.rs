@@ -9,6 +9,8 @@
 //! (Johansen's criterion). [`Mesh::required`] takes the least steel that does, as Wood and
 //! Armer do, and for bars at any angle.
 //!
+//! With tension in the plane too, [`StripStrength`] gives what the bars have left for bending.
+//!
 //! ```
 //! use engine_design::slab::*;
 //! let moments = Moments { x: 10e3, y: -8e3, xy: 3e3 };
@@ -17,9 +19,13 @@
 //! assert_eq!(needed.negative, [0.0, 8_900.0]); // 8 + 3²/10
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
+mod tension;
+
 use crate::{finite, invalid};
 use engine_core::math;
 use engine_core::{EResult, Real};
+
+pub use tension::{strip_utilization, Demand, StripStrength};
 
 /// Moments of a slab at a point, per unit width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +87,21 @@ impl Mesh {
         Ok(FaceMoments {
             positive: least(parts),
             negative: least(parts.map(|v| -v)),
+        })
+    }
+
+    /// Moments that are enough for the bars of each direction without counting on more from the
+    /// other one than its own: the moment plus the torsion. They are never less than those of
+    /// [`Self::required`] together, and one can be negative.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for moments that are not finite.
+    pub fn apart(&self, moments: Moments) -> EResult<FaceMoments> {
+        let [a, b, c] = self.parts(moments)?;
+        let torsion = c.abs();
+        Ok(FaceMoments {
+            positive: [a + torsion, b + torsion],
+            negative: [torsion - a, torsion - b],
         })
     }
 

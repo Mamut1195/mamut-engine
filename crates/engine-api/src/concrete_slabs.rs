@@ -2,10 +2,11 @@
 //!
 //! Every shell has its own local axes, so here the bars and the moments go from one to the
 //! other. See [`crate::run`] for the comparison and [`engine_design::slab`] for the mechanics.
-use crate::concrete_line::{dot, unit};
+use crate::concrete_line::{cross, dot, unit};
 use crate::concrete_members::named;
+use crate::concrete_punching::Punching;
 use crate::concrete_sections::{unique, within, Choice, Input, Options};
-use crate::extensions::optional;
+use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::math;
 use engine_core::{EResult, EngineError};
@@ -32,6 +33,9 @@ pub(crate) struct Slab {
     up: [f64; 3],
     /// Cases and combinations that bend it.
     pub strength: Vec<String>,
+    /// Those of service, for stresses and cracks.
+    #[serde(default)]
+    pub service: Vec<String>,
     /// Sections with the bars of each direction, whose local z goes to the top face. They can
     /// have any width.
     #[serde(default, deserialize_with = "optional")]
@@ -39,6 +43,55 @@ pub(crate) struct Slab {
     /// Takes only the center of each shell, not its corners.
     #[serde(default)]
     pub centers: bool,
+    #[serde(default)]
+    pub columns: Vec<Object<Column>>,
+}
+
+/// Column under or over a slab.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Column {
+    #[serde(deserialize_with = "nonempty")]
+    pub id: String,
+    pub node: u32,
+    /// Sides along the first bars and normal to them, or `diameter`.
+    #[serde(default, deserialize_with = "optional")]
+    pub size: Option<[f64; 2]>,
+    #[serde(default, deserialize_with = "optional")]
+    pub diameter: Option<f64>,
+    /// Width that shares the moment of the bars of each direction, across them. A finer mesh
+    /// makes the moments over the column grow without limit, but not their mean over a width.
+    #[serde(default, deserialize_with = "optional")]
+    bands: Option<[f64; 2]>,
+    #[serde(default, deserialize_with = "optional")]
+    pub punching: Option<Object<Punching>>,
+}
+
+impl Column {
+    /// Sides of the column where it bends the slab: for a round one, those of the square
+    /// inside it.
+    fn faces(&self) -> EResult<[f64; 2]> {
+        match (self.size, self.diameter) {
+            (Some(size), None) => Ok(size),
+            (None, Some(diameter)) => Ok([diameter * std::f64::consts::FRAC_1_SQRT_2; 2]),
+            _ => Err(invalid("it needs one of `size` and `diameter`.")),
+        }
+    }
+
+    fn check(&self) -> EResult<()> {
+        let faces = self.faces()?;
+        for size in faces.iter().chain(self.bands.iter().flatten()) {
+            if !size.is_finite() || *size <= 0.0 {
+                return Err(invalid(
+                    "`size`, `diameter`, and `bands` must be strictly positive.",
+                ));
+            }
+        }
+        if self.bands.is_none() && self.punching.is_none() {
+            return Err(invalid("it needs `bands`, `punching`, or both."));
+        }
+        Ok(())
+    }
 }
 
 fn upward() -> [f64; 3] {
@@ -46,6 +99,7 @@ fn upward() -> [f64; 3] {
 }
 
 /// Bars of a slab in the local axes of a shell.
+#[derive(Clone)]
 pub(crate) struct Panel {
     /// Place of the shell in the model.
     pub index: usize,
@@ -73,6 +127,96 @@ impl Panel {
             p[0] * q[0] * m.x + p[1] * q[1] * m.y + (p[0] * q[1] + p[1] * q[0]) * m.xy + 0.0
         };
         [between(a, a), between(b, b), between(a, b)]
+    }
+
+    /// The same bars in their own axes, for forces that are already there.
+    fn turned(&self) -> Self {
+        Self {
+            index: self.index,
+            mesh: Mesh::ORTHOGONAL,
+            axes: [[1.0, 0.0], [0.0, 1.0]],
+            sign: 1.0,
+        }
+    }
+
+    /// Shear `[Vx, Vy]` across the first bars and along them, in magnitude, for the largest
+    /// value of each component.
+    pub fn shear(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        self.axes
+            .map(|a| a[0].abs() * x.abs() + a[1].abs() * y.abs())
+    }
+
+    /// Factors that take `[xx, yy, xy]` of the shell to the axes of the bars.
+    fn factors(&self) -> [[f64; 3]; 3] {
+        let [a, b] = self.axes;
+        [(a, a), (b, b), (a, b)].map(|(p, q)| [p[0] * q[0], p[1] * q[1], p[0] * q[1] + p[1] * q[0]])
+    }
+}
+
+/// Where a slab is compared.
+pub(crate) enum Spot<'a> {
+    /// At the center and the corners of a shell.
+    Shell(Panel),
+    /// Bars of one direction over a column, with the mean over its band at the center of a
+    /// shell.
+    Band {
+        panel: Panel,
+        direction: usize,
+        column: &'a str,
+        parts: Vec<Part>,
+    },
+}
+
+/// What one shell adds to the mean over a band.
+pub(crate) struct Part {
+    /// Place of the shell in the model.
+    pub index: usize,
+    /// Share of the band that it covers.
+    pub share: f64,
+    /// Take its forces in the plane, and its moments, to the axes of the bars.
+    pub factors: [[[f64; 3]; 3]; 2],
+}
+
+/// Nodes of a model seen from one of them, in the axes of a slab.
+pub(crate) struct View<'e> {
+    nodes: BTreeMap<u32, &'e [f64; 3]>,
+    pub origin: [f64; 3],
+    pub axes: [[f64; 3]; 3],
+}
+
+impl View<'_> {
+    pub fn point(&self, id: u32) -> EResult<[f64; 3]> {
+        let node = self.nodes.get(&id).map(|p| **p);
+        node.ok_or_else(|| EngineError::new("ENG-E-0003", format!("node {id} is missing.")))
+    }
+
+    pub fn at(&self, id: u32) -> EResult<[f64; 3]> {
+        let p = self.point(id)?;
+        let arm = [0, 1, 2].map(|k| p[k] - self.origin[k]);
+        Ok(self.axes.map(|axis| dot(axis, arm)))
+    }
+}
+
+/// Corners and center of a shell in the plane of a slab, from a column, and its height.
+struct Flat {
+    corners: [[f64; 2]; 4],
+    center: [f64; 2],
+    height: f64,
+}
+
+impl Flat {
+    /// Length that a line at `at` along one axis has inside, between `-half` and `half`.
+    fn inside(&self, axis: usize, at: f64, half: f64) -> f64 {
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for i in 0..4 {
+            let [a, b] = [self.corners[i], self.corners[(i + 1) % 4]];
+            if (a[axis] <= at) != (b[axis] <= at) {
+                let share = (at - a[axis]) / (b[axis] - a[axis]);
+                let across = a[1 - axis] + share * (b[1 - axis] - a[1 - axis]);
+                (low, high) = (low.min(across), high.max(across));
+            }
+        }
+        (high.min(half) - low.max(-half)).max(0.0)
     }
 }
 
@@ -137,6 +281,127 @@ impl Slab {
         Ok(panels)
     }
 
+    /// Whether its bars are not normal to each other.
+    pub fn is_skew(&self) -> bool {
+        self.across.is_some()
+    }
+
+    /// Every place to compare: those over a column take the mean of its bands instead of the
+    /// forces of their shell, and none between its faces.
+    pub fn spots(&self, e: &Execution) -> EResult<Vec<Spot<'_>>> {
+        let panels = self.panels(e)?;
+        let mut taken = vec![false; panels.len()];
+        let mut spots = Vec::with_capacity(panels.len());
+        for Object(column) in &self.columns {
+            let Some(bands) = column.bands else { continue };
+            let place = within(format!("column {}", column.id));
+            let found = self.bands(e, column, bands, &panels, &mut taken);
+            spots.extend(found.map_err(place)?);
+        }
+        let free = panels.into_iter().zip(taken).filter(|(_, taken)| !taken);
+        spots.extend(free.map(|(panel, _)| Spot::Shell(panel)));
+        Ok(spots)
+    }
+
+    /// Axes of the slab at a node: along the first bars, normal to them, and up.
+    pub fn view<'e>(&self, e: &'e Execution, node: u32) -> EResult<View<'e>> {
+        let nodes = e.model.nodes.iter().map(|n| (n.id.0, &n.coordinates));
+        let (up, _) = unit(self.up);
+        let lean = dot(self.along, up);
+        let (first, size) = unit([0, 1, 2].map(|k| self.along[k] - lean * up[k]));
+        if !(size > 0.0 && size.is_finite()) {
+            return Err(invalid("`along` and `up` need two directions."));
+        }
+        let mut view = View {
+            nodes: nodes.collect(),
+            origin: [0.0; 3],
+            axes: [first, cross(up, first), up],
+        };
+        view.origin = view.point(node)?;
+        Ok(view)
+    }
+
+    fn bands<'a>(
+        &self,
+        e: &Execution,
+        column: &'a Column,
+        bands: [f64; 2],
+        panels: &[Panel],
+        taken: &mut [bool],
+    ) -> EResult<Vec<Spot<'a>>> {
+        if self.across.is_some() {
+            return Err(invalid(
+                "it needs bars normal to each other, without `across`.",
+            ));
+        }
+        let faces = column.faces()?;
+        let view = self.view(e, column.node)?;
+        let mut flat = Vec::with_capacity(panels.len());
+        for panel in panels {
+            let mut corners = [[0.0; 3]; 4];
+            for (corner, id) in corners.iter_mut().zip(e.shells[panel.index].nodes) {
+                *corner = view.at(id)?;
+            }
+            let mean = |k: usize| corners.iter().map(|c| c[k]).sum::<f64>() / 4.0;
+            flat.push(Flat {
+                corners: corners.map(|c| [c[0], c[1]]),
+                center: [mean(0), mean(1)],
+                height: mean(2),
+            });
+        }
+        let level = |i: usize| flat[i].height.abs() <= e.shells[panels[i].index].thickness;
+        let half = bands.map(|w| w / 2.0);
+        // The band of the bars along an axis is as wide as the zone is across it.
+        let over = |i: usize| {
+            let [u, v] = flat[i].center;
+            level(i) && u.abs() <= half[1] && v.abs() <= half[0]
+        };
+        let mut spots = Vec::new();
+        let mut any = false;
+        for i in (0..panels.len()).filter(|i| over(*i)) {
+            any = true;
+            // The first of two columns that are too close takes it.
+            if std::mem::replace(&mut taken[i], true) {
+                continue;
+            }
+            for direction in 0..2 {
+                let at = flat[i].center[direction];
+                if at.abs() < faces[direction] / 2.0 {
+                    continue;
+                }
+                let mut parts = Vec::new();
+                for (j, shell) in flat.iter().enumerate().filter(|(j, _)| level(*j)) {
+                    let length = shell.inside(direction, at, half[direction]);
+                    if length > 0.0 {
+                        let plane = panels[j].factors();
+                        let moments = plane.map(|row| row.map(|c| panels[j].sign * c));
+                        parts.push(Part {
+                            index: panels[j].index,
+                            share: length,
+                            factors: [plane, moments],
+                        });
+                    }
+                }
+                let whole: f64 = parts.iter().map(|p| p.share).sum();
+                for part in &mut parts {
+                    part.share /= whole;
+                }
+                spots.push(Spot::Band {
+                    panel: panels[i].turned(),
+                    direction,
+                    column: &column.id,
+                    parts,
+                });
+            }
+        }
+        if !any {
+            return Err(invalid(
+                "no shell of the slab has its center in the `bands`: use a finer mesh or wider bands.",
+            ));
+        }
+        Ok(spots)
+    }
+
     fn check(&self, e: &Execution, options: &Options, known: Option<&[&str]>) -> EResult<()> {
         if self.shells.is_empty() || self.strength.is_empty() {
             return Err(invalid("it needs `shells` and `strength`."));
@@ -146,13 +411,31 @@ impl Slab {
             let text = format!("shell {id} appears twice.");
             return Err(EngineError::new("ENG-E-0002", text));
         }
-        named(known, &self.strength).map_err(|text| EngineError::new("ENG-E-0003", text))?;
+        for names in [&self.strength, &self.service] {
+            named(known, names).map_err(|text| EngineError::new("ENG-E-0003", text))?;
+        }
+        if !self.service.is_empty() && self.sections.is_none() {
+            return Err(invalid("`service` needs `sections`."));
+        }
+        unique("column", self.columns.iter().map(|c| &c.0.id))?;
+        for Object(column) in &self.columns {
+            let place = within(format!("column {}", column.id));
+            column.check().map_err(&place)?;
+            if let Some(Object(punching)) = &column.punching {
+                punching.perimeters(e, self, column).map_err(place)?;
+            }
+        }
+        self.spots(e)?;
         let panels = self.panels(e)?;
         for section in self.sections(options)?.into_iter().flatten() {
             let choice = Choice {
                 bars: vec![0; section.bar_options().len()],
                 stirrups: 0,
             };
+            if !self.service.is_empty() && section.service.is_none() {
+                let text = format!("section {} has nothing for `service`.", section.id);
+                return Err(invalid(text));
+            }
             let Some(strength) = options.build(section, &choice)?.strength else {
                 let text = format!("section {} has nothing for `strength`.", section.id);
                 return Err(invalid(text));
