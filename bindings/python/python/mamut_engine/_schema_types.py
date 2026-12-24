@@ -1159,6 +1159,26 @@ class InputFoundation_slidingRequired(TypedDict):
 class InputFoundation_sliding(InputFoundation_slidingRequired, total=False):
     adhesion: float
 
+class InputFoundation_rigidityRequired(TypedDict):
+    shear_modulus: float
+
+class InputFoundation_rigidity(InputFoundation_rigidityRequired, total=False):
+    """The same effect by the rigidity index of Vesic. shear_modulus, Pa, is that of the ground at
+    half the width below the base; volumetric_strain is that of the plastic zone, 0 unless given."""
+    volumetric_strain: float
+
+InputFoundation_seismicRequired = TypedDict("InputFoundation_seismicRequired", {
+    "from": "list[str]",
+    "horizontal": "float",
+})
+
+class InputFoundation_seismic(InputFoundation_seismicRequired, total=False):
+    """Inertia of the ground in the cases and combinations of from, by Paolucci and Pecker, for
+    ground without cohesion. horizontal and vertical are coefficients of its weight; vertical is
+    positive when it lightens the ground. The inertia of the structure comes with the forces of
+    each case."""
+    vertical: float
+
 class InputFoundation_bearingRequired(TypedDict):
     methods: list[Literal['terzaghi', 'meyerhof', 'hansen', 'vesic']]
     cohesion: float
@@ -1167,6 +1187,17 @@ class InputFoundation_bearingRequired(TypedDict):
 
 class InputFoundation_bearing(InputFoundation_bearingRequired, total=False):
     base_adhesion: float
+    # Two thirds of the cohesion, the adhesion, and the tangent of friction_angle, by Terzaghi, for
+    # loose or soft ground.
+    local_shear: bool
+    # The same effect by the rigidity index of Vesic. shear_modulus, Pa, is that of the ground at
+    # half the width below the base; volumetric_strain is that of the plastic zone, 0 unless given.
+    rigidity: InputFoundation_rigidity
+    # Inertia of the ground in the cases and combinations of from, by Paolucci and Pecker, for
+    # ground without cohesion. horizontal and vertical are coefficients of its weight; vertical is
+    # positive when it lightens the ground. The inertia of the structure comes with the forces of
+    # each case.
+    seismic: InputFoundation_seismic
 
 class InputFoundation_soilRequired(TypedDict):
     id: str

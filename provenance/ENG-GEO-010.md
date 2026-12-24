@@ -26,7 +26,7 @@ Un espectro da extremos que no actúan a la vez. Se prueban las 32 combinaciones
 
 - Vuelco: por cada borde, cada acción suma por separado al lado que vuelca o al que sujeta.
 - Deslizamiento: roce por la fuerza normal, adhesión por el área en contacto y empuje pasivo dado.
-- Capacidad: la carga vertical frente a `q_últ` por el área efectiva `B′ L′`. El lado menor es el ancho. Hansen y Vesic no tienen solución si la zapata desliza antes; ese caso va a `unstable`.
+- Capacidad: la carga vertical frente a `q_últ` por el área efectiva `B′ L′`. El lado menor es el ancho. Hansen y Vesic no tienen solución si la zapata desliza antes; ese caso va a `unstable`. `hansen` usa la fórmula general de ENG-GEO-012, con `L` el lado mayor, y admite la fuerza horizontal en cualquier dirección. `local_shear` o `rigidity` reducen la resistencia por rotura local, y `seismic`, la de la arena por la inercia del suelo en los casos que nombra.
 - Asiento: la presión que asienta es la media menos la tensión que el suelo ya soportaba, y nunca negativa. Todas las zapatas cuentan en el centro de cada una. La distorsión es la diferencia de asientos entre la distancia de centros.
 
 ## 4. Hormigón

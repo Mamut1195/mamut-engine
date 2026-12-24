@@ -1125,7 +1125,10 @@ worst case of each check:
   `bearing` compare a demand with what resists it: up to 1 in `utilization` it resists. `unstable`
   names the cases that the ground cannot balance.
 - `bearing` has one entry for each of `terzaghi`, `meyerhof`, `hansen`, and `vesic` asked for.
-  `resistance_factors` multiplies what resists.
+  `resistance_factors` multiplies what resists. For loose or soft ground, `local_shear = true` takes two
+  thirds of the strength, or `rigidity = { shear_modulus = 4e6 }` uses the stiffness of the ground. For
+  sand in an earthquake, `seismic = { from = ["quake"], horizontal = 0.15 }` counts the inertia of the
+  ground in those cases.
 - `settlement` counts every footing at the center of each one, and `distortion` is the largest slope
   toward another. It needs all the bases at one level, with sides parallel to X and Y, and cases whose
   forces act together: a combination, but not the extremes of a spectrum.

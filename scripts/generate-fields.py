@@ -43,6 +43,8 @@ NAMES = {
         "slab_punching/perimeters/reinforcement": "InputSlab_reinforcement",
         "foundation_soil/sliding": "InputFoundation_sliding",
         "foundation_soil/bearing": "InputFoundation_bearing",
+        "foundation_soil/bearing/rigidity": "InputFoundation_rigidity",
+        "foundation_soil/bearing/seismic": "InputFoundation_seismic",
         "foundation_layer/consolidation": "InputFoundation_consolidation",
         "foundation_layer/consolidation/indices": "InputFoundation_indices",
         "foundations/weight_factors": "InputFoundation_weight_factor",

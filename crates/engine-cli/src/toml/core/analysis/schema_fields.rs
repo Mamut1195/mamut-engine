@@ -455,12 +455,26 @@ const FOUNDATION_SOIL_SLIDING: &[Field] = &[
     may("adhesion", Number),
 ];
 
+const FOUNDATION_SOIL_BEARING_RIGIDITY: &[Field] = &[
+    need("shear_modulus", Number),
+    may("volumetric_strain", Number),
+];
+
+const FOUNDATION_SOIL_BEARING_SEISMIC: &[Field] = &[
+    need("from", Texts),
+    need("horizontal", Number),
+    may("vertical", Number),
+];
+
 const FOUNDATION_SOIL_BEARING: &[Field] = &[
     need("methods", Texts),
     need("cohesion", Number),
     need("friction_angle", Number),
     need("unit_weight", Number),
     may("base_adhesion", Number),
+    may("local_shear", Flag),
+    may("rigidity", Table(FOUNDATION_SOIL_BEARING_RIGIDITY)),
+    may("seismic", Table(FOUNDATION_SOIL_BEARING_SEISMIC)),
 ];
 
 const FOUNDATION_SOIL: &[Field] = &[

@@ -11,6 +11,8 @@
 //! [`footing`] gives contact pressure and stability of rigid footings in N, m, and Pa.
 //! [`base_springs`] gives the static stiffness of the ground under a rigid footing in N/m and N·m/rad.
 //! [`bearing`] gives the ultimate bearing capacity of shallow footings in Pa, N, m, N/m³ and rad.
+//! [`earth_pressure`] gives the thrust of the ground on a wall, and [`retaining`] what a cantilever
+//! wall takes from it, in Pa, N, m, N/m³ and rad.
 //!
 //! # Units, axes, and assumptions
 //!

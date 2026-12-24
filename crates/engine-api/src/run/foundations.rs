@@ -153,7 +153,7 @@ fn stability(
     let (mut pressed, mut lifted, mut tipped, mut slid, mut raised) =
         <(Worst, Worst, Worst, Worst, Worst)>::default();
     let methods = match soil.and_then(|s| s.bearing.as_ref()) {
-        Some(Object(bearing)) => bearing.methods()?,
+        Some(Object(bearing)) => bearing.methods(footing.size[0].max(footing.size[1]))?,
         None => vec![],
     };
     let mut capacities: Vec<Worst> = methods.iter().map(|_| Worst::default()).collect();
@@ -273,9 +273,10 @@ fn capacity(
     let whole = load(c.n + own, c.mx - y * own, c.my + x * own, [0.0; 2]);
     let area = plan.effective_rectangle(whole)?.ok_or_else(absent)?;
     let normal = state.normal();
-    let slides = normal * math::tan(data.friction_angle) + area.area * data.base_adhesion;
+    let ground = data.soil(footing.overburden.ok_or_else(absent)?)?;
+    let slides = normal * math::tan(ground.friction_angle) + area.area * ground.base_adhesion;
     let inclined = math::hypot(horizontal[0], horizontal[1]);
-    if inclined > slides && matches!(method.name(), "Hansen" | "Vesic") {
+    if inclined > slides && matches!(method.name(), "HansenGeneral" | "Vesic") {
         return Ok(None);
     }
     let turned = area.b > area.l;
@@ -283,7 +284,7 @@ fn capacity(
     let [width, length] = order([area.b, area.l]);
     let [full_width, _] = order(footing.size);
     let [along_width, along_length] = order(horizontal);
-    let found = method.capacity(&Case {
+    let case = Case {
         footing: bearing::Footing {
             width,
             length,
@@ -292,19 +293,15 @@ fn capacity(
             base_tilt: 0.0,
             ground_slope: 0.0,
         },
-        soil: bearing::Soil {
-            cohesion: data.cohesion,
-            friction_angle: data.friction_angle,
-            unit_weight: data.unit_weight,
-            overburden: footing.overburden.ok_or_else(absent)?,
-            base_adhesion: data.base_adhesion,
-        },
+        soil: ground,
         load: bearing::Load {
             vertical: normal,
             along_width,
             along_length,
         },
-    })?;
+    };
+    let reductions = data.reductions(state.from, &case)?;
+    let found = method.capacity(&case)?.reduced(&reductions)?;
     Ok(Some((found.ultimate, area.area)))
 }
 
@@ -346,14 +343,25 @@ fn settle(
                 pressure: (state.normal() / plan.area() - before).max(0.0),
             });
         }
-        let mut settled = Vec::with_capacity(count);
-        for (Object(footing), own) in options.footings.iter().zip(&loaded) {
+        let first = options.footings[0].0.overburden;
+        let settled = if options.footings.iter().all(|f| f.0.overburden == first) {
+            // One ground for all of them shares most of the work.
             cancel.check()?;
-            let profile = settlement.profile(footing.overburden.ok_or_else(absent)?);
+            let profile = settlement.profile(first.ok_or_else(absent)?);
             let ground = Ground::new(settlement.layers()?, &profile, 0.0)?;
-            let place = within(format!("In footing {}, {from}", footing.id));
-            settled.push(ground.settlement_at(&loaded, own.x, own.y).map_err(place)?);
-        }
+            let place = within(format!("In {from}"));
+            ground.under_footings(&loaded).map_err(place)?
+        } else {
+            let mut settled = Vec::with_capacity(count);
+            for (Object(footing), own) in options.footings.iter().zip(&loaded) {
+                cancel.check()?;
+                let profile = settlement.profile(footing.overburden.ok_or_else(absent)?);
+                let ground = Ground::new(settlement.layers()?, &profile, 0.0)?;
+                let place = within(format!("In footing {}, {from}", footing.id));
+                settled.push(ground.settlement_at(&loaded, own.x, own.y).map_err(place)?);
+            }
+            settled
+        };
         for (i, own) in settled.iter().enumerate() {
             largest[i].add(own.total, || {
                 json!({"from": from, "pressure": loaded[i].pressure, "immediate": own.immediate,

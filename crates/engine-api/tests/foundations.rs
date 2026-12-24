@@ -64,7 +64,7 @@ fn the_ground_takes_the_reactions_at_the_base() {
                 "depth": 1.2, "overburden": 20e3, "passive": 5e3}))],
             "soils": [{"id": "g", "pressure": 250e3,
                 "sliding": {"friction": 0.4, "adhesion": 2e3},
-                "bearing": {"methods": ["meyerhof", "vesic"], "cohesion": cohesion,
+                "bearing": {"methods": ["meyerhof", "vesic", "hansen"], "cohesion": cohesion,
                     "friction_angle": friction, "unit_weight": 18e3}}],
             "weight_factors": [{"from": "P", "factor": 1.2}],
             "resistance_factors": {"bearing": 0.5, "sliding": 0.8, "overturning": 0.9},
@@ -120,8 +120,13 @@ fn the_ground_takes_the_reactions_at_the_base() {
                 along_length: PUSH,
             },
         };
-        let methods: [(&str, &dyn Method); 2] =
-            [("meyerhof", &bearing::Meyerhof), ("vesic", &bearing::Vesic)];
+        let hansen = bearing::HansenGeneral { full_length: 2.5 };
+        let methods: [(&str, &dyn Method); 3] = [
+            ("meyerhof", &bearing::Meyerhof),
+            ("vesic", &bearing::Vesic),
+            ("hansen", &hansen),
+        ];
+        assert_eq!(f.bearing.len(), methods.len());
         for (found, (name, method)) in f.bearing.iter().zip(methods) {
             assert_eq!(found.method, name);
             let ultimate = method.capacity(&case).unwrap().ultimate;
@@ -129,6 +134,40 @@ fn the_ground_takes_the_reactions_at_the_base() {
             near(found.utilization, normal / (0.5 * ultimate * 2.0 * long));
         }
     }
+}
+
+#[test]
+fn loose_or_shaken_ground_resists_less() {
+    let pressure = |change: Value| {
+        let mut sand = json!({"methods": ["vesic"], "cohesion": 0, "friction_angle": 0.6,
+            "unit_weight": 18e3});
+        for (key, value) in change.as_object().unwrap() {
+            sand[key] = value.clone();
+        }
+        let mut s = columns(UnitSystem::Si, &[([0.0; 2], [0.0, 0.0, -DOWN])]);
+        let one = json!({"soil": "g", "depth": 1.0, "overburden": 18e3});
+        let foundations =
+            json!({"footings": [footing(one)], "soils": [{"id": "g", "bearing": sand}]});
+        solve(&mut s, foundations, None).footings[0].bearing[0].pressure
+    };
+    let firm = pressure(json!({}));
+    // Without cohesion both terms fall by the same factor, (1 − kv)·(1 − kh/((1 − kv)·tanφ))^0.35.
+    let shaken = pressure(json!({"seismic": {"from": ["P"], "horizontal": 0.2, "vertical": 0.1}}));
+    let left = 1.0 - 0.2 / 0.9 / math::tan(0.6);
+    near(shaken / firm, 0.9 * math::powf(left, 0.35));
+    // tan φ falls to two thirds.
+    let loose = pressure(json!({"local_shear": true}));
+    let weaker = math::atan(math::tan(0.6) * 2.0 / 3.0);
+    near(loose, pressure(json!({"friction_angle": weaker})));
+    // Vesic: Ir = G/(σ'·tanφ), at half the width of 2 m below the base.
+    let soft = pressure(json!({"rigidity": {"shear_modulus": 1e6, "volumetric_strain": 0.02}}));
+    let index = 1e6 / ((18e3 + 18e3) * math::tan(0.6));
+    let index = index / (1.0 + 0.02 * index);
+    let (sin, share) = (math::sin(0.6), 2.0 / 2.5);
+    let power =
+        (-4.4 + 0.6 * share) * math::tan(0.6) + 3.07 * sin * math::log10(2.0 * index) / (1.0 + sin);
+    near(soft / firm, math::exp(power));
+    assert!(soft < firm);
 }
 
 #[test]
@@ -406,6 +445,14 @@ fn wrong_foundations_say_what_is_wrong() {
     let soil = json!([{"id": "g", "bearing": {"methods": ["hansen"], "cohesion": 1e4,
         "friction_angle": 0.0, "unit_weight": 1e4}}]);
     let two = json!([footing(json!({})), footing(json!({"id": "G"}))]);
+    let ground = |change: Value| {
+        let mut bearing = json!({"methods": ["vesic"], "cohesion": 0, "friction_angle": 0.5,
+            "unit_weight": 1e4});
+        for (key, value) in change.as_object().unwrap() {
+            bearing[key] = value.clone();
+        }
+        json!({"footings": [footing(json!({}))], "soils": [{"id": "g", "bearing": bearing}]})
+    };
     for (foundations, text) in [
         (json!({"footings": []}), "at least one"),
         (
@@ -420,6 +467,18 @@ fn wrong_foundations_say_what_is_wrong() {
         (
             json!({"footings": [footing(json!({"soil": "g"}))], "soils": soil}),
             "`overburden`",
+        ),
+        (
+            ground(json!({"local_shear": true, "rigidity": {"shear_modulus": 1e6}})),
+            "one of them",
+        ),
+        (
+            ground(json!({"cohesion": 1e3, "seismic": {"from": ["P"], "horizontal": 0.1}})),
+            "without cohesion",
+        ),
+        (
+            ground(json!({"seismic": {"from": ["Q"], "horizontal": 0.1}})),
+            "Q",
         ),
         (
             json!({"footings": [footing(json!({"soil": "h"}))]}),

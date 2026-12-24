@@ -8,7 +8,10 @@ use crate::concrete_sections::{unique, within};
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::{Dim, Dof, EResult, EngineError};
-use engine_geo::bearing::{Hansen, Method, Meyerhof, Terzaghi, Vesic};
+use engine_geo::bearing::{
+    self, HansenGeneral, Method, Meyerhof, Reduction, SeismicCoefficients, Stiffness, Terzaghi,
+    Vesic,
+};
 use engine_geo::footing::Plan;
 use engine_geo::settlement::{Compressibility, Elastic, Preconsolidation, SoilLayer};
 use engine_geo::{GeoResult, StressProfile, StressResult};
@@ -110,6 +113,34 @@ pub(crate) struct Bearing {
     pub unit_weight: f64,
     #[serde(default)]
     pub base_adhesion: f64,
+    /// Two thirds of the strength, for ground that fails before it moves as a block.
+    #[serde(default)]
+    local_shear: bool,
+    /// The same effect, from the stiffness of the ground.
+    #[serde(default, deserialize_with = "optional")]
+    rigidity: Option<Object<Rigidity>>,
+    #[serde(default, deserialize_with = "optional")]
+    seismic: Option<Object<Seismic>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rigidity {
+    /// Pa.
+    shear_modulus: f64,
+    #[serde(default)]
+    volumetric_strain: f64,
+}
+
+/// Inertia of the ground itself in some cases; that of the structure is in their forces.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Seismic {
+    from: Vec<String>,
+    horizontal: f64,
+    /// Positive when it lightens the ground.
+    #[serde(default)]
+    vertical: f64,
 }
 
 #[derive(Deserialize)]
@@ -233,12 +264,15 @@ fn not_negative(value: f64) -> bool {
 }
 
 impl Bearing {
-    pub fn methods(&self) -> EResult<Vec<(&str, Box<dyn Method>)>> {
+    /// The methods for a footing whose longer side is `length`, m.
+    pub fn methods(&self, length: f64) -> EResult<Vec<(&str, Box<dyn Method>)>> {
         let method = |name: &String| -> EResult<Box<dyn Method>> {
             Ok(match name.as_str() {
                 "terzaghi" => Box::new(Terzaghi),
                 "meyerhof" => Box::new(Meyerhof),
-                "hansen" => Box::new(Hansen),
+                "hansen" => Box::new(HansenGeneral {
+                    full_length: length,
+                }),
                 "vesic" => Box::new(Vesic),
                 _ => {
                     return Err(invalid(format!(
@@ -249,6 +283,74 @@ impl Bearing {
         };
         let all = self.methods.iter();
         all.map(|name| Ok((name.as_str(), method(name)?))).collect()
+    }
+
+    /// Strength under a base with this effective stress, Pa.
+    pub fn soil(&self, overburden: f64) -> EResult<bearing::Soil> {
+        let soil = bearing::Soil {
+            cohesion: self.cohesion,
+            friction_angle: self.friction_angle,
+            unit_weight: self.unit_weight,
+            overburden,
+            base_adhesion: self.base_adhesion,
+        };
+        if self.local_shear {
+            soil.local_shear()
+        } else {
+            Ok(soil)
+        }
+    }
+
+    /// What lowers the capacity of a footing in a case or combination.
+    pub fn reductions(&self, from: &str, case: &bearing::Case) -> EResult<Vec<Reduction>> {
+        let mut all = Vec::new();
+        if let Some(Object(rigidity)) = &self.rigidity {
+            let stiffness = Stiffness {
+                shear_modulus: rigidity.shear_modulus,
+                volumetric_strain: rigidity.volumetric_strain,
+            };
+            all.push(stiffness.rigidity(case)?.reduction);
+        }
+        if let Some(Object(seismic)) = &self.seismic {
+            if seismic.from.iter().any(|name| name == from) {
+                all.push(seismic.reduction(&case.soil)?);
+            }
+        }
+        Ok(all)
+    }
+
+    fn check(&self, known: Option<&[&str]>) -> EResult<()> {
+        if self.methods(0.0)?.is_empty() {
+            return Err(invalid("`bearing` needs at least one of its `methods`."));
+        }
+        unique("bearing method", self.methods.iter())?;
+        if self.local_shear && self.rigidity.is_some() {
+            return Err(invalid(
+                "`local_shear` and `rigidity` count the same effect; give one of them.",
+            ));
+        }
+        let soil = self.soil(0.0)?;
+        if let Some(Object(seismic)) = &self.seismic {
+            if seismic.from.is_empty() {
+                return Err(invalid("`seismic` needs `from`."));
+            }
+            named(known, &seismic.from).map_err(missing)?;
+            if soil.cohesion > 0.0 {
+                return Err(invalid("`seismic` needs ground without cohesion."));
+            }
+            seismic.reduction(&soil)?;
+        }
+        Ok(())
+    }
+}
+
+impl Seismic {
+    fn reduction(&self, soil: &bearing::Soil) -> EResult<Reduction> {
+        let coefficients = SeismicCoefficients {
+            horizontal: self.horizontal,
+            vertical: self.vertical,
+        };
+        coefficients.soil_inertia(soil)
     }
 }
 
@@ -385,7 +487,7 @@ impl Footing {
 }
 
 impl Soil {
-    fn check(&self) -> EResult<()> {
+    fn check(&self, known: Option<&[&str]>) -> EResult<()> {
         if self.pressure.is_some_and(|p| !positive(p)) {
             return Err(invalid("`pressure` must be strictly positive."));
         }
@@ -398,10 +500,7 @@ impl Soil {
             }
         }
         if let Some(Object(bearing)) = &self.bearing {
-            if bearing.methods()?.is_empty() {
-                return Err(invalid("`bearing` needs at least one of its `methods`."));
-            }
-            unique("bearing method", bearing.methods.iter())?;
+            bearing.check(known)?;
         }
         Ok(())
     }
@@ -432,7 +531,8 @@ impl Options {
         unique("footing", self.footings.iter().map(|f| &f.0.id))?;
         unique("soil", self.soils.iter().map(|s| &s.0.id))?;
         for Object(soil) in &self.soils {
-            soil.check().map_err(within(format!("soil {}", soil.id)))?;
+            let place = within(format!("soil {}", soil.id));
+            soil.check(known.as_deref()).map_err(place)?;
         }
         for (i, Object(footing)) in self.footings.iter().enumerate() {
             let place = within(format!("footing {}", footing.id));
