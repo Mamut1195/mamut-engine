@@ -28,7 +28,8 @@ use std::f64::consts::PI;
 /// overburden and weight factors take their `φ → 0` values.
 ///
 /// The horizontal load must act along `B'` (failure along the long sides, Hansen 1970 §6);
-/// with a tilted base it must point toward `+B`. The base must not slide.
+/// with a tilted base it must point toward `+B`. The base must not slide. For a load along
+/// `L'` see [`HansenGeneral`](super::HansenGeneral).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hansen;
 

@@ -16,6 +16,14 @@
 //! cohesion corrections instead (Hansen 1970, eq 7): `c·N_c·(1 + Σ(ζ − 1))`; see
 //! [`Combination`].
 //!
+//! Around the four methods (`provenance/ENG-GEO-012.md`):
+//!
+//! - [`HansenGeneral`] is Hansen with a horizontal load along `L'` or along both sides;
+//! - [`TwoLayers`] gives the capacity of a strong layer over a weak one, or the reverse;
+//! - [`SeismicCoefficients`], and [`Stiffness`] for local shear, give a [`Reduction`] that
+//!   [`Capacity::reduced`] applies to the result of a method; [`Soil::local_shear`] reduces the
+//!   strength instead.
+//!
 //! # Units and conventions
 //!
 //! Unprefixed SI, unlike the kPa of the stress profile in this crate: lengths in m,
@@ -58,12 +66,22 @@ use engine_core::{EResult, EngineError, Real};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 mod hansen;
+mod hansen_general;
+mod layered;
+mod local_shear;
 mod meyerhof;
+mod reduction;
+mod seismic;
 mod terzaghi;
 mod vesic;
 
 pub use hansen::Hansen;
+pub use hansen_general::{GoverningCapacity, HansenGeneral, Side};
+pub use layered::{LayeredCapacity, LowerSoil, Punching, TwoLayers};
+pub use local_shear::{Rigidity, Stiffness};
 pub use meyerhof::Meyerhof;
+pub use reduction::{ReducedCapacity, Reduction};
+pub use seismic::SeismicCoefficients;
 pub use terzaghi::Terzaghi;
 pub use vesic::Vesic;
 
