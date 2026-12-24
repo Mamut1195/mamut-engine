@@ -20,7 +20,9 @@ Un apoyo da las reacciones `R` y `M` en un nudo. Debajo hay una zapata rígida r
 
 El nudo está en la cara superior. La columna da a la zapata `−R` y `−M`. Con canto `t` y fuerza horizontal `H`, los momentos en la base son `Mx − t Hy` y `My + t Hx`, en los ejes de la zapata. El peso `W`, con el factor de su caso, y el agua `U = u A` actúan en el centro. El suelo equilibra `N + W − U`.
 
-Un espectro da extremos que no actúan a la vez. Se prueban las 32 combinaciones de los extremos de `Fx, Fy, Fz, Mx, My`. Mientras toda la base toca, la presión en cada punto y los momentos son lineales en las fuerzas, así que su máximo está en una de esas combinaciones. Con la base despegada, y en la capacidad portante, no está demostrado que lo esté.
+Un espectro da extremos que no actúan a la vez. Se prueban las 32 combinaciones de los extremos de `Fx, Fy, Fz, Mx, My`. Mientras toda la base toca, la presión en cada punto y los momentos son lineales en las fuerzas, así que su máximo está en una de esas combinaciones. Con la base despegada bastan para la presión, el contacto, el vuelco, la flotación y el deslizamiento sin adherencia, como demuestra ENG-GEO-015. Para la capacidad, el deslizamiento con adherencia, los momentos y cortantes en cada lado de la columna y el punzonamiento, se busca además entre los extremos con `largest_in_box`, y el peor estado hallado se añade a los 32. Es una búsqueda local con el error medido en la sección 5, no una cota superior.
+
+Con `shear_tension`, el uso de las barras depende del momento y del cortante a la vez, y del brazo y del ángulo de las bielas, que no se conocen al leer las fuerzas. Se busca el mayor `M + 0,75 t |V|`, porque `z cot θ / 2` ronda ese brazo.
 
 ## 3. Suelo
 
@@ -47,10 +49,13 @@ En el punzonamiento se equilibra la parte de dentro del perímetro: por él pasa
 - Contacto parcial con las dos caras traccionadas: triángulo de presiones a mano.
 - Tracción del cortante con el equilibrio del bloque de tensiones resuelto en la prueba, a distancia 0, donde manda, y a 0,43 m, donde no; y franja con el momento multiplicado a mano.
 - Espectro en dos direcciones: presión en la esquina contra la suma de los extremos.
+- Espectro con la base despegada: el mayor cortante, un 9 % sobre el de los extremos, contra el triángulo de presiones a mano recorrido en 10 001 pasos. Error menor que 1e-4.
+- Espectro contra 512 estados al azar dentro de sus extremos, calculados como casos estáticos, en 734 zapatas de 1,5 a 4 m, 603 de ellas con la base despegada (prueba temporal, sin guardar). Presión, contacto, capacidad con tres métodos, deslizamiento con adherencia, vuelco, cortante, punzonamiento y tensión del acero: ningún estado los superó en más de 1e-10. Ninguna zapata estable con el espectro fue inestable dentro. El uso de las barras con la tracción del cortante se quedó corto como mucho un 0,6 % con usos mayores del 1 %, y un 14 % con usos menores.
 
 ## 6. Límites
 
 - Zapatas rígidas, rectangulares y con una sola columna. Faltan las combinadas, las corridas y las vigas de amarre.
 - El momento se reparte por igual en el ancho de las barras, entero o en su franja.
-- Capacidad de un solo suelo, sin estratos, sismo ni rotura local.
+- Capacidad de un solo suelo, sin estratos.
+- Con espectro y la base despegada, la búsqueda entre los extremos puede perder un pico estrecho.
 - Los apoyos del análisis no se mueven con el asiento.

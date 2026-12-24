@@ -5,12 +5,13 @@ use super::slabs::{
 };
 use super::*;
 use crate::concrete_footings::{limits, Footing};
+use crate::concrete_punching::Checked;
 use crate::concrete_sections::Input;
 use crate::foundations::Footing as Base;
-use crate::run::foundations::{states, State};
-use engine_design::punching::Loads;
+use crate::run::foundations::{states, Check, State};
+use engine_design::punching::{Loads, Stresses};
 use engine_design::slab::StripStrength;
-use engine_geo::footing::{Line, Plan, Plane};
+use engine_geo::footing::{Line, Plan, Plane, Pressure};
 
 /// Largest value and the case that gives it.
 type Most<'a> = Option<(f64, &'a str)>;
@@ -112,8 +113,23 @@ pub(super) fn execute(
             continue; // Validation asked for them.
         };
         let plan = base.plan()?;
-        let read = |names| states(document, foundations, base, &plan, names);
-        let (strength, service) = (read(&footing.strength)?, read(&footing.service)?);
+        let perimeters = footing.perimeters(base).map_err(&place)?;
+        let cuts = cut_checks(footing, base, &plan)?;
+        let read = |names, checks: &[_]| states(document, foundations, base, &plan, names, checks);
+        let service = read(&footing.service, &cuts)?;
+        let mut checks = cuts;
+        checks.extend(perimeters.iter().map(|(checked, inside)| {
+            let plan = &plan;
+            Check::new(true, move |state| {
+                let Some(contact) = &state.contact else {
+                    return Ok(f64::INFINITY);
+                };
+                let (_, stresses) = pierce(checked, inside, base, plan, state, contact)?;
+                let [most, least] = [stresses.largest, stresses.least].map(|s| s.stress.abs());
+                Ok(most.max(least))
+            })
+        }));
+        let strength = read(&footing.strength, &checks)?;
         let mut record = json!({"footing": footing.footing});
         let demands = demands(footing, base, &plan, &strength).map_err(&place)?;
         let in_service = self::demands(footing, base, &plan, &service).map_err(&place)?;
@@ -124,7 +140,7 @@ pub(super) fn execute(
             in_service: &in_service,
         };
         bars.compare(footing, &mut record, unchecked)?;
-        let punched = punching(footing, base, &plan, &strength).map_err(&place)?;
+        let punched = punching(&perimeters, base, &plan, &strength).map_err(&place)?;
         if !punched.is_empty() {
             record["punching"] = json!(punched);
         }
@@ -147,6 +163,84 @@ fn spread(state: &State<'_>, plan: &Plan) -> f64 {
     (state.buoyancy - state.weight) / plan.area()
 }
 
+/// The two sides of the column in each direction.
+const SIDES: [(usize, f64); 2] = [(0, -1.0), (1, 1.0)];
+
+/// Upward force on the footing beyond a line, and its moment about it, per unit width of the
+/// footing. The line is `at` from the node, on one side of direction `i`.
+fn beyond(
+    base: &Base,
+    plan: &Plan,
+    state: &State<'_>,
+    contact: &Pressure,
+    i: usize,
+    (side, sense): (usize, f64),
+    at: f64,
+) -> Result<[f64; 2], EngineError> {
+    let arm = limits(base, i)[side] * sense - at;
+    if arm <= 0.0 {
+        return Ok([0.0; 2]);
+    }
+    let width = base.size[1 - i];
+    let (mut point, mut direction) = ([0.0; 2], [0.0; 2]);
+    point[i] = sense * at;
+    // The part beyond is to the left of the line.
+    direction[1 - i] = if i == 0 { -sense } else { sense };
+    let ground = plan.cut(contact.plane, Line { point, direction })?;
+    let more = spread(state, plan) * arm;
+    Ok([
+        ground.force / width + more,
+        ground.moment / width + more * arm / 2.0,
+    ])
+}
+
+/// What may be worse between the extremes of a spectrum: at each side of the column, the moment
+/// that stretches each face, the shear with either sign and, if it pulls the bars, both together.
+fn cut_checks<'c>(
+    footing: &Footing,
+    base: &'c Base,
+    plan: &'c Plan,
+) -> Result<Vec<Check<'c>>, EngineError> {
+    let half = footing.faces()?;
+    let mut checks = Vec::new();
+    for (i, face) in half.into_iter().enumerate() {
+        let away = face + footing.shear_distances[i];
+        for side in SIDES {
+            let beyond = move |state: &State<'_>, at| match &state.contact {
+                Some(contact) => beyond(base, plan, state, contact, i, side, at).map(Some),
+                None => Ok(None),
+            };
+            for sign in [1.0, -1.0] {
+                checks.push(Check::new(true, move |state| {
+                    Ok(beyond(state, face)?.map_or(f64::INFINITY, |[_, moment]| sign * moment))
+                }));
+                checks.push(Check::new(true, move |state| {
+                    Ok(beyond(state, away)?.map_or(f64::INFINITY, |[shear, _]| sign * shear))
+                }));
+                if footing.shear_tension {
+                    // Only the bars know how much the shear adds: about its force times half the
+                    // lever arm and the cotangent of the struts, which is near this one.
+                    let lever = 0.75 * base.thickness;
+                    checks.push(Check::new(true, move |state| {
+                        let (Some([_, at_face]), Some([shear, moment])) =
+                            (beyond(state, face)?, beyond(state, away)?)
+                        else {
+                            return Ok(f64::INFINITY);
+                        };
+                        let stretched = sign * at_face > 0.0;
+                        Ok(if stretched {
+                            sign * moment + lever * shear.abs()
+                        } else {
+                            0.0
+                        })
+                    }));
+                }
+            }
+        }
+    }
+    Ok(checks)
+}
+
 /// Moments and shears of each direction beyond the faces of the column. Without contact there
 /// is no pressure to take them from.
 fn demands<'a>(
@@ -165,26 +259,8 @@ fn demands<'a>(
         for (i, demand) in found.iter_mut().enumerate() {
             let width = base.size[1 - i];
             let crowded = width / bands[i];
-            for (side, sense) in [(0, -1.0), (1, 1.0)] {
-                let end = limits(base, i)[side] * sense;
-                // Upward force beyond a line at `at` from the node, and its moment about it.
-                let beyond = |at: f64| -> Result<[f64; 2], EngineError> {
-                    let arm = end - at;
-                    if arm <= 0.0 {
-                        return Ok([0.0; 2]);
-                    }
-                    let (mut point, mut direction) = ([0.0; 2], [0.0; 2]);
-                    point[i] = sense * at;
-                    // The part beyond is to the left of the line.
-                    direction[1 - i] = if i == 0 { -sense } else { sense };
-                    let line = Line { point, direction };
-                    let ground = plan.cut(contact.plane, line)?;
-                    let more = spread(state, plan) * arm;
-                    Ok([
-                        ground.force / width + more,
-                        ground.moment / width + more * arm / 2.0,
-                    ])
-                };
+            for side in SIDES {
+                let beyond = |at| beyond(base, plan, state, contact, i, side, at);
                 let [_, moment] = beyond(half[i])?;
                 let [shear, farther] = beyond(half[i] + footing.shear_distances[i])?;
                 let face = usize::from(moment < 0.0);
@@ -374,29 +450,19 @@ impl Bars<'_> {
 /// One record for each perimeter. What the column gives, less the pressure inside it, goes
 /// through the perimeter: this is the equilibrium of the part of the footing inside.
 fn punching(
-    footing: &Footing,
+    perimeters: &[(Checked, Plan)],
     base: &Base,
     plan: &Plan,
     states: &[State<'_>],
 ) -> Result<Vec<Value>, EngineError> {
     let mut found = Vec::new();
-    for (checked, inside) in footing.perimeters(base)? {
+    for (checked, inside) in perimeters {
         let mut worst = Worst::default();
         for state in states {
             let Some(contact) = &state.contact else {
                 continue;
             };
-            let [ground, x, y] = held(&inside, contact.plane, base)?;
-            let more = spread(state, plan) * inside.area();
-            let center = inside.centroid();
-            // The column pushes down, and the ground, up.
-            let load = Loads {
-                shear: ground + more - state.column.n,
-                moment_x: state.column.mx + y + more * center[1],
-                moment_y: state.column.my - x - more * center[0],
-            };
-            let shares = checked.moment_shares;
-            let stresses = checked.perimeter.stresses(load, checked.depth, shares)?;
+            let (load, stresses) = pierce(checked, inside, base, plan, state, contact)?;
             for spot in [stresses.largest, stresses.least] {
                 let stress = spot.stress.abs();
                 worst.add(stress / checked.resisted, || {
@@ -411,6 +477,30 @@ fn punching(
         found.extend(worst.0.map(|(_, record)| record));
     }
     Ok(found)
+}
+
+/// What goes through a perimeter in one state, and its stresses.
+fn pierce(
+    checked: &Checked,
+    inside: &Plan,
+    base: &Base,
+    plan: &Plan,
+    state: &State<'_>,
+    contact: &Pressure,
+) -> Result<(Loads, Stresses), EngineError> {
+    let [ground, x, y] = held(inside, contact.plane, base)?;
+    let more = spread(state, plan) * inside.area();
+    let center = inside.centroid();
+    // The column pushes down, and the ground, up.
+    let load = Loads {
+        shear: ground + more - state.column.n,
+        moment_x: state.column.mx + y + more * center[1],
+        moment_y: state.column.my - x - more * center[0],
+    };
+    let stresses = checked
+        .perimeter
+        .stresses(load, checked.depth, checked.moment_shares)?;
+    Ok((load, stresses))
 }
 
 /// Force of the ground on a part of the plan, and its first moments about the node along x

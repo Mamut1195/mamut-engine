@@ -440,6 +440,55 @@ fn a_spectrum_takes_every_combination_of_its_extremes() {
     );
 }
 
+/// Lifted base under a push along x and a vertical earthquake: the worst shear is with a
+/// vertical force between its extremes.
+#[test]
+fn a_spectrum_is_searched_between_its_extremes() {
+    let (middle, swing, tip) = (311e3, 89e3, 100e3);
+    let mut s = columns(UnitSystem::Si, &[([0.0; 2], [0.0, 0.0, -middle])]);
+    // The acceleration is 1 m/s² in every mode.
+    s.mass(101, [tip / (HEIGHT + THICK), 0.0, swing, 0.0, 0.0, 0.0]);
+    s.foundations(
+        json!({"footings": [footing(json!({"size": [1.0, 1.0], "weight": 0.0,
+        "strength": ["E"]}))]}),
+    );
+    s.concrete_design(json!({"footings": [{"footing": "F", "size": [0.2, 0.2],
+        "strength": ["E"], "shear_distances": [0.15, 0.15]}]}));
+    let spectra = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]].map(|direction| Spectrum {
+        direction,
+        points: vec![(0.0, 1.0), (9.0, 1.0)],
+        damping: 0.05,
+        residual_acceleration: 0.0,
+        minimum_base_shear: 0.0,
+        eccentricity: 0.0,
+        torsion_amplification: None,
+    });
+    let options = SpectrumOptions {
+        modes: 2,
+        spectra: spectra.to_vec(),
+        combinations: vec![SpectrumCombination {
+            id: "E".into(),
+            static_loads: vec![("P".into(), 1.0)],
+            spectrum_factor: 1.0,
+        }],
+        ..SpectrumOptions::default()
+    };
+    let results = s.response_spectrum(&options).unwrap();
+    // Triangle of pressure of length 3u: what is beyond a line 0.25 m from the pressed edge.
+    let shear = |n: f64| {
+        let u = 0.5 - tip / n;
+        let r = 0.25 / (3.0 * u);
+        n * if r < 1.0 { r * (2.0 - r) } else { 1.0 }
+    };
+    let ends = shear(middle - swing).max(shear(middle + swing));
+    let steps = (0..=10_000).map(|i| middle + swing * (f64::from(i) / 5e3 - 1.0));
+    let worst = steps.map(shear).fold(0.0, f64::max);
+    assert!(worst > 1.09 * ends);
+    let shears = &results.concrete_footings[0].shear;
+    let found = shears.iter().map(|s| s.force).fold(0.0, f64::max);
+    assert!((found / worst - 1.0).abs() < 1e-4, "{found} is not {worst}");
+}
+
 #[test]
 fn wrong_foundations_say_what_is_wrong() {
     let soil = json!([{"id": "g", "bearing": {"methods": ["hansen"], "cohesion": 1e4,

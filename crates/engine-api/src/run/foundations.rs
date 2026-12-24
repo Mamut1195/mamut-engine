@@ -6,17 +6,21 @@ use super::concrete_members::forces::{number, results};
 use super::concrete_members::Worst;
 use super::*;
 use crate::concrete_sections::within;
-use crate::foundations::{Footing, Options, Settlement, Soil};
+use crate::foundations::{Footing, Options, Settlement, Sliding as Base, Soil};
 use crate::input::Object;
 use engine_core::math;
 use engine_geo::bearing::{self, Case};
-use engine_geo::footing::{sliding, Contact, Friction, Load, Plan, Point, Pressure, SlidingInput};
+use engine_geo::footing::{
+    largest_in_box, sliding, Contact, Friction, Load, Plan, Point, Pressure, Sliding, SlidingInput,
+};
 use engine_geo::settlement::{self, Ground};
+use std::collections::btree_map::{BTreeMap, Entry};
 
 /// Horizontal forces under this part of the vertical one are what rounding leaves.
 const ROUNDING: f64 = 1e-9;
 
 /// What a column gives to its footing, and what the ground gives back.
+#[derive(Clone, Copy)]
 pub(super) struct State<'a> {
     pub from: &'a str,
     /// At the base and about the node.
@@ -35,27 +39,57 @@ impl State<'_> {
     fn normal(&self) -> f64 {
         self.column.n + self.weight - self.buoyancy
     }
+
+    /// Horizontal force on the ground without what rounding leaves, N.
+    fn push(&self) -> [f64; 2] {
+        let [x, y] = self.horizontal;
+        if math::hypot(x, y) > ROUNDING * self.normal().max(0.0) {
+            self.horizontal
+        } else {
+            [0.0; 2]
+        }
+    }
 }
 
 fn load(n: f64, mx: f64, my: f64, about: Point) -> Load {
     Load { n, mx, my, about }
 }
 
+/// Grows with the demand; infinite in a state that fails with no finite value.
+type Demand<'c> = dyn Fn(&State<'_>) -> Result<f64, EngineError> + 'c;
+
+/// Something to compare whose largest value may be between the extremes of a spectrum.
+pub(super) struct Check<'c> {
+    value: Box<Demand<'c>>,
+    /// Its largest value is at the extremes while the whole base touches the ground, because
+    /// the pressure is linear then.
+    linear: bool,
+}
+
+impl<'c> Check<'c> {
+    pub fn new(linear: bool, value: impl Fn(&State<'_>) -> Result<f64, EngineError> + 'c) -> Self {
+        Self {
+            value: Box::new(value),
+            linear,
+        }
+    }
+}
+
 /// Every state of a footing in some cases. The extremes of a spectrum do not act together, so
-/// each combination of those of the five forces is one. It is on the safe side while the whole
-/// base touches the ground, because the pressure is linear then.
+/// each combination of those of the five forces is one. Some checks are worse between them:
+/// each of `checks` adds the state where the search finds it largest, if it is not one of those.
 pub(super) fn states<'a>(
     document: &Value,
     options: &Options,
     footing: &Footing,
     plan: &Plan,
     names: &'a [String],
+    checks: &[Check<'_>],
 ) -> Result<Vec<State<'a>>, Failure> {
-    let axes = footing.axes()?;
-    let buoyancy = footing.water_pressure * plan.area();
     let mut states = Vec::new();
     for from in names {
         let weight = footing.weight * options.weight_factor(from);
+        let own = weight - footing.water_pressure * plan.area();
         let mut ends = Vec::with_capacity(2);
         for (case, _) in results(document, from)? {
             let mut nodes = case["nodes"].as_array().into_iter().flatten();
@@ -63,45 +97,82 @@ pub(super) fn states<'a>(
                 let text = format!("{from} has no reaction of node {}.", footing.node);
                 EngineError::new("ENG-E-0012", text)
             })?;
-            ends.push([0, 1, 2, 3, 4].map(|i| number(&node["reactions"][i])));
+            let reaction = |i: usize| number(&node["reactions"][i]);
+            // The footing takes the opposite of the reactions. The search wants the vertical
+            // force on the ground first.
+            let [fx, fy, mx, my] = [0, 1, 3, 4].map(|i| 0.0 - reaction(i));
+            ends.push([reaction(2) + own, fx, fy, mx, my]);
         }
-        let count = if ends.len() == 1 { 1 } else { 32 };
-        for v in 0..count {
-            // The footing takes the opposite of the reactions.
-            let given: [f64; 5] = std::array::from_fn(|k| 0.0 - ends[v >> k & 1][k]);
-            let turn = |v: [f64; 2]| [0, 1].map(|i| axes[i][0] * v[0] + axes[i][1] * v[1]);
-            let horizontal = turn([given[0], given[1]]);
-            let [mx, my] = turn([given[3], given[4]]);
-            let t = footing.thickness;
-            let column = load(
-                0.0 - given[2],
-                mx - t * horizontal[1],
-                my + t * horizontal[0],
-                [0.0; 2],
-            );
-            let [x, y] = footing.offset;
-            let own = weight - buoyancy;
-            let whole = load(
-                column.n + own,
-                column.mx - y * own,
-                column.my + x * own,
-                [0.0; 2],
-            );
-            let contact = match plan.contact(whole)? {
-                Contact::Pressed(pressure) => Some(pressure),
-                Contact::NoEquilibrium(_) => None,
-            };
-            states.push(State {
-                from,
-                column,
-                horizontal,
-                weight,
-                buoyancy,
-                contact,
-            });
+        let at = |forces| state(footing, plan, from, weight, forces);
+        let [one, other] = ends.as_slice() else {
+            for forces in ends {
+                states.push(at(forces)?);
+            }
+            continue;
+        };
+        let first = states.len();
+        for v in 0..32 {
+            states.push(at(std::array::from_fn(|k| ends[v >> k & 1][k]))?);
+        }
+        let whole = |s: &State<'_>| s.contact.is_some_and(|p| p.contact_fraction >= 1.0);
+        let linear = states[first..].iter().all(whole);
+        let min = std::array::from_fn(|k| one[k].min(other[k]));
+        let max = std::array::from_fn(|k| one[k].max(other[k]));
+        // Every search starts from the same points, and the contact takes most of the time.
+        let mut known = BTreeMap::new();
+        for check in checks.iter().filter(|c| !(linear && c.linear)) {
+            let found = largest_in_box(min, max, |forces| {
+                let state = match known.entry(forces.map(f64::to_bits)) {
+                    Entry::Occupied(entry) => *entry.into_mut(),
+                    Entry::Vacant(entry) => *entry.insert(at(forces)?),
+                };
+                (check.value)(&state)
+            })?;
+            if found.value > found.at_vertices {
+                states.push(at(found.at)?);
+            }
         }
     }
     Ok(states)
+}
+
+/// `forces` are the vertical one on the ground, and `Fx, Fy, Mx, My` of the column in the axes
+/// of the model.
+fn state<'a>(
+    footing: &Footing,
+    plan: &Plan,
+    from: &'a str,
+    weight: f64,
+    forces: [f64; 5],
+) -> Result<State<'a>, EngineError> {
+    let axes = footing.axes()?;
+    let buoyancy = footing.water_pressure * plan.area();
+    let own = weight - buoyancy;
+    let [normal, fx, fy, mx, my] = forces;
+    let turn = |v: [f64; 2]| [0, 1].map(|i| axes[i][0] * v[0] + axes[i][1] * v[1]);
+    let horizontal = turn([fx, fy]);
+    let [mx, my] = turn([mx, my]);
+    let t = footing.thickness;
+    let column = load(
+        normal - own,
+        mx - t * horizontal[1],
+        my + t * horizontal[0],
+        [0.0; 2],
+    );
+    let [x, y] = footing.offset;
+    let whole = load(normal, column.mx - y * own, column.my + x * own, [0.0; 2]);
+    let contact = match plan.contact(whole)? {
+        Contact::Pressed(pressure) => Some(pressure),
+        Contact::NoEquilibrium(_) => None,
+    };
+    Ok(State {
+        from,
+        column,
+        horizontal,
+        weight,
+        buoyancy,
+        contact,
+    })
 }
 
 /// Compares a demand with what resists it, unless there is none. False if nothing does.
@@ -129,8 +200,7 @@ pub(super) fn execute(
         let mut record = json!({"footing": footing.id});
         if !footing.strength.is_empty() {
             let plan = footing.plan()?;
-            let states = states(document, options, footing, &plan, &footing.strength)?;
-            stability(&mut record, options, footing, &plan, &states)?;
+            stability(&mut record, options, footing, &plan, document)?;
         }
         found.push(record);
     }
@@ -146,7 +216,7 @@ fn stability(
     options: &Options,
     footing: &Footing,
     plan: &Plan,
-    states: &[State<'_>],
+    document: &Value,
 ) -> Result<(), Failure> {
     let factors = options.factors();
     let soil = footing.soil(options)?;
@@ -156,9 +226,34 @@ fn stability(
         Some(Object(bearing)) => bearing.methods(footing.size[0].max(footing.size[1]))?,
         None => vec![],
     };
+    let base = soil.and_then(|s| s.sliding.as_ref()).map(|s| &s.0);
+    // The extremes of a spectrum are enough for the rest, which ENG-GEO-015 proves.
+    let mut checks = Vec::new();
+    if let Some(base) = base.filter(|b| b.adhesion > 0.0) {
+        checks.push(Check::new(true, move |state| {
+            let result = slide(footing, base, state)?;
+            Ok(share(result.demand, result.resistance))
+        }));
+    }
+    if let Some(soil) = soil {
+        for (name, method) in &methods {
+            checks.push(Check::new(false, move |state| {
+                if state.contact.is_none() {
+                    return Ok(f64::INFINITY);
+                }
+                let found = capacity(footing, soil, plan, state, method.as_ref()).map_err(
+                    within(format!("In footing {}, {}, {name}", footing.id, state.from)),
+                )?;
+                Ok(found.map_or(f64::INFINITY, |(pressure, area)| {
+                    share(state.normal(), pressure * area)
+                }))
+            }));
+        }
+    }
+    let states = states(document, options, footing, plan, &footing.strength, &checks)?;
     let mut capacities: Vec<Worst> = methods.iter().map(|_| Worst::default()).collect();
     let mut unstable: Vec<&str> = Vec::new();
-    for state in states {
+    for state in &states {
         let from = state.from;
         let center = footing.offset;
         let mut stands = state.contact.is_some();
@@ -196,21 +291,8 @@ fn stability(
             factors.uplift * uplift.resistance,
         );
         let normal = state.normal().max(0.0);
-        let [hx, hy] = state.horizontal;
-        let horizontal = if math::hypot(hx, hy) > ROUNDING * normal {
-            state.horizontal
-        } else {
-            [0.0; 2]
-        };
-        if let Some(Object(s)) = soil.and_then(|s| s.sliding.as_ref()) {
-            let result = sliding(&SlidingInput {
-                horizontal,
-                normal,
-                friction: Friction::Coefficient(s.friction),
-                adhesion: s.adhesion,
-                adhesion_area: state.contact.map_or(0.0, |p| p.contact_area),
-                passive: Some(footing.passive),
-            })?;
+        if let Some(base) = base {
+            let result = slide(footing, base, state)?;
             stands &= compare(
                 &mut slid,
                 from,
@@ -221,9 +303,7 @@ fn stability(
         if let (Some(soil), Some(_)) = (soil, &state.contact) {
             for ((name, method), worst) in methods.iter().zip(&mut capacities) {
                 let place = within(format!("In footing {}, {from}, {name}", footing.id));
-                match capacity(footing, soil, plan, state, horizontal, method.as_ref())
-                    .map_err(place)?
-                {
+                match capacity(footing, soil, plan, state, method.as_ref()).map_err(place)? {
                     Some((pressure, area)) => {
                         let resisted = factors.bearing * pressure * area;
                         worst.add(normal / resisted, || {
@@ -256,13 +336,34 @@ fn stability(
     Ok(())
 }
 
+/// A demand over what resists it, infinite if nothing does.
+fn share(demand: f64, resisted: f64) -> f64 {
+    if demand <= 0.0 {
+        0.0
+    } else if resisted > 0.0 {
+        demand / resisted
+    } else {
+        f64::INFINITY
+    }
+}
+
+fn slide(footing: &Footing, base: &Base, state: &State<'_>) -> Result<Sliding, EngineError> {
+    sliding(&SlidingInput {
+        horizontal: state.push(),
+        normal: state.normal().max(0.0),
+        friction: Friction::Coefficient(base.friction),
+        adhesion: base.adhesion,
+        adhesion_area: state.contact.map_or(0.0, |p| p.contact_area),
+        passive: Some(footing.passive),
+    })
+}
+
 /// Ultimate pressure on the effective area, and that area; `None` if the footing slides first.
 fn capacity(
     footing: &Footing,
     soil: &Soil,
     plan: &Plan,
     state: &State<'_>,
-    horizontal: [f64; 2],
     method: &dyn bearing::Method,
 ) -> Result<Option<(f64, f64)>, EngineError> {
     let absent = || EngineError::new("ENG-E-0012", "Validation missed the bearing of a soil.");
@@ -275,6 +376,7 @@ fn capacity(
     let normal = state.normal();
     let ground = data.soil(footing.overburden.ok_or_else(absent)?)?;
     let slides = normal * math::tan(ground.friction_angle) + area.area * ground.base_adhesion;
+    let horizontal = state.push();
     let inclined = math::hypot(horizontal[0], horizontal[1]);
     if inclined > slides && matches!(method.name(), "HansenGeneral" | "Vesic") {
         return Ok(None);
@@ -324,7 +426,7 @@ fn settle(
         for Object(footing) in &options.footings {
             let plan = footing.plan()?;
             let one = std::slice::from_ref(from);
-            let states = states(document, options, footing, &plan, one)?;
+            let states = states(document, options, footing, &plan, one, &[])?;
             let [state] = states.as_slice() else {
                 let text = format!(
                     "foundations: settlement needs forces that act together, and those of {from} do not."

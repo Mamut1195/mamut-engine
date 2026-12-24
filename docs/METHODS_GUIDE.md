@@ -1132,8 +1132,9 @@ worst case of each check:
 - `settlement` counts every footing at the center of each one, and `distortion` is the largest slope
   toward another. It needs all the bases at one level, with sides parallel to X and Y, and cases whose
   forces act together: a combination, but not the extremes of a spectrum.
-- With a spectrum, every combination of the extremes of the reactions counts. That is on the safe side
-  for the pressure and the bending while the whole base touches the ground; beyond that, it is not proven.
+- With a spectrum, every combination of the extremes of the reactions counts, as if they acted together.
+  When a check may be worse between them, such as the bearing capacity or the shear of a lifted base, the
+  engine searches there too. The search is not a bound; ENG-GEO-010 gives its measured error.
 - Footings do not change the stiffness of the supports. For that, use springs.
 
 `footings` in `concrete_design` compares their concrete, and `concrete_footings` has the results:
