@@ -526,15 +526,29 @@ def _execute(source: str, model: ModelLike, *, lang: str = "en",
     """Ejecuta el texto que devolvió _input, ya validado; model es el origen de stale."""
     if cancel is not None and not isinstance(cancel, CancelToken):
         raise checks.invalid("cancel debe ser CancelToken o None")
+    result: dict[str, Any] = {}
     document = _call(_native.run, source, progress=progress,
-                     cancel=cancel._token if cancel is not None else None, lang=lang)
+                     cancel=cancel._token if cancel is not None else None, lang=lang, into=result)
     # El motor emite JSON estricto conforme al schema que publica esta misma
     # biblioteca; from_json conserva la validación completa para otros orígenes.
-    data = cast(ResultsDocument, json.loads(document))
+    data = cast(ResultsDocument, result)
     if data["schema"] != "results/1" or data["input_sha256"] is None:
         raise InternalEngineError("el resultado no identifica el input ejecutado",
                                   code="ENG-E-0012")
     return Results(document, data, model, data["input_sha256"])
+
+
+def _execute_own(document: ModelDocument, cancel: CancelToken | None) -> Results:
+    """Ejecuta un documento que escribió Structure, sin validarlo antes en Python.
+
+    El motor comprueba lo mismo. Solo si algo falla se busca aquí la ruta del campo."""
+    try:
+        # El texto, inmutable, separa los resultados de los cambios posteriores en la estructura.
+        source = json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return _execute(source, source, cancel=cancel)
+    except (EngineError, TypeError, ValueError):
+        _input(document)
+        raise
 
 
 class PreparedLinear:

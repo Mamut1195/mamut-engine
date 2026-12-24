@@ -12,7 +12,7 @@ import sys
 from typing import Any, Iterable, Literal, Mapping, Sequence, cast
 import warnings
 
-from .facade import CancelToken, Model, Results, _execute, _input
+from .facade import CancelToken, Model, Results, _execute_own
 from .types import InputConcrete_design, InputDof, InputFoundations, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
@@ -568,9 +568,7 @@ class Structure:
         """Ejecuta una entrada de analyses con las opciones del esquema engine-input/1, en SI.
 
         Los demás métodos son atajos de este."""
-        # El texto, inmutable, separa los resultados de los cambios posteriores en la estructura.
-        source = _input(cast(ModelDocument, self._document(analysis)))
-        results = _execute(source, source, cancel=cancel)
+        results = _execute_own(cast(ModelDocument, self._document(analysis)), cancel)
         for diagnostic in results._data["diagnostics"]:
             if diagnostic["code"] in _SCALE_WARNINGS:
                 # Señala la línea de quien llama, también a través de los atajos.

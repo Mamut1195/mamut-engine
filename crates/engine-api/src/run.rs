@@ -185,7 +185,16 @@ pub(crate) struct Member {
 /// A failure discards all partial results; input_sha256 is null if RFC 8785
 /// parsing/fingerprinting with mamut-canon did not complete. Iterative methods
 /// check between steps/modes.
-pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Progress)) -> Outcome {
+pub fn run(input_json: &str, cancel: &CancelToken, progress: impl FnMut(Progress)) -> Outcome {
+    run_parsed(input_json, cancel, progress).0
+}
+
+/// [`run`], and its document as a value, for a caller that would parse the text again.
+pub fn run_parsed(
+    input_json: &str,
+    cancel: &CancelToken,
+    mut progress: impl FnMut(Progress),
+) -> (Outcome, Value) {
     let mut document = empty_document();
     let result = execute(input_json, cancel, &mut progress, &mut document);
     let status = match result {
@@ -233,12 +242,23 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
     };
     document["status"] = json!(status);
     // Value contains only serializable types and finite numbers from the domain.
-    match crate::json::canonical_value(document) {
-        Ok(document) => Outcome { status, document },
-        Err(_) => Outcome {
-            status: Status::InternalError,
-            document: internal_document(),
-        },
+    match crate::json::canonicalize(&mut document) {
+        Ok(text) => {
+            let outcome = Outcome {
+                status,
+                document: text,
+            };
+            (outcome, document)
+        }
+        Err(_) => {
+            let text = internal_document();
+            let document = serde_json::from_str(&text).unwrap_or(Value::Null);
+            let outcome = Outcome {
+                status: Status::InternalError,
+                document: text,
+            };
+            (outcome, document)
+        }
     }
 }
 

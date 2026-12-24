@@ -88,6 +88,7 @@ dependencies = [
  "engine-linalg",
  "engine-loads",
  "engine-model",
+ "json-canon",
  "mamut-canon",
  "mamut-workflow",
  "serde",

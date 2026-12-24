@@ -25,8 +25,9 @@ mod python {
     use engine_api::{ApiError, Status};
     use pyo3::exceptions::{PyException, PyTypeError};
     use pyo3::prelude::*;
-    use pyo3::types::{PyDict, PyList};
+    use pyo3::types::{PyDict, PyList, PyString};
     use serde_json::{json, Value};
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     pyo3::create_exception!(mamut_engine._native, EngineError, PyException);
@@ -51,6 +52,15 @@ mod python {
     }
 
     fn object(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
+        shared(py, value, &mut BTreeMap::new())
+    }
+
+    /// [`object`] with one Python string per distinct key, as `json.loads` does.
+    fn shared<'v>(
+        py: Python<'_>,
+        value: &'v Value,
+        keys: &mut BTreeMap<&'v str, Py<PyString>>,
+    ) -> PyResult<Py<PyAny>> {
         Ok(match value {
             Value::Null => py.None(),
             Value::Bool(v) => v.into_pyobject(py)?.to_owned().into_any().unbind(),
@@ -67,16 +77,19 @@ mod python {
                 }
             }
             Value::Array(values) => {
-                let list = PyList::empty(py);
-                for v in values {
-                    list.append(object(py, v)?)?;
-                }
-                list.into_any().unbind()
+                let items = values.iter().map(|v| shared(py, v, keys));
+                PyList::new(py, items.collect::<PyResult<Vec<_>>>()?)?
+                    .into_any()
+                    .unbind()
             }
             Value::Object(values) => {
                 let dict = PyDict::new(py);
                 for (key, v) in values {
-                    dict.set_item(key, object(py, v)?)?;
+                    let v = shared(py, v, keys)?;
+                    let key = keys
+                        .entry(key)
+                        .or_insert_with(|| PyString::new(py, key).unbind());
+                    dict.set_item(&*key, v)?;
                 }
                 dict.into_any().unbind()
             }
@@ -265,13 +278,15 @@ mod python {
     }
 
     /// Runs without the GIL; delivers accumulated progress after leaving the engine.
-    #[pyfunction(signature = (input_json, progress=None, cancel=None, lang=None))]
+    /// `into` receives the members of the returned document, already as Python objects.
+    #[pyfunction(signature = (input_json, progress=None, cancel=None, lang=None, into=None))]
     fn run(
         py: Python<'_>,
         input_json: &str,
         progress: Option<Py<PyAny>>,
         cancel: Option<PyRef<'_, CancelToken>>,
         lang: Option<&str>,
+        into: Option<Bound<'_, PyDict>>,
     ) -> PyResult<String> {
         guarded(py, || {
             let lang = language(py, lang)?;
@@ -283,9 +298,9 @@ mod python {
             }
             let token = cancel.map(|c| Arc::clone(&c.inner)).unwrap_or_default();
             let collect = progress.is_some();
-            let (result, events) = py.detach(|| {
+            let ((result, mut value), events) = py.detach(|| {
                 let mut events = Vec::new();
-                let result = engine_api::run(input_json, &token, |event| {
+                let result = engine_api::run_parsed(input_json, &token, |event| {
                     if collect {
                         events.push(event);
                     }
@@ -304,7 +319,14 @@ mod python {
                     }
                 }
             }
-            result
+            let document = result?;
+            if let Some(into) = into {
+                if lang != engine_api::Lang::En {
+                    value = parse_output(py, &document)?;
+                }
+                into.update(object(py, &value)?.bind(py).cast::<PyDict>()?.as_mapping())?;
+            }
+            Ok(document)
         })
     }
 

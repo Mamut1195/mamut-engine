@@ -64,8 +64,8 @@ pub use results::{
     TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallSway,
 };
 pub use run::{
-    exit_code, run, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome, PreparedLinear,
-    Status,
+    exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
+    PreparedLinear, Status,
 };
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
@@ -307,8 +307,10 @@ pub fn input_sha256(input_json: &str) -> Result<String, ApiError> {
 }
 
 fn fingerprint_value(value: &Value) -> Result<String, ApiError> {
-    mamut_canon::fingerprint_value(value)
-        .map(|fingerprint| fingerprint.value)
+    // mamut_canon first copies the value to write its numbers as binary64. `json::parse` only
+    // lets through integers that already print the same, so the bytes are those without a copy.
+    json_canon::to_vec(value)
+        .map(|bytes| mamut_canon::sha256_hex(&bytes))
         .map_err(|e| ApiError::InvalidInput(format!("RFC 8785 fingerprint: {e}")))
 }
 

@@ -3,9 +3,14 @@ use crate::ApiError;
 use engine_contracts::MemberLoad;
 use engine_core::{Dim, Dof, MemberId, NodeId};
 use engine_model as domain;
-use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+use serde::de::{
+    self, value::MapAccessDeserializer, DeserializeOwned, MapAccess, SeqAccess, Visitor,
+};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::fmt;
+use std::marker::PhantomData;
 
 // Serde accepts positional structs as arrays; the contract requires JSON objects.
 pub(crate) struct Object<T>(pub T);
@@ -19,6 +24,66 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Object<T> {
         serde_json::from_value(value)
             .map(Self)
             .map_err(serde::de::Error::custom)
+    }
+}
+
+/// Reads an [`Object`] where it is, without copying it first: for the long lists of the model.
+/// Not inside an enum with a tag, where serde would also take the number of a variant.
+fn direct<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Object<T>, D::Error> {
+    d.deserialize_any(ObjectVisitor(PhantomData)).map(Object)
+}
+
+/// [`direct`] for each object of a list.
+fn direct_list<'de, T: DeserializeOwned, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<Object<T>>, D::Error> {
+    struct Item<T>(Object<T>);
+    impl<'de, T: DeserializeOwned> Deserialize<'de> for Item<T> {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            direct(d).map(Self)
+        }
+    }
+    let items = Vec::<Item<T>>::deserialize(d)?;
+    Ok(items.into_iter().map(|Item(object)| object).collect())
+}
+
+struct ObjectVisitor<T>(PhantomData<T>);
+
+impl<T> ObjectVisitor<T> {
+    fn refuse<E: de::Error>() -> Result<T, E> {
+        Err(E::custom("A JSON object is required"))
+    }
+}
+
+impl<'de, T: DeserializeOwned> Visitor<'de> for ObjectVisitor<T> {
+    type Value = T;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON object")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+        T::deserialize(MapAccessDeserializer::new(map))
+    }
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<T, E> {
+        Self::refuse()
+    }
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<T, E> {
+        Self::refuse()
+    }
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<T, E> {
+        Self::refuse()
+    }
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<T, E> {
+        Self::refuse()
+    }
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<T, E> {
+        Self::refuse()
+    }
+    fn visit_unit<E: de::Error>(self) -> Result<T, E> {
+        Self::refuse()
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, _: A) -> Result<T, A::Error> {
+        Self::refuse()
     }
 }
 
@@ -45,7 +110,9 @@ struct Input {
     _schema: String,
     #[serde(rename = "units")]
     _units: Units,
+    #[serde(deserialize_with = "direct")]
     model: Object<Model>,
+    #[serde(deserialize_with = "direct_list")]
     cases: Vec<Object<Case>>,
     combinations: Vec<Object<Combination>>,
     analyses: Vec<Object<Analysis>>,
@@ -88,7 +155,9 @@ struct Options {
 struct Model {
     #[serde(rename = "axes")]
     _axes: Axes,
+    #[serde(deserialize_with = "direct_list")]
     nodes: Vec<Object<Node>>,
+    #[serde(deserialize_with = "direct_list")]
     members: Vec<Object<Member>>,
     sections: Vec<Object<Section>>,
     laws: Vec<Object<Law>>,
@@ -213,6 +282,7 @@ impl DofValue {
 #[serde(deny_unknown_fields)]
 struct Load {
     node: u32,
+    #[serde(deserialize_with = "direct_list")]
     values: Vec<Object<DofValue>>,
 }
 
@@ -220,8 +290,9 @@ struct Load {
 #[serde(deny_unknown_fields)]
 struct Case {
     name: String,
+    #[serde(deserialize_with = "direct_list")]
     loads: Vec<Object<Load>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "direct_list")]
     member_loads: Vec<Object<UniformLoad>>,
     #[serde(default)]
     member_trapezoidal_loads: Vec<Object<TrapezoidalLoad>>,
@@ -260,6 +331,7 @@ struct Combination {
 struct Mass {
     id: String,
     node: u32,
+    #[serde(deserialize_with = "direct_list")]
     values: Vec<Object<DofValue>>,
 }
 
@@ -388,7 +460,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         }
     }
     let Object(mut input): Object<Input> =
-        serde_json::from_value(value).map_err(|e| ApiError::InvalidInput(e.to_string()))?;
+        direct(value).map_err(|e: serde_json::Error| ApiError::InvalidInput(e.to_string()))?;
     let Object(mut source) = input.model;
     let mut fibers = BTreeMap::new();
     for Object(section) in &mut source.sections {

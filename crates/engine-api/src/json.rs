@@ -74,6 +74,11 @@ pub(crate) fn canonical(input: &str) -> Result<String, ApiError> {
 }
 
 pub(crate) fn canonical_value(mut value: Value) -> Result<String, ApiError> {
+    canonicalize(&mut value)
+}
+
+/// Canonical text of `value`, which keeps the same order and zeros as the text.
+pub(crate) fn canonicalize(value: &mut Value) -> Result<String, ApiError> {
     // Explicit ordering even if another interface enables serde_json preserve_order.
     fn sort(value: &mut Value) {
         match value {
@@ -90,6 +95,6 @@ pub(crate) fn canonical_value(mut value: Value) -> Result<String, ApiError> {
             _ => {}
         }
     }
-    sort(&mut value);
-    serde_json::to_string(&value).map_err(|e| ApiError::InvalidInput(e.to_string()))
+    sort(value);
+    serde_json::to_string(value).map_err(|e| ApiError::InvalidInput(e.to_string()))
 }

@@ -36,8 +36,11 @@ def run(
     progress: Callable[[dict[str, Any]], object] | None = None,
     cancel: CancelToken | None = None,
     lang: str | None = None,
+    into: dict[str, Any] | None = None,
 ) -> str:
-    """JSON canónico results/1. Callback diferido, ejecutado con GIL al terminar."""
+    """JSON canónico results/1. Callback diferido, ejecutado con GIL al terminar.
+
+    into recibe los campos de ese mismo documento, sin volver a leer el texto."""
     ...
 
 class PreparedLinear:

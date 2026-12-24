@@ -251,3 +251,19 @@ Verification in this implementation session, offline locked Cargo, Windows:
 - Las cerchas admiten G y no la usan; sus matrices no cambian.
 - Terceros copiados: ninguno. Oráculos externos: ninguno.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
+
+## MAM-1055 · menos copias entre Python y el motor · 2026-12-25
+
+- `run_parsed` devuelve el documento también como valor. La fachada de Python lo recibe
+  como objetos y ya no lee el texto por segunda vez.
+- La huella se calcula sin copiar antes el documento, con `json-canon`, que ya usaba
+  `mamut-canon`. `engine-api` la declara ahora de forma directa: cambia una línea de
+  `Cargo.lock` y ninguna crate de `vendor-crates/`.
+- Las listas largas del modelo se leen sin copia. No se hace dentro de un enum con
+  etiqueta: allí serde aceptaría un número en lugar del nombre de la variante.
+- El motor valida lo que escribe `Structure`. Python solo lo revisa si algo falla, para
+  dar la ruta del campo.
+- Comprobado contra la versión anterior: 5 400 documentos alterados dan el mismo texto,
+  error y huella; en 112 ejecuciones de los fixtures, los objetos de Python son los del texto.
+- Terceros copiados: ninguno. Oráculos externos: ninguno.
+- Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."

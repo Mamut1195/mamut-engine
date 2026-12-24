@@ -180,3 +180,36 @@ fn mistakes_say_where_they_are() {
     structure["cases"] = json!([{"name": "dead", "loads": []}]);
     rejected(&structure, "ENG-E-0010", "empty structural model");
 }
+
+/// The name of a shape or a curve is text: its position in the list of names is an error.
+#[test]
+fn a_number_does_not_name_a_kind() {
+    fn numbered(value: &Value, found: &mut Vec<String>, path: String) {
+        if let Some(object) = value.as_object() {
+            for (key, child) in object {
+                let path = format!("{path}/{key}");
+                if key == "kind" {
+                    found.push(path.clone());
+                }
+                numbered(child, found, path);
+            }
+        }
+        for (i, child) in value.as_array().into_iter().flatten().enumerate() {
+            numbered(child, found, format!("{path}/{i}"));
+        }
+    }
+    let mut kinds = Vec::new();
+    numbered(&input(), &mut kinds, String::new());
+    assert!(!kinds.is_empty());
+    for path in kinds {
+        let mut changed = input();
+        *changed.pointer_mut(&path).unwrap() = json!(0);
+        let outcome = run(&changed.to_string(), &CancelToken::new(), |_| {});
+        assert_eq!(outcome.status, Status::Invalid, "{path}");
+        assert!(
+            outcome.document.contains("integer `0`"),
+            "{path}: {}",
+            outcome.document
+        );
+    }
+}

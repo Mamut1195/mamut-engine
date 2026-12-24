@@ -46,6 +46,8 @@ for build in one two; do
            "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo-home"
            "--remap-path-prefix=$scratch/$build=build")
     encoded=$(printf '%s\037' "${flags[@]}")
+    # Whole-program optimization: same results, about 8 % less time, slower to build.
+    CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
     CARGO_ENCODED_RUSTFLAGS=${encoded%$'\037'} \
         "$maturin" build --release --offline --locked --strip \
         --manifest-path bindings/python/Cargo.toml --interpreter "$python" \
