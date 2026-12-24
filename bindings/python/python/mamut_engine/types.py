@@ -2043,6 +2043,7 @@ class InputSlab_design(InputSlab_designRequired, total=False):
     across: list[float]
     up: list[float]
     sections: list[str]
+    shear_tension: bool
     centers: bool
     service: list[str]
     columns: list[InputSlab_column]

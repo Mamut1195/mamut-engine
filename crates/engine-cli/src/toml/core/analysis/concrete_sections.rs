@@ -102,6 +102,7 @@ const DESIGN: &[Field] = &[
             may("up", Numbers),
             need("strength", Texts),
             may("sections", Texts),
+            may("shear_tension", Flag),
             may("centers", Flag),
             may("service", Texts),
             may(

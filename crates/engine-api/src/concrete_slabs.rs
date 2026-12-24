@@ -40,6 +40,9 @@ pub(crate) struct Slab {
     /// have any width.
     #[serde(default, deserialize_with = "optional")]
     sections: Option<[String; 2]>,
+    /// Adds to the bars the tension that the struts of shear give them, in `strength`.
+    #[serde(default)]
+    pub shear_tension: bool,
     /// Takes only the center of each shell, not its corners.
     #[serde(default)]
     pub centers: bool,
@@ -425,9 +428,14 @@ impl Slab {
                 punching.perimeters(e, self, column).map_err(place)?;
             }
         }
+        let sections = self.sections(options)?;
+        let sheared = |sections: &[&Input; 2]| sections.iter().all(|s| s.shear.is_some());
+        if self.shear_tension && !sections.as_ref().is_some_and(sheared) {
+            return Err(invalid("`shear_tension` needs `sections` with `shear`."));
+        }
         self.spots(e)?;
         let panels = self.panels(e)?;
-        for section in self.sections(options)?.into_iter().flatten() {
+        for section in sections.into_iter().flatten() {
             let choice = Choice {
                 bars: vec![0; section.bar_options().len()],
                 stirrups: 0,

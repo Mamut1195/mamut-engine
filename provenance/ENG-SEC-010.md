@@ -73,3 +73,16 @@ Con tracción, `R` de una cara puede ser negativo: barras cerca de la otra cara,
 - La losa debe poder girar lo suficiente para que las barras se repartan el momento. La armadura mínima que lo asegura la pone cada norma.
 - El momento sobre una columna crece al afinar la malla: sin `bands` no tiene un valor propio. El ancho lo pone cada norma.
 - El punzonamiento no descuenta la carga dentro del perímetro, y pide que el contorno de la losa no se toque a sí mismo.
+
+## Tracción del cortante en las barras
+
+Con `shear_tension`, el cortante total `v = √(v₁² + v₂²)` de cada punto se lleva a la celosía de la sección,
+que pide una tracción `(v − v_c)·cot θ` por metro a media altura, la misma regla de vigas y muros (`ENG-SEC-005`). Cada
+dirección de barras toma la parte `vᵢ/v`; si las barras no son perpendiculares, cada una toma toda, del lado seguro.
+El aporte `v_c` del hormigón se descuenta del cortante total y no de cada componente: descontarlo dos veces
+dejaría la tracción por debajo de la real. Los estribos se eligen antes que las barras y no dependen de ellas, así que la
+tracción se conoce antes de elegirlas. Con `plain` no hay celosía y no se suma nada. En las franjas sobre columnas
+tampoco, porque allí la losa punzona.
+
+Prueba: un voladizo con cortante da el mismo uso que otro sin esta opción y con esa tracción aplicada en su plano, y con
+las barras giradas la tracción se reparte 0,6 y 0,8.

@@ -430,6 +430,43 @@ fn shear_and_service_of_a_cantilever() {
 }
 
 #[test]
+fn shear_pulls_the_bars_as_a_force_in_the_plane() {
+    // Per meter, 20 kN of shear and 10 kN of concrete: the struts pull (20 − 10)·2 = 20 kN.
+    let (vertical, pulled) = ([0.0, 0.0, -20e3], [20e3, 0.0, -20e3]);
+    let mut design = cantilever_design(json!({"shear_tension": true}));
+    let section = &mut design["sections"][0];
+    section["webs"] = json!([{"id": "w", "width": 0.5, "lever_arm": 0.14, "concrete": 5e3,
+        "strut_stress": 9e6, "strut_cot": 2.0,
+        "stirrups": {"area": 5e-5, "legs": 2, "spacing": 0.1, "strength": 4e8}}]);
+    section["shear"] = json!({"z": "w"});
+    let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-6, "{a} is not {b}");
+    let mut s = cantilever(&[("all", vertical)]);
+    let with = solve(&mut s, design.clone()).concrete_slabs[0].clone();
+    design["slabs"][0]["shear_tension"] = json!(false);
+    let without = solve(&mut s, design.clone()).concrete_slabs[0].clone();
+    let same = solve(&mut cantilever(&[("all", pulled)]), design.clone());
+    let use_of = |slab: &ConcreteSlab| slab.strength.as_ref().unwrap().utilization;
+    near(use_of(&with), use_of(&same.concrete_slabs[0]));
+    assert!(use_of(&with) > 1.01 * use_of(&without));
+
+    // Bars at an angle share it as the shear does.
+    design["slabs"][0]["shear_tension"] = json!(true);
+    design["slabs"][0]["along"] = json!([0.6, 0.8, 0.0]);
+    let found = solve(&mut s, design.clone());
+    let [along, across] = found.concrete_slabs[0].strength.as_ref().unwrap().tension;
+    near(along, 0.6 * 20e3);
+    near(across, 0.8 * 20e3);
+
+    design["sections"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("shear");
+    s.concrete_design(design);
+    let error = s.static_linear().unwrap_err().to_string();
+    assert!(error.contains("`shear_tension` needs `sections` with `shear`"));
+}
+
+#[test]
 fn bars_of_one_face_resist_tension_with_the_bending_that_stretches_them() {
     // 60 kN pull 12 cm² of bars at 6 cm over mid depth: alone, the bottom would need bars.
     let mut s = cantilever(&[("all", [180e3, 0.0, -10e3])]);

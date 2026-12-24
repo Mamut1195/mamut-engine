@@ -41,12 +41,13 @@ pub(super) fn execute(
     let mut found = Vec::with_capacity(options.slabs.len());
     for Object(slab) in &options.slabs {
         let spots = slab.spots(e)?;
-        let run = Run {
+        let mut run = Run {
             e,
             slab,
             spots: &spots,
             document,
             cancel,
+            webs: None,
         };
         let mut record = run.compare(options, unchecked)?;
         if slab.columns.iter().any(|c| c.0.punching.is_some()) {
@@ -92,36 +93,56 @@ struct Resisted {
     shear: Option<[f64; 2]>,
 }
 
+/// Which results load the slab.
+#[derive(Clone, Copy)]
+enum Load {
+    Strength,
+    Service,
+}
+
 struct Run<'a, 'd> {
     e: &'a input::Execution,
     slab: &'a Slab,
     spots: &'a [Spot<'a>],
     document: &'d Value,
     cancel: &'d CancelToken,
+    /// Sections with the stirrups whose struts pull the bars in [`Load::Strength`].
+    webs: Option<[Built; 2]>,
 }
 
 impl<'a> Run<'a, '_> {
-    fn compare(&self, options: &Options, unchecked: &mut Vec<Unchecked>) -> Result<Value, Failure> {
+    fn compare(
+        &mut self,
+        options: &Options,
+        unchecked: &mut Vec<Unchecked>,
+    ) -> Result<Value, Failure> {
         let slab = self.slab;
-        let least = self.least(&slab.strength)?;
+        let mut least = self.least(Load::Strength)?;
         let mut pulled: Most<'_> = None;
         let mut sheared: Most<'_> = None;
-        self.visit(&slab.strength, |s| {
+        self.visit(Load::Strength, |s| {
             for tension in least.clean(s.demand).tension {
                 take(&mut pulled, tension, s.point);
             }
             take(&mut sheared, math::hypot(s.shear[0], s.shear[1]), s.point);
             Ok(())
         })?;
-        let mut fronts = self.fronts(&slab.strength, least, Sharing::Least)?;
-        let service_least = self.least(&slab.service)?;
-        let in_service = self.fronts(&slab.service, service_least, Sharing::Least)?;
+        let sections = slab.sections(options)?;
+        let shear = sheared.map_or(0.0, |(v, _)| v);
+        if let (Some(sections), true) = (&sections, slab.shear_tension) {
+            let [first, second] = sections.map(|s| self.stirrups(options, s, shear));
+            self.webs = Some([first?, second?]);
+            least = self.least(Load::Strength)?;
+        }
+        let mut fronts = self.fronts(Load::Strength, least, Sharing::Least)?;
+        let service_least = self.least(Load::Service)?;
+        let in_service = self.fronts(Load::Service, service_least, Sharing::Least)?;
         let mut record = json!({"slab": slab.id});
         if let Some((force, point)) = pulled {
             record["tension"] = point.record();
             record["tension"]["force"] = json!(force);
         }
-        let Some(sections) = slab.sections(options)? else {
+        let Some(sections) = sections else {
             record["required"] = json!(required(&fronts, None));
             if let Some((force, point)) = sheared {
                 record["shear"] = point.record();
@@ -129,7 +150,6 @@ impl<'a> Run<'a, '_> {
             }
             return Ok(record);
         };
-        let shear = sheared.map_or(0.0, |(v, _)| v);
         // With the area of their bars, or infinity if they are not enough.
         let take = |fronts: &Fronts<'_>| -> Result<(Vec<Chosen>, f64), Failure> {
             let mut taken = Vec::with_capacity(2);
@@ -149,7 +169,7 @@ impl<'a> Run<'a, '_> {
         };
         let (mut taken, steel) = take(&fronts)?;
         if fronts.iter().any(stretched) {
-            let apart = self.fronts(&slab.strength, least, Sharing::Apart)?;
+            let apart = self.fronts(Load::Strength, least, Sharing::Apart)?;
             let (other, less) = take(&apart)?;
             if less < steel {
                 (fronts, taken) = (apart, other);
@@ -202,9 +222,13 @@ impl<'a> Run<'a, '_> {
 
     fn visit(
         &self,
-        names: &'a [String],
-        each: impl FnMut(Sample<'a>) -> Result<(), EngineError>,
+        load: Load,
+        mut each: impl FnMut(Sample<'a>) -> Result<(), EngineError>,
     ) -> Result<(), Failure> {
+        let (names, webs) = match load {
+            Load::Strength => (&self.slab.strength, self.webs.as_ref()),
+            Load::Service => (&self.slab.service, None),
+        };
         visit(
             self.e,
             self.slab,
@@ -212,14 +236,48 @@ impl<'a> Run<'a, '_> {
             names,
             self.document,
             self.cancel,
-            each,
+            |mut s| {
+                if let Some(webs) = webs {
+                    let added = self.shear_tension(webs, s.shear)?;
+                    s.demand.tension = [0, 1].map(|i| s.demand.tension[i] + added[i]);
+                }
+                each(s)
+            },
         )
     }
 
+    /// Tension per width that the struts of shear give to the bars of each direction. The
+    /// truss follows the whole shear, whose direction shares its tension.
+    fn shear_tension(&self, webs: &[Built; 2], shear: [f64; 2]) -> Result<[f64; 2], EngineError> {
+        let whole = math::hypot(shear[0], shear[1]);
+        let mut tension = [0.0; 2];
+        for ((tension, parts), own) in tension.iter_mut().zip(webs).zip(shear) {
+            if let (Some(web), true) = (&parts.shear, whole > 0.0) {
+                let width = width(parts);
+                let pull = web.usage([0.0, whole * width], 0.0)?.longitudinal / width;
+                // Bars that are not normal to each other have no such share: each takes all.
+                let share = if self.slab.is_skew() {
+                    1.0
+                } else {
+                    own / whole
+                };
+                *tension = pull * share;
+            }
+        }
+        Ok(tension)
+    }
+
+    /// A section with the stirrups that the largest shear needs, which do not depend on its
+    /// bars.
+    fn stirrups(&self, options: &Options, section: &Input, shear: f64) -> Result<Built, Failure> {
+        let resists = |parts: &Built| resists_shear(parts, shear);
+        Ok(choose(options, section, self.cancel, resists, |_| Ok(true))?.parts)
+    }
+
     /// Rounding of the forces beside the largest ones.
-    fn least(&self, names: &'a [String]) -> Result<Least, Failure> {
+    fn least(&self, load: Load) -> Result<Least, Failure> {
         let (mut moment, mut tension) = (0.0_f64, 0.0_f64);
-        self.visit(names, |s| {
+        self.visit(load, |s| {
             let m = s.demand.moments;
             moment = [m.x, m.y, m.xy].iter().fold(moment, |a, v| a.max(v.abs()));
             tension = s.demand.tension.iter().fold(tension, |a, v| a.max(*v));
@@ -236,16 +294,10 @@ impl<'a> Run<'a, '_> {
         })
     }
 
-    /// The pairs that can govern each face of the bars in each direction, in the cases of
-    /// `names`.
-    fn fronts(
-        &self,
-        names: &'a [String],
-        least: Least,
-        sharing: Sharing,
-    ) -> Result<Fronts<'a>, Failure> {
+    /// The pairs that can govern each face of the bars in each direction.
+    fn fronts(&self, load: Load, least: Least, sharing: Sharing) -> Result<Fronts<'a>, Failure> {
         let mut fronts = Fronts::default();
-        self.visit(names, |s| {
+        self.visit(load, |s| {
             let demand = least.clean(s.demand);
             let needs = needs(&s, &demand, sharing)?;
             for i in directions(s.only) {
@@ -285,7 +337,7 @@ impl<'a> Run<'a, '_> {
             options,
             section,
             self.cancel,
-            |parts| Ok(shear_strength(parts)?.is_none_or(|strength| shear <= strength)),
+            |parts| resists_shear(parts, shear),
             |parts| {
                 if !bends(parts, strength)? {
                     return Ok(false);
@@ -309,7 +361,7 @@ impl<'a> Run<'a, '_> {
     ) -> Result<(), Failure> {
         let mut worst: Option<(f64, Value)> = None;
         let mut sheared: Option<(f64, f64, Point<'_>)> = None;
-        self.visit(&self.slab.strength, |s| {
+        self.visit(Load::Strength, |s| {
             let demand = least.clean(s.demand);
             let needs = needs(&s, &demand, Sharing::Least)?;
             let most = worst.as_ref().map_or(0.0, |(most, _)| *most);
@@ -405,6 +457,10 @@ fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> {
     };
     let whole = shear.strength(1)?;
     Ok(whole.map(|whole| whole / width(parts)))
+}
+
+fn resists_shear(parts: &Built, shear: f64) -> Result<bool, EngineError> {
+    Ok(shear_strength(parts)?.is_none_or(|strength| shear <= strength))
 }
 
 /// Use of the bars at a point.

@@ -1029,6 +1029,10 @@ over strength, and one set of bar forces that balances it, with the use of the n
   moment that this tension leaves. `tension` has the largest one. Compression counts as zero.
 - `shear` in a section, with `plain.z` or a web along z, gives the strength to the shear of the
   slab. `concrete_slabs` has in `shear` where it is closest to it. Without it, the engine warns.
+- `shear_tension = true` adds to the bars the tension of the struts of shear, as in members and walls.
+  The shear at each point goes with its direction to the bars of both. With `plain` there is no truss and it adds
+  nothing. In the bands of a column it counts no shear, since the slab punches there. Many codes ask for no more
+  steel than the largest moment does: there, leave it out and extend the bars.
 - `service` names the cases for `concrete_stress`, `steel_stress`, and `crack_width`, with the
   `service` of the sections. The bars of each direction take their moment with the torsion.
 - Without `centers` it takes the center and the corners of each shell. The moment over a column
