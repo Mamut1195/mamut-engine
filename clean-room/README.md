@@ -31,13 +31,14 @@ validador: `bash clean-room/tests/run.sh`.
 
 ## Salidas de oráculos (cierra #173 N2)
 
-**La regla es CLEAN_ROOM.md §5.1** (opción A): las salidas de OpenSees, Frame3DD y Stabileo
-viven solo en `results/` de mamut-engine-oracles, y solo las leen Q2 (operador) y J4; J2, J0 y
-las sesiones autoras no ven los valores. Esta sección solo describe el chequeo; si difiere de
-§5.1, manda §5.1.
+**La regla es CLEAN_ROOM.md §5.1**: se pueden ejecutar OpenSees, Frame3DD, Stabileo y otros
+programas abiertos, y sus modelos y resultados viven solo en
+`bindings/python/notebooks/comparacion/`. Esa carpeta queda exenta de las comprobaciones de esta
+sección y de la lista de identificadores; las rutas prohibidas (código fuente) siguen
+comprobándose. Esta sección solo describe el chequeo; si difiere de §5.1, manda §5.1.
 
-Regla propia del chequeo (no está en §5.1): en este repo, de una corrida de oráculo solo puede
-quedar "humo ok" más un puntero a mamut-engine-oracles; nada de entradas ni salidas.
+En el resto del repo no pueden quedar entradas ni salidas de esos programas. Así no llegan por
+descuido a los fixtures, a las bitácoras ni al motor.
 
 `check.sh` revisa las rutas agregadas o modificadas del PR (archivo completo).
 `bash clean-room/check.sh --all` barre todo el árbol rastreado solo con esta regla.

@@ -11,9 +11,7 @@ To ensure that every line of the engine can be traced to a permitted source (boo
 
 ## 2. Golden rule
 
-Anyone writing engine code or specifications **must not open** the source code of OpenSees, Frame3DD, Stabileo or any derivative. OpenSees, Frame3DD and Stabileo are only **run** as black boxes (models in, numbers out), internally, from the private sibling repository `mamut-engine-oracles`, under §5.1 and §8.
-
-Q2 assumes the **oracle operator** role in §3 under option A of §5.1: Q2 does not specify or implement methods or write Engine fixtures; J4 audits. The permanent bar resulting from viewing reports or outputs (§5.1) takes precedence over any role change or clean session provided for in §3.
+Anyone writing engine code or specifications **must not open** the source code of OpenSees, Frame3DD, Stabileo or any derivative. Anyone may **run** those programs, and other open-source ones, to compare results and times (models in, numbers out), under §5.1 and §8. Seeing their results does not bar anyone from writing engine code.
 
 ## 3. Roles
 
@@ -21,10 +19,10 @@ Q2 assumes the **oracle operator** role in §3 under option A of §5.1: Q2 does 
 |---|---|---|---|
 | **Specifier** (person or AI) | Permitted sources (§4), Rust contracts | Code of OpenSees, Frame3DD, Stabileo and the paths in §5 | Writes the method specification (equations and citations) and the benchmark fixtures |
 | **Implementer** (person or AI) | Rust contract, method specification, method template, fixtures, log | The same as the specifier, and other FEM engines without permissive licensing | Implements in Rust and makes conformance checks and benchmarks pass |
-| **Oracle operator** (internal) | Sibling repository, OpenSees and Frame3DD binaries, OpenSees and Frame3DD user manuals for building the model, Stabileo (npm/WASM package run in the harness) and its API documentation | OpenSees, Frame3DD and Stabileo source code. Does not write engine code or fixtures | Runs OpenSees, Frame3DD and Stabileo as black boxes and compares with our CLI; results only in the sibling repository |
+| **Comparison operator** (person or AI) | The installed programs, their user manuals and API documentation, and their results | The source code of those programs | Runs other programs as black boxes and compares them with the engine, under §5.1 |
 | **Auditor** | Everything, only for comparison | — | Runs code similarity checks and reviews logs. Never writes engine code or tells the implementer “how OpenSees does it” |
 
-The same person or session must not combine the oracle operator or auditor roles with the specifier or implementer roles for the same method. Anyone who has viewed prohibited code or paths (§5) must not write specifications, fixtures or code for any method; they may only act as an auditor or oracle operator. Moving from auditor to specifier requires a new, clean session, recorded in the log.
+The comparison operator may also be the specifier or implementer. The same person or session must not combine the auditor role with the specifier or implementer roles for the same method. Anyone who has viewed prohibited code or paths (§5) must not write specifications, fixtures or code for any method; they may only act as an auditor or comparison operator. Moving from auditor to specifier requires a new, clean session, recorded in the log.
 
 ## 4. Permitted sources
 
@@ -41,37 +39,37 @@ The same person or session must not combine the oracle operator or auditor roles
 
 ## 5. Prohibited sources and paths (must not be opened)
 
+This section is about **source code**. Installing and running these programs, and reading their user manuals to build models, is permitted under §5.1.
+
 - The `OpenSees/OpenSees` repository, its forks and derivatives (Xara, OpenSeesPy, Tessera, `openseesjs`…), its developer wiki and source code fragments in forums.
-- Frame3DD source code: it must not be opened or read; only running its external binary is permitted under §5.1.
-- `lambdaclass/stabileo` (crate `dedaliano-engine`) and `node_modules/stabileo-*`: opening or reading their code, including the contents of `node_modules/stabileo-*`, remains prohibited. Installing and running Stabileo in the dedicated harness in the private repository `mamut-engine-oracles` is permitted under §5.1.
+- Frame3DD source code.
+- `lambdaclass/stabileo` (crate `dedaliano-engine`) and the contents of `node_modules/stabileo-*`.
 - Within MAMUT: `mamut-structures/src/stabileo-adapter`, `motor-fem/engine`, `/workspace/opensees-web/spike/` and the part of `motor-geo` that uses groundhog.
 - Other engines with GPL, LGPL, AGPL or unknown licenses, or no license (CalculiX, code_aster, OOFEM, carapace, anaStruct). Kratos only with approval.
 - Numerical linear algebra libraries whose code must not be consulted or copied: LAPACK, Eigen, faer and nalgebra (prose/theory only; dependencies are governed by ENG-GOV-005).
-- The OpenSees command manual **as a specification**: it does not define format or names. Only the oracle operator uses it.
+- The OpenSees command manual **as a specification**: it does not define our format or names. It may be read to build comparison models (§5.1).
 - Code listings by Davis (*Direct Methods for Sparse Linear Systems*, CSparse): the prose is read, the code is not copied.
 
 The machine-readable list will reside in `clean-room/forbidden_paths.txt` and `clean-room/forbidden_identifiers.txt` (**PENDING**, to be created under ENG-GOV-005, which consumes them in CI).
 
-### 5.1 Exception: external comparative benchmark (ENG-BENCH-001) — approved
+### 5.1 Running other programs to compare — approved
 
-Approval record: Jonathan (account Mamut1195) personally merged PR #74 on GitHub (commit 2613271, 2026-10-13 19:11 ECT), and confirmed on 2026-10-14 10:53 ECT (via J0) that this merge constitutes his direct approval; the shared account prevents him from approving as a reviewer, so his merge is the evidence of direct approval.
+Approval record: on 2026-12-24 Jonathan (Mamut1195) gave permission to run OpenSees, Stabileo and other open-source programs and asked to remove the rule that prevented it. His merge of this change records the approval. It replaces the earlier exception (ENG-BENCH-001, PR #74 and #178), which kept those runs in the private repository `mamut-engine-oracles`, limited them to one operator and permanently barred anyone who saw the results from working on the method.
 
-Background (does not constitute approval under §5.1; relayed messages alone do not count): on 2026-10-13 J0 relayed that Jonathan Torres (Mamut1195) wrote «APRUBO» (sic) at 18:16 ECT and confirmed it at 18:22 ECT in J0's chat.
+Permitted, for any person or agent:
 
-Reference: issue #66. This exception provides an exemption from §5 for the described use of OpenSees, Frame3DD and Stabileo; §8 continues to govern validation.
+- Install and run OpenSees, OpenSeesPy, Frame3DD, Stabileo and other open-source programs, in an environment outside the repository.
+- Read their user manuals and API documentation, and write models for them.
+- Publish the comparison: models, results, times and differences, including the cases where the engine is slower or differs.
 
-Approval record for the extension to Frame3DD and option A: Jonathan's personal merge (account Mamut1195) of this PR #178 on GitHub constitutes his direct approval (commit and date: recorded upon merging).
+Conditions:
 
-Background (does not constitute approval under §5.1; relayed messages alone do not count): Jonathan's decision relayed by J0 (BENCH-001, MAM-253, 2026-10-20). Origin of option A: [provenance/ENG-BENCH-001-SMOKE-VPS.md](../provenance/ENG-BENCH-001-SMOKE-VPS.md), which does not mention Frame3DD. Reference note: ENG-VAL-006 / MAM-855.
-
-- The benchmark resides exclusively in the private sibling repository `mamut-engine-oracles`, in a dedicated harness (§8). No directory or workflow for this benchmark is permitted in `mamut-engine`. It only compares displacements, internal forces/reactions, periods and computation times **a posteriori**.
-- OpenSees and Frame3DD (GPL, release 20140514 or later) are run as external binaries/executables. The operator pins a specific version and the SHA-256 hash of each binary for each campaign and records them in the sibling repository before running them; changing the version requires recording it again with its hash and an audit by J4. Stabileo is distributed as **npm/WASM (AGPL)**, not as a binary: it is loaded in the dedicated harness and runs in a separate process, never in the `node_modules` of `mamut-engine`, `mamut-structures` or any MAMPRO repository or package, except in the dedicated harness in the private repository `mamut-engine-oracles`, the only place where it may be installed. Its internal use requires review of the AGPL license (ENG-GOV-004).
-- They must not be linked, packaged or distributed with the Engine or with MAMPRO packages; the WASM files must not be redistributed. Their code must not be read or copied: the prohibition on opening source code in §5 remains in force.
-- **Option A:** Q2 runs the oracles in §5.1: OpenSees and Frame3DD, and Stabileo when ENG-GOV-004 authorizes its use (until then Stabileo remains pending ENG-GOV-004), as oracle operator (§2/§3), in an isolated session, and J4 audits. J2 and J0 only receive “differs in case X”, without values. **Only Q2** may use the OpenSees and Frame3DD user manuals and Stabileo API documentation to build models; never as an Engine specification. Their input scripts (Tcl/JS/Python) remain in the sibling repository and never enter Engine repositories.
-- Outputs and reports are archived in the `results/` folder of the harness in the private repository `mamut-engine-oracles`. Only Q2 and J4 (for auditing) access `results/` (outputs and reports); J2, J0 and authoring sessions (specifier or implementer) never do. The GitHub account `Mamut1195` and the agent machine are shared: isolation is a **declarative control plus an audit by J4**, not a technical access barrier.
-- Anyone who views a benchmark report or its outputs is **permanently barred from implementing or correcting that method**, even in subsequent tickets or new sessions. A discrepancy only permits opening a “differs in case X” ticket, without values; the correction must arise from an original analytical derivation, in a clean session, by an author who is not barred.
-- No code, data, report or output from these programs may feed into Engine specifications, tests, fixtures or implementation. Their indirect use to adjust tolerances, select or discard test cases or calibrate default values is also prohibited.
-- No method is deemed validated by this comparison. Engine validation uses versioned analytical solutions and published examples (§8), never outputs from these programs.
+- Read the license of each program before using it, and record its name, version and license next to the results.
+- Models and results of other programs live only in `bindings/python/notebooks/comparacion/`. `clean-room/check.sh` still rejects them elsewhere, so they cannot reach fixtures, method logs or the engine by accident.
+- The programs, their binaries and their source code are never copied into this repository, linked, packaged or declared as a dependency of the engine. The engine's CI does not need them.
+- Their source code is not opened, copied or translated (§5).
+- A difference is a reason to investigate. The correction comes from a permitted source (§4) or a derivation of one's own, and its log says that the comparison revealed the problem. Constants, tolerances and default values are never tuned to match another program.
+- Agreement with another program does not validate a method, and the expected values of tests and fixtures do not come from it (§8).
 
 ## 6. Own names and format
 
@@ -88,14 +86,13 @@ Background (does not constitute approval under §5.1; relayed messages alone do 
 
 For each ticket, `provenance/ENG-XXX.md` based on `provenance/TEMPLATE.md`. CI (ENG-GOV-005, under development) will reject a PR that touches `crates/` without a log; until it is active and protected, the author checks this manually.
 
-The author completes and signs the log. No second person has to sign it: Jonathan removed that requirement on 2026-12-22, and his merge of this change records the approval. "Clean-room reviewer: PENDING" lines in earlier logs and method specifications no longer block a merge or a method status. The rest of this protocol is unchanged, including the source prohibitions (§5), the separation of the oracle operator (§5.1) and the similarity audit before each release (§9).
+The author completes and signs the log. No second person has to sign it: Jonathan removed that requirement on 2026-12-22, and his merge of this change records the approval. "Clean-room reviewer: PENDING" lines in earlier logs and method specifications no longer block a merge or a method status. That change left the rest of the protocol as it was, including the source prohibitions (§5) and the similarity audit before each release (§9).
 
 ## 8. Verification against free oracles
 
 - **Engine validation (in this repository):** analytical solutions and examples published in books or other permitted sources (§4), versioned as fixtures with `source` and a citation; never outputs from OpenSees, Frame3DD or Stabileo.
-- **Supplementary comparison:** OpenSees, Frame3DD and Stabileo as black boxes in `mamut-engine-oracles` (private, internal use), under the same rules as §5.1. The benchmark is not a code, CI or release dependency of the Engine; it has no directories or workflows in `mamut-engine`.
+- **Supplementary comparison:** other programs run as black boxes, under §5.1. It is not a code, CI or release dependency of the engine.
 - No method is deemed validated by this comparison.
-- Internal use and feasibility of these programs, including review of Stabileo's AGPL license: **PENDING** the ENG-GOV-004 memo.
 
 ## 9. Similarity audit
 
@@ -114,7 +111,7 @@ Before each release, the auditor compares the engine code with OpenSees, Frame3D
   - Before trusting a new session, check that it has no web tool (e.g. ask it to open `https://example.com`: it must respond that it cannot).
 - **OpenCode (reviewer) follows the same rule:** it is invoked non-interactively (`opencode run … </dev/null`), only on local checkout files (diff and method specification), without asking it to open URLs and with restricted permissions in its configuration: `"permission": {"webfetch": "deny", "websearch": "deny", "edit": "deny", "bash": "deny"}` (alternative: a strict bash allowlist with only `git diff`, `git show`, `git log`, `rg` and `ls`; nothing that executes code: no `python`, `node`, `curl`, `wget` or `cargo`). **Blocking only `webfetch` and `websearch` is not enough**: bash still has network access. The actual guarantee comes from the operating system: the agent's user may only connect to `token-plan.ap-southeast-1.maas.aliyuncs.com:443` (nftables/iptables by UID or a proxy). This is checked with a `webfetch` and a `python -c "import urllib.request…"`, which must fail. Applying this: **PENDING** Jonathan's decision. The only permitted connection is to the model provider; it does not download or consult external code or documentation.
 - **Codex and OpenCode never open OpenSees, CalculiX or LAPACK code** (or any other path in §5), even to “compare similarity”: the similarity audit (§9) is performed by J4 or a person, never by the authoring or reviewing session.
-- Neither authors nor reviewers consult external sources: no repositories, forums or online documentation. They work only with what is in the checkout and in the method specification. If a permitted external source (§4) is needed, a person supplies it as text in the specification.
+- Neither authors nor reviewers consult external sources: no repositories, forums or online documentation, except the user manuals of the programs they run under §5.1. They work only with what is in the checkout and in the method specification. If a permitted external source (§4) is needed, a person supplies it as text in the specification.
 - A violation (a session with web access or one that opened a path in §5) is recorded in the ENG-GOV-002 log with facts: session, role, URLs opened and whether the attempt succeeded.
 
 **Standard instruction (paste at the start of each session):**

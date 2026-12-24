@@ -23,14 +23,13 @@ El índice histórico de pull requests está en
   el autor. No hace falta la firma de otra persona.
 - Cargo offline y locked. Sin dependencias nuevas.
 - Prohibido abrir o traducir código de OpenSees, Frame3DD, Stabileo o derivados.
-- Prohibido copiar a este repositorio scripts, informes o salidas de un
-  oráculo, y prohibido calibrar constantes para igualarlos.
-- Si un resultado difiere de otro programa, el comentario solo dice
-  «difiere en el caso X», sin valores. La corrección sale de la derivación.
+- Se pueden ejecutar esos programas para comparar, según `docs/CLEAN_ROOM.md`
+  §5.1. Sus modelos y resultados van solo en
+  `bindings/python/notebooks/comparacion/`, y está prohibido calibrar
+  constantes para igualarlos.
+- Si un resultado difiere de otro programa, la corrección sale de la
+  derivación o de una fuente permitida.
 - Los nombres de `kind` no usan la lista prohibida de `docs/CLEAN_ROOM.md`.
-
-La sesión que el 2026-11-04 vio salidas numéricas de un programa externo
-no implementa los tickets 01, 02 ni 03.
 
 ## Orden
 

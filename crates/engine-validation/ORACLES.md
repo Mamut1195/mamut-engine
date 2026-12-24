@@ -3,7 +3,7 @@
 La validación primaria usa soluciones analíticas propias y fórmulas publicadas
 permitidas por [CLEAN_ROOM](../../docs/CLEAN_ROOM.md), §4 y §8. OpenSees solo
 puede ser un contraste adicional externo: nunca el único oráculo, dependencia
-de CI o condición de aceptación. No se incorporan sus archivos ni resultados.
+de CI o condición de aceptación. Aquí no se incorporan sus archivos ni resultados.
 
 **ENG-REL-001 depende de ENG-VAL-005 y no exige ENG-VAL-003.**
 

@@ -75,7 +75,8 @@ sus fuentes y tolerancias, incluidos Winkler, consolidación y `fixture/1`.
 La guardia `tests/oracles.rs` recorre las tablas y documentos versionados;
 las suites numéricas existentes verifican sus valores sin alterar límites.
 ENG-REL-001 depende de ENG-VAL-005 y no exige ENG-VAL-003. OpenSees queda
-como contraste externo adicional; sus archivos y resultados no entran al repo.
+como contraste externo adicional; sus modelos y resultados van solo en
+`bindings/python/notebooks/comparacion/`, nunca en los fixtures.
 Las referencias bibliográficas sin cotejo permanecen PENDIENTES en la matriz.
 
 ## Formato fixture/1 y runner · ENG-CORE-009 (MAM-22)

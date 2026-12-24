@@ -9,8 +9,15 @@ EXPECTED_WORKFLOWS_MANIFEST_SHA256=214b71529137733aa14babaefa3eac67365f94bd98640
 # Ver clean-room/README.md. Los mensajes indican ruta y línea, nunca el contenido.
 oracle_failed=false
 
+# Única carpeta con modelos y resultados de otros programas (CLEAN_ROOM.md §5.1).
+is_comparison_path() {
+    [[ "$1" == bindings/python/notebooks/comparacion/* ]] || return 1
+    case "/$1/" in *//*|*/./*|*/../*) return 1 ;; esac
+}
+
 # Rutas de salidas o entradas de oráculos. crates/**/fixtures/results/ (Engine) se permite.
 is_oracle_output_path() {
+    is_comparison_path "$1" && return 1
     local p=${1,,} base
     base=${p##*/}
     [[ "$p" == *.tcl || "$p" == *.tcl.* || "$p" == *.3dd ]] && return 0
@@ -488,6 +495,7 @@ while IFS= read -r -d '' path; do
     # El vendor ya se ha revisado íntegro arriba, sin limitarse al diff.
     is_workflows_path "$path" && continue
     is_vendor_crates_path "$path" && continue
+    is_comparison_path "$path" && continue
     patch=$(git diff --no-ext-diff --no-textconv --no-renames --unified=0 "$base" -- ":(literal)$path")
     in_hunk=false
     while IFS= read -r line; do

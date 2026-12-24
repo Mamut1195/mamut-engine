@@ -344,6 +344,17 @@ oracle_file or_r3_approx docs/g.md '## OpenSees\n- u ≈ 0.25\n' 1
 oracle_file or_r3_tilde docs/g.md '## OpenSees\n- T1 ~ 0.731 s\n' 1
 oracle_file or_r4_thead docs/g.md '| caso | OpenSees |\n|---|---|\n| E1 | 0.731 |\n' 1
 oracle_file or_r4_thead_engine docs/g.md '| caso | Engine |\n|---|---|\n| E1 | 0.731 |\n' 0
+# Comparison folder: models and results of other programs are allowed there and nowhere else.
+cmp_dir=bindings/python/notebooks/comparacion
+oracle_file cmp_model "$cmp_dir/portico.py" 'geomTransf(1)\n' 0
+oracle_file cmp_results "$cmp_dir/results/opensees.csv" 'u,0.25\n' 0
+oracle_file cmp_tcl "$cmp_dir/portico.tcl" 'x\n' 0
+oracle_file cmp_sibling_model bindings/python/notebooks/portico.py 'geomTransf(1)\n' 1
+oracle_file cmp_sibling_results bindings/python/notebooks/comparacion2/opensees.csv 'x\n' 1
+oracle_file cmp_nested_elsewhere "crates/engine-api/$cmp_dir/opensees.csv" 'x\n' 1
+new_repo cmp_forbidden; printf '%s/OpenSees/*\n' "$cmp_dir" > "$tmp/cmp_forbidden/rules/forbidden_paths.txt"
+mkdir -p "$tmp/cmp_forbidden/$cmp_dir/OpenSees"; echo x > "$tmp/cmp_forbidden/$cmp_dir/OpenSees/a.cpp"; git -C "$tmp/cmp_forbidden" add bindings
+expect cmp_forbidden 1 bash "$src/check.sh" HEAD "$tmp/cmp_forbidden/rules"
 # Mode --all: scans the entire tree, even if the diff does not touch the file
 new_repo or_all; mkdir -p "$tmp/or_all/docs"; printf '## OpenSees\n- obtenido 3.25\n' > "$tmp/or_all/docs/x.md"
 git -C "$tmp/or_all" add docs; git -C "$tmp/or_all" commit -qm x

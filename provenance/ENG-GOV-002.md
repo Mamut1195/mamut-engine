@@ -79,3 +79,11 @@ On 2026-10-09, around 21:24 ECT, two OpenCode sessions in mamut-contracts used t
 3. The PRs reviewed by those sessions (#18 and the retrospective review: #6, #7, #8, #10, #11, #19, #21, #23, #25) are validated with an offline provenance review; code is not rewritten unless J4 finds similarity.
 4. OpenCode, as a reviewer, follows the same rule (§10): noninteractive invocation on local files, without web tools; Codex and OpenCode never open OpenSees, CalculiX or LAPACK code.
 5. Human clean-room reviewer: PENDING (Jonathan's signature).
+
+## Rule change of 2026-12-24: other programs may be run
+
+- Ticket: MAM-1055. Author: Amp. Requested by Jonathan (Mamut1195) in the Amp thread `T-01a29e3c-9603-704b-ad5f-cc73a3a209b2`.
+- Change: `docs/CLEAN_ROOM.md` §5.1 now lets any person or agent run OpenSees, Stabileo and other open-source programs to compare them with the engine, and seeing their results no longer bars anyone from working on a method.
+- Unchanged: their source code is not opened, copied or translated; test and fixture values never come from them; no constant is tuned to match them.
+- Control: `clean-room/check.sh` accepts their models and results only in `bindings/python/notebooks/comparacion/`.
+- This change was written without opening the source code of any of those programs.
