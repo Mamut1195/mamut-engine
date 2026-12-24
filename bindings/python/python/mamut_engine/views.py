@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultHistory_peak, ResultMember, ResultSlab_crack, ResultSlab_stress,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_check, ResultFooting_crack, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -78,6 +78,11 @@ class _View(Generic[_D]):
             tuple(ChosenStirrups(s["web"], s["option"], self._value(s["area"], "area"), s["legs"],
                                  self._value(s["spacing"], "length")) for s in found["stirrups"]),
             self._value(found["bar_area"], "area"), found["enough"])
+
+    def _sides(self, chosen: ResultSlab_options) -> dict[str, ChosenOptions]:
+        return {name: self._options(found)
+                for name, found in (("along", chosen.get("along")),
+                                    ("across", chosen.get("across"))) if found is not None}
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.data!r})"
@@ -1500,10 +1505,282 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
     @property
     def chosen(self) -> dict[str, ChosenOptions]:
         """Barras elegidas en along y across, si su sección tiene opciones."""
-        chosen = self.data.get("chosen", {})
-        return {name: self._options(found)
-                for name, found in (("along", chosen.get("along")),
-                                    ("across", chosen.get("across"))) if found is not None}
+        return self._sides(self.data.get("chosen", {}))
+
+
+@dataclass(frozen=True)
+class FootingPressure:
+    """Mayor presión de contacto y su lugar desde el nudo, según los lados de la zapata.
+
+    utilization: frente a la presión de su suelo, si la da; hasta 1 resiste."""
+
+    pressure: float
+    point: tuple[float, float]
+    source: str
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class FootingContact:
+    """Menor parte de la base en contacto con el suelo."""
+
+    fraction: float
+    source: str
+
+
+@dataclass(frozen=True)
+class FootingCheck:
+    """Lo que vuelca, desliza o levanta la zapata, frente a lo que la sujeta: hasta 1 resiste."""
+
+    demand: float
+    resisted: float
+    utilization: float
+    source: str
+
+
+@dataclass(frozen=True)
+class FootingBearing:
+    """Capacidad portante por un método: presión última sobre el área efectiva."""
+
+    method: Literal["terzaghi", "meyerhof", "hansen", "vesic"]
+    pressure: float
+    area: float
+    demand: float
+    resisted: float
+    utilization: float
+    source: str
+
+
+@dataclass(frozen=True)
+class FootingSettlement:
+    """Asiento del centro con el de las demás zapatas.
+
+    pressure: la media por encima de la que el suelo ya soportaba."""
+
+    pressure: float
+    immediate: float
+    consolidation: float
+    total: float
+    source: str
+
+
+@dataclass(frozen=True)
+class FootingDistortion:
+    """Mayor pendiente hacia otra zapata. settlement: el de esta menos el de la otra."""
+
+    other: str
+    settlement: float
+    distance: float
+    slope: float
+    source: str
+
+
+@dataclass(frozen=True)
+class FootingBending:
+    """Mayor momento por metro en las caras de la columna para las barras de una dirección y
+    una cara. resisted y utilization: None sin sección."""
+
+    direction: Literal["along", "across"]
+    face: Literal["bottom", "top"]
+    moment: float
+    source: str
+    resisted: float | None = None
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class FootingShear:
+    """Mayor cortante por metro de una dirección. resisted y utilization: None si la sección no
+    da resistencia."""
+
+    direction: Literal["along", "across"]
+    force: float
+    source: str
+    resisted: float | None = None
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class FootingPunching:
+    """Cortante de una zapata alrededor de su columna, en el caso que más carga el perímetro.
+
+    shear: positivo hacia arriba, sin la presión de dentro. moments: según los lados de la
+    zapata en el nudo, con la mano derecha. point: dónde está la mayor tensión desde el nudo."""
+
+    distance: float
+    length: float
+    source: str
+    shear: float
+    moments: tuple[float, float]
+    stress: float
+    point: tuple[float, float]
+    resisted: float
+    utilization: float
+
+
+@dataclass(frozen=True)
+class FootingService:
+    """Mayor tensión, o ancho de fisura, en servicio, con el momento por metro que lo causa."""
+
+    value: float
+    direction: Literal["along", "across"]
+    face: Literal["bottom", "top"]
+    moment: float
+    source: str
+
+
+class Footing(_View[ResultFooting]):
+    """Zapata frente a su suelo: cada valor, en el caso donde es peor.
+
+    Lo que no se pidió o no actúa es None."""
+
+    __slots__ = ()
+
+    @property
+    def footing(self) -> str:
+        return self.data["footing"]
+
+    @property
+    def pressure(self) -> FootingPressure | None:
+        found = self.data.get("pressure")
+        if found is None:
+            return None
+        x, y = (self._value(v, "length") for v in found["point"])
+        return FootingPressure(self._value(found["pressure"], "stress"), (x, y), found["from"],
+                               found.get("utilization"))
+
+    @property
+    def contact(self) -> FootingContact | None:
+        found = self.data.get("contact")
+        return None if found is None else FootingContact(found["fraction"], found["from"])
+
+    def _check(self, found: ResultFooting_check | None, unit: Quantity) -> FootingCheck | None:
+        if found is None:
+            return None
+        return FootingCheck(self._value(found["demand"], unit),
+                            self._value(found["resisted"], unit), found["utilization"],
+                            found["from"])
+
+    @property
+    def overturning(self) -> FootingCheck | None:
+        """Momentos en el borde donde está más cerca de volcar."""
+        return self._check(self.data.get("overturning"), "moment")
+
+    @property
+    def sliding(self) -> FootingCheck | None:
+        """Fuerza horizontal; None si su suelo no da sliding."""
+        return self._check(self.data.get("sliding"), "force")
+
+    @property
+    def uplift(self) -> FootingCheck | None:
+        """Agua y tracción de la columna frente al peso."""
+        return self._check(self.data.get("uplift"), "force")
+
+    @property
+    def bearing(self) -> list[FootingBearing]:
+        """Una entrada por método pedido."""
+        return [FootingBearing(b["method"], self._value(b["pressure"], "stress"),
+                               self._value(b["area"], "area"), self._value(b["demand"], "force"),
+                               self._value(b["resisted"], "force"), b["utilization"], b["from"])
+                for b in self.data.get("bearing", [])]
+
+    @property
+    def settlement(self) -> FootingSettlement | None:
+        found = self.data.get("settlement")
+        if found is None:
+            return None
+        return FootingSettlement(self._value(found["pressure"], "stress"),
+                                 self._value(found["immediate"], "length"),
+                                 self._value(found["consolidation"], "length"),
+                                 self._value(found["total"], "length"), found["from"])
+
+    @property
+    def distortion(self) -> FootingDistortion | None:
+        found = self.data.get("distortion")
+        if found is None:
+            return None
+        return FootingDistortion(found["other"], self._value(found["settlement"], "length"),
+                                 self._value(found["distance"], "length"), found["slope"],
+                                 found["from"])
+
+    @property
+    def unstable(self) -> list[str]:
+        """Casos que algo del suelo no puede equilibrar; ahí no hay utilization."""
+        return list(self.data.get("unstable", []))
+
+
+class ConcreteFooting(_View[ResultConcrete_footing]):
+    """Hormigón de una zapata: cada valor, en el caso donde es peor."""
+
+    __slots__ = ()
+
+    @property
+    def footing(self) -> str:
+        return self.data["footing"]
+
+    def _strength(self, value: float | None, unit: Quantity) -> float | None:
+        return None if value is None else self._value(value, unit)
+
+    @property
+    def bending(self) -> list[FootingBending]:
+        """Una entrada por dirección y cara que necesita barras."""
+        return [FootingBending(b["direction"], b["face"], self._value(b["moment"], "force"),
+                               b["from"], self._strength(b.get("resisted"), "force"),
+                               b.get("utilization")) for b in self.data["bending"]]
+
+    @property
+    def shear(self) -> list[FootingShear]:
+        return [FootingShear(s["direction"], self._value(s["force"], "force_per_length"),
+                             s["from"], self._strength(s.get("resisted"), "force_per_length"),
+                             s.get("utilization")) for s in self.data["shear"]]
+
+    @property
+    def punching(self) -> list[FootingPunching]:
+        """Una entrada por perímetro que cabe en la zapata."""
+        return [FootingPunching(
+            self._value(p["distance"], "length"), self._value(p["length"], "length"), p["from"],
+            self._value(p["shear"], "force"),
+            (self._value(p["moments"][0], "moment"), self._value(p["moments"][1], "moment")),
+            self._value(p["stress"], "stress"),
+            (self._value(p["point"][0], "length"), self._value(p["point"][1], "length")),
+            self._value(p["resisted"], "stress"), p["utilization"])
+            for p in self.data.get("punching", [])]
+
+    def _service(self, value: float,
+                 at: ResultFooting_stress | ResultFooting_crack) -> FootingService:
+        return FootingService(value, at["direction"], at["face"],
+                              self._value(at["moment"], "force"), at["from"])
+
+    @property
+    def concrete_stress(self) -> FootingService | None:
+        """Mayor compresión del hormigón en servicio."""
+        found = self.data.get("concrete_stress")
+        return None if found is None else self._service(
+            self._value(found["stress"], "stress"), found)
+
+    @property
+    def steel_stress(self) -> FootingService | None:
+        """Mayor tracción de las barras en servicio."""
+        found = self.data.get("steel_stress")
+        return None if found is None else self._service(
+            self._value(found["stress"], "stress"), found)
+
+    @property
+    def crack_width(self) -> FootingService | None:
+        """Fisura más ancha en servicio."""
+        found = self.data.get("crack_width")
+        return None if found is None else self._service(
+            self._value(found["width"], "length"), found)
+
+    @property
+    def chosen(self) -> dict[str, ChosenOptions]:
+        """Barras elegidas en along y across, si su sección tiene opciones."""
+        return self._sides(self.data.get("chosen", {}))
+
+    @property
+    def unstable(self) -> list[str]:
+        """Casos sin equilibrio con el suelo, que no se comparan."""
+        return list(self.data.get("unstable", []))
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):

@@ -466,6 +466,9 @@ Same versions and checks as MAM-67, now with 37 cases.
 MAM-1055, 2026-12-24: `concrete-slabs` has shear, service limits, bands over columns, and punching. The other 36
 hashes remain identical. Same versions and checks as MAM-67, with 37 cases.
 
+MAM-1055, 2026-12-24: `foundations` is added. The other 37 hashes remain identical.
+Same versions and checks as MAM-67, now with 38 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -504,6 +507,7 @@ native/wasm and debug/release:
 | strips | `a500e9ab30a48d5ee46cf7dcf4b01bd27e368b8052eabc3c458b4fadd70ab28e` |
 | concrete-trusses | `66dc768d61746d95b7affdae03f31ae29747c2b75a8ab0dc1f33ee9a9f1ec32f` |
 | concrete-slabs | `60e52976d52f8fdb5755f767a10ec3e9f28dd10801617807710cb0548db61019` |
+| foundations | `60eea5cb81af833fda32cf904910fd809ea85a3094a6030ea0deb2fa12d73371` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

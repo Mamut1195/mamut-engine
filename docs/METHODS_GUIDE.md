@@ -785,7 +785,7 @@ Derivation and limits:
 
 `concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It
 is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a list of `members`, of
-`walls`, `trusses`, `slabs`, or several of them:
+`walls`, `trusses`, `slabs`, `footings`, or several of them:
 
 ```toml
 [[concrete_design.members]]
@@ -1083,7 +1083,82 @@ Derivation and limits: [ENG-SEC-005](../provenance/ENG-SEC-005.md),
 [ENG-SEC-006](../provenance/ENG-SEC-006.md), [ENG-SEC-007](../provenance/ENG-SEC-007.md), and
 [ENG-SEC-008](../provenance/ENG-SEC-008.md).
 
-### 7.6. Layered profile and consolidation
+### 7.6. Footings under a structure
+
+`foundations`, beside `analyses`, takes the reactions of an analysis in space to rigid rectangular
+footings and compares them with the ground. It is experimental, and `footings` of the results has the
+worst case of each check:
+
+```toml
+[[foundations.footings]]
+  id = "A"
+  node = 1                       # with a support in Uz; it is at the top face
+  size = [2.4, 2.0]              # along `along`, X by default, and normal to it
+  thickness = 0.5
+  weight = 90e3                  # of the footing and what lies on it
+  depth = 1.2
+  overburden = 20e3              # effective stress at the base before building
+  soil = "clay"
+  strength = ["dead", "lateral"]
+
+[[foundations.soils]]
+  id = "clay"
+  pressure = 300e3
+  sliding = { friction = 0.45, adhesion = 2e3 }
+  bearing = { methods = ["meyerhof", "vesic"], cohesion = 15e3, friction_angle = 0.45, unit_weight = 18e3 }
+
+[[foundations.weight_factors]]
+  from = "lateral"
+  factor = 1.2
+
+[foundations.settlement]
+  service = ["dead"]
+
+  [[foundations.settlement.layers]]
+    thickness = 2.0
+    modulus = 30e6
+    poisson = 0.3
+    unit_weight = 18e3
+```
+
+- `pressure` and `contact` allow part of the base to lift. `overturning`, `sliding`, `uplift`, and
+  `bearing` compare a demand with what resists it: up to 1 in `utilization` it resists. `unstable`
+  names the cases that the ground cannot balance.
+- `bearing` has one entry for each of `terzaghi`, `meyerhof`, `hansen`, and `vesic` asked for.
+  `resistance_factors` multiplies what resists.
+- `settlement` counts every footing at the center of each one, and `distortion` is the largest slope
+  toward another. It needs all the bases at one level, with sides parallel to X and Y, and cases whose
+  forces act together: a combination, but not the extremes of a spectrum.
+- With a spectrum, every combination of the extremes of the reactions counts. That is on the safe side
+  for the pressure and the bending while the whole base touches the ground; beyond that, it is not proven.
+- Footings do not change the stiffness of the supports. For that, use springs.
+
+`footings` in `concrete_design` compares their concrete, and `concrete_footings` has the results:
+
+```toml
+[[concrete_design.footings]]
+  footing = "A"
+  size = [0.4, 0.5]              # of the column, along the sides of the footing; or `diameter`
+  strength = ["dead", "lateral"]
+  service = ["dead"]
+  sections = ["strip", "strip"]  # with the bars along each side
+  shear_distances = [0.43, 0.43] # from the faces of the column
+  punching = { corners = "square", moment_shares = [0.4, 0.4], perimeters = [{ distance = 0.215, depth = 0.43, strength = 1.2e6 }] }
+```
+
+- The moment is that at the faces of the column, and both the moment and the shear are the mean over
+  the width of the footing. Sections go as in `slabs`, and with options the engine takes the least bars
+  that resist.
+- The weight of the footing and the water do not bend it when they press the ground evenly.
+- The pressure inside a perimeter of punching is taken off. A perimeter that goes beyond every side
+  does not punch.
+- The shear does not add tension to the bars.
+
+[Example](../crates/engine-api/fixtures/input/valid/foundations.json). Derivation and limits:
+[ENG-GEO-010](../provenance/ENG-GEO-010.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
+[ENG-GEO-008](../provenance/ENG-GEO-008.md), and [ENG-GEO-009](../provenance/ENG-GEO-009.md).
+
+### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require
 an empty structural model and empty case/combination collections. They do not require

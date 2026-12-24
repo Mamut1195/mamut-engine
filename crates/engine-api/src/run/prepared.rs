@@ -128,6 +128,9 @@ impl PreparedLinear {
         if execution.concrete_design.is_some() {
             return Err(rejected("prepare does not accept concrete_design; use run"));
         }
+        if execution.foundations.is_some() {
+            return Err(rejected("prepare does not accept foundations; use run"));
+        }
         if execution.model.cases.is_empty() {
             return Err(
                 ApiError::InvalidInput("linearStatic requires at least one case".into()).into(),

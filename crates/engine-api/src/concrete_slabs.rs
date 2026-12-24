@@ -10,6 +10,7 @@ use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::math;
 use engine_core::{EResult, EngineError};
+use engine_design::section::SectionStrength;
 use engine_design::slab::{Mesh, Moments};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -436,34 +437,56 @@ impl Slab {
         self.spots(e)?;
         let panels = self.panels(e)?;
         for section in sections.into_iter().flatten() {
-            let choice = Choice {
-                bars: vec![0; section.bar_options().len()],
-                stirrups: 0,
-            };
-            if !self.service.is_empty() && section.service.is_none() {
-                let text = format!("section {} has nothing for `service`.", section.id);
-                return Err(invalid(text));
-            }
-            let Some(strength) = options.build(section, &choice)?.strength else {
-                let text = format!("section {} has nothing for `strength`.", section.id);
-                return Err(invalid(text));
-            };
-            // The width of the section goes along its y, and the thickness of the slab along z.
-            let [width, depth] = [0.0, FRAC_PI_2].map(|angle| strength.height(angle));
+            let strength = strip_section(options, section, !self.service.is_empty())?;
             for panel in &panels {
                 let shell = &e.shells[panel.index];
-                let like = |size: f64| (size - shell.thickness).abs() <= 0.1 * shell.thickness;
-                if like(width) && !like(depth) {
-                    return Err(invalid(format!(
-                        "section {} is turned: shell {} is {} m thick, and the thickness goes along \
-                         local z of the section, which is the `width` of a rectangle.",
-                        section.id, shell.id, shell.thickness
-                    )));
-                }
+                not_turned(section, &strength, shell.thickness)
+                    .map_err(within(format!("shell {}", shell.id)))?;
             }
         }
         Ok(())
     }
+}
+
+/// Strength of a section of a slab or footing: its width goes along its y, and the thickness
+/// along z.
+pub(crate) fn strip_section(
+    options: &Options,
+    section: &Input,
+    service: bool,
+) -> EResult<SectionStrength> {
+    if service && section.service.is_none() {
+        let text = format!("section {} has nothing for `service`.", section.id);
+        return Err(invalid(text));
+    }
+    let choice = Choice {
+        bars: vec![0; section.bar_options().len()],
+        stirrups: 0,
+    };
+    let strength = options.build(section, &choice)?.strength;
+    strength.ok_or_else(|| {
+        invalid(format!(
+            "section {} has nothing for `strength`.",
+            section.id
+        ))
+    })
+}
+
+pub(crate) fn not_turned(
+    section: &Input,
+    strength: &SectionStrength,
+    thickness: f64,
+) -> EResult<()> {
+    let like = |size: f64| (size - thickness).abs() <= 0.1 * thickness;
+    let [width, depth] = [0.0, FRAC_PI_2].map(|angle| strength.height(angle));
+    if like(width) && !like(depth) {
+        return Err(invalid(format!(
+            "section {} is turned: the thickness, {thickness} m, goes along local z of the \
+             section, which is the `width` of a rectangle.",
+            section.id
+        )));
+    }
+    Ok(())
 }
 
 pub(crate) fn validate(e: &Execution, options: &Options, known: Option<&[&str]>) -> EResult<()> {

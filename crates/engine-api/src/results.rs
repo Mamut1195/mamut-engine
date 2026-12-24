@@ -50,6 +50,16 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_slabs: Vec<ConcreteSlab>,
+    /// Footings of [`Structure::foundations`] compared with their ground, in the order given.
+    ///
+    /// [`Structure::foundations`]: crate::Structure::foundations
+    #[serde(default)]
+    pub footings: Vec<Footing>,
+    /// Bars, shear, and punching of the footings of [`Structure::concrete_design`].
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_footings: Vec<ConcreteFooting>,
     /// Largest deflection of each beam of [`Structure::concrete_design`] in each case.
     ///
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
@@ -775,6 +785,243 @@ pub struct SlabOptions {
     pub across: Option<ChosenOptions>,
 }
 
+/// A footing compared with its ground, each value in the case where it is worst.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Footing {
+    /// Footing ID.
+    pub footing: String,
+    /// Largest contact pressure.
+    #[serde(default)]
+    pub pressure: Option<FootingPressure>,
+    /// Smallest part of the base in contact.
+    #[serde(default)]
+    pub contact: Option<FootingContact>,
+    /// About the edge where it is closest to tip, as moments.
+    #[serde(default)]
+    pub overturning: Option<FootingCheck>,
+    /// Horizontal force.
+    #[serde(default)]
+    pub sliding: Option<FootingCheck>,
+    /// Water and tension of the column against the weight.
+    #[serde(default)]
+    pub uplift: Option<FootingCheck>,
+    /// Vertical force against each method asked for.
+    #[serde(default)]
+    pub bearing: Vec<FootingBearing>,
+    /// Largest settlement at its center, with that of the others.
+    #[serde(default)]
+    pub settlement: Option<FootingSettlement>,
+    /// Largest slope toward another footing in the same case.
+    #[serde(default)]
+    pub distortion: Option<FootingDistortion>,
+    /// Cases that something in the ground cannot balance: they have no utilization there.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
+/// Largest pressure under a [`Footing`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingPressure {
+    /// Case or combination.
+    pub from: String,
+    /// Pressure.
+    pub pressure: f64,
+    /// Where it is, from the node, along the sides of the footing.
+    pub point: [f64; 2],
+    /// Over the `pressure` of its soil: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Contact of a [`Footing`] with the ground.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingContact {
+    /// Case or combination.
+    pub from: String,
+    /// Part of its area, 1 when it is whole.
+    pub fraction: f64,
+}
+
+/// What tips, moves, or lifts a [`Footing`] against what holds it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingCheck {
+    /// Case or combination.
+    pub from: String,
+    /// Force, or moment for overturning.
+    pub demand: f64,
+    /// With its resistance factor.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Bearing capacity of the ground under a [`Footing`] with one method.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingBearing {
+    /// `terzaghi`, `meyerhof`, `hansen`, or `vesic`.
+    pub method: String,
+    /// Case or combination.
+    pub from: String,
+    /// Ultimate pressure on the effective area.
+    pub pressure: f64,
+    /// Effective area, centered on the load.
+    pub area: f64,
+    /// Vertical force at the base.
+    pub demand: f64,
+    /// Pressure times area, with its resistance factor.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Settlement of the center of a [`Footing`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingSettlement {
+    /// Case or combination.
+    pub from: String,
+    /// Mean pressure above what the ground already carried.
+    pub pressure: f64,
+    /// Elastic part.
+    pub immediate: f64,
+    /// Final primary consolidation.
+    pub consolidation: f64,
+    /// Sum of both.
+    pub total: f64,
+}
+
+/// Difference of settlement between a [`Footing`] and another one.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingDistortion {
+    /// Case or combination.
+    pub from: String,
+    /// ID of the other footing.
+    pub other: String,
+    /// Settlement of this one minus that of the other.
+    pub settlement: f64,
+    /// Between their centers.
+    pub distance: f64,
+    /// Difference over distance.
+    pub slope: f64,
+}
+
+/// Concrete of a footing, each value in the case where it is worst.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteFooting {
+    /// Footing ID.
+    pub footing: String,
+    /// Largest moment at the faces of the column for the bars of each direction and face.
+    pub bending: Vec<FootingBending>,
+    /// Largest shear of each direction.
+    pub shear: Vec<FootingShear>,
+    /// One for each perimeter that lies on the footing.
+    #[serde(default)]
+    pub punching: Vec<FootingPunching>,
+    /// Largest compression of the concrete in service.
+    #[serde(default)]
+    pub concrete_stress: Option<FootingStress>,
+    /// Largest tension of the bars in service.
+    #[serde(default)]
+    pub steel_stress: Option<FootingStress>,
+    /// Widest crack in service.
+    #[serde(default)]
+    pub crack_width: Option<FootingCrack>,
+    /// Options that its sections took.
+    #[serde(default)]
+    pub chosen: SlabOptions,
+    /// Cases without equilibrium with the ground, which are not compared.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
+/// Moment of a [`ConcreteFooting`], per width.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingBending {
+    /// `along` or `across`: that of the bars.
+    pub direction: String,
+    /// `bottom` or `top`: the face that it stretches.
+    pub face: String,
+    /// Case or combination.
+    pub from: String,
+    /// Mean over the width of the footing.
+    pub moment: f64,
+    /// By the section of that direction.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Demand over strength: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Shear of a [`ConcreteFooting`], per width.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingShear {
+    /// `along` or `across`.
+    pub direction: String,
+    /// Case or combination.
+    pub from: String,
+    /// Mean over the width of the footing.
+    pub force: f64,
+    /// By the section of that direction, if it gives a strength.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Demand over strength: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Shear of a [`ConcreteFooting`] on a perimeter around its column.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingPunching {
+    /// From the faces of the column to the perimeter.
+    pub distance: f64,
+    /// Of the perimeter.
+    pub length: f64,
+    /// Case or combination.
+    pub from: String,
+    /// Through the perimeter, positive upward: the pressure inside is already off.
+    pub shear: f64,
+    /// About the sides of the footing at the node, by the right-hand rule.
+    pub moments: [f64; 2],
+    /// Largest stress, in magnitude.
+    pub stress: f64,
+    /// Where it is, from the node.
+    pub point: [f64; 2],
+    /// Stress that the concrete and its reinforcement resist.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Stress of a section of a [`ConcreteFooting`] in service.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingStress {
+    /// Stress.
+    pub stress: f64,
+    /// `along` or `across`: that of the bars.
+    pub direction: String,
+    /// `bottom` or `top`: the face that it stretches.
+    pub face: String,
+    /// Case or combination.
+    pub from: String,
+    /// Per width.
+    pub moment: f64,
+}
+
+/// Crack of a [`ConcreteFooting`] in service.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingCrack {
+    /// Width.
+    pub width: f64,
+    /// `along` or `across`: that of the bars.
+    pub direction: String,
+    /// `bottom` or `top`: the face that it stretches.
+    pub face: String,
+    /// Case or combination.
+    pub from: String,
+    /// Per width.
+    pub moment: f64,
+}
+
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
 /// most, or with a demand of `concreteSections`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -1430,6 +1677,77 @@ impl Scale {
         }
     }
 
+    fn footing(&self, footing: &mut Footing) {
+        if let Some(p) = &mut footing.pressure {
+            p.pressure = self.stress.from_si(p.pressure);
+            p.point = p.point.map(|v| self.length.from_si(v));
+        }
+        if let Some(c) = &mut footing.overturning {
+            c.demand = self.moment.from_si(c.demand);
+            c.resisted = self.moment.from_si(c.resisted);
+        }
+        for c in [&mut footing.sliding, &mut footing.uplift]
+            .into_iter()
+            .flatten()
+        {
+            c.demand = self.force.from_si(c.demand);
+            c.resisted = self.force.from_si(c.resisted);
+        }
+        for b in &mut footing.bearing {
+            b.pressure = self.stress.from_si(b.pressure);
+            b.area = self.length.from_si(self.length.from_si(b.area));
+            b.demand = self.force.from_si(b.demand);
+            b.resisted = self.force.from_si(b.resisted);
+        }
+        if let Some(s) = &mut footing.settlement {
+            s.pressure = self.stress.from_si(s.pressure);
+            for value in [&mut s.immediate, &mut s.consolidation, &mut s.total] {
+                *value = self.length.from_si(*value);
+            }
+        }
+        if let Some(d) = &mut footing.distortion {
+            d.settlement = self.length.from_si(d.settlement);
+            d.distance = self.length.from_si(d.distance);
+        }
+    }
+
+    fn concrete_footing(&self, footing: &mut ConcreteFooting) {
+        // A moment per length is a force.
+        for b in &mut footing.bending {
+            b.moment = self.force.from_si(b.moment);
+            b.resisted = b.resisted.map(|v| self.force.from_si(v));
+        }
+        for s in &mut footing.shear {
+            s.force = self.per_length.from_si(s.force);
+            s.resisted = s.resisted.map(|v| self.per_length.from_si(v));
+        }
+        for p in &mut footing.punching {
+            for value in [&mut p.distance, &mut p.length]
+                .into_iter()
+                .chain(&mut p.point)
+            {
+                *value = self.length.from_si(*value);
+            }
+            p.shear = self.force.from_si(p.shear);
+            p.moments = p.moments.map(|v| self.moment.from_si(v));
+            p.stress = self.stress.from_si(p.stress);
+            p.resisted = self.stress.from_si(p.resisted);
+        }
+        for s in [&mut footing.concrete_stress, &mut footing.steel_stress]
+            .into_iter()
+            .flatten()
+        {
+            s.stress = self.stress.from_si(s.stress);
+            s.moment = self.force.from_si(s.moment);
+        }
+        if let Some(c) = &mut footing.crack_width {
+            c.width = self.length.from_si(c.width);
+            c.moment = self.force.from_si(c.moment);
+        }
+        self.chosen(&mut footing.chosen.along);
+        self.chosen(&mut footing.chosen.across);
+    }
+
     fn slab(&self, at: &mut SlabService) {
         // A moment per length is a force.
         at.moment = self.force.from_si(at.moment);
@@ -1741,6 +2059,12 @@ impl Results {
                 outside.moment = scale.moment.from_si(outside.moment);
                 outside.torsion = scale.moment.from_si(outside.torsion);
             }
+        }
+        for footing in &mut self.footings {
+            scale.footing(footing);
+        }
+        for footing in &mut self.concrete_footings {
+            scale.concrete_footing(footing);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

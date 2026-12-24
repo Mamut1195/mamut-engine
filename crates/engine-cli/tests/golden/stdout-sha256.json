@@ -226,6 +226,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-foundations-run",
+      "bytes": 24071,
+      "sha256": "50ac76494e3797f4ba2375f075363ffb3d291e459575922890031f3826832b5d"
+    },
+    {
+      "name": "input-foundations-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-member-parts-run",
       "bytes": 5595,
       "sha256": "330e3820e65f9b454bd3eae5a75701ff2ca254f2e749d46fb93ce8731ea1c75c"

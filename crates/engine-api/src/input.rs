@@ -51,6 +51,8 @@ struct Input {
     analyses: Vec<Object<Analysis>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     concrete_design: Option<Object<crate::concrete_sections::Options>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    foundations: Option<Object<crate::foundations::Options>>,
     options: Object<Options>,
 }
 
@@ -349,6 +351,8 @@ pub(crate) struct Execution {
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
     /// Sections and members compared with the results of the analysis.
     pub concrete_design: Option<crate::concrete_sections::Options>,
+    /// Footings under the supports, compared with the ground.
+    pub foundations: Option<crate::foundations::Options>,
 }
 
 impl Execution {
@@ -691,5 +695,6 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         prescribed,
         diaphragms,
         concrete_design: input.concrete_design.map(|Object(d)| d),
+        foundations: input.foundations.map(|Object(f)| f),
     })
 }

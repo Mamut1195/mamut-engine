@@ -16,8 +16,8 @@ use crate::concrete_slabs::{Panel, Slab, Spot};
 use engine_core::math;
 use engine_design::slab::{strip_utilization, Demand, StripStrength};
 
-const FACES: [&str; 2] = ["bottom", "top"];
-const DIRECTIONS: [&str; 2] = ["along", "across"];
+pub(super) const FACES: [&str; 2] = ["bottom", "top"];
+pub(super) const DIRECTIONS: [&str; 2] = ["along", "across"];
 
 /// Largest value and its point.
 type Most<'a> = Option<(f64, Point<'a>)>;
@@ -443,7 +443,7 @@ fn stretched(fronts: &[Front<'_>; 2]) -> bool {
     pairs.any(|p| p.tension > 0.0)
 }
 
-fn strip(parts: &Built, tension: bool) -> Result<StripStrength, EngineError> {
+pub(super) fn strip(parts: &Built, tension: bool) -> Result<StripStrength, EngineError> {
     let strength = parts.strength.as_ref();
     let strength = strength
         .ok_or_else(|| EngineError::new("ENG-E-0012", "A slab section has no strength."))?;
@@ -451,7 +451,7 @@ fn strip(parts: &Built, tension: bool) -> Result<StripStrength, EngineError> {
 }
 
 /// Shear per width that a section resists, or `None` if nothing in it does.
-fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> {
+pub(super) fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> {
     let Some(shear) = &parts.shear else {
         return Ok(None);
     };
@@ -459,7 +459,7 @@ fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> {
     Ok(whole.map(|whole| whole / width(parts)))
 }
 
-fn resists_shear(parts: &Built, shear: f64) -> Result<bool, EngineError> {
+pub(super) fn resists_shear(parts: &Built, shear: f64) -> Result<bool, EngineError> {
     Ok(shear_strength(parts)?.is_none_or(|strength| shear <= strength))
 }
 
@@ -521,7 +521,7 @@ fn required(fronts: &Fronts<'_>, strips: Option<&[StripStrength; 2]>) -> Vec<Val
 }
 
 /// Width of a section, across its bars.
-fn width(parts: &Built) -> f64 {
+pub(super) fn width(parts: &Built) -> f64 {
     parts.strength.as_ref().map_or(0.0, |s| s.height(0.0))
 }
 

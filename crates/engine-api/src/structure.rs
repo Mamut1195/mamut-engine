@@ -266,6 +266,7 @@ pub struct Structure {
     combinations: Vec<Value>,
     mass_source: Option<Value>,
     concrete_design: Option<Value>,
+    foundations: Option<Value>,
     allow_experimental: bool,
 }
 
@@ -383,6 +384,7 @@ impl Structure {
             combinations: vec![],
             mass_source: None,
             concrete_design: None,
+            foundations: None,
             allow_experimental: false,
         }
     }
@@ -1074,6 +1076,9 @@ impl Structure {
         if let Some(design) = self.concrete_design.as_ref().filter(|_| !bare) {
             document["concrete_design"] = design.clone();
         }
+        if let Some(foundations) = self.foundations.as_ref().filter(|_| !bare) {
+            document["foundations"] = foundations.clone();
+        }
         document
     }
 
@@ -1085,6 +1090,16 @@ impl Structure {
     /// Needs [`Self::allow_experimental`].
     pub fn concrete_design(&mut self, design: Value) -> &mut Self {
         self.concrete_design = Some(design);
+        self
+    }
+
+    /// Rigid footings under supports, compared with their ground in the analyses that follow:
+    /// the `foundations` of the `engine-input/1` schema, in SI. It replaces the one before.
+    /// [`Results::footings`] has the worst case of each check. `footings` of
+    /// [`Self::concrete_design`] gives them their bars. `modal` and `buckling`, which give no
+    /// reactions, leave it out. Needs [`Self::allow_experimental`].
+    pub fn foundations(&mut self, foundations: Value) -> &mut Self {
+        self.foundations = Some(foundations);
         self
     }
 

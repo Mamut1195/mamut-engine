@@ -56,7 +56,7 @@ const KINDS: [&str; 5] = [
     "elastic.cubic",
 ];
 const MODES: [&str; 3] = ["both", "compression_only", "tension_only"];
-const ROOT_KEYS: [&str; 21] = [
+const ROOT_KEYS: [&str; 22] = [
     "format",
     "units",
     "defaults",
@@ -76,6 +76,7 @@ const ROOT_KEYS: [&str; 21] = [
     "cases",
     "combinations",
     "analysis",
+    "foundations",
     "concrete_design",
     "options",
 ];
@@ -325,6 +326,10 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         combinations,
         experimental: written_experimental,
         analysis: analysis.body,
+        foundations: match optional_table(table, "foundations")? {
+            Some(foundations) => Some(analysis::foundations::from_toml(foundations)?),
+            None => None,
+        },
         concrete_design: match optional_table(table, "concrete_design")? {
             Some(design) => Some(analysis::concrete_sections::design_from_toml(design)?),
             None => None,
@@ -1507,6 +1512,7 @@ struct ModelParts {
     /// Written `allow_experimental`, when the author set the key.
     experimental: Option<bool>,
     analysis: Json,
+    foundations: Option<Json>,
     concrete_design: Option<Json>,
 }
 
@@ -1529,6 +1535,7 @@ fn assemble(parts: ModelParts) -> Json {
         combinations,
         experimental,
         analysis,
+        foundations,
         concrete_design,
     } = parts;
     let options = match experimental {
@@ -1574,6 +1581,9 @@ fn assemble(parts: ModelParts) -> Json {
         "analyses": [analysis],
         "options": options,
     });
+    if let Some(foundations) = foundations {
+        document["foundations"] = foundations;
+    }
     if let Some(design) = concrete_design {
         document["concrete_design"] = design;
     }
@@ -2227,6 +2237,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "cases",
             "combinations",
             "analyses",
+            "foundations",
             "concrete_design",
             "options",
         ],
@@ -2366,6 +2377,9 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let case_names = write_cases(&mut out, cases, nodes, members, shells)?;
     write_combinations(&mut out, combinations, &case_names)?;
     analysis::write(&mut out, &analysis)?;
+    if let Some(foundations) = root.get("foundations") {
+        analysis::foundations::write(&mut out, foundations)?;
+    }
     if let Some(design) = root.get("concrete_design") {
         analysis::concrete_sections::write_design(&mut out, design)?;
     }
@@ -5272,6 +5286,7 @@ mod tests {
             "strips.json",
             "concrete-trusses.json",
             "concrete-slabs.json",
+            "foundations.json",
             "sfc010-cubic.json",
             "sfc010-spring3d.json",
         ] {
@@ -5290,6 +5305,7 @@ mod tests {
             let back: Json = serde_json::from_str(json.trim()).unwrap();
             assert_eq!(back["analyses"], source["analyses"], "{name}");
             assert_eq!(back["options"], source["options"], "{name}");
+            assert_eq!(back["foundations"], source["foundations"], "{name}");
             assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
         }
     }

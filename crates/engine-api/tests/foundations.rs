@@ -1,0 +1,445 @@
+//! `foundations` and the footings of `concrete_design` against equilibrium by hand; see
+//! `provenance/ENG-GEO-010.md`.
+use engine_api::{Results, Spectrum, SpectrumCombination, SpectrumOptions, Structure};
+use engine_core::math;
+use engine_core::units::UnitSystem;
+use engine_core::Dof;
+use engine_geo::bearing::{self, Method};
+use engine_geo::settlement as soil;
+use serde_json::{json, Value};
+
+const ALL: [Dof; 6] = [Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz];
+const DOWN: f64 = 600e3;
+const PUSH: f64 = 30e3;
+const HEIGHT: f64 = 4.0;
+const THICK: f64 = 0.5;
+const WEIGHT: f64 = 50e3;
+
+#[track_caller]
+fn near(actual: f64, expected: f64) {
+    let error = (actual - expected).abs();
+    assert!(error <= 1e-7 * expected.abs(), "{actual} is not {expected}");
+}
+
+/// Columns of 4 m on fixed supports, each with `[Fx, Fy, Fz]` in SI on its top.
+fn columns(units: UnitSystem, all: &[([f64; 2], [f64; 3])]) -> Structure {
+    let kilo = if units == UnitSystem::Si { 1.0 } else { 1e-3 };
+    let mut s = Structure::space().with_units(units);
+    s.material("c", &[("E", 25e9 * kilo), ("G", 1e10 * kilo), ("rho", 0.0)]);
+    s.section("s", &[("A", 0.16), ("Iy", 2e-3), ("Iz", 2e-3), ("J", 3e-3)]);
+    for (i, ([x, y], force)) in (1..).zip(all) {
+        s.node(i, [*x, *y, 0.0]).node(100 + i, [*x, *y, HEIGHT]);
+        s.support(i, &ALL);
+        s.member(i, [i, 100 + i], "s", "c");
+        let [fx, fy, fz] = force.map(|v| v * kilo);
+        s.node_load("P", 100 + i, [fx, fy, fz, 0.0, 0.0, 0.0]);
+    }
+    s.allow_experimental();
+    s
+}
+
+fn footing(change: Value) -> Value {
+    let mut one = json!({"id": "F", "node": 1, "size": [2.5, 2.0], "thickness": THICK,
+        "weight": WEIGHT, "strength": ["P"]});
+    for (key, value) in change.as_object().unwrap() {
+        one[key] = value.clone();
+    }
+    one
+}
+
+fn solve(s: &mut Structure, foundations: Value, design: Option<Value>) -> Results {
+    s.foundations(foundations);
+    if let Some(design) = design {
+        s.concrete_design(design);
+    }
+    s.static_linear().unwrap()
+}
+
+#[test]
+fn the_ground_takes_the_reactions_at_the_base() {
+    let (cohesion, friction) = (10e3, 0.5);
+    let foundations = |along: Value| {
+        json!({
+            "footings": [footing(json!({"along": along, "offset": [0.1, 0.0], "soil": "g",
+                "depth": 1.2, "overburden": 20e3, "passive": 5e3}))],
+            "soils": [{"id": "g", "pressure": 250e3,
+                "sliding": {"friction": 0.4, "adhesion": 2e3},
+                "bearing": {"methods": ["meyerhof", "vesic"], "cohesion": cohesion,
+                    "friction_angle": friction, "unit_weight": 18e3}}],
+            "weight_factors": [{"from": "P", "factor": 1.2}],
+            "resistance_factors": {"bearing": 0.5, "sliding": 0.8, "overturning": 0.9},
+        })
+    };
+    // The push goes along the longer side in both, whatever its global direction.
+    for (along, push) in [
+        (json!([1, 0, 0]), [PUSH, 0.0, -DOWN]),
+        (json!([0, 1, 0]), [0.0, PUSH, -DOWN]),
+    ] {
+        let mut s = columns(UnitSystem::Si, &[([3.0, 7.0], push)]);
+        let results = solve(&mut s, foundations(along), None);
+        let f = &results.footings[0];
+        let (own, tip) = (1.2 * WEIGHT, PUSH * (HEIGHT + THICK));
+        let normal = DOWN + own;
+        // About the center, 0.1 m ahead of the column.
+        let e = (tip - 0.1 * DOWN) / normal;
+        let pressure = f.pressure.as_ref().unwrap();
+        near(pressure.pressure, normal / 5.0 * (1.0 + 6.0 * e / 2.5));
+        near(pressure.utilization.unwrap(), pressure.pressure / 250e3);
+        near(pressure.point[0], 1.35);
+        assert_eq!(f.contact.as_ref().unwrap().fraction, 1.0);
+        // About the edge that the push presses.
+        let edge = f.overturning.as_ref().unwrap();
+        near(edge.demand, tip);
+        near(edge.resisted, 0.9 * (DOWN * 1.35 + own * 1.25));
+        let slide = f.sliding.as_ref().unwrap();
+        near(slide.demand, PUSH);
+        near(slide.resisted, 0.8 * (0.4 * normal + 2e3 * 5.0 + 5e3));
+        assert_eq!((f.uplift.clone(), f.unstable.len()), (None, 0));
+
+        let long = 2.5 - 2.0 * e;
+        assert!(long > 2.0);
+        let case = bearing::Case {
+            footing: bearing::Footing {
+                width: 2.0,
+                length: long,
+                full_width: 2.0,
+                depth: 1.2,
+                base_tilt: 0.0,
+                ground_slope: 0.0,
+            },
+            soil: bearing::Soil {
+                cohesion,
+                friction_angle: friction,
+                unit_weight: 18e3,
+                overburden: 20e3,
+                base_adhesion: 0.0,
+            },
+            load: bearing::Load {
+                vertical: normal,
+                along_width: 0.0,
+                along_length: PUSH,
+            },
+        };
+        let methods: [(&str, &dyn Method); 2] =
+            [("meyerhof", &bearing::Meyerhof), ("vesic", &bearing::Vesic)];
+        for (found, (name, method)) in f.bearing.iter().zip(methods) {
+            assert_eq!(found.method, name);
+            let ultimate = method.capacity(&case).unwrap().ultimate;
+            near(found.pressure, ultimate);
+            near(found.utilization, normal / (0.5 * ultimate * 2.0 * long));
+        }
+    }
+}
+
+#[test]
+fn a_footing_that_the_ground_cannot_hold_says_it() {
+    // It tips, and the column pulls more than the weight.
+    for (force, uplift) in [([80e3, 0.0, -100e3], None), ([0.0, 0.0, 60e3], Some(1.2))] {
+        let mut s = columns(UnitSystem::Si, &[([0.0; 2], force)]);
+        let f = &solve(&mut s, json!({"footings": [footing(json!({}))]}), None).footings[0];
+        assert_eq!(f.unstable, ["P"]);
+        assert_eq!(f.pressure, None);
+        assert_eq!(f.uplift.is_some(), uplift.is_some());
+        if let Some(uplift) = uplift {
+            near(f.uplift.as_ref().unwrap().utilization, uplift);
+        }
+    }
+    // The water takes 5 m² of 20 kPa from the contact.
+    let mut s = columns(UnitSystem::Si, &[([0.0; 2], [0.0, 0.0, -DOWN])]);
+    let wet = json!({"footings": [footing(json!({"water_pressure": 20e3}))]});
+    let f = &solve(&mut s, wet, None).footings[0];
+    let pressed = (DOWN + WEIGHT - 100e3) / 5.0;
+    near(f.pressure.as_ref().unwrap().pressure, pressed);
+    near(
+        f.uplift.as_ref().unwrap().utilization,
+        100e3 / (DOWN + WEIGHT),
+    );
+}
+
+#[test]
+fn neighbours_settle_each_other() {
+    let places = [
+        ([0.0, 0.0], [0.0, 0.0, -600e3]),
+        ([4.0, 0.0], [0.0, 0.0, -300e3]),
+    ];
+    let mut s = columns(UnitSystem::Si, &places);
+    let one = |id: &str, node: u32| {
+        json!({"id": id, "node": node, "size": [1.5, 2.5], "along": [0, 1, 0],
+            "thickness": 0.5, "overburden": 20e3})
+    };
+    let found = solve(
+        &mut s,
+        json!({"footings": [one("A", 1), one("B", 2)],
+            "settlement": {"service": ["P"], "layers": [
+                {"thickness": 2.0, "modulus": 20e6, "poisson": 0.3, "unit_weight": 18e3},
+                {"thickness": 3.0, "modulus": 40e6, "poisson": 0.3, "unit_weight": 9e3,
+                    "consolidation": {"indices": {"compression": 0.2, "recompression": 0.04,
+                        "void_ratio": 0.8, "overconsolidation_ratio": 1.0}}}]}}),
+        None,
+    );
+    let loaded = |x: f64, force: f64| soil::Footing {
+        x,
+        y: 0.0,
+        width_x: 2.5,
+        width_y: 1.5,
+        pressure: force / 3.75 - 20e3,
+    };
+    let loaded = [loaded(0.0, 600e3), loaded(4.0, 300e3)];
+    let settles = |x: f64| {
+        let upper = soil::Elastic {
+            modulus: 20e6,
+            poisson: 0.3,
+        };
+        let lower = soil::Elastic {
+            modulus: 40e6,
+            poisson: 0.3,
+        };
+        let mut immediate = 0.0;
+        for f in &loaded {
+            let at = |z: f64, e| f.displacement_at(x, 0.0, z, e).unwrap();
+            immediate += at(0.0, upper) - at(2.0, upper) + at(2.0, lower) - at(5.0, lower);
+        }
+        // Strain of a normally consolidated clay, by thin slices.
+        let count = 20_000;
+        let slices = (0..count).map(|i| {
+            let z = 2.0 + 3.0 * (f64::from(i) + 0.5) / f64::from(count);
+            let before = 20e3 + 2.0 * 18e3 + (z - 2.0) * 9e3;
+            let more = soil::stress_at(&loaded, x, 0.0, z).unwrap();
+            0.2 / 1.8 * math::log10(1.0 + more / before) * 3.0 / f64::from(count)
+        });
+        (immediate, slices.sum::<f64>())
+    };
+    let mut totals = [0.0; 2];
+    for (i, x) in [0.0, 4.0].into_iter().enumerate() {
+        let (immediate, consolidation) = settles(x);
+        let own = found.footings[i].settlement.as_ref().unwrap();
+        near(own.pressure, loaded[i].pressure);
+        near(own.immediate, immediate);
+        // The engine takes 32 slices.
+        assert!((own.consolidation / consolidation - 1.0).abs() < 1e-3);
+        totals[i] = own.total;
+    }
+    let slope = found.footings[0].distortion.as_ref().unwrap();
+    assert_eq!(slope.other, "B");
+    near(slope.settlement, totals[0] - totals[1]);
+    near(slope.slope, (totals[0] - totals[1]) / 4.0);
+}
+
+/// One meter of footing 0.5 m thick, with bars at 7 cm from the bottom.
+fn design(change: Value) -> Value {
+    let mut one = json!({"footing": "F", "size": [0.4, 0.3], "strength": ["P"],
+        "sections": ["strip", "strip"], "shear_distances": [0.43, 0.43]});
+    for (key, value) in change.as_object().unwrap() {
+        one[key] = value.clone();
+    }
+    let option = |area: f64| {
+        json!({"area": area, "layout": {"kind": "points",
+            "points": [[-0.375, -0.18], [-0.125, -0.18], [0.125, -0.18], [0.375, -0.18]]}})
+    };
+    json!({"footings": [one],
+        "concretes": [{"id": "c", "service_modulus": 25e9,
+            "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.8}}],
+        "steels": [{"id": "s", "service_modulus": 2e11,
+            "curve": {"kind": "elastic_plastic", "modulus": 2e11, "yield_stress": 4e8}}],
+        "sections": [{"id": "strip", "concrete": "c",
+            "shape": {"kind": "rectangle", "width": THICK, "height": 1.0},
+            "bars": [{"steel": "s", "options": [option(3e-4), option(1e-4), option(2e-4)]}],
+            "strength": {"crushing": 0.003}, "service": {},
+            "shear": {"plain": {"z": 300e3}}}]})
+}
+
+/// Moment per meter of four bars of `area` with that block.
+fn resisted(area: f64) -> f64 {
+    let pull = 4.0 * area * 4e8;
+    pull * (0.43 - pull / 20e6 / 2.0)
+}
+
+#[test]
+fn the_concrete_takes_the_pressure_without_the_weight() {
+    let punching = json!({"corners": "square", "moment_shares": [0.4, 0.4],
+        "perimeters": [{"distance": 0.215, "depth": 0.43, "strength": 1e6},
+            {"distance": 3.0, "depth": 0.43, "strength": 1e6}]});
+    for units in [UnitSystem::Si, UnitSystem::KilonewtonMeter] {
+        let kilo = if units == UnitSystem::Si { 1.0 } else { 1e-3 };
+        let mut s = columns(units, &[([0.0; 2], [PUSH, 0.0, -DOWN])]);
+        let results = solve(
+            &mut s,
+            json!({"footings": [footing(json!({}))]}),
+            Some(design(json!({"service": ["P"], "punching": punching}))),
+        );
+        let f = &results.concrete_footings[0];
+        // Only what the column gives bends it: p = 120 kPa + slope·x along the longer side.
+        let (mean, slope) = (DOWN / 5.0, PUSH * 4.5 / (2.0 * math::powi(2.5, 3) / 12.0));
+        // From `at` to the edge at 1.25 m, and about `at`.
+        let force = |at: f64| (1.25 - at) * (mean + slope * (1.25 + at) / 2.0);
+        let moment = |at: f64| {
+            let arm = 1.25 - at;
+            arm * arm * ((mean + slope * at) / 2.0 + slope * arm / 3.0)
+        };
+        let [along, across] = f.bending.as_slice() else {
+            panic!("{:?}", f.bending)
+        };
+        assert_eq!(
+            (along.face.as_str(), across.face.as_str()),
+            ("bottom", "bottom")
+        );
+        near(along.moment, moment(0.2) * kilo);
+        near(across.moment, mean * 0.85 * 0.85 / 2.0 * kilo);
+        near(f.shear[0].force, force(0.2 + 0.43) * kilo);
+        near(f.shear[1].force, mean * (0.85 - 0.43) * kilo);
+        near(f.shear[0].utilization.unwrap(), force(0.63) / 300e3);
+        // The least bars that resist.
+        assert!(resisted(1e-4) < moment(0.2) && moment(0.2) < resisted(2e-4));
+        near(along.resisted.unwrap(), resisted(2e-4) * kilo);
+        let chosen =
+            [&f.chosen.along, &f.chosen.across].map(|c| c.as_ref().unwrap().bars[0].option);
+        let small = if mean * 0.85 * 0.85 / 2.0 < resisted(1e-4) {
+            1
+        } else {
+            2
+        };
+        assert_eq!(chosen, [2, small]);
+        assert!(f.steel_stress.as_ref().unwrap().stress > 0.0);
+
+        // The perimeter beyond the footing does not punch. Inside the other, 0.83 by 0.73 m.
+        let [punch] = f.punching.as_slice() else {
+            panic!("{:?}", f.punching)
+        };
+        let (a, b) = (0.83, 0.73);
+        near(punch.length, 2.0 * (a + b));
+        near(punch.shear, -(DOWN - mean * a * b) * kilo);
+        near(
+            punch.moments[1],
+            (PUSH * 4.5 - slope * b * a * a * a / 12.0) * kilo,
+        );
+        // By hand: v = V/(u·d) + γ·M·x/(d·J), with J = a³/6 + b·a²/2.
+        let inertia = a * a * a / 6.0 + b * a * a / 2.0;
+        let turn = 0.4 * punch.moments[1] / kilo * a / 2.0 / inertia;
+        let stress = (-punch.shear / kilo / punch.length + turn) / 0.43;
+        near(punch.stress, stress * kilo);
+        near(punch.point[0], a / 2.0);
+    }
+}
+
+#[test]
+fn partial_contact_and_uplift_bend_both_faces() {
+    // e = 1.0 m of 1.25: only 0.75 m of the base press the ground, and the rest hangs.
+    let push = 110e3;
+    let weight = 200e3;
+    let mut s = columns(
+        UnitSystem::Si,
+        &[([0.0; 2], [push, 0.0, -(4.5 * push - weight)])],
+    );
+    let foundations = json!({"footings": [footing(json!({"weight": weight}))]});
+    let mut one = design(json!({}));
+    one["footings"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("sections");
+    let results = solve(&mut s, foundations, Some(one));
+    near(results.footings[0].contact.as_ref().unwrap().fraction, 0.3);
+    let bending = &results.concrete_footings[0].bending;
+    let normal = 4.5 * push;
+    let peak = 2.0 * normal / (0.75 * 2.0);
+    let down = weight / 5.0;
+    // The triangle starts at 0.5 m, beyond the face at 0.2 m.
+    let bottom = normal / 2.0 * (1.0 - 0.2) - down * 1.05 * 1.05 / 2.0;
+    let top = down * 1.05 * 1.05 / 2.0;
+    let find = |face: &str| {
+        let mut all = bending.iter();
+        all.find(|b| b.direction == "along" && b.face == face)
+            .unwrap()
+    };
+    near(find("bottom").moment, bottom);
+    near(find("top").moment, top);
+    assert_eq!(find("bottom").resisted, None);
+    near(
+        results.footings[0].pressure.as_ref().unwrap().pressure,
+        peak,
+    );
+}
+
+#[test]
+fn a_spectrum_takes_every_combination_of_its_extremes() {
+    let mut s = columns(UnitSystem::Si, &[([0.0; 2], [0.0, 0.0, -DOWN])]);
+    s.mass(101, [2e4, 2e4, 0.0, 0.0, 0.0, 0.0]);
+    s.foundations(json!({"footings": [footing(json!({"strength": ["E"]}))]}));
+    let spectra = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(|direction| Spectrum {
+        direction,
+        points: vec![(0.0, 1.0), (9.0, 1.0)],
+        damping: 0.05,
+        residual_acceleration: 0.0,
+        minimum_base_shear: 0.0,
+        eccentricity: 0.0,
+        torsion_amplification: None,
+    });
+    let options = SpectrumOptions {
+        modes: 2,
+        spectra: spectra.to_vec(),
+        combinations: vec![SpectrumCombination {
+            id: "E".into(),
+            static_loads: vec![("P".into(), 1.0)],
+            spectrum_factor: 1.0,
+        }],
+        ..SpectrumOptions::default()
+    };
+    let results = s.response_spectrum(&options).unwrap();
+    let all = &results.seismic_combinations[0];
+    let high = all.maximum.node(1).unwrap().reactions;
+    let low = all.minimum.node(1).unwrap().reactions;
+    let half = [0, 1, 2, 3, 4].map(|k| (high[k] - low[k]) / 2.0);
+    // Shear and moment of the base press the same side together.
+    let tip = |force: f64, moment: f64| moment + force * THICK;
+    let normal = DOWN + WEIGHT;
+    let expected = normal / 5.0
+        + 6.0 * tip(half[0], half[4]) / (2.0 * 2.5 * 2.5)
+        + 6.0 * tip(half[1], half[3]) / (2.5 * 2.0 * 2.0);
+    assert!(half[0] > 1e3 && half[1] > 1e3);
+    near(
+        results.footings[0].pressure.as_ref().unwrap().pressure,
+        expected,
+    );
+}
+
+#[test]
+fn wrong_foundations_say_what_is_wrong() {
+    let soil = json!([{"id": "g", "bearing": {"methods": ["hansen"], "cohesion": 1e4,
+        "friction_angle": 0.0, "unit_weight": 1e4}}]);
+    let two = json!([footing(json!({})), footing(json!({"id": "G"}))]);
+    for (foundations, text) in [
+        (json!({"footings": []}), "at least one"),
+        (
+            json!({"footings": [footing(json!({"node": 101}))]}),
+            "support in Uz",
+        ),
+        (
+            json!({"footings": [footing(json!({"strength": ["Q"]}))]}),
+            "Q",
+        ),
+        (json!({"footings": two}), "under the same node"),
+        (
+            json!({"footings": [footing(json!({"soil": "g"}))], "soils": soil}),
+            "`overburden`",
+        ),
+        (
+            json!({"footings": [footing(json!({"soil": "h"}))]}),
+            "soil h is missing",
+        ),
+        (
+            json!({"footings": [footing(json!({"along": [0, 0, 1]}))]}),
+            "horizontal",
+        ),
+    ] {
+        let mut s = columns(UnitSystem::Si, &[([0.0; 2], [0.0, 0.0, -DOWN])]);
+        s.foundations(foundations);
+        let error = s.static_linear().unwrap_err().to_string();
+        assert!(
+            error.contains("foundations") && error.contains(text),
+            "{error}"
+        );
+    }
+    let mut s = columns(UnitSystem::Si, &[([0.0; 2], [0.0, 0.0, -DOWN])]);
+    s.concrete_design(design(json!({})));
+    let error = s.static_linear().unwrap_err().to_string();
+    assert!(error.contains("needs those of `foundations`"), "{error}");
+}

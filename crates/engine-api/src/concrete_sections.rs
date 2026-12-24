@@ -41,6 +41,9 @@ pub(crate) struct Options {
     /// Only with a structure; they need no section.
     #[serde(default)]
     pub slabs: Vec<Object<crate::concrete_slabs::Slab>>,
+    /// Only with the footings of `foundations`; they need no section.
+    #[serde(default)]
+    pub footings: Vec<Object<crate::concrete_footings::Footing>>,
     /// Only with a structure.
     #[serde(default)]
     pub deflections: Vec<Object<crate::concrete_deflections::Beam>>,
@@ -1099,8 +1102,11 @@ impl Options {
         unique("concrete", self.concretes.iter().map(|m| &m.0.id))?;
         unique("steel", self.steels.iter().map(|m| &m.0.id))?;
         unique("section", self.sections.iter().map(|s| &s.0.id))?;
-        if self.sections.is_empty() && self.trusses.is_empty() && self.slabs.is_empty() {
-            return Err(invalid("It needs at least one section, truss, or slab."));
+        let bare = self.slabs.is_empty() && self.footings.is_empty();
+        if self.sections.is_empty() && self.trusses.is_empty() && bare {
+            return Err(invalid(
+                "It needs at least one section, truss, slab, or footing.",
+            ));
         }
         for Object(section) in &self.sections {
             if section.strength.is_none()
@@ -1196,9 +1202,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     let o = &options.0;
     let apart = o.members.is_empty() && o.walls.is_empty() && o.deflections.is_empty();
-    if !(apart && o.slabs.is_empty() && o.capacity_shears.is_empty() && o.joints.is_empty()) {
+    let apart = apart && o.slabs.is_empty() && o.footings.is_empty();
+    if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
         return Err(invalid(
-            "`members`, `walls`, `slabs`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `walls`, `slabs`, `footings`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;

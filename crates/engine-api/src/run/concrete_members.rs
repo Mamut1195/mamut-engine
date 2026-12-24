@@ -7,7 +7,8 @@
 //! of a strip to a truss of struts and ties, and [`slabs`] the moments of shells to their bars.
 mod capacity;
 mod deflections;
-mod forces;
+mod footings;
+pub(super) mod forces;
 mod slabs;
 mod slenderness;
 mod trusses;
@@ -42,16 +43,16 @@ const ROUNDING: f64 = 1e-6;
 
 /// The largest of a value and its record.
 #[derive(Default)]
-struct Worst(Option<(f64, Value)>);
+pub(super) struct Worst(pub Option<(f64, Value)>);
 
 impl Worst {
-    fn add(&mut self, value: f64, record: impl FnOnce() -> Value) {
+    pub fn add(&mut self, value: f64, record: impl FnOnce() -> Value) {
         if self.0.as_ref().is_none_or(|(most, _)| value > *most) {
             self.0 = Some((value, record()));
         }
     }
 
-    fn write(self, object: &mut Value, key: &str) {
+    pub fn write(self, object: &mut Value, key: &str) {
         if let Some((_, record)) = self.0 {
             object[key] = record;
         }
@@ -107,6 +108,7 @@ pub(super) fn execute(
     let walls = walls::execute(e, options, cancel, document, &mut unchecked)?;
     let carried = trusses::execute(e, options, cancel, document, &mut strips, &mut unchecked)?;
     let flat = slabs::execute(e, options, cancel, document, &mut unchecked)?;
+    let based = footings::execute(e, options, cancel, document, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
     let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
@@ -122,6 +124,9 @@ pub(super) fn execute(
     }
     if !options.slabs.is_empty() {
         document["concrete_slabs"] = json!(flat);
+    }
+    if !options.footings.is_empty() {
+        document["concrete_footings"] = json!(based);
     }
     if !options.deflections.is_empty() {
         document["concrete_deflections"] = json!(moved);

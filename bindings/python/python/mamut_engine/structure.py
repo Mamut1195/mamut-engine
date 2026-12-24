@@ -14,7 +14,7 @@ import warnings
 
 from . import _validation as checks
 from .facade import CancelToken, Model, Results, run
-from .types import InputConcrete_design, InputDof, ModelDocument
+from .types import InputConcrete_design, InputDof, InputFoundations, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
 _ALL = ("Ux", "Uy", "Uz", "Rx", "Ry", "Rz")
@@ -104,6 +104,7 @@ class Structure:
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
         self._concrete_design: dict[str, Any] | None = None
+        self._foundations: dict[str, Any] | None = None
         self._allow_experimental = False
 
     def _activate(self, nodes: Iterable[int], dofs: Iterable[str]) -> list[int]:
@@ -540,6 +541,8 @@ class Structure:
         bare = analysis.get("method") in ("modal", "buckling.linear")
         if self._concrete_design is not None and not bare:
             document["concrete_design"] = self._concrete_design
+        if self._foundations is not None and not bare:
+            document["foundations"] = self._foundations
         return document
 
     def concrete_design(self, design: InputConcrete_design) -> None:
@@ -548,9 +551,18 @@ class Structure:
         design es el concrete_design del esquema engine-input/1, en SI: materiales, secciones y
         las barras que las llevan, con los casos y combinaciones que las cargan. Reemplaza al
         anterior. Results.concrete_members da el peor punto de cada barra;
-        concrete_walls, concrete_strips, concrete_trusses y concrete_slabs, el de muros, bandas,
-        celosías y losas. modal y buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
+        concrete_walls, concrete_strips, concrete_trusses, concrete_slabs y concrete_footings, el
+        de muros, bandas, celosías, losas y zapatas. modal y buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
         self._concrete_design = deepcopy(cast("dict[str, Any]", design))
+
+    def foundations(self, foundations: InputFoundations) -> None:
+        """Compara zapatas rígidas bajo apoyos con su suelo en los análisis que siguen.
+
+        foundations es el del esquema engine-input/1, en SI: zapatas, suelos, factores y capas
+        para el asiento. Reemplaza al anterior. Results.footings da el peor caso de cada
+        comprobación; footings en concrete_design les da las barras. modal y buckling no dan
+        reacciones y lo omiten. Requiere allow_experimental."""
+        self._foundations = deepcopy(cast("dict[str, Any]", foundations))
 
     def run(self, analysis: Mapping[str, Any], *,
             cancel: CancelToken | None = None) -> Results:

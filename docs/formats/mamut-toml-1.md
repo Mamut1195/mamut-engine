@@ -183,7 +183,8 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | consolidation_load | [[analysis.history]] | D | time_s obligatorio en esquema; delta_stress_kpa conserva geo_parameter. Sin incremento de tensión inventado. |
 | consolidation_options | [analysis], consolidation1d | R | Se aplana options; layers, drainage, history, output_times_s, theta, max_step_s obligatorios. water_unit_weight_kn_m3 mantiene geo_parameter. |
 | concrete_sections_options | [analysis], concreteSections | R | Se aplana options; sections, trusses o ambas; con solo trusses no hacen falta concretes. Lo demás conserva los nombres y el anidamiento de JSON: las listas de tablas llevan encabezado, como [[analysis.sections.strength.demands]], y las tablas sin listas van en línea. |
-| concrete_design | [concrete_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de concrete_sections_options y al menos uno de members, walls o trusses; con solo trusses, concretes y sections son opcionales; con los nombres y el anidamiento de JSON: [[concrete_design.members]], [[concrete_design.walls]], [[concrete_design.trusses]] y, opcionales, [[concrete_design.deflections]], [[concrete_design.capacity_shears]] y [[concrete_design.joints]]. |
+| foundations | [foundations] | R | Tabla de la raíz, opcional, junto a un análisis de estructura en el espacio. Los campos de foundations, con los nombres y el anidamiento de JSON: [[foundations.footings]] y, opcionales, [[foundations.soils]], [[foundations.weight_factors]], resistance_factors y [foundations.settlement] con [[foundations.settlement.layers]]. |
+| concrete_design | [concrete_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de concrete_sections_options y al menos uno de members, walls, trusses, slabs o footings; sin members ni walls, concretes y sections son opcionales; con los nombres y el anidamiento de JSON: [[concrete_design.members]], [[concrete_design.walls]], [[concrete_design.trusses]], [[concrete_design.slabs]], [[concrete_design.footings]] y, opcionales, [[concrete_design.deflections]], [[concrete_design.capacity_shears]] y [[concrete_design.joints]]. |
 | buckling_options | [analysis], buckling.linear | R | Se aplana options; mode_count y reference obligatorios. reference es {case,factor} de un caso existente. mode_count es entero 0..16384. No se inventa factor. member_parts es opcional. |
 
 Los rechazos adicionales de esta representación incluyen el límite de id,
@@ -209,7 +210,7 @@ rotación tiene tres filas de tres números.
 
 | Tabla o ubicación | ALLOWED | Obligatorias y condiciones |
 | --- | --- | --- |
-| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, shells, prescribed, diaphragms, stories, groups, strips, cases, combinations, analysis, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
+| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, shells, prescribed, diaphragms, stories, groups, strips, cases, combinations, analysis, foundations, concrete_design, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
 | [defaults] | dim, dofs | Ninguna; solo aporta valores a nudos que los omiten. dim: D2 o D3. |
 | [[nodes]] | id, name, x, y, z, dim, dofs | id, x, y; name opcional. dim y dofs deben resultar de la tabla o de defaults. z ausente: 0. |
 | [sections] | Nombres de sección dinámicos | Cada valor es tabla de sección. "" permitido. |
@@ -404,7 +405,7 @@ El export DEBE emitir las secciones de primer nivel en este orden:
 
 format, units, defaults, nodes, sections, laws, members, supports,
 masses, springs, shells, prescribed, diaphragms, stories, groups, strips, cases,
-combinations, analysis, options.
+combinations, analysis, foundations, concrete_design, options.
 
 Las cargas de cada caso se escriben dentro de ese caso, en el orden
 self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads,

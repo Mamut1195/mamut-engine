@@ -740,6 +740,51 @@ class ConcreteDesign(unittest.TestCase):
         needed = slabs.Mesh().required(-mx, -my, -mxy)
         self.assertAlmostEqual(needed.positive[0], worst.moment)
 
+    def test_foundations(self):
+        """Dos zapatas con las reacciones del análisis, en SI y en kN-m."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "foundations.json").read_text())
+        found = engine.run(document)
+        first, second = found.footings
+        assert first.pressure and first.sliding and first.settlement and first.distortion
+        assert first.overturning and first.contact and second.uplift and second.pressure
+        self.assertEqual((first.footing, second.footing), ("A", "B"))
+        self.assertAlmostEqual(first.pressure.utilization or 0, first.pressure.pressure / 300e3)
+        self.assertEqual([b.method for b in first.bearing], ["meyerhof", "vesic"])
+        self.assertEqual((second.bearing, second.sliding), ([], None))
+        self.assertEqual((first.unstable, second.unstable), ([], []))
+        self.assertAlmostEqual(first.settlement.total,
+                               first.settlement.immediate + first.settlement.consolidation)
+        self.assertEqual((first.distortion.other, first.settlement.source), ("B", "dead"))
+        self.assertLess(first.contact.fraction, 1.0 + 1e-12)
+        strong, bare = found.concrete_footings
+        self.assertTrue(all((b.utilization or 9) <= 1 for b in strong.bending))
+        self.assertAlmostEqual(strong.shear[0].utilization or 0, strong.shear[0].force / 280e3)
+        self.assertEqual(set(strong.chosen), {"along", "across"})
+        assert strong.steel_stress and strong.crack_width and strong.concrete_stress
+        self.assertGreater(strong.steel_stress.value, strong.concrete_stress.value)
+        self.assertAlmostEqual(strong.punching[0].length, 2 * (0.83 + 0.93))
+        self.assertEqual((bare.chosen, bare.crack_width, bare.bending[0].resisted),
+                         ({}, None, None))
+
+        s = engine.Structure(units="kN-m")
+        s.material("c", E="25 GPa", G="10 GPa")
+        s.section("s", A="0.16 m2", J="3e-3 m4", Iy="2e-3 m4", Iz="2e-3 m4")
+        s.node(1, (0, 0, 0))
+        s.node(2, (0, 0, 4))
+        s.member(1, (1, 2), section="s", material="c")
+        s.fixed(1)
+        s.node_load("P", 2, fz=-600)
+        s.allow_experimental()
+        s.foundations({"footings": [{"id": "F", "node": 1, "size": [2.5, 2.0],
+                                     "thickness": 0.5, "weight": 50e3, "strength": ["P"]}]})
+        s.concrete_design({"footings": [{"footing": "F", "size": [0.4, 0.4],
+                                         "strength": ["P"]}]})
+        found = s.static_linear()
+        assert found.footings[0].pressure
+        self.assertAlmostEqual(found.footings[0].pressure.pressure, 650 / 5)
+        self.assertAlmostEqual(found.concrete_footings[0].bending[0].moment, 120 * 1.05**2 / 2)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

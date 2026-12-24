@@ -409,6 +409,7 @@ class ModelDocumentRequired(TypedDict):
 
 class ModelDocument(ModelDocumentRequired, total=False):
     """Campos requeridos del contrato ModelDocument."""
+    foundations: InputFoundations
     concrete_design: InputConcrete_design
 
 class ResultNodeIdentity(TypedDict):
@@ -768,6 +769,8 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     concrete_walls: list[ResultConcrete_wall]
     concrete_trusses: list[ResultConcrete_truss]
     concrete_slabs: list[ResultConcrete_slab]
+    footings: list[ResultFooting]
+    concrete_footings: list[ResultConcrete_footing]
     concrete_deflections: list[ResultConcrete_deflection]
     concrete_capacity_shears: list[ResultConcrete_capacity_shear]
     concrete_joints: list[ResultConcrete_joint]
@@ -1548,8 +1551,8 @@ class InputMember_design(InputMember_designRequired, total=False):
 
 
 class InputConcrete_design(TypedDict, total=False):
-    """Dato de concrete_design, en SI. Solo trusses y slabs pueden ir sin concretes ni
-    sections."""
+    """Dato de concrete_design, en SI. trusses, slabs y footings pueden ir sin concretes
+    ni sections."""
     concretes: list[InputDesign_concrete]
     sections: list[InputDesign_section]
     steels: list[InputDesign_steel]
@@ -1560,6 +1563,7 @@ class InputConcrete_design(TypedDict, total=False):
     walls: list[InputWall_design]
     trusses: list[InputTruss_design]
     slabs: list[InputSlab_design]
+    footings: list[InputFooting_design]
 
 
 class ResultCrack_spacing(TypedDict):
@@ -2121,6 +2125,214 @@ class ResultConcrete_slab(ResultConcrete_slabRequired, total=False):
     steel_stress: ResultSlab_stress
     crack_width: ResultSlab_crack
     chosen: ResultSlab_options
+
+
+class InputFoundation_footingRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+    node: int
+    size: list[float]
+    thickness: float
+
+class InputFoundation_footing(InputFoundation_footingRequired, total=False):
+    """Dato de una zapata, en SI."""
+    along: list[float]
+    offset: list[float]
+    weight: float
+    water_pressure: float
+    passive: float
+    depth: float
+    overburden: float
+    soil: str
+    strength: list[str]
+
+
+class InputFoundation_bearingRequired(TypedDict):
+    """Campos obligatorios."""
+    methods: list[Literal["terzaghi", "meyerhof", "hansen", "vesic"]]
+    cohesion: float
+    friction_angle: float
+    unit_weight: float
+
+class InputFoundation_bearing(InputFoundation_bearingRequired, total=False):
+    """Dato de una zapata, en SI."""
+    base_adhesion: float
+
+
+class InputFoundation_slidingRequired(TypedDict):
+    """Campos obligatorios."""
+    friction: float
+
+class InputFoundation_sliding(InputFoundation_slidingRequired, total=False):
+    """Dato de una zapata, en SI."""
+    adhesion: float
+
+
+class InputFoundation_soilRequired(TypedDict):
+    """Campos obligatorios."""
+    id: str
+
+class InputFoundation_soil(InputFoundation_soilRequired, total=False):
+    """Dato de una zapata, en SI."""
+    pressure: float
+    sliding: InputFoundation_sliding
+    bearing: InputFoundation_bearing
+
+
+class InputFoundation_indicesRequired(TypedDict):
+    """Campos obligatorios."""
+    compression: float
+    recompression: float
+    void_ratio: float
+
+class InputFoundation_indices(InputFoundation_indicesRequired, total=False):
+    """Dato de una zapata, en SI."""
+    preconsolidation: float
+    overconsolidation_ratio: float
+
+
+class InputFoundation_consolidation(TypedDict, total=False):
+    """Dato de una zapata, en SI."""
+    volume_compressibility: float
+    indices: InputFoundation_indices
+
+
+class InputFoundation_layerRequired(TypedDict):
+    """Campos obligatorios."""
+    thickness: float
+    modulus: float
+    poisson: float
+    unit_weight: float
+
+class InputFoundation_layer(InputFoundation_layerRequired, total=False):
+    """Dato de una zapata, en SI."""
+    consolidation: InputFoundation_consolidation
+
+
+class InputFoundation_settlement(TypedDict):
+    """Dato de una zapata, en SI."""
+    service: list[str]
+    layers: list[InputFoundation_layer]
+
+
+class InputFoundation_resistance_factors(TypedDict, total=False):
+    """Dato de una zapata, en SI."""
+    overturning: float
+    sliding: float
+    uplift: float
+    bearing: float
+
+
+InputFoundation_weight_factor = TypedDict("InputFoundation_weight_factor", {"from": "str", "factor": "float"})
+
+
+class InputFoundationsRequired(TypedDict):
+    """Campos obligatorios."""
+    footings: list[InputFoundation_footing]
+
+class InputFoundations(InputFoundationsRequired, total=False):
+    """Dato de una zapata, en SI."""
+    soils: list[InputFoundation_soil]
+    weight_factors: list[InputFoundation_weight_factor]
+    resistance_factors: InputFoundation_resistance_factors
+    settlement: InputFoundation_settlement
+
+
+class InputFooting_designRequired(TypedDict):
+    """Campos obligatorios."""
+    footing: str
+    strength: list[str]
+
+class InputFooting_design(InputFooting_designRequired, total=False):
+    """Dato de una zapata, en SI."""
+    size: list[float]
+    diameter: float
+    service: list[str]
+    sections: list[str]
+    shear_distances: list[float]
+    punching: InputSlab_punching
+
+
+
+ResultFooting_pressureRequired = TypedDict("ResultFooting_pressureRequired", {"from": "str", "pressure": "float", "point": "list[float]"})
+
+class ResultFooting_pressure(ResultFooting_pressureRequired, total=False):
+    """Resultado de una zapata, en SI."""
+    utilization: float
+
+
+ResultFooting_contact = TypedDict("ResultFooting_contact", {"from": "str", "fraction": "float"})
+
+
+ResultFooting_check = TypedDict("ResultFooting_check", {"from": "str", "demand": "float", "resisted": "float", "utilization": "float"})
+
+
+ResultFooting_bearing = TypedDict("ResultFooting_bearing", {"method": "Literal['terzaghi', 'meyerhof', 'hansen', 'vesic']", "from": "str", "pressure": "float", "area": "float", "demand": "float", "resisted": "float", "utilization": "float"})
+
+
+ResultFooting_settlement = TypedDict("ResultFooting_settlement", {"from": "str", "pressure": "float", "immediate": "float", "consolidation": "float", "total": "float"})
+
+
+ResultFooting_distortion = TypedDict("ResultFooting_distortion", {"from": "str", "other": "str", "settlement": "float", "distance": "float", "slope": "float"})
+
+
+class ResultFootingRequired(TypedDict):
+    """Campos obligatorios."""
+    footing: str
+
+class ResultFooting(ResultFootingRequired, total=False):
+    """Resultado de una zapata, en SI."""
+    pressure: ResultFooting_pressure
+    contact: ResultFooting_contact
+    overturning: ResultFooting_check
+    sliding: ResultFooting_check
+    uplift: ResultFooting_check
+    bearing: list[ResultFooting_bearing]
+    settlement: ResultFooting_settlement
+    distortion: ResultFooting_distortion
+    unstable: list[str]
+
+
+ResultFooting_bendingRequired = TypedDict("ResultFooting_bendingRequired", {"direction": "Literal['along', 'across']", "face": "Literal['bottom', 'top']", "from": "str", "moment": "float"})
+
+class ResultFooting_bending(ResultFooting_bendingRequired, total=False):
+    """Resultado de una zapata, en SI."""
+    resisted: float
+    utilization: float
+
+
+ResultFooting_shearRequired = TypedDict("ResultFooting_shearRequired", {"direction": "Literal['along', 'across']", "from": "str", "force": "float"})
+
+class ResultFooting_shear(ResultFooting_shearRequired, total=False):
+    """Resultado de una zapata, en SI."""
+    resisted: float
+    utilization: float
+
+
+ResultFooting_punching = TypedDict("ResultFooting_punching", {"distance": "float", "length": "float", "from": "str", "shear": "float", "moments": "list[float]", "stress": "float", "point": "list[float]", "resisted": "float", "utilization": "float"})
+
+
+ResultFooting_stress = TypedDict("ResultFooting_stress", {"stress": "float", "direction": "Literal['along', 'across']", "face": "Literal['bottom', 'top']", "from": "str", "moment": "float"})
+
+
+ResultFooting_crack = TypedDict("ResultFooting_crack", {"width": "float", "direction": "Literal['along', 'across']", "face": "Literal['bottom', 'top']", "from": "str", "moment": "float"})
+
+
+class ResultConcrete_footingRequired(TypedDict):
+    """Campos obligatorios."""
+    footing: str
+    bending: list[ResultFooting_bending]
+    shear: list[ResultFooting_shear]
+
+class ResultConcrete_footing(ResultConcrete_footingRequired, total=False):
+    """Resultado de una zapata, en SI."""
+    punching: list[ResultFooting_punching]
+    concrete_stress: ResultFooting_stress
+    steel_stress: ResultFooting_stress
+    crack_width: ResultFooting_crack
+    chosen: ResultSlab_options
+    unstable: list[str]
+
 
 
 class InputTruss_slendernessRequired(TypedDict):

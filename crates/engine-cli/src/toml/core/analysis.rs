@@ -7,6 +7,8 @@
 //! or geotechnical value is invented. A key from another branch is rejected.
 
 pub(super) mod concrete_sections;
+mod fields;
+pub(super) mod foundations;
 mod spectrum_combinations;
 
 use std::collections::BTreeSet;

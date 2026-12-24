@@ -5,6 +5,7 @@ mod concrete_members;
 pub(crate) mod concrete_sections;
 mod concrete_trusses;
 mod divide;
+mod foundations;
 pub(crate) mod geo;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
@@ -218,6 +219,8 @@ pub fn run(input_json: &str, cancel: &CancelToken, mut progress: impl FnMut(Prog
                 object.remove("concrete_deflections");
                 object.remove("concrete_capacity_shears");
                 object.remove("concrete_joints");
+                object.remove("concrete_footings");
+                object.remove("footings");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -398,6 +401,9 @@ fn execute(
         });
         cancel.check()?;
         document["stories"] = found?;
+    }
+    if let Some(options) = &execution.foundations {
+        foundations::execute(&execution, options, cancel, document)?;
     }
     if let Some(options) = &execution.concrete_design {
         concrete_members::execute(&execution, options, cancel, document)?;
@@ -830,7 +836,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-MODES-ADDED" => Some("The last mode requested has others with the same frequency, as in a symmetric plan, where modes come in pairs. One of them alone has only part of their mass and depends on arbitrary axes, so the engine adds the rest of the group. Tables or damping given per mode use the last one for the added modes. Request that number of modes to avoid the warning."),
         "API-W-PUSHOVER-STOPPED" => Some("The pushover curve ends before its last target because no equilibrium was found with smaller steps or farther ahead. The results up to there are valid. It is usually the collapse of the structure; otherwise, change step or give hardening to the steel."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
-        "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, or a truss has forces out of its plane or torsion without a section, so the engine does not compare them. unresisted of concrete_members, outside of concrete_trusses, and shear of concrete_slabs have the values. Give the web, or in shear.plain what the section resists without stirrups, or the section of the truss."),
+        "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, or a truss has forces out of its plane or torsion without a section, so the engine does not compare them. unresisted of concrete_members, outside of concrete_trusses, and shear of concrete_slabs and concrete_footings have the values. Give the web, or in shear.plain what the section resists without stirrups, or the section of the truss."),
         _ => None,
     }
 }
@@ -986,6 +992,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::concrete_sections::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::foundations::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

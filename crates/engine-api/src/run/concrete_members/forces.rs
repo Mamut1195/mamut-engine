@@ -91,10 +91,13 @@ pub(super) fn pair_extremes(found: &mut [Forces<'_>]) {
 }
 
 /// Results of a case or combination: one alone, or both extremes of one with a spectrum.
-pub(super) type Extremes<'d> = Vec<(&'d Value, Option<&'static str>)>;
+pub(in crate::run) type Extremes<'d> = Vec<(&'d Value, Option<&'static str>)>;
 
 /// Results of the case or combination called `name`.
-pub(super) fn results<'d>(document: &'d Value, name: &str) -> Result<Extremes<'d>, Failure> {
+pub(in crate::run) fn results<'d>(
+    document: &'d Value,
+    name: &str,
+) -> Result<Extremes<'d>, Failure> {
     let list = |key: &str| document[key].as_array().into_iter().flatten();
     let cases = list("cases")
         .filter(|c| c["case"] == name)
@@ -125,7 +128,7 @@ pub(super) fn results<'d>(document: &'d Value, name: &str) -> Result<Extremes<'d
     Ok(results)
 }
 
-pub(super) fn number(v: &Value) -> f64 {
+pub(in crate::run) fn number(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)
 }
 

@@ -151,7 +151,7 @@ fn missing(message: String) -> EngineError {
 }
 
 /// Results that the method will have, when the input already says it.
-fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
+pub(crate) fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
     let cases = e.model.cases.iter().map(|c| c.name.as_str());
     let combinations = e.model.combinations.iter().map(|c| c.id.as_str());
     Ok(match e.analyses.first() {
@@ -166,7 +166,7 @@ fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
         Some(Analysis::TimeHistory { .. }) => None,
         _ => {
             return Err(invalid(
-                "`concrete_design` needs an analysis that gives forces in the members.",
+                "`concrete_design` and `foundations` need an analysis that gives forces.",
             ))
         }
     })
@@ -216,9 +216,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let known = loads(e)?;
     options.validate()?;
     let bare = options.members.is_empty() && options.walls.is_empty();
-    if bare && options.trusses.is_empty() && options.slabs.is_empty() {
+    let flat = options.slabs.is_empty() && options.footings.is_empty();
+    if bare && options.trusses.is_empty() && flat {
         return Err(invalid(
-            "`concrete_design` needs at least one of `members`, `walls`, `trusses`, or `slabs`.",
+            "`concrete_design` needs at least one of `members`, `walls`, `trusses`, `slabs`, or `footings`.",
         ));
     }
     for (i, Object(check)) in options.members.iter().enumerate() {
@@ -266,6 +267,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let spectrum = matches!(e.analyses.first(), Some(Analysis::Spectrum { .. }));
     crate::concrete_trusses::validate(e, options, known.as_deref(), spectrum)?;
     crate::concrete_slabs::validate(e, options, known.as_deref())?;
+    crate::concrete_footings::validate(e, options, known.as_deref())?;
     crate::concrete_deflections::validate(e, options, known.as_deref())?;
     crate::concrete_capacity::validate(e, options, known.as_deref())
 }

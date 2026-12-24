@@ -72,6 +72,10 @@ pub(crate) struct Checked {
     /// Stress that it resists, Pa.
     pub resisted: f64,
     pub perimeter: Perimeter,
+    /// Shape of the perimeter before the edges cut it.
+    pub control: Control,
+    /// See [`Punching::moment_shares`].
+    pub moment_shares: [f64; 2],
 }
 
 type Point = [f64; 2];
@@ -123,24 +127,7 @@ pub(crate) fn joints(e: &Execution) -> EResult<Vec<Joint>> {
 impl Punching {
     /// The control perimeters of a column, from its node, in the axes of the slab.
     pub fn perimeters(&self, e: &Execution, slab: &Slab, column: &Column) -> EResult<Vec<Checked>> {
-        if self.perimeters.is_empty() {
-            return Err(invalid("`punching` needs `perimeters`."));
-        }
-        let corners = match self.corners.as_str() {
-            "rounded" => Corners::Rounded,
-            "square" => Corners::Square,
-            _ => return Err(invalid("`corners` is `rounded` or `square`.")),
-        };
-        let center = [0.0; 2];
-        let shape = match (column.size, column.diameter) {
-            (Some(size), _) => Shape::Rectangle {
-                center,
-                size,
-                angle: 0.0,
-            },
-            (None, Some(diameter)) => Shape::Circle { center, diameter },
-            _ => return Err(invalid("it needs one of `size` and `diameter`.")),
-        };
+        let shape = shape(column.size, column.diameter)?;
         let mut loops = outline(e, slab, column)?;
         let mut outer = loops.swap_remove(0);
         if self.overhang < 0.0 {
@@ -156,6 +143,48 @@ impl Punching {
             outline: Some(outer),
             openings: loops,
         };
+        self.around(shape, &around, |_, control| Some(edges(control, &around)))
+    }
+
+    /// Those of a footing, whose outline is known. They close around the column, and the edges
+    /// only cut them: the ground pushes on what is inside. `reach` says which ones lie on the
+    /// footing, and the others are left out.
+    pub fn in_footing(
+        &self,
+        shape: Shape,
+        outline: Vec<Point>,
+        reach: &[bool],
+    ) -> EResult<Vec<Checked>> {
+        if self.overhang != 0.0 || self.opening_distance.is_some() {
+            return Err(invalid(
+                "`overhang` and `opening_distance` are only for slabs.",
+            ));
+        }
+        let around = Around {
+            outline: Some(outline),
+            openings: vec![],
+        };
+        self.around(shape, &around, |i, _| reach[i].then(Vec::new))
+    }
+
+    pub fn distances(&self) -> impl Iterator<Item = f64> + '_ {
+        self.perimeters.iter().map(|p| p.0.distance)
+    }
+
+    fn around(
+        &self,
+        shape: Shape,
+        around: &Around,
+        edges: impl Fn(usize, &Control) -> Option<Vec<Vec<usize>>>,
+    ) -> EResult<Vec<Checked>> {
+        if self.perimeters.is_empty() {
+            return Err(invalid("`punching` needs `perimeters`."));
+        }
+        let corners = match self.corners.as_str() {
+            "rounded" => Corners::Rounded,
+            "square" => Corners::Square,
+            _ => return Err(invalid("`corners` is `rounded` or `square`.")),
+        };
         let mut found = Vec::with_capacity(self.perimeters.len());
         for (i, Object(input)) in self.perimeters.iter().enumerate() {
             let place = within(format!("punching.perimeters[{i}]"));
@@ -164,20 +193,43 @@ impl Punching {
                 distance: input.distance,
                 corners,
             };
-            let checked = input.build(&control, &around, self.moment_shares);
+            let Some(edges) = edges(i, &control) else {
+                continue;
+            };
+            let checked = input.build(&control, around, &edges, self.moment_shares);
             found.push(checked.map_err(place)?);
         }
         Ok(found)
     }
 }
 
+/// Outline of a column from its center.
+pub(crate) fn shape(size: Option<[f64; 2]>, diameter: Option<f64>) -> EResult<Shape> {
+    let center = [0.0; 2];
+    match (size, diameter) {
+        (Some(size), None) => Ok(Shape::Rectangle {
+            center,
+            size,
+            angle: 0.0,
+        }),
+        (None, Some(diameter)) => Ok(Shape::Circle { center, diameter }),
+        _ => Err(invalid("it needs one of `size` and `diameter`.")),
+    }
+}
+
 impl PerimeterInput {
-    fn build(&self, control: &Control, around: &Around, shares: [f64; 2]) -> EResult<Checked> {
+    /// `edges` are the sets of free edges where the perimeter can end.
+    fn build(
+        &self,
+        control: &Control,
+        around: &Around,
+        edges: &[Vec<usize>],
+        shares: [f64; 2],
+    ) -> EResult<Checked> {
         if self.strength.is_nan() || self.strength < 0.0 {
             return Err(invalid("`strength` cannot be negative."));
         }
-        let sets = edges(control, around);
-        let sets: Vec<&[usize]> = sets.iter().map(Vec::as_slice).collect();
+        let sets: Vec<&[usize]> = edges.iter().map(Vec::as_slice).collect();
         let perimeter = control.shortest(around, &sets).map_err(|mut error| {
             if error.message.contains("center must be inside") {
                 error.message.push_str(
@@ -212,6 +264,8 @@ impl PerimeterInput {
             depth: self.depth,
             resisted,
             perimeter,
+            control: *control,
+            moment_shares: shares,
         })
     }
 }
