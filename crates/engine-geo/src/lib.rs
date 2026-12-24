@@ -8,6 +8,7 @@
 //! Axial curves [`tz`] and [`qz`] use unprefixed SI: m, Pa, and N; their z is
 //! local displacement.
 //! [`settlement`] gives the stress and final settlement of shallow footings in unprefixed SI (Pa, N, m).
+//! [`footing`] gives contact pressure and stability of rigid footings in N, m, and Pa.
 //!
 //! # Units, axes, and assumptions
 //!
@@ -85,6 +86,8 @@ pub use tz::qz;
 
 pub mod consolidation;
 pub mod settlement;
+
+pub mod footing;
 
 mod profile;
 pub use profile::StratifiedProfile;
