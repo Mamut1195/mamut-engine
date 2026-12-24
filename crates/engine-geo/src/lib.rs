@@ -7,6 +7,7 @@
 //! [`py`] generates static lateral curves in unprefixed SI (N, m, Pa).
 //! Axial curves [`tz`] and [`qz`] use unprefixed SI: m, Pa, and N; their z is
 //! local displacement.
+//! [`settlement`] gives the stress and final settlement of shallow footings in unprefixed SI (Pa, N, m).
 //!
 //! # Units, axes, and assumptions
 //!
@@ -83,6 +84,7 @@ pub mod tz;
 pub use tz::qz;
 
 pub mod consolidation;
+pub mod settlement;
 
 mod profile;
 pub use profile::StratifiedProfile;
