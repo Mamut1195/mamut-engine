@@ -159,6 +159,13 @@ pub fn assemble_vector(out: &mut [Real], indices: &[DofIndex], values: &[Real]) 
     location(out.len(), indices)?;
     size(values.len(), indices.len())?;
     finite(out)?;
+    accumulate(out, indices, values)
+}
+
+/// [`assemble_vector`] at a location already validated, on a finite `out`: its cost
+/// does not depend on the size of the model.
+fn accumulate(out: &mut [Real], indices: &[DofIndex], values: &[Real]) -> EResult<()> {
+    size(values.len(), indices.len())?;
     finite(values)?;
     let sums: Vec<_> = indices
         .iter()
@@ -271,7 +278,7 @@ pub(crate) fn assemble_model<B: LinAlgBackend>(
             let force = forces
                 .get_mut(&load.case.0)
                 .ok_or_else(|| missing_case(&load.case))?;
-            assemble_vector(force, &element.location, &load.values)?;
+            accumulate(force, &element.location, &load.values)?;
         }
     }
     for case in &model.cases {
@@ -285,16 +292,9 @@ pub(crate) fn assemble_model<B: LinAlgBackend>(
             // Checks references even if the component list is empty.
             check_node(map, load.node)?;
             for value in &load.values {
-                assemble_vector(
-                    force,
-                    &[map.global_index(load.node, value.dof)?],
-                    &[value.value],
-                )?;
-                assemble_vector(
-                    nodal_force,
-                    &[map.global_index(load.node, value.dof)?],
-                    &[value.value],
-                )?;
+                let index = [map.global_index(load.node, value.dof)?];
+                accumulate(force, &index, &[value.value])?;
+                accumulate(nodal_force, &index, &[value.value])?;
             }
         }
     }

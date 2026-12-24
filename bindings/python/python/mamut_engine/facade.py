@@ -84,8 +84,9 @@ def schema(name: str, version: int | None = None) -> JSONDocument:
 
 
 @lru_cache(maxsize=2)
-def _spec(name: str) -> dict[str, Any]:
-    return cast(dict[str, Any], schema(name))
+def _structure(name: str) -> Callable[[object, str], None]:
+    """Comprobador del schema name; los resultados admiten campos de versiones posteriores."""
+    return checks.structure(cast(dict[str, Any], schema(name)), extensions=name == "results/1")
 
 
 def _language(lang: str) -> None:
@@ -157,8 +158,7 @@ def _input(model: ModelLike) -> str:
             raise checks.invalid("model debe ser Model, documento dict o JSON str")
         source = checks.dumps(document)
     checks.contract(document, "engine-input/1")
-    spec = _spec("engine-input/1")
-    checks.structure(document, spec, spec)
+    _structure("engine-input/1")(document, "$")
     cases = cast(list[dict[str, Any]], document["cases"])
     if sum(
         len(c["loads"]) + sum(len(c.get(key, [])) for key in _MEMBER_LOADS)
@@ -208,8 +208,7 @@ class Results:
         """
         document = checks.parse(source, bounded=False)
         checks.contract(document, "results/1")
-        spec = _spec("results/1")
-        checks.structure(document, spec, spec, extensions=True)
+        _structure("results/1")(document, "$")
         digest = document["input_sha256"]
         if digest is not None and (not isinstance(digest, str) or len(digest) != 64
                                    or any(c not in "0123456789abcdef" for c in digest)):
@@ -516,21 +515,26 @@ def run(model: ModelLike, *, lang: str = "en", cancel: CancelToken | None = None
     excepciones del callback se propagan; un fallo del motor tiene prioridad.
     """
     _language(lang)
-    if cancel is not None and not isinstance(cancel, CancelToken):
-        raise checks.invalid("cancel debe ser CancelToken o None")
     if progress is not None and not callable(progress):
         raise checks.invalid("progress debe ser callable o None")
-    source = _input(model)
-    fingerprint = _fingerprint(source)
+    return _execute(_input(model), model, lang=lang, cancel=cancel, progress=progress)
+
+
+def _execute(source: str, model: ModelLike, *, lang: str = "en",
+             cancel: CancelToken | None = None,
+             progress: Callable[[Progress], object] | None = None) -> Results:
+    """Ejecuta el texto que devolvió _input, ya validado; model es el origen de stale."""
+    if cancel is not None and not isinstance(cancel, CancelToken):
+        raise checks.invalid("cancel debe ser CancelToken o None")
     document = _call(_native.run, source, progress=progress,
                      cancel=cancel._token if cancel is not None else None, lang=lang)
     # El motor emite JSON estricto conforme al schema que publica esta misma
     # biblioteca; from_json conserva la validación completa para otros orígenes.
     data = cast(ResultsDocument, json.loads(document))
-    if data["schema"] != "results/1" or data["input_sha256"] != fingerprint:
-        raise InternalEngineError("input_sha256 no coincide con el input ejecutado",
+    if data["schema"] != "results/1" or data["input_sha256"] is None:
+        raise InternalEngineError("el resultado no identifica el input ejecutado",
                                   code="ENG-E-0012")
-    return Results(document, data, model, fingerprint)
+    return Results(document, data, model, data["input_sha256"])
 
 
 class PreparedLinear:

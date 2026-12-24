@@ -256,15 +256,23 @@ fn eliminate_panel(
     columns.clear();
     columns.resize(w * r, 0.0);
     let (pivots, trailing) = front.split_at_mut(w * m);
+    // Columns of the unit triangle as contiguous rows. Each entry still subtracts its
+    // terms in increasing j, so it rounds as the row by row substitution.
+    let mut unit = vec![0.0; w * w];
+    for c in 0..w {
+        for j in 0..c {
+            unit[j * w + c] = pivots[c * m + first + j];
+        }
+    }
     for (i, line) in trailing.chunks_exact_mut(m).enumerate() {
         let line = &mut line[first..first + w];
-        for c in 0..w {
-            let mut u = line[c];
-            for j in 0..c {
-                u -= line[j] * pivots[c * m + first + j];
+        for j in 0..w {
+            let (solved, rest) = line.split_at_mut(j + 1);
+            let u = solved[j];
+            for (value, l) in rest.iter_mut().zip(&unit[j * w + j + 1..(j + 1) * w]) {
+                *value -= u * l;
             }
-            line[c] = u;
-            columns[c * r + i] = u / d[c];
+            columns[j * r + i] = u / d[j];
         }
     }
     // Rank-w update by tiles of trailing columns. Each entry still receives its

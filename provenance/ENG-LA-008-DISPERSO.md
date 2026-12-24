@@ -121,3 +121,14 @@ Ahora, si no hay hueco, se buscan 4, 12, 28… modos más y el corte va en el hu
 - **Pandeo.** Se devuelven los factores pedidos. Cada uno es correcto aunque otro lo repita. La ruta densa aplica la misma regla.
 
 **Comprobación.** Seis cadenas iguales, con cortes dentro de un grupo de seis: 1e-11 relativo en las dos rutas. Pórtico de 324 nudos con 20 modos, donde el 21 es igual al 20: 1,1 s con una parte y 6 s con cuatro. Antes no había terminado a los 25 s, y con cuatro partes daba error. Con 60 modos y una parte, 2 s; en 1 183 nudos, 6 s.
+
+## 11. Mismo resultado, menos trabajo
+
+Cuatro cambios que no alteran ninguna suma ni su orden, así que los resultados son iguales bit a bit:
+
+- **Sustitución por columnas.** Al resolver las filas bajo un panel, cada entrada resta sus términos en el mismo orden creciente, pero el bucle interior recorre memoria contigua y el compilador lo vectoriza.
+- **Patrón.** Se une fila a fila a partir de los triángulos inferiores reducidos, ya ordenados. Antes se ordenaban todas las coordenadas y se buscaba la simétrica de cada una.
+- **Vectores de carga.** Cada carga comprobaba el vector global entero, con coste cuadrático. Ahora comprueba solo lo que suma.
+- **Barras.** Las cargas se agrupan por barra una vez, en lugar de recorrerlas todas por cada barra.
+
+**Comprobación.** Pórticos de 108, 600, 2 352 y 5 832 GDL: el documento de resultados es idéntico byte a byte al anterior.

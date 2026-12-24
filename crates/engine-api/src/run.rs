@@ -478,17 +478,24 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
         execution.analyses.first(),
         Some(Analysis::Pushover { options }) if options.0.second_order
     );
+    let dimensions: BTreeMap<_, _> = model.nodes.iter().map(|n| (n.id, n.dim)).collect();
+    // Loads of each member by case, in input order.
+    let mut span_loads: Vec<BTreeMap<engine_core::MemberId, Vec<engine_contracts::MemberLoad>>> =
+        vec![BTreeMap::new(); execution.loads.len()];
+    for (by_member, loads) in span_loads.iter_mut().zip(&execution.loads) {
+        for (id, load) in loads {
+            by_member.entry(*id).or_default().push(load.clone());
+        }
+    }
     let mut members = Vec::new();
     for (m, beam) in model.members.iter().zip(&execution.elements) {
         let kind = &beam.kind;
         let orientation = &beam.orientation;
         let mut build = || -> Result<Member, EngineError> {
             let dimension = |id| {
-                model
-                    .nodes
-                    .iter()
-                    .find(|n| n.id == id)
-                    .map(|n| n.dim)
+                dimensions
+                    .get(&id)
+                    .copied()
                     .ok_or_else(|| EngineError::new("ENG-E-0003", "Missing node"))
             };
             let dim = dimension(m.nodes[0])?;
@@ -633,16 +640,9 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                 })
             };
             let (element, joints) = divider.build(kind, (dim, &coords), make)?;
-            let mut loads: Vec<Vec<_>> = execution
-                .loads
+            let mut loads: Vec<Vec<_>> = span_loads
                 .iter()
-                .map(|loads| {
-                    loads
-                        .iter()
-                        .filter(|(id, _)| *id == m.id)
-                        .map(|(_, l)| l.clone())
-                        .collect()
-                })
+                .map(|loads| loads.get(&m.id).cloned().unwrap_or_default())
                 .collect();
             for (loads, acceleration) in loads.iter_mut().zip(&execution.self_weight) {
                 if let Some(acceleration) = *acceleration {

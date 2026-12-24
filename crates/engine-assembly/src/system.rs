@@ -177,24 +177,9 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         let consistent_free = reduced(&mut backend, &consistent, &constraints)?;
         let kg_free = reduced(&mut backend, &kg, &constraints)?;
         // Structural union of K, M, and Kg, including their explicit zeros.
-        let mut coordinates = Vec::new();
-        for matrix in [&k, &lumped, &consistent, &kg] {
-            for t in triplets(matrix) {
-                for &(r, _) in constraints.free_transformation_row(DofIndex(t.row as u32))? {
-                    for &(c, _) in constraints.free_transformation_row(DofIndex(t.col as u32))? {
-                        coordinates.push((r.0 as usize, c.0 as usize));
-                    }
-                }
-            }
-        }
         let nf = constraints.free_dofs().len();
-        let pattern = SparsityPattern::from_coordinates(nf, coordinates)?;
-        if pattern.order() != k_free.order() {
-            return Err(error(
-                "ENG-E-0012",
-                "Pattern is incompatible with reduced matrix.",
-            ));
-        }
+        let pattern =
+            SparsityPattern::union(nf, &[&k_free, &lumped_free, &consistent_free, &kg_free])?;
         // Also validates the initial state's internal force with imposed u_p.
         multiply(&k, &constraints.expand(&vec![0.0; nf])?)?;
         Ok(Self {
@@ -601,24 +586,17 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             &producers,
             &global,
         )?;
-        reduced(&mut self.backend, &kg, &self.constraints)?;
-        let mut coordinates = Vec::new();
-        for matrix in [&self.k, &self.lumped, &self.consistent, &self.kg, &kg] {
-            for t in triplets(matrix) {
-                for &(r, _) in self
-                    .constraints
-                    .free_transformation_row(DofIndex(t.row as u32))?
-                {
-                    for &(c, _) in self
-                        .constraints
-                        .free_transformation_row(DofIndex(t.col as u32))?
-                    {
-                        coordinates.push((r.0 as usize, c.0 as usize));
-                    }
-                }
-            }
-        }
-        let pattern = SparsityPattern::from_coordinates(self.n_free_dofs(), coordinates)?;
+        let kg_free = reduced(&mut self.backend, &kg, &self.constraints)?;
+        let pattern = SparsityPattern::union(
+            self.n_free_dofs(),
+            &[
+                &self.k_free,
+                &self.lumped_free,
+                &self.consistent_free,
+                &self.kg_free,
+                &kg_free,
+            ],
+        )?;
         self.has_geometric = self.geometric_elements.iter().any(|(indices, matrix)| {
             matrix.is_some() && !producers.iter().any(|p| p.location == *indices)
         });

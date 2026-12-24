@@ -233,6 +233,47 @@ impl SparsityPattern {
             mask: std::sync::OnceLock::new(),
         })
     }
+    /// Union of symmetric matrices of the same order, including their explicit zeros, in
+    /// time proportional to their entries. ENG-E-0010 if their orders differ or if one
+    /// is not stored as a lower triangle.
+    pub fn union(order: usize, matrices: &[&SymMatrix]) -> EResult<Self> {
+        let mut lowers = Vec::with_capacity(matrices.len());
+        for matrix in matrices {
+            size(matrix.order(), order)?;
+            lowers.push(
+                matrix
+                    .lower()
+                    .ok_or_else(|| invalid("Pattern union requires stored lower triangles."))?,
+            );
+        }
+        // Rows are visited in order, so the mirrored entries of a row arrive sorted and
+        // follow the ones it stores.
+        let mut rows: Vec<Vec<usize>> = vec![Vec::new(); order];
+        let mut merged = Vec::new();
+        for row in 0..order {
+            merged.clear();
+            for lower in &lowers {
+                let stored = lower.row_offsets()[row]..lower.row_offsets()[row + 1];
+                merged.extend_from_slice(&lower.column_indices()[stored]);
+            }
+            merged.sort_unstable();
+            merged.dedup();
+            rows[row].extend_from_slice(&merged);
+            for &col in merged.iter().filter(|&&col| col != row) {
+                rows[col].push(row);
+            }
+        }
+        let coordinates = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(row, columns)| columns.iter().map(move |&col| (row, col)))
+            .collect();
+        Ok(Self {
+            order,
+            coordinates,
+            mask: std::sync::OnceLock::new(),
+        })
+    }
     /// Structural entries sorted by row and column, without units.
     pub fn coordinates(&self) -> &[(usize, usize)] {
         &self.coordinates

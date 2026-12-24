@@ -220,10 +220,14 @@ class PublicFacadeTest(unittest.TestCase):
         self.assertEqual(imported.to_json(), source)
         self.assertEqual(imported.to_dict(), document)
         # Validation uses the installed schema, without a duplicate whitelist.
-        newer = deepcopy(facade._spec("engine-input/1"))
+        newer = engine.schema("engine-input/1")
         newer["properties"]["optional_added"] = {"type": "string"}
         data["optional_added"] = "kept"
-        with patch.object(facade, "_spec", return_value=newer):
+        with self.assertRaises(engine.InvalidInputError):
+            facade._input(data)
+        facade._structure.cache_clear()
+        self.addCleanup(facade._structure.cache_clear)
+        with patch.object(facade, "schema", return_value=newer):
             self.assertEqual(json.loads(facade._input(data)), data)
 
     def test_major_contract_and_missing_defaults_are_rejected(self):
