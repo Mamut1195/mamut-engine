@@ -1,7 +1,31 @@
-//! Pile-axis discretization and tributary lengths; see provenance/ENG-GEO-005.md.
+//! Piles, pile groups, pile caps, and foundations that work in uplift.
 //!
-//! Depths are measured downward in m. This module does not assemble a pile.
+//! One pile:
+//! - [`capacity`]: ultimate shaft and toe resistance by layers, each method on its own: total
+//!   stresses, effective stresses, SPT, and CPT. Compression, tension, weight, and water.
+//! - [`neutral_plane`]: drag force of ground that settles around the pile, from forces alone.
+//! - [`axial`]: load against settlement with t-z and q-z curves, and downdrag with the
+//!   settlement of the ground.
+//! - [`lateral`]: closed form of a very long pile on a uniform linear ground.
+//!
+//! Several piles:
+//! - [`block`]: the group as a single block: capacity, uplift, and settlement.
+//!
+//! [`uplift`] covers the spread foundations of towers. Units are unprefixed SI: m, N, Pa, rad.
+//! No factor of any code is built in: the caller gives them. Formulas, sources, and limits are in
+//! `provenance/ENG-GEO-017.md`.
+//!
+//! [`PileDiscretization`] and [`spring`] serve the pile of `engine-analysis`, which puts nodal
+//! springs on frame elements; see provenance/ENG-GEO-005.md.
 use engine_core::{EResult, EngineError, Real};
+
+pub mod axial;
+pub mod block;
+pub mod capacity;
+pub mod neutral_plane;
+pub mod uplift;
+
+mod check;
 
 /// Analytical lateral response on a semi-infinite linear foundation.
 pub mod lateral;

@@ -1,0 +1,124 @@
+# Bitácora de sala limpia · ENG-GEO-017
+
+- Ticket / PR: MAM-1055, pilotes, grupos, encepados y cimentaciones a tracción. Sin PR.
+- Autor: Amp, subagente · 2026-12-25.
+- Rol: implementador.
+- Contrato implementado: módulos `capacity`, `neutral_plane`, `axial`, `bending`, `broms`, `group`, `block`, `cap` y `uplift` de `engine-geo::pile`. Sin conexión todavía con los formatos de entrada. `lateral`, `spring` y `PileDiscretization` (ENG-GEO-005 y 006) no cambian.
+- Fuentes permitidas usadas: las de la tabla. Son manuales públicos de USACE y FHWA, un libro que su autor publica gratis y un artículo.
+- Derivaciones propias: las de las secciones 2 a 7.
+- Código de terceros copiado: ninguno. No se añade ninguna crate externa.
+- Validación: analítica y con ejemplos publicados, en `crates/engine-geo/tests/pile_{axial,bending,cap,capacity,group}.rs`.
+- Comparación con oráculo: no.
+- Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
+- Revisor de sala limpia: PENDING.
+
+| Fuente, leída por las partes que se citan | Qué se tomó |
+| --- | --- |
+| USACE EM 1110-2-2906 (1991), <https://vulcanhammer.info/wp-content/uploads/2017/08/em-1110-2-2906.pdf> | Métodos α, β, `Nc` y `Nq` (4-3a), bloque (4-3b), grupo rígido por rigideces (4-5). |
+| FHWA NHI-05-042 (2006), <https://vulcanhammer.info/wp-content/uploads/2017/08/fhwa-nhi-05-042-043.pdf> | Meyerhof con SPT (9.7.1.1a) y los ejemplos F.2.1.1, F.2.4.1, F.2.4.2, F.3.4, F.4.1 y F.5.4. |
+| FHWA NHI-16-009, volumen 1 (2016), <https://www.grlengineers.com/wp-content/uploads/2016/09/nhi16009_v1.pdf> | α (7.2.1.3.2), β (7.2.1.3.4), Brown (7.2.1.3.5), Eslami-Fellenius (7.2.1.3.6), Nottingham-Schmertmann (7.2.1.3.7), bloque y `Nc` de Skempton (7.2.2.3), zapata equivalente (7.3.5.3) y plano neutro (7.3.5.7 y 7.3.6.1). |
+| Fellenius, *Basics of Foundation Design* (2024), <https://vulcanhammer.net/wp-content/uploads/2024/06/436-the-red-book-basics-of-foundation-design-2024.pdf> | Eslami-Fellenius (7.9.7). |
+| Reese, *Behavior of Piles and Pile Groups Under Lateral Load*, FHWA/RD-85/106 (1986), <https://highways.dot.gov/media/110696> | Presiones y ejemplos de Broms (7.1) y el coeficiente 0,93 del pilote largo empotrado en terreno creciente (ec. 6.81 y fig. 6.9). |
+| USACE EM 1110-1-1905 (1992), <https://web.archive.org/web/2017id_/http://www.publications.usace.army.mil/Portals/76/Publications/EngineerManuals/EM_1110-1-1905.pdf> | Base que arranca el terreno de encima (5-7b). |
+| Levy, *The uplift capacity of transmission pylon foundations*, Ground Engineering (2013), <https://emap-romulus-prod.s3.eu-west-1.amazonaws.com/wp-content/uploads/sites/9/2013/10/GE-Oct-2013-The-uplift-capacity-of-transmission-pylon-foundations-Levy.pdf> | Cono y cortante vertical, y que el cono ha quedado del lado inseguro en ensayos. |
+
+No se leyeron los originales de Broms, Meyerhof, Brown, Eslami, Nottingham, Skempton, Coyle y Reese, Hetényi, Hrennikoff ni Saul: se citan por los manuales de la tabla o como nombre del método. La viga sobre terreno elástico, con y sin axil, es conocimiento general y se dedujo de nuevo en las pruebas. De Fellenius (1988) solo se vio un extracto de un buscador. IEEE 691 es de pago y no se usó. Meyerhof y Adams y EPRI EL-2870 no se pudieron leer.
+
+## 1. Problema
+
+Hacen falta la capacidad, el asiento y la respuesta lateral de un pilote, el reparto de un encepado y los esfuerzos para comprobarlo. Cada método va aparte. Los factores, límites y coeficientes de una norma los da quien llama; una correlación con autor lleva los suyos.
+
+## 2. Capacidad axial
+
+Todos los métodos dan lo mismo: tramos lineales de resistencia unitaria del fuste y una resistencia unitaria de punta. `Shaft` integra exactamente.
+
+```text
+α:         τ = α·su                 q = Nc·su
+β:         τ = K·tan δ·σ'v          q = Nq·σ'v     con límite, o tensión constante bajo una profundidad crítica
+Meyerhof:  τ = 2N' o N' kPa ≤ 100   q = 400 No + 40 (Nb − No) Db/b ≤ 400 Nb (300 en limo) kPa
+Brown:     τ = Fv·(A + B·N60)       q = 3,55·N60 ksf, con N60 entre 3 y 50
+Eslami:    τ = Cs·qE                q = Ct·media geométrica de qE,  qE = qt − u2
+Nottingham: τ = K·fs                q = (q1 + q2)/2, camino de mínimos de 0,7 a 3,75 b
+```
+
+- Entre lecturas del cono todo es lineal y se integra en forma cerrada, incluidos el logaritmo y el camino de mínimos. El resultado no depende de cada cuánto se leyó.
+- **Brown en grava no lleva constantes.** La fila de grava de la tabla 7-10 del manual da el mismo valor para A y B en compresión, y parece una errata. Quien tenga el original puede dar su recta.
+- Compresión `= fuste + punta − peso`; tracción `= fuste a tracción + peso`. El peso descuenta el agua. Dar peso cero reproduce los métodos a mano que lo ignoran.
+- Plano neutro solo con fuerzas: `Qd + negativo(z) = punta + positivo(z a L)`. El primer miembro crece y el segundo baja, así que hay un solo corte y se halla por bisección.
+
+## 3. Carga y asiento
+
+`w' = −Q/EA` y `Q' = peso − perímetro·τ(w − s)`, con `s` el asiento del terreno. Se integra desde la punta hacia arriba con Runge-Kutta de orden 4 para un asiento de punta dado. No hay sistema no lineal, y por eso sigue también las curvas que pierden resistencia tras el pico. Para una carga, se busca el asiento de punta.
+
+## 4. Carga lateral
+
+`(EI·y'')'' + P·y'' + p(y, z) = 0`, con vigas cúbicas y el terreno repartido e integrado con cuatro puntos de Gauss, no en los nudos. Newton con búsqueda en la dirección del paso, y rigidez secante donde la tangente es singular.
+
+Dos fallos que encontró la exploración con entradas al azar, ya corregidos y con prueba:
+
+- **Falso equilibrio.** Con el terreno casi agotado, la matriz tangente era singular salvo por el redondeo. El paso salía de 10¹¹ m, y el redondeo de las fuerzas con esa flecha era mayor que la carga, así que la tolerancia lo daba por bueno. Ahora se descarta el paso que va más allá de lo posible, y es un error que el redondeo tape la carga.
+- **Carga posible rechazada con compresión.** Newton desde el reposo puede toparse con una rigidez que no es definida positiva aunque haya equilibrio más allá. Entonces se mueve la cabeza por pasos hasta que toma la carga.
+
+Con compresión la carga puede tener un pico; se devuelve el estado anterior a él.
+
+Broms sale de la estática de sus presiones: `9·su·b` desde 1,5 b en arcilla y `3·Kp·γ'·z·b` en arena. El manual omite la excentricidad de la cabeza fija en algunas ecuaciones; aquí cuenta siempre.
+
+## 5. Grupo
+
+Cada pilote tiene seis movimientos de cabeza, lineales en los del encepado, `v = A·U`. La rigidez es `ΣAᵀkA`. Los signos en cada plano de flexión son los de `bending`, para pasar de uno a otro sin cambios. `iterate` repite con la rigidez secante de cada pilote.
+
+Tracción:
+
+- Con otra rigidez, la energía es convexa y hay una sola solución.
+- Si el encepado se separa y el pilote pierde también lo lateral, las fuerzas saltan. Puede haber varias soluciones o ninguna. Se cambian todos los pilotes que contradicen su estado y, si eso entra en un ciclo, uno a uno.
+
+El grupo no calcula la interacción entre pilotes: los factores los da quien llama, en la rigidez o en el multiplicador p.
+
+Bloque: lados con la resistencia del terreno, y `Nc = 5(1 + D/5B)(1 + B/5L) ≤ 9`. El asiento usa la zapata equivalente, con `settlement` o con reparto uniforme que se abre.
+
+## 6. Encepado
+
+- `section` suma lo que hay más allá de un plano vertical. `inside`, lo que hay dentro de un perímetro convexo. Un pilote cortado cuenta por la parte de su área. No se elige ninguna distancia ni factor.
+- Bielas: con reacciones `R` en `p`, el tirante `Rᵢ·Rⱼ·|pᵢ − pⱼ|/(h·ΣR)` equilibra todos los nudos, porque `Σⱼ Rᵢ·Rⱼ·(pⱼ − pᵢ)/ΣR = Rᵢ·(c − pᵢ)`, con `c` la resultante. Con dos y tres pilotes es la única solución.
+- Con cuatro sobra una incógnita. Los pesos `w` con `Σw = 0` y `Σw·p = 0` dan un estado propio `wᵢ·wⱼ`. Restarlo hasta anular una diagonal deja los tirantes en los lados.
+
+## 7. Tracción de torres
+
+Cono: peso del tronco de terreno, exacto con Simpson porque el área es una parábola. Cortante vertical: prisma más rozamiento. Base profunda: resistencia sobre el anillo. El bloque de pilotes en arena que se abre 1H:4V es el cono con tangente 0,25. La documentación dice que en los ensayos que cita Levy la mitad de 45 torres no llegó a su carga con el cono.
+
+## 8. Comprobaciones
+
+| Magnitud, FHWA NHI-05-042 | Publicado | Diferencia admitida en la prueba |
+| --- | --- | --- |
+| F.2.4.1, fuste, punta y total | 1648, 182 y 1830 kN | 0,1 %, 0,5 % y 0,1 % |
+| F.2.4.2, fuste y punta | 898 y 715 kN | 0,1 % y 0,3 % |
+| F.2.1.1, fuste y punta unitaria | 418 kN y 6724 kPa | 0,2 % y 0,01 % |
+| F.2.4.1, bloque | 94 654 kN | 0,01 % |
+| F.5.4, peso y rozamiento del bloque | 6412 y 41 452 kN | 0,1 % y 0,01 % |
+| F.3.4, asiento por capas | tabla F-4 | 0,11 mm por capa |
+
+En F.2.1.1 el manual redondea la punta a 854 kN; salen 852.
+
+Broms contra los ejemplos de FHWA/RD-85/106, en kip: 13,4, 50,3, 63,2 y 94,2 en arcilla; 34,36, 40,4 y 56,4 en arena, a 0,4 %. El momento publicado de 57,0 kip·ft sale 56,6. En F.4.1 la fórmula da 201,2 kN y el manual lee 219 en un gráfico logarítmico, un 8 % más. Además, la carga de colapso de un pilote rígido sobre curvas p-y plásticas coincide con Broms entre −1 % y +0,5 %.
+
+Contra soluciones cerradas e independientes:
+
+- Axial: terreno lineal con punta elástica, 1e-8. Plano neutro con t-z rígido contra el de solo fuerzas, 0,2 %.
+- Lateral: series de potencias para pilote finito en terreno uniforme (2e-6) y creciente (5e-6), en flecha, giro, momento y cortante a toda profundidad. Viga sin fin con axil de 0, 0,3 y 0,7 veces `√(k·EI)`, 1e-5, y pandeo a ±1 % de esa carga. El error baja con la cuarta potencia del tamaño.
+- Rigidez de cabeza secante: devuelve las fuerzas a 1e-7. La tangente predice un cambio pequeño a 0,2 %.
+- Grupo: equilibrio, compatibilidad y ley de cada pilote en 160 casos con pilotes desiguales e inclinados. Iterado sobre curvas p-y, da el pilote solo a 1e-4.
+- Cono CPT: contra decenas de miles de rebanadas, 1e-7; el camino de mínimos, 2e-4.
+- Encepado: a mano y desde los dos lados de cada sección, 1e-9. Bielas: equilibrio de todos los nudos con reacciones desiguales.
+
+Exploración borrada: 8000 cargas laterales al azar sobre curvas de forma irregular. En todas las aceptadas, la rigidez secante devuelve la carga a 1e-5, y ninguna carga rechazada quedó por debajo del cortante de un estado hallado imponiendo flechas de 0,2, 1, 5 y 20 m. Y 20 000 grupos con pilotes que se separan: en 50 existía un equilibrio, hallado probando todas las combinaciones, que `Separates` no encuentra y rechaza con error.
+
+## 9. Límites
+
+- α, β, K, Nq, Cs y los factores de grupo los da quien llama. Los gráficos de α, los de Ks y el método de Nordlund no se programan: son figuras leídas a ojo.
+- El pilote lateral es elástico; no hay sección que se agriete ni rótulas. La compresión es constante a lo largo del pilote.
+- Las curvas p-y, t-z y q-z no tienen memoria: ni ciclos ni descarga.
+- El encepado es rígido. Los pilotes no interactúan salvo por los factores de quien llama.
+- `Separates` puede no hallar un equilibrio que existe; da error, nunca un resultado falso. `Tension::Stiffness` no tiene ese problema.
+- Las bielas son para una sola columna, sin pilotes a tracción y solo con cargas verticales. No se comprueban nudos, armaduras ni anclajes.
+- `inside` admite solo perímetros convexos.
+- Torres: no hay interacción entre conos vecinos, succión ni carga inclinada. Los métodos de Meyerhof y Adams y de EPRI no están porque no se pudieron leer.
