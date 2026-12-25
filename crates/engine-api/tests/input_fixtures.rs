@@ -38,7 +38,8 @@ fn valid_fixtures_validate_and_run() {
         let outcome = run(&input, &CancelToken::new(), |_| {});
         let document: Value = serde_json::from_str(&outcome.document).unwrap();
         let input: Value = serde_json::from_str(&input).unwrap();
-        let combined = !input["combinations"].as_array().unwrap().is_empty();
+        let combinations = input["combinations"].as_array().unwrap().len();
+        let combined = combinations > 0;
         let mut expected = Vec::new();
         // #84: a model with diaphragms has its own warning first.
         if input["model"].get("diaphragms").is_some() {
@@ -48,13 +49,13 @@ fn valid_fixtures_validate_and_run() {
         if input["analyses"][0]["options"].get("mass_source").is_some() {
             expected.push("API-W-MASS-PROJECTION");
         }
-        // #85: supports are published as zero prescribed displacements. The combination
-        // is solved, but ENG-API-001 retains this warning and exit code 1.
+        // #85: supports are published as zero prescribed displacements. Each combination
+        // is solved, but ENG-API-001 retains its warning and exit code 1.
         // pDeltaCombinations solves each one, without adding results.
         // A raft on the ground may have no supports.
         let supported = !input["model"]["supports"].as_array().unwrap().is_empty();
         if combined && supported && input["analyses"][0]["method"] == "linearStatic" {
-            expected.push("API-W-COMBINED-PRESCRIBED");
+            expected.extend(vec!["API-W-COMBINED-PRESCRIBED"; combinations]);
         }
         let (status, exit_code) = if expected.is_empty() {
             (Status::Ok, 0)
@@ -69,7 +70,7 @@ fn valid_fixtures_validate_and_run() {
         if combined {
             assert_eq!(
                 document["combinations"].as_array().unwrap().len(),
-                input["combinations"].as_array().unwrap().len(),
+                combinations,
                 "{path:?}: missing combined results"
             );
         }
