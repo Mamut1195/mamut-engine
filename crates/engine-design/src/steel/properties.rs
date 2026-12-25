@@ -106,8 +106,15 @@ impl Properties {
         (major + minor) / self.gross.area + u * u + v * v
     }
 
-    /// `∫uσ dA` and `∫vσ dA` of the moments `[My, Mz]` of the analysis.
-    pub(super) fn turned_moments(&self, [my, mz]: [Real; 2]) -> [Real; 2] {
+    /// Moments `[My, Mz]` of the analysis for those about the strong and the weak axis, which
+    /// are `∫uσ dA` and `∫vσ dA`: positive ones stretch the side of positive u or v.
+    pub fn moments_of(&self, [strong, weak]: [Real; 2]) -> [Real; 2] {
+        let (s, c) = (math::sin(self.gross.angle), math::cos(self.gross.angle));
+        [s * strong + c * weak, s * weak - c * strong]
+    }
+
+    /// Moments about the strong and the weak axis for `[My, Mz]`; see [`Self::moments_of`].
+    pub fn turned_moments(&self, [my, mz]: [Real; 2]) -> [Real; 2] {
         let (s, c) = (math::sin(self.gross.angle), math::cos(self.gross.angle));
         [s * my - c * mz, c * my + s * mz]
     }

@@ -181,6 +181,11 @@ with its modes of failure, plain, reinforced, or confined. It also has walls alo
 walls that bend, arch, or overturn out of their plane, in `results.masonry`
 ([example](crates/engine-api/fixtures/input/valid/masonry.json)).
 
+**Steel members.** The method `steelMembers` gives the properties of steel profiles, the loads that
+buckle a member, and its strength under given forces, and takes the lightest profile that resists.
+The curves, limits, and factors are those of your rules
+([example](crates/engine-api/fixtures/input/valid/steel-members.json)).
+
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
 one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars

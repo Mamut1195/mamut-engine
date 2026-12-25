@@ -165,7 +165,7 @@ impl Safety {
         }
     }
 
-    fn checked(self) -> EResult<Self> {
+    pub(super) fn checked(self) -> EResult<Self> {
         positive(self.yield_stress, "yield stress factor")?;
         positive(self.stiffness, "stiffness factor")?;
         positive(self.strength, "strength factor")?;

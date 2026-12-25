@@ -15,7 +15,7 @@ from .masonry_views import Masonry
 from .views import (
     CableNetwork, PowerLine,
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, PushoverCurve, RetainingWall, Scale,
-    ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall,
+    ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall, SteelMember, SteelProfile,
     SeismicCombination,
     SeismicForces, Story, TimeHistory,
 )
@@ -474,6 +474,20 @@ class Results:
         """Muros, edificios, rellenos y fachadas de masonry; vacío con otro método."""
         self.assert_current()
         return Masonry(self._data.get("masonry", {}), self._scale)
+
+    @property
+    def steel_profiles(self) -> list[SteelProfile]:
+        """Propiedades de los perfiles de acero, en el orden dado."""
+        self.assert_current()
+        items = self._data.get("steel_profiles", [])
+        return [SteelProfile(item, self._scale) for item in items]
+
+    @property
+    def steel_members(self) -> list[SteelMember]:
+        """Barras de acero de steelMembers, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("steel_members", [])
+        return [SteelMember(item, self._scale) for item in items]
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

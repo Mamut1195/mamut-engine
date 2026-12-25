@@ -12,6 +12,8 @@
 //! - [`ColumnEnds`] gives the effective length of a column in a frame.
 //! - [`member_strength`], [`effective_section`], [`Compactness`], and [`interaction`] turn
 //!   those into strengths with the [`Curve`], limits, and factors of the caller.
+//! - [`Rules`] gathers those data for a whole member, and [`SectionStrength`] compares it with
+//!   its forces.
 //!
 //! Axes and signs are those of the analysis, as in [`crate::section`]: y is the height, z the
 //! width, tension is positive, `My = ∫ zσ dA`, and `Mz = −∫ yσ dA`.
@@ -34,6 +36,9 @@
 
 mod bar;
 mod column;
+mod compare;
+mod critical;
+mod design;
 mod effective;
 mod end_restraint;
 mod joint;
@@ -45,11 +50,15 @@ mod plate;
 mod profile;
 mod properties;
 mod region;
+mod rules;
 mod strength;
 mod strips;
 
 pub use bar::{BarBuckling, Diagrams, Hold, Support, ThinBar};
 pub use column::{column_buckling, ColumnBuckling, Lengths};
+pub use compare::{Check, Demand, Finding};
+pub use critical::{Critical, LateralFactors};
+pub use design::{Bar, SectionStrength, Strengths, WallState};
 pub use effective::{effective_section, EffectiveSection, EffectiveWidth};
 pub use end_restraint::{beam_end_stiffness, ColumnEnds, FarEnd};
 pub use lateral::LateralBuckling;
@@ -58,6 +67,10 @@ pub use plastic::{PlasticSection, Shear};
 pub use plate::{Edge, PlateBuckling, PlateField, PlateStress};
 pub use profile::{Flange, Flat, Profile};
 pub use properties::{Elasticity, Properties};
+pub use rules::{
+    AxialRule, BendingLimits, BendingRule, CompressionLimits, EffectiveRule, Lateral, Rules,
+    ShearRule, TensionRule,
+};
 pub use strength::{
     amplification, interaction, member_strength, Compactness, Curve, Interaction, MemberStrength,
     Safety,

@@ -53,6 +53,8 @@ pub struct Profile {
     pub(super) regions: Vec<Region>,
     pub(super) line: Midline,
     pub(super) torsion: Torsion,
+    /// Diameter over thickness of a round tube, which has no flat walls.
+    pub(super) round: Option<Real>,
     properties: Properties,
 }
 
@@ -231,6 +233,7 @@ impl Profile {
         let mut profile = Self::assemble(regions, Midline { nodes, walls })?;
         profile.properties.torsion = PI / 2.0 * (math::powi(outer, 4) - math::powi(inner, 4));
         profile.properties.warping = 0.0;
+        profile.round = Some(diameter / thickness);
         Ok(profile)
     }
 
@@ -425,6 +428,7 @@ impl Profile {
             regions,
             line,
             torsion,
+            round: None,
             properties,
         })
     }

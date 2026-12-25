@@ -48,6 +48,8 @@ mod retaining_walls;
 mod run;
 mod shells;
 mod silos;
+mod steel;
+mod steel_members;
 mod stories;
 mod strips;
 mod structure;
@@ -80,9 +82,9 @@ pub use results::{
     RetainingPressure, RetainingShear, RetainingState, RetainingStress, RetainingWall,
     SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ShapePoint, ShellPoint,
     ShellResults, SlabCrack, SlabMoment, SlabOptions, SlabPunching, SlabService, SlabShear,
-    SlabStress, SlabTension, SlabUse, Station, Story, StoryForce, StoryGroup, StoryResults,
-    StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory, TrussBarForce,
-    TrussNodeUse, TrussOutside, Unresisted, WallSway,
+    SlabStress, SlabTension, SlabUse, Station, SteelCheck, SteelMember, SteelProfile, SteelSpan,
+    Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StoryTorsion, StrainRange,
+    StripResults, TimeHistory, TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallSway,
 };
 pub use results::{
     BinStation, CaseValue, ConvectiveMass, DamAction, DamCombination, DamCrack, DamGoverning,
@@ -240,7 +242,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, and masonry are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, and steelMembers are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

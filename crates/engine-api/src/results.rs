@@ -130,6 +130,12 @@ pub struct Results {
     /// What `masonry` found.
     #[serde(default)]
     pub masonry: Option<MasonryResults>,
+    /// Profiles of the steel members, in the order given.
+    #[serde(default)]
+    pub steel_profiles: Vec<SteelProfile>,
+    /// Members of `steelMembers`, in the order given.
+    #[serde(default)]
+    pub steel_members: Vec<SteelMember>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -1653,6 +1659,138 @@ pub struct LineSwing {
     pub tower: String,
 }
 
+/// Properties of a steel profile. `y` is its height and `z` its width.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SteelProfile {
+    /// Profile ID.
+    pub profile: String,
+    /// Area.
+    pub area: f64,
+    /// Centroid `[y, z]` from the origin of the shape.
+    pub centroid: [f64; 2],
+    /// `∫z²dA` about the centroid.
+    pub iy: f64,
+    /// `∫y²dA` about the centroid.
+    pub iz: f64,
+    /// `∫yz dA` about the centroid.
+    pub iyz: f64,
+    /// Second moments of area about the strong and the weak axis.
+    pub principal: [f64; 2],
+    /// Angle from y toward z to the weak axis, rad.
+    pub angle: f64,
+    /// Shear center `[y, z]` from the origin of the shape.
+    pub shear_center: [f64; 2],
+    /// Torsion constant.
+    pub torsion: f64,
+    /// Warping constant.
+    pub warping: f64,
+    /// Parameters of monosymmetry for bending about the strong and the weak axis, lengths.
+    pub monosymmetry: [f64; 2],
+    /// Elastic moduli about the strong and the weak axis, each for the positive side and the
+    /// negative one.
+    pub elastic_moduli: [[f64; 2]; 2],
+    /// Plastic moduli about the strong and the weak axis.
+    pub plastic_moduli: [f64; 2],
+    /// Flat width and thickness of each wall.
+    pub walls: Vec<[f64; 2]>,
+}
+
+/// A steel member compared with its loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SteelMember {
+    /// ID in `steelMembers`.
+    pub id: String,
+    /// Profile, or the lightest of its options that resists.
+    pub profile: String,
+    /// With several options, whether one resists; otherwise `profile` is the heaviest.
+    #[serde(default)]
+    pub enough: Option<bool>,
+    /// Largest of `checks`: up to 1 it resists. `None` without loads.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+    /// Name of that check.
+    #[serde(default)]
+    pub cause: Option<String>,
+    /// What the walls let the section reach in bending about the strong and the weak axis:
+    /// `plastic`, `partial`, `elastic`, `effective`, or `slender`.
+    pub walls: [String; 2],
+    /// Each check where it is worst.
+    pub checks: Vec<SteelCheck>,
+    /// Strengths of each span.
+    pub spans: Vec<SteelSpan>,
+}
+
+/// A check of a [`SteelMember`] where it is worst.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SteelCheck {
+    /// `tension`, `compression`, `bending_strong`, `bending_weak`, `shear_y`, `shear_z`,
+    /// `torsion`, `interaction`, or `section`.
+    pub check: String,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// Load, case, or combination.
+    pub from: String,
+    /// x/L.
+    pub position: f64,
+    /// Extreme of a spectrum: `maximum` or `minimum`.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// Its span, if there are several.
+    #[serde(default)]
+    pub range: Option<[f64; 2]>,
+    /// `[N, Vy, Vz, T, My, Mz]` there.
+    pub force: [f64; 6],
+    /// Force or moment compared, about the principal axes; `None` when it is not one alone.
+    #[serde(default)]
+    pub demand: Option<f64>,
+    /// Its strength.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Ratios of axial force and of the moments about the strong and the weak axis in
+    /// `interaction`, the moments with their growth.
+    #[serde(default)]
+    pub ratios: Option<[f64; 3]>,
+    /// Root of the strength of the section over the critical load.
+    #[serde(default)]
+    pub slenderness: Option<f64>,
+    /// What buckling leaves of the strength of the section.
+    #[serde(default)]
+    pub reduction: Option<f64>,
+    /// How it buckles in compression: `strong`, `weak`, or `twist`.
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+/// Strengths of a span of a [`SteelMember`], and the elastic loads that buckle it.
+///
+/// Pairs of moments are for the positive and the negative sign.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SteelSpan {
+    /// Part of the length, x/L.
+    pub range: [f64; 2],
+    /// Tension.
+    pub tension: f64,
+    /// Compression; `None` with a slender wall without `effective_width`, as the moments.
+    #[serde(default)]
+    pub compression: Option<f64>,
+    /// How it buckles: `strong`, `weak`, or `twist`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// Moment about the strong axis.
+    pub bending_strong: [Option<f64>; 2],
+    /// Moment about the weak axis.
+    pub bending_weak: [Option<f64>; 2],
+    /// Shear along y and z; `None` where no wall carries it.
+    pub shear: [Option<f64>; 2],
+    /// Uniform torsion.
+    #[serde(default)]
+    pub torsion: Option<f64>,
+    /// Elastic compressions: about the strong axis, about the weak one, and with twist.
+    pub critical_forces: [Option<f64>; 3],
+    /// Elastic moments about the strong axis; `None` if they do not buckle it.
+    pub critical_moments: [Option<f64>; 2],
+}
+
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
 /// most, or with a demand of `concreteSections`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -2521,6 +2659,54 @@ impl Scale {
         }
     }
 
+    /// A length to some power.
+    fn power(&self, value: f64, exponent: i32) -> f64 {
+        (0..exponent).fold(value, |v, _| self.length.from_si(v))
+    }
+
+    fn steel_profile(&self, p: &mut SteelProfile) {
+        p.area = self.area.from_si(p.area);
+        let lengths = [&mut p.centroid, &mut p.shear_center, &mut p.monosymmetry];
+        for value in lengths.into_iter().chain(&mut p.walls).flatten() {
+            *value = self.length.from_si(*value);
+        }
+        let seconds = [&mut p.iy, &mut p.iz, &mut p.iyz, &mut p.torsion];
+        for value in seconds.into_iter().chain(&mut p.principal) {
+            *value = self.power(*value, 4);
+        }
+        p.warping = self.power(p.warping, 6);
+        let moduli = p.elastic_moduli.iter_mut().flatten();
+        for value in moduli.chain(&mut p.plastic_moduli) {
+            *value = self.power(*value, 3);
+        }
+    }
+
+    fn steel_member(&self, m: &mut SteelMember) {
+        for c in &mut m.checks {
+            for (k, value) in c.force.iter_mut().enumerate() {
+                *value = if k < 3 { self.force } else { self.moment }.from_si(*value);
+            }
+            let unit = match c.check.as_str() {
+                "bending_strong" | "bending_weak" | "torsion" => self.moment,
+                _ => self.force,
+            };
+            c.demand = c.demand.map(|v| unit.from_si(v));
+            c.resisted = c.resisted.map(|v| unit.from_si(v));
+        }
+        for s in &mut m.spans {
+            let forces = [&mut s.compression].into_iter().chain(&mut s.shear);
+            for value in forces.chain(&mut s.critical_forces).flatten() {
+                *value = self.force.from_si(*value);
+            }
+            s.tension = self.force.from_si(s.tension);
+            let moments = [&mut s.torsion].into_iter().chain(&mut s.bending_strong);
+            let moments = moments.chain(&mut s.bending_weak);
+            for value in moments.chain(&mut s.critical_moments).flatten() {
+                *value = self.moment.from_si(*value);
+            }
+        }
+    }
+
     fn slab(&self, at: &mut SlabService) {
         // A moment per length is a force.
         at.moment = self.force.from_si(at.moment);
@@ -2887,6 +3073,12 @@ impl Results {
         }
         for item in &mut self.gravity_dams {
             scale.gravity_dam(item);
+        }
+        for profile in &mut self.steel_profiles {
+            scale.steel_profile(profile);
+        }
+        for member in &mut self.steel_members {
+            scale.steel_member(member);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

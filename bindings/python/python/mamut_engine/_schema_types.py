@@ -364,6 +364,10 @@ class MasonryAnalysis(TypedDict):
     method: Literal['masonry']
     options: InputMasonry_options
 
+class SteelMembersAnalysis(TypedDict):
+    method: Literal['steelMembers']
+    options: InputSteel_members
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -3187,6 +3191,344 @@ class InputMasonry_options(TypedDict, total=False):
     facades: list[InputMasonry_facade]
     concrete_design: InputRetaining_design
 
+class InputSteel_shape_0Required(TypedDict):
+    kind: Literal['i_section']
+    height: float
+    flange_width: float
+    flange_thickness: float
+    web_thickness: float
+
+class InputSteel_shape_0(InputSteel_shape_0Required, total=False):
+    fillet: float
+    bottom_width: float
+    bottom_thickness: float
+
+class InputSteel_shape_1Required(TypedDict):
+    kind: Literal['channel']
+    height: float
+    flange_width: float
+    flange_thickness: float
+    web_thickness: float
+
+class InputSteel_shape_1(InputSteel_shape_1Required, total=False):
+    fillet: float
+
+class InputSteel_shape_2Required(TypedDict):
+    kind: Literal['tee']
+    height: float
+    flange_width: float
+    flange_thickness: float
+    web_thickness: float
+
+class InputSteel_shape_2(InputSteel_shape_2Required, total=False):
+    fillet: float
+
+class InputSteel_shape_3Required(TypedDict):
+    kind: Literal['angle']
+    height: float
+    width: float
+    thickness: float
+
+class InputSteel_shape_3(InputSteel_shape_3Required, total=False):
+    fillet: float
+
+class InputSteel_shape_4(TypedDict):
+    kind: Literal['box']
+    height: float
+    width: float
+    web_thickness: float
+    flange_thickness: float
+
+class InputSteel_shape_5(TypedDict):
+    kind: Literal['tube']
+    diameter: float
+    thickness: float
+
+class InputSteel_shape_6(TypedDict):
+    kind: Literal['plates']
+    plates: list[InputSteel_plate]
+
+class InputSteel_shape_7Required(TypedDict):
+    kind: Literal['bent']
+    points: list[list[float]]
+    thickness: float
+
+class InputSteel_shape_7(InputSteel_shape_7Required, total=False):
+    radius: float
+    closed: bool
+
+InputSteel_plate = TypedDict("InputSteel_plate", {
+    "from": "list[float]",
+    "to": "list[float]",
+    "thickness": "float",
+})
+
+class InputSteel_profile_properties(TypedDict, total=False):
+    """Values of a table instead of those of the shape, SI. Both moduli are about the strong axis and
+    about the weak one."""
+    area: float
+    iy: float
+    iz: float
+    torsion: float
+    warping: float
+    elastic_moduli: list[float]
+    plastic_moduli: list[float]
+
+class InputSteel_profileRequired(TypedDict):
+    id: str
+    shape: InputSteel_shape
+
+class InputSteel_profile(InputSteel_profileRequired, total=False):
+    """Steel profile, SI. shear_areas, along y and z, replaces the plastic ones, and wall_widths the
+    flat width of each wall in the limits of the rules, in the order of walls of steel_profiles."""
+    # Values of a table instead of those of the shape, SI. Both moduli are about the strong axis and
+    # about the weak one.
+    properties: InputSteel_profile_properties
+    shear_areas: list[float]
+    wall_widths: list[float]
+
+class InputSteel_gradeRequired(TypedDict):
+    id: str
+    modulus: float
+    shear_modulus: float
+    yield_stress: float
+
+class InputSteel_grade(InputSteel_gradeRequired, total=False):
+    """Steel, Pa, with its nominal stresses."""
+    ultimate_stress: float
+
+class InputSteel_curve_0Required(TypedDict):
+    kind: Literal['perry']
+    imperfection: float
+    plateau: float
+
+class InputSteel_curve_0(InputSteel_curve_0Required, total=False):
+    weight: float
+
+class InputSteel_curve_1(TypedDict):
+    kind: Literal['exponential']
+    base: float
+    limit: float
+    elastic: float
+
+class InputSteel_curve_2(TypedDict):
+    kind: Literal['winter']
+    first: float
+    second: float
+
+class InputSteel_curve_3(TypedDict):
+    kind: Literal['points']
+    points: list[list[float]]
+
+class InputSteel_factors(TypedDict):
+    """What multiplies the yield stress, the critical loads, and the final strength. All of them are
+    written, 1 included."""
+    yield_stress: float
+    stiffness: float
+    strength: float
+
+class InputSteel_rules_tensionRequired(TypedDict):
+    yielding: float
+
+class InputSteel_rules_tension(InputSteel_rules_tensionRequired, total=False):
+    """Factors of yielding on the whole area and of rupture on the net one."""
+    rupture: float
+
+class InputSteel_rules_compression_walls(TypedDict, total=False):
+    """Largest slenderness with the whole area working."""
+    internal: float
+    outstand: float
+    round: float
+
+class InputSteel_rules_compression(TypedDict):
+    """A curve for buckling about each axis and with twist; the least strength counts."""
+    factors: InputSteel_factors
+    strong: InputSteel_curve
+    weak: InputSteel_curve
+    twist: InputSteel_curve
+    # Largest slenderness with the whole area working.
+    walls: InputSteel_rules_compression_walls
+
+class InputSteel_rules_bending_walls(TypedDict, total=False):
+    """Rows [stress ratio, plastic, elastic] in increasing order of the ratio, the stress of the less
+    compressed end of the wall over that of the other: −1 in a web in pure bending and 1 in
+    uniform compression. Up to plastic the wall lets the section reach its plastic moment, and up
+    to elastic, elastic_share of the yield one. round is [plastic, elastic] of a tube."""
+    internal: list[list[float]]
+    outstand: list[list[float]]
+    round: list[float]
+
+class InputSteel_rules_bending_lateral_line(TypedDict):
+    """Straight line in the length between lateral supports: from the plastic moment at
+    plastic_length·r·√(E/f_y), r about the weak axis, to elastic_share of the yield moment, and
+    then the critical moment. moment_factor multiplies it, up to the moment of the section."""
+    plastic_length: float
+    elastic_share: float
+
+class InputSteel_rules_bending_lateral(TypedDict, total=False):
+    """Lateral-torsional buckling: curve or line."""
+    curve: InputSteel_curve
+    # Straight line in the length between lateral supports: from the plastic moment at
+    # plastic_length·r·√(E/f_y), r about the weak axis, to elastic_share of the yield moment, and
+    # then the critical moment. moment_factor multiplies it, up to the moment of the section.
+    line: InputSteel_rules_bending_lateral_line
+
+class InputSteel_rules_bendingRequired(TypedDict):
+    factors: InputSteel_factors
+    # Rows [stress ratio, plastic, elastic] in increasing order of the ratio, the stress of the less
+    # compressed end of the wall over that of the other: −1 in a web in pure bending and 1 in
+    # uniform compression. Up to plastic the wall lets the section reach its plastic moment, and up
+    # to elastic, elastic_share of the yield one. round is [plastic, elastic] of a tube.
+    walls: InputSteel_rules_bending_walls
+    gradual: bool
+    elastic_share: float
+    # Lateral-torsional buckling: curve or line.
+    lateral: InputSteel_rules_bending_lateral
+
+class InputSteel_rules_bending(InputSteel_rules_bendingRequired, total=False):
+    """gradual goes in a line between both limits of a wall; otherwise the moment falls at once.
+    shape_factor limits the plastic moment over the yield one."""
+    shape_factor: float
+
+class InputSteel_rules_shear(TypedDict):
+    """The curve is for walls that buckle in shear. The factors also go to torsion."""
+    factors: InputSteel_factors
+    curve: InputSteel_curve
+
+class InputSteel_rules_effective_width(TypedDict):
+    """Effective over whole width of slender walls. near_share is the part of it next to the most
+    compressed end. In compression the walls take the yield stress, and the effective area lowers
+    the slenderness, or the stress at which the member buckles."""
+    internal: InputSteel_curve
+    outstand: InputSteel_curve
+    near_share: float
+    stress: Literal['yield', 'member']
+
+class InputSteel_rules_interactionRequired(TypedDict):
+    coefficients: list[float]
+    exponents: list[float]
+
+class InputSteel_rules_interaction(InputSteel_rules_interactionRequired, total=False):
+    """Σ coefficient·ratio^exponent ≤ 1, with the ratios of axial force and of the moments about the
+    strong and the weak axis to their strengths, where the axial ratio is from axial_from, 0
+    unless given, to axial_to, without end unless given."""
+    axial_from: float
+    axial_to: float
+
+class InputSteel_rulesRequired(TypedDict):
+    id: str
+    # Factors of yielding on the whole area and of rupture on the net one.
+    tension: InputSteel_rules_tension
+    # A curve for buckling about each axis and with twist; the least strength counts.
+    compression: InputSteel_rules_compression
+    # gradual goes in a line between both limits of a wall; otherwise the moment falls at once.
+    # shape_factor limits the plastic moment over the yield one.
+    bending: InputSteel_rules_bending
+    # The curve is for walls that buckle in shear. The factors also go to torsion.
+    shear: InputSteel_rules_shear
+    interaction: list[InputSteel_rules_interaction]
+
+class InputSteel_rules(InputSteel_rulesRequired, total=False):
+    """What a code adds to the mechanics; the engine knows none. The slenderness of a wall is
+    width/thickness·√(f_y/E), and that of a round tube, diameter/thickness·f_y/E. internal is a
+    wall held at both ends and outstand at one. amplification is the factor of the elastic
+    critical forces in the growth of the moments of a compressed member; without it they do not
+    grow. section is the factor of the yield stress when the six forces of each place are compared
+    with its section; without it that is not checked."""
+    # Effective over whole width of slender walls. near_share is the part of it next to the most
+    # compressed end. In compression the walls take the yield stress, and the effective area lowers
+    # the slenderness, or the stress at which the member buckles.
+    effective_width: InputSteel_rules_effective_width
+    amplification: float
+    section: float
+
+class InputSteel_lengths(TypedDict):
+    """For buckling about the strong axis, about the weak one, and with twist. weak and twist are
+    also those of lateral-torsional buckling."""
+    strong: float
+    weak: float
+    twist: float
+
+class InputSteel_span(TypedDict, total=False):
+    """Part of a member that is compared at once. It needs lengths, m, or length_factors, over the
+    length of the span. moment_factor is that of its diagram over a uniform one, 1 unless given,
+    on the safe side. load_height, m, is from the shear center to the load, positive when it
+    pushes toward it; without it and its height_factor, the load is at the shear center.
+    growth_factors turn the diagrams about both axes into uniform ones in the growth of the
+    moments, 1 unless given, on the safe side."""
+    range: list[float]
+    lengths: InputSteel_lengths
+    length_factors: InputSteel_lengths
+    moment_factor: float
+    load_height: float
+    height_factor: float
+    monosymmetry_factor: float
+    growth_factors: list[float]
+
+class InputSteel_support_springs(TypedDict):
+    movement: Literal['strong', 'weak', 'twist', 'strong_slope', 'weak_slope', 'warping']
+    stiffness: float
+
+class InputSteel_supportRequired(TypedDict):
+    position: float
+
+class InputSteel_support(InputSteel_supportRequired, total=False):
+    """What holds a member at x/L. strong is the displacement of the bending about the strong axis,
+    weak that of the other, sideways, and both slopes are their rotations. Springs are in N/m,
+    N·m/rad, and N·m³ for warping. point is where the displacements are held, [y, z], m, the shear
+    center unless given."""
+    holds: list[Literal['strong', 'weak', 'twist', 'strong_slope', 'weak_slope', 'warping']]
+    springs: list[InputSteel_support_springs]
+    point: list[float]
+
+class InputSteel_buckling(TypedDict, total=False):
+    """Effective lengths of the spans, one after the other along the member, or its real supports.
+    With supports the engine finds the loads that buckle the whole member with its own diagram of
+    moments, and transverse loads act at load_point, [y, z], m, the shear center unless given."""
+    spans: list[InputSteel_span]
+    supports: list[InputSteel_support]
+    load_point: list[float]
+    growth_factors: list[float]
+
+class InputSteel_load_pointsRequired(TypedDict):
+    force: list[float]
+
+class InputSteel_load_points(InputSteel_load_pointsRequired, total=False):
+    """Forces [N, Vy, Vz, T, My, Mz] at x/L, N and N·m, tension positive, with the signs of
+    forces_local."""
+    position: float
+
+class InputSteel_load(TypedDict):
+    """Forces that act at once. One point stands for the whole member; several go from x/L 0 to 1,
+    with straight lines between them."""
+    id: str
+    points: list[InputSteel_load_points]
+
+class InputSteel_memberRequired(TypedDict):
+    id: str
+    profiles: list[str]
+    steel: str
+    rules: str
+    buckling: InputSteel_buckling
+    length: float
+
+class InputSteel_member(InputSteel_memberRequired, total=False):
+    """Member with its loads. With several profiles, the engine takes the lightest that resists.
+    net_area_share is the net area over the whole one."""
+    net_area_share: float
+    loads: list[InputSteel_load]
+
+class InputSteel_membersRequired(TypedDict):
+    profiles: list[InputSteel_profile]
+
+class InputSteel_members(InputSteel_membersRequired, total=False):
+    """Experimental. Steel profiles and members under given forces: properties, buckling, and
+    strength. The structural model, cases, and combinations must be empty. The rules give every
+    curve, limit, and factor: the engine knows no code."""
+    steels: list[InputSteel_grade]
+    rules: list[InputSteel_rules]
+    members: list[InputSteel_member]
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -3212,11 +3554,11 @@ class ModelDocument(ModelDocumentRequired, total=False):
     without a structure, retainingWalls, which checks walls and their ground without one, and
     masonry, which checks masonry without one, and tanks, silos, and gravityDams, also without
     one, and connections, which checks pieces of steel connections without one, and cableNetwork
-    and powerLines, which have their own nodes and towers. One analysis per run; explicit dynamic
-    options. Nodal masses or a mass source from loads, without implicit summation; no suction
-    tolerance (#86). Optional extensions: Winkler, releases, springs, uniaxial laws,
-    nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with explicit prefixes
-    kPa and kN/m³."""
+    and powerLines, which have their own nodes and towers, and steelMembers, which checks steel
+    members under given forces. One analysis per run; explicit dynamic options. Nodal masses or a
+    mass source from loads, without implicit summation; no suction tolerance (#86). Optional
+    extensions: Winkler, releases, springs, uniaxial laws, nonlinearStatic, soilProfile and
+    consolidation1d. Geotechnics: units with explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
 
@@ -3226,9 +3568,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -3239,6 +3581,10 @@ InputSection_outline: TypeAlias = InputOutline_rectangle | InputOutline_circle |
 InputCable_form: TypeAlias = InputCable_form_force_density | InputCable_form_relaxation
 
 InputCable_control: TypeAlias = InputCable_control_load | InputCable_control_displacement | InputCable_control_arc_length
+
+InputSteel_shape: TypeAlias = InputSteel_shape_0 | InputSteel_shape_1 | InputSteel_shape_2 | InputSteel_shape_3 | InputSteel_shape_4 | InputSteel_shape_5 | InputSteel_shape_6 | InputSteel_shape_7
+
+InputSteel_curve: TypeAlias = InputSteel_curve_0 | InputSteel_curve_1 | InputSteel_curve_2 | InputSteel_curve_3
 
 class ResultNodeIdentity(TypedDict):
     id: ResultId
@@ -5651,11 +5997,89 @@ class ResultMasonry_results(TypedDict, total=False):
     slender_walls: list[ResultMasonry_slender_wall]
     facades: list[ResultMasonry_facade]
 
+class ResultSteel_profile(TypedDict):
+    """Properties of a steel profile, SI. iy = ∫z²dA and iz = ∫y²dA. principal has those about the
+    strong and the weak axis, and angle, rad, goes from y toward z to the weak axis. Moduli are
+    about the strong and the weak axis, the elastic ones for the positive and the negative side.
+    walls has the flat width and the thickness of each wall, m."""
+    profile: str
+    area: float
+    centroid: list[float]
+    iy: float
+    iz: float
+    iyz: float
+    principal: list[float]
+    angle: float
+    shear_center: list[float]
+    torsion: float
+    warping: float
+    monosymmetry: list[float]
+    elastic_moduli: list[list[float]]
+    plastic_moduli: list[float]
+    walls: list[list[float]]
+
+ResultSteel_checkRequired = TypedDict("ResultSteel_checkRequired", {
+    "check": "Literal['tension', 'compression', 'bending_strong', 'bending_weak', 'shear_y', 'shear_z', 'torsion', 'interaction', 'section']",
+    "utilization": "float",
+    "from": "str",
+    "position": "float",
+    "force": "list[float]",
+})
+
+class ResultSteel_check(ResultSteel_checkRequired, total=False):
+    """One check of a member, where it is worst: up to 1 it resists. force is [N, Vy, Vz, T, My, Mz]
+    there, N and N·m. demand and resisted are the force or moment compared, about the principal
+    axes. ratios are those of axial force and moments that interaction takes from the whole range,
+    with their growth. range is that of the span, if there are several."""
+    side: Literal['maximum', 'minimum']
+    range: list[float]
+    demand: float
+    resisted: float
+    ratios: list[float]
+    slenderness: float
+    reduction: float
+    mode: Literal['strong', 'weak', 'twist']
+
+class ResultSteel_spanRequired(TypedDict):
+    range: list[float]
+    tension: float
+    bending_strong: list[float | None]
+    bending_weak: list[float | None]
+    shear: list[float | None]
+    critical_forces: list[float | None]
+    critical_moments: list[float | None]
+
+class ResultSteel_span(ResultSteel_spanRequired, total=False):
+    """Strengths of a span with their factors, N and N·m, and the elastic loads that buckle it:
+    compression about the strong axis, about the weak one, and with twist, and moment about the
+    strong axis. Moments go for the positive and the negative sign. null is what does not buckle
+    or, in a strength, a slender wall without effective_width or a shear that no wall carries.
+    With supports, the moments are those of the load where they are closest to their limit."""
+    compression: float
+    mode: Literal['strong', 'weak', 'twist']
+    torsion: float
+
+class ResultSteel_memberRequired(TypedDict):
+    id: str
+    profile: str
+    walls: list[Literal['plastic', 'partial', 'elastic', 'effective', 'slender']]
+    checks: list[ResultSteel_check]
+    spans: list[ResultSteel_span]
+
+class ResultSteel_member(ResultSteel_memberRequired, total=False):
+    """Steel member compared with its loads. utilization is the largest of checks and cause its name.
+    With several profiles, profile is the lightest that resists, and enough is false when none
+    does; then it is the heaviest. walls is what they let the section reach in bending about the
+    strong and the weak axis."""
+    enough: bool
+    utilization: float
+    cause: Literal['tension', 'compression', 'bending_strong', 'bending_weak', 'shear_y', 'shear_z', 'torsion', 'interaction', 'section']
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -5722,6 +6146,8 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     silos: list[ResultSilo]
     gravity_dams: list[ResultGravity_dam]
     masonry: ResultMasonry_results
+    steel_profiles: list[ResultSteel_profile]
+    steel_members: list[ResultSteel_member]
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

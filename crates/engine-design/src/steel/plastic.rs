@@ -158,6 +158,11 @@ impl PlasticSection {
         Ok(self.shear_yield() / largest)
     }
 
+    /// Shear stress in each plate for a unit force along `[y, z]`. `None` if they cannot carry it.
+    pub(super) fn shear_stresses(&self, direction: [Real; 2]) -> EResult<Option<Vec<Real>>> {
+        Ok(self.shear_field(unit(direction)?))
+    }
+
     /// Strength to uniform torsion without other forces, N·m. A cell carries a constant flow
     /// around it; an open profile, stresses that change sign across the thickness.
     pub fn torsion_strength(&self) -> Real {

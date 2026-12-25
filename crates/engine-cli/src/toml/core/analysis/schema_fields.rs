@@ -1731,3 +1731,211 @@ pub(super) const MASONRY_OPTIONS: &[Field] = &[
     may("facades", Tables(MASONRY_FACADE)),
     may("concrete_design", Table(RETAINING_WALLS_CONCRETE_DESIGN)),
 ];
+
+const STEEL_PLATE: &[Field] = &[
+    need("from", Numbers),
+    need("to", Numbers),
+    need("thickness", Number),
+];
+
+const STEEL_SHAPE: &[Field] = &[
+    need("kind", Text),
+    may("height", Number),
+    may("flange_width", Number),
+    may("flange_thickness", Number),
+    may("web_thickness", Number),
+    may("fillet", Number),
+    may("bottom_width", Number),
+    may("bottom_thickness", Number),
+    may("width", Number),
+    may("thickness", Number),
+    may("diameter", Number),
+    may("plates", Tables(STEEL_PLATE)),
+    may("points", Pairs),
+    may("radius", Number),
+    may("closed", Flag),
+];
+
+const STEEL_PROFILE_PROPERTIES: &[Field] = &[
+    may("area", Number),
+    may("iy", Number),
+    may("iz", Number),
+    may("torsion", Number),
+    may("warping", Number),
+    may("elastic_moduli", Numbers),
+    may("plastic_moduli", Numbers),
+];
+
+const STEEL_PROFILE: &[Field] = &[
+    need("id", Text),
+    need("shape", Table(STEEL_SHAPE)),
+    may("properties", Table(STEEL_PROFILE_PROPERTIES)),
+    may("shear_areas", Numbers),
+    may("wall_widths", Numbers),
+];
+
+const STEEL_GRADE: &[Field] = &[
+    need("id", Text),
+    need("modulus", Number),
+    need("shear_modulus", Number),
+    need("yield_stress", Number),
+    may("ultimate_stress", Number),
+];
+
+const STEEL_RULES_TENSION: &[Field] = &[
+    need("yielding", Number),
+    may("rupture", Number),
+];
+
+const STEEL_FACTORS: &[Field] = &[
+    need("yield_stress", Number),
+    need("stiffness", Number),
+    need("strength", Number),
+];
+
+const STEEL_CURVE: &[Field] = &[
+    need("kind", Text),
+    may("imperfection", Number),
+    may("plateau", Number),
+    may("weight", Number),
+    may("base", Number),
+    may("limit", Number),
+    may("elastic", Number),
+    may("first", Number),
+    may("second", Number),
+    may("points", Pairs),
+];
+
+const STEEL_RULES_COMPRESSION_WALLS: &[Field] = &[
+    may("internal", Number),
+    may("outstand", Number),
+    may("round", Number),
+];
+
+const STEEL_RULES_COMPRESSION: &[Field] = &[
+    need("factors", Table(STEEL_FACTORS)),
+    need("strong", Table(STEEL_CURVE)),
+    need("weak", Table(STEEL_CURVE)),
+    need("twist", Table(STEEL_CURVE)),
+    need("walls", Table(STEEL_RULES_COMPRESSION_WALLS)),
+];
+
+const STEEL_RULES_BENDING_WALLS: &[Field] = &[
+    may("internal", Rows),
+    may("outstand", Rows),
+    may("round", Numbers),
+];
+
+const STEEL_RULES_BENDING_LATERAL_LINE: &[Field] = &[
+    need("plastic_length", Number),
+    need("elastic_share", Number),
+];
+
+const STEEL_RULES_BENDING_LATERAL: &[Field] = &[
+    may("curve", Table(STEEL_CURVE)),
+    may("line", Table(STEEL_RULES_BENDING_LATERAL_LINE)),
+];
+
+const STEEL_RULES_BENDING: &[Field] = &[
+    need("factors", Table(STEEL_FACTORS)),
+    need("walls", Table(STEEL_RULES_BENDING_WALLS)),
+    need("gradual", Flag),
+    need("elastic_share", Number),
+    may("shape_factor", Number),
+    need("lateral", Table(STEEL_RULES_BENDING_LATERAL)),
+];
+
+const STEEL_RULES_SHEAR: &[Field] = &[
+    need("factors", Table(STEEL_FACTORS)),
+    need("curve", Table(STEEL_CURVE)),
+];
+
+const STEEL_RULES_EFFECTIVE_WIDTH: &[Field] = &[
+    need("internal", Table(STEEL_CURVE)),
+    need("outstand", Table(STEEL_CURVE)),
+    need("near_share", Number),
+    need("stress", Text),
+];
+
+const STEEL_RULES_INTERACTION: &[Field] = &[
+    may("axial_from", Number),
+    may("axial_to", Number),
+    need("coefficients", Numbers),
+    need("exponents", Numbers),
+];
+
+const STEEL_RULES: &[Field] = &[
+    need("id", Text),
+    need("tension", Table(STEEL_RULES_TENSION)),
+    need("compression", Table(STEEL_RULES_COMPRESSION)),
+    need("bending", Table(STEEL_RULES_BENDING)),
+    need("shear", Table(STEEL_RULES_SHEAR)),
+    may("effective_width", Table(STEEL_RULES_EFFECTIVE_WIDTH)),
+    need("interaction", Tables(STEEL_RULES_INTERACTION)),
+    may("amplification", Number),
+    may("section", Number),
+];
+
+const STEEL_LENGTHS: &[Field] = &[
+    need("strong", Number),
+    need("weak", Number),
+    need("twist", Number),
+];
+
+const STEEL_SPAN: &[Field] = &[
+    may("range", Numbers),
+    may("lengths", Table(STEEL_LENGTHS)),
+    may("length_factors", Table(STEEL_LENGTHS)),
+    may("moment_factor", Number),
+    may("load_height", Number),
+    may("height_factor", Number),
+    may("monosymmetry_factor", Number),
+    may("growth_factors", Numbers),
+];
+
+const STEEL_SUPPORT_SPRINGS: &[Field] = &[
+    need("movement", Text),
+    need("stiffness", Number),
+];
+
+const STEEL_SUPPORT: &[Field] = &[
+    need("position", Number),
+    may("holds", Texts),
+    may("springs", Tables(STEEL_SUPPORT_SPRINGS)),
+    may("point", Numbers),
+];
+
+const STEEL_BUCKLING: &[Field] = &[
+    may("spans", Tables(STEEL_SPAN)),
+    may("supports", Tables(STEEL_SUPPORT)),
+    may("load_point", Numbers),
+    may("growth_factors", Numbers),
+];
+
+const STEEL_LOAD_POINTS: &[Field] = &[
+    may("position", Number),
+    need("force", Numbers),
+];
+
+const STEEL_LOAD: &[Field] = &[
+    need("id", Text),
+    need("points", Tables(STEEL_LOAD_POINTS)),
+];
+
+const STEEL_MEMBER: &[Field] = &[
+    need("id", Text),
+    need("profiles", Texts),
+    need("steel", Text),
+    need("rules", Text),
+    need("buckling", Table(STEEL_BUCKLING)),
+    may("net_area_share", Number),
+    need("length", Number),
+    may("loads", Tables(STEEL_LOAD)),
+];
+
+pub(super) const STEEL_MEMBERS: &[Field] = &[
+    need("profiles", Tables(STEEL_PROFILE)),
+    may("steels", Tables(STEEL_GRADE)),
+    may("rules", Tables(STEEL_RULES)),
+    may("members", Tables(STEEL_MEMBER)),
+];

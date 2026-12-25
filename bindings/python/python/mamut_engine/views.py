@@ -10,7 +10,7 @@ from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 from .types import (
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -3040,6 +3040,206 @@ class GravityDam(_View[ResultGravity_dam]):
     @property
     def sections(self) -> list[DamSection]:
         return [DamSection(s, self._scale) for s in self.data["sections"]]
+
+
+@dataclass(frozen=True)
+class SteelCheck:
+    """Comprobación de una barra de acero donde es peor: hasta 1 resiste.
+
+    check: tension, compression, bending_strong, bending_weak, shear_y, shear_z, torsion,
+    interaction o section. source: carga, caso o combinación. position: x/L. force: (N, Vy, Vz, T,
+    My, Mz) en ese punto. demand y resisted: la fuerza o el momento comparado, en los ejes
+    principales. ratios: las de axil y momentos que entran en interaction, ya amplificadas. range:
+    la de su tramo, si hay varios. mode: cómo pandea. Lo que no se aplica es None."""
+
+    check: str
+    utilization: float
+    source: str
+    position: float
+    force: tuple[float, ...]
+    side: str | None = None
+    range: tuple[float, float] | None = None
+    demand: float | None = None
+    resisted: float | None = None
+    ratios: tuple[float, float, float] | None = None
+    slenderness: float | None = None
+    reduction: float | None = None
+    mode: str | None = None
+
+
+@dataclass(frozen=True)
+class SteelSpan:
+    """Resistencias de un tramo, con sus factores, y cargas elásticas que lo pandean.
+
+    critical_forces: compresión según el eje fuerte, el débil y con giro. Los pares de momentos son
+    para el signo positivo y el negativo. None: no pandea o, en una resistencia, una pared esbelta
+    sin effective_width o un cortante que ninguna pared lleva."""
+
+    range: tuple[float, float]
+    tension: float
+    compression: float | None
+    mode: str | None
+    bending_strong: tuple[float | None, ...]
+    bending_weak: tuple[float | None, ...]
+    shear: tuple[float | None, ...]
+    torsion: float | None
+    critical_forces: tuple[float | None, ...]
+    critical_moments: tuple[float | None, ...]
+
+
+class SteelProfile(_View[ResultSteel_profile]):
+    """Propiedades de un perfil de acero; y es su altura y z su ancho."""
+
+    __slots__ = ()
+
+    def _power(self, value: float, exponent: int) -> float:
+        for _ in range(exponent):
+            value = self._value(value, "length")
+        return value
+
+    def _pair(self, values: Sequence[float], exponent: int) -> tuple[float, float]:
+        return self._power(values[0], exponent), self._power(values[1], exponent)
+
+    @property
+    def profile(self) -> str:
+        return self.data["profile"]
+
+    @property
+    def area(self) -> float:
+        return self._value(self.data["area"], "area")
+
+    @property
+    def centroid(self) -> tuple[float, float]:
+        """(y, z) desde el origen de la forma."""
+        return self._pair(self.data["centroid"], 1)
+
+    @property
+    def shear_center(self) -> tuple[float, float]:
+        """(y, z) desde el origen de la forma."""
+        return self._pair(self.data["shear_center"], 1)
+
+    @property
+    def iy(self) -> float:
+        """∫z²dA respecto al centroide."""
+        return self._power(self.data["iy"], 4)
+
+    @property
+    def iz(self) -> float:
+        """∫y²dA respecto al centroide."""
+        return self._power(self.data["iz"], 4)
+
+    @property
+    def iyz(self) -> float:
+        return self._power(self.data["iyz"], 4)
+
+    @property
+    def principal(self) -> tuple[float, float]:
+        """Inercias según el eje fuerte y el débil."""
+        return self._pair(self.data["principal"], 4)
+
+    @property
+    def angle(self) -> float:
+        """De y hacia z hasta el eje débil, rad."""
+        return self.data["angle"]
+
+    @property
+    def torsion(self) -> float:
+        """Constante de torsión."""
+        return self._power(self.data["torsion"], 4)
+
+    @property
+    def warping(self) -> float:
+        """Constante de alabeo."""
+        return self._power(self.data["warping"], 6)
+
+    @property
+    def monosymmetry(self) -> tuple[float, float]:
+        """Parámetros para la flexión según el eje fuerte y el débil."""
+        return self._pair(self.data["monosymmetry"], 1)
+
+    @property
+    def elastic_moduli(self) -> tuple[tuple[float, float], ...]:
+        """Según el eje fuerte y el débil, cada uno para el lado positivo y el negativo."""
+        return tuple(self._pair(pair, 3) for pair in self.data["elastic_moduli"])
+
+    @property
+    def plastic_moduli(self) -> tuple[float, float]:
+        """Según el eje fuerte y el débil."""
+        return self._pair(self.data["plastic_moduli"], 3)
+
+    @property
+    def walls(self) -> list[tuple[float, float]]:
+        """Ancho plano y espesor de cada pared."""
+        return [self._pair(wall, 1) for wall in self.data["walls"]]
+
+
+class SteelMember(_View[ResultSteel_member]):
+    """Barra de acero comparada con sus cargas."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def profile(self) -> str:
+        """Perfil, o el más ligero de sus opciones que resiste."""
+        return self.data["profile"]
+
+    @property
+    def enough(self) -> bool | None:
+        """Con varias opciones, si alguna resiste; si no, profile es la más pesada."""
+        return self.data.get("enough")
+
+    @property
+    def utilization(self) -> float | None:
+        """La mayor de checks: hasta 1 resiste. None sin cargas."""
+        return self.data.get("utilization")
+
+    @property
+    def cause(self) -> str | None:
+        """Nombre de esa comprobación."""
+        return self.data.get("cause")
+
+    @property
+    def walls(self) -> tuple[str, str]:
+        """Lo que las paredes dejan alcanzar en flexión según el eje fuerte y el débil."""
+        return self.data["walls"][0], self.data["walls"][1]
+
+    def _maybe(self, value: float | None, quantity: Quantity) -> float | None:
+        return None if value is None else self._value(value, quantity)
+
+    def _some(self, values: Sequence[float | None], quantity: Quantity) -> tuple[float | None, ...]:
+        return tuple(self._maybe(v, quantity) for v in values)
+
+    @property
+    def checks(self) -> list[SteelCheck]:
+        """Cada comprobación, donde es peor."""
+        found = []
+        for c in self.data["checks"]:
+            bends = c["check"] in ("bending_strong", "bending_weak", "torsion")
+            unit: Quantity = "moment" if bends else "force"
+            ratios, part = c.get("ratios"), c.get("range")
+            found.append(SteelCheck(
+                c["check"], c["utilization"], c["from"], c["position"],
+                _values(self._scale, c["force"], _ACTION), c.get("side"),
+                None if part is None else (part[0], part[1]),
+                self._maybe(c.get("demand"), unit), self._maybe(c.get("resisted"), unit),
+                None if ratios is None else (ratios[0], ratios[1], ratios[2]),
+                c.get("slenderness"), c.get("reduction"), c.get("mode")))
+        return found
+
+    @property
+    def spans(self) -> list[SteelSpan]:
+        """Resistencias de cada tramo."""
+        return [SteelSpan(
+            (s["range"][0], s["range"][1]), self._value(s["tension"], "force"),
+            self._maybe(s.get("compression"), "force"), s.get("mode"),
+            self._some(s["bending_strong"], "moment"), self._some(s["bending_weak"], "moment"),
+            self._some(s["shear"], "force"), self._maybe(s.get("torsion"), "moment"),
+            self._some(s["critical_forces"], "force"),
+            self._some(s["critical_moments"], "moment")) for s in self.data["spans"]]
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):

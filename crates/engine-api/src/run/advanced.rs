@@ -454,6 +454,7 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
             | Analysis::Silos { .. }
             | Analysis::GravityDams { .. }
             | Analysis::Masonry { .. }
+            | Analysis::SteelMembers { .. }
             | Analysis::Consolidation { .. }
             | Analysis::Modal { .. }
             | Analysis::Spectrum { .. }

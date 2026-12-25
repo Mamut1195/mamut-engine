@@ -366,6 +366,7 @@ fn effective_sections() {
     };
     let width = EffectiveWidth {
         curve: &curve,
+        outstand: &curve,
         near_share: 0.4,
     };
     let (h, b, web, flange) = (0.4, 0.3, 0.005, 0.006);

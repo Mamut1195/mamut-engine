@@ -976,6 +976,29 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual(set(found.perforated_walls[0].demands), {"storm"})
         self.assertIsNone(found.piers[2].worst)
 
+    def test_steel_members(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "steel-members.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found, same = s.run(document["analyses"][0]), engine.run(document)
+        profile, si = found.steel_profiles[0], same.steel_profiles[0]
+        self.assertAlmostEqual(profile.iz / 1e12, si.iz)
+        self.assertAlmostEqual(profile.warping / 1e18, si.warping)
+        self.assertAlmostEqual(profile.walls[0][0] / 1e3, si.walls[0][0])
+        self.assertEqual([m.id for m in found.steel_members],
+                         ["beam", "rafter", "brace", "post", "purlin"])
+        beam, plain = found.steel_members[0], same.steel_members[0]
+        self.assertTrue(beam.enough and (beam.utilization or 9) <= 1)
+        worst = max(beam.checks, key=lambda c: c.utilization)
+        self.assertEqual((worst.check, worst.utilization), (beam.cause, beam.utilization))
+        for check, bare in zip(beam.checks, plain.checks):
+            if check.check == "bending_strong":
+                assert check.resisted and bare.resisted
+                self.assertAlmostEqual(check.resisted / bare.resisted, 1e3)
+        self.assertEqual([s.range for s in beam.spans], [(0.0, 0.5), (0.5, 1.0)])
+        self.assertIsNone(found.steel_members[1].enough)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

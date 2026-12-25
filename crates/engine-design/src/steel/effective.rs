@@ -15,6 +15,8 @@ use std::f64::consts::PI;
 pub struct EffectiveWidth<'a> {
     /// Effective over whole compressed width, as a function of `√(stress/critical stress)`.
     pub curve: &'a Curve,
+    /// The same for a wall held at one end only.
+    pub outstand: &'a Curve,
     /// Share of the effective width of a wall held at both ends that stays next to its most
     /// compressed end, from 0 to 1. The rest stays at the end of the compressed part.
     pub near_share: Real,
@@ -185,7 +187,12 @@ fn loss(
     let slender = flat.thickness / b;
     let critical =
         coefficient * PI * PI * material.e / (12.0 * (1.0 - nu * nu)) * slender * slender;
-    let share = width.curve.reduction(math::sqrt(largest / critical))?;
+    let curve = if flat.held == [true; 2] {
+        width.curve
+    } else {
+        width.outstand
+    };
+    let share = curve.reduction(math::sqrt(largest / critical))?;
     // Compressed part, from its first end.
     let zero = b * ends[0] / (ends[0] - ends[1]);
     let from = if ends[0] < 0.0 { zero } else { 0.0 };

@@ -126,6 +126,7 @@ La consulta local durante esta tarea informa:
 | `silos` | **Experimental** |
 | `gravityDams` | **Experimental** |
 | `masonry` | **Experimental** |
+| `steelMembers` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

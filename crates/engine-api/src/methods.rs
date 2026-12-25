@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 21] = [
+    let factories: [MethodFactory<EngineMethod>; 22] = [
         linear_static,
         combinations,
         pdelta,
@@ -88,6 +88,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         silos,
         gravity_dams,
         masonry,
+        steel_members,
         buckling,
     ];
     for factory in factories {
@@ -481,6 +482,18 @@ fn masonry(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/masonry.json",
         "provenance/ENG-MPO-001.md · Equilibrio de muros, edificios, rellenos y fachadas",
         "provenance/ENG-MPO-001.md",
+    )
+}
+fn steel_members(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "steelMembers",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::steel_members::execute),
+        run::steel_members::budget,
+        "crates/engine-api/fixtures/input/valid/steel-members.json",
+        "provenance/ENG-STL-001.md · Pandeo de barras, plastificación y curvas de resistencia",
+        "provenance/ENG-STL-001.md",
     )
 }
 fn buckling(_: &NumericParameters) -> Result<EngineMethod, String> {

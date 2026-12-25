@@ -23,6 +23,8 @@ pub(crate) mod silos;
 mod spectrum_combinations;
 pub(crate) mod static_linear;
 mod static_state;
+mod steel;
+pub(crate) mod steel_members;
 pub(crate) mod tanks;
 mod temperature;
 use crate::analysis_input::Analysis;
@@ -251,6 +253,8 @@ pub fn run_parsed(
                 object.remove("silos");
                 object.remove("gravity_dams");
                 object.remove("masonry");
+                object.remove("steel_profiles");
+                object.remove("steel_members");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -1082,6 +1086,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::masonry::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::steel_members::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

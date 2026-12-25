@@ -1702,6 +1702,88 @@ height, and `bending` for one held there.
 [Example](../crates/engine-api/fixtures/input/valid/masonry.json). Derivation, tests, and limits:
 [ENG-MPO-001](../provenance/ENG-MPO-001.md).
 
+### Steel members
+
+`steelMembers` takes steel profiles and members with their forces, without a structure: the model,
+cases, and combinations must be empty. With `profiles` alone it gives their properties. In TOML,
+with invented rules:
+
+```toml
+[analysis]
+method = "steelMembers"
+[[analysis.profiles]]
+id = "I300"
+shape = { kind = "i_section", height = 0.3, flange_width = 0.15, flange_thickness = 0.0107, web_thickness = 0.0071, fillet = 0.015 }
+[[analysis.steels]]
+id = "S355"
+modulus = 210e9
+shear_modulus = 80.77e9
+yield_stress = 355e6
+[[analysis.rules]]
+id = "mine"
+tension = { yielding = 0.9 }
+shear = { factors = { yield_stress = 1, stiffness = 1, strength = 0.9 }, curve = { kind = "points", points = [[0, 1]] } }
+interaction = [{ coefficients = [1, 1, 1], exponents = [1, 1, 1] }]
+amplification = 1
+[analysis.rules.compression]
+factors = { yield_stress = 1, stiffness = 1, strength = 0.9 }
+strong = { kind = "perry", imperfection = 0.2, plateau = 0.2 }
+weak = { kind = "perry", imperfection = 0.35, plateau = 0.2 }
+twist = { kind = "perry", imperfection = 0.35, plateau = 0.2 }
+walls = { internal = 1.4, outstand = 0.5 }
+[analysis.rules.bending]
+factors = { yield_stress = 1, stiffness = 1, strength = 0.9 }
+walls = { internal = [[-1, 3.5, 5], [1, 1.1, 1.4]], outstand = [[1, 0.35, 0.9]] }
+gradual = false
+elastic_share = 1
+lateral = { curve = { kind = "perry", imperfection = 0.3, plateau = 0.2 } }
+[[analysis.members]]
+id = "beam"
+profiles = ["I300"]
+steel = "S355"
+rules = "mine"
+length = 6
+buckling = { spans = [{ length_factors = { strong = 1, weak = 1, twist = 1 } }] }
+[[analysis.members.loads]]
+id = "wind"
+points = [{ force = [-50e3, 0, 0, 0, 0, 40e3] }]
+```
+
+**Axes.** y is the height of a profile and z its width, as the local axes of a member. Results are
+about the strong and the weak axis of the section, which in an upright I are z and y. Forces are
+`[N, Vy, Vz, T, My, Mz]`, with the signs of `forces_local`; shears act at the shear center.
+
+**Rules.** The engine knows no code: `rules` has every curve, limit, and factor, and a code only
+fills it. `factors` multiply the yield stress, the critical loads, or the strength, so a code can
+reduce the material, the member, or both. The slenderness of a wall has no unit: width over
+thickness times `√(f_y/E)`. A limit written with another width, such as half a flange to the middle
+of the web, takes it from `wall_widths` in the profile; `walls` of `steel_profiles` has the order.
+A slender wall needs `effective_width`; without it the member is an error, or with several profiles
+that profile does not count.
+
+**Buckling.** `spans` go one after the other along the member, each with its effective lengths.
+`moment_factor` and `growth_factors` are 1 unless given, on the safe side. A load above the shear
+center makes a beam less stable: give `load_height` with its `height_factor`. With `supports` the
+engine solves the whole member with what holds it, its own diagram of moments, and the loads at
+`load_point`, and needs none of those factors. The moments of a load are then straight lines between
+its points, and each change of slope is a point load: give enough points.
+
+**Checks.** Each force alone, then `interaction` and `section`. `interaction` takes the largest
+axial and moment ratios of the span in one load, even if they are in different places, since
+buckling depends on all of it. With `amplification`, compression makes the moments grow by
+`growth_factor/(1 − N/N_cr)`, at least 1. `section` compares the six forces of each place with the
+exact plastic surface of the profile. Where its walls do not let it be plastic, it adds the ratios
+to the strengths of the section, on the safe side.
+
+**Choice.** With several `profiles`, `profile` is the lightest one that resists every load. If none
+does, it is the heaviest, and `enough` is false.
+
+Torsion is uniform: the stresses of restrained warping are not compared. Shear and torsion do not
+lower `interaction`; `section` counts them.
+
+[Example](../crates/engine-api/fixtures/input/valid/steel-members.json). Derivation and limits:
+[ENG-STL-001](../provenance/ENG-STL-001.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

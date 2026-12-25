@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, mecánica de barras de acero. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulo `steel` de `engine-design`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulo `steel` de `engine-design`, y el método `steelMembers` de `engine-api` por JSON, TOML, Rust y Python.
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de las secciones 2 a 6.
 - Código de terceros copiado: ninguno. No se añade ninguna crate, ni externa ni del repositorio.
-- Validación: analítica y con ejemplos publicados, en `crates/engine-design/tests/steel_profile.rs`, `steel_buckling.rs` y `steel_strength.rs`.
+- Validación: analítica y con ejemplos publicados, en `crates/engine-design/tests/steel_profile.rs`, `steel_buckling.rs`, `steel_strength.rs` y `steel_member.rs`, y `crates/engine-api/tests/steel_members.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -76,6 +76,18 @@ Cortante: tensión uniforme en cada chapa, en equilibrio con `Vy`, `Vz` y sin to
 - `Compactness`, `Interaction` y `amplification`: límites, exponentes y coeficientes de quien llama.
 - `ColumnEnds`: funciones de estabilidad y signo de la rigidez de los nudos. Por debajo de `kL = 2π` ninguna barra pandea sola, así que el primer signo negativo es la carga menor. Rigideces de cero a infinito, y desplome libre, impedido o con resorte.
 
+### Comparación de una barra
+
+`Rules` reúne lo que una norma añade: curvas, límites de esbeltez, factores e interacción. `SectionStrength` es lo que no depende de las longitudes; con las cargas críticas de un tramo (`Critical`) da sus resistencias y las compara.
+
+- Esbeltez de una pared sin unidades: `b/t·√(f_y/E)`, y `D/t·f_y/E` en tubos. En flexión el límite depende de la razón ψ de tensiones de sus extremos, con rectas entre los puntos dados.
+- Pandeo lateral, dos formas: una curva de `√(M/M_cr)`, o una recta en la longitud entre arriostramientos. En la segunda, la longitud equivalente de un `M_cr` cualquiera es la que da ese momento con flexión uniforme, por bisección; así también vale con apoyos reales.
+- Compresión con giro: si la raíz del cúbico está por debajo de los tres modos aislados, va con la curva de giro. Con apoyos, cada modo aislado se obtiene haciendo 10⁴ veces más rígidos los otros movimientos.
+- Interacción de un tramo: el pandeo depende de todo el tramo, así que en un caso se suman las mayores razones aunque estén en puntos distintos. Con varias filas concurrentes por punto, como en un espectro, a cada fila se le suma lo que al mayor de su punto le falta para el mayor del tramo: `r_fila + (máx_tramo − máx_punto)`. Con una fila por punto es el máximo del tramo; con varias, las filas no se mezclan.
+- Amplificación: `C/(1 − N/N_cr)`, al menos 1. Si `N` alcanza `N_cr`, el uso es al menos `N/N_cr` más los momentos.
+- Sección eficaz en compresión: `N` por lo que se mueve el centroide se suma al momento.
+- Sección bajo sus seis fuerzas: superficie plástica exacta. La suma de razones de cada fuerza sola es una cota superior, porque la superficie es convexa; se resuelve por orden de cota y se para cuando ninguna puede superar la peor. Si las paredes no permiten plastificar, `hypot(ΣN, M; ΣV, T)` con las resistencias de la sección, del lado seguro.
+
 ## 7. Comprobaciones
 
 | Qué | Contra qué | Diferencia |
@@ -96,6 +108,11 @@ Cortante: tensión uniforme en cada chapa, en equilibrio con `Vy`, `Vz` y sin to
 | Rectángulo y tubo plásticos | `1 − n²`, `m₁ + ¾m₂²` y `cos(πn/2)` | 1e-9 y 0,2 % |
 | Superficie plástica de un angular, 96 ejes neutros | Suma de fibras | 0,3 % |
 | Factor K | Ecuaciones trascendentales de los dos pórticos | 1e-7 |
+| Dos normas inventadas en una barra: curvas, recta lateral, amplificación e interacción | Cuentas a mano | 1e-6 |
+| Peor punto de la superficie plástica por cotas | Probar todos los puntos | 1e-9 |
+| Cargas críticas con horquillas, en I y canal | Formas cerradas | 0,2 % |
+| Tubo comprimido y flectado por `steelMembers` | Cuentas a mano con sus diámetros | 0,5 % |
+| Perfil elegido | Cada perfil más ligero, por separado, no resiste | Exacto |
 
 En el WRF1200x244 el CISC da `βx` = 763 mm con una fórmula aproximada y `Ix` = 7240·10⁶ mm⁴; a mano, con sus dimensiones, la integral da 792 mm y 7197·10⁶ mm⁴, que son los valores de la prueba. En AISC E.12 el brazo se redondea a 11,3 in; por eso `Cw` difiere un 0,5 %.
 
@@ -104,6 +121,11 @@ Dos normas inventadas pasan por las mismas funciones: una reduce el resultado, c
 La exploración se borró: 400 perfiles al azar de seis formas, con diagramas y apoyos variados, 1600 secciones eficaces, y 120 de ellos con hasta 20 combinaciones de seis fuerzas cada uno. Encontró tres fallos, corregidos: la búsqueda con cortante recalculaba el campo y podía no acotar, la sección eficaz no convergía en casos extremos, y el ruido de las ondas muy largas en alas libres.
 
 ## 8. Límites
+
+- La interacción no cuenta cortante ni torsión: los cuenta la comprobación de la sección, si las reglas la piden.
+- Cada norma mide las paredes a su manera; el motor usa el ancho plano y `wall_widths` lo cambia.
+- La condición de interacción usa la menor de las compresiones resistentes, no una por eje: del lado seguro.
+- `strip_buckling` y `ColumnEnds` siguen solo en Rust.
 
 - Barras rectas, elásticas y de sección constante. No hay alas inclinadas ni variables. La flexión previa al pandeo no cuenta.
 - `ThinBar` no admite un momento en un extremo libre de girar: su efecto depende de cómo se aplica.
