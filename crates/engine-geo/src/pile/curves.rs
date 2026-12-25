@@ -1,6 +1,6 @@
 //! Curves of the ground along a pile, from those of one depth.
 //!
-//! [`py`](crate::py) and [`tz`](crate::tz) give a curve at one depth, with the points and the
+//! [`py`] and [`tz`] give a curve at one depth, with the points and the
 //! plateau that the caller asks for. Here those points are chosen, so that a whole pile can be
 //! built from the properties of its layers.
 use super::check::non_negative;
