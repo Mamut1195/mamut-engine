@@ -1,0 +1,409 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "tanks",
+      "options": {
+        "walls": [
+          {
+            "id": "reservoir",
+            "radius": 10.15,
+            "height": 6,
+            "young": 28000000000,
+            "poisson": 0.2,
+            "expansion": 1e-05,
+            "thickness": 0.3,
+            "top": "free",
+            "base": "hinged",
+            "loads": [
+              {
+                "id": "water",
+                "liquid": {
+                  "surface": 0.5,
+                  "unit_weight": 9810
+                }
+              },
+              {
+                "id": "soil",
+                "pressures": [
+                  {
+                    "top": 0,
+                    "bottom": 3,
+                    "at_top": 0,
+                    "at_bottom": 0
+                  },
+                  {
+                    "top": 3,
+                    "bottom": 6,
+                    "at_top": 0,
+                    "at_bottom": -27000
+                  }
+                ]
+              },
+              {
+                "id": "sun",
+                "temperature": {
+                  "mean": 5,
+                  "inner_minus_outer": -15
+                }
+              }
+            ],
+            "cases": [
+              {
+                "id": "full",
+                "factors": [
+                  {
+                    "load": "water",
+                    "factor": 1.4
+                  }
+                ]
+              },
+              {
+                "id": "empty",
+                "factors": [
+                  {
+                    "load": "soil",
+                    "factor": 1.6
+                  }
+                ]
+              },
+              {
+                "id": "hot",
+                "factors": [
+                  {
+                    "load": "water",
+                    "factor": 1.2
+                  },
+                  {
+                    "load": "soil",
+                    "factor": 1
+                  },
+                  {
+                    "load": "sun",
+                    "factor": 1.2
+                  }
+                ]
+              }
+            ],
+            "stations": 13
+          },
+          {
+            "id": "tapered",
+            "radius": 15,
+            "height": 8,
+            "young": 30000000000,
+            "poisson": 0.2,
+            "thicknesses": [
+              [
+                0,
+                0.25
+              ],
+              [
+                5,
+                0.25
+              ],
+              [
+                5,
+                0.35
+              ],
+              [
+                8,
+                0.5
+              ]
+            ],
+            "top": "hinged",
+            "base": "elastic",
+            "base_stiffness": 40000000,
+            "loads": [
+              {
+                "id": "water",
+                "liquid": {
+                  "unit_weight": 9810
+                }
+              },
+              {
+                "id": "prestress",
+                "pressures": [
+                  {
+                    "top": 0,
+                    "bottom": 8,
+                    "at_top": -10000,
+                    "at_bottom": -60000
+                  }
+                ]
+              }
+            ],
+            "cases": [
+              {
+                "id": "service",
+                "factors": [
+                  {
+                    "load": "water",
+                    "factor": 1
+                  },
+                  {
+                    "load": "prestress",
+                    "factor": 1
+                  }
+                ]
+              },
+              {
+                "id": "stressed",
+                "factors": [
+                  {
+                    "load": "prestress",
+                    "factor": 1.1
+                  }
+                ]
+              }
+            ],
+            "stations": 17
+          }
+        ],
+        "cells": [
+          {
+            "id": "plant",
+            "along_x": [
+              4,
+              5
+            ],
+            "along_y": [
+              3,
+              3.5
+            ],
+            "height": 4,
+            "unit_weight": 9810,
+            "outside": [
+              {
+                "top": 0,
+                "bottom": 1,
+                "at_top": 0,
+                "at_bottom": 0
+              },
+              {
+                "top": 1,
+                "bottom": 4,
+                "at_top": 0,
+                "at_bottom": 28000
+              }
+            ],
+            "fillings": [
+              {
+                "id": "full",
+                "pattern": "full",
+                "depth": 3.6,
+                "outside": false
+              },
+              {
+                "id": "empty",
+                "pattern": "empty",
+                "outside": true
+              },
+              {
+                "id": "chess",
+                "pattern": "alternate",
+                "depth": 3.6,
+                "outside": true
+              },
+              {
+                "id": "other",
+                "pattern": "alternate_other",
+                "depth": 3.6,
+                "outside": true
+              },
+              {
+                "id": "cleaning",
+                "depths": [
+                  3.6,
+                  0,
+                  3.6,
+                  2
+                ],
+                "outside": false
+              }
+            ]
+          }
+        ],
+        "flotation": [
+          {
+            "id": "plant",
+            "area": 70,
+            "water_unit_weight": 9810,
+            "resistance_factor": 0.9,
+            "states": [
+              {
+                "id": "built",
+                "weight": 2600000,
+                "head": 2.5
+              },
+              {
+                "id": "site",
+                "weight": 1900000,
+                "head": 2
+              }
+            ]
+          }
+        ],
+        "liquids": [
+          {
+            "id": "pool",
+            "length": 12,
+            "width": 6,
+            "depth": 3,
+            "density": 1000,
+            "gravity": 9.81,
+            "method": "housner",
+            "combine": "srss",
+            "motions": [
+              {
+                "id": "x",
+                "impulsive": 3,
+                "convective": [
+                  0.8
+                ]
+              },
+              {
+                "id": "both",
+                "impulsive": 2,
+                "spectrum": [
+                  [
+                    0,
+                    2
+                  ],
+                  [
+                    0.2,
+                    4.5
+                  ],
+                  [
+                    0.6,
+                    4.5
+                  ],
+                  [
+                    1.2,
+                    2.2
+                  ],
+                  [
+                    3,
+                    0.9
+                  ],
+                  [
+                    12,
+                    0.1
+                  ]
+                ],
+                "vertical": 1.5
+              }
+            ],
+            "freeboard": 0.6,
+            "stations": 7
+          },
+          {
+            "id": "tower",
+            "radius": 5,
+            "depth": 6,
+            "density": 1000,
+            "method": "potential",
+            "modes": 2,
+            "combine": "sum",
+            "motions": [
+              {
+                "id": "x",
+                "impulsive": 3,
+                "spectrum": [
+                  [
+                    0,
+                    2
+                  ],
+                  [
+                    0.2,
+                    4.5
+                  ],
+                  [
+                    0.6,
+                    4.5
+                  ],
+                  [
+                    1.2,
+                    2.2
+                  ],
+                  [
+                    3,
+                    0.9
+                  ],
+                  [
+                    12,
+                    0.1
+                  ]
+                ]
+              }
+            ]
+          }
+        ],
+        "elevated": [
+          {
+            "id": "tower",
+            "liquid": "tower",
+            "structure_mass": 250000,
+            "structure_height": 18,
+            "floor_height": 17,
+            "support_stiffness": 40000000,
+            "combine": "srss",
+            "motions": [
+              {
+                "id": "x",
+                "spectrum": [
+                  [
+                    0,
+                    2
+                  ],
+                  [
+                    0.2,
+                    4.5
+                  ],
+                  [
+                    0.6,
+                    4.5
+                  ],
+                  [
+                    1.2,
+                    2.2
+                  ],
+                  [
+                    3,
+                    0.9
+                  ],
+                  [
+                    12,
+                    0.1
+                  ]
+                ]
+              },
+              {
+                "id": "given",
+                "accelerations": [
+                  0.8,
+                  4
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

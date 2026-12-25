@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 17] = [
+    let factories: [MethodFactory<EngineMethod>; 20] = [
         linear_static,
         combinations,
         pdelta,
@@ -84,6 +84,9 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         connections,
         cable_network,
         power_lines,
+        tanks,
+        silos,
+        gravity_dams,
         buckling,
     ];
     for factory in factories {
@@ -429,6 +432,42 @@ fn power_lines(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/power-lines.json",
         "provenance/ENG-ELM-013.md · Catenaria y líneas",
         "provenance/ENG-ELM-013.md",
+    )
+}
+fn tanks(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "tanks",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::tanks::execute),
+        run::tanks::budget,
+        "crates/engine-api/fixtures/input/valid/tanks.json",
+        "provenance/ENG-HYD-001.md · Ecuaciones de la lámina, masas de Housner y equilibrio de las celdas",
+        "provenance/ENG-HYD-001.md",
+    )
+}
+fn silos(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "silos",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::silos::execute),
+        run::silos::budget,
+        "crates/engine-api/fixtures/input/valid/silos.json",
+        "provenance/ENG-HYD-001.md · Equilibrio de la rebanada en el silo y la tolva",
+        "provenance/ENG-HYD-001.md",
+    )
+}
+fn gravity_dams(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "gravityDams",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::gravity_dams::execute),
+        run::gravity_dams::budget,
+        "crates/engine-api/fixtures/input/valid/gravity-dams.json",
+        "provenance/ENG-HYD-001.md · Equilibrio de la presa, de la grieta y de los paramentos",
+        "provenance/ENG-HYD-001.md",
     )
 }
 fn buckling(_: &NumericParameters) -> Result<EngineMethod, String> {

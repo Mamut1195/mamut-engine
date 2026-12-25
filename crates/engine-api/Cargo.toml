@@ -25,6 +25,7 @@ engine-elements-cable = { path = "../engine-elements-cable" }
 engine-laws = { path = "../engine-laws" }
 engine-geo = { path = "../engine-geo" }
 engine-design = { path = "../engine-design" }
+engine-hydro = { path = "../engine-hydro" }
 engine-loads = { path = "../engine-loads" }
 engine-connections = { path = "../engine-connections" }
 mamut-workflow = { path = "../../vendor/mamut-workflows/mamut-workflow", version = "=0.1.0" }

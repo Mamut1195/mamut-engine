@@ -896,6 +896,52 @@ class ConcreteDesign(unittest.TestCase):
         assert line.worst_swing and line.worst_tension and line.worst_sag
         self.assertEqual((line.worst_swing.source, line.worst_swing.tower), ("broken", "T2"))
 
+    def test_tanks_silos_and_dams(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found, same = [], []
+        for name in ("tanks", "silos", "gravity-dams"):
+            document = json.loads((path / f"{name}.json").read_text())
+            s = engine.Structure(units="N-mm")
+            s.allow_experimental()
+            found.append(s.run(document["analyses"][0]))
+            same.append(engine.run(document))
+        wall, si = found[0].tank_walls[0], same[0].tank_walls[0]
+        self.assertEqual(list(wall.cases), ["full", "empty", "hot"])
+        self.assertAlmostEqual(wall.cases["full"][6].moment, si.cases["full"][6].moment, places=4)
+        assert wall.hoop_tension and si.hoop_tension
+        self.assertAlmostEqual(wall.hoop_tension.value * 1e3, si.hoop_tension.value, places=4)
+        self.assertAlmostEqual(wall.hoop_tension.depth / 1e3, si.hoop_tension.depth)
+        cells = found[0].tank_cells[0]
+        self.assertEqual((cells.panels[1].side, cells.panels[1].neighbor), ("max_x", (2, 1)))
+        self.assertAlmostEqual(cells.fillings[0].floors[0] * 1e6, 9810 * 3.6)
+        uplift = found[0].tank_flotation[0].uplift
+        assert uplift
+        self.assertAlmostEqual(uplift.demand, 9810 * 70 * 2.5, places=4)
+        pool, plain = found[0].tank_liquids[0], same[0].tank_liquids[0]
+        assert pool.wave and plain.wave and pool.wave.utilization
+        self.assertAlmostEqual(pool.mass * 1e3, 216e3)
+        self.assertAlmostEqual(pool.wave.value / 1e3, plain.wave.value)
+        self.assertAlmostEqual(pool.motions[0].wall[6].at, 3000)
+        tower, plain = found[0].elevated_tanks[0], same[0].elevated_tanks[0]
+        self.assertAlmostEqual(tower.moment.value / 1e3, plain.moment.value, places=3)
+
+        cone, wedge = (found[1].silos[i].hopper for i in (0, 2))
+        plain_cone, plain_wedge = (same[1].silos[i].hopper for i in (0, 2))
+        assert cone and wedge and plain_cone and plain_wedge
+        self.assertAlmostEqual(cone.wall_force.value, plain_cone.wall_force.value, places=4)
+        self.assertAlmostEqual(wedge.wall_force.value * 1e3, plain_wedge.wall_force.value,
+                               places=4)
+        self.assertIsNone(found[1].silos[3].hopper)
+
+        dam, plain = found[2].gravity_dams[0], same[2].gravity_dams[0]
+        self.assertEqual(dam.governs.section, plain.governs.section)
+        base, si_base = dam.sections[0], plain.sections[0]
+        assert base.sliding and si_base.sliding and base.compression and si_base.compression
+        self.assertAlmostEqual(base.length, 38000)
+        self.assertAlmostEqual(base.sliding.demand * 1e3, si_base.sliding.demand, places=3)
+        self.assertAlmostEqual(base.compression.stress * 1e6, si_base.compression.stress, places=3)
+        self.assertEqual(base.actions[0].action, "weight")
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

@@ -14,6 +14,7 @@ from .connection_views import Connections
 from .views import (
     CableNetwork, PowerLine,
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, PushoverCurve, RetainingWall, Scale,
+    ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall,
     SeismicCombination,
     SeismicForces, Story, TimeHistory,
 )
@@ -417,6 +418,55 @@ class Results:
         self.assert_current()
         items = self._data.get("power_lines", [])
         return [PowerLine(item, self._scale) for item in items]
+
+    @property
+    def tank_walls(self) -> list[TankWall]:
+        """Paredes cilíndricas de tanks, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("tank_walls", [])
+        return [TankWall(item, self._scale) for item in items]
+
+    @property
+    def tank_cells(self) -> list[TankCells]:
+        """Depósitos rectangulares por celdas de tanks, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("tank_cells", [])
+        return [TankCells(item, self._scale) for item in items]
+
+    @property
+    def tank_flotation(self) -> list[TankFlotation]:
+        """Flotación de tanks, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("tank_flotation", [])
+        return [TankFlotation(item, self._scale) for item in items]
+
+    @property
+    def tank_liquids(self) -> list[TankLiquid]:
+        """Líquidos en sismo de tanks, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("tank_liquids", [])
+        return [TankLiquid(item, self._scale) for item in items]
+
+    @property
+    def elevated_tanks(self) -> list[ElevatedTank]:
+        """Depósitos elevados de tanks, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("elevated_tanks", [])
+        return [ElevatedTank(item, self._scale) for item in items]
+
+    @property
+    def silos(self) -> list[Silo]:
+        """Silos de silos, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("silos", [])
+        return [Silo(item, self._scale) for item in items]
+
+    @property
+    def gravity_dams(self) -> list[GravityDam]:
+        """Presas de gravityDams, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("gravity_dams", [])
+        return [GravityDam(item, self._scale) for item in items]
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

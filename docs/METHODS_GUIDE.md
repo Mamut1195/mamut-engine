@@ -1460,6 +1460,143 @@ includes the drag and acts across each span; `permanent_strain` is the creep sin
 [Example](../crates/engine-api/fixtures/input/valid/power-lines.json). Derivation and limits:
 [ENG-ELM-013](../provenance/ENG-ELM-013.md).
 
+### Tanks and pools
+
+`tanks` needs no structure: the model, cases, and combinations must be empty. It takes five lists,
+at least one of `walls`, `cells`, `flotation`, and `liquids`, and `elevated`. In TOML:
+
+```toml
+[analysis]
+method = "tanks"
+[[analysis.walls]]
+id = "reservoir"
+radius = 10.15
+height = 6
+young = 28e9
+poisson = 0.2
+thickness = 0.3
+base = "hinged"
+loads = [{ id = "water", liquid = { unit_weight = 9810 } }]
+cases = [{ id = "full", factors = [{ load = "water", factor = 1.4 }] }]
+[[analysis.liquids]]
+id = "pool"
+length = 12
+width = 6
+depth = 3
+density = 1000
+method = "housner"
+combine = "srss"
+motions = [{ id = "x", impulsive = 3, convective = [0.8] }]
+freeboard = 0.6
+```
+
+**Cylindrical walls.** `tank_walls` gives pressure, displacement, ring force, moments, and shear at
+`stations` depths of each case. The largest values are searched along the whole wall and in every
+case, so they may be between two stations. With `thickness` the solution is exact; `thicknesses`,
+`[depth, thickness]` pairs, is integrated. The base is `free` (it slides), `hinged`, `fixed`, or
+`elastic`, against `base_stiffness`. A load is one of `liquid`, `pressures`, and `temperature`, and
+it only acts in the cases that name it. Pressures are positive outward: a prestress of P per metre
+of height is −P over the radius.
+
+**Cells.** `tank_cells` gives, for each wall between two cells or outside, the largest net force and
+moment at the foot in each direction, with the filling that causes it. It does not bend the plates:
+load shell elements with these pressures for that.
+
+**Earthquake.** `housner` is his approximation, with one convective mass. `potential` is exact for
+small waves in a rigid tank, with `modes` sloshing modes. Prefer `potential` when the depth is more
+than 1.5 times the half length or the radius: there Housner puts the impulsive pressure too low.
+Accelerations come from the caller, one per mass or by a `spectrum` that the periods read. `combine`
+adds the parts by `srss` or `sum`. The pressures do not include the liquid at rest, and the forces do
+not include the tank. A wave with `utilization` above 1 passes the `freeboard`; the engine does not
+count the pressure on a roof that it hits.
+
+**Elevated.** One of `liquids` and `structure_mass` on a support, as two masses, with the shear and
+the moment at the base of the support.
+
+[Example](../crates/engine-api/fixtures/input/valid/tanks.json). Derivation and limits:
+[ENG-HYD-001](../provenance/ENG-HYD-001.md).
+
+### Silos
+
+`silos` gives the pressures of a bulk solid on a bin, by Janssen, and on its hopper, by Walker. It
+needs no structure.
+
+```toml
+[analysis]
+method = "silos"
+[[analysis.silos]]
+id = "grain"
+diameter = 8
+height = 24
+hopper = { shape = "conical", half_angle = 0.55, outlet = 0.8 }
+[[analysis.silos.states]]
+id = "fill"
+unit_weight = 8000
+wall_friction = 0.32
+lateral_ratio = 0.5
+hopper = { method = "filling", wall_friction = 0.3 }
+```
+
+The bin has a `diameter`, two `sides`, or an `area` with its `perimeter`. Give several `states`: a
+high `wall_friction` loads the walls most, and a low one the bottom and the hopper. `factors` are
+those of discharge, from the caller. Without them the pressures are those of filling, which are
+unsafe for the walls of a silo that empties. In the hopper, `filling` and `discharge` find the ratio
+between the pressure on the wall and the vertical stress, and `given` takes `wall_ratio`. On a flat
+hopper less friction acts than the one given, and the result says how much. `per_length` says that
+the forces of a wedge are per metre. Everything is concentric: eccentric discharge needs the rules of
+a code.
+
+[Example](../crates/engine-api/fixtures/input/valid/silos.json). Derivation and limits:
+[ENG-HYD-001](../provenance/ENG-HYD-001.md).
+
+### Gravity dams
+
+`gravityDams` compares sections of concrete gravity dams, per metre and without a structure, with
+the limits of each combination, and says which one governs.
+
+```toml
+[analysis]
+method = "gravityDams"
+[[analysis.dams]]
+id = "D"
+profile = [[0, 0], [24, 0], [0, 30]]
+unit_weight = 24e3
+water_unit_weight = 9810
+sections = [{ id = "base", level = 0, friction = 0.8, cohesion = 100e3 }]
+loadings = [{ id = "usual", headwater = 28, uplift = "full" }]
+[[analysis.dams.combinations]]
+id = "usual"
+loading = "usual"
+factors = { weight = 1, headwater = 1, uplift = 1 }
+limits = { sliding = 1.5, overturning = 1.2, compression = 5e6 }
+```
+
+**Actions.** x goes downstream and y up, and levels are values of y. A loading may have `headwater`,
+`tailwater`, `silt`, `ice`, `uplift`, and `earthquake`; the weight is always there. Each combination
+gives a factor to every action of its loading: a missing one is an error, and 0 leaves the action
+out. The results list the actions without factors.
+
+**Limits.** `sliding` and `overturning` are the least resistance over demand, and `compression` the
+largest principal stress at a face. By default no tension and no crack are allowed. `tension` is
+what the section takes before it cracks. `compressed` is the least part of the section that must stay
+in compression, so a value below 1 allows a crack. `overturning` compares moments about the
+downstream end; the crack and the stresses say more than that ratio.
+
+**Crack.** The section cracks where the tension passes its limit, from either face, and the search
+repeats until the uplift in the crack balances. `uplift` says what the water does there: `full`
+takes the whole pressure to the tip, and the drains that the crack passes stop working;
+`full_to_drains` keeps them; `unchanged` leaves the uplift as it was, for an earthquake. Cohesion
+only acts on the part in compression. `unstable` names the combinations that nothing balances; then
+`governs` says `equilibrium`, without a utilization.
+
+**Earthquake.** `concrete` and `reservoir` are coefficients, positive downstream. The pressure of the
+reservoir is `westergaard` (his series), `westergaard_parabola`, `zangar`, with the `peak` of his
+chart, or `inclined_face`, exact for one slope. All of them suppose a rigid dam. For a vertical
+earthquake, factor the weight and the water.
+
+[Example](../crates/engine-api/fixtures/input/valid/gravity-dams.json). Derivation and limits:
+[ENG-HYD-001](../provenance/ENG-HYD-001.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

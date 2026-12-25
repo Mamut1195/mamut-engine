@@ -41,6 +41,18 @@ pub(crate) enum Analysis {
     PowerLines {
         options: Object<crate::power_lines::Options>,
     },
+    #[serde(rename = "tanks")]
+    Tanks {
+        options: Object<crate::tanks::Options>,
+    },
+    #[serde(rename = "silos")]
+    Silos {
+        options: Object<crate::silos::Options>,
+    },
+    #[serde(rename = "gravityDams")]
+    GravityDams {
+        options: Object<crate::gravity_dams::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -67,6 +79,9 @@ impl Analysis {
             Self::Connections { .. } => "connections",
             Self::CableNetwork { .. } => "cableNetwork",
             Self::PowerLines { .. } => "powerLines",
+            Self::Tanks { .. } => "tanks",
+            Self::Silos { .. } => "silos",
+            Self::GravityDams { .. } => "gravityDams",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

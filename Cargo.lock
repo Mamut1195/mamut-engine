@@ -86,6 +86,7 @@ dependencies = [
  "engine-elements-spring",
  "engine-elements-truss",
  "engine-geo",
+ "engine-hydro",
  "engine-laws",
  "engine-linalg",
  "engine-loads",

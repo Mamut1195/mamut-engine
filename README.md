@@ -168,6 +168,13 @@ displacements, follows them past their limit points, and finds the shape of a ne
 and sag of conductors with ice, wind, temperature, and strings that swing
 ([example](crates/engine-api/fixtures/input/valid/power-lines.json)).
 
+**Tanks, silos, and dams.** Three methods without a structure.
+[`tanks`](crates/engine-api/fixtures/input/valid/tanks.json) solves cylindrical walls, pressures of
+cells, flotation, and the liquid in an earthquake, also in elevated tanks.
+[`silos`](crates/engine-api/fixtures/input/valid/silos.json) gives the pressures on a bin and its
+hopper. [`gravityDams`](crates/engine-api/fixtures/input/valid/gravity-dams.json) compares sections
+of gravity dams with the limits that you give, and says which combination governs.
+
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
 one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars

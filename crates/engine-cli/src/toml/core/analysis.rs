@@ -20,8 +20,8 @@ use toml::Value as Toml;
 
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
-    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, POWER_LINES, RETAINING_WALLS,
-};
+    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, POWER_LINES, GRAVITY_DAMS, RETAINING_WALLS,
+, SILOS, TANKS};
 use super::Failure;
 
 const MASS_SOURCE: [&str; 6] = [
@@ -188,6 +188,9 @@ pub(super) fn from_toml(
         "connections" => read_options(table, method, CONNECTIONS)?,
         "cableNetwork" => read_options(table, method, CABLE_NETWORK)?,
         "powerLines" => read_options(table, method, POWER_LINES)?,
+        "tanks" => read_options(table, method, TANKS)?,
+        "silos" => read_options(table, method, SILOS)?,
+        "gravityDams" => read_options(table, method, GRAVITY_DAMS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -239,6 +242,9 @@ pub(super) fn from_json(
         "connections" => check_options(analysis, CONNECTIONS)?,
         "cableNetwork" => check_options(analysis, CABLE_NETWORK)?,
         "powerLines" => check_options(analysis, POWER_LINES)?,
+        "tanks" => check_options(analysis, TANKS)?,
+        "silos" => check_options(analysis, SILOS)?,
+        "gravityDams" => check_options(analysis, GRAVITY_DAMS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -275,6 +281,9 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "connections" => write_options(out, analysis, CONNECTIONS),
         "cableNetwork" => write_options(out, analysis, CABLE_NETWORK),
         "powerLines" => write_options(out, analysis, POWER_LINES),
+        "tanks" => write_options(out, analysis, TANKS),
+        "silos" => write_options(out, analysis, SILOS),
+        "gravityDams" => write_options(out, analysis, GRAVITY_DAMS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -299,6 +308,9 @@ fn finish(
             | "connections"
             | "cableNetwork"
             | "powerLines"
+            | "tanks"
+            | "silos"
+            | "gravityDams"
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
@@ -345,6 +357,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "An analysis of cables requires an empty structural model.",
+        ));
+    }
+    if matches!(method, "tanks" | "silos" | "gravityDams") && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of tanks, silos, or dams requires an empty structural model.",
         ));
     }
     Ok(MappedAnalysis { body, nonlinear })

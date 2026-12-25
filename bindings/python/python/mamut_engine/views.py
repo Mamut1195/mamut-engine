@@ -9,6 +9,7 @@ from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
+    ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
@@ -2376,6 +2377,669 @@ class PowerLine(_View[ResultPower_line]):
         """None sin cadenas."""
         found = self.data.get("worst_swing")
         return None if found is None else LineSwing(found["swing"], found["from"], found["tower"])
+
+
+@dataclass(frozen=True)
+class CaseValue:
+    """Mayor valor de varios, con su signo, y de dónde sale."""
+
+    value: float
+    source: str
+
+
+@dataclass(frozen=True)
+class TankPeak:
+    """Mayor valor de una pared, con su signo, y su profundidad bajo la coronación."""
+
+    value: float
+    depth: float
+    source: str
+
+
+@dataclass(frozen=True)
+class TankStation:
+    """Pared cilíndrica a una profundidad, por metro.
+
+    pressure y displacement: positivos hacia fuera. hoop: fuerza del anillo, positiva en tracción.
+    moment, en franjas verticales, y hoop_moment, en los anillos: positivos si estiran la cara de
+    fuera. shear: positivo si empuja hacia fuera lo de arriba."""
+
+    depth: float
+    pressure: float
+    displacement: float
+    hoop: float
+    moment: float
+    hoop_moment: float
+    shear: float
+
+
+class TankWall(_View[ResultTank_wall]):
+    """Pared cilíndrica de tanks. Los mayores valores se buscan en toda la altura y en todos los
+    casos; None si no hay."""
+
+    __slots__ = ()
+
+    @property
+    def wall(self) -> str:
+        return self.data["wall"]
+
+    @property
+    def cases(self) -> dict[str, list[TankStation]]:
+        """Estaciones de cada caso, de la coronación a la base."""
+        return {c["case"]: [TankStation(self._value(s["depth"], "length"),
+                                        self._value(s["pressure"], "stress"),
+                                        self._value(s["displacement"], "length"),
+                                        self._value(s["hoop"], "force_per_length"),
+                                        self._value(s["moment"], "force"),
+                                        self._value(s["hoop_moment"], "force"),
+                                        self._value(s["shear"], "force_per_length"))
+                            for s in c["stations"]] for c in self.data["cases"]}
+
+    def _peak(self, found: ResultTank_peak | None, unit: Quantity) -> TankPeak | None:
+        return None if found is None else TankPeak(
+            self._value(found["value"], unit), self._value(found["depth"], "length"),
+            found["from"])
+
+    @property
+    def displacement(self) -> TankPeak | None:
+        return self._peak(self.data.get("displacement"), "length")
+
+    @property
+    def hoop_tension(self) -> TankPeak | None:
+        return self._peak(self.data.get("hoop_tension"), "force_per_length")
+
+    @property
+    def hoop_compression(self) -> TankPeak | None:
+        """Negativa."""
+        return self._peak(self.data.get("hoop_compression"), "force_per_length")
+
+    @property
+    def outer_moment(self) -> TankPeak | None:
+        """Momento vertical que estira la cara de fuera."""
+        return self._peak(self.data.get("outer_moment"), "force")
+
+    @property
+    def inner_moment(self) -> TankPeak | None:
+        """Momento vertical que estira la cara de dentro, negativo."""
+        return self._peak(self.data.get("inner_moment"), "force")
+
+    @property
+    def shear(self) -> TankPeak | None:
+        return self._peak(self.data.get("shear"), "force_per_length")
+
+
+@dataclass(frozen=True)
+class TankPanel:
+    """Pared entre dos esquinas de una celda, numerada desde 1 en x e y; neighbor es None al
+    exterior. Fuerza neta por metro y su momento en el pie, en el llenado que da el mayor."""
+
+    cell: tuple[int, int]
+    side: Literal["min_x", "max_x", "min_y", "max_y"]
+    neighbor: tuple[int, int] | None
+    span: float
+    outward_force: CaseValue | None
+    outward_moment: CaseValue | None
+    inward_force: CaseValue | None
+    inward_moment: CaseValue | None
+
+
+@dataclass(frozen=True)
+class TankFilling:
+    """Depósito con un llenado: peso del líquido, su centro y la presión en cada fondo, primero
+    a lo largo de x."""
+
+    filling: str
+    weight: float
+    floors: tuple[float, ...]
+    center: tuple[float, float] | None = None
+
+
+class TankCells(_View[ResultTank_cells]):
+    """Depósito rectangular por celdas de tanks."""
+
+    __slots__ = ()
+
+    @property
+    def tank(self) -> str:
+        return self.data["tank"]
+
+    def _worst(self, found: ResultCase_value | None, unit: Quantity) -> CaseValue | None:
+        return None if found is None else CaseValue(self._value(found["value"], unit),
+                                                    found["from"])
+
+    @property
+    def panels(self) -> list[TankPanel]:
+        found = []
+        for p in self.data["panels"]:
+            other = p.get("neighbor")
+            found.append(TankPanel(
+                (p["cell"][0], p["cell"][1]), p["side"],
+                None if other is None else (other[0], other[1]),
+                self._value(p["span"], "length"),
+                self._worst(p.get("outward_force"), "force_per_length"),
+                self._worst(p.get("outward_moment"), "force"),
+                self._worst(p.get("inward_force"), "force_per_length"),
+                self._worst(p.get("inward_moment"), "force")))
+        return found
+
+    @property
+    def fillings(self) -> list[TankFilling]:
+        found = []
+        for f in self.data["fillings"]:
+            at = f.get("center")
+            found.append(TankFilling(
+                f["filling"], self._value(f["weight"], "force"),
+                tuple(self._value(p, "stress") for p in f["floors"]),
+                None if at is None else (self._value(at[0], "length"),
+                                         self._value(at[1], "length"))))
+        return found
+
+
+class TankFlotation(_View[ResultTank_flotation]):
+    """Flotación de un depósito de tanks."""
+
+    __slots__ = ()
+
+    @property
+    def tank(self) -> str:
+        return self.data["tank"]
+
+    @property
+    def uplift(self) -> FootingCheck | None:
+        """Empuje del agua frente al peso, en el peor estado; None sin agua."""
+        found = self.data.get("uplift")
+        return None if found is None else FootingCheck(
+            self._value(found["demand"], "force"), self._value(found["resisted"], "force"),
+            found["utilization"], found["from"])
+
+    @property
+    def lifting_head(self) -> CaseValue:
+        """Menor altura de agua sobre el fondo que levantaría el depósito."""
+        found = self.data["lifting_head"]
+        return CaseValue(self._value(found["value"], "length"), found["from"])
+
+
+@dataclass(frozen=True)
+class ImpulsiveMass:
+    """Líquido que se mueve con el depósito, y sus alturas sobre el fondo: la que da el momento
+    de las paredes, y la de las paredes con el fondo."""
+
+    mass: float
+    height_walls: float
+    height_with_floor: float
+
+
+@dataclass(frozen=True)
+class ConvectiveMass:
+    """Modo del oleaje como masa con muelle. period: s."""
+
+    mass: float
+    height_walls: float
+    height_with_floor: float
+    stiffness: float
+    period: float
+
+
+@dataclass(frozen=True)
+class LiquidPressure:
+    """Mayores presiones que añade un sismo. at: profundidad en la pared, o distancia al centro
+    en el fondo."""
+
+    at: float
+    impulsive: float
+    convective: float
+    vertical: float
+    total: float
+
+
+@dataclass(frozen=True)
+class LiquidMotion:
+    """Fuerzas del líquido en un sismo, sin las del propio depósito."""
+
+    motion: str
+    shear: float
+    moment_walls: float
+    moment_with_floor: float
+    wave: float
+    wall: tuple[LiquidPressure, ...]
+    floor: tuple[LiquidPressure, ...]
+
+
+@dataclass(frozen=True)
+class TankWave:
+    """Mayor ola. utilization: frente al resguardo; None sin él."""
+
+    value: float
+    source: str
+    utilization: float | None = None
+
+
+class TankLiquid(_View[ResultTank_liquid]):
+    """Líquido de un depósito de tanks en sismo. Los mayores valores son None sin motions."""
+
+    __slots__ = ()
+
+    @property
+    def liquid(self) -> str:
+        return self.data["liquid"]
+
+    @property
+    def mass(self) -> float:
+        return self._value(self.data["mass"], "mass")
+
+    @property
+    def impulsive(self) -> ImpulsiveMass:
+        found = self.data["impulsive"]
+        return ImpulsiveMass(self._value(found["mass"], "mass"),
+                             self._value(found["height_walls"], "length"),
+                             self._value(found["height_with_floor"], "length"))
+
+    @property
+    def convective(self) -> list[ConvectiveMass]:
+        """Modos del oleaje, el más lento primero."""
+        return [ConvectiveMass(self._value(c["mass"], "mass"),
+                               self._value(c["height_walls"], "length"),
+                               self._value(c["height_with_floor"], "length"),
+                               self._value(c["stiffness"], "force_per_length"), c["period"])
+                for c in self.data["convective"]]
+
+    def _pressures(self, found: Sequence[ResultTank_pressures]) -> tuple[LiquidPressure, ...]:
+        return tuple(LiquidPressure(self._value(p.get("depth", p.get("x", 0.0)), "length"),
+                                    self._value(p["impulsive"], "stress"),
+                                    self._value(p["convective"], "stress"),
+                                    self._value(p["vertical"], "stress"),
+                                    self._value(p["total"], "stress")) for p in found)
+
+    @property
+    def motions(self) -> list[LiquidMotion]:
+        return [LiquidMotion(m["motion"], self._value(m["shear"], "force"),
+                             self._value(m["moment_walls"], "moment"),
+                             self._value(m["moment_with_floor"], "moment"),
+                             self._value(m["wave"], "length"), self._pressures(m["wall"]),
+                             self._pressures(m["floor"])) for m in self.data.get("motions", [])]
+
+    def _worst(self, found: ResultCase_value | None, unit: Quantity) -> CaseValue | None:
+        return None if found is None else CaseValue(self._value(found["value"], unit),
+                                                    found["from"])
+
+    @property
+    def shear(self) -> CaseValue | None:
+        return self._worst(self.data.get("shear"), "force")
+
+    @property
+    def moment_walls(self) -> CaseValue | None:
+        """En la base de las paredes."""
+        return self._worst(self.data.get("moment_walls"), "moment")
+
+    @property
+    def moment_with_floor(self) -> CaseValue | None:
+        """Bajo el fondo, con su presión."""
+        return self._worst(self.data.get("moment_with_floor"), "moment")
+
+    @property
+    def wave(self) -> TankWave | None:
+        found = self.data.get("wave")
+        return None if found is None else TankWave(self._value(found["value"], "length"),
+                                                   found["from"], found.get("utilization"))
+
+
+@dataclass(frozen=True)
+class ElevatedMode:
+    """Modo de un depósito elevado. shape: desplazamientos de la masa de abajo y de la convectiva
+    para un desplazamiento espectral de 1. effective_mass: la que ve la base."""
+
+    period: float
+    shape: tuple[float, float]
+    effective_mass: float
+
+
+@dataclass(frozen=True)
+class ElevatedMotion:
+    """Cortante y momento en la base del soporte."""
+
+    motion: str
+    shear: float
+    moment: float
+
+
+class ElevatedTank(_View[ResultElevated_tank]):
+    """Depósito elevado de tanks, con su estructura."""
+
+    __slots__ = ()
+
+    @property
+    def tank(self) -> str:
+        return self.data["tank"]
+
+    @property
+    def modes(self) -> list[ElevatedMode]:
+        """El lento primero."""
+        return [ElevatedMode(m["period"], (m["shape"][0], m["shape"][1]),
+                             self._value(m["effective_mass"], "mass"))
+                for m in self.data["modes"]]
+
+    @property
+    def motions(self) -> list[ElevatedMotion]:
+        return [ElevatedMotion(m["motion"], self._value(m["shear"], "force"),
+                               self._value(m["moment"], "moment"))
+                for m in self.data["motions"]]
+
+    @property
+    def shear(self) -> CaseValue:
+        found = self.data["shear"]
+        return CaseValue(self._value(found["value"], "force"), found["from"])
+
+    @property
+    def moment(self) -> CaseValue:
+        found = self.data["moment"]
+        return CaseValue(self._value(found["value"], "moment"), found["from"])
+
+
+@dataclass(frozen=True)
+class SiloPeak:
+    """Mayor valor. at: profundidad en la celda, o altura sobre el vértice en la tolva."""
+
+    value: float
+    at: float
+    source: str
+
+
+@dataclass(frozen=True)
+class BinStation:
+    """Silo a una profundidad. wall_force: rozamiento sumado desde arriba, por metro de
+    perímetro."""
+
+    depth: float
+    horizontal: float
+    friction: float
+    vertical: float
+    wall_force: float
+
+
+@dataclass(frozen=True)
+class HopperStation:
+    """Tolva a una altura sobre su vértice. wall_force: vertical que toman las paredes de ahí
+    arriba; por metro en una cuña."""
+
+    height: float
+    normal: float
+    friction: float
+    vertical: float
+    wall_force: float
+
+
+@dataclass(frozen=True)
+class HopperState:
+    """wall_ratio: presión en la pared entre la tensión vertical. wall_friction: el que actúa,
+    menor que el dado en una tolva tendida."""
+
+    wall_ratio: float
+    wall_friction: float
+    stations: tuple[HopperStation, ...]
+
+
+@dataclass(frozen=True)
+class SiloState:
+    """Silo en un estado; hopper es None sin tolva."""
+
+    state: str
+    bin: tuple[BinStation, ...]
+    hopper: HopperState | None = None
+
+
+@dataclass(frozen=True)
+class SiloHopper:
+    """Mayores valores de la tolva. outlet y top: alturas sobre su vértice. per_length: las
+    fuerzas son por metro, como en una cuña."""
+
+    outlet: float
+    top: float
+    per_length: bool
+    normal: SiloPeak
+    friction: SiloPeak
+    vertical: SiloPeak
+    wall_force: SiloPeak
+
+
+class Silo(_View[ResultSilo]):
+    """Silo de silos: cada valor, en el estado que da el mayor."""
+
+    __slots__ = ()
+
+    @property
+    def silo(self) -> str:
+        return self.data["silo"]
+
+    def _hopper_force(self) -> Quantity:
+        hopper = self.data.get("hopper")
+        return "force_per_length" if hopper is not None and hopper["per_length"] else "force"
+
+    @property
+    def states(self) -> list[SiloState]:
+        force = self._hopper_force()
+        found = []
+        for s in self.data["states"]:
+            hopper = s.get("hopper")
+            found.append(SiloState(
+                s["state"],
+                tuple(BinStation(self._value(b["depth"], "length"),
+                                 self._value(b["horizontal"], "stress"),
+                                 self._value(b["friction"], "stress"),
+                                 self._value(b["vertical"], "stress"),
+                                 self._value(b["wall_force"], "force_per_length"))
+                      for b in s["bin"]),
+                None if hopper is None else HopperState(
+                    hopper["wall_ratio"], hopper["wall_friction"],
+                    tuple(HopperStation(self._value(h["height"], "length"),
+                                        self._value(h["normal"], "stress"),
+                                        self._value(h["friction"], "stress"),
+                                        self._value(h["vertical"], "stress"),
+                                        self._value(h["wall_force"], force))
+                          for h in hopper["stations"]))))
+        return found
+
+    def _peak(self, found: ResultSilo_peak, unit: Quantity) -> SiloPeak:
+        at = found.get("depth", found.get("height", 0.0))
+        return SiloPeak(self._value(found["value"], unit), self._value(at, "length"),
+                        found["from"])
+
+    @property
+    def horizontal(self) -> SiloPeak:
+        """Presión en las paredes."""
+        return self._peak(self.data["horizontal"], "stress")
+
+    @property
+    def friction(self) -> SiloPeak:
+        return self._peak(self.data["friction"], "stress")
+
+    @property
+    def vertical(self) -> SiloPeak:
+        return self._peak(self.data["vertical"], "stress")
+
+    @property
+    def wall_force(self) -> SiloPeak:
+        """Rozamiento sumado desde arriba, por metro de perímetro."""
+        return self._peak(self.data["wall_force"], "force_per_length")
+
+    @property
+    def hopper(self) -> SiloHopper | None:
+        found = self.data.get("hopper")
+        if found is None:
+            return None
+        return SiloHopper(self._value(found["outlet"], "length"),
+                          self._value(found["top"], "length"), found["per_length"],
+                          self._peak(found["normal"], "stress"),
+                          self._peak(found["friction"], "stress"),
+                          self._peak(found["vertical"], "stress"),
+                          self._peak(found["wall_force"], self._hopper_force()))
+
+
+@dataclass(frozen=True)
+class DamAction:
+    """Acción sin factor ni grieta, por metro: fuerzas positivas hacia aguas abajo y hacia abajo,
+    y momentos de la vertical y de la horizontal en el extremo de aguas abajo."""
+
+    loading: str
+    action: Literal["weight", "headwater", "tailwater", "silt", "ice", "uplift", "inertia",
+                    "hydrodynamic"]
+    horizontal: float
+    vertical: float
+    restoring: float
+    overturning: float
+
+
+@dataclass(frozen=True)
+class DamCombination:
+    """Fuerzas mayoradas en la sección, con el agua de la grieta, por metro.
+
+    from_downstream: lugar de la resultante. stresses: en los paramentos de aguas arriba y abajo,
+    positivas en compresión. compressed: longitud comprimida. None si nada la equilibra."""
+
+    combination: str
+    normal: float
+    shear: float
+    moment: float
+    from_downstream: float | None = None
+    stresses: tuple[float, float] | None = None
+    compressed: float | None = None
+
+
+@dataclass(frozen=True)
+class DamStress:
+    """Mayor tensión frente a su límite."""
+
+    stress: float
+    face: Literal["upstream", "downstream"]
+    utilization: float
+    source: str
+
+
+@dataclass(frozen=True)
+class DamCrack:
+    """Grieta más larga. compressed: parte de la sección en compresión."""
+
+    length: float
+    face: Literal["upstream", "downstream"]
+    compressed: float
+    utilization: float
+    source: str
+
+
+@dataclass(frozen=True)
+class DamGoverning:
+    """La comprobación más cerca de su límite, o más pasada. utilization: None si nada equilibra
+    la sección."""
+
+    section: str
+    check: Literal["equilibrium", "sliding", "overturning", "compression", "tension", "crack"]
+    source: str
+    utilization: float | None = None
+
+
+class DamSection(_View[ResultDam_section]):
+    """Sección de una presa: cada comprobación, en la combinación donde es peor."""
+
+    __slots__ = ()
+
+    @property
+    def section(self) -> str:
+        return self.data["section"]
+
+    @property
+    def ends(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Extremos de aguas arriba y de aguas abajo."""
+        a, b = self.data["upstream"], self.data["downstream"]
+        return ((self._value(a[0], "length"), self._value(a[1], "length")),
+                (self._value(b[0], "length"), self._value(b[1], "length")))
+
+    @property
+    def length(self) -> float:
+        return self._value(self.data["length"], "length")
+
+    @property
+    def actions(self) -> list[DamAction]:
+        """Cada acción de cada hipótesis, sin factores."""
+        return [DamAction(a["loading"], a["action"],
+                          self._value(a["horizontal"], "force_per_length"),
+                          self._value(a["vertical"], "force_per_length"),
+                          self._value(a["restoring"], "force"),
+                          self._value(a["overturning"], "force")) for a in self.data["actions"]]
+
+    @property
+    def combinations(self) -> list[DamCombination]:
+        found = []
+        for c in self.data["combinations"]:
+            at, stresses, left = c.get("from_downstream"), c.get("stresses"), c.get("compressed")
+            found.append(DamCombination(
+                c["combination"], self._value(c["normal"], "force_per_length"),
+                self._value(c["shear"], "force_per_length"), self._value(c["moment"], "force"),
+                None if at is None else self._value(at, "length"),
+                None if stresses is None else (self._value(stresses[0], "stress"),
+                                               self._value(stresses[1], "stress")),
+                None if left is None else self._value(left, "length")))
+        return found
+
+    def _check(self, found: ResultFooting_check | None, unit: Quantity) -> FootingCheck | None:
+        return None if found is None else FootingCheck(
+            self._value(found["demand"], unit), self._value(found["resisted"], unit),
+            found["utilization"], found["from"])
+
+    @property
+    def sliding(self) -> FootingCheck | None:
+        """Fuerza a lo largo de la sección; resisted ya va dividida por el límite."""
+        return self._check(self.data.get("sliding"), "force_per_length")
+
+    @property
+    def overturning(self) -> FootingCheck | None:
+        """Momentos en el extremo de aguas abajo; resisted ya va dividido por el límite."""
+        return self._check(self.data.get("overturning"), "force")
+
+    def _stress(self, found: ResultDam_stress | None) -> DamStress | None:
+        return None if found is None else DamStress(
+            self._value(found["stress"], "stress"), found["face"], found["utilization"],
+            found["from"])
+
+    @property
+    def compression(self) -> DamStress | None:
+        """Mayor tensión principal en un paramento."""
+        return self._stress(self.data.get("compression"))
+
+    @property
+    def tension(self) -> DamStress | None:
+        """Mayor tracción en una sección que no se agrieta."""
+        return self._stress(self.data.get("tension"))
+
+    @property
+    def crack(self) -> DamCrack | None:
+        found = self.data.get("crack")
+        return None if found is None else DamCrack(
+            self._value(found["length"], "length"), found["face"], found["compressed"],
+            found["utilization"], found["from"])
+
+    @property
+    def unstable(self) -> list[str]:
+        """Combinaciones que nada equilibra; ahí no hay utilization."""
+        return list(self.data.get("unstable", []))
+
+
+class GravityDam(_View[ResultGravity_dam]):
+    """Presa de gravityDams, por metro."""
+
+    __slots__ = ()
+
+    @property
+    def dam(self) -> str:
+        return self.data["dam"]
+
+    @property
+    def governs(self) -> DamGoverning:
+        found = self.data["governs"]
+        return DamGoverning(found["section"], found["check"], found["from"],
+                            found.get("utilization"))
+
+    @property
+    def sections(self) -> list[DamSection]:
+        return [DamSection(s, self._scale) for s in self.data["sections"]]
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):

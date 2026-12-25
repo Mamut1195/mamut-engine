@@ -180,6 +180,18 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "power-lines",
         include_str!("../../fixtures/input/valid/power-lines.json"),
     ),
+    (
+        "tanks",
+        include_str!("../../fixtures/input/valid/tanks.json"),
+    ),
+    (
+        "silos",
+        include_str!("../../fixtures/input/valid/silos.json"),
+    ),
+    (
+        "gravity-dams",
+        include_str!("../../fixtures/input/valid/gravity-dams.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

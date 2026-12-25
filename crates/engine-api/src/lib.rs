@@ -39,15 +39,18 @@ pub use geo_input::{
 mod methods;
 pub use methods::{method_descriptor, method_descriptors, MethodDescriptor, MethodStatus};
 mod cable_network;
+mod gravity_dams;
 mod power_lines;
 mod query;
 mod results;
 mod retaining_walls;
 mod run;
 mod shells;
+mod silos;
 mod stories;
 mod strips;
 mod structure;
+mod tanks;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
     MAX_MEMBERS, MAX_NODES, MAX_RESULT_ROWS,
@@ -73,6 +76,13 @@ pub use results::{
     SlabShear, SlabStress, SlabTension, SlabUse, Station, Story, StoryForce, StoryGroup,
     StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory,
     TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallSway,
+};
+pub use results::{
+    BinStation, CaseValue, ConvectiveMass, DamAction, DamCombination, DamCrack, DamGoverning,
+    DamSection, DamStress, ElevatedMode, ElevatedMotion, ElevatedTank, GravityDam, HopperState,
+    HopperStation, ImpulsiveMass, LiquidMotion, LiquidPressure, Silo, SiloHopper, SiloPeak,
+    SiloState, TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak, TankStation,
+    TankWall, TankWallCase, TankWave,
 };
 pub use run::{
     exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
@@ -223,7 +233,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, and powerLines are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, and gravityDams are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

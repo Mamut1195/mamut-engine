@@ -92,9 +92,9 @@ macro_rules! string_enum {
     ($name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
         #[derive(Clone, Copy)]
         pub(crate) enum $name { $($variant),+ }
-        impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                match String::deserialize(d)?.as_str() {
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                match <String as serde::Deserialize>::deserialize(d)?.as_str() {
                     $($label => Ok(Self::$variant),)+
                     _ => Err(serde::de::Error::custom(concat!("Invalid tag: ", stringify!($name)))),
                 }
@@ -102,6 +102,7 @@ macro_rules! string_enum {
         }
     };
 }
+pub(crate) use string_enum;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

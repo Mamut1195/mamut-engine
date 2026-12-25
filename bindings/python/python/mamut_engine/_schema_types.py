@@ -348,6 +348,18 @@ class PowerLinesAnalysis(TypedDict):
     method: Literal['powerLines']
     options: InputPower_lines
 
+class TanksAnalysis(TypedDict):
+    method: Literal['tanks']
+    options: InputTanks
+
+class SilosAnalysis(TypedDict):
+    method: Literal['silos']
+    options: InputSilos
+
+class GravityDamsAnalysis(TypedDict):
+    method: Literal['gravityDams']
+    options: InputGravity_dams
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -2443,6 +2455,394 @@ class InputPower_lines(TypedDict):
     weathers: list[InputLine_weather]
     lines: list[InputPower_line]
 
+class InputTank_segment(TypedDict):
+    """Pressure along a straight line between two depths from the top of the wall, m and Pa."""
+    top: float
+    bottom: float
+    at_top: float
+    at_bottom: float
+
+class InputTank_wall_load_liquidRequired(TypedDict):
+    unit_weight: float
+
+class InputTank_wall_load_liquid(InputTank_wall_load_liquidRequired, total=False):
+    """surface is its depth below the top of the wall, m, 0 unless given."""
+    surface: float
+
+class InputTank_wall_load_temperature(TypedDict, total=False):
+    """mean is the rise at the middle of the thickness, K, and inner_minus_outer the inner face less
+    the outer one."""
+    mean: float
+    inner_minus_outer: float
+
+class InputTank_wall_loadRequired(TypedDict):
+    id: str
+
+class InputTank_wall_load(InputTank_wall_loadRequired, total=False):
+    """One of liquid, pressures, and temperature. pressures go from the top down to the base,
+    positive outward: soil and prestress are negative, a prestress of P per metre of height as −P
+    over the radius."""
+    # surface is its depth below the top of the wall, m, 0 unless given.
+    liquid: InputTank_wall_load_liquid
+    pressures: list[InputTank_segment]
+    # mean is the rise at the middle of the thickness, K, and inner_minus_outer the inner face less
+    # the outer one.
+    temperature: InputTank_wall_load_temperature
+
+class InputTank_wall_case_factors(TypedDict):
+    load: str
+    factor: float
+
+class InputTank_wall_case(TypedDict):
+    """Loads that act together, with their factors. A load that it does not name does not act."""
+    id: str
+    factors: list[InputTank_wall_case_factors]
+
+class InputTank_wallRequired(TypedDict):
+    id: str
+    radius: float
+    height: float
+    young: float
+    poisson: float
+    base: Literal['free', 'hinged', 'fixed', 'elastic']
+    loads: list[InputTank_wall_load]
+    cases: list[InputTank_wall_case]
+
+class InputTank_wall(InputTank_wallRequired, total=False):
+    """Cylindrical wall as a thin shell, per metre, SI. radius is that of the middle of the
+    thickness. thickness is the same at every depth, or else thicknesses gives [depth, thickness]
+    from the top to the base, with two points at the depth of a step. A free base slides. An
+    elastic one does not move and turns against base_stiffness, N·m per metre and rad. top is free
+    unless given. expansion, 1/K, is needed with temperature. stations is the number of depths in
+    the results, 21 unless given."""
+    expansion: float
+    thickness: float
+    thicknesses: list[list[float]]
+    top: Literal['free', 'hinged', 'fixed']
+    base_stiffness: float
+    stations: int
+
+class InputTank_fillingRequired(TypedDict):
+    id: str
+
+class InputTank_filling(InputTank_fillingRequired, total=False):
+    """Which cells hold liquid: a pattern with the depth of the full ones, m, or depths, one per
+    cell, first along x. alternate fills them as the squares of a chessboard, the first cell too,
+    and alternate_other the rest. outside says whether the pressure outside acts; it is needed if
+    the tank has one."""
+    pattern: Literal['full', 'empty', 'alternate', 'alternate_other']
+    depth: float
+    depths: list[float]
+    outside: bool
+
+class InputTank_cellsRequired(TypedDict):
+    id: str
+    along_x: list[float]
+    along_y: list[float]
+    height: float
+    unit_weight: float
+    fillings: list[InputTank_filling]
+
+class InputTank_cells(InputTank_cellsRequired, total=False):
+    """Rectangular tank divided by walls from side to side: sizes of the cells, m. unit_weight is
+    that of the liquid. outside is the pressure of the ground and its water on the outer walls,
+    positive inward, down to their foot. It gives pressures, not the bending of the plates."""
+    outside: list[InputTank_segment]
+
+class InputTank_flotation_states(TypedDict):
+    id: str
+    weight: float
+    head: float
+
+class InputTank_flotationRequired(TypedDict):
+    id: str
+    area: float
+    water_unit_weight: float
+    states: list[InputTank_flotation_states]
+
+class InputTank_flotation(InputTank_flotationRequired, total=False):
+    """Weight of a tank against the ground water below it. area is that of the underside of its
+    floor, m². weight, N, is all that is there, and head, m, the height of the water above that
+    underside. resistance_factor multiplies the weight, 1 unless given."""
+    resistance_factor: float
+
+class InputTank_motionRequired(TypedDict):
+    id: str
+    impulsive: float
+
+class InputTank_motion(InputTank_motionRequired, total=False):
+    """Accelerations, m/s². impulsive is that of the tank. The convective masses take convective, one
+    each and the slowest first, or spectrum, as [period, acceleration] with straight lines between
+    its points. vertical adds its pressure to the wall and the floor, 0 unless given."""
+    convective: list[float]
+    spectrum: list[list[float]]
+    vertical: float
+
+class InputTank_liquidRequired(TypedDict):
+    id: str
+    depth: float
+    density: float
+    method: Literal['housner', 'potential']
+
+class InputTank_liquid(InputTank_liquidRequired, total=False):
+    """Liquid of a tank with rigid walls in an earthquake: length along the motion and width, or
+    radius. housner is his approximation, with one convective mass, and potential the exact
+    solution for small waves, with modes sloshing modes, 1 unless given. gravity is 9.80665 m/s²
+    unless given. combine says how the parts of a motion add up; motions need it. freeboard, m, is
+    compared with the wave. stations is the number of points of the wall and of the floor in the
+    results, 11 unless given."""
+    length: float
+    width: float
+    radius: float
+    gravity: float
+    modes: int
+    combine: Literal['srss', 'sum']
+    motions: list[InputTank_motion]
+    freeboard: float
+    stations: int
+
+class InputTank_shakeRequired(TypedDict):
+    id: str
+
+class InputTank_shake(InputTank_shakeRequired, total=False):
+    """Acceleration of the slow and of the fast mode, m/s², or spectrum, as [period, acceleration]."""
+    accelerations: list[float]
+    spectrum: list[list[float]]
+
+class InputElevated_tank(TypedDict):
+    """Tank on a support, as two masses: one of liquids, whose first sloshing mode is the slow mass,
+    and structure_mass, kg, the container with the part of the support that moves with it.
+    structure_height is that of this mass, and floor_height that of the floor of the liquid, above
+    the base of the support, m. support_stiffness is horizontal, at the lower mass, N/m."""
+    id: str
+    liquid: str
+    structure_mass: float
+    structure_height: float
+    floor_height: float
+    support_stiffness: float
+    combine: Literal['srss', 'sum']
+    motions: list[InputTank_shake]
+
+class InputTanks(TypedDict, total=False):
+    """Experimental. Cylindrical walls, pressures of rectangular tanks with cells, flotation, and the
+    liquid in an earthquake, also in an elevated tank; at least one of them. The structural model,
+    cases, and combinations must be empty."""
+    walls: list[InputTank_wall]
+    cells: list[InputTank_cells]
+    flotation: list[InputTank_flotation]
+    liquids: list[InputTank_liquid]
+    elevated: list[InputElevated_tank]
+
+class InputSilo_state_factors(TypedDict):
+    """Of the pressures of the bin in discharge; without them, those of Janssen."""
+    horizontal: float
+    friction: float
+    vertical: float
+
+class InputSilo_state_hopperRequired(TypedDict):
+    method: Literal['filling', 'discharge', 'given']
+    wall_friction: float
+
+class InputSilo_state_hopper(InputSilo_state_hopperRequired, total=False):
+    """filling and discharge take the ratio between the pressure on the wall and the vertical stress
+    from Walker, discharge with internal_angle, that of the solid, rad. given takes wall_ratio."""
+    internal_angle: float
+    wall_ratio: float
+
+class InputSilo_stateRequired(TypedDict):
+    id: str
+    unit_weight: float
+    wall_friction: float
+    lateral_ratio: float
+
+class InputSilo_state(InputSilo_stateRequired, total=False):
+    """Properties of the solid that act together, SI: a high wall_friction loads the walls most, and
+    a low one the bottom. lateral_ratio is the horizontal pressure over the vertical stress.
+    surcharge is the vertical stress at the surface, Pa, 0 unless given."""
+    surcharge: float
+    # Of the pressures of the bin in discharge; without them, those of Janssen.
+    factors: InputSilo_state_factors
+    # filling and discharge take the ratio between the pressure on the wall and the vertical stress
+    # from Walker, discharge with internal_angle, that of the solid, rad. given takes wall_ratio.
+    hopper: InputSilo_state_hopper
+
+class InputSilo_hopperRequired(TypedDict):
+    shape: Literal['conical', 'square', 'wedge']
+    half_angle: float
+    outlet: float
+
+class InputSilo_hopper(InputSilo_hopperRequired, total=False):
+    """half_angle is that of its walls from the vertical, rad, and outlet the width of its opening,
+    m. The width at the top is that of the silo. The slot of a wedge goes along the second of
+    sides. stations is 11 unless given."""
+    stations: int
+
+class InputSiloRequired(TypedDict):
+    id: str
+    height: float
+    states: list[InputSilo_state]
+
+class InputSilo(InputSiloRequired, total=False):
+    """Bin with vertical walls: its inner diameter, sides, or area and perimeter, m. height goes from
+    the equivalent level surface of the solid to the foot of the walls. stations is the number of
+    depths in the results, 21 unless given."""
+    diameter: float
+    sides: list[float]
+    area: float
+    perimeter: float
+    # half_angle is that of its walls from the vertical, rad, and outlet the width of its opening,
+    # m. The width at the top is that of the silo. The slot of a wedge goes along the second of
+    # sides. stations is 11 unless given.
+    hopper: InputSilo_hopper
+    stations: int
+
+class InputSilos(TypedDict):
+    """Experimental. Pressures of a bulk solid by Janssen on the walls of a silo and by Walker on its
+    hopper, for concentric filling and discharge. The input gives every factor. The structural
+    model, cases, and combinations must be empty."""
+    silos: list[InputSilo]
+
+class InputDam_section_drain(TypedDict):
+    """Line of drains: where it crosses the section, m, the level where the water leaves, m, and the
+    part of the head above it that they take away."""
+    x: float
+    outlet: float
+    effectiveness: float
+
+class InputDam_sectionRequired(TypedDict):
+    id: str
+    friction: float
+
+class InputDam_section(InputDam_sectionRequired, total=False):
+    """Straight cut of the dam, at a level or by a point and its slope, dy/dx, negative when it goes
+    down downstream. friction is a coefficient. cohesion, Pa, 0 unless given, acts on the part in
+    compression. passive is what the rock downstream resists along the section, N/m."""
+    level: float
+    point: list[float]
+    slope: float
+    # Line of drains: where it crosses the section, m, the level where the water leaves, m, and the
+    # part of the head above it that they take away.
+    drain: InputDam_section_drain
+    cohesion: float
+    passive: float
+
+class InputDam_loading_silt(TypedDict):
+    """horizontal and vertical are its pressures per metre of depth besides the water, N/m³."""
+    level: float
+    horizontal: float
+    vertical: float
+
+class InputDam_loading_ice(TypedDict):
+    """Push downstream, N/m, and its level, m."""
+    force: float
+    level: float
+
+class InputDam_loading_earthquake_reservoirRequired(TypedDict):
+    coefficient: float
+    bottom: float
+    method: Literal['westergaard', 'westergaard_parabola', 'zangar', 'inclined_face']
+
+class InputDam_loading_earthquake_reservoir(InputDam_loading_earthquake_reservoirRequired, total=False):
+    """Pressure that it adds to the reservoir, whose bottom is a level, m. westergaard takes the
+    period of the motion, s, and the sound_speed in water, m/s; zangar, the peak coefficient of
+    his chart; and inclined_face, the angle of the face from the vertical, rad, positive with
+    water above it."""
+    period: float
+    sound_speed: float
+    peak: float
+    angle: float
+
+class InputDam_loading_earthquakeRequired(TypedDict):
+    concrete: float
+
+class InputDam_loading_earthquake(InputDam_loading_earthquakeRequired, total=False):
+    """Coefficients of the horizontal acceleration, positive when it pushes downstream. For a
+    vertical one, factor the weight and the water."""
+    # Pressure that it adds to the reservoir, whose bottom is a level, m. westergaard takes the
+    # period of the motion, s, and the sound_speed in water, m/s; zangar, the peak coefficient of
+    # his chart; and inclined_face, the angle of the face from the vertical, rad, positive with
+    # water above it.
+    reservoir: InputDam_loading_earthquake_reservoir
+
+class InputDam_loadingRequired(TypedDict):
+    id: str
+    uplift: Literal['none', 'full', 'full_to_drains', 'unchanged']
+
+class InputDam_loading(InputDam_loadingRequired, total=False):
+    """What acts besides the weight; levels are values of y, m. uplift goes from the headwater to the
+    tailwater, broken at the drains, and says what the water does in a crack: full takes the whole
+    pressure of its face to the tip, and drains that the crack passes no longer count; with
+    full_to_drains they do; unchanged leaves the pressure from before the crack."""
+    headwater: float
+    tailwater: float
+    # horizontal and vertical are its pressures per metre of depth besides the water, N/m³.
+    silt: InputDam_loading_silt
+    # Push downstream, N/m, and its level, m.
+    ice: InputDam_loading_ice
+    # Coefficients of the horizontal acceleration, positive when it pushes downstream. For a
+    # vertical one, factor the weight and the water.
+    earthquake: InputDam_loading_earthquake
+
+class InputDam_combination_factors(TypedDict, total=False):
+    """Factor of each action. One that the loading has and lacks its factor is an error; 0 leaves it
+    out. inertia is that of the concrete, and hydrodynamic what the earthquake adds to the
+    reservoir."""
+    weight: float
+    headwater: float
+    tailwater: float
+    silt: float
+    ice: float
+    uplift: float
+    inertia: float
+    hydrodynamic: float
+
+class InputDam_combination_limitsRequired(TypedDict):
+    sliding: float
+    overturning: float
+    compression: float
+
+class InputDam_combination_limits(InputDam_combination_limitsRequired, total=False):
+    """sliding and overturning are the least resistance over demand. compression is the largest
+    principal stress at a face, Pa. tension is what the section takes across it before it cracks,
+    Pa, 0 unless given. compressed is the least part of the section in compression, 1 unless
+    given: a crack is not allowed."""
+    tension: float
+    compressed: float
+
+class InputDam_combination(TypedDict):
+    id: str
+    loading: str
+    # Factor of each action. One that the loading has and lacks its factor is an error; 0 leaves it
+    # out. inertia is that of the concrete, and hydrodynamic what the earthquake adds to the
+    # reservoir.
+    factors: InputDam_combination_factors
+    # sliding and overturning are the least resistance over demand. compression is the largest
+    # principal stress at a face, Pa. tension is what the section takes across it before it cracks,
+    # Pa, 0 unless given. compressed is the least part of the section in compression, 1 unless
+    # given: a crack is not allowed.
+    limits: InputDam_combination_limits
+
+class InputGravity_damRequired(TypedDict):
+    id: str
+    profile: list[list[float]]
+    unit_weight: float
+    water_unit_weight: float
+    sections: list[InputDam_section]
+    loadings: list[InputDam_loading]
+    combinations: list[InputDam_combination]
+
+class InputGravity_dam(InputGravity_damRequired, total=False):
+    """Concrete gravity dam per metre, SI, with x downstream and y up. profile and galleries are
+    polygons, m. Every section is compared in every combination."""
+    galleries: list[list[list[float]]]
+
+class InputGravity_dams(TypedDict):
+    """Experimental. Sections of gravity dams by rigid body and beam stresses, with uplift, drains,
+    cracks, and earthquake: sliding, overturning, and stresses against the limits of each
+    combination. The structural model, cases, and combinations must be empty. The input gives
+    every factor and limit: the engine knows no code."""
+    dams: list[InputGravity_dam]
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -2466,12 +2866,12 @@ class ModelDocument(ModelDocumentRequired, total=False):
     ANL-006.md stays unsigned and the Timoshenko-Gere page stays unknown; it requires the same
     opt-in, and so do timeHistory, pDeltaCombinations concreteSections, which checks sections
     without a structure, retainingWalls, which checks walls and their ground without one, and
-    connections, which checks pieces of steel connections without one, and cableNetwork and
-    powerLines, which have their own nodes and towers. One analysis per run; explicit dynamic
-    options. Nodal masses or a mass source from loads, without implicit summation; no suction
-    tolerance (#86). Optional extensions: Winkler, releases, springs, uniaxial laws,
-    nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with explicit prefixes
-    kPa and kN/m³."""
+    tanks, silos, and gravityDams, also without one, and connections, which checks pieces of steel
+    connections without one, and cableNetwork and powerLines, which have their own nodes and
+    towers. One analysis per run; explicit dynamic options. Nodal masses or a mass source from
+    loads, without implicit summation; no suction tolerance (#86). Optional extensions: Winkler,
+    releases, springs, uniaxial laws, nonlinearStatic, soilProfile and consolidation1d.
+    Geotechnics: units with explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
 
@@ -2481,9 +2881,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -4299,11 +4699,334 @@ class ResultPower_line(ResultPower_lineRequired, total=False):
     worst_sag: ResultLine_sag
     worst_swing: ResultLine_swing
 
+ResultTank_peak = TypedDict("ResultTank_peak", {
+    "from": "str",
+    "value": "float",
+    "depth": "float",
+})
+
+ResultCase_value = TypedDict("ResultCase_value", {
+    "from": "str",
+    "value": "float",
+})
+
+class ResultTank_station(TypedDict):
+    """Wall at a depth below its top, m, per metre: pressure and displacement positive outward, Pa
+    and m; hoop, the ring force, positive in tension, N/m; moments positive with tension on the
+    outer face, N·m/m, moment in vertical strips and hoop_moment in the rings; and shear, N/m,
+    positive when what is above is pushed outward. The largest values may be between two of them."""
+    depth: float
+    pressure: float
+    displacement: float
+    hoop: float
+    moment: float
+    hoop_moment: float
+    shear: float
+
+class ResultTank_wall_cases(TypedDict):
+    case: str
+    stations: list[ResultTank_station]
+
+class ResultTank_wallRequired(TypedDict):
+    wall: str
+    cases: list[ResultTank_wall_cases]
+
+class ResultTank_wall(ResultTank_wallRequired, total=False):
+    """Cylindrical wall of tanks. The largest values of all its cases are searched along the whole
+    wall, not only at the stations. outer_moment stretches the outer face, and inner_moment,
+    negative, the inner one. One that never happens is left out."""
+    displacement: ResultTank_peak
+    hoop_tension: ResultTank_peak
+    hoop_compression: ResultTank_peak
+    outer_moment: ResultTank_peak
+    inner_moment: ResultTank_peak
+    shear: ResultTank_peak
+
+class ResultTank_panelRequired(TypedDict):
+    cell: list[int]
+    side: Literal['min_x', 'max_x', 'min_y', 'max_y']
+    span: float
+
+class ResultTank_panel(ResultTank_panelRequired, total=False):
+    """Wall between two corners of a cell, numbered from 1 along x and y; without neighbor, the
+    outside is behind it. Net force of the pressures, N/m, and its moment at the foot, N·m/m, per
+    metre of span, in the filling where they are largest: outward goes from the cell to what is
+    behind, and inward the other way."""
+    neighbor: list[int]
+    outward_force: ResultCase_value
+    outward_moment: ResultCase_value
+    inward_force: ResultCase_value
+    inward_moment: ResultCase_value
+
+class ResultTank_cells_fillingsRequired(TypedDict):
+    filling: str
+    weight: float
+    floors: list[float]
+
+class ResultTank_cells_fillings(ResultTank_cells_fillingsRequired, total=False):
+    """Weight of the liquid, N, its center from the corner of the first cell, m, and the pressure on
+    each floor, Pa, first along x."""
+    center: list[float]
+
+class ResultTank_cells(TypedDict):
+    """Rectangular tank of tanks."""
+    tank: str
+    panels: list[ResultTank_panel]
+    fillings: list[ResultTank_cells_fillings]
+
+class ResultTank_flotationRequired(TypedDict):
+    tank: str
+    lifting_head: ResultCase_value
+
+class ResultTank_flotation(ResultTank_flotationRequired, total=False):
+    """Water against the factored weight, N, in the worst state, and the least height of the water
+    above the underside that would lift the tank, m."""
+    uplift: ResultFooting_check
+
+class ResultTank_pressuresRequired(TypedDict):
+    impulsive: float
+    convective: float
+    vertical: float
+    total: float
+
+class ResultTank_pressures(ResultTank_pressuresRequired, total=False):
+    """Largest pressures that a motion adds, Pa, at a depth below the surface, m, on the wall, or at
+    x from the center along the motion, m, on the floor. total joins the three; the pressure at
+    rest is apart."""
+    depth: float
+    x: float
+
+class ResultLiquid_motion(TypedDict):
+    """Forces of the liquid alone, without those of the tank: N; the moment at the base of the walls
+    and the one below the floor, N·m; and the height of the wave, m, for small waves."""
+    motion: str
+    shear: float
+    moment_walls: float
+    moment_with_floor: float
+    wave: float
+    wall: list[ResultTank_pressures]
+    floor: list[ResultTank_pressures]
+
+class ResultTank_liquid_impulsive(TypedDict):
+    """Liquid that moves with the tank: kg, and the heights above the floor that give the moment of
+    the walls and that of the walls and the floor, m."""
+    mass: float
+    height_walls: float
+    height_with_floor: float
+
+class ResultTank_liquid_convective(TypedDict):
+    """Sloshing mode as a mass on a spring, N/m, and its period, s."""
+    mass: float
+    height_walls: float
+    height_with_floor: float
+    stiffness: float
+    period: float
+
+ResultTank_liquid_waveRequired = TypedDict("ResultTank_liquid_waveRequired", {
+    "from": "str",
+    "value": "float",
+})
+
+class ResultTank_liquid_wave(ResultTank_liquid_waveRequired, total=False):
+    """utilization compares it with the freeboard."""
+    utilization: float
+
+class ResultTank_liquidRequired(TypedDict):
+    liquid: str
+    mass: float
+    # Liquid that moves with the tank: kg, and the heights above the floor that give the moment of
+    # the walls and that of the walls and the floor, m.
+    impulsive: ResultTank_liquid_impulsive
+    convective: list[ResultTank_liquid_convective]
+
+class ResultTank_liquid(ResultTank_liquidRequired, total=False):
+    """Liquid of tanks in an earthquake, with the largest values of its motions."""
+    motions: list[ResultLiquid_motion]
+    shear: ResultCase_value
+    moment_walls: ResultCase_value
+    moment_with_floor: ResultCase_value
+    # utilization compares it with the freeboard.
+    wave: ResultTank_liquid_wave
+
+class ResultElevated_tank_modes(TypedDict):
+    """Period, s, displacements of the lower and of the convective mass for a spectral displacement
+    of 1, and the mass that the base sees, kg."""
+    period: float
+    shape: list[float]
+    effective_mass: float
+
+class ResultElevated_tank_motions(TypedDict):
+    """At the base of the support, N and N·m, with the structure."""
+    motion: str
+    shear: float
+    moment: float
+
+class ResultElevated_tank(TypedDict):
+    """Elevated tank of tanks, its slow mode first."""
+    tank: str
+    modes: list[ResultElevated_tank_modes]
+    motions: list[ResultElevated_tank_motions]
+    shear: ResultCase_value
+    moment: ResultCase_value
+
+ResultSilo_peakRequired = TypedDict("ResultSilo_peakRequired", {
+    "from": "str",
+    "value": "float",
+})
+
+class ResultSilo_peak(ResultSilo_peakRequired, total=False):
+    """Largest value, its state, and its depth in the bin or its height above the apex of the hopper,
+    m."""
+    depth: float
+    height: float
+
+class ResultSilo_state_bin(TypedDict):
+    """Horizontal pressure, friction down the wall, and mean vertical stress, Pa, and the friction
+    added up from the surface, N per metre of perimeter."""
+    depth: float
+    horizontal: float
+    friction: float
+    vertical: float
+    wall_force: float
+
+class ResultSilo_state_hopper_stations(TypedDict):
+    """Pressure normal to the wall, friction along it, and mean vertical stress, Pa, at a height
+    above the point where the walls would meet, m, and the vertical force that the walls take from
+    there to the bin, N, or N/m in a wedge."""
+    height: float
+    normal: float
+    friction: float
+    vertical: float
+    wall_force: float
+
+class ResultSilo_state_hopper(TypedDict):
+    """wall_ratio is the pressure on the wall over the vertical stress, and wall_friction the
+    coefficient that acts, lower than the one given on a flat hopper."""
+    wall_ratio: float
+    wall_friction: float
+    stations: list[ResultSilo_state_hopper_stations]
+
+class ResultSilo_stateRequired(TypedDict):
+    state: str
+    bin: list[ResultSilo_state_bin]
+
+class ResultSilo_state(ResultSilo_stateRequired, total=False):
+    # wall_ratio is the pressure on the wall over the vertical stress, and wall_friction the
+    # coefficient that acts, lower than the one given on a flat hopper.
+    hopper: ResultSilo_state_hopper
+
+class ResultSilo_hopper(TypedDict):
+    """Heights of the outlet and of the bin above the apex, m, and the largest values, searched along
+    the whole hopper. per_length says that the forces are per metre, as in a wedge."""
+    outlet: float
+    top: float
+    per_length: bool
+    normal: ResultSilo_peak
+    friction: ResultSilo_peak
+    vertical: ResultSilo_peak
+    wall_force: ResultSilo_peak
+
+class ResultSiloRequired(TypedDict):
+    silo: str
+    states: list[ResultSilo_state]
+    horizontal: ResultSilo_peak
+    friction: ResultSilo_peak
+    vertical: ResultSilo_peak
+    wall_force: ResultSilo_peak
+
+class ResultSilo(ResultSiloRequired, total=False):
+    """Silo of silos, each value in the state where it is largest."""
+    # Heights of the outlet and of the bin above the apex, m, and the largest values, searched along
+    # the whole hopper. per_length says that the forces are per metre, as in a wedge.
+    hopper: ResultSilo_hopper
+
+class ResultDam_action(TypedDict):
+    """Action without its factor and without a crack, per metre: N/m, positive downstream and
+    downward, and the moments of the vertical and of the horizontal force about the downstream
+    end, N·m/m."""
+    loading: str
+    action: Literal['weight', 'headwater', 'tailwater', 'silt', 'ice', 'uplift', 'inertia', 'hydrodynamic']
+    horizontal: float
+    vertical: float
+    restoring: float
+    overturning: float
+
+class ResultDam_combinationRequired(TypedDict):
+    combination: str
+    normal: float
+    shear: float
+    moment: float
+
+class ResultDam_combination(ResultDam_combinationRequired, total=False):
+    """Factored forces on the section, across it and along it, N/m, and their moment about the
+    downstream end, N·m/m, with the water of the crack. from_downstream is the place of the
+    resultant, m, stresses those across the section at the upstream and downstream faces, Pa,
+    positive in compression, and compressed the length in compression, m. Without the last two,
+    nothing balances it."""
+    from_downstream: float
+    stresses: list[float]
+    compressed: float
+
+ResultDam_stress = TypedDict("ResultDam_stress", {
+    "from": "str",
+    "face": "Literal['upstream', 'downstream']",
+    "stress": "float",
+    "utilization": "float",
+})
+
+ResultDam_crack = TypedDict("ResultDam_crack", {
+    "from": "str",
+    "face": "Literal['upstream', 'downstream']",
+    "length": "float",
+    "compressed": "float",
+    "utilization": "float",
+})
+
+class ResultDam_sectionRequired(TypedDict):
+    section: str
+    upstream: list[float]
+    downstream: list[float]
+    length: float
+    actions: list[ResultDam_action]
+    combinations: list[ResultDam_combination]
+
+class ResultDam_section(ResultDam_sectionRequired, total=False):
+    """Section of a dam, each check in the combination where it is worst; up to 1 in utilization it
+    meets its limit. In sliding, N/m, and overturning, N·m/m, resisted is already divided by the
+    limit. compression is the largest principal stress, and tension the largest one across a
+    section that does not crack. unstable names the combinations that nothing balances, which have
+    no utilization there."""
+    sliding: ResultFooting_check
+    overturning: ResultFooting_check
+    compression: ResultDam_stress
+    tension: ResultDam_stress
+    crack: ResultDam_crack
+    unstable: list[str]
+
+ResultGravity_dam_governsRequired = TypedDict("ResultGravity_dam_governsRequired", {
+    "section": "str",
+    "check": "Literal['equilibrium', 'sliding', 'overturning', 'compression', 'tension', 'crack']",
+    "from": "str",
+})
+
+class ResultGravity_dam_governs(ResultGravity_dam_governsRequired, total=False):
+    """The check closest to its limit, or farthest past it. Without utilization, nothing balances the
+    section."""
+    utilization: float
+
+class ResultGravity_dam(TypedDict):
+    """Dam of gravityDams."""
+    dam: str
+    # The check closest to its limit, or farthest past it. Without utilization, nothing balances the
+    # section.
+    governs: ResultGravity_dam_governs
+    sections: list[ResultDam_section]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -4362,6 +5085,13 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     connections: ResultConnections
     cable_networks: list[ResultCable_network]
     power_lines: list[ResultPower_line]
+    tank_walls: list[ResultTank_wall]
+    tank_cells: list[ResultTank_cells]
+    tank_flotation: list[ResultTank_flotation]
+    tank_liquids: list[ResultTank_liquid]
+    elevated_tanks: list[ResultElevated_tank]
+    silos: list[ResultSilo]
+    gravity_dams: list[ResultGravity_dam]
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

@@ -187,6 +187,9 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | connections | [analysis], connections | R | Se aplana options, con una lista por tipo de pieza y al menos una pieza: [[analysis.groups]], [[analysis.base_plates]], [[analysis.tees]], [[analysis.held_bolts]], [[analysis.end_plates]], [[analysis.tube_faces]], [[analysis.yield_lines]], [[analysis.block_shears]], [[analysis.whitmore_sections]], [[analysis.gussets]], [[analysis.splices]], [[analysis.shear_plates]], [[analysis.double_angles]], [[analysis.panels]] y [[analysis.joints]]. Los campos de connections, con los nombres y el anidamiento de JSON. |
 | cable_network | [analysis], cableNetwork | R | Se aplana options; networks obligatorio. Los nombres y el anidamiento de JSON: [[analysis.networks]] con [[analysis.networks.nodes]], [[analysis.networks.members]], [[analysis.networks.loads]], form y [[analysis.networks.cases]]. |
 | power_lines | [analysis], powerLines | R | Se aplana options; conductors, weathers y lines obligatorios. Los nombres y el anidamiento de JSON: [[analysis.conductors]], [[analysis.weathers]] y [[analysis.lines]] con [[analysis.lines.towers]], stringing y [[analysis.lines.states]]. |
+| tanks | [analysis], tanks | R | Se aplana options; al menos una de walls, cells, flotation y liquids. Los campos de tanks, con los nombres y el anidamiento de JSON: [[analysis.walls]], [[analysis.cells]], [[analysis.flotation]], [[analysis.liquids]] y [[analysis.elevated]]. |
+| silos | [analysis], silos | R | Se aplana options; silos obligatorio. Los campos de silos, con los nombres y el anidamiento de JSON: [[analysis.silos]] y [[analysis.silos.states]]. |
+| gravity_dams | [analysis], gravityDams | R | Se aplana options; dams obligatorio. Los campos de gravity_dams, con los nombres y el anidamiento de JSON: [[analysis.dams]] con [[analysis.dams.sections]], [[analysis.dams.loadings]] y [[analysis.dams.combinations]]. |
 | foundations | [foundations] | R | Tabla de la raíz, opcional, junto a un análisis de estructura en el espacio. Los campos de foundations, con los nombres y el anidamiento de JSON: [[foundations.footings]] y, opcionales, [[foundations.soils]], [[foundations.straps]], [[foundations.weight_factors]], resistance_factors y [foundations.settlement] con [[foundations.settlement.layers]]. |
 | concrete_design | [concrete_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de concrete_sections_options y al menos uno de members, walls, trusses, slabs, footings o straps; sin members ni walls, concretes y sections son opcionales; con los nombres y el anidamiento de JSON: [[concrete_design.members]], [[concrete_design.walls]], [[concrete_design.trusses]], [[concrete_design.slabs]], [[concrete_design.footings]], [[concrete_design.straps]] y, opcionales, [[concrete_design.deflections]], [[concrete_design.capacity_shears]] y [[concrete_design.joints]]. |
 | buckling_options | [analysis], buckling.linear | R | Se aplana options; mode_count y reference obligatorios. reference es {case,factor} de un caso existente. mode_count es entero 0..16384. No se inventa factor. member_parts es opcional. |
@@ -288,10 +291,13 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | connections | method, groups, base_plates, tees, held_bolts, end_plates, tube_faces, yield_lines, block_shears, whitmore_sections, gussets, splices, shear_plates, double_angles, panels, joints | Una de las listas, que comprueba el motor. |
 | cableNetwork | method, networks | networks*. |
 | powerLines | method, conductors, weathers, lines | conductors*, weathers*, lines*. |
+| tanks | method, walls, cells, flotation, liquids, elevated | walls, cells, flotation o liquids. |
+| silos | method, silos | silos*. |
+| gravityDams | method, dams | dams*. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -353,10 +359,10 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork y powerLines, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos y gravityDams, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork y powerLines, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos y gravityDams, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

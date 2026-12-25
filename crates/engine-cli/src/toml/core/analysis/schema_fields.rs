@@ -1220,3 +1220,270 @@ pub(super) const POWER_LINES: &[Field] = &[
     need("weathers", Tables(LINE_WEATHER)),
     need("lines", Tables(POWER_LINE)),
 ];
+
+const TANK_WALL_LOAD_LIQUID: &[Field] = &[
+    may("surface", Number),
+    need("unit_weight", Number),
+];
+
+const TANK_SEGMENT: &[Field] = &[
+    need("top", Number),
+    need("bottom", Number),
+    need("at_top", Number),
+    need("at_bottom", Number),
+];
+
+const TANK_WALL_LOAD_TEMPERATURE: &[Field] = &[
+    may("mean", Number),
+    may("inner_minus_outer", Number),
+];
+
+const TANK_WALL_LOAD: &[Field] = &[
+    need("id", Text),
+    may("liquid", Table(TANK_WALL_LOAD_LIQUID)),
+    may("pressures", Tables(TANK_SEGMENT)),
+    may("temperature", Table(TANK_WALL_LOAD_TEMPERATURE)),
+];
+
+const TANK_WALL_CASE: &[Field] = &[
+    need("id", Text),
+    need("factors", Tables(CABLE_FACTORED)),
+];
+
+const TANK_WALL: &[Field] = &[
+    need("id", Text),
+    need("radius", Number),
+    need("height", Number),
+    need("young", Number),
+    need("poisson", Number),
+    may("expansion", Number),
+    may("thickness", Number),
+    may("thicknesses", Pairs),
+    may("top", Text),
+    need("base", Text),
+    may("base_stiffness", Number),
+    need("loads", Tables(TANK_WALL_LOAD)),
+    need("cases", Tables(TANK_WALL_CASE)),
+    may("stations", Integer),
+];
+
+const TANK_FILLING: &[Field] = &[
+    need("id", Text),
+    may("pattern", Text),
+    may("depth", Number),
+    may("depths", Numbers),
+    may("outside", Flag),
+];
+
+const TANK_CELLS: &[Field] = &[
+    need("id", Text),
+    need("along_x", Numbers),
+    need("along_y", Numbers),
+    need("height", Number),
+    need("unit_weight", Number),
+    may("outside", Tables(TANK_SEGMENT)),
+    need("fillings", Tables(TANK_FILLING)),
+];
+
+const TANK_FLOTATION_STATES: &[Field] = &[
+    need("id", Text),
+    need("weight", Number),
+    need("head", Number),
+];
+
+const TANK_FLOTATION: &[Field] = &[
+    need("id", Text),
+    need("area", Number),
+    need("water_unit_weight", Number),
+    may("resistance_factor", Number),
+    need("states", Tables(TANK_FLOTATION_STATES)),
+];
+
+const TANK_MOTION: &[Field] = &[
+    need("id", Text),
+    need("impulsive", Number),
+    may("convective", Numbers),
+    may("spectrum", Pairs),
+    may("vertical", Number),
+];
+
+const TANK_LIQUID: &[Field] = &[
+    need("id", Text),
+    may("length", Number),
+    may("width", Number),
+    may("radius", Number),
+    need("depth", Number),
+    need("density", Number),
+    may("gravity", Number),
+    need("method", Text),
+    may("modes", Integer),
+    may("combine", Text),
+    may("motions", Tables(TANK_MOTION)),
+    may("freeboard", Number),
+    may("stations", Integer),
+];
+
+const TANK_SHAKE: &[Field] = &[
+    need("id", Text),
+    may("accelerations", Numbers),
+    may("spectrum", Pairs),
+];
+
+const ELEVATED_TANK: &[Field] = &[
+    need("id", Text),
+    need("liquid", Text),
+    need("structure_mass", Number),
+    need("structure_height", Number),
+    need("floor_height", Number),
+    need("support_stiffness", Number),
+    need("combine", Text),
+    need("motions", Tables(TANK_SHAKE)),
+];
+
+pub(super) const TANKS: &[Field] = &[
+    may("walls", Tables(TANK_WALL)),
+    may("cells", Tables(TANK_CELLS)),
+    may("flotation", Tables(TANK_FLOTATION)),
+    may("liquids", Tables(TANK_LIQUID)),
+    may("elevated", Tables(ELEVATED_TANK)),
+];
+
+const SILO_HOPPER: &[Field] = &[
+    need("shape", Text),
+    need("half_angle", Number),
+    need("outlet", Number),
+    may("stations", Integer),
+];
+
+const SILO_STATE_FACTORS: &[Field] = &[
+    need("horizontal", Number),
+    need("friction", Number),
+    need("vertical", Number),
+];
+
+const SILO_STATE_HOPPER: &[Field] = &[
+    need("method", Text),
+    need("wall_friction", Number),
+    may("internal_angle", Number),
+    may("wall_ratio", Number),
+];
+
+const SILO_STATE: &[Field] = &[
+    need("id", Text),
+    need("unit_weight", Number),
+    need("wall_friction", Number),
+    need("lateral_ratio", Number),
+    may("surcharge", Number),
+    may("factors", Table(SILO_STATE_FACTORS)),
+    may("hopper", Table(SILO_STATE_HOPPER)),
+];
+
+const SILO: &[Field] = &[
+    need("id", Text),
+    may("diameter", Number),
+    may("sides", Numbers),
+    may("area", Number),
+    may("perimeter", Number),
+    need("height", Number),
+    may("hopper", Table(SILO_HOPPER)),
+    need("states", Tables(SILO_STATE)),
+    may("stations", Integer),
+];
+
+pub(super) const SILOS: &[Field] = &[
+    need("silos", Tables(SILO)),
+];
+
+const DAM_SECTION_DRAIN: &[Field] = &[
+    need("x", Number),
+    need("outlet", Number),
+    need("effectiveness", Number),
+];
+
+const DAM_SECTION: &[Field] = &[
+    need("id", Text),
+    may("level", Number),
+    may("point", Numbers),
+    may("slope", Number),
+    may("drain", Table(DAM_SECTION_DRAIN)),
+    need("friction", Number),
+    may("cohesion", Number),
+    may("passive", Number),
+];
+
+const DAM_LOADING_SILT: &[Field] = &[
+    need("level", Number),
+    need("horizontal", Number),
+    need("vertical", Number),
+];
+
+const DAM_LOADING_ICE: &[Field] = &[
+    need("force", Number),
+    need("level", Number),
+];
+
+const DAM_LOADING_EARTHQUAKE_RESERVOIR: &[Field] = &[
+    need("coefficient", Number),
+    need("bottom", Number),
+    need("method", Text),
+    may("period", Number),
+    may("sound_speed", Number),
+    may("peak", Number),
+    may("angle", Number),
+];
+
+const DAM_LOADING_EARTHQUAKE: &[Field] = &[
+    need("concrete", Number),
+    may("reservoir", Table(DAM_LOADING_EARTHQUAKE_RESERVOIR)),
+];
+
+const DAM_LOADING: &[Field] = &[
+    need("id", Text),
+    may("headwater", Number),
+    may("tailwater", Number),
+    may("silt", Table(DAM_LOADING_SILT)),
+    may("ice", Table(DAM_LOADING_ICE)),
+    need("uplift", Text),
+    may("earthquake", Table(DAM_LOADING_EARTHQUAKE)),
+];
+
+const DAM_COMBINATION_FACTORS: &[Field] = &[
+    may("weight", Number),
+    may("headwater", Number),
+    may("tailwater", Number),
+    may("silt", Number),
+    may("ice", Number),
+    may("uplift", Number),
+    may("inertia", Number),
+    may("hydrodynamic", Number),
+];
+
+const DAM_COMBINATION_LIMITS: &[Field] = &[
+    need("sliding", Number),
+    need("overturning", Number),
+    need("compression", Number),
+    may("tension", Number),
+    may("compressed", Number),
+];
+
+const DAM_COMBINATION: &[Field] = &[
+    need("id", Text),
+    need("loading", Text),
+    need("factors", Table(DAM_COMBINATION_FACTORS)),
+    need("limits", Table(DAM_COMBINATION_LIMITS)),
+];
+
+const GRAVITY_DAM: &[Field] = &[
+    need("id", Text),
+    need("profile", Pairs),
+    may("galleries", PairLists),
+    need("unit_weight", Number),
+    need("water_unit_weight", Number),
+    need("sections", Tables(DAM_SECTION)),
+    need("loadings", Tables(DAM_LOADING)),
+    need("combinations", Tables(DAM_COMBINATION)),
+];
+
+pub(super) const GRAVITY_DAMS: &[Field] = &[
+    need("dams", Tables(GRAVITY_DAM)),
+];

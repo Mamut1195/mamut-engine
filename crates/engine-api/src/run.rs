@@ -9,6 +9,7 @@ pub(crate) mod connections;
 mod divide;
 mod foundations;
 pub(crate) mod geo;
+pub(crate) mod gravity_dams;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
 pub(crate) mod power_lines;
@@ -17,9 +18,11 @@ pub(crate) mod pushover;
 pub(crate) mod retaining_walls;
 mod scale;
 pub(crate) mod seismic;
+pub(crate) mod silos;
 mod spectrum_combinations;
 pub(crate) mod static_linear;
 mod static_state;
+pub(crate) mod tanks;
 mod temperature;
 use crate::analysis_input::Analysis;
 use crate::{input, ApiError, CancelToken, Diagnostic, Progress};
@@ -239,6 +242,13 @@ pub fn run_parsed(
                 object.remove("connections");
                 object.remove("cable_networks");
                 object.remove("power_lines");
+                object.remove("tank_walls");
+                object.remove("tank_cells");
+                object.remove("tank_flotation");
+                object.remove("tank_liquids");
+                object.remove("elevated_tanks");
+                object.remove("silos");
+                object.remove("gravity_dams");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -1054,6 +1064,18 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     if let Err(error) =
         crate::cable_network::validate(e).and_then(|()| crate::power_lines::validate(e))
     {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::tanks::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::silos::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::gravity_dams::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

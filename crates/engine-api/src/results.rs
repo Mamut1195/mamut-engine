@@ -6,6 +6,15 @@ use engine_core::math;
 use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 use serde::Deserialize;
 
+mod hydro;
+pub use hydro::{
+    BinStation, CaseValue, ConvectiveMass, DamAction, DamCombination, DamCrack, DamGoverning,
+    DamSection, DamStress, ElevatedMode, ElevatedMotion, ElevatedTank, GravityDam, HopperState,
+    HopperStation, ImpulsiveMass, LiquidMotion, LiquidPressure, Silo, SiloHopper, SiloPeak,
+    SiloState, TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak, TankStation,
+    TankWall, TankWallCase, TankWave,
+};
+
 /// Complete results of an analysis, in the units of the structure. Lists that the method
 /// does not produce are empty.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -94,6 +103,27 @@ pub struct Results {
     /// Lines of `powerLines`, in the order given.
     #[serde(default)]
     pub power_lines: Vec<PowerLine>,
+    /// Cylindrical walls of `tanks`, in the order given.
+    #[serde(default)]
+    pub tank_walls: Vec<TankWall>,
+    /// Rectangular tanks of `tanks`, in the order given.
+    #[serde(default)]
+    pub tank_cells: Vec<TankCells>,
+    /// Flotation of `tanks`, in the order given.
+    #[serde(default)]
+    pub tank_flotation: Vec<TankFlotation>,
+    /// Liquids of `tanks` in an earthquake, in the order given.
+    #[serde(default)]
+    pub tank_liquids: Vec<TankLiquid>,
+    /// Elevated tanks of `tanks`, in the order given.
+    #[serde(default)]
+    pub elevated_tanks: Vec<ElevatedTank>,
+    /// Silos of `silos`, in the order given.
+    #[serde(default)]
+    pub silos: Vec<Silo>,
+    /// Dams of `gravityDams`, in the order given.
+    #[serde(default)]
+    pub gravity_dams: Vec<GravityDam>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -2827,6 +2857,27 @@ impl Results {
         }
         for line in &mut self.power_lines {
             scale.power_line(line);
+        }
+        for item in &mut self.tank_walls {
+            scale.tank_wall(item);
+        }
+        for item in &mut self.tank_cells {
+            scale.tank_cells(item);
+        }
+        for item in &mut self.tank_flotation {
+            scale.tank_flotation(item);
+        }
+        for item in &mut self.tank_liquids {
+            scale.tank_liquid(item);
+        }
+        for item in &mut self.elevated_tanks {
+            scale.elevated_tank(item);
+        }
+        for item in &mut self.silos {
+            scale.silo(item);
+        }
+        for item in &mut self.gravity_dams {
+            scale.gravity_dam(item);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

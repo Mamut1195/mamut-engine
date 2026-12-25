@@ -122,6 +122,9 @@ La consulta local durante esta tarea informa:
 | `connections` | **Experimental** |
 | `cableNetwork` | **Experimental** |
 | `powerLines` | **Experimental** |
+| `tanks` | **Experimental** |
+| `silos` | **Experimental** |
+| `gravityDams` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

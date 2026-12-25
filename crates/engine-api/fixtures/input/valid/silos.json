@@ -1,0 +1,146 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "silos",
+      "options": {
+        "silos": [
+          {
+            "id": "grain",
+            "diameter": 8,
+            "height": 24,
+            "hopper": {
+              "shape": "conical",
+              "half_angle": 0.55,
+              "outlet": 0.8,
+              "stations": 9
+            },
+            "states": [
+              {
+                "id": "fill",
+                "unit_weight": 8000,
+                "wall_friction": 0.32,
+                "lateral_ratio": 0.5,
+                "hopper": {
+                  "method": "filling",
+                  "wall_friction": 0.3
+                }
+              },
+              {
+                "id": "empty",
+                "unit_weight": 8000,
+                "wall_friction": 0.4,
+                "lateral_ratio": 0.55,
+                "factors": {
+                  "horizontal": 1.15,
+                  "friction": 1.1,
+                  "vertical": 1
+                },
+                "hopper": {
+                  "method": "discharge",
+                  "wall_friction": 0.3,
+                  "internal_angle": 0.52
+                }
+              },
+              {
+                "id": "given",
+                "unit_weight": 9000,
+                "wall_friction": 0.25,
+                "lateral_ratio": 0.6,
+                "surcharge": 2000,
+                "hopper": {
+                  "method": "given",
+                  "wall_friction": 0.25,
+                  "wall_ratio": 1.2
+                }
+              }
+            ],
+            "stations": 13
+          },
+          {
+            "id": "battery",
+            "sides": [
+              4,
+              4
+            ],
+            "height": 10,
+            "hopper": {
+              "shape": "square",
+              "half_angle": 0.6,
+              "outlet": 0.5
+            },
+            "states": [
+              {
+                "id": "fill",
+                "unit_weight": 12000,
+                "wall_friction": 0.45,
+                "lateral_ratio": 0.45,
+                "hopper": {
+                  "method": "filling",
+                  "wall_friction": 0.4
+                }
+              }
+            ]
+          },
+          {
+            "id": "slot",
+            "sides": [
+              3,
+              9
+            ],
+            "height": 9,
+            "hopper": {
+              "shape": "wedge",
+              "half_angle": 0.5,
+              "outlet": 0.4,
+              "stations": 5
+            },
+            "states": [
+              {
+                "id": "fill",
+                "unit_weight": 15000,
+                "wall_friction": 0.4,
+                "lateral_ratio": 0.45,
+                "hopper": {
+                  "method": "filling",
+                  "wall_friction": 0.4
+                }
+              }
+            ],
+            "stations": 7
+          },
+          {
+            "id": "star",
+            "area": 30,
+            "perimeter": 22,
+            "height": 15,
+            "states": [
+              {
+                "id": "fill",
+                "unit_weight": 14000,
+                "wall_friction": 0.5,
+                "lateral_ratio": 0.5
+              }
+            ],
+            "stations": 6
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}
