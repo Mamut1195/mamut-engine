@@ -488,6 +488,13 @@ class Results:
         return [ElevatedTank(item, self._scale) for item in items]
 
     @property
+    def composite_beams(self) -> list[CompositeBeam]:
+        """Vigas de composite_beams, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("composite_beams", [])
+        return [CompositeBeam(item, self._scale) for item in items]
+
+    @property
     def silos(self) -> list[Silo]:
         """Silos de silos, en el orden pedido."""
         self.assert_current()
@@ -852,4 +859,4 @@ class Engine:
 
 
 # Al final: usa sections, que toma _call de este módulo.
-from .section_views import ConcreteSection  # noqa: E402
+from .section_views import CompositeBeam, ConcreteSection  # noqa: E402

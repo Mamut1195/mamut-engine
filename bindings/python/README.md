@@ -254,7 +254,7 @@ carga en kN en lugar de N no se puede detectar: es una carga pequeña válida.
 
 Las áreas completas también se usan solas, con `run` y los campos del método como argumentos con
 tipo: `piles`, `steel`, `connections`, `concrete`, `masonry`, `retaining_walls`, `sheet_walls`,
-`slopes`, `liquefaction`, `site_response`, `tanks`, `silos`, `dams`, `solids`, `cables` y
+`slopes`, `liquefaction`, `site_response`, `tanks`, `composite_beams`, `silos`, `dams`, `solids`, `cables` y
 `power_lines`.
 
 ```python

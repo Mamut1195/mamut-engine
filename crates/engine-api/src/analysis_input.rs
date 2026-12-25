@@ -45,6 +45,10 @@ pub(crate) enum Analysis {
     Tanks {
         options: Object<crate::tanks::Options>,
     },
+    #[serde(rename = "compositeBeams")]
+    CompositeBeams {
+        options: Object<crate::composite_beams::Options>,
+    },
     #[serde(rename = "silos")]
     Silos {
         options: Object<crate::silos::Options>,
@@ -136,6 +140,7 @@ impl Analysis {
             Self::CableNetwork { .. } => "cableNetwork",
             Self::PowerLines { .. } => "powerLines",
             Self::Tanks { .. } => "tanks",
+            Self::CompositeBeams { .. } => "compositeBeams",
             Self::Silos { .. } => "silos",
             Self::GravityDams { .. } => "gravityDams",
             Self::Masonry { .. } => "masonry",

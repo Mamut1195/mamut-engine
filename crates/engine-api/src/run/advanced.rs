@@ -473,6 +473,7 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
             | Analysis::CableNetwork { .. }
             | Analysis::PowerLines { .. }
             | Analysis::Tanks { .. }
+            | Analysis::CompositeBeams { .. }
             | Analysis::Silos { .. }
             | Analysis::GravityDams { .. }
             | Analysis::Masonry { .. }

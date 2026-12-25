@@ -2882,6 +2882,68 @@ the last one, and **their forces are the total ones**, with those of the stages.
 Example: [three sections](../crates/engine-api/fixtures/input/valid/composite-sections.json). Derivation
 and limits: [ENG-SEC-012](../provenance/ENG-SEC-012.md).
 
+### Composite beams and columns
+
+**Strength.** A section with `profiles` is composite. A beam under a slab, in TOML:
+
+```toml
+[[analysis.sections]]
+  id = "floor"
+  concrete = "slab"
+  shape = { kind = "polygon", points = [[0.4, -1.2], [0.52, -1.2], [0.52, 1.2], [0.4, 1.2]] }
+  strength = { crushing = 0.0035, demands = [{ id = "midspan", force = [0, 0, 600e3] }] }
+
+  [[analysis.sections.profiles]]
+    id = "beam"
+    steel = "structural"
+    shape = { kind = "polygon", points = [[0, -0.1], [0.015, -0.1], [0.015, -0.005], [0.385, -0.005], [0.385, -0.1], [0.4, -0.1], [0.4, 0.1], [0.385, 0.1], [0.385, 0.005], [0.015, 0.005], [0.015, 0.1], [0, 0.1]] }
+    connection = 1.32e6            # N that the connectors pass at most; without it, all that is needed
+```
+
+- A profile inside the outline takes the place of its concrete: an encased column, a filled tube whose
+  outline is the filling, or a wall with steel at its ends. They resist N, My, and Mz together.
+- `connection` is for strength only. It is the resistance of the ductile connectors between the section and
+  the nearest place without moment; `compositeBeams` gives it as `connection`.
+- Local buckling of the plates is not checked. For slender columns use `slenderness` in `concrete_design`.
+
+**Deflection and slip.** `compositeBeams` needs no structure. Its two parts are elastic and bend together
+while their joint slips:
+
+```toml
+[analysis]
+  method = "compositeBeams"
+
+[[analysis.beams]]
+  id = "floor"
+  length = 12
+  upper = { modulus = 31e9, area = 0.3, inertia = 4.225e-4, centroid = 0.465, faces = [0.4, 0.53] }
+  lower = { modulus = 210e9, area = 8.45e-3, inertia = 2.313e-4, centroid = 0.2, faces = [0, 0.4] }
+  supports = [{ at = 0 }, { at = 12 }]
+
+  [[analysis.beams.connectors]]
+    stiffness = 300e6              # N/m²: force per slip of each one over their spacing
+    strength = 330e3               # N/m that they keep while they slip more
+  [[analysis.beams.loads]]
+    id = "wet slab"
+    lower_only = true              # the steel alone
+    uniform = [{ force = -10e3 }]
+  [[analysis.beams.loads]]
+    id = "live"
+    uniform = [{ force = -14e3 }]
+    points = [{ at = 3.5, force = -60e3 }]
+  [[analysis.beams.loads]]
+    id = "shrinkage"
+    strain = -3e-4
+```
+
+Each load has its `stations`: deflection, moment, forces and stresses of both parts, slip, and
+`connection`. `stiffness` has the two limits, without connection and with a rigid one. Loads start from
+zero: add their results only while no connector yields, and use a lower `modulus` of the slab for
+long-term loads.
+
+Example: [two beams](../crates/engine-api/fixtures/input/valid/composite-beams.json). Derivations and
+limits: [ENG-SEC-013](../provenance/ENG-SEC-013.md) and [ENG-SEC-014](../provenance/ENG-SEC-014.md).
+
 ### Dams, massive concrete, and ground by finite elements
 
 `solids` divides a body into finite elements and solves up to three problems on the same mesh, without a

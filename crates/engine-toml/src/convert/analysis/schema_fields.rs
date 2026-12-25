@@ -1773,6 +1773,59 @@ pub(super) const TANKS: &[Field] = &[
     may("elevated", Tables(ELEVATED_TANK)),
 ];
 
+const BEAM_PART: &[Field] = &[
+    need("modulus", Number),
+    need("area", Number),
+    need("inertia", Number),
+    need("centroid", Number),
+    may("faces", Numbers),
+];
+
+const BEAM_CONNECTORS: &[Field] = &[
+    may("range", Numbers),
+    need("stiffness", Number),
+    may("strength", Number),
+];
+
+const BEAM_SUPPORT: &[Field] = &[
+    need("at", Number),
+    may("clamped", Flag),
+];
+
+const BEAM_LOAD_UNIFORM: &[Field] = &[
+    may("range", Numbers),
+    need("force", Number),
+];
+
+const BEAM_LOAD_POINTS: &[Field] = &[
+    need("at", Number),
+    need("force", Number),
+];
+
+const BEAM_LOAD: &[Field] = &[
+    need("id", Text),
+    may("uniform", Tables(BEAM_LOAD_UNIFORM)),
+    may("points", Tables(BEAM_LOAD_POINTS)),
+    may("strain", Number),
+    may("lower_only", Flag),
+];
+
+const COMPOSITE_BEAM: &[Field] = &[
+    need("id", Text),
+    need("length", Number),
+    need("upper", Table(BEAM_PART)),
+    need("lower", Table(BEAM_PART)),
+    may("connectors", Tables(BEAM_CONNECTORS)),
+    need("supports", Tables(BEAM_SUPPORT)),
+    need("loads", Tables(BEAM_LOAD)),
+    may("stations", Integer),
+    may("elements", Integer),
+];
+
+pub(super) const COMPOSITE_BEAMS: &[Field] = &[
+    need("beams", Tables(COMPOSITE_BEAM)),
+];
+
 const SILO_HOPPER: &[Field] = &[
     need("shape", Text),
     need("half_angle", Number),

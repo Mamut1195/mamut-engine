@@ -1,6 +1,7 @@
 //! Execution and serialization, without I/O.
 pub(crate) mod advanced;
 pub(crate) mod cable_network;
+pub(crate) mod composite_beams;
 mod concrete_choice;
 mod concrete_members;
 pub(crate) mod concrete_sections;
@@ -272,6 +273,7 @@ pub fn run_parsed(
                 object.remove("tank_flotation");
                 object.remove("tank_liquids");
                 object.remove("elevated_tanks");
+                object.remove("composite_beams");
                 object.remove("silos");
                 object.remove("gravity_dams");
                 object.remove("masonry");
@@ -1226,6 +1228,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::tanks::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::composite_beams::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

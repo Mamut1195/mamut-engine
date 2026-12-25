@@ -419,6 +419,7 @@ fn method_rows(e: &Execution) -> usize {
         Some(Analysis::CableNetwork { options }) => options.0.rows(),
         Some(Analysis::PowerLines { options }) => options.0.rows(),
         Some(Analysis::Tanks { options }) => options.0.rows(),
+        Some(Analysis::CompositeBeams { options }) => options.0.rows(),
         Some(Analysis::Silos { options }) => options.0.rows(),
         Some(Analysis::GravityDams { options }) => options.0.rows(),
         Some(Analysis::Masonry { options }) => options.0.rows(),

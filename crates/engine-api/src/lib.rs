@@ -7,6 +7,7 @@
 
 mod analysis_input;
 mod areas;
+mod composite_beams;
 mod concrete_capacity;
 mod concrete_deflections;
 mod concrete_footings;
@@ -117,6 +118,9 @@ pub use results::{
     SteelSpan, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StoryTorsion,
     StrainRange, StripResults, SupportForce, SupportPeak, TimeHistory, TrussBarForce, TrussNodeUse,
     TrussOutside, Unresisted, WallPoint, WallPressure, WallSection, WallSway,
+};
+pub use results::{
+    BeamPeak, CompositeBeamLoad, CompositeBeamPart, CompositeBeamResults, CompositeBeamStation,
 };
 pub use results::{
     BinStation, CaseValue, ControlExtreme, ControlExtremes, ConvectiveMass, DamAction,
@@ -297,7 +301,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, and solids are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, compositeBeams, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, and solids are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

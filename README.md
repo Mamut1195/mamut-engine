@@ -143,7 +143,7 @@ Parts that work without a model: `mamut_engine.elements`, `.materials`, `.sectio
 `.linalg`, and `.units`. Whole areas work without one too, each with a typed `run` that takes and
 gives any system of `units`: `.piles`, `.steel`, `.connections`, `.concrete`, `.masonry`,
 `.retaining_walls`, `.sheet_walls`, `.slopes`, `.liquefaction`, `.site_response`, `.tanks`,
-`.silos`, `.dams`, `.solids`, `.cables`, and `.power_lines`. They come in the same package, with
+`.composite_beams`, `.silos`, `.dams`, `.solids`, `.cables`, and `.power_lines`. They come in the same package, with
 [an example of each](bindings/python/docs/GUIA_USUARIO.md#áreas-sin-estructura).
 
 ```python
@@ -196,6 +196,14 @@ displacements, follows them past their limit points, and finds the shape of a ne
 ([example](crates/engine-api/fixtures/input/valid/cable-network.json)). `powerLines` gives the tension
 and sag of conductors with ice, wind, temperature, and strings that swing
 ([example](crates/engine-api/fixtures/input/valid/power-lines.json)).
+
+**Composite beams.** The method `compositeBeams` bends a slab and a steel beam, or two timbers, whose
+connectors slip and can yield, in one or more spans, and gives the deflection, the forces of each part,
+and the slip in `results.composite_beams`
+([example](crates/engine-api/fixtures/input/valid/composite-beams.json)). The sections of
+`concreteSections` and `Structure.concrete_design` take steel profiles, encased, filled, or under a slab,
+with full or partial connection
+([example](crates/engine-api/fixtures/input/valid/composite-sections.json)).
 
 **Tanks, silos, and dams.** Three methods without a structure.
 [`tanks`](crates/engine-api/fixtures/input/valid/tanks.json) solves cylindrical walls, pressures of

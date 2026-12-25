@@ -76,7 +76,7 @@ class TypingContractTest(unittest.TestCase):
                          types.ConcreteSectionsAnalysis, types.RetainingWallsAnalysis,
                          types.ConnectionsAnalysis,
                          types.CableNetworkAnalysis, types.PowerLinesAnalysis,
-                         types.TanksAnalysis, types.SilosAnalysis,
+                         types.TanksAnalysis, types.SilosAnalysis, types.CompositeBeamsAnalysis,
                          types.GravityDamsAnalysis,
                          types.MasonryAnalysis,
                          types.SteelMembersAnalysis,

@@ -1,0 +1,159 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "compositeBeams",
+      "options": {
+        "beams": [
+          {
+            "id": "floor",
+            "length": 12,
+            "upper": {
+              "modulus": 31000000000,
+              "area": 0.3,
+              "inertia": 0.0004225,
+              "centroid": 0.465,
+              "faces": [
+                0.4,
+                0.53
+              ]
+            },
+            "lower": {
+              "modulus": 210000000000,
+              "area": 0.00845,
+              "inertia": 0.0002313,
+              "centroid": 0.2,
+              "faces": [
+                0,
+                0.4
+              ]
+            },
+            "connectors": [
+              {
+                "range": [
+                  0,
+                  4
+                ],
+                "stiffness": 300000000,
+                "strength": 330000
+              },
+              {
+                "range": [
+                  4,
+                  12
+                ],
+                "stiffness": 200000000,
+                "strength": 220000
+              }
+            ],
+            "supports": [
+              {
+                "at": 0
+              },
+              {
+                "at": 12
+              }
+            ],
+            "loads": [
+              {
+                "id": "wet slab",
+                "uniform": [
+                  {
+                    "force": -10000
+                  }
+                ],
+                "lower_only": true
+              },
+              {
+                "id": "live",
+                "uniform": [
+                  {
+                    "force": -14000
+                  }
+                ],
+                "points": [
+                  {
+                    "at": 3.5,
+                    "force": -60000
+                  }
+                ]
+              },
+              {
+                "id": "shrinkage",
+                "strain": -0.0003
+              }
+            ],
+            "stations": 13
+          },
+          {
+            "id": "two spans",
+            "length": 15,
+            "upper": {
+              "modulus": 12000000000,
+              "area": 0.05,
+              "inertia": 4.16667e-05,
+              "centroid": 0.35
+            },
+            "lower": {
+              "modulus": 11000000000,
+              "area": 0.06,
+              "inertia": 0.00045,
+              "centroid": 0.15
+            },
+            "connectors": [
+              {
+                "stiffness": 25000000
+              }
+            ],
+            "supports": [
+              {
+                "at": 0,
+                "clamped": true
+              },
+              {
+                "at": 9
+              },
+              {
+                "at": 15
+              }
+            ],
+            "loads": [
+              {
+                "id": "all",
+                "uniform": [
+                  {
+                    "range": [
+                      0,
+                      9
+                    ],
+                    "force": -4000
+                  },
+                  {
+                    "force": -1000
+                  }
+                ]
+              }
+            ],
+            "stations": 6,
+            "elements": 100
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

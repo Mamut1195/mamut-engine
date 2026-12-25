@@ -51,6 +51,7 @@ NAMES = {
         "analysis/cableNetwork": "CableNetworkAnalysis",
         "analysis/powerLines": "PowerLinesAnalysis",
         "analysis/tanks": "TanksAnalysis",
+        "analysis/compositeBeams": "CompositeBeamsAnalysis",
         "analysis/silos": "SilosAnalysis",
         "analysis/gravityDams": "GravityDamsAnalysis",
         "analysis/masonry": "MasonryAnalysis",
@@ -105,7 +106,7 @@ NAMES = {
 }
 # TOML blocks that match JSON, by the definition that has their fields.
 BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
-          "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
+          "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "composite_beams", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
           "site_response_options", "piles", "time_history_options", "harmonic_options",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "shell_material", "shell_section",
           "shell_temperature", "varying_load", "edge_load", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "hinge", "isolator", "pushover_options",
@@ -119,6 +120,7 @@ AREAS = {
     "cableNetwork": "cables",
     "powerLines": "power_lines",
     "tanks": "tanks",
+    "compositeBeams": "composite_beams",
     "silos": "silos",
     "gravityDams": "dams",
     "masonry": "masonry",

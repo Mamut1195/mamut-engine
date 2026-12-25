@@ -6,7 +6,8 @@ from typing import Sequence
 
 from .sections import CrackWidth, MeanState, StrengthPoint
 from .types import (
-    ResultConcrete_section, ResultService_demand, ResultStrength_point, ResultWeb_usage,
+    ResultComposite_beam, ResultComposite_beam_part, ResultConcrete_section,
+    ResultService_demand, ResultStrength_point, ResultWeb_usage,
 )
 from .views import ChosenOptions, _View
 
@@ -186,3 +187,92 @@ class ConcreteSection(_View[ResultConcrete_section]):
         return {d["id"]: ShearUse(d["stirrups"], d["struts"],
                                   self._value(d["longitudinal"], "force"), d.get("plain"))
                 for d in demands}
+
+
+@dataclass(frozen=True)
+class BeamPeak:
+    """Mayor valor con su signo, y a qué distancia del inicio está."""
+
+    at: float
+    value: float
+
+
+@dataclass(frozen=True)
+class CompositeBeamPart:
+    """Fuerzas de una parte. moment es respecto a su centroide; stress, en sus dos faces."""
+
+    axial: float
+    moment: float
+    stress: tuple[float, float] | None
+
+
+@dataclass(frozen=True)
+class CompositeBeamStation:
+    """Sección de una viga mixta. deflection es positiva hacia arriba y moment, si comprime la cara
+    superior. slip: lo que desliza la parte de arriba. connection: lo que resisten los conectores
+    hasta el punto sin momento más cercano. upper y slip son None con lower_only."""
+
+    at: float
+    deflection: float
+    moment: float
+    upper: CompositeBeamPart | None
+    lower: CompositeBeamPart
+    slip: float | None
+    connection: float | None
+
+
+@dataclass(frozen=True)
+class CompositeBeamLoad:
+    """Viga mixta con una carga."""
+
+    load: str
+    stations: list[CompositeBeamStation]
+    largest_deflection: BeamPeak
+    largest_slip: BeamPeak | None
+
+
+class CompositeBeam(_View[ResultComposite_beam]):
+    """Viga de compositeBeams con cada una de sus cargas."""
+
+    __slots__ = ()
+
+    @property
+    def beam(self) -> str:
+        return self.data["beam"]
+
+    @property
+    def stiffness(self) -> tuple[float, float]:
+        """Rigidez a flexión sin conexión y con una rígida, fuerza por longitud al cuadrado."""
+        loose, rigid = self.data["stiffness"]
+        return (self._value(self._value(loose, "moment"), "length"),
+                self._value(self._value(rigid, "moment"), "length"))
+
+    def _part(self, found: ResultComposite_beam_part) -> CompositeBeamPart:
+        stress = found.get("stress")
+        return CompositeBeamPart(
+            self._value(found["axial"], "force"), self._value(found["moment"], "moment"),
+            None if stress is None
+            else (self._value(stress[0], "stress"), self._value(stress[1], "stress")))
+
+    def _length(self, value: float | None) -> float | None:
+        return None if value is None else self._value(value, "length")
+
+    @property
+    def loads(self) -> dict[str, CompositeBeamLoad]:
+        """Resultados de cada carga, por su id."""
+        found = {}
+        for load in self.data["loads"]:
+            stations = [CompositeBeamStation(
+                self._value(s["at"], "length"), self._value(s["deflection"], "length"),
+                self._value(s["moment"], "moment"),
+                self._part(s["upper"]) if "upper" in s else None, self._part(s["lower"]),
+                self._length(s.get("slip")),
+                self._value(s["connection"], "force") if "connection" in s else None)
+                for s in load["stations"]]
+            down, slip = load["largest_deflection"], load.get("largest_slip")
+            found[load["load"]] = CompositeBeamLoad(
+                load["load"], stations,
+                BeamPeak(self._value(down["at"], "length"), self._value(down["value"], "length")),
+                None if slip is None else BeamPeak(
+                    self._value(slip["at"], "length"), self._value(slip["value"], "length")))
+        return found

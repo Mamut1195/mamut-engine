@@ -207,6 +207,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | cable_network | [analysis], cableNetwork | R | Se aplana options; networks obligatorio. Los nombres y el anidamiento de JSON: [[analysis.networks]] con [[analysis.networks.nodes]], [[analysis.networks.members]], [[analysis.networks.loads]], form y [[analysis.networks.cases]]. |
 | power_lines | [analysis], powerLines | R | Se aplana options; conductors, weathers y lines obligatorios. Los nombres y el anidamiento de JSON: [[analysis.conductors]], [[analysis.weathers]] y [[analysis.lines]] con [[analysis.lines.towers]], stringing y [[analysis.lines.states]]. |
 | tanks | [analysis], tanks | R | Se aplana options; al menos una de walls, cells, flotation y liquids. Los campos de tanks, con los nombres y el anidamiento de JSON: [[analysis.walls]], [[analysis.cells]], [[analysis.flotation]], [[analysis.liquids]] y [[analysis.elevated]]. |
+| composite_beams | [analysis], compositeBeams | R | Se aplana options; beams obligatorio. Los campos de composite_beams, con los nombres y el anidamiento de JSON: [[analysis.beams]] con upper y lower, y [[analysis.beams.connectors]], [[analysis.beams.supports]] y [[analysis.beams.loads]]. |
 | silos | [analysis], silos | R | Se aplana options; silos obligatorio. Los campos de silos, con los nombres y el anidamiento de JSON: [[analysis.silos]] y [[analysis.silos.states]]. |
 | gravity_dams | [analysis], gravityDams | R | Se aplana options; dams obligatorio. Los campos de gravity_dams, con los nombres y el anidamiento de JSON: [[analysis.dams]] con [[analysis.dams.sections]], [[analysis.dams.loadings]] y [[analysis.dams.combinations]]. |
 | masonry_options | [analysis], masonry | R | Se aplana options; al menos una lista de muros o edificios. Los campos de masonry_options, con los nombres y el anidamiento de JSON: [[analysis.masonries]], [[analysis.buildings]] con [[analysis.buildings.stories]] y [[analysis.buildings.cases]], las demás listas igual, y [analysis.concrete_design]. |
@@ -333,6 +334,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | cableNetwork | method, networks | networks*. |
 | powerLines | method, conductors, weathers, lines | conductors*, weathers*, lines*. |
 | tanks | method, walls, cells, flotation, liquids, elevated | walls, cells, flotation o liquids. |
+| compositeBeams | method, beams | beams*. |
 | silos | method, silos | silos*. |
 | gravityDams | method, dams | dams*. |
 | masonry | method, masonries, piers, perforated_walls, buildings, infills, arches, panels, slender_walls, facades, concrete_design | Una lista, sin contar masonries. |
@@ -346,7 +348,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -408,10 +410,10 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y solids, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y solids, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

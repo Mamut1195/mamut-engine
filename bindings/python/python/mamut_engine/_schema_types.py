@@ -670,6 +670,10 @@ class TanksAnalysis(TypedDict):
     method: Literal['tanks']
     options: InputTanks
 
+class CompositeBeamsAnalysis(TypedDict):
+    method: Literal['compositeBeams']
+    options: InputComposite_beams
+
 class SilosAnalysis(TypedDict):
     method: Literal['silos']
     options: InputSilos
@@ -6158,6 +6162,80 @@ class InputSection_stage(InputSection_stageRequired, total=False):
     add: list[str]
     force: list[float]  # [N, N·m, N·m]
 
+class InputBeam_partRequired(TypedDict):
+    modulus: float  # Pa
+    area: float  # m²
+    inertia: float  # m⁴
+    centroid: float  # m
+
+class InputBeam_part(InputBeam_partRequired, total=False):
+    """Part of a composite beam. centroid is a level, m, from any one that both parts share; inertia
+    is about it. faces are the levels where its stresses are given."""
+    faces: list[float]  # m
+
+class InputBeam_connectorsRequired(TypedDict):
+    stiffness: float  # N/m²
+
+class InputBeam_connectors(InputBeam_connectorsRequired, total=False):
+    """Connectors spread along a range, m, or the whole beam: force per slip and per length, that of
+    each one over their spacing. strength is the force per length that they keep while they slip
+    more; without it they stay elastic."""
+    range: list[float]  # m
+    strength: float  # N/m
+
+class InputBeam_supportRequired(TypedDict):
+    at: float  # m
+
+class InputBeam_support(InputBeam_supportRequired, total=False):
+    """Support at a distance from the start, m. clamped also holds the slope and both parts along the
+    beam."""
+    clamped: bool
+
+class InputBeam_load_uniformRequired(TypedDict):
+    force: float  # N/m
+
+class InputBeam_load_uniform(InputBeam_load_uniformRequired, total=False):
+    """Over a range, m, or the whole beam; positive up."""
+    range: list[float]  # m
+
+class InputBeam_load_points(TypedDict):
+    """Force at a distance from the start; positive up."""
+    at: float  # m
+    force: float  # N
+
+class InputBeam_loadRequired(TypedDict):
+    id: str
+
+class InputBeam_load(InputBeam_loadRequired, total=False):
+    """What acts at once. strain is that of the upper part without stress less that of the lower one,
+    such as the shrinkage of a slab, negative. lower_only is a load before the upper part and the
+    connectors work, such as the wet slab."""
+    uniform: list[InputBeam_load_uniform]
+    points: list[InputBeam_load_points]
+    strain: float
+    lower_only: bool
+
+class InputComposite_beamRequired(TypedDict):
+    id: str
+    length: float  # m
+    upper: InputBeam_part
+    lower: InputBeam_part
+    supports: list[InputBeam_support]
+    loads: list[InputBeam_load]
+
+class InputComposite_beam(InputComposite_beamRequired, total=False):
+    """Beam of two elastic parts that bend together and slip at their joint, as a slab on a steel
+    beam. stations are equal places of the results, 21 by default; supports and point loads are
+    added. elements is the least number of pieces, 200 by default."""
+    connectors: list[InputBeam_connectors]
+    stations: int
+    elements: int
+
+class InputComposite_beams(TypedDict):
+    """Experimental. Composite beams with deformable connectors, simple or continuous: deflection,
+    forces of each part, and slip. The structural model, cases, and combinations must be empty."""
+    beams: list[InputComposite_beam]
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -6183,15 +6261,16 @@ class ModelDocument(ModelDocumentRequired, total=False):
     timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction,
     pDeltaCombinations concreteSections, which checks sections without a structure,
     retainingWalls, which checks walls and their ground without one, and masonry, which checks
-    masonry without one, and tanks, silos, and gravityDams, also without one, and connections,
-    which checks pieces of steel connections without one, and cableNetwork and powerLines, which
-    have their own nodes and towers, and steelMembers, which checks steel members under given
-    forces; slopes, liquefaction, sheetWalls, and siteResponse are geotechnical, in SI, without a
-    structure either, and piles, for piles and their groups, without one too, and solids, for
-    bodies of finite elements with their own mesh. One analysis per run; explicit dynamic options.
-    Nodal masses or a mass source from loads, without implicit summation; no suction tolerance
-    (#86). Optional extensions: Winkler, releases, springs, uniaxial laws, nonlinearStatic,
-    soilProfile and consolidation1d. Geotechnics: units with explicit prefixes kPa and kN/m³."""
+    masonry without one, and compositeBeams, for beams of two parts without one, and tanks, silos,
+    and gravityDams, also without one, and connections, which checks pieces of steel connections
+    without one, and cableNetwork and powerLines, which have their own nodes and towers, and
+    steelMembers, which checks steel members under given forces; slopes, liquefaction, sheetWalls,
+    and siteResponse are geotechnical, in SI, without a structure either, and piles, for piles and
+    their groups, without one too, and solids, for bodies of finite elements with their own mesh.
+    One analysis per run; explicit dynamic options. Nodal masses or a mass source from loads,
+    without implicit summation; no suction tolerance (#86). Optional extensions: Winkler,
+    releases, springs, uniaxial laws, nonlinearStatic, soilProfile and consolidation1d.
+    Geotechnics: units with explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
@@ -6205,9 +6284,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -10175,7 +10254,7 @@ class ResultStaged_result(ResultStaged_resultRequired, total=False):
 
 class ResultSection_part_stateRequired(TypedDict):
     id: str
-    stress: list[float]  # Pa
+    stress: list[float]
 
 class ResultSection_part_state(ResultSection_part_stateRequired, total=False):
     """Part of a section at the end of a stage: its least and greatest stress, Pa, tension positive,
@@ -10190,11 +10269,54 @@ class ResultSection_stage(TypedDict):
     strains: list[float]
     parts: list[ResultSection_part_state]
 
+class ResultBeam_peak(TypedDict):
+    """Largest value with its sign, m, and its distance from the start, m."""
+    at: float
+    value: float
+
+class ResultComposite_beam_partRequired(TypedDict):
+    axial: float
+    moment: float
+
+class ResultComposite_beam_part(ResultComposite_beam_partRequired, total=False):
+    """Axial force, N, tension positive, and moment about its own centroid, N·m. stress is that of
+    both faces, Pa."""
+    stress: list[float]
+
+class ResultComposite_beam_stationRequired(TypedDict):
+    at: float
+    deflection: float
+    moment: float
+    lower: ResultComposite_beam_part
+
+class ResultComposite_beam_station(ResultComposite_beam_stationRequired, total=False):
+    """Deflection, m, positive up, and moment of the whole section, N·m, positive when it compresses
+    the top. slip is the displacement of the upper part over the lower one, m. connection is what
+    the connectors resist from here to the nearest place without moment on each side, the least,
+    N."""
+    upper: ResultComposite_beam_part
+    slip: float
+    connection: float
+
+class ResultComposite_beam_loadRequired(TypedDict):
+    load: str
+    stations: list[ResultComposite_beam_station]
+    largest_deflection: ResultBeam_peak
+
+class ResultComposite_beam_load(ResultComposite_beam_loadRequired, total=False):
+    largest_slip: ResultBeam_peak
+
+class ResultComposite_beam(TypedDict):
+    """stiffness is that of bending without connection and with a rigid one, N·m²."""
+    beam: str
+    stiffness: list[float]
+    loads: list[ResultComposite_beam_load]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -10258,6 +10380,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     tank_flotation: list[ResultTank_flotation]
     tank_liquids: list[ResultTank_liquid]
     elevated_tanks: list[ResultElevated_tank]
+    composite_beams: list[ResultComposite_beam]
     silos: list[ResultSilo]
     gravity_dams: list[ResultGravity_dam]
     masonry: ResultMasonry_results

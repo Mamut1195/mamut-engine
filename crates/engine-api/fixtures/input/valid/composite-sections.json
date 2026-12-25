@@ -83,7 +83,7 @@
             "service_modulus": 200000000000
           },
           {
-            "id": "s355",
+            "id": "structural",
             "curve": {
               "kind": "elastic_plastic",
               "modulus": 210000000000,
@@ -317,7 +317,7 @@
             },
             "profiles": [
               {
-                "steel": "s355",
+                "steel": "structural",
                 "shape": {
                   "kind": "polygon",
                   "points": [
@@ -422,7 +422,7 @@
             },
             "profiles": [
               {
-                "steel": "s355",
+                "steel": "structural",
                 "shape": {
                   "kind": "polygon",
                   "points": [

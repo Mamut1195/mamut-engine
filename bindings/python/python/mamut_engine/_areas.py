@@ -7,6 +7,7 @@ from .facade import CancelToken, Results
 from .types import (
     InputAnchor_length,
     InputCable_net,
+    InputComposite_beam,
     InputConnection_base_plate,
     InputConnection_block_shear,
     InputConnection_double_angle,
@@ -84,6 +85,7 @@ MODULES = {
     "cableNetwork": "cables",
     "powerLines": "power_lines",
     "tanks": "tanks",
+    "compositeBeams": "composite_beams",
     "silos": "silos",
     "gravityDams": "dams",
     "masonry": "masonry",
@@ -261,6 +263,23 @@ def tanks(
     return run_alone("tanks",
         {"walls": walls, "cells": cells, "flotation": flotation, "liquids": liquids,
          "elevated": elevated}, units, cancel)
+
+
+def composite_beams(
+        *, beams: list[InputComposite_beam],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Composite beams with deformable connectors, simple or continuous:
+    deflection, forces of each part, and slip.
+
+    beams: Beam of two elastic parts that bend together and slip at their joint, as a slab on
+    a steel beam.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("compositeBeams",
+        {"beams": beams}, units, cancel)
 
 
 def silos(

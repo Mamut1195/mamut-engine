@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 34] = [
+    let factories: [MethodFactory<EngineMethod>; 35] = [
         linear_static,
         combinations,
         pdelta,
@@ -102,6 +102,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         footfall,
         raft,
         staged_construction,
+        composite_beams,
     ];
     for factory in factories {
         let method = factory(&NumericParameters::new()).map_err(ApiError::InvalidInput)?;
@@ -536,6 +537,18 @@ fn tanks(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/tanks.json",
         "provenance/ENG-HYD-001.md · Ecuaciones de la lámina, masas de Housner y equilibrio de las celdas",
         "provenance/ENG-HYD-001.md",
+    )
+}
+fn composite_beams(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "compositeBeams",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::composite_beams::execute),
+        run::composite_beams::budget,
+        "crates/engine-api/fixtures/input/valid/composite-beams.json",
+        "provenance/ENG-SEC-013.md · Viga de dos partes con deslizamiento, por elementos finitos",
+        "provenance/ENG-SEC-013.md",
     )
 }
 fn silos(_: &NumericParameters) -> Result<EngineMethod, String> {

@@ -23,9 +23,9 @@ use toml::Value as Toml;
 
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
-    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS, GRAVITY_DAMS,
-    HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS, PILES,
-    POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS,
+    CABLE_NETWORK, COMPOSITE_BEAMS, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS,
+    GRAVITY_DAMS, HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS,
+    PILES, POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS,
     SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOLIDS, STAGED_OPTIONS,
     STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
 };
@@ -187,6 +187,7 @@ pub(super) fn from_toml(
         "cableNetwork" => read_options(table, method, CABLE_NETWORK)?,
         "powerLines" => read_options(table, method, POWER_LINES)?,
         "tanks" => read_options(table, method, TANKS)?,
+        "compositeBeams" => read_options(table, method, COMPOSITE_BEAMS)?,
         "silos" => read_options(table, method, SILOS)?,
         "gravityDams" => read_options(table, method, GRAVITY_DAMS)?,
         "masonry" => read_options(table, method, MASONRY_OPTIONS)?,
@@ -258,6 +259,7 @@ pub(super) fn from_json(
         "cableNetwork" => check_options(analysis, CABLE_NETWORK)?,
         "powerLines" => check_options(analysis, POWER_LINES)?,
         "tanks" => check_options(analysis, TANKS)?,
+        "compositeBeams" => check_options(analysis, COMPOSITE_BEAMS)?,
         "silos" => check_options(analysis, SILOS)?,
         "gravityDams" => check_options(analysis, GRAVITY_DAMS)?,
         "masonry" => check_options(analysis, MASONRY_OPTIONS)?,
@@ -310,6 +312,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "cableNetwork" => write_options(out, analysis, CABLE_NETWORK),
         "powerLines" => write_options(out, analysis, POWER_LINES),
         "tanks" => write_options(out, analysis, TANKS),
+        "compositeBeams" => write_options(out, analysis, COMPOSITE_BEAMS),
         "silos" => write_options(out, analysis, SILOS),
         "gravityDams" => write_options(out, analysis, GRAVITY_DAMS),
         "masonry" => write_options(out, analysis, MASONRY_OPTIONS),
@@ -347,6 +350,7 @@ fn finish(
             | "cableNetwork"
             | "powerLines"
             | "tanks"
+            | "compositeBeams"
             | "silos"
             | "gravityDams"
             | "masonry"
@@ -394,6 +398,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "A geotechnical analysis requires an empty structural model.",
+        ));
+    }
+    if method == "compositeBeams" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of composite beams requires an empty structural model.",
         ));
     }
     if method == "concreteSections" && !side.structural_empty {

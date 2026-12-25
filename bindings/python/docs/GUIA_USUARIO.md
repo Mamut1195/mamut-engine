@@ -123,6 +123,7 @@ La consulta local durante esta tarea informa:
 | `cableNetwork` | **Experimental** |
 | `powerLines` | **Experimental** |
 | `tanks` | **Experimental** |
+| `compositeBeams` | **Experimental** |
 | `silos` | **Experimental** |
 | `gravityDams` | **Experimental** |
 | `masonry` | **Experimental** |
@@ -198,6 +199,7 @@ experimental y devuelve `Results`.
 | `liquefaction` | `liquefaction` | `liquefaction` |
 | `site_response` | `siteResponse` | `site_response` |
 | `tanks` | `tanks` | `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids`, `elevated_tanks` |
+| `composite_beams` | `compositeBeams` | `composite_beams` |
 | `silos` | `silos` | `silos` |
 | `dams` | `gravityDams` | `gravity_dams` |
 | `solids` | `solids` | `solids`: `seepage`, `heat`, `stages`, `strength_reductions` |
@@ -368,6 +370,21 @@ found = tanks.run(units="kN-m", walls=[{
     "loads": [{"id": "water", "liquid": {"unit_weight": 9.81}}],
     "cases": [{"id": "full", "factors": [{"load": "water", "factor": 1.4}]}]}])
 print(found.tank_walls[0].hoop_tension)  # kN/m, con su profundidad y su caso
+```
+
+**Vigas mixtas.** La losa y la viga deslizan entre sí lo que ceden los conectores.
+
+```python
+from mamut_engine import composite_beams
+
+found = composite_beams.run(units="kN-m", beams=[{
+    "id": "floor", "length": 12,
+    "upper": {"modulus": 31e6, "area": 0.3, "inertia": 4.225e-4, "centroid": 0.465},
+    "lower": {"modulus": 210e6, "area": 8.45e-3, "inertia": 2.313e-4, "centroid": 0.2},
+    "connectors": [{"stiffness": 300e3, "strength": 330}],
+    "supports": [{"at": 0}, {"at": 12}],
+    "loads": [{"id": "live", "uniform": [{"force": -14}]}]}])
+print(found.composite_beams[0].loads["live"].largest_deflection.value)
 ```
 
 **Silos.**

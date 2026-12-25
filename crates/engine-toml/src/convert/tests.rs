@@ -1318,6 +1318,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "slab-uplift.json",
         "staged-construction.json",
         "composite-sections.json",
+        "composite-beams.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

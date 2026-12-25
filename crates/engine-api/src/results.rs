@@ -25,8 +25,12 @@ pub use masonry::*;
 mod raft;
 pub use raft::{RaftPressure, RaftResults, RaftSettlement, RaftShell};
 
+mod composite;
 mod solids;
 mod staged;
+pub use composite::{
+    BeamPeak, CompositeBeamLoad, CompositeBeamPart, CompositeBeamResults, CompositeBeamStation,
+};
 pub use solids::*;
 pub use staged::{
     ColumnShortening, LevelShortening, StageResults, StagedResults, TendonForce, TendonResults,
@@ -161,6 +165,9 @@ pub struct Results {
     /// Elevated tanks of `tanks`, in the order given.
     #[serde(default)]
     pub elevated_tanks: Vec<ElevatedTank>,
+    /// Beams of `compositeBeams`, in the order given.
+    #[serde(default)]
+    pub composite_beams: Vec<CompositeBeamResults>,
     /// Silos of `silos`, in the order given.
     #[serde(default)]
     pub silos: Vec<Silo>,
@@ -4974,6 +4981,9 @@ impl Results {
         }
         for item in &mut self.elevated_tanks {
             scale.elevated_tank(item);
+        }
+        for beam in &mut self.composite_beams {
+            scale.composite_beam(beam);
         }
         for item in &mut self.silos {
             scale.silo(item);
