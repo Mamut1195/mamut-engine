@@ -374,6 +374,32 @@ fn a_stretch_joins_places_and_not_rows() {
     assert!(apart < 0.95 * together);
 }
 
+/// The web of an I is on the neutral axis of the weak one: what rounding leaves there does not
+/// press it, however slender it is.
+#[test]
+fn the_web_does_not_matter_about_the_weak_axis() {
+    let rules = second();
+    for (height, width, thickness, web) in [
+        (0.4, 0.18, 0.0135, 0.0086),
+        (0.3, 0.15, 0.0107, 0.0071),
+        (0.6, 0.22, 0.019, 0.006),
+        (0.45, 0.19, 0.0146, 0.0094),
+        (0.7, 0.25, 0.02, 0.007),
+    ] {
+        for fillet in [0.0, 0.021] {
+            let f = Flange { width, thickness };
+            let profile = Profile::i_section(height, f, f, web, fillet).unwrap();
+            let bar = bar(&profile);
+            let section = SectionStrength::new(bar, &rules).unwrap();
+            assert_eq!(section.states()[1], WallState::Plastic);
+            let found = section.strengths(stretch(&bar, 4.0, 4.0, 1.0), None);
+            for moment in found.unwrap().weak {
+                close(moment.unwrap(), bar.properties.plastic[1] * FY / 1.1, 1e-9);
+            }
+        }
+    }
+}
+
 /// Slender walls: at the yield stress or at that of the member, and without a rule for them.
 #[test]
 fn slender_walls() {

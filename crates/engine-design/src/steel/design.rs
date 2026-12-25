@@ -3,7 +3,7 @@
 //! [`SectionStrength`] is what does not depend on the lengths, once per profile. With the
 //! [`Critical`] loads of a stretch it gives its [`Strengths`].
 use super::critical::Critical;
-use super::effective::{effective_section, EffectiveWidth};
+use super::effective::{effective_section, pressing, EffectiveWidth};
 use super::lateral::LateralBuckling;
 use super::plastic::PlasticSection;
 use super::plate::{Edge, PlateField, PlateStress};
@@ -193,7 +193,7 @@ impl<'a> SectionStrength<'a> {
             let ratio = match &flat {
                 // A tube has its largest compression at one point.
                 None => Some(-1.0),
-                Some(flat) => compressed(flat.ends.map(|q| -stress(q) * elastic)),
+                Some(flat) => compressed(flat.ends.map(|q| pressing(-stress(q) * elastic, fy))),
             };
             let Some(ratio) = ratio else { continue };
             let [first, last] = rule.limits.of(flat.as_ref(), ratio)?;

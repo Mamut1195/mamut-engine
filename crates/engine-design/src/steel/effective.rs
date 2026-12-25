@@ -111,7 +111,9 @@ pub fn effective_section(
         let mut next = Vec::with_capacity(flats.len());
         let mut change: Real = 0.0;
         for ((flat, lost), known) in flats.iter().zip(&lost).zip(&mut known) {
-            let ends = flat.ends.map(|q| -stress(q) * factor);
+            let ends = flat
+                .ends
+                .map(|q| pressing(-stress(q) * factor, yield_stress));
             let found = loss(flat, ends, material, width, known)?;
             for k in 0..2 {
                 change = change.max((found[k] - lost[k]).abs() / flat.width());
@@ -146,6 +148,15 @@ pub fn effective_section(
         "ENG-E-0007",
         "The effective section does not settle: a small change of the neutral axis changes which walls buckle.",
     ))
+}
+
+/// Compression of an end of a flat. What rounding leaves on the neutral axis is none.
+pub(super) fn pressing(stress: Real, yield_stress: Real) -> Real {
+    if stress.abs() <= 1e-9 * yield_stress {
+        0.0
+    } else {
+        stress
+    }
 }
 
 /// What a flat loses with some compression at both ends.
