@@ -44,14 +44,15 @@ class NumPyContractTest(unittest.TestCase):
             raw = arrays.document
             for key in a.path:
                 raw = raw[key]
-            nodes = raw if a.path[-1] == "shape" else raw["nodes"]
-            for name in ("displacements", "reactions"):
+            nodes = raw if a.path[-1] == "shape" else raw.get("nodes", [])
+            # La historia y la curva del pushover tienen una fila por paso, no por nudo.
+            for name in () if len(a.path) == 1 else ("displacements", "reactions"):
                 self.assertEqual(a.matrices[name].row_ids, tuple(n["id"] for n in nodes))
                 self.assertEqual(a.matrices[name].values.tolist(), [n[name] for n in nodes])
-            if a.path[-1] == "shape":
+            if a.path[0] == "modes" and a.path[-1] == "shape":
                 self.assertEqual(a.matrices["displacements"].units,
                                  ("kg^-1/2",) * 3 + ("m^-1*kg^-1/2",) * 3)
-            if isinstance(raw, dict) and "members" in raw:
+            if len(a.path) > 1 and isinstance(raw, dict) and "members" in raw:
                 members = raw["members"]
                 identities = {m["id"]: m["element"] for m in arrays.document["members"]}
                 for name, matrix in a.matrices.items():
@@ -108,9 +109,8 @@ class NumPyContractTest(unittest.TestCase):
         self.assertEqual(result.to_dict(), snapshot)
         self.assertEqual(result.to_json().encode(), reference.read_bytes())
         if not arrays.blocks:
-            # Geotechnical methods retain their full field in document;
-            # they do not produce artificial structural node tables.
-            self.assertIn("geotechnical", arrays.document)
+            # Un método sin estructura conserva su documento; no hay tablas de nudos que inventar.
+            self.assertEqual(snapshot["cases"], [])
             self.assertEqual(arrays.document, snapshot)
             return
         saved = arrays.blocks[0].matrices["displacements"].values
