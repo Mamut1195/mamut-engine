@@ -16,5 +16,5 @@ mod span;
 
 pub use conductor::{Conductor, Weather};
 pub use parabola::{change_of_state, parabolic_sag, ruling_span, ParabolicState};
-pub use section::{InsulatorString, Section, SectionState, StringState};
+pub use section::{InsulatorString, Section, SectionState, StringState, TensionLimit};
 pub use span::{HungSpan, Span, StrungSpan};

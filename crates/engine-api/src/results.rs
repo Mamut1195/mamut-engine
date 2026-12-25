@@ -88,6 +88,12 @@ pub struct Results {
     /// Pieces of `connections`.
     #[serde(default)]
     pub connections: connections::Connections,
+    /// Nets of `cableNetwork`, in the order given.
+    #[serde(default)]
+    pub cable_networks: Vec<CableNetwork>,
+    /// Lines of `powerLines`, in the order given.
+    #[serde(default)]
+    pub power_lines: Vec<PowerLine>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -1300,6 +1306,317 @@ pub struct RetainingCrack {
     pub axial: f64,
 }
 
+/// A net of `cableNetwork`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableNetwork {
+    /// Net ID.
+    pub network: String,
+    /// Shape found, if it was asked for.
+    #[serde(default)]
+    pub form: Option<CableForm>,
+    /// Cases, in the order given.
+    #[serde(default)]
+    pub cases: Vec<CableCase>,
+    /// Greatest forces of each member over all the points of all the cases.
+    #[serde(default)]
+    pub members: Vec<CableExtremes>,
+}
+
+/// Shape of a [`CableNetwork`] in equilibrium with the loads of its form.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableForm {
+    /// Where each node is.
+    pub nodes: Vec<CableFormNode>,
+    /// How each member is in it.
+    pub members: Vec<CableFormMember>,
+    /// Steps of the relaxation.
+    #[serde(default)]
+    pub steps: Option<u32>,
+}
+
+/// Node of a [`CableForm`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableFormNode {
+    /// Node ID.
+    pub node: String,
+    /// Global coordinates.
+    pub position: [f64; 3],
+}
+
+/// Member of a [`CableForm`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableFormMember {
+    /// Member ID.
+    pub member: String,
+    /// Between its nodes.
+    pub length: f64,
+    /// Axial, positive in tension.
+    pub force: f64,
+    /// Force over length.
+    #[serde(default)]
+    pub force_density: Option<f64>,
+    /// Length to cut it, without force; `None` without the `ea` of every member.
+    #[serde(default)]
+    pub unstressed_length: Option<f64>,
+}
+
+/// Equilibria of a [`CableNetwork`] under one case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableCase {
+    /// Case ID.
+    pub case: String,
+    /// In the order of the path.
+    pub points: Vec<CablePoint>,
+    /// Limit and bifurcation points that the arc length passed.
+    #[serde(default)]
+    pub critical: Vec<CableCritical>,
+    /// Both sides of the path that crosses at the first bifurcation.
+    #[serde(default)]
+    pub branches: Vec<CableBranch>,
+    /// Why the path ends before what was asked.
+    #[serde(default)]
+    pub stopped: Option<String>,
+}
+
+/// Path that leaves a [`CableCase`] at a bifurcation.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableBranch {
+    /// 1 along the mode of the bifurcation, and −1 against it.
+    pub side: f64,
+    /// From the bifurcation.
+    pub points: Vec<CablePoint>,
+    /// Critical points on it.
+    #[serde(default)]
+    pub critical: Vec<CableCritical>,
+    /// Why it ends before what was asked.
+    #[serde(default)]
+    pub stopped: Option<String>,
+}
+
+/// One equilibrium.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CablePoint {
+    /// Factor of the variable loads.
+    pub load_factor: f64,
+    /// Corrections of Newton.
+    pub iterations: u32,
+    /// Negative eigenvalues of the tangent: with one or more, it is unstable under dead load.
+    pub negative: usize,
+    /// Zero eigenvalues, as those of a slack part.
+    pub zero: usize,
+    /// Whether a critical point lies between the previous point and this one; `None` if it was
+    /// not asked for or could not be known.
+    #[serde(default)]
+    pub passed_critical: Option<bool>,
+    /// All the nodes in a complete point; if not, those of `path_nodes`.
+    #[serde(default)]
+    pub nodes: Vec<CableNode>,
+    /// Only in a complete point.
+    #[serde(default)]
+    pub members: Vec<CableMember>,
+}
+
+impl CablePoint {
+    /// Whether it stands under dead load.
+    pub fn is_stable(&self) -> bool {
+        self.negative == 0 && self.zero == 0
+    }
+}
+
+/// Node of a [`CablePoint`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableNode {
+    /// Node ID.
+    pub node: String,
+    /// From the shape of reference: the one given, or the one found.
+    pub displacement: [f64; 3],
+    /// Force of its support on it.
+    #[serde(default)]
+    pub reaction: Option<[f64; 3]>,
+}
+
+/// Member of a [`CablePoint`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableMember {
+    /// Member ID.
+    pub member: String,
+    /// Axial at each end, positive in tension.
+    pub forces: [f64; 2],
+    /// Of a cable with load: from its chord, along the load.
+    #[serde(default)]
+    pub sag: Option<f64>,
+}
+
+/// Limit or bifurcation point.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableCritical {
+    /// `limit`, where the load turns, or `bifurcation`, where another path crosses.
+    pub kind: String,
+    /// Factor of the variable loads.
+    pub load_factor: f64,
+    /// Eigenvalues that change sign there.
+    pub multiplicity: usize,
+    /// Every node.
+    pub nodes: Vec<CableMode>,
+}
+
+/// Node of a [`CableCritical`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableMode {
+    /// Node ID.
+    pub node: String,
+    /// From the shape of reference.
+    pub displacement: [f64; 3],
+    /// Motion that needs no force, of unit norm over all the nodes and without units.
+    pub mode: [f64; 3],
+}
+
+/// Greatest forces of a member over the points of all the cases.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CableExtremes {
+    /// Member ID.
+    pub member: String,
+    /// Greatest tension; `None` if it never has any.
+    #[serde(default)]
+    pub tension: Option<CablePeak>,
+    /// Greatest compression, negative.
+    #[serde(default)]
+    pub compression: Option<CablePeak>,
+}
+
+/// Force of a [`CableExtremes`] and where it is.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CablePeak {
+    /// Axial.
+    pub force: f64,
+    /// Case.
+    pub from: String,
+    /// Factor of its variable loads.
+    pub load_factor: f64,
+    /// Over the resistance of the member: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// A line of `powerLines`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PowerLine {
+    /// Line ID.
+    pub line: String,
+    /// Between each two anchored towers.
+    pub sections: Vec<LineSection>,
+    /// In the order given.
+    pub states: Vec<LineState>,
+    /// Greatest tension at a support.
+    #[serde(default)]
+    pub worst_tension: Option<LineTension>,
+    /// Greatest sag.
+    #[serde(default)]
+    pub worst_sag: Option<LineSag>,
+    /// String that leans most.
+    #[serde(default)]
+    pub worst_swing: Option<LineSwing>,
+}
+
+/// How a [`PowerLine`] was strung between two anchored towers.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LineSection {
+    /// First and last.
+    pub towers: [String; 2],
+    /// Level span that represents the section.
+    pub ruling_span: f64,
+    /// Horizontal, when it was strung.
+    pub tension: f64,
+    /// Weather of the limit that gave that tension.
+    #[serde(default)]
+    pub governs: Option<String>,
+    /// Conductor of each span without force, at temperature zero and without permanent strain.
+    pub unstressed_lengths: Vec<f64>,
+}
+
+/// A [`PowerLine`] in one state.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LineState {
+    /// State ID.
+    pub state: String,
+    /// Those that are not broken, in order.
+    pub spans: Vec<LineSpan>,
+    /// All of them.
+    pub towers: Vec<LineTower>,
+}
+
+/// Conductor of a span.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LineSpan {
+    /// At its ends.
+    pub towers: [String; 2],
+    /// Horizontal, along the span.
+    pub tension: f64,
+    /// From the chord, along the load.
+    pub sag: f64,
+    /// Whole tension at each end.
+    pub support_tensions: [f64; 2],
+    /// Angle of its plane from the vertical, rad.
+    pub swing: f64,
+    /// Stretched.
+    pub length: f64,
+    /// Its lowest point.
+    pub lowest: [f64; 3],
+    /// As many as `curve_points`, from end to end.
+    #[serde(default)]
+    pub points: Vec<[f64; 3]>,
+}
+
+/// Tower in a [`LineState`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LineTower {
+    /// Tower ID.
+    pub tower: String,
+    /// Of the conductor and the string on it.
+    pub force: [f64; 3],
+    /// Where the conductor is held.
+    pub clamp: [f64; 3],
+    /// Angle of its string from the vertical, rad.
+    #[serde(default)]
+    pub swing: Option<f64>,
+}
+
+/// Greatest tension of a [`PowerLine`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LineTension {
+    /// At the support.
+    pub tension: f64,
+    /// State.
+    pub from: String,
+    /// Of the span.
+    pub towers: [String; 2],
+    /// Over the strength of the conductor.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Greatest sag of a [`PowerLine`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LineSag {
+    /// Sag.
+    pub sag: f64,
+    /// State.
+    pub from: String,
+    /// Of the span.
+    pub towers: [String; 2],
+}
+
+/// Greatest swing of a string of a [`PowerLine`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LineSwing {
+    /// Angle from the vertical, rad.
+    pub swing: f64,
+    /// State.
+    pub from: String,
+    /// Tower.
+    pub tower: String,
+}
+
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
 /// most, or with a demand of `concreteSections`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -2087,6 +2404,87 @@ impl Scale {
         }
     }
 
+    fn convert<const N: usize>(unit: UnitExpression, values: &mut [f64; N]) {
+        for value in values {
+            *value = unit.from_si(*value);
+        }
+    }
+
+    fn cable_network(&self, net: &mut CableNetwork) {
+        if let Some(form) = &mut net.form {
+            for node in &mut form.nodes {
+                Self::convert(self.length, &mut node.position);
+            }
+            for m in &mut form.members {
+                m.length = self.length.from_si(m.length);
+                m.force = self.force.from_si(m.force);
+                m.force_density = m.force_density.map(|v| self.per_length.from_si(v));
+                m.unstressed_length = m.unstressed_length.map(|v| self.length.from_si(v));
+            }
+        }
+        for case in &mut net.cases {
+            self.cable_path(&mut case.points, &mut case.critical);
+            for branch in &mut case.branches {
+                self.cable_path(&mut branch.points, &mut branch.critical);
+            }
+        }
+        for m in &mut net.members {
+            for peak in [&mut m.tension, &mut m.compression].into_iter().flatten() {
+                peak.force = self.force.from_si(peak.force);
+            }
+        }
+    }
+
+    fn cable_path(&self, points: &mut [CablePoint], critical: &mut [CableCritical]) {
+        for point in points {
+            for node in &mut point.nodes {
+                Self::convert(self.length, &mut node.displacement);
+                if let Some(reaction) = &mut node.reaction {
+                    Self::convert(self.force, reaction);
+                }
+            }
+            for m in &mut point.members {
+                Self::convert(self.force, &mut m.forces);
+                m.sag = m.sag.map(|v| self.length.from_si(v));
+            }
+        }
+        for node in critical.iter_mut().flat_map(|c| &mut c.nodes) {
+            Self::convert(self.length, &mut node.displacement);
+        }
+    }
+
+    fn power_line(&self, line: &mut PowerLine) {
+        for s in &mut line.sections {
+            s.ruling_span = self.length.from_si(s.ruling_span);
+            s.tension = self.force.from_si(s.tension);
+            for length in &mut s.unstressed_lengths {
+                *length = self.length.from_si(*length);
+            }
+        }
+        for state in &mut line.states {
+            for s in &mut state.spans {
+                s.tension = self.force.from_si(s.tension);
+                Self::convert(self.force, &mut s.support_tensions);
+                for length in [&mut s.sag, &mut s.length] {
+                    *length = self.length.from_si(*length);
+                }
+                for point in s.points.iter_mut().chain([&mut s.lowest]) {
+                    Self::convert(self.length, point);
+                }
+            }
+            for t in &mut state.towers {
+                Self::convert(self.force, &mut t.force);
+                Self::convert(self.length, &mut t.clamp);
+            }
+        }
+        if let Some(worst) = &mut line.worst_tension {
+            worst.tension = self.force.from_si(worst.tension);
+        }
+        if let Some(worst) = &mut line.worst_sag {
+            worst.sag = self.length.from_si(worst.sag);
+        }
+    }
+
     fn slab(&self, at: &mut SlabService) {
         // A moment per length is a force.
         at.moment = self.force.from_si(at.moment);
@@ -2424,6 +2822,12 @@ impl Results {
             scale.retaining_wall(wall);
         }
         scale.connections(&mut self.connections);
+        for net in &mut self.cable_networks {
+            scale.cable_network(net);
+        }
+        for line in &mut self.power_lines {
+            scale.power_line(line);
+        }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.
             for m in &mut slab.required {

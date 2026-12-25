@@ -12,6 +12,7 @@ from . import _validation as checks
 from .arrays import ArrayResults, export
 from .connection_views import Connections
 from .views import (
+    CableNetwork, PowerLine,
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, PushoverCurve, RetainingWall, Scale,
     SeismicCombination,
     SeismicForces, Story, TimeHistory,
@@ -402,6 +403,20 @@ class Results:
         """Piezas de connections, una lista por tipo; vacía con los demás métodos."""
         self.assert_current()
         return Connections(self._data.get("connections", {}), self._scale)
+
+    @property
+    def cable_networks(self) -> list[CableNetwork]:
+        """Redes de cables y barras de cableNetwork, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("cable_networks", [])
+        return [CableNetwork(item, self._scale) for item in items]
+
+    @property
+    def power_lines(self) -> list[PowerLine]:
+        """Líneas eléctricas de powerLines, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("power_lines", [])
+        return [PowerLine(item, self._scale) for item in items]
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

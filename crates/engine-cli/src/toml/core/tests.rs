@@ -1242,6 +1242,8 @@ fn published_analysis_fixtures_keep_their_branch() {
         "combined-foundations.json",
         "retaining-walls.json",
         "connections.json",
+        "cable-network.json",
+        "power-lines.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

@@ -33,6 +33,14 @@ pub(crate) enum Analysis {
     Connections {
         options: Object<crate::connections::Options>,
     },
+    #[serde(rename = "cableNetwork")]
+    CableNetwork {
+        options: Object<crate::cable_network::Options>,
+    },
+    #[serde(rename = "powerLines")]
+    PowerLines {
+        options: Object<crate::power_lines::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -57,6 +65,8 @@ impl Analysis {
             Self::ConcreteSections { .. } => "concreteSections",
             Self::RetainingWalls { .. } => "retainingWalls",
             Self::Connections { .. } => "connections",
+            Self::CableNetwork { .. } => "cableNetwork",
+            Self::PowerLines { .. } => "powerLines",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

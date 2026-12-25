@@ -96,6 +96,9 @@ sin modelo, y escribe `retaining_walls`; véase [ENG-GEO-016](../../provenance/E
 `connections` es `Experimental`: comprueba piezas de conexiones de acero y placas base, sin modelo,
 y escribe `connections`; véase [ENG-CNX-001](../../provenance/ENG-CNX-001.md). En Rust, sus tipos
 están en `connection_results`.
+`cableNetwork` y `powerLines` son `Experimental`: redes de cables y barras con grandes
+desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, sin modelo; véase
+[ENG-ELM-013](../../provenance/ENG-ELM-013.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga
@@ -397,6 +400,8 @@ warning y salida 1, y no cambian los resultados:
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un
   tercio del ángulo de rozamiento, y resiste más que el terreno.
+- `API-W-PATH-STOPPED`: un caso de `cableNetwork` acaba antes de lo pedido, porque no hubo equilibrio
+  con pasos menores. Lo calculado hasta ahí es válido, y `stopped` dice por qué.
 - `API-W-MODES-ADDED`: `modal`, `responseSpectrum` y `timeHistory` dan más modos que los
   pedidos, porque el último tiene otros con la misma frecuencia. Con una tabla por modo,
   los añadidos usan la última.

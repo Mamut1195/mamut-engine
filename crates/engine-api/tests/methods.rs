@@ -92,7 +92,7 @@ fn ascii_keys(value: &Value) {
 fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
     let a = capabilities();
     let descriptors = method_descriptors().unwrap();
-    assert_eq!(descriptors.len(), 15);
+    assert_eq!(descriptors.len(), 17);
     let ids: Vec<_> = descriptors
         .iter()
         .map(|d| d.workflow.method_id.as_str())
@@ -101,6 +101,7 @@ fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
         ids,
         [
             "buckling.linear",
+            "cableNetwork",
             "combinations",
             "concreteSections",
             "connections",
@@ -110,6 +111,7 @@ fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
             "nonlinearStatic",
             "pDelta",
             "pDeltaCombinations",
+            "powerLines",
             "pushover",
             "responseSpectrum",
             "retainingWalls",

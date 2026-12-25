@@ -1,5 +1,6 @@
 //! Execution and serialization, without I/O.
 pub(crate) mod advanced;
+pub(crate) mod cable_network;
 mod concrete_choice;
 mod concrete_members;
 pub(crate) mod concrete_sections;
@@ -10,6 +11,7 @@ mod foundations;
 pub(crate) mod geo;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
+pub(crate) mod power_lines;
 mod prepared;
 pub(crate) mod pushover;
 pub(crate) mod retaining_walls;
@@ -235,6 +237,8 @@ pub fn run_parsed(
                 object.remove("footings");
                 object.remove("retaining_walls");
                 object.remove("connections");
+                object.remove("cable_networks");
+                object.remove("power_lines");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -860,6 +864,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-MASS-PROJECTION" => Some("#86: load-to-mass conversion rejects any negative projection, without tolerance; gravity not aligned with the axes may cause rejection due to rounding."),
         "API-W-MODES-ADDED" => Some("The last mode requested has others with the same frequency, as in a symmetric plan, where modes come in pairs. One of them alone has only part of their mass and depends on arbitrary axes, so the engine adds the rest of the group. Tables or damping given per mode use the last one for the added modes. Request that number of modes to avoid the warning."),
         "API-W-PUSHOVER-STOPPED" => Some("The pushover curve ends before its last target because no equilibrium was found with smaller steps or farther ahead. The results up to there are valid. It is usually the collapse of the structure; otherwise, change step or give hardening to the steel."),
+        "API-W-PATH-STOPPED" => Some("A case of cableNetwork ends before the last factor, displacement, or step asked for, because no equilibrium was found with smaller steps. The points up to there are valid, and stopped says why. Near a limit point, use the control by arc_length, which passes it; with it, use a smaller step."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
         "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, or a truss has forces out of its plane or torsion without a section, so the engine does not compare them. unresisted of concrete_members, outside of concrete_trusses, and shear of concrete_slabs and concrete_footings have the values. Give the web, or in shear.plain what the section resists without stirrups, or the section of the truss."),
         "API-W-UNCHECKED-WALL" => Some("A wall of retainingWalls has something that the engine does not compare, because its input does not ask for it or lacks what resists it: sliding or bearing in its soil, a part of its concrete, a section, or shear along z in a section. The message lists what is left out. Give the data, or check it apart."),
@@ -1045,6 +1050,12 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
             append_extension_error(&mut diagnostics, error);
             return diagnostics;
         }
+    }
+    if let Err(error) =
+        crate::cable_network::validate(e).and_then(|()| crate::power_lines::validate(e))
+    {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
     }
     if let Err(error) = crate::foundations::validate(e) {
         append_extension_error(&mut diagnostics, error);

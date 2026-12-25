@@ -421,3 +421,39 @@ fn clamps_of_an_uneven_section_are_in_equilibrium() {
         assert!(hung.swing > 0.1);
     }
 }
+
+#[test]
+fn the_tightest_conductor_within_its_limits() {
+    let conductor = drake();
+    let at = |temperature| Weather {
+        temperature,
+        ..Weather::default()
+    };
+    let icy = Weather {
+        ice_thickness: 0.012,
+        ice_weight: 8950.0,
+        wind_pressure: 400.0,
+        ..at(-10.0)
+    };
+    let clamps = vec![[0.0, 0.0, 0.0], [350.0, 0.0, 40.0]];
+    let limits = [
+        (at(15.0), TensionLimit::Horizontal(28e3)),
+        (icy, TensionLimit::Support(55e3)),
+    ];
+    let (section, tension, governs) =
+        Section::string_to_limits(conductor, &at(15.0), &limits, clamps.clone(), vec![]).unwrap();
+    let hang = |section: &Section, weather| {
+        let state = section.hang(&mut ReferenceBackend, &[Some(weather)]);
+        state.unwrap().spans[0].unwrap()
+    };
+    // One span: the limit that governs is reached, and the other is not passed.
+    assert_eq!(governs, 1);
+    let [low, high] = hang(&section, icy).support_tensions;
+    close(low.max(high), 55e3, 1e-3);
+    close(hang(&section, at(15.0)).tension, tension, 1e-3);
+    assert!(tension < 28e3);
+    let (_, tension, governs) =
+        Section::string_to_limits(conductor, &at(15.0), &limits[..1], clamps, vec![]).unwrap();
+    assert_eq!(governs, 0);
+    close(tension, 28e3, 1e-3);
+}

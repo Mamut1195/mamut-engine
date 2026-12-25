@@ -25,6 +25,15 @@ pub(super) struct Solved {
     pub rate: Option<Vec<Real>>,
 }
 
+impl Solved {
+    /// With the residuals of the iterations before.
+    fn after(mut self, mut residuals: Vec<Real>) -> Self {
+        residuals.append(&mut self.point.residuals);
+        self.point.residuals = residuals;
+        self
+    }
+}
+
 /// Triangular factors of `K + shift I`.
 pub(super) struct Factor {
     factors: Box<dyn SymFactorization>,
@@ -178,6 +187,18 @@ enum Way {
     Exact,
 }
 
+/// Steps of the first descent; each one after it has twice as many.
+const DESCENT: u32 = 4;
+/// Complete corrections tried after a descent.
+const COMPLETE: u32 = 25;
+
+/// Where an iteration ends.
+enum Reached {
+    Equilibrium(Solved),
+    /// Displacements and load factor after all the steps, and the residuals on the way.
+    Shape((Vec<Real>, Real), Vec<Real>),
+}
+
 /// Newton from `start`, a guess that need not satisfy what is held.
 pub(super) fn correct<P: Problem + ?Sized, B: LinAlgBackend>(
     problem: &P,
@@ -186,20 +207,43 @@ pub(super) fn correct<P: Problem + ?Sized, B: LinAlgBackend>(
     hold: &Hold<'_>,
     options: &Newton,
 ) -> EResult<Solved> {
+    let most = options.max_iterations;
     if matches!(hold, Hold::Plane { .. }) {
-        return iterate(problem, backend, start, hold, options, Way::Exact);
+        return match iterate(problem, backend, start, hold, options, (Way::Exact, most))? {
+            Reached::Equilibrium(solved) => Ok(solved),
+            Reached::Shape(..) => Err(not_converged(most)),
+        };
     }
-    if let Ok(solved) = iterate(
-        problem,
-        backend,
-        start.clone(),
-        hold,
-        options,
-        Way::Complete,
-    ) {
+    // An error here is a tangent that is not positive definite, or a shape too far away.
+    let first = (Way::Complete, most);
+    if let Ok(Reached::Equilibrium(solved)) =
+        iterate(problem, backend, start.clone(), hold, options, first)
+    {
         return Ok(solved);
     }
-    iterate(problem, backend, start, hold, options, Way::Descent)
+    // The descent leads to where complete corrections work; alone, it advances little when stiff
+    // parts turn.
+    let (mut at, mut residuals) = (start, Vec::new());
+    let (mut left, mut part) = (most, DESCENT);
+    while left > 0 {
+        let steps = part.min(left);
+        match iterate(problem, backend, at, hold, options, (Way::Descent, steps))? {
+            Reached::Equilibrium(solved) => return Ok(solved.after(residuals)),
+            Reached::Shape(shape, own) => {
+                at = shape;
+                residuals.extend(own);
+            }
+        }
+        left -= steps;
+        part *= 2;
+        let next = (Way::Complete, COMPLETE.min(most));
+        if let Ok(Reached::Equilibrium(solved)) =
+            iterate(problem, backend, at.clone(), hold, options, next)
+        {
+            return Ok(solved.after(residuals));
+        }
+    }
+    Err(not_converged(most))
 }
 
 fn iterate<P: Problem + ?Sized, B: LinAlgBackend>(
@@ -208,12 +252,12 @@ fn iterate<P: Problem + ?Sized, B: LinAlgBackend>(
     start: (Vec<Real>, Real),
     hold: &Hold<'_>,
     options: &Newton,
-    way: Way,
-) -> EResult<Solved> {
+    (way, most): (Way, u32),
+) -> EResult<Reached> {
     let (mut u, mut factor) = start;
     let mut at = problem.evaluate(&u, factor)?;
     let mut residuals = Vec::new();
-    for iteration in 0..=options.max_iterations {
+    for iteration in 0..=most {
         let size = if at.scale > 0.0 { at.scale } else { 1.0 };
         let relative = greatest(&at.residual) / size;
         residuals.push(relative);
@@ -233,9 +277,10 @@ fn iterate<P: Problem + ?Sized, B: LinAlgBackend>(
             Hold::Plane { distance, .. } => gap.abs() <= 1e-9 * distance.abs() + 1e-14,
         };
         if relative <= options.tolerance && near {
-            return finish(backend, &at, u, factor, residuals);
+            let solved = finish(backend, &at, u, factor, residuals)?;
+            return Ok(Reached::Equilibrium(solved));
         }
-        if iteration == options.max_iterations {
+        if iteration == most {
             break;
         }
 
@@ -313,7 +358,9 @@ fn iterate<P: Problem + ?Sized, B: LinAlgBackend>(
             };
         }
     }
-    Err(not_converged(options.max_iterations))
+    // The next iteration evaluates this shape again.
+    residuals.pop();
+    Ok(Reached::Shape((u, factor), residuals))
 }
 
 fn finish<B: LinAlgBackend>(

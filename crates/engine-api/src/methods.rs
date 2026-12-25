@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 15] = [
+    let factories: [MethodFactory<EngineMethod>; 17] = [
         linear_static,
         combinations,
         pdelta,
@@ -82,6 +82,8 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         concrete_sections,
         retaining_walls,
         connections,
+        cable_network,
+        power_lines,
         buckling,
     ];
     for factory in factories {
@@ -403,6 +405,30 @@ fn connections(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/connections.json",
         "provenance/ENG-CNX-001.md · Equilibrio de grupos, placas y uniones, y ejemplos publicados",
         "provenance/ENG-CNX-001.md",
+    )
+}
+fn cable_network(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "cableNetwork",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::cable_network::execute),
+        run::cable_network::budget,
+        "crates/engine-api/fixtures/input/valid/cable-network.json",
+        "provenance/ENG-ELM-013.md · Catenaria, barra, equilibrio y formas",
+        "provenance/ENG-ELM-013.md",
+    )
+}
+fn power_lines(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "powerLines",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::power_lines::execute),
+        run::power_lines::budget,
+        "crates/engine-api/fixtures/input/valid/power-lines.json",
+        "provenance/ENG-ELM-013.md · Catenaria y líneas",
+        "provenance/ENG-ELM-013.md",
     )
 }
 fn buckling(_: &NumericParameters) -> Result<EngineMethod, String> {

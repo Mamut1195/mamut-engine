@@ -62,6 +62,9 @@ pub struct ArcLength {
 
 fn check<P: Problem + ?Sized>(problem: &P, from: &[Real], options: &Newton) -> EResult<()> {
     options.check()?;
+    if problem.order() == 0 {
+        return Err(invalid("Equilibrium: nothing is free to move."));
+    }
     if from.len() != problem.order() {
         return Err(invalid(format!(
             "Equilibrium: {} displacements were given to start and the problem has {}.",
@@ -76,7 +79,7 @@ fn check<P: Problem + ?Sized>(problem: &P, from: &[Real], options: &Newton) -> E
 }
 
 /// A failure that a smaller step may avoid.
-fn recoverable(error: &EngineError) -> bool {
+pub(super) fn recoverable(error: &EngineError) -> bool {
     matches!(
         error.code,
         "ENG-E-0006" | "ENG-E-0007" | "ENG-E-0008" | "ENG-E-0010"
@@ -84,7 +87,8 @@ fn recoverable(error: &EngineError) -> bool {
 }
 
 /// Equilibrium for each load factor in order, from the shape `from`, which need not be in
-/// equilibrium. Past a limit point it goes to another stable state, without a warning.
+/// equilibrium. Past a limit point it goes to another stable state, without a warning;
+/// [`passes_critical`](super::passes_critical) tells it.
 ///
 /// [`Path::points`] has one point per factor reached. The data of the problem are checked, but
 /// a factor that fails only stops the path; it is an error if it is the first one.

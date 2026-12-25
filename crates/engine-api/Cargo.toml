@@ -21,6 +21,7 @@ engine-elements-frame3d = { path = "../engine-elements-frame3d" }
 engine-elements-truss = { path = "../engine-elements-truss" }
 engine-elements-spring = { path = "../engine-elements-spring" }
 engine-elements-shell = { path = "../engine-elements-shell" }
+engine-elements-cable = { path = "../engine-elements-cable" }
 engine-laws = { path = "../engine-laws" }
 engine-geo = { path = "../engine-geo" }
 engine-design = { path = "../engine-design" }

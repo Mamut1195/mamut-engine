@@ -866,6 +866,36 @@ class ConcreteDesign(unittest.TestCase):
         pieces = [p for name in document["analyses"][0]["options"] for p in getattr(found, name)]
         self.assertTrue(all(p.id and p.actions and p.governing for p in pieces))
 
+    def test_cables_and_lines(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "cable-network.json").read_text())
+        s = engine.Structure(units="kN-m")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).cable_networks
+        same = engine.run(document).cable_networks
+        self.assertEqual([n.network for n in found], ["truss", "steep", "mast", "canopy", "stay"])
+        path_of = found[0].cases[2]
+        self.assertEqual([c.kind for c in path_of.critical], ["limit", "limit"])
+        self.assertEqual([p.passed_critical for p in found[0].cases[0].points],
+                         [False, False, True])
+        self.assertEqual([b.side for b in found[1].cases[0].branches], [1, -1])
+        point, plain = found[2].cases[1].points[0], same[2].cases[1].points[0]
+        self.assertTrue(point.stable)
+        self.assertAlmostEqual(point.members[1].forces[1] * 1e3, plain.members[1].forces[1], 6)
+        self.assertAlmostEqual(point.nodes[1].displacement[0], plain.nodes[1].displacement[0])
+        peak = found[2].members[1].tension
+        assert peak and peak.utilization and found[4].form
+        self.assertLess(peak.utilization, 1.0)
+        self.assertIsNone(found[4].form.members[0].unstressed_length)
+
+        document = json.loads((path / "power-lines.json").read_text())
+        line, si = s.run(document["analyses"][0]).power_lines[0], engine.run(document).power_lines[0]
+        self.assertEqual([p.towers for p in line.sections], [("T1", "T4"), ("T4", "T5")])
+        self.assertAlmostEqual(line.states[1].spans[0].tension * 1e3, si.states[1].spans[0].tension, 6)
+        self.assertEqual((len(line.states[3].spans), len(line.states[0].spans[0].points)), (3, 3))
+        assert line.worst_swing and line.worst_tension and line.worst_sag
+        self.assertEqual((line.worst_swing.source, line.worst_swing.tower), ("broken", "T2"))
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

@@ -26,6 +26,9 @@ use crate::{finite, invalid, positive};
 use engine_core::math;
 use engine_core::{EResult, EngineError, Real};
 
+/// Greatest length over the chord of a cable cut for a force.
+const SLACKEST: Real = 10.0;
+
 /// Cable before it is hung: how long and stiff it is, and what it carries.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cable {
@@ -83,25 +86,59 @@ impl Cable {
         let half = plane.weight * plane.d_across / (2.0 * target);
         let along = 0.5 * plane.weight * plane.d_along / math::tanh(half);
         let level = plane.d_across * (math::sinh(half) / half);
-        let mut length =
-            math::hypot(plane.d_along, level) / (1.0 + math::hypot(target, along) / ea);
+        let length = math::hypot(plane.d_along, level) / (1.0 + math::hypot(target, along) / ea);
         finite(length, "Length of a cable with so small a tension (m)")?;
+        cable.cut(chord, plane.across, target, length)
+    }
+
+    /// Cable that, hung between ends `chord` apart, has at its middle a tension whose component
+    /// along the chord is `force` N. Unlike [`Self::from_tension`], it takes any chord and also a
+    /// cable without load, of which `force` is the whole tension.
+    ///
+    /// `ENG-E-0010` for a chord without length, or a force so small that no length gives it or only
+    /// one over ten times the chord.
+    pub fn from_force(chord: [Real; 3], ea: Real, load: [Real; 3], force: Real) -> EResult<Self> {
+        let cable = Self::new(1.0, ea, load)?;
+        positive(force, "Force of the cable (N)")?;
+        let distance = positive(norm(finite_vector(chord, "Chord (m)")?), "Chord (m)")?;
+        let straight = distance / (1.0 + force / ea);
+        if load == [0.0; 3] {
+            return Self::new(straight, ea, load);
+        }
+        let axis = scale(chord, 1.0 / distance);
+        // The sag only makes it longer, so the search starts at its left.
+        let small = "Cable from its force: it is too small for its load; give a greater one, or \
+                     its unstressed length.";
+        let found = cable
+            .cut(chord, axis, force, straight)
+            .map_err(|_| invalid(small))?;
+        let reached = dot(&found.hang(chord)?.middle, &axis);
+        if (reached - force).abs() > 1e-6 * force || found.unstressed_length > SLACKEST * distance {
+            return Err(invalid(small));
+        }
+        Ok(found)
+    }
+
+    /// The same cable with the length for which the component of the tension at its middle along
+    /// the unit vector `axis` is `target`; the search starts at `length`.
+    fn cut(self, chord: Vector, axis: Vector, target: Real, mut length: Real) -> EResult<Self> {
+        let Self { ea, load, .. } = self;
         // The tension decreases with the length.
         let (mut low, mut high) = (0.0, Real::INFINITY);
         let mut last = Real::INFINITY;
         for _ in 0..100 {
             let hung = Self {
                 unstressed_length: length,
-                ..cable
+                ..self
             }
             .hang(chord)?;
-            let error = dot(&hung.middle, &plane.across) - target;
+            let error = dot(&hung.middle, &axis) - target;
             if error > 0.0 {
                 low = length;
             } else {
                 high = length;
             }
-            let slope = dot(&hung.length_rate(), &plane.across);
+            let slope = dot(&hung.length_rate(), &axis);
             let mut next = length - error / slope;
             let newton = next > low && next < high;
             if !newton {
@@ -637,6 +674,16 @@ impl Catenary {
         }
         let along = dot(&self.middle, &self.cable.load) / weight;
         self.at((0.5 + along / weight / self.cable.unstressed_length).clamp(0.0, 1.0))
+    }
+
+    /// Point of least `z`, the vertical, also with a load that is not vertical, as with wind.
+    pub fn lowest(&self) -> CablePoint {
+        let down = -self.cable.load[2];
+        if down <= 0.0 {
+            return self.at(if self.chord[2] < 0.0 { 1.0 } else { 0.0 });
+        }
+        let level = self.middle[2] / (down * self.cable.unstressed_length);
+        self.at((0.5 - level).clamp(0.0, 1.0))
     }
 
     /// Sag from the chord along the load. `None` without load or if the chord is parallel to it.

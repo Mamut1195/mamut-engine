@@ -120,6 +120,8 @@ La consulta local durante esta tarea informa:
 | `concreteSections` | **Experimental** |
 | `retainingWalls` | **Experimental** |
 | `connections` | **Experimental** |
+| `cableNetwork` | **Experimental** |
+| `powerLines` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

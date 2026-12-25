@@ -47,6 +47,7 @@ for (const required of [
   'concrete-sections', 'concrete-design', 'concrete-reinforcement', 'concrete-capacity',
   'concrete-walls',
   'strips', 'concrete-trusses', 'concrete-slabs', 'foundations', 'combined-foundations', 'retaining-walls', 'connections',
+  'cable-network', 'power-lines',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

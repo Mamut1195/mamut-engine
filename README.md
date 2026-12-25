@@ -162,6 +162,12 @@ without a structure: groups of bolts and welds, prying, yield lines, block shear
 panel zones, and joints by components. Each piece takes many actions and says which one governs, in
 `results.connections` ([example](crates/engine-api/fixtures/input/valid/connections.json)).
 
+**Cables.** The method `cableNetwork` solves guyed masts, cable nets, and shallow trusses with large
+displacements, follows them past their limit points, and finds the shape of a net
+([example](crates/engine-api/fixtures/input/valid/cable-network.json)). `powerLines` gives the tension
+and sag of conductors with ice, wind, temperature, and strings that swing
+([example](crates/engine-api/fixtures/input/valid/power-lines.json)).
+
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
 one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars

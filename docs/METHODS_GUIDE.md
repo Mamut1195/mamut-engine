@@ -1329,6 +1329,137 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 [Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).
 
+### Nets of cables and bars
+
+`cableNetwork` solves nets of cables and bars in space, with large displacements and small strains,
+without a structure: each net has its own `nodes` and `members`. In TOML:
+
+```toml
+[analysis]
+method = "cableNetwork"
+[[analysis.networks]]
+id = "mast"
+nodes = [
+  { id = "foot", position = [0, 0, 0], fixed = ["x", "y", "z"] },
+  { id = "head", position = [0, 0, 60] },
+  { id = "n", position = [0, 40, 0], fixed = ["x", "y", "z"] },
+  { id = "e", position = [36, -22, 0], fixed = ["x", "y", "z"] },
+  { id = "w", position = [-34, -20, 0], fixed = ["x", "y", "z"] },
+]
+members = [
+  { id = "shaft", kind = "bar", nodes = ["foot", "head"], ea = 1.5e9, weight = 600 },
+  { id = "gn", kind = "cable", nodes = ["n", "head"], ea = 4.2e7, force = 45e3, weight = 21 },
+  { id = "ge", kind = "cable", nodes = ["e", "head"], ea = 4.2e7, force = 45e3, weight = 21 },
+  { id = "gw", kind = "cable", nodes = ["w", "head"], ea = 4.2e7, force = 45e3, weight = 21 },
+]
+[[analysis.networks.loads]]
+id = "wind"
+nodes = [{ node = "head", force = [18e3, 0, 0] }]
+[[analysis.networks.cases]]
+id = "storm"
+weight_factor = 1.2
+constant = [{ load = "wind", factor = 1.4 }]
+```
+
+**Members.** A `cable` hangs in its exact elastic catenary, taut or slack. A `bar` stays straight and
+turns without limit; `acts` leaves it only in `tension` or in `compression`. A `force` keeps its force
+whatever its length, as a jack. A cable or a bar has its `unstressed_length`, or the `force` that it has
+with its weight in the shape of reference, along its chord. That is a pretension.
+
+**Cases.** The loads are `constant` plus the load factor times `variable`; each one names a load of the
+net and its factor. If any member has `weight`, `weight_factor` is required, and 0 leaves it out. A case
+also takes `temperature_change` and `settlements` of the supports. Displacements start from the shape of
+reference.
+
+**Control.** Without `control` there is one equilibrium, with all the loads.
+
+| `method` | Holds | Passes |
+| --- | --- | --- |
+| `load` | each of `factors` | nothing: past a limit it goes to another stable shape |
+| `displacement` | the displacement of a `node` along an `axis`, at each of `targets` | limits of load |
+| `arc_length` | the length of the path in each step | limits of load and of displacement |
+
+`load` does not know by itself that it jumped. With `find_critical`, `passed_critical` tells it for each
+factor, at the cost of tens of solutions. `arc_length` gives in `critical` the limit and the bifurcation
+points of its path, with the motion that needs no force there. A symmetric structure stays on its
+symmetric path past a bifurcation, although it is unstable: `branch_steps` follows the other path to both
+sides from the first one. `step` is the norm of the change of all the displacements, so a net with
+many nodes needs a longer one. Points give the displacement of `path_nodes`; the last one is complete,
+and with `every_state` all of them are.
+
+If no equilibrium is found with smaller steps, the path ends there, `stopped` says why, and the run
+warns with `API-W-PATH-STOPPED`.
+
+**Shape.** With `form` the engine finds first where the free nodes go, with loads on the nodes and
+without the weight of the members:
+
+- `force_density`: each member gives its `force_density`, force over length. `conditions` impose the
+  `length`, the `force`, or the `unstressed_length` of some members, and change the densities as little
+  as they can.
+- `relaxation`: from the positions given, the members with `force` keep it and the others stretch.
+
+`form` in the results has the positions and the length to cut each member. The cases then start from
+that shape.
+
+**Results.** `cable_networks` has the points of each case, and in `members` the greatest tension and
+compression of each member, with the case and the load factor where they are. They count every point of a
+path, also the unstable ones, but not `branches`. `utilization` compares them with
+`tension_resistance` and `compression_resistance`. The engine does not find the buckling of a bar
+between its nodes: put it in `compression_resistance`.
+
+[Example](../crates/engine-api/fixtures/input/valid/cable-network.json). Derivation and limits:
+[ENG-ELM-013](../provenance/ENG-ELM-013.md).
+
+### Power lines
+
+`powerLines` hangs conductors over towers and finds their tension and sag in each state of weather. In
+TOML:
+
+```toml
+[analysis]
+method = "powerLines"
+conductors = [{ id = "drake", ea = 3.2e7, weight = 15.97, diameter = 0.02814, expansion = 1.89e-5 }]
+weathers = [
+  { id = "calm", temperature = 15 },
+  { id = "hot", temperature = 75 },
+  { id = "icy", temperature = -5, ice_thickness = 0.015, ice_weight = 8950, wind_pressure = 350 },
+]
+[[analysis.lines]]
+id = "valley"
+conductor = "drake"
+towers = [
+  { id = "T1", position = [0, 0, 20] },
+  { id = "T2", position = [260, 0, 45], string = { length = 2, weight = 900 } },
+  { id = "T3", position = [540, 0, 30] },
+]
+stringing = { weather = "calm", limits = [
+  { weather = "calm", tension = 28e3 },
+  { weather = "icy", support_tension = 70e3 },
+] }
+states = [{ id = "hot", weather = "hot" }, { id = "icy", weather = "icy" }]
+```
+
+**Towers.** `position` is that of the conductor with its string plumb. A tower with `string` lets it
+swing; one without it anchors the conductor, as both ends of the line must. Towers do not move.
+
+**Stringing.** The conductor is strung with the same horizontal `tension` in every span, or as tight as
+all the `limits` allow; `governs` names the weather of the one that decides. The limits are met in the
+ruling span between two anchored towers, exactly if there is only one. The tensions of `states` are
+those that result, and may pass a limit a little in unequal spans.
+
+**States.** The conductor keeps its unstressed length in each span, and the strings lean until every
+clamp is in equilibrium. `spans` gives another `weather` to the span that begins at a tower, or says
+that it is `broken`: the result is the state at rest, not the jerk of the break. `wind_pressure`
+includes the drag and acts across each span; `permanent_strain` is the creep since stringing.
+
+`power_lines` has, for each state, the tension, the sag, and the lowest point of each span, with
+`curve_points` points of it, and the force on each tower. `worst_tension`, `worst_sag`, and
+`worst_swing` say in which state and where. `utilization` compares the tension at the support with
+`strength`. The conductor is one elastic material: its core and its strands are not separated.
+
+[Example](../crates/engine-api/fixtures/input/valid/power-lines.json). Derivation and limits:
+[ENG-ELM-013](../provenance/ENG-ELM-013.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

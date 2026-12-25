@@ -98,6 +98,14 @@
       "messageKey": "errors.API-W-PASSIVE-FRICTION"
     },
     {
+      "id": "API-W-PATH-STOPPED",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "A path of a net of cables ends before what was asked.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-PATH-STOPPED"
+    },
+    {
       "id": "API-W-PDELTA-INERTIA",
       "exitCode": 1,
       "outcome": "warning",

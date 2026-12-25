@@ -88,7 +88,8 @@ class TypingContractTest(unittest.TestCase):
                          types.Consolidation1dAnalysis, types.BucklingLinearAnalysis,
                          types.TimeHistoryAnalysis, types.PushoverAnalysis,
                          types.ConcreteSectionsAnalysis, types.RetainingWallsAnalysis,
-                         types.ConnectionsAnalysis)
+                         types.ConnectionsAnalysis,
+                         types.CableNetworkAnalysis, types.PowerLinesAnalysis)
         self.assertEqual(len(analysis_branches), len(analysis_dtos))
         for branch, dto in zip(analysis_branches, analysis_dtos):
             self.assert_fields(dto, branch)

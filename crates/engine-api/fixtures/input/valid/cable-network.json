@@ -1,0 +1,1273 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "cableNetwork",
+      "options": {
+        "networks": [
+          {
+            "id": "truss",
+            "nodes": [
+              {
+                "id": "L",
+                "position": [
+                  -5,
+                  0,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "R",
+                "position": [
+                  5,
+                  0,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "top",
+                "position": [
+                  0,
+                  0,
+                  0.5
+                ],
+                "fixed": [
+                  "y"
+                ]
+              }
+            ],
+            "members": [
+              {
+                "id": "left",
+                "kind": "bar",
+                "nodes": [
+                  "L",
+                  "top"
+                ],
+                "ea": 200000000,
+                "tension_resistance": 900000,
+                "compression_resistance": 700000
+              },
+              {
+                "id": "right",
+                "kind": "bar",
+                "nodes": [
+                  "top",
+                  "R"
+                ],
+                "ea": 200000000
+              }
+            ],
+            "loads": [
+              {
+                "id": "push",
+                "nodes": [
+                  {
+                    "node": "top",
+                    "force": [
+                      0,
+                      0,
+                      -1000
+                    ]
+                  }
+                ]
+              }
+            ],
+            "cases": [
+              {
+                "id": "steps",
+                "variable": [
+                  {
+                    "load": "push",
+                    "factor": 1
+                  }
+                ],
+                "control": {
+                  "method": "load",
+                  "factors": [
+                    40,
+                    70,
+                    80
+                  ],
+                  "find_critical": true
+                }
+              },
+              {
+                "id": "held",
+                "variable": [
+                  {
+                    "load": "push",
+                    "factor": 1
+                  }
+                ],
+                "control": {
+                  "method": "displacement",
+                  "node": "top",
+                  "axis": "z",
+                  "targets": [
+                    -0.2,
+                    -0.5,
+                    -1.1
+                  ],
+                  "path_nodes": [
+                    "top"
+                  ]
+                }
+              },
+              {
+                "id": "path",
+                "variable": [
+                  {
+                    "load": "push",
+                    "factor": 1
+                  }
+                ],
+                "control": {
+                  "method": "arc_length",
+                  "step": 0.02,
+                  "max_step": 0.05,
+                  "steps": 60,
+                  "load_range": [
+                    -90,
+                    90
+                  ],
+                  "path_nodes": [
+                    "top"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "steep",
+            "nodes": [
+              {
+                "id": "L",
+                "position": [
+                  -1,
+                  0,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "R",
+                "position": [
+                  1,
+                  0,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "top",
+                "position": [
+                  0,
+                  0,
+                  3
+                ],
+                "fixed": [
+                  "y"
+                ]
+              }
+            ],
+            "members": [
+              {
+                "id": "left",
+                "kind": "bar",
+                "nodes": [
+                  "L",
+                  "top"
+                ],
+                "ea": 1000000
+              },
+              {
+                "id": "right",
+                "kind": "bar",
+                "nodes": [
+                  "top",
+                  "R"
+                ],
+                "ea": 1000000
+              }
+            ],
+            "loads": [
+              {
+                "id": "push",
+                "nodes": [
+                  {
+                    "node": "top",
+                    "force": [
+                      0,
+                      0,
+                      -1000
+                    ]
+                  }
+                ]
+              }
+            ],
+            "cases": [
+              {
+                "id": "path",
+                "variable": [
+                  {
+                    "load": "push",
+                    "factor": 1
+                  }
+                ],
+                "control": {
+                  "method": "arc_length",
+                  "step": 0.02,
+                  "steps": 30,
+                  "branch_steps": 10
+                }
+              }
+            ]
+          },
+          {
+            "id": "mast",
+            "nodes": [
+              {
+                "id": "foot",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "head",
+                "position": [
+                  0,
+                  0,
+                  60
+                ]
+              },
+              {
+                "id": "north",
+                "position": [
+                  0,
+                  40,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "east",
+                "position": [
+                  36,
+                  -22,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "west",
+                "position": [
+                  -34,
+                  -20,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              }
+            ],
+            "members": [
+              {
+                "id": "shaft",
+                "kind": "bar",
+                "nodes": [
+                  "foot",
+                  "head"
+                ],
+                "ea": 1500000000,
+                "weight": 600,
+                "expansion": 1.2e-05,
+                "acts": "compression"
+              },
+              {
+                "id": "n",
+                "kind": "cable",
+                "nodes": [
+                  "north",
+                  "head"
+                ],
+                "ea": 42000000,
+                "force": 45000,
+                "weight": 21,
+                "expansion": 1.2e-05,
+                "tension_resistance": 240000
+              },
+              {
+                "id": "e",
+                "kind": "cable",
+                "nodes": [
+                  "east",
+                  "head"
+                ],
+                "ea": 42000000,
+                "force": 45000,
+                "weight": 21,
+                "expansion": 1.2e-05,
+                "tension_resistance": 240000
+              },
+              {
+                "id": "w",
+                "kind": "cable",
+                "nodes": [
+                  "west",
+                  "head"
+                ],
+                "ea": 42000000,
+                "force": 45000,
+                "weight": 21,
+                "expansion": 1.2e-05,
+                "tension_resistance": 240000
+              }
+            ],
+            "loads": [
+              {
+                "id": "wind",
+                "nodes": [
+                  {
+                    "node": "head",
+                    "force": [
+                      18000,
+                      4000,
+                      0
+                    ]
+                  }
+                ],
+                "members": [
+                  {
+                    "member": "n",
+                    "load": [
+                      9,
+                      2,
+                      0
+                    ]
+                  },
+                  {
+                    "member": "e",
+                    "load": [
+                      9,
+                      2,
+                      0
+                    ]
+                  },
+                  {
+                    "member": "w",
+                    "load": [
+                      9,
+                      2,
+                      0
+                    ]
+                  }
+                ]
+              }
+            ],
+            "cases": [
+              {
+                "id": "still",
+                "weight_factor": 1
+              },
+              {
+                "id": "wind",
+                "weight_factor": 1.2,
+                "constant": [
+                  {
+                    "load": "wind",
+                    "factor": 1.4
+                  }
+                ],
+                "temperature_change": -25,
+                "settlements": [
+                  {
+                    "node": "east",
+                    "displacement": [
+                      0.02,
+                      0,
+                      -0.03
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "canopy",
+            "nodes": [
+              {
+                "id": "00",
+                "position": [
+                  0,
+                  0,
+                  3.6
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "01",
+                "position": [
+                  0,
+                  2.5,
+                  1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "02",
+                "position": [
+                  0,
+                  5,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "03",
+                "position": [
+                  0,
+                  7.5,
+                  -1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "04",
+                "position": [
+                  0,
+                  10,
+                  -3.6
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "10",
+                "position": [
+                  3,
+                  0,
+                  1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "11",
+                "position": [
+                  3,
+                  2.5,
+                  0
+                ]
+              },
+              {
+                "id": "12",
+                "position": [
+                  3,
+                  5,
+                  0
+                ]
+              },
+              {
+                "id": "13",
+                "position": [
+                  3,
+                  7.5,
+                  0
+                ]
+              },
+              {
+                "id": "14",
+                "position": [
+                  3,
+                  10,
+                  -1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "20",
+                "position": [
+                  6,
+                  0,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "21",
+                "position": [
+                  6,
+                  2.5,
+                  0
+                ]
+              },
+              {
+                "id": "22",
+                "position": [
+                  6,
+                  5,
+                  0
+                ]
+              },
+              {
+                "id": "23",
+                "position": [
+                  6,
+                  7.5,
+                  0
+                ]
+              },
+              {
+                "id": "24",
+                "position": [
+                  6,
+                  10,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "30",
+                "position": [
+                  9,
+                  0,
+                  -1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "31",
+                "position": [
+                  9,
+                  2.5,
+                  0
+                ]
+              },
+              {
+                "id": "32",
+                "position": [
+                  9,
+                  5,
+                  0
+                ]
+              },
+              {
+                "id": "33",
+                "position": [
+                  9,
+                  7.5,
+                  0
+                ]
+              },
+              {
+                "id": "34",
+                "position": [
+                  9,
+                  10,
+                  1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "40",
+                "position": [
+                  12,
+                  0,
+                  -3.6
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "41",
+                "position": [
+                  12,
+                  2.5,
+                  -1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "42",
+                "position": [
+                  12,
+                  5,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "43",
+                "position": [
+                  12,
+                  7.5,
+                  1.8
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "44",
+                "position": [
+                  12,
+                  10,
+                  3.6
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              }
+            ],
+            "members": [
+              {
+                "id": "01-11",
+                "kind": "cable",
+                "nodes": [
+                  "01",
+                  "11"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "02-12",
+                "kind": "cable",
+                "nodes": [
+                  "02",
+                  "12"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "03-13",
+                "kind": "cable",
+                "nodes": [
+                  "03",
+                  "13"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "10-11",
+                "kind": "cable",
+                "nodes": [
+                  "10",
+                  "11"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "11-21",
+                "kind": "cable",
+                "nodes": [
+                  "11",
+                  "21"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "11-12",
+                "kind": "cable",
+                "nodes": [
+                  "11",
+                  "12"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "12-22",
+                "kind": "cable",
+                "nodes": [
+                  "12",
+                  "22"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "12-13",
+                "kind": "cable",
+                "nodes": [
+                  "12",
+                  "13"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "13-23",
+                "kind": "cable",
+                "nodes": [
+                  "13",
+                  "23"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "13-14",
+                "kind": "cable",
+                "nodes": [
+                  "13",
+                  "14"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "20-21",
+                "kind": "cable",
+                "nodes": [
+                  "20",
+                  "21"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "21-31",
+                "kind": "cable",
+                "nodes": [
+                  "21",
+                  "31"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "21-22",
+                "kind": "cable",
+                "nodes": [
+                  "21",
+                  "22"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "22-32",
+                "kind": "cable",
+                "nodes": [
+                  "22",
+                  "32"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "22-23",
+                "kind": "cable",
+                "nodes": [
+                  "22",
+                  "23"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "23-33",
+                "kind": "cable",
+                "nodes": [
+                  "23",
+                  "33"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "23-24",
+                "kind": "cable",
+                "nodes": [
+                  "23",
+                  "24"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "30-31",
+                "kind": "cable",
+                "nodes": [
+                  "30",
+                  "31"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "31-41",
+                "kind": "cable",
+                "nodes": [
+                  "31",
+                  "41"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "31-32",
+                "kind": "cable",
+                "nodes": [
+                  "31",
+                  "32"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "32-42",
+                "kind": "cable",
+                "nodes": [
+                  "32",
+                  "42"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "32-33",
+                "kind": "cable",
+                "nodes": [
+                  "32",
+                  "33"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              },
+              {
+                "id": "33-43",
+                "kind": "cable",
+                "nodes": [
+                  "33",
+                  "43"
+                ],
+                "ea": 25000000,
+                "force_density": 4000,
+                "weight": 12
+              },
+              {
+                "id": "33-34",
+                "kind": "cable",
+                "nodes": [
+                  "33",
+                  "34"
+                ],
+                "ea": 25000000,
+                "force_density": 5000,
+                "weight": 12
+              }
+            ],
+            "loads": [
+              {
+                "id": "cloth",
+                "nodes": [
+                  {
+                    "node": "11",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "12",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "13",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "21",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "22",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "23",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "31",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "32",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  },
+                  {
+                    "node": "33",
+                    "force": [
+                      0,
+                      0,
+                      -300
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "gust",
+                "nodes": [
+                  {
+                    "node": "11",
+                    "force": [
+                      200,
+                      0,
+                      2500
+                    ]
+                  },
+                  {
+                    "node": "12",
+                    "force": [
+                      200,
+                      0,
+                      2500
+                    ]
+                  },
+                  {
+                    "node": "13",
+                    "force": [
+                      200,
+                      0,
+                      2500
+                    ]
+                  },
+                  {
+                    "node": "21",
+                    "force": [
+                      200,
+                      0,
+                      2500
+                    ]
+                  },
+                  {
+                    "node": "22",
+                    "force": [
+                      200,
+                      0,
+                      2500
+                    ]
+                  },
+                  {
+                    "node": "23",
+                    "force": [
+                      200,
+                      0,
+                      2500
+                    ]
+                  }
+                ]
+              }
+            ],
+            "form": {
+              "method": "force_density",
+              "loads": [
+                {
+                  "load": "cloth",
+                  "factor": 1
+                }
+              ],
+              "conditions": [
+                {
+                  "member": "11-21",
+                  "force": 15000
+                },
+                {
+                  "member": "12-13",
+                  "length": 2.6
+                }
+              ]
+            },
+            "cases": [
+              {
+                "id": "suction",
+                "weight_factor": 1,
+                "constant": [
+                  {
+                    "load": "cloth",
+                    "factor": 1
+                  },
+                  {
+                    "load": "gust",
+                    "factor": 1.5
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "stay",
+            "nodes": [
+              {
+                "id": "A",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "B",
+                "position": [
+                  8,
+                  0,
+                  3
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "C",
+                "position": [
+                  4,
+                  6,
+                  1
+                ],
+                "fixed": [
+                  "x",
+                  "y",
+                  "z"
+                ]
+              },
+              {
+                "id": "M",
+                "position": [
+                  4,
+                  2,
+                  0
+                ]
+              }
+            ],
+            "members": [
+              {
+                "id": "a",
+                "kind": "cable",
+                "nodes": [
+                  "A",
+                  "M"
+                ],
+                "force": 12000
+              },
+              {
+                "id": "b",
+                "kind": "cable",
+                "nodes": [
+                  "B",
+                  "M"
+                ],
+                "force": 14000
+              },
+              {
+                "id": "c",
+                "kind": "force",
+                "nodes": [
+                  "M",
+                  "C"
+                ],
+                "force": 9000
+              }
+            ],
+            "loads": [
+              {
+                "id": "lamp",
+                "nodes": [
+                  {
+                    "node": "M",
+                    "force": [
+                      0,
+                      0,
+                      -2000
+                    ]
+                  }
+                ]
+              }
+            ],
+            "form": {
+              "method": "relaxation",
+              "loads": [
+                {
+                  "load": "lamp",
+                  "factor": 1
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

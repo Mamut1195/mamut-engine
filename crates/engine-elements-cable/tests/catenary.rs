@@ -290,3 +290,37 @@ fn invalid_data() {
     );
     assert_eq!(cable.elongated(-1.0).unwrap_err().code, "ENG-E-0010");
 }
+
+/// The mean pull along the chord, for level, steep, and vertical cables.
+#[test]
+fn length_from_a_force_along_the_chord() {
+    for chord in [
+        [100.0, 0.0, 0.0],
+        [40.0, -30.0, 90.0],
+        [0.0, 0.0, -60.0],
+        [0.0, 0.0, 60.0],
+    ] {
+        for (force, load) in [(80e3, 25.0), (8e3, 40.0), (5e3, 0.0)] {
+            let cable = Cable::from_force(chord, 20e6, [0.0, 0.0, -load], force).unwrap();
+            let middle = cable.hang(chord).unwrap().middle_tension();
+            let along: f64 = (0..3).map(|i| middle[i] * chord[i]).sum::<f64>() / norm(chord);
+            close(along / force, 1.0, 1e-9);
+        }
+    }
+    // Hanging down, the pull at the middle is at least that of half of its own weight.
+    let error = Cable::from_force([0.0, 0.0, -60.0], 20e6, [0.0, 0.0, -40.0], 10.0);
+    assert_eq!(error.unwrap_err().code, "ENG-E-0010");
+}
+
+/// With wind the lowest point is not the farthest one along the load.
+#[test]
+fn lowest_point_with_wind() {
+    let cable = Cable::new(203.0, 30e6, [0.0, 12.0, -16.0]).unwrap();
+    let hung = cable.hang([200.0, 0.0, 14.0]).unwrap();
+    let lowest = hung.lowest().position[2];
+    let sampled = (0..=20_000).map(|i| hung.point(f64::from(i) / 20_000.0).unwrap().position[2]);
+    let sampled = sampled.fold(f64::INFINITY, f64::min);
+    assert!(lowest <= sampled + 1e-12);
+    close(lowest, sampled, 1e-6);
+    assert!(hung.farthest().position[2] > lowest + 1e-3);
+}

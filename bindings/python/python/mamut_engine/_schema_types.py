@@ -340,6 +340,14 @@ class ConnectionsAnalysis(TypedDict):
     method: Literal['connections']
     options: InputConnections
 
+class CableNetworkAnalysis(TypedDict):
+    method: Literal['cableNetwork']
+    options: InputCable_network
+
+class PowerLinesAnalysis(TypedDict):
+    method: Literal['powerLines']
+    options: InputPower_lines
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -2171,6 +2179,270 @@ class InputConnections(TypedDict, total=False):
     panels: list[InputConnection_panel]
     joints: list[InputConnection_joint]
 
+class InputCable_nodeRequired(TypedDict):
+    id: str
+    position: list[float]
+
+class InputCable_node(InputCable_nodeRequired, total=False):
+    """Joint of a net: its position, m, with z up, and the directions that a support holds, none
+    unless given."""
+    fixed: list[Literal['x', 'y', 'z']]
+
+class InputCable_memberRequired(TypedDict):
+    id: str
+    kind: Literal['cable', 'bar', 'force']
+    nodes: list[str]
+
+class InputCable_member(InputCable_memberRequired, total=False):
+    """Part between two nodes. A cable hangs in its exact curve; a bar stays straight; force keeps
+    its force whatever its length, as a jack. ea is the axial stiffness, N. A cable or a bar has
+    either its unstressed_length, m, or the force, N, positive in tension, that it has along its
+    chord in the shape of reference with its weight; a bar without either has no force there. The
+    shape of reference is the one given or, with form, the one found. force_density, N/m, is for
+    the form of that name. weight is per unstressed length, N/m, toward -z. expansion is that of
+    the temperature, 1/K. acts is only for bars, both unless given. The resistances, N, are
+    compared with the greatest forces."""
+    ea: float
+    unstressed_length: float
+    force: float
+    force_density: float
+    weight: float
+    expansion: float
+    acts: Literal['both', 'tension', 'compression']
+    tension_resistance: float
+    compression_resistance: float
+
+class InputCable_node_load(TypedDict):
+    """Force on a node in global axes, N."""
+    node: str
+    force: list[float]
+
+class InputCable_member_load(TypedDict):
+    """Load per unstressed length of a cable or a bar, in global axes, N/m. That of a bar goes to its
+    ends."""
+    member: str
+    load: list[float]
+
+class InputCable_loadRequired(TypedDict):
+    id: str
+
+class InputCable_load(InputCable_loadRequired, total=False):
+    """Loads that act together. They keep their direction."""
+    nodes: list[InputCable_node_load]
+    members: list[InputCable_member_load]
+
+class InputCable_factored(TypedDict):
+    """A load times a factor."""
+    load: str
+    factor: float
+
+class InputCable_conditionRequired(TypedDict):
+    member: str
+
+class InputCable_condition(InputCable_conditionRequired, total=False):
+    """What a member has in the shape sought: one of its length, m, its force, N, and its
+    unstressed_length, m."""
+    length: float
+    force: float
+    unstressed_length: float
+
+class InputCable_form_force_densityRequired(TypedDict):
+    method: Literal['force_density']
+
+class InputCable_form_force_density(InputCable_form_force_densityRequired, total=False):
+    """Shape in equilibrium with the force_density of every member and loads on nodes. conditions
+    change those densities as little as they can. The nodes are fixed or free in the three
+    directions, and the position of the free ones is not used."""
+    loads: list[InputCable_factored]
+    conditions: list[InputCable_condition]
+
+class InputCable_form_relaxationRequired(TypedDict):
+    method: Literal['relaxation']
+
+class InputCable_form_relaxation(InputCable_form_relaxationRequired, total=False):
+    """Shape in equilibrium with loads on nodes, by dynamic relaxation from the positions given: the
+    members with force keep it, and those with unstressed_length stretch."""
+    loads: list[InputCable_factored]
+
+class InputCable_settlement(TypedDict):
+    """Displacement of a support from the shape of reference, m, in the directions that it holds."""
+    node: str
+    displacement: list[float]
+
+class InputCable_control_loadRequired(TypedDict):
+    method: Literal['load']
+    factors: list[float]
+
+class InputCable_control_load(InputCable_control_loadRequired, total=False):
+    """One equilibrium for each load factor, in order. Past a limit it goes to another stable shape.
+    find_critical tells in which steps that happened, and costs tens of solutions for each."""
+    find_critical: bool
+
+class InputCable_control_displacementRequired(TypedDict):
+    method: Literal['displacement']
+    node: str
+    axis: Literal['x', 'y', 'z']
+    targets: list[float]
+
+class InputCable_control_displacement(InputCable_control_displacementRequired, total=False):
+    """The load factor that holds a node at each of targets, m, along an axis. It starts from the
+    equilibrium at start_factor, 0 unless given, which is the first point."""
+    start_factor: float
+    path_nodes: list[str]
+    every_state: bool
+
+class InputCable_control_arc_lengthRequired(TypedDict):
+    method: Literal['arc_length']
+    step: float
+    steps: int
+
+class InputCable_control_arc_length(InputCable_control_arc_lengthRequired, total=False):
+    """Follows the path through limits of load and displacement, and gives its critical points. step
+    is the norm of the change of all the displacements, m; steps shrink where the path bends and
+    grow up to max_step, step unless given. It starts from the equilibrium at start_factor, 0
+    unless given, with the factor increasing, or decreasing with unloading, and ends out of
+    load_range. branch_steps follows the path that crosses at the first bifurcation, to both
+    sides."""
+    max_step: float
+    start_factor: float
+    unloading: bool
+    load_range: list[float]
+    branch_steps: int
+    path_nodes: list[str]
+    every_state: bool
+
+class InputCable_caseRequired(TypedDict):
+    id: str
+
+class InputCable_case(InputCable_caseRequired, total=False):
+    """Loads of a net and how they grow: constant, plus the load factor times variable. weight_factor
+    multiplies the weight of the members and is needed if any has it; 0 leaves it out.
+    temperature_change, K, is that of all the members from the shape of reference. Without control
+    there is one equilibrium, with the load factor 1. path_nodes are the nodes whose displacement
+    every point of a path gives; only the last point is complete, or all of them with every_state."""
+    weight_factor: float
+    constant: list[InputCable_factored]
+    variable: list[InputCable_factored]
+    temperature_change: float
+    settlements: list[InputCable_settlement]
+    control: InputCable_control
+
+class InputCable_netRequired(TypedDict):
+    id: str
+    nodes: list[InputCable_node]
+    members: list[InputCable_member]
+
+class InputCable_net(InputCable_netRequired, total=False):
+    """Net of cables and bars with its own nodes. It needs cases, form, or both; with both, the cases
+    start from the shape found, with the members cut for it."""
+    loads: list[InputCable_load]
+    form: InputCable_form
+    cases: list[InputCable_case]
+
+class InputCable_network(TypedDict):
+    """Experimental. Nets of cables and bars in space with large displacements and small strains. The
+    structural model, cases, and combinations must be empty."""
+    networks: list[InputCable_net]
+
+class InputLine_conductorRequired(TypedDict):
+    id: str
+    ea: float
+    weight: float
+    diameter: float
+    expansion: float
+
+class InputLine_conductor(InputLine_conductorRequired, total=False):
+    """Conductor or ground wire: ea, N; weight, N/m; diameter, m; expansion, 1/K. strength, N, is
+    compared with the greatest tension at a support."""
+    strength: float
+
+class InputLine_weatherRequired(TypedDict):
+    id: str
+    temperature: float
+
+class InputLine_weather(InputLine_weatherRequired, total=False):
+    """Weather on a conductor: its temperature, °C or K, the same scale in all; the radial
+    ice_thickness, m, and its ice_weight, N/m³; wind_pressure, Pa, across each span on the
+    diameter with its ice, with the drag included, positive toward the left of who walks along the
+    line; and permanent_strain since stringing, as of creep."""
+    ice_thickness: float
+    ice_weight: float
+    wind_pressure: float
+    permanent_strain: float
+
+class InputLine_stringRequired(TypedDict):
+    length: float
+    weight: float
+
+class InputLine_string(InputLine_stringRequired, total=False):
+    """Suspension string, hinged at the tower above the conductor: length, m; weight, N; and
+    wind_area, m², with its drag relative to that of the conductor."""
+    wind_area: float
+
+class InputLine_towerRequired(TypedDict):
+    id: str
+    position: list[float]
+
+class InputLine_tower(InputLine_towerRequired, total=False):
+    """Tower: position is that of the conductor, m, with z up and its string plumb. Without string
+    the conductor is anchored there, as it must be at both ends of the line."""
+    string: InputLine_string
+
+class InputLine_limitRequired(TypedDict):
+    weather: str
+
+class InputLine_limit(InputLine_limitRequired, total=False):
+    """Greatest tension in some weather, N: the horizontal one or the one at the support where it is
+    greatest."""
+    tension: float
+    support_tension: float
+
+class InputLine_stringingRequired(TypedDict):
+    weather: str
+
+class InputLine_stringing(InputLine_stringingRequired, total=False):
+    """How the conductor was strung, with every string plumb: with the horizontal tension, N, or as
+    tight as all the limits allow, supposing the same horizontal tension in the spans between two
+    anchored towers."""
+    tension: float
+    limits: list[InputLine_limit]
+
+class InputLine_span_stateRequired(TypedDict):
+    tower: str
+
+class InputLine_span_state(InputLine_span_stateRequired, total=False):
+    """The span that begins at a tower, with its own weather or broken."""
+    weather: str
+    broken: bool
+
+class InputLine_stateRequired(TypedDict):
+    id: str
+    weather: str
+
+class InputLine_state(InputLine_stateRequired, total=False):
+    """State of the whole line; spans are those that differ."""
+    spans: list[InputLine_span_state]
+
+class InputPower_lineRequired(TypedDict):
+    id: str
+    conductor: str
+    towers: list[InputLine_tower]
+    stringing: InputLine_stringing
+    states: list[InputLine_state]
+
+class InputPower_line(InputPower_lineRequired, total=False):
+    """Conductor over its towers, in order. The towers do not move. curve_points is how many points
+    of each span every state gives, none unless given."""
+    curve_points: int
+
+class InputPower_lines(TypedDict):
+    """Experimental. Power lines: tension and sag of the conductors in each state, with strings that
+    swing. The structural model, cases, and combinations must be empty. Loads and limits come from
+    the input, already with their factors."""
+    conductors: list[InputLine_conductor]
+    weathers: list[InputLine_weather]
+    lines: list[InputPower_line]
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -2194,11 +2466,12 @@ class ModelDocument(ModelDocumentRequired, total=False):
     ANL-006.md stays unsigned and the Timoshenko-Gere page stays unknown; it requires the same
     opt-in, and so do timeHistory, pDeltaCombinations concreteSections, which checks sections
     without a structure, retainingWalls, which checks walls and their ground without one, and
-    connections, which checks pieces of steel connections without one. One analysis per run;
-    explicit dynamic options. Nodal masses or a mass source from loads, without implicit
-    summation; no suction tolerance (#86). Optional extensions: Winkler, releases, springs,
-    uniaxial laws, nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with
-    explicit prefixes kPa and kN/m³."""
+    connections, which checks pieces of steel connections without one, and cableNetwork and
+    powerLines, which have their own nodes and towers. One analysis per run; explicit dynamic
+    options. Nodal masses or a mass source from loads, without implicit summation; no suction
+    tolerance (#86). Optional extensions: Winkler, releases, springs, uniaxial laws,
+    nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with explicit prefixes
+    kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
 
@@ -2208,15 +2481,19 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
 InputWinkler: TypeAlias = InputWinklerK | InputWinklerKyKz
 
 InputSection_outline: TypeAlias = InputOutline_rectangle | InputOutline_circle | InputOutline_polygon
+
+InputCable_form: TypeAlias = InputCable_form_force_density | InputCable_form_relaxation
+
+InputCable_control: TypeAlias = InputCable_control_load | InputCable_control_displacement | InputCable_control_arc_length
 
 class ResultNodeIdentity(TypedDict):
     id: ResultId
@@ -3829,11 +4106,204 @@ class ResultConnections(TypedDict, total=False):
     governing: ResultConnection_limit
     unstable: list[str]
 
+class ResultCable_form_node(TypedDict):
+    """Position in the shape found, m."""
+    node: str
+    position: list[float]
+
+class ResultCable_form_memberRequired(TypedDict):
+    member: str
+    length: float
+    force: float
+
+class ResultCable_form_member(ResultCable_form_memberRequired, total=False):
+    """Member in the shape found: length, m; force, N, positive in tension; and force_density, N/m.
+    unstressed_length, m, is the one to cut it, and needs the ea of every member."""
+    force_density: float
+    unstressed_length: float
+
+class ResultCable_formRequired(TypedDict):
+    nodes: list[ResultCable_form_node]
+    members: list[ResultCable_form_member]
+
+class ResultCable_form(ResultCable_formRequired, total=False):
+    """Shape in equilibrium. steps are those of the relaxation."""
+    steps: int
+
+class ResultCable_nodeRequired(TypedDict):
+    node: str
+    displacement: list[float]
+
+class ResultCable_node(ResultCable_nodeRequired, total=False):
+    """Displacement from the shape of reference, m, and force of the support on the node, N."""
+    reaction: list[float]
+
+class ResultCable_memberRequired(TypedDict):
+    member: str
+    forces: list[float]
+
+class ResultCable_member(ResultCable_memberRequired, total=False):
+    """Axial force at each end, N, positive in tension, and sag of a cable from its chord along its
+    load, m."""
+    sag: float
+
+class ResultCable_pointRequired(TypedDict):
+    load_factor: float
+    iterations: int
+    negative: int
+    zero: int
+
+class ResultCable_point(ResultCable_pointRequired, total=False):
+    """Equilibrium. negative and zero count the eigenvalues of the tangent; without any it is stable
+    under dead load. passed_critical is true if a limit or a bifurcation lies between the previous
+    point and this one, and is missing if that is not known. nodes has all of them only in a
+    complete point, which also has members."""
+    passed_critical: bool
+    nodes: list[ResultCable_node]
+    members: list[ResultCable_member]
+
+class ResultCable_mode(TypedDict):
+    """Displacement, m, and motion that needs no force, of unit norm over all the nodes."""
+    node: str
+    displacement: list[float]
+    mode: list[float]
+
+class ResultCable_critical(TypedDict):
+    """Point where the load turns, or where another path crosses."""
+    kind: Literal['limit', 'bifurcation']
+    load_factor: float
+    multiplicity: int
+    nodes: list[ResultCable_mode]
+
+class ResultCable_branchRequired(TypedDict):
+    side: Literal[1, -1]
+    points: list[ResultCable_point]
+
+class ResultCable_branch(ResultCable_branchRequired, total=False):
+    """Path that crosses at the first bifurcation: side is 1 along its mode and -1 against it."""
+    critical: list[ResultCable_critical]
+    stopped: str
+
+class ResultCable_caseRequired(TypedDict):
+    case: str
+    points: list[ResultCable_point]
+
+class ResultCable_case(ResultCable_caseRequired, total=False):
+    """Equilibria of a case in the order of the path. stopped says why it ends before what was asked."""
+    critical: list[ResultCable_critical]
+    branches: list[ResultCable_branch]
+    stopped: str
+
+ResultCable_peakRequired = TypedDict("ResultCable_peakRequired", {
+    "force": "float",
+    "from": "str",
+    "load_factor": "float",
+})
+
+class ResultCable_peak(ResultCable_peakRequired, total=False):
+    """Axial force, N, with its case and load factor. utilization compares it with the resistance."""
+    utilization: float
+
+class ResultCable_extremesRequired(TypedDict):
+    member: str
+
+class ResultCable_extremes(ResultCable_extremesRequired, total=False):
+    """Greatest forces of a member over all the points of all the cases, also the unstable ones of a
+    path; not those of branches."""
+    tension: ResultCable_peak
+    compression: ResultCable_peak
+
+class ResultCable_networkRequired(TypedDict):
+    network: str
+
+class ResultCable_network(ResultCable_networkRequired, total=False):
+    """Net of cableNetwork."""
+    form: ResultCable_form
+    cases: list[ResultCable_case]
+    members: list[ResultCable_extremes]
+
+class ResultLine_sectionRequired(TypedDict):
+    towers: list[str]
+    ruling_span: float
+    tension: float
+    unstressed_lengths: list[float]
+
+class ResultLine_section(ResultLine_sectionRequired, total=False):
+    """Spans between two anchored towers as strung: ruling_span, m, and horizontal tension, N.
+    governs is the weather of the limit that gave it. unstressed_lengths, m, are those of the
+    conductor of each span at temperature zero."""
+    governs: str
+
+class ResultLine_spanRequired(TypedDict):
+    towers: list[str]
+    tension: float
+    sag: float
+    support_tensions: list[float]
+    swing: float
+    length: float
+    lowest: list[float]
+
+class ResultLine_span(ResultLine_spanRequired, total=False):
+    """Conductor of a span: horizontal tension along it and tension at each end, N; sag from the
+    chord along the load, m; swing of its plane from the vertical, rad; stretched length, m;
+    lowest point and points of the curve, m."""
+    points: list[list[float]]
+
+class ResultLine_towerRequired(TypedDict):
+    tower: str
+    force: list[float]
+    clamp: list[float]
+
+class ResultLine_tower(ResultLine_towerRequired, total=False):
+    """Force of the conductor and the string on the tower, N, place of the conductor, m, and swing of
+    the string from the vertical, rad."""
+    swing: float
+
+class ResultLine_state(TypedDict):
+    """Line in a state. spans has those that are not broken."""
+    state: str
+    spans: list[ResultLine_span]
+    towers: list[ResultLine_tower]
+
+ResultLine_tensionRequired = TypedDict("ResultLine_tensionRequired", {
+    "tension": "float",
+    "from": "str",
+    "towers": "list[str]",
+})
+
+class ResultLine_tension(ResultLine_tensionRequired, total=False):
+    """Greatest tension at a support, N, with its state and its span. utilization compares it with
+    the strength of the conductor."""
+    utilization: float
+
+ResultLine_sag = TypedDict("ResultLine_sag", {
+    "sag": "float",
+    "from": "str",
+    "towers": "list[str]",
+})
+
+ResultLine_swing = TypedDict("ResultLine_swing", {
+    "swing": "float",
+    "from": "str",
+    "tower": "str",
+})
+
+class ResultPower_lineRequired(TypedDict):
+    line: str
+    sections: list[ResultLine_section]
+    states: list[ResultLine_state]
+
+class ResultPower_line(ResultPower_lineRequired, total=False):
+    """Line of powerLines."""
+    worst_tension: ResultLine_tension
+    worst_sag: ResultLine_sag
+    worst_swing: ResultLine_swing
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -3890,6 +4360,8 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     concrete_joints: list[ResultConcrete_joint]
     retaining_walls: list[ResultRetaining_wall]
     connections: ResultConnections
+    cable_networks: list[ResultCable_network]
+    power_lines: list[ResultPower_line]
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

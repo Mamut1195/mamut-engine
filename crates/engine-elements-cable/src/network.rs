@@ -5,7 +5,7 @@
 //!
 //! [`equilibrium`]: crate::equilibrium
 use crate::bar::{tangent, Bar};
-use crate::catenary::Cable;
+use crate::catenary::{Cable, Catenary};
 use crate::equilibrium::{Evaluation, Problem};
 use crate::vector::{add, finite_vector, greatest, norm, scale, sub, Matrix, Vector};
 use crate::{finite, invalid, positive};
@@ -88,6 +88,8 @@ pub struct MemberForces {
     pub tensions: [[Real; 3]; 2],
     /// Axial force at each end, N, positive in tension.
     pub axial: [Real; 2],
+    /// Curve of a cable, for its sag or any of its points.
+    pub curve: Option<Catenary>,
 }
 
 /// Least scale of the residual over the stiffness of a member. The force of a member is known to
@@ -111,6 +113,8 @@ struct Response {
     stiffness: Matrix,
     /// Derivatives of `ends` with respect to the load factor.
     rates: [Vector; 2],
+    /// Of a cable.
+    curve: Option<Catenary>,
 }
 
 /// Residual and what scales it.
@@ -123,7 +127,8 @@ impl Network {
     /// Checks nodes and members.
     ///
     /// `ENG-E-0010` for a member that joins a node to itself or to one that does not exist, a
-    /// free node without members, a settlement in a free direction, or no free direction.
+    /// free node without members, or a settlement in a free direction. With no free direction there
+    /// is nothing to solve: [`Self::forces`] and [`Self::reactions`] take no displacements.
     pub fn new(nodes: Vec<Node>, members: Vec<Member>) -> EResult<Self> {
         let mut joined = vec![false; nodes.len()];
         for (i, member) in members.iter().enumerate() {
@@ -166,9 +171,6 @@ impl Network {
                 order += 1;
             }
             unknowns.push(own);
-        }
-        if order == 0 {
-            return Err(invalid("Net: at least one direction must be free."));
         }
         Ok(Self {
             nodes,
@@ -218,7 +220,7 @@ impl Network {
     pub fn forces(&self, free: &[Real], load_factor: Real) -> EResult<Vec<MemberForces>> {
         let moved = self.displacements(free)?;
         let of = |member: &Member| {
-            let ends = self.respond(member, &moved, load_factor, false)?.ends;
+            let Response { ends, curve, .. } = self.respond(member, &moved, load_factor, false)?;
             let [a, b] = member.nodes;
             let chord = sub(
                 add(self.nodes[b].position, moved[b]),
@@ -232,6 +234,7 @@ impl Network {
             Ok(MemberForces {
                 tensions: ends,
                 axial,
+                curve,
             })
         };
         self.members.iter().map(of).collect()
@@ -290,6 +293,7 @@ impl Network {
                     ends: hung.end_tensions(),
                     stiffness,
                     rates,
+                    curve: Some(hung),
                 })
             }
             Part::Bar(bar) => {
@@ -302,6 +306,7 @@ impl Network {
                     ends: [add(force, load), sub(force, load)],
                     stiffness: state.stiffness,
                     rates: [rate, scale(rate, -1.0)],
+                    curve: None,
                 })
             }
             Part::Force(force) => {
@@ -312,6 +317,7 @@ impl Network {
                     ends: [scale(direction, force); 2],
                     stiffness: tangent(0.0, force, length, direction),
                     rates: [zero; 2],
+                    curve: None,
                 })
             }
         }

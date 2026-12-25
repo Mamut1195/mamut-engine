@@ -134,6 +134,21 @@ fn shallow_von_mises_truss_is_exact_through_the_snap() {
     assert!(w > 2.0 * h);
     close(exact(w), 1.01 * top, 1e-6);
     assert_eq!(points[3].negative, 0);
+    // Only the last step passes the limit.
+    let passes = |i: usize| {
+        passes_critical(
+            &net,
+            &mut ReferenceBackend,
+            &points[i],
+            &points[i + 1],
+            &options,
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        [0, 1, 2].map(passes),
+        [Some(false), Some(false), Some(true)]
+    );
 }
 
 /// A steep truss bends to one side before the limit. By hand, the lateral stiffness

@@ -172,6 +172,14 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "connections",
         include_str!("../../fixtures/input/valid/connections.json"),
     ),
+    (
+        "cable-network",
+        include_str!("../../fixtures/input/valid/cable-network.json"),
+    ),
+    (
+        "power-lines",
+        include_str!("../../fixtures/input/valid/power-lines.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

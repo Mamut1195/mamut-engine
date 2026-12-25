@@ -8,6 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
+    ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
@@ -2044,6 +2045,337 @@ class RetainingWall(_View[ResultRetaining_wall]):
     def unstable(self) -> list[str]:
         """Casos que algo del suelo no puede equilibrar; ahí no hay utilization."""
         return list(self.data.get("unstable", []))
+
+
+@dataclass(frozen=True)
+class CableNode:
+    """Desplazamiento de un nudo desde la forma de referencia. reaction: fuerza de su apoyo."""
+
+    node: str
+    displacement: tuple[float, ...]
+    reaction: tuple[float, ...] | None = None
+
+
+@dataclass(frozen=True)
+class CableMember:
+    """Axil en cada extremo, positivo a tracción, y flecha de un cable desde su cuerda."""
+
+    member: str
+    forces: tuple[float, ...]
+    sag: float | None = None
+
+
+@dataclass(frozen=True)
+class CablePoint:
+    """Un equilibrio. negative y zero: autovalores negativos y nulos de la rigidez.
+
+    passed_critical: hay un punto crítico entre el punto anterior y este; None si no se sabe.
+    Solo un punto completo tiene members y todos los nudos."""
+
+    load_factor: float
+    iterations: int
+    negative: int
+    zero: int
+    passed_critical: bool | None
+    nodes: tuple[CableNode, ...]
+    members: tuple[CableMember, ...]
+
+    @property
+    def stable(self) -> bool:
+        """Se sostiene con las cargas fijas."""
+        return self.negative == 0 and self.zero == 0
+
+
+@dataclass(frozen=True)
+class CableMode:
+    """Nudo en un punto crítico. mode: movimiento que no pide fuerza, sin unidades."""
+
+    node: str
+    displacement: tuple[float, ...]
+    mode: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class CableCritical:
+    """Punto límite, donde la carga da la vuelta, o bifurcación, donde cruza otro camino."""
+
+    kind: Literal["limit", "bifurcation"]
+    load_factor: float
+    multiplicity: int
+    nodes: tuple[CableMode, ...]
+
+
+@dataclass(frozen=True)
+class CableBranch:
+    """Camino que cruza en la primera bifurcación. side: 1 según su modo, -1 al contrario."""
+
+    side: Literal[1, -1]
+    points: tuple[CablePoint, ...]
+    critical: tuple[CableCritical, ...]
+    stopped: str | None = None
+
+
+@dataclass(frozen=True)
+class CableCase:
+    """Equilibrios de un caso, en el orden del camino. stopped: por qué acaba antes."""
+
+    case: str
+    points: tuple[CablePoint, ...]
+    critical: tuple[CableCritical, ...]
+    branches: tuple[CableBranch, ...]
+    stopped: str | None = None
+
+
+@dataclass(frozen=True)
+class CablePeak:
+    """Mayor axil, con su caso (source) y su factor de carga."""
+
+    force: float
+    source: str
+    load_factor: float
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class CableExtremes:
+    """Mayores fuerzas de un miembro en todos los puntos de todos los casos."""
+
+    member: str
+    tension: CablePeak | None = None
+    compression: CablePeak | None = None
+
+
+@dataclass(frozen=True)
+class CableFormMember:
+    """Miembro en la forma hallada. unstressed_length: a la que se corta; None sin ea."""
+
+    member: str
+    length: float
+    force: float
+    force_density: float | None = None
+    unstressed_length: float | None = None
+
+
+@dataclass(frozen=True)
+class CableForm:
+    """Forma en equilibrio. positions: lugar de cada nudo."""
+
+    positions: dict[str, tuple[float, ...]]
+    members: tuple[CableFormMember, ...]
+    steps: int | None = None
+
+
+class CableNetwork(_View[ResultCable_network]):
+    """Red de cables y barras de cableNetwork."""
+
+    __slots__ = ()
+
+    @property
+    def network(self) -> str:
+        return self.data["network"]
+
+    def _vector(self, values: Sequence[float], unit: Quantity) -> tuple[float, ...]:
+        return _values(self._scale, values, (unit,) * len(values))
+
+    @property
+    def form(self) -> CableForm | None:
+        """Forma hallada, si se pidió."""
+        found = self.data.get("form")
+        if found is None:
+            return None
+        members = []
+        for m in found["members"]:
+            density, cut = m.get("force_density"), m.get("unstressed_length")
+            members.append(CableFormMember(
+                m["member"], self._value(m["length"], "length"), self._value(m["force"], "force"),
+                None if density is None else self._value(density, "force_per_length"),
+                None if cut is None else self._value(cut, "length")))
+        return CableForm({n["node"]: self._vector(n["position"], "length")
+                          for n in found["nodes"]}, tuple(members), found.get("steps"))
+
+    def _points(self, points: Sequence[ResultCable_point]) -> tuple[CablePoint, ...]:
+        found = []
+        for p in points:
+            nodes = []
+            for n in p.get("nodes", []):
+                reaction = n.get("reaction")
+                nodes.append(CableNode(
+                    n["node"], self._vector(n["displacement"], "length"),
+                    None if reaction is None else self._vector(reaction, "force")))
+            members = []
+            for m in p.get("members", []):
+                sag = m.get("sag")
+                members.append(CableMember(m["member"], self._vector(m["forces"], "force"),
+                                           None if sag is None else self._value(sag, "length")))
+            found.append(CablePoint(p["load_factor"], p["iterations"], p["negative"], p["zero"],
+                                    p.get("passed_critical"), tuple(nodes), tuple(members)))
+        return tuple(found)
+
+    def _critical(self, found: Sequence[ResultCable_critical]) -> tuple[CableCritical, ...]:
+        return tuple(
+            CableCritical(c["kind"], c["load_factor"], c["multiplicity"],
+                          tuple(CableMode(n["node"], self._vector(n["displacement"], "length"),
+                                          tuple(n["mode"])) for n in c["nodes"]))
+            for c in found)
+
+    @property
+    def cases(self) -> list[CableCase]:
+        """Casos en el orden pedido."""
+        return [CableCase(c["case"], self._points(c["points"]),
+                          self._critical(c.get("critical", [])),
+                          tuple(CableBranch(b["side"], self._points(b["points"]),
+                                            self._critical(b.get("critical", [])),
+                                            b.get("stopped")) for b in c.get("branches", [])),
+                          c.get("stopped"))
+                for c in self.data.get("cases", [])]
+
+    def _peak(self, found: ResultCable_peak | None) -> CablePeak | None:
+        return None if found is None else CablePeak(
+            self._value(found["force"], "force"), found["from"], found["load_factor"],
+            found.get("utilization"))
+
+    @property
+    def members(self) -> list[CableExtremes]:
+        """Mayor tracción y mayor compresión de cada miembro, con el caso que las da."""
+        return [CableExtremes(m["member"], self._peak(m.get("tension")),
+                              self._peak(m.get("compression")))
+                for m in self.data.get("members", [])]
+
+
+@dataclass(frozen=True)
+class LineSection:
+    """Vanos entre dos torres de anclaje, al tender. tension: horizontal. governs: tiempo del
+    límite que la dio. unstressed_lengths: conductor de cada vano sin fuerza, a cero grados."""
+
+    towers: tuple[str, str]
+    ruling_span: float
+    tension: float
+    unstressed_lengths: tuple[float, ...]
+    governs: str | None = None
+
+
+@dataclass(frozen=True)
+class LineSpan:
+    """Conductor de un vano. tension: horizontal. sag: desde la cuerda, según la carga.
+    swing: ángulo de su plano con la vertical, rad."""
+
+    towers: tuple[str, str]
+    tension: float
+    sag: float
+    support_tensions: tuple[float, ...]
+    swing: float
+    length: float
+    lowest: tuple[float, ...]
+    points: tuple[tuple[float, ...], ...] = ()
+
+
+@dataclass(frozen=True)
+class LineTower:
+    """Fuerza sobre la torre, lugar del conductor y ángulo de la cadena, rad."""
+
+    tower: str
+    force: tuple[float, ...]
+    clamp: tuple[float, ...]
+    swing: float | None = None
+
+
+@dataclass(frozen=True)
+class LineState:
+    """Línea en un estado. spans: los vanos que no están rotos."""
+
+    state: str
+    spans: tuple[LineSpan, ...]
+    towers: tuple[LineTower, ...]
+
+
+@dataclass(frozen=True)
+class LineTension:
+    """Mayor tensión en un apoyo, con su estado (source) y su vano."""
+
+    tension: float
+    source: str
+    towers: tuple[str, str]
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class LineSag:
+    """Mayor flecha, con su estado (source) y su vano."""
+
+    sag: float
+    source: str
+    towers: tuple[str, str]
+
+
+@dataclass(frozen=True)
+class LineSwing:
+    """Cadena que más se inclina, rad, con su estado (source)."""
+
+    swing: float
+    source: str
+    tower: str
+
+
+def _ends(towers: Sequence[str]) -> tuple[str, str]:
+    return towers[0], towers[1]
+
+
+class PowerLine(_View[ResultPower_line]):
+    """Línea eléctrica de powerLines."""
+
+    __slots__ = ()
+
+    @property
+    def line(self) -> str:
+        return self.data["line"]
+
+    def _vector(self, values: Sequence[float], unit: Quantity) -> tuple[float, ...]:
+        return _values(self._scale, values, (unit,) * len(values))
+
+    @property
+    def sections(self) -> list[LineSection]:
+        """Cada parte entre dos torres de anclaje."""
+        return [LineSection(_ends(s["towers"]), self._value(s["ruling_span"], "length"),
+                            self._value(s["tension"], "force"),
+                            self._vector(s["unstressed_lengths"], "length"), s.get("governs"))
+                for s in self.data["sections"]]
+
+    @property
+    def states(self) -> list[LineState]:
+        """Estados en el orden pedido."""
+        found = []
+        for state in self.data["states"]:
+            spans = tuple(LineSpan(
+                _ends(s["towers"]), self._value(s["tension"], "force"),
+                self._value(s["sag"], "length"), self._vector(s["support_tensions"], "force"),
+                s["swing"], self._value(s["length"], "length"),
+                self._vector(s["lowest"], "length"),
+                tuple(self._vector(p, "length") for p in s.get("points", [])))
+                for s in state["spans"])
+            towers = tuple(LineTower(t["tower"], self._vector(t["force"], "force"),
+                                     self._vector(t["clamp"], "length"), t.get("swing"))
+                           for t in state["towers"])
+            found.append(LineState(state["state"], spans, towers))
+        return found
+
+    @property
+    def worst_tension(self) -> LineTension | None:
+        found = self.data.get("worst_tension")
+        return None if found is None else LineTension(
+            self._value(found["tension"], "force"), found["from"], _ends(found["towers"]),
+            found.get("utilization"))
+
+    @property
+    def worst_sag(self) -> LineSag | None:
+        found = self.data.get("worst_sag")
+        return None if found is None else LineSag(
+            self._value(found["sag"], "length"), found["from"], _ends(found["towers"]))
+
+    @property
+    def worst_swing(self) -> LineSwing | None:
+        """None sin cadenas."""
+        found = self.data.get("worst_swing")
+        return None if found is None else LineSwing(found["swing"], found["from"], found["tower"])
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):

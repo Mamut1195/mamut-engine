@@ -1055,3 +1055,168 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("panels", Tables(CONNECTION_PANEL)),
     may("joints", Tables(CONNECTION_JOINT)),
 ];
+
+const CABLE_NODE: &[Field] = &[
+    need("id", Text),
+    need("position", Numbers),
+    may("fixed", Texts),
+];
+
+const CABLE_MEMBER: &[Field] = &[
+    need("id", Text),
+    need("kind", Text),
+    need("nodes", Texts),
+    may("ea", Number),
+    may("unstressed_length", Number),
+    may("force", Number),
+    may("force_density", Number),
+    may("weight", Number),
+    may("expansion", Number),
+    may("acts", Text),
+    may("tension_resistance", Number),
+    may("compression_resistance", Number),
+];
+
+const CABLE_MEMBER_LOAD: &[Field] = &[
+    need("member", Text),
+    need("load", Numbers),
+];
+
+const CABLE_LOAD: &[Field] = &[
+    need("id", Text),
+    may("nodes", Tables(TRUSS_FORCE)),
+    may("members", Tables(CABLE_MEMBER_LOAD)),
+];
+
+const CABLE_FACTORED: &[Field] = &[
+    need("load", Text),
+    need("factor", Number),
+];
+
+const CABLE_CONDITION: &[Field] = &[
+    need("member", Text),
+    may("length", Number),
+    may("force", Number),
+    may("unstressed_length", Number),
+];
+
+const CABLE_FORM: &[Field] = &[
+    need("method", Text),
+    may("loads", Tables(CABLE_FACTORED)),
+    may("conditions", Tables(CABLE_CONDITION)),
+];
+
+const CABLE_SETTLEMENT: &[Field] = &[
+    need("node", Text),
+    need("displacement", Numbers),
+];
+
+const CABLE_CONTROL: &[Field] = &[
+    need("method", Text),
+    may("factors", Numbers),
+    may("find_critical", Flag),
+    may("node", Text),
+    may("axis", Text),
+    may("targets", Numbers),
+    may("start_factor", Number),
+    may("path_nodes", Texts),
+    may("every_state", Flag),
+    may("step", Number),
+    may("max_step", Number),
+    may("steps", Integer),
+    may("unloading", Flag),
+    may("load_range", Numbers),
+    may("branch_steps", Integer),
+];
+
+const CABLE_CASE: &[Field] = &[
+    need("id", Text),
+    may("weight_factor", Number),
+    may("constant", Tables(CABLE_FACTORED)),
+    may("variable", Tables(CABLE_FACTORED)),
+    may("temperature_change", Number),
+    may("settlements", Tables(CABLE_SETTLEMENT)),
+    may("control", Table(CABLE_CONTROL)),
+];
+
+const CABLE_NET: &[Field] = &[
+    need("id", Text),
+    need("nodes", Tables(CABLE_NODE)),
+    need("members", Tables(CABLE_MEMBER)),
+    may("loads", Tables(CABLE_LOAD)),
+    may("form", Table(CABLE_FORM)),
+    may("cases", Tables(CABLE_CASE)),
+];
+
+pub(super) const CABLE_NETWORK: &[Field] = &[
+    need("networks", Tables(CABLE_NET)),
+];
+
+const LINE_CONDUCTOR: &[Field] = &[
+    need("id", Text),
+    need("ea", Number),
+    need("weight", Number),
+    need("diameter", Number),
+    need("expansion", Number),
+    may("strength", Number),
+];
+
+const LINE_WEATHER: &[Field] = &[
+    need("id", Text),
+    need("temperature", Number),
+    may("ice_thickness", Number),
+    may("ice_weight", Number),
+    may("wind_pressure", Number),
+    may("permanent_strain", Number),
+];
+
+const LINE_STRING: &[Field] = &[
+    need("length", Number),
+    need("weight", Number),
+    may("wind_area", Number),
+];
+
+const LINE_TOWER: &[Field] = &[
+    need("id", Text),
+    need("position", Numbers),
+    may("string", Table(LINE_STRING)),
+];
+
+const LINE_LIMIT: &[Field] = &[
+    need("weather", Text),
+    may("tension", Number),
+    may("support_tension", Number),
+];
+
+const LINE_STRINGING: &[Field] = &[
+    need("weather", Text),
+    may("tension", Number),
+    may("limits", Tables(LINE_LIMIT)),
+];
+
+const LINE_SPAN_STATE: &[Field] = &[
+    need("tower", Text),
+    may("weather", Text),
+    may("broken", Flag),
+];
+
+const LINE_STATE: &[Field] = &[
+    need("id", Text),
+    need("weather", Text),
+    may("spans", Tables(LINE_SPAN_STATE)),
+];
+
+const POWER_LINE: &[Field] = &[
+    need("id", Text),
+    need("conductor", Text),
+    need("towers", Tables(LINE_TOWER)),
+    need("stringing", Table(LINE_STRINGING)),
+    need("states", Tables(LINE_STATE)),
+    may("curve_points", Integer),
+];
+
+pub(super) const POWER_LINES: &[Field] = &[
+    need("conductors", Tables(LINE_CONDUCTOR)),
+    need("weathers", Tables(LINE_WEATHER)),
+    need("lines", Tables(POWER_LINE)),
+];

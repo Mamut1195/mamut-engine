@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, cables, mallas, celosías con grandes desplazamientos y líneas eléctricas. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: crate nuevo `engine-elements-cable`. Sus elementos cumplen `element/1`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: crate nuevo `engine-elements-cable`. Sus elementos cumplen `element/1`. Los métodos `cableNetwork` y `powerLines` de `engine-api` lo usan (sección 10).
 - Fuentes permitidas usadas: las de la tabla. Son informes públicos y dos artículos abiertos.
 - Derivaciones propias: las de las secciones 2 a 7.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -48,7 +48,7 @@ La longitud que da una tensión se busca con Newton encerrado; `∂M/∂L = −K
 
 `equilibrium` recibe un rasgo `Problem` con residuo, tangente, derivada con λ y escala. No conoce los cables.
 
-- Control de carga. Primero correcciones completas mientras la tangente sea definida positiva. Hacen falta: con partes rígidas que giran, buscar la energía mínima en cada paso avanza en zigzag (más de 200 iteraciones en una cadena de aisladores; completas, de 7 a 13 en los tramos probados). Si fallan, se empieza de nuevo descendiendo la energía, con `K + μI` definida positiva y la corrección alargada o cortada.
+- Control de carga. Primero correcciones completas mientras la tangente sea definida positiva. Hacen falta: con partes rígidas que giran, buscar la energía mínima en cada paso avanza en zigzag (más de 200 iteraciones en una cadena de aisladores; completas, de 7 a 13 en los tramos probados). Si fallan, se empieza de nuevo descendiendo la energía, con `K + μI` definida positiva y la corrección alargada o cortada; tras 4, 8, 16... pasos se prueban otra vez las completas desde ahí. En tramos de 20 vanos con giros de cadena de hasta 1,2 rad, solo con descenso hacían falta de 99 a 141 iteraciones; así tardan de 4 a 20 veces menos, medido con la máquina compartida, y dan los mismos giros.
 - Desplazamiento y arco. Un plano `n·Δu = c`: `K δr = r`, `K δp = p`, `δλ = (c − n·Δu − n·δr)/(n·δp)`. En el arco `n` es la tangente unitaria del camino. El paso se reduce si la tangente gira más de 37°.
 - Escala del residuo: la mayor fuerza, y al menos 1e-5·EA. La fuerza de una barra solo se conoce a EA por el redondeo, y sin ese mínimo una red que acaba sin fuerzas nunca converge.
 - Puntos críticos. Cambia el número de autovalores negativos. Se encierran con secante y bisección sobre el autovalor más próximo a cero, hallado por iteración inversa. Si λ cambia de sentido es un límite; si no, una bifurcación. El modo permite seguir el otro camino.
@@ -96,7 +96,22 @@ En un tramo, cada cadena es una barra rígida (100 veces la rigidez del conducto
 - Sin flexión del cable ni pandeo de la barra entre nudos. Material elástico lineal: no hay plastificación.
 - La carga va por longitud sin tensar. La del viento sobre la longitud estirada difiere en la deformación.
 - El conductor es un solo material. Separar alma y aluminio, con su punto de cambio de pendiente, exige curvas del fabricante; la fluencia entra como alargamiento que da quien llama.
-- El control de carga no avisa de que ha saltado: no hay un criterio seguro. `follow_arc` da los límites.
+- El control de carga no avisa por sí mismo de que ha saltado. `passes_critical` lo comprueba después, siguiendo el arco desde el punto anterior con pasos de un octavo de la distancia entre los dos.
 - Dos autovalores que cruzan cero en sentidos opuestos dentro de un paso no se ven. Con pasos largos se puede pasar a otro camino cercano.
 - Sin dinámica: ni salto, ni galope, ni rotura brusca del conductor. Sin deslizamiento por poleas o grapas.
 - Los soportes de una línea son rígidos en `Section`; con torres flexibles se usa `Network` o los elementos.
+
+## 10. Conexión con la API
+
+`cable_network.rs` y `power_lines.rs` leen y comprueban los datos, y los pasan al núcleo; `run/` calcula y escribe. No tienen mecánica propia. Para ellos se añadió al núcleo:
+
+- `Cable::from_force`: longitud para la que la tensión en la mitad tiene un componente dado según la cuerda. Vale con cuerda vertical y sin carga, donde `from_tension` no tiene sentido. Rechaza longitudes de más de diez veces la cuerda: plegado, un cable solo llega a tensiones menores que su propio peso con longitudes absurdas.
+- `Catenary::lowest`: el punto donde la parte vertical de la tensión es cero.
+- `Section::string_to_limits`: con cada límite, tensión en el vano regulador; gana el que da mayor longitud sin tensar. Un límite en el apoyo se cumple en el peor de los vanos, con la misma tensión horizontal en todos.
+- `follow_loads` alterna descenso y correcciones completas (sección 4).
+- `passes_critical`: si hay un punto límite o una bifurcación antes del factor siguiente. No contesta si el arco no llega.
+- Una red sin nudos libres es válida: cables sueltos entre apoyos.
+
+Un `force` de la entrada es la fuerza en la forma de referencia: la dada, o la que halla `form`. Así, una forma hallada con fuerzas constantes y luego cortada queda en equilibrio con las mismas cargas. El peso no entra en la búsqueda de forma, pero sí en el corte de los cables.
+
+Comprobaciones por la interfaz pública, en `crates/engine-api/tests/cable_network.rs` y `power_lines.rs`: von Mises exacta con los tres controles (carga a 1e-6, límites a 1e-7) y con el salto detectado; bifurcación en `l³ = L z²` y caminos simétricos; cable plegado y barra pretensada con temperatura y asiento, a mano; nudo de densidad de fuerzas a mano, relajación en equilibrio, y casos que no mueven la forma; catenaria elástica nivelada en forma cerrada en tres estados (1e-8 m en la cuerda); peso total y tiro de cada lado en las torres. En kN y m salen los mismos valores.

@@ -1,0 +1,192 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "powerLines",
+      "options": {
+        "conductors": [
+          {
+            "id": "drake",
+            "ea": 32000000,
+            "weight": 15.97,
+            "diameter": 0.02814,
+            "expansion": 1.89e-05,
+            "strength": 140000
+          }
+        ],
+        "weathers": [
+          {
+            "id": "calm",
+            "temperature": 15
+          },
+          {
+            "id": "hot",
+            "temperature": 75,
+            "permanent_strain": 0.0002
+          },
+          {
+            "id": "windy",
+            "temperature": -5,
+            "wind_pressure": 350
+          },
+          {
+            "id": "icy",
+            "temperature": -5,
+            "wind_pressure": 350,
+            "ice_thickness": 0.015,
+            "ice_weight": 8950
+          }
+        ],
+        "lines": [
+          {
+            "id": "valley",
+            "conductor": "drake",
+            "towers": [
+              {
+                "id": "T1",
+                "position": [
+                  0,
+                  0,
+                  20
+                ]
+              },
+              {
+                "id": "T2",
+                "position": [
+                  260,
+                  8,
+                  45
+                ],
+                "string": {
+                  "length": 2,
+                  "weight": 900,
+                  "wind_area": 0.4
+                }
+              },
+              {
+                "id": "T3",
+                "position": [
+                  540,
+                  10,
+                  53
+                ],
+                "string": {
+                  "length": 2,
+                  "weight": 900,
+                  "wind_area": 0.4
+                }
+              },
+              {
+                "id": "T4",
+                "position": [
+                  700,
+                  6,
+                  60
+                ]
+              },
+              {
+                "id": "T5",
+                "position": [
+                  1020,
+                  -90,
+                  55
+                ]
+              }
+            ],
+            "stringing": {
+              "weather": "calm",
+              "limits": [
+                {
+                  "weather": "calm",
+                  "tension": 28000
+                },
+                {
+                  "weather": "icy",
+                  "support_tension": 70000
+                }
+              ]
+            },
+            "states": [
+              {
+                "id": "every day",
+                "weather": "calm"
+              },
+              {
+                "id": "hot",
+                "weather": "hot"
+              },
+              {
+                "id": "ice in one span",
+                "weather": "windy",
+                "spans": [
+                  {
+                    "tower": "T2",
+                    "weather": "icy"
+                  }
+                ]
+              },
+              {
+                "id": "broken",
+                "weather": "calm",
+                "spans": [
+                  {
+                    "tower": "T1",
+                    "broken": true
+                  }
+                ]
+              }
+            ],
+            "curve_points": 3
+          },
+          {
+            "id": "tap",
+            "conductor": "drake",
+            "towers": [
+              {
+                "id": "A",
+                "position": [
+                  0,
+                  0,
+                  10
+                ]
+              },
+              {
+                "id": "B",
+                "position": [
+                  300,
+                  0,
+                  22
+                ]
+              }
+            ],
+            "stringing": {
+              "weather": "calm",
+              "tension": 28000
+            },
+            "states": [
+              {
+                "id": "hot",
+                "weather": "hot"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

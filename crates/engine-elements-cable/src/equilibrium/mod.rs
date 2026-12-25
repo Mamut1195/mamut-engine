@@ -17,18 +17,23 @@
 //! Under load control, complete corrections are tried first. If the tangent stops being positive
 //! definite or they do not converge, it starts again descending the potential energy: a multiple
 //! of the identity makes the tangent positive definite, and each correction is stretched or cut
-//! until the unbalanced forces hardly work on it. So it also starts from shapes without
+//! until the unbalanced forces hardly work on it. From time to time the complete corrections are
+//! tried again from there. So it also starts from shapes without
 //! stiffness, such as a flat net, and passes a limit. Convergence is quadratic at the end.
 //! The other two controls use the exact tangent, since their states may be unstable.
 //!
 //! # Limits
 //! Static and elastic: past a limit, load control says where the structure may rest, not how it
-//! moves, and it does not warn that it has jumped; [`follow_arc`] gives the limits. Two eigenvalues that cross zero in opposite senses within one step are not noticed.
+//! moves, and it does not warn that it has jumped; [`passes_critical`] tells it afterwards, and
+//! [`follow_arc`] gives the limits. Two eigenvalues that cross zero in opposite senses within one
+//! step are not noticed.
 mod correct;
 mod critical;
+mod passed;
 mod path;
 
 pub use critical::{Critical, CriticalKind};
+pub use passed::passes_critical;
 pub use path::{
     follow_arc, follow_displacement, follow_loads, ArcLength, DisplacementTargets, Path, Start,
 };
