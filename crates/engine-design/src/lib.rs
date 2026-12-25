@@ -14,12 +14,14 @@
 //! strength of deep parts, such as low walls, as a truss. [`slab`] gives the bars that a slab
 //! needs for its moments and torsion. [`punching`] gives the control perimeter of a column in a
 //! slab or footing and the punching shear stress on it. [`steel`] gives the properties, the
-//! buckling, and the strength of thin-walled steel members.
+//! buckling, and the strength of thin-walled steel members. [`masonry`] gives the strength and
+//! stiffness of masonry walls and infills, in their plane and out of it.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
 
 pub mod capacity;
+pub mod masonry;
 pub mod member;
 pub mod punching;
 pub mod section;
