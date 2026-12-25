@@ -51,6 +51,12 @@ fn displacement(scale: f64) -> Vec<f64> {
 #[test]
 fn it_starts_as_the_elastic_shell_and_its_tangent_is_the_derivative_of_its_force() {
     let shell = ReinforcedShell::new(section(), Some([1.0, 0.0, 0.2])).unwrap();
+    for shell in [shell.clone(), shell.with_second_order()] {
+        check(&shell);
+    }
+}
+
+fn check(shell: &ReinforcedShell) {
     let params = ElementParams::default();
     let ctx = ElementCtx {
         dim: Dim::D3,

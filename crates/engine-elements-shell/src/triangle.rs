@@ -1,6 +1,7 @@
 //! The three-node shell. Side k goes from node k to the next one.
 mod loads;
 mod plane;
+mod second_order;
 mod strain;
 
 use crate::{

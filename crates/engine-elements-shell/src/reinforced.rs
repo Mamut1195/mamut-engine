@@ -7,27 +7,23 @@
 //! direction, perfectly bonded. Transverse shear and the tie of the normal rotation stay
 //! elastic: it does not see punching or the shear failure of a slab.
 //!
+//! [`ReinforcedShell::with_second_order`] adds the work of the membrane forces on the slopes,
+//! as [`crate::second_order`] tells.
+//!
 //! Derivation in `provenance/ENG-ELM-018.md`.
-use crate::geometry::{Geometry, GAUSS};
-use crate::matrices::{dot, solve, Matrix, Modes, Rows, Vector};
+use crate::geometry::GAUSS;
+use crate::quad::{Point, PointSection, Quad};
 use crate::section::{AreaMass, Section, Stiffness};
-use crate::{finite, invalid, size, spread, Shell};
+use crate::{finite, invalid, Shell};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad, SurfacePoint,
     UniaxialLaw,
 };
 use engine_core::math;
-use engine_core::{ContractId, Dof, EResult, EngineError, Real};
+use engine_core::{ContractId, Dof, EResult, Real};
 use engine_laws::plane::{CrackedConcrete, CrackedConcreteParams};
 use engine_linalg::DMat;
 use std::sync::Arc;
-
-/// Iterations of the internal modes of one element.
-const MAX_ITERATIONS: usize = 100;
-/// Changes of length of one correction of them.
-const MAX_CUTS: usize = 8;
-/// Unbalanced force of the modes over the sum of what balances.
-const TOLERANCE: Real = 1e-10;
 
 /// Bars at one height, smeared along the width.
 #[derive(Clone)]
@@ -73,29 +69,27 @@ pub struct Strains {
 pub struct ReinforcedShell {
     section: ReinforcedSection,
     at_rest: Shell,
+    second_order: bool,
 }
 
-/// Resultants `[N, M]` and tangent at a point.
-struct Point {
-    force: [Real; 6],
-    tangent: [[Real; 6]; 6],
+/// The section, with the concrete for the size of one element.
+struct Own<'a> {
+    section: &'a ReinforcedSection,
+    concrete: CrackedConcrete,
 }
 
-/// The four Gauss points for some amplitudes of the internal modes.
-#[derive(Default)]
-struct Balance {
-    stresses: [[Real; 9]; 4],
-    tangents: [[[Real; 9]; 9]; 4],
-    /// Stiffness of the modes.
-    internal: [[Real; 4]; 4],
-    /// Unbalanced force of the modes, and the sum of what balances.
-    left: Modes,
-    scale: Real,
-}
-
-impl Balance {
-    fn settled(&self) -> bool {
-        self.left.iter().all(|v| v.abs() <= TOLERANCE * self.scale)
+impl PointSection for Own<'_> {
+    fn state_len(&self) -> usize {
+        self.section.state_len()
+    }
+    fn respond(
+        &self,
+        strain: &[Real; 6],
+        committed: &[Real],
+        trial: &mut [Real],
+    ) -> EResult<Point> {
+        self.section
+            .respond(&self.concrete, strain, committed, trial)
     }
 }
 
@@ -148,7 +142,18 @@ impl ReinforcedShell {
             shear: [[shear, 0.0], [0.0, shear]],
         };
         let at_rest = Shell::with_section(Section::from_stiffness(&stiffness, mass)?, axis)?;
-        Ok(Self { section, at_rest })
+        Ok(Self {
+            section,
+            at_rest,
+            second_order: false,
+        })
+    }
+
+    /// Counts the work of the membrane forces on the slopes: P-Delta with moderate rotations.
+    #[must_use]
+    pub fn with_second_order(mut self) -> Self {
+        self.second_order = true;
+        self
     }
 
     /// The same shell without cracks or yielding, for its mass and its loads.
@@ -156,26 +161,21 @@ impl ReinforcedShell {
         &self.at_rest
     }
 
-    fn concrete(&self, g: &Geometry) -> EResult<CrackedConcrete> {
+    /// The element at its nodes.
+    fn quad(&self, ctx: &ElementCtx<'_>) -> EResult<Quad<'_, Own<'_>>> {
+        let g = self.at_rest.geometry(ctx)?;
         let area: Real = g.gauss().iter().map(|p| p.area).sum();
-        CrackedConcrete::new(
+        let concrete = CrackedConcrete::new(
             self.section.concrete,
             self.section.crushing_length,
             math::sqrt(area),
-        )
-    }
-
-    /// Strain `[ε, κ, γ, θz]` of a point.
-    fn strain(rows: &Rows, u: &Vector, modes: &Modes) -> [Real; 9] {
-        std::array::from_fn(|i| dot(&rows.nodal[i], u) + dot(&rows.modes[i], modes))
-    }
-
-    fn split<'a>(&self, committed: &'a [Real]) -> EResult<(&'a [Real], Modes)> {
-        size(committed, self.state_len())?;
-        let (points, modes) = committed.split_at(4 * self.section.state_len());
-        let mut start = [0.0; 4];
-        start.copy_from_slice(modes);
-        Ok((points, start))
+        )?;
+        let section = Own {
+            section: &self.section,
+            concrete,
+        };
+        let moduli = &self.at_rest.section.moduli;
+        Ok(Quad::new(g, section, moduli, self.second_order))
     }
 
     /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]` at the center and the corners, as
@@ -186,26 +186,7 @@ impl ReinforcedShell {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<Vec<SurfacePoint>> {
-        size(u_e, 24)?;
-        let g = self.at_rest.geometry(ctx)?;
-        let concrete = self.concrete(&g)?;
-        let u = g.local_vector(u_e);
-        let (histories, modes) = self.split(committed)?;
-        let width = self.section.state_len();
-        let mut trial = vec![0.0; width];
-        let mut sampled = [[0.0; 8]; 4];
-        for (i, rows) in Rows::of(&g).iter().enumerate() {
-            let strain = Self::strain(rows, &u, &modes);
-            let mut own = [0.0; 6];
-            own.copy_from_slice(&strain[..6]);
-            let history = &histories[i * width..][..width];
-            let point = self.section.respond(&concrete, &own, history, &mut trial)?;
-            sampled[i][..6].copy_from_slice(&point.force);
-            for a in 0..2 {
-                sampled[i][6 + a] = self.at_rest.section.moduli[6 + a][6 + a] * strain[6 + a];
-            }
-        }
-        spread(&sampled)
+        self.quad(ctx)?.recover(u_e, committed)
     }
 
     /// Strains now, among the points of the element and its strips.
@@ -215,10 +196,7 @@ impl ReinforcedShell {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<Strains> {
-        size(u_e, 24)?;
-        let g = self.at_rest.geometry(ctx)?;
-        let u = g.local_vector(u_e);
-        let (_, modes) = self.split(committed)?;
+        let points = self.quad(ctx)?.strains(u_e, committed)?;
         let none = [Real::INFINITY, Real::NEG_INFINITY];
         let mut out = Strains {
             concrete: none,
@@ -227,8 +205,7 @@ impl ReinforcedShell {
         let widen = |range: &mut [Real; 2], low: Real, high: Real| {
             *range = [range[0].min(low), range[1].max(high)];
         };
-        for rows in Rows::of(&g) {
-            let strain = Self::strain(&rows, &u, &modes);
+        for strain in points {
             for z in self.section.heights() {
                 let [x, y, xy] = [0, 1, 2].map(|i| strain[i] + z * strain[3 + i]);
                 let radius = math::hypot(0.5 * (x - y), 0.5 * xy);
@@ -358,155 +335,7 @@ impl Element for ReinforcedShell {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<ElementResponse> {
-        size(u_e, 24)?;
-        let g = self.at_rest.geometry(ctx)?;
-        let concrete = self.concrete(&g)?;
-        let u = g.local_vector(u_e);
-        let (histories, mut modes) = self.split(committed)?;
-        let width = self.section.state_len();
-        let moduli = &self.at_rest.section.moduli;
-        let gauss = g.gauss();
-        let rows = Rows::of(&g);
-        let mut trial = vec![0.0; self.state_len()];
-        let pull = |stress: &[Real; 9], rows: &Rows, m: usize| -> Real {
-            (0..9).map(|i| rows.modes[i][m] * stress[i]).sum()
-        };
-        let rest = |out: &mut [[Real; 4]; 4], d: &[[Real; 9]; 9], rows: &Rows, area: Real| {
-            for (m, line) in out.iter_mut().enumerate() {
-                for (n, sum) in line.iter_mut().enumerate() {
-                    for (left, d) in rows.modes.iter().zip(d) {
-                        for (right, d) in rows.modes.iter().zip(d) {
-                            *sum += area * left[m] * d * right[n];
-                        }
-                    }
-                }
-            }
-        };
-        let mut steady = [[0.0; 4]; 4];
-        for (p, rows) in gauss.iter().zip(&rows) {
-            rest(&mut steady, moduli, rows, p.area);
-        }
-        let mut balance = |modes: &Modes| -> EResult<Balance> {
-            let mut out = Balance::default();
-            for (i, (p, rows)) in gauss.iter().zip(&rows).enumerate() {
-                let strain = Self::strain(rows, &u, modes);
-                let mut own = [0.0; 6];
-                own.copy_from_slice(&strain[..6]);
-                let history = &histories[i * width..][..width];
-                let trial = &mut trial[i * width..][..width];
-                let point = self.section.respond(&concrete, &own, history, trial)?;
-                let (stress, tangent) = (&mut out.stresses[i], &mut out.tangents[i]);
-                stress[..6].copy_from_slice(&point.force);
-                for (row, own) in tangent.iter_mut().zip(&point.tangent) {
-                    row[..6].copy_from_slice(own);
-                }
-                for k in 6..9 {
-                    tangent[k][k] = moduli[k][k];
-                    stress[k] = moduli[k][k] * strain[k];
-                }
-                for (m, sum) in out.left.iter_mut().enumerate() {
-                    *sum -= p.area * pull(stress, rows, m);
-                    let parts = (0..9).map(|k| (rows.modes[k][m] * stress[k]).abs());
-                    out.scale += p.area * parts.sum::<Real>();
-                }
-                rest(&mut out.internal, tangent, rows, p.area);
-            }
-            finite(&out.left)?;
-            Ok(out)
-        };
-        let mut found = balance(&modes)?;
-        let mut iteration = 0;
-        while !found.settled() {
-            iteration += 1;
-            if iteration > MAX_ITERATIONS {
-                return Err(EngineError::new(
-                    "ENG-E-0007",
-                    "Reinforced shell: its internal modes do not balance; use smaller steps.",
-                ));
-            }
-            let right = found.left.map(|v| [v]);
-            let change = match solve(found.internal, right) {
-                Ok(change) => change,
-                Err(_) => solve(steady, right)?,
-            };
-            let change = change.map(|row| row[0]);
-            // The work of the unbalanced force along the correction must fall: where cracks
-            // close or open it is cut to where that work vanishes.
-            let work = dot(&found.left, &change);
-            let start = modes;
-            let mut part = 1.0;
-            for _ in 0..MAX_CUTS {
-                modes = std::array::from_fn(|m| start[m] + part * change[m]);
-                found = balance(&modes)?;
-                let after = dot(&found.left, &change);
-                if after >= -0.5 * work || found.settled() {
-                    break;
-                }
-                part *= (work / (work - after)).clamp(0.1, 0.9);
-            }
-        }
-        let Balance {
-            stresses,
-            tangents,
-            internal,
-            ..
-        } = found;
-        trial[4 * width..].copy_from_slice(&modes);
-
-        let mut force = [0.0; 24];
-        let mut stiffness: Matrix = [[0.0; 24]; 24];
-        let mut coupling = [[0.0; 24]; 4];
-        for (((p, rows), stress), d) in gauss.iter().zip(&rows).zip(&stresses).zip(&tangents) {
-            let db: [Vector; 9] = std::array::from_fn(|i| {
-                std::array::from_fn(|k| (0..9).map(|j| d[i][j] * rows.nodal[j][k]).sum())
-            });
-            for i in 0..9 {
-                for (a, target) in stiffness.iter_mut().enumerate() {
-                    let left = rows.nodal[i][a] * p.area;
-                    if left != 0.0 {
-                        force[a] += left * stress[i];
-                        for (sum, right) in target.iter_mut().zip(&db[i]).take(a + 1) {
-                            *sum += left * right;
-                        }
-                    }
-                }
-                for (m, line) in coupling.iter_mut().enumerate() {
-                    let left = rows.modes[i][m] * p.area;
-                    for (sum, right) in line.iter_mut().zip(&db[i]) {
-                        *sum += left * right;
-                    }
-                }
-            }
-        }
-        // Where the concrete softens, the modes keep some of their stiffness at rest.
-        let mut follow = solve(internal, coupling);
-        for share in [1e-3, 1e-2, 0.1, 1.0, 10.0] {
-            if follow.is_ok() {
-                break;
-            }
-            let mut held = internal;
-            for (row, steady) in held.iter_mut().zip(&steady) {
-                for (v, s) in row.iter_mut().zip(steady) {
-                    *v += share * s;
-                }
-            }
-            follow = solve(held, coupling);
-        }
-        let follow = follow?;
-        for i in 0..24 {
-            for j in 0..=i {
-                let less: Real = (0..4).map(|m| coupling[m][i] * follow[m][j]).sum();
-                stiffness[i][j] -= less;
-                stiffness[j][i] = stiffness[i][j];
-            }
-        }
-        let force = g.global_vector(&force).to_vec();
-        finite(&force)?;
-        Ok(ElementResponse {
-            internal_force: force,
-            tangent: Shell::matrix(&g.global_matrix(&stiffness))?,
-            trial_state: trial,
-        })
+        self.quad(ctx)?.respond(u_e, committed)
     }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
         self.at_rest.mass(ctx, kind)
@@ -514,7 +343,7 @@ impl Element for ReinforcedShell {
     fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
         self.at_rest.self_weight(acceleration)
     }
-    /// It has none: displacements are small.
+    /// With second order it is part of the tangent; otherwise displacements are small.
     fn geometric_stiffness(
         &self,
         _ctx: &ElementCtx<'_>,

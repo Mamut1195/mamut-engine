@@ -148,6 +148,17 @@ impl Strains {
         out
     }
 
+    /// Mean membrane forces for unit displacements.
+    pub fn mean_forces(&self) -> [Vector; 3] {
+        std::array::from_fn(|i| {
+            let mut out = [0.0; 18];
+            for (row, modulus) in self.mean.iter().zip(&self.moduli[i]) {
+                add(&mut out, row, *modulus);
+            }
+            out
+        })
+    }
+
     /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]` at a point.
     pub fn resultants(&self, h: [Real; 3], u: &Vector) -> [Real; 8] {
         let strain = self.rows(h, 1.0).map(|row| dot(&row, u));

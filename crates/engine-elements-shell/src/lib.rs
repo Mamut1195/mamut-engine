@@ -14,7 +14,8 @@
 //! `with_section` takes any [`section`]: orthotropic, made of plies, or ribbed.
 //! [`ShellElement`] adds temperature and loads that change inside an element, and [`soil`]
 //! the ground under a slab. [`reinforced::ReinforcedShell`] is the four-node one with concrete
-//! that cracks and crushes and bars that yield. Derivations in `provenance/ENG-ELM-008.md`,
+//! that cracks and crushes and bars that yield, and [`second_order::SecondOrderSlab`] is an
+//! elastic one whose membrane forces act on its deformed shape. Derivations in `provenance/ENG-ELM-008.md`,
 //! `provenance/ENG-ELM-012.md`, and `provenance/ENG-ELM-015.md`.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -22,7 +23,9 @@
 mod geometry;
 mod loads;
 mod matrices;
+mod quad;
 pub mod reinforced;
+pub mod second_order;
 pub mod section;
 mod slab;
 pub mod soil;

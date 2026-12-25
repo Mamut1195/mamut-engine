@@ -12,6 +12,7 @@ pub(crate) type Matrix = [Vector; 24];
 pub(crate) type Modes = [Real; 4];
 
 /// Rows of one point: 3 membrane, 3 bending, 2 shear, and the normal rotation.
+#[derive(Clone)]
 pub(crate) struct Rows {
     pub nodal: [Vector; 9],
     /// Membrane rows and normal rotation of the incompatible modes.
@@ -51,7 +52,7 @@ fn side_shear(g: &Geometry, natural: [Real; 2], direction: usize) -> Vector {
 ///
 /// With the Jacobian of the center they integrate to zero, so a constant strain does no
 /// work on these modes: the patch test holds for any quadrilateral.
-fn mode_gradients(p: &Point, center: &Point) -> [[Real; 2]; 2] {
+pub(crate) fn mode_gradients(p: &Point, center: &Point) -> [[Real; 2]; 2] {
     let ratio = center.area / p.area;
     let slopes = p.natural.map(|x| -2.0 * x);
     std::array::from_fn(|m| center.inverse.map(|row| ratio * row[m] * slopes[m]))
