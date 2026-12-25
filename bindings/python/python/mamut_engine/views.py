@@ -1564,6 +1564,12 @@ class ConcreteCapacityShear(_View[ResultConcrete_capacity_shear]):
         return self._value(start, "moment"), self._value(end, "moment")
 
     @property
+    def torsion(self) -> float | None:
+        """Torsión del análisis en ese punto; None si la fila no la cuenta."""
+        found = self.data.get("torsion")
+        return None if found is None else self._value(found, "moment")
+
+    @property
     def loads(self) -> float:
         """Cortante de las cargas de la fila, como si estuviera biapoyada."""
         return self._value(self.data["loads"], "force")

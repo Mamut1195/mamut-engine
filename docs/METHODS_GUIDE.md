@@ -530,8 +530,10 @@ coupling beam or a wall made of shells, a band of a slab, or a beam together wit
 the strip has two stations: before and after the loads and supports at its nodes.
 
 The forces are in equilibrium with the loads for any mesh, unlike the stresses of the shells added
-by hand. Cut at lines of nodes: a plane between nodes leaves out the loads between it and them. Only
-the members and shells of the list count, so it needs all those of its width.
+by hand. A plane between nodes also counts the loads along members and over shells beyond it. Those
+along the side of a shell, or that change inside it, act at its nodes, and in `nonlinearStatic` all the
+loads of an element do: there, cut at lines of nodes. Only the members and shells of the list count, so it
+needs all those of its width.
 Example: [strips](../crates/engine-api/fixtures/input/valid/strips.json).
 Derivation: [ENG-ANL-014](../provenance/ENG-ANL-014.md).
 
@@ -913,7 +915,8 @@ beyond the buckling load ends the run with `ENG-E-0007` and the name of the memb
 It integrates the mean curvature of the sections that `members` give to each stretch, which need
 `service.curvature`. `reference` is the line between both ends, or the tangent at the `start` or at
 the `end` of a cantilever. For a long load, give the concrete a `service_modulus` reduced by creep.
-It adds no shear deformation, and it does not remember cracks from a larger load before.
+`shear_stiffness`, `G·As` along local y and z, N, adds the deformation by shear, with one value for the
+whole beam; without it, there is none. The deflection does not remember cracks from a larger load before.
 
 **Capacity design.** A frame survives an earthquake if its beams yield in bending before anything
 breaks in shear. The forces of the analysis do not say it, because the hinges set them. Give the
@@ -947,7 +950,9 @@ that amplify it instead.
 - With `shear_strength`, a joint also has its horizontal shear: the chords of the beams that yield
   less the shear of the columns, bent to zero moment at the middle of each one.
 - Use one member per storey for the columns of a joint: its height is that of the member.
-- Neither includes torsion. A `capacity_shears` entry rejects a response spectrum; use the
+- `torsion = true` in `capacity_shears` adds the torsion of the analysis at each place to the shear, with
+  stirrups, struts, and the strength without them. Its sections need to resist it. Without `torsion`, and in
+  `joints`, it is not compared. A `capacity_shears` entry rejects a response spectrum; use the
   combinations of `linearStatic`. `joints` accepts it, with the worst axial force of each member.
 - Options of a section are chosen with the forces of `strength` in `members`, not with these.
 
@@ -2143,7 +2148,8 @@ strength = ["dead", "wind"]
 service = ["dead"]
 piles = [{ head = "h", section = "pile" }]
 cuts = [{ cut = "x", section = "cap", shear_distance = 0.4 }]
-ties = { area = 1.2e-3, strength = 315e6 }
+ties = { area = 1.2e-3, strength = 315e6, anchorage = { available = 0.45, needed = 0.6 } }
+struts = { strut_stress = 12e6, pile_stress = 14e6, column_stress = 18e6, tie_height = 0.15 }
 [[analysis.groups.concrete.punching]]
 column = "C"
 punching = { corners = "square", moment_shares = [0.4, 0.4], perimeters = [{ distance = 0.4, depth = 0.8, strength = 1.2e6 }] }
@@ -2154,7 +2160,13 @@ punching = { corners = "square", moment_shares = [0.4, 0.4], perimeters = [{ dis
 | `piles` | The section of the piles of a head: axial force, both moments, shear, and torsion. Its y goes along plane 1 of the pile, and its z along plane 2 |
 | `cuts` | A section of the cap, per metre. The y of the strip goes along the cut, and its z up. `shear_distance` moves where the shear is compared toward the `normal` |
 | `punching` | Perimeters around a `column` or a `pile` with a `shape`, less what the piles and the weight take inside |
-| `ties` | The largest tension of `struts` against `area` times `strength` |
+| `ties` | The largest tension of `struts` against `area` times `strength`. With `anchorage`, also against the part of it that the length beyond the node of the pile, `available` over `needed`, holds |
+| `struts` | The compression of each strut at its pile and at the column, and the pressure of the piles and of the column, against the stresses that are given |
+
+At a pile, a strut has the area that the pile and `tie_height`, the height of concrete that the ties
+grip, show in its direction. At the column, it has its part of the column by load; with moments, only the
+part of the column centered on the resultant presses. Without `demand` in the results, the resultant is out
+of the column. `strut_stress` rejects the cases of a spectrum, whose reactions do not act together.
 
 With the curves of a pile, its section is compared all along it; with stiffnesses from numbers, only at
 the head, because nothing is known of the moment below. The shaft takes the axial force little by

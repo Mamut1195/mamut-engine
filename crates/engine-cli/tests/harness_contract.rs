@@ -372,6 +372,7 @@ fn stdin_model_outcomes_preserve_exit_table_and_deterministic_streams() {
     let program = value(PROGRAM.as_bytes());
     let mut warning = value(INPUT.as_bytes());
     warning["combinations"] = json!([{"id":"scaled","terms":[{"case":"D","factor":2.0}]}]);
+    warning["model"]["prescribed"] = json!([{"node":1,"dof":"Uy","value":-0.01}]);
     for (op, warning_code) in program["operations"].as_array().unwrap()[..2]
         .iter()
         .zip([1, 0])

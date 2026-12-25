@@ -172,12 +172,10 @@ pub(crate) fn combinations(context: MethodContext<'_>) -> Result<(), Failure> {
         );
         cancel.check()?;
         added?;
-        if combined
-            .results
-            .nodes
-            .iter()
-            .any(|n| n.prescribed_displacements.iter().any(Option::is_some))
-        {
+        if combined.results.nodes.iter().any(|n| {
+            let mut prescribed = n.prescribed_displacements.iter().flatten();
+            prescribed.any(|v| *v != 0.0)
+        }) {
             let mut warning = diagnostic("API-W-COMBINED-PRESCRIBED", "warning", format!("#85: combination {}: prescribed displacements = sum of factor·δ; a single settlement is weighted by its factor. Repeated settlements are rejected.", combination.id));
             warning
                 .entities

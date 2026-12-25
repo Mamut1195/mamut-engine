@@ -327,3 +327,45 @@ fn what_is_missing_is_named() {
     });
     assert!(found.contains("member 5 from x/L 0.5 to 1"), "{found}");
 }
+
+/// The torsion of the analysis takes its part of the strength, only if the row asks for it.
+#[test]
+fn torsion_adds_to_the_shear_of_the_hinges() {
+    let solve = |torsion: Value, plain: Value| {
+        let mut design = design();
+        for section in design["sections"].as_array_mut().unwrap() {
+            section["shear"] = json!({"plain": plain});
+        }
+        design["capacity_shears"] = json!([{"id": "right", "members": [4, 5], "axis": "y",
+            "strength": ["twisted"]}]);
+        if !torsion.is_null() {
+            design["capacity_shears"][0]["torsion"] = torsion;
+        }
+        let mut s = frame(true);
+        s.node_load("twist", 5, [0.0, 0.0, 0.0, 60e3, 0.0, 0.0]);
+        s.combination("twisted", &[("dead", 1.0), ("twist", -1.0)]);
+        s.concrete_design(design);
+        s.static_linear()
+    };
+    let both = json!({"y": 3e5, "z": 4e5, "torsion": 2e5});
+    let without = solve(Value::Null, both.clone()).unwrap();
+    let without = without.concrete_capacity_shears[0].clone();
+    assert_eq!(without.torsion, None);
+    close(without.utilization, without.shear.abs() / 4e5);
+    let results = solve(json!(true), both).unwrap();
+    let row = &results.concrete_capacity_shears[0];
+    let member = results.combination("twisted").unwrap().member(row.member);
+    let member = member.unwrap();
+    let mut there = member.stations.iter();
+    let there = there.find(|s| s.position == row.position).unwrap();
+    let torsion = there.forces[3];
+    assert!(torsion.abs() > 10e3, "{torsion}");
+    close(row.torsion.unwrap(), torsion);
+    close(row.utilization, row.shear.abs() / 4e5 + torsion.abs() / 2e5);
+    assert!(row.utilization > without.utilization);
+    let fault = format!(
+        "{:?}",
+        solve(json!(true), json!({"y": 3e5, "z": 4e5})).unwrap_err()
+    );
+    assert!(fault.contains("resists torsion"), "{fault}");
+}

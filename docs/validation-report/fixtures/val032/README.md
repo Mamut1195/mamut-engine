@@ -242,6 +242,10 @@ no demuestra convergencia ni valida las fuerzas recuperadas de barra.
 | E4-modal | API-W-DIAPHRAGM-RECOVERY (#84) | El control simétrico también tiene diafragmas XY; recuperación sin cobertura. Entrega modos y participación; la recuperación de esfuerzos/reacciones sigue bajo aviso #84. |
 | E5-combinaciones | API-W-DIAPHRAGM-RECOVERY (#84) | Casos y combinaciones con diafragmas XY; recuperación sin cobertura. Todas las fuerzas/momentos de barra, también combinaciones/envolventes, son diagnóstico con tolerancia null; desplazamientos/reacciones conservan sus criterios pendientes. |
 
+**Desde MAM-1055, #85 solo avisa si hay un asentamiento**, y las diez
+combinaciones de E5 y E5b ya no lo hacen: sus prescritos son cero. La tabla
+siguiente conserva los avisos de la verificación r3.
+
 **#85 = `API-W-COMBINED-PRESCRIBED`**, causa literal para cada id:
 «#85: combinación [id]: prescritos = suma factor·δ; un asentamiento único se
 pondera por su factor. Asentamientos repetidos se rechazan.» En E5 y E5b solo

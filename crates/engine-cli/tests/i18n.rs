@@ -96,6 +96,7 @@ fn valid_run_and_manifest_with_a_real_warning_are_language_independent() {
     // in phase 1; the unit test separately proves all message text is excluded.
     let mut input: Value = serde_json::from_str(VALID).unwrap();
     input["combinations"] = json!([{"id":"scaled","terms":[{"case":"D","factor":2.0}]}]);
+    input["model"]["prescribed"] = json!([{"node":1,"dof":"Uy","value":-0.01}]);
     let input = input.to_string();
     let default = invoke(&["run", "--input", "-"], &input, None);
     assert_eq!(default.status.code(), Some(1));

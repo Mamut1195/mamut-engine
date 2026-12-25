@@ -456,3 +456,108 @@ fn a_group_turns_only_in_the_plan() {
     let fault = s.static_linear().unwrap_err().to_string();
     assert!(fault.contains("horizontal direction"), "{fault}");
 }
+
+/// A cut between nodes has the loads beyond it: the same as the diagram of the member, with
+/// every type of load, on a skew member with rigid arms.
+#[test]
+fn a_cut_between_nodes_counts_the_loads_along_a_member() {
+    let mut s = Structure::space();
+    s.material("c", &[("E", 25e9), ("G", 1e10)]);
+    s.section("b", &[("A", 0.2), ("J", 4e-3), ("Iy", 5e-3), ("Iz", 3e-3)]);
+    let end = [3.0, 4.0, 2.0];
+    s.node(1, [0.0; 3]).node(2, end);
+    s.member(1, [1, 2], "b", "c");
+    s.support(1, &ALL).support(2, &[Dof::Ux, Dof::Uy, Dof::Uz]);
+    s.uniform_load("w", 1, [2e3, -5e3, -20e3]);
+    s.trapezoidal_load("w", 1, [0.1, 0.6], [0.0, 1e3, -9e3], [4e3, 0.0, 6e3]);
+    s.point_load("w", 1, 0.4, [7e3, 0.0, -11e3, 3e3, -2e3, 5e3]);
+    s.point_load("w", 1, 0.8, [0.0, 5e3, 0.0, 0.0, 0.0, 0.0]);
+    s.strip(
+        "same",
+        &Strip {
+            members: vec![1],
+            to: end,
+            positions: vec![0.0, 0.25, 0.5, 0.75, 1.0],
+            ..Strip::default()
+        },
+    );
+    s.combination("twice", &[("w", -2.0)]);
+    s.allow_experimental();
+    let results = s.static_linear().unwrap();
+    let case = results.case("w").unwrap();
+    let member = case.member(1).unwrap();
+    let combined = results.combination("twice").unwrap();
+    let stations = &case.strip("same").unwrap().stations;
+    assert_eq!(stations.len(), 8);
+    for (i, station) in stations.iter().enumerate() {
+        let mut own = member.stations.iter();
+        let own = own.find(|s| (s.position - station.position).abs() < 1e-9);
+        let twice = combined.strip("same").unwrap().stations[i].forces;
+        for (k, value) in station.forces.iter().enumerate() {
+            near(*value, own.unwrap().forces[k], 1e5);
+            near(twice[k], -2.0 * value, 1e5);
+        }
+    }
+}
+
+/// Cantilever wall of one column of shells under wind, its weight, and water, cut between
+/// nodes.
+#[test]
+fn a_cut_between_nodes_counts_the_loads_on_shells() {
+    let mut s = Structure::space();
+    s.material("c", &[("E", 25e9), ("G", 1e10)]);
+    let turn = Turn(0.6);
+    let mesh = Mesh {
+        corner: [0.0; 3],
+        along: [1.0, 0.0, 0.0],
+        first: 1,
+        counts: [2, 4],
+        size: [0.8, 1.0],
+    };
+    let shells: Vec<_> = mesh.build(&mut s, turn, |_, _| false);
+    let shells: Vec<_> = shells.into_iter().map(|(id, _)| id).collect();
+    for i in 0..=2 {
+        s.support(mesh.node(i, 0), &ALL);
+    }
+    let across = turn.of([0.0, 1.0, 0.0]);
+    for id in &shells {
+        s.surface_load("wind", *id, [600.0 * across[0], 600.0 * across[1], -5e3]);
+    }
+    s.pressure_load("water", &shells, 4.0, 1e4, 0.0);
+    let base = turn.of([0.8, 0.0, 0.0]);
+    s.strip(
+        "wall",
+        &Strip {
+            shells,
+            from: base,
+            to: [base[0], base[1], 4.0],
+            orientation: Some(across),
+            positions: vec![0.1, 0.6],
+            ..Strip::default()
+        },
+    );
+    s.allow_experimental();
+    let results = s.static_linear().unwrap();
+    for (name, station) in [("wind", 0), ("wind", 2), ("water", 0), ("water", 2)] {
+        let stations = &results.case(name).unwrap().strip("wall").unwrap().stations;
+        let [before, after] = [stations[station].forces, stations[station + 1].forces];
+        let above = 4.0 * (1.0 - stations[station].position);
+        let width = 1.6;
+        let (axial, shear, moment) = if name == "wind" {
+            let shear = 600.0 * width * above;
+            (-5e3 * width * above, shear, shear * above / 2.0)
+        } else {
+            let shear = 1e4 * width * above * above / 2.0;
+            (0.0, shear, shear * above / 3.0)
+        };
+        for found in [before, after] {
+            near(found[0], axial, 1e5);
+            near(found[1], 0.0, 1e5);
+            near(found[2].abs(), shear, 1e5);
+            // My′ = Vz and it is zero at the top.
+            near(found[4], -moment.copysign(found[2]), 1e5);
+            near(found[5], 0.0, 1e5);
+            near(found[3], 0.0, 1e5);
+        }
+    }
+}

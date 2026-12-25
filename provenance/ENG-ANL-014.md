@@ -21,7 +21,7 @@ El resultado es la fuerza de la parte de más allá sobre la de antes: la cara p
 - Justo antes del plano se suman los nudos que están en él o más allá, de los elementos que tienen alguno antes.
 - Justo después, con signo contrario, los que están en él o antes, de los elementos que tienen alguno más allá.
 
-La diferencia entre los dos son las cargas y apoyos aplicados en los nudos del plano, y lo que entra por los bordes de la banda. En una línea de nudos no se aproxima nada: `a_n` ya descuenta la carga repartida, así que cortante y momento siguen su diagrama exacto. Un plano entre nudos omite las cargas que hay entre él y esos nudos.
+La diferencia entre los dos son las cargas y apoyos aplicados en los nudos del plano, y lo que entra por los bordes de la banda. En una línea de nudos no se aproxima nada: `a_n` ya descuenta la carga repartida, así que cortante y momento siguen su diagrama exacto. Un plano entre nudos cuenta además las cargas que hay más allá de él: [ENG-ANL-023](ENG-ANL-023.md).
 
 ## 2. Ejes
 

@@ -423,6 +423,7 @@ const BEAM_DEFLECTION: &[Field] = &[
     need("members", Integers),
     need("service", Texts),
     may("reference", Text),
+    may("shear_stiffness", Numbers),
 ];
 
 const CAPACITY_SHEAR: &[Field] = &[
@@ -430,6 +431,7 @@ const CAPACITY_SHEAR: &[Field] = &[
     need("members", Integers),
     need("axis", Text),
     need("strength", Texts),
+    may("torsion", Flag),
 ];
 
 const JOINT_DIRECTION: &[Field] = &[
@@ -844,9 +846,22 @@ const PILE_CONCRETE_PUNCHING: &[Field] = &[
     need("punching", Table(SLAB_PUNCHING)),
 ];
 
+const PILE_CONCRETE_TIES_ANCHORAGE: &[Field] = &[
+    need("available", Number),
+    need("needed", Number),
+];
+
 const PILE_CONCRETE_TIES: &[Field] = &[
     need("area", Number),
     need("strength", Number),
+    may("anchorage", Table(PILE_CONCRETE_TIES_ANCHORAGE)),
+];
+
+const PILE_CONCRETE_STRUTS: &[Field] = &[
+    may("strut_stress", Number),
+    may("pile_stress", Number),
+    may("column_stress", Number),
+    may("tie_height", Number),
 ];
 
 const PILE_CONCRETE: &[Field] = &[
@@ -857,6 +872,7 @@ const PILE_CONCRETE: &[Field] = &[
     may("cuts", Tables(PILE_CONCRETE_CUTS)),
     may("punching", Tables(PILE_CONCRETE_PUNCHING)),
     may("ties", Table(PILE_CONCRETE_TIES)),
+    may("struts", Table(PILE_CONCRETE_STRUTS)),
 ];
 
 const PILE_GROUP: &[Field] = &[

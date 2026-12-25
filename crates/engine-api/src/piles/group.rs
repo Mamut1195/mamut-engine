@@ -49,6 +49,9 @@ pub(crate) struct Column {
     shape: Option<Object<Shape>>,
 }
 
+/// Center and shape in plan.
+type Plan = (cap::Point, cap::Shape);
+
 /// Either `diameter`, or `size` with its `angle`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -614,6 +617,19 @@ impl Group {
     fn head_shape(&self, member: &Member) -> EResult<cap::Shape> {
         let head = &self.heads[self.head(member)?].0;
         self.shape(head.shape.as_ref(), &format!("head {}", head.id))
+    }
+
+    /// Center and shape of each pile and of the only column, for the concrete of the struts.
+    pub fn strut_shapes(&self) -> EResult<(Vec<Plan>, Plan)> {
+        let [Object(column)] = self.columns.as_slice() else {
+            return Err(invalid("struts are for a single column."));
+        };
+        let shape = self.shape(column.shape.as_ref(), &format!("column {}", column.id))?;
+        let pile = |Object(member): &Object<Member>| {
+            Ok(([member.at[0], member.at[1]], self.head_shape(member)?))
+        };
+        let piles = self.piles.iter().map(pile).collect::<EResult<_>>()?;
+        Ok((piles, ([column.at[0], column.at[1]], shape)))
     }
 
     /// The cap with its columns and piles, without loads.

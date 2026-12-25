@@ -2795,6 +2795,15 @@ pub struct GroupConcrete {
     /// Between the piles.
     #[serde(default)]
     pub ties: Vec<CapTieUse>,
+    /// The same ties against their anchorage, if it was given.
+    #[serde(default)]
+    pub anchorages: Vec<CapTieUse>,
+    /// The worst end of the strut of each pile, if its strength was given.
+    #[serde(default)]
+    pub struts: Vec<CapStress>,
+    /// Pressure of the piles and of the column, for those with a strength.
+    #[serde(default)]
+    pub nodes: Vec<CapStress>,
     /// Loads that nothing holds, which are not compared.
     #[serde(default)]
     pub unstable: Vec<String>,
@@ -2905,6 +2914,30 @@ pub struct CapTieUse {
     pub resisted: f64,
     /// Demand over strength: up to 1 it resists.
     pub utilization: f64,
+}
+
+/// Largest compression of a strut or a node of a [`PileGroup`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapStress {
+    /// Its pile.
+    #[serde(default)]
+    pub pile: Option<String>,
+    /// Its column, for that node.
+    #[serde(default)]
+    pub column: Option<String>,
+    /// End of the strut: `pile` or `column`.
+    #[serde(default)]
+    pub end: Option<String>,
+    /// Load.
+    pub from: String,
+    /// Stress; none when the resultant leaves the column.
+    #[serde(default)]
+    pub demand: Option<f64>,
+    /// Stress that the concrete resists.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
 }
 
 /// A [`PileGroup`] under one load.
@@ -3342,6 +3375,9 @@ pub struct ConcreteCapacityShear {
     pub loads: f64,
     /// Shear with the hinges.
     pub shear: f64,
+    /// Torsion of the analysis there, if the row counts it.
+    #[serde(default)]
+    pub torsion: Option<f64>,
     /// Share of the stirrups.
     pub stirrups: f64,
     /// Share of the struts.
@@ -3994,7 +4030,11 @@ impl Scale {
             p.stress = self.stress.from_si(p.stress);
             p.resisted = self.stress.from_si(p.resisted);
         }
-        for t in &mut concrete.ties {
+        for s in concrete.struts.iter_mut().chain(&mut concrete.nodes) {
+            s.demand = s.demand.map(|v| self.stress.from_si(v));
+            s.resisted = self.stress.from_si(s.resisted);
+        }
+        for t in concrete.ties.iter_mut().chain(&mut concrete.anchorages) {
             t.demand = self.force.from_si(t.demand);
             t.resisted = self.force.from_si(t.resisted);
         }
@@ -4875,6 +4915,9 @@ impl Results {
             row.length = scale.length.from_si(row.length);
             for moment in &mut row.hinges {
                 *moment = scale.moment.from_si(*moment);
+            }
+            if let Some(torsion) = &mut row.torsion {
+                *torsion = scale.moment.from_si(*torsion);
             }
             for force in [&mut row.loads, &mut row.shear] {
                 *force = scale.force.from_si(*force);

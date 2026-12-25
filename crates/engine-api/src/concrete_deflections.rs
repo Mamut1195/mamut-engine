@@ -5,7 +5,7 @@
 use crate::analysis_input::Analysis;
 use crate::concrete_line::{changes, line, section_at};
 use crate::concrete_sections::{Input, Options};
-use crate::extensions::nonempty;
+use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
 use engine_design::member::Reference;
@@ -23,6 +23,9 @@ pub(crate) struct Beam {
     pub service: Vec<String>,
     #[serde(default)]
     pub reference: From,
+    /// `G As` along local y and z, N: adds the shear deformation.
+    #[serde(default, deserialize_with = "optional")]
+    pub shear_stiffness: Option<[f64; 2]>,
 }
 
 /// Line from which the deflection is measured.
@@ -75,6 +78,11 @@ pub(crate) fn validate(e: &Execution, options: &Options, known: Option<&[&str]>)
         }
         if beam.members.is_empty() || beam.service.is_empty() {
             let text = "it needs at least one member and one name in `service`.";
+            return Err(invalid(place(text.into())));
+        }
+        let stiffness = beam.shear_stiffness.iter().flatten();
+        if stiffness.clone().any(|v| !(v.is_finite() && *v > 0.0)) {
+            let text = "`shear_stiffness` must be strictly positive.";
             return Err(invalid(place(text.into())));
         }
         line(e, &beam.members)

@@ -48,8 +48,6 @@ const WARNINGS: &[(&str, &str)] = &[
     ("E3-lineal", "API-W-DIAPHRAGM-RECOVERY"),
     ("E3-pdelta", "API-W-DIAPHRAGM-RECOVERY"),
     ("E5-combinaciones", "API-W-DIAPHRAGM-RECOVERY"),
-    ("E5-combinaciones", "API-W-COMBINED-PRESCRIBED"),
-    ("E5b-combinaciones", "API-W-COMBINED-PRESCRIBED"),
 ];
 
 #[test]
@@ -160,18 +158,16 @@ fn val032_runs() {
                 .filter(|d| d["severity"] == "error")
                 .map(|d| d["code"].as_str().unwrap())
                 .collect();
-            assert_eq!(
-                outcome.status,
-                Status::Warning,
-                "{id}: {}",
-                outcome.document
-            );
+            // Desde MAM-1055, #85 solo avisa de un asentamiento: E5b no tiene otro aviso.
+            let (status, name) = if id == "E5b-combinaciones" {
+                (Status::Ok, "ok")
+            } else {
+                (Status::Warning, "warning")
+            };
+            assert_eq!(outcome.status, status, "{id}: {}", outcome.document);
             assert!(errors.is_empty(), "{id}: {errors:?}");
-            assert_eq!(result["status"], "warning", "{id}");
-            assert_eq!(
-                run["info"]["status_engine"], result["status"],
-                "{id}: estado documentado distinto del real"
-            );
+            assert_eq!(result["status"], name, "{id}");
+            assert_eq!(run["info"]["status_engine"], "warning", "{id}");
             let documented = fixture["info"]["estado_engine"]
                 .as_array()
                 .unwrap()
@@ -196,7 +192,10 @@ fn val032_runs() {
             } else {
                 assert_eq!(run["info"]["estado"], "Warning", "{id}");
             }
-            let documented_warnings = run["info"]["warnings"].as_array().unwrap();
+            let documented_warnings = run["info"]["warnings"].as_array().unwrap().iter();
+            let documented_warnings: Vec<_> = documented_warnings
+                .filter(|w| w["codigo"] != "API-W-COMBINED-PRESCRIBED")
+                .collect();
             let actual_warnings: BTreeSet<_> = diagnostics
                 .iter()
                 .filter(|d| d["severity"] == "warning")
@@ -317,7 +316,6 @@ fn val032_runs() {
                 usize::from(WARNINGS.contains(&(id, "API-W-DIAPHRAGM-RECOVERY"))),
                 "{id}: cantidad de avisos #84"
             );
-            let mut warned_combinations = BTreeSet::new();
             for diagnostic in diagnostics.iter().filter(|d| d["severity"] == "warning") {
                 let code = diagnostic["code"].as_str().unwrap();
                 assert!(
@@ -325,21 +323,19 @@ fn val032_runs() {
                     "{id}: aviso no revisado: {diagnostic}"
                 );
                 observed_warnings.insert((id.to_owned(), code.to_owned()));
-                if code == "API-W-COMBINED-PRESCRIBED" {
-                    let combination = diagnostic["entities"][0]["id"].as_str().unwrap();
-                    assert!(COMBINATIONS.contains(&combination), "{id}: {diagnostic}");
-                    assert!(warned_combinations.insert(combination));
-                }
             }
             if matches!(id, "E5-combinaciones" | "E5b-combinaciones") {
-                assert_eq!(warned_combinations, COMBINATIONS.iter().copied().collect());
+                let combinations = result["combinations"].as_array().unwrap().iter();
+                let combinations: Vec<_> =
+                    combinations.map(|c| c["id"].as_str().unwrap()).collect();
+                assert_eq!(combinations, COMBINATIONS);
                 for node in result["combinations"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .flat_map(|c| c["results"]["nodes"].as_array().unwrap())
                 {
-                    // #85 se emite incluso para los prescritos nulos de base.
+                    // Los prescritos nulos de la base no son un asentamiento, y #85 no avisa.
                     assert!(node["prescribed_displacements"]
                         .as_array()
                         .unwrap()

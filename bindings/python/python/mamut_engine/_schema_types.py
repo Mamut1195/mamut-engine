@@ -1239,6 +1239,9 @@ class InputBeam_deflection(InputBeam_deflectionRequired, total=False):
     combinations of service. reference is the line between both ends, or the tangent at the start
     or at the end for a cantilever. Their sections in members need service.curvature."""
     reference: Literal['chord', 'start', 'end']
+    # G·As along local y and z, N, of its cracked or gross sections. With it, the deflection
+    # includes that of the shear.
+    shear_stiffness: list[float]
 
 class InputHinge_optionsRequired(TypedDict):
     crushing: float
@@ -1251,15 +1254,19 @@ class InputHinge_options(InputHinge_optionsRequired, total=False):
     steel_limit: float
     factor: float
 
-class InputCapacity_shear(TypedDict):
-    """Shear of members in a row with a hinge at each end, in both senses of sway. axis is the local
-    axis about which they bend: y goes with the shear along z. strength names the cases and
-    combinations that give the axial force and the loads along the row; their moments at the ends
-    do not count. An end that turns freely has no hinge. Torsion is not included."""
+class InputCapacity_shearRequired(TypedDict):
     id: str
     members: list[int]
     axis: Literal['y', 'z']
     strength: list[str]
+
+class InputCapacity_shear(InputCapacity_shearRequired, total=False):
+    """Shear of members in a row with a hinge at each end, in both senses of sway. axis is the local
+    axis about which they bend: y goes with the shear along z. strength names the cases and
+    combinations that give the axial force and the loads along the row; their moments at the ends
+    do not count. An end that turns freely has no hinge. torsion adds that of the analysis at each
+    place, and needs sections that resist it; without it, torsion is not compared."""
+    torsion: bool
 
 class InputJoint_directionRequired(TypedDict):
     toward: list[float]
@@ -1312,8 +1319,8 @@ class InputStrip(InputStripRequired, total=False):
     its forces [N, Vy, Vz, T, My, Mz] about the axis, on planes normal to it, in local axes like
     those of a member. orientation is the reference for local z: by default Z, or X for a vertical
     strip. positions, x/L in increasing order, are where to cut; without them, at both ends and at
-    every line of nodes. A plane between nodes takes the loads of the elements that it crosses as
-    acting on their nodes."""
+    every line of nodes. A plane between nodes also counts the loads along members and over shells
+    beyond it."""
     members: list[InputId]
     shells: list[InputId]
     orientation: list[float]
@@ -4772,10 +4779,30 @@ class InputPile_concrete_punching(InputPile_concrete_punchingRequired, total=Fal
     column: str
     pile: str
 
-class InputPile_concrete_ties(TypedDict):
-    """Bars of each tie of struts, m², and the stress that they resist, Pa, already with its factor."""
+class InputPile_concrete_ties_anchorage(TypedDict):
+    """Length of the bars beyond the node of a pile, m, and that which their whole strength needs, m,
+    with its hooks."""
+    available: float  # m
+    needed: float  # m
+
+class InputPile_concrete_tiesRequired(TypedDict):
     area: float  # m²
     strength: float  # Pa
+
+class InputPile_concrete_ties(InputPile_concrete_tiesRequired, total=False):
+    """Bars of each tie of struts, m², and the stress that they resist, Pa, already with its factor."""
+    # Length of the bars beyond the node of a pile, m, and that which their whole strength needs, m,
+    # with its hooks.
+    anchorage: InputPile_concrete_ties_anchorage
+
+class InputPile_concrete_struts(TypedDict, total=False):
+    """Stresses that the struts and the nodes over the piles and under the column resist, Pa, already
+    with their factors: each one that is given is compared. tie_height is that of the concrete
+    that the ties grip over a pile, m, 0 unless given. The column and the heads need their shape."""
+    strut_stress: float  # Pa
+    pile_stress: float  # Pa
+    column_stress: float  # Pa
+    tie_height: float  # m
 
 class InputPile_concreteRequired(TypedDict):
     strength: list[str]
@@ -4783,7 +4810,8 @@ class InputPile_concreteRequired(TypedDict):
 class InputPile_concrete(InputPile_concreteRequired, total=False):
     """Concrete of a group, with the materials and sections of concrete_design beside groups.
     strength and service name loads of the group. shear_tension adds to the bars the tension of
-    the struts of shear, there where it is compared. It needs piles, cuts, punching, or ties."""
+    the struts of shear, there where it is compared. It needs piles, cuts, punching, ties, or
+    struts."""
     service: list[str]
     shear_tension: bool
     piles: list[InputPile_concrete_piles]
@@ -4791,6 +4819,10 @@ class InputPile_concrete(InputPile_concreteRequired, total=False):
     punching: list[InputPile_concrete_punching]
     # Bars of each tie of struts, m², and the stress that they resist, Pa, already with its factor.
     ties: InputPile_concrete_ties
+    # Stresses that the struts and the nodes over the piles and under the column resist, Pa, already
+    # with their factors: each one that is given is compared. tie_height is that of the concrete
+    # that the ties grip over a pile, m, 0 unless given. The column and the heads need their shape.
+    struts: InputPile_concrete_struts
 
 class InputPile_group_columnsRequired(TypedDict):
     id: str
@@ -6634,7 +6666,7 @@ ResultConcrete_deflection = TypedDict("ResultConcrete_deflection", {
     "cracked": "float",
 })
 
-ResultConcrete_capacity_shear = TypedDict("ResultConcrete_capacity_shear", {
+ResultConcrete_capacity_shearRequired = TypedDict("ResultConcrete_capacity_shearRequired", {
     "id": "str",
     "from": "str",
     "member": "int",
@@ -6649,6 +6681,13 @@ ResultConcrete_capacity_shear = TypedDict("ResultConcrete_capacity_shear", {
     "plain": "float",
     "utilization": "float",
 })
+
+class ResultConcrete_capacity_shear(ResultConcrete_capacity_shearRequired, total=False):
+    """Place of a row of members that uses most of its shear strength with hinges at its ends:
+    distance between them, m, their moments, N·m, shear of the loads along it alone and total, N,
+    and shares of the stirrups, struts, and strength without stirrups. torsion, N·m, is that of
+    the analysis, if the row counts it. utilization is the largest."""
+    torsion: float
 
 ResultJoint_strength = TypedDict("ResultJoint_strength", {
     "from": "str",
@@ -9073,13 +9112,32 @@ ResultCap_tie_use = TypedDict("ResultCap_tie_use", {
     "utilization": "float",
 })
 
+ResultCap_stressRequired = TypedDict("ResultCap_stressRequired", {
+    "from": "str",
+    "resisted": "float",
+})
+
+class ResultCap_stress(ResultCap_stressRequired, total=False):
+    """Largest compression of the strut of a pile, at its worst end, or of the node of a pile or of
+    the column, Pa. Without demand, the resultant of the piles leaves the column, and nothing
+    resists it."""
+    pile: str
+    column: str
+    end: Literal['pile', 'column']
+    demand: float
+    utilization: float
+
 class ResultGroup_concrete(TypedDict, total=False):
-    """Concrete of a group, up to a utilization of 1 it resists. unstable names the loads that
-    nothing holds, which are not compared."""
+    """Concrete of a group, up to a utilization of 1 it resists. anchorages compares the ties with
+    what their anchorage holds. unstable names the loads that nothing holds, which are not
+    compared."""
     piles: list[ResultPile_concrete]
     cuts: list[ResultCap_cut]
     punching: list[ResultCap_perimeter]
     ties: list[ResultCap_tie_use]
+    anchorages: list[ResultCap_tie_use]
+    struts: list[ResultCap_stress]
+    nodes: list[ResultCap_stress]
     unstable: list[str]
 
 ResultPile_group_struts_failures = TypedDict("ResultPile_group_struts_failures", {

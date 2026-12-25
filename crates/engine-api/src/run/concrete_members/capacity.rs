@@ -113,6 +113,7 @@ fn sheared(
                     let sign = if shear == 1 { 1.0 } else { -1.0 };
                     let mut both = [0.0; 2];
                     both[shear] = sign * (simple + swayed);
+                    let torsion = if sway.torsion { f.torsion } else { 0.0 };
                     // Where two sections meet, either can be the one that fails.
                     for (Object(check), parts) in options.members.iter().zip(built) {
                         let [from, to] = check.range.unwrap_or([0.0, 1.0]);
@@ -121,18 +122,24 @@ fn sheared(
                             covers
                                 && check.members.contains(&place.id)
                                 && p.unresisted([1.0; 2], 0.0)[shear] == 0.0
+                                && p.unresisted([0.0; 2], torsion)[2] == 0.0
                         }) else {
                             continue;
                         };
-                        let used = resistance.usage(both, 0.0)?;
-                        let plain = resistance.plain_usage(both, 0.0).unwrap_or(0.0);
+                        let used = resistance.usage(both, torsion)?;
+                        let plain = resistance.plain_usage(both, torsion).unwrap_or(0.0);
                         let share = used.stirrups.max(used.struts).max(plain);
                         worst.add(share, || {
-                            json!({"id": sway.id, "from": name, "member": place.id,
-                                "section": check.section, "position": f.position,
-                                "length": row.length, "hinges": held, "loads": sign * simple,
-                                "shear": both[shear], "stirrups": used.stirrups,
-                                "struts": used.struts, "plain": plain, "utilization": share})
+                            let mut record = json!({"id": sway.id, "from": name,
+                                "member": place.id, "section": check.section,
+                                "position": f.position, "length": row.length, "hinges": held,
+                                "loads": sign * simple, "shear": both[shear],
+                                "stirrups": used.stirrups, "struts": used.struts,
+                                "plain": plain, "utilization": share});
+                            if sway.torsion {
+                                record["torsion"] = json!(torsion);
+                            }
+                            record
                         });
                     }
                 }

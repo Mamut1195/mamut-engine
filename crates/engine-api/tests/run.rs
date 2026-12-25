@@ -80,16 +80,15 @@ fn simply_supported_uniform_load_analytical_peak_and_reactions() {
 }
 
 #[test]
-fn combination_12d_16l_superposes_all_fields_once_and_warns_prescribed_output() {
+fn combination_12d_16l_superposes_all_fields_once() {
     let mut v = input();
     v["cases"].as_array_mut().unwrap().push(
         json!({"name": "L", "loads": [{"node": 2, "values": [{"dof": "Uy", "value": -5.0}]}]}),
     );
     v["combinations"] = json!([{"id": "ULS", "terms": [{"case": "D", "factor": 1.2}, {"case": "L", "factor": 1.6}]}]);
     let (o, d) = solve(&v);
-    assert_eq!(o.exit_code(), 1);
-    assert_eq!(d["status"], "warning");
-    assert_eq!(d["diagnostics"][0]["code"], "API-W-COMBINED-PRESCRIBED");
+    // Fixed supports are not a settlement.
+    assert_eq!((o.exit_code(), &d["diagnostics"]), (0, &json!([])));
     let c = &d["combinations"][0]["results"];
     for (array, fields) in [("displacements", 6), ("reactions", 6)] {
         for node in 0..2 {
@@ -506,7 +505,7 @@ fn combinations_share_stations_when_individual_critical_points_differ() {
     v["combinations"] =
         json!([{"id":"C","terms":[{"case":"D","factor":1.2},{"case":"L","factor":1.6}]}]);
     let (o, d) = solve(&v);
-    assert_eq!(o.exit_code(), 1, "{}", o.document);
+    assert_eq!(o.exit_code(), 0, "{}", o.document);
     let stations_a = d["cases"][0]["members"][0]["stations"].as_array().unwrap();
     let stations_b = d["cases"][1]["members"][0]["stations"].as_array().unwrap();
     assert!(stations_a.len() > 5); // Includes the distinct root of the second case.
@@ -550,5 +549,22 @@ fn local_diagnostics_have_public_explanations() {
         "API-W-DIAPHRAGM-RECOVERY",
     ] {
         assert!(!engine_api::explain(code).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_combination_warns_only_of_a_settlement() {
+    let mut v = input();
+    let support = v["model"]["supports"][0].clone();
+    v["combinations"] = json!([{"id": "S", "terms": [{"case": "D", "factor": 1.2}]}]);
+    for (settled, code) in [(0.0, 0), (-0.01, 1)] {
+        v["model"]["prescribed"] =
+            json!([{"node": support["node"], "dof": "Uy", "value": settled}]);
+        let (o, d) = solve(&v);
+        assert_eq!(o.exit_code(), code, "{}", o.document);
+        if code == 1 {
+            assert_eq!(d["diagnostics"][0]["code"], "API-W-COMBINED-PRESCRIBED");
+            assert_eq!(d["diagnostics"][0]["entities"][0]["id"], "S");
+        }
     }
 }

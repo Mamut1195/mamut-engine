@@ -1,11 +1,11 @@
 //! Response spectrum with forces, drifts, and directions, against modes solved by hand:
 //! `provenance/ENG-ANL-012.md`.
 use engine_api::{
-    CaseResults, Directions, Dof, Envelope, Results, Spectrum, SpectrumCombination,
-    SpectrumOptions, Status, Structure, UnitSystem,
+    CancelToken, CaseResults, Directions, Dof, Envelope, Modes, Results, Spectrum,
+    SpectrumCombination, SpectrumOptions, Status, Structure, UnitSystem,
 };
 use engine_core::math;
-use serde_json::json;
+use serde_json::{json, Value};
 
 const H: f64 = 3.0;
 const E: f64 = 2e10;
@@ -550,4 +550,54 @@ fn wrong_combinations_are_rejected_by_run_and_validate() {
         let found = codes(s, combinations);
         assert_eq!(found, (Status::Invalid, vec![code]));
     }
+}
+
+/// Each rule between modes gives what the input with its name gives.
+#[test]
+fn modes_combine_as_asked() {
+    // Two storeys whose periods are not far apart.
+    let mut s = Structure::plane();
+    s.node(1, [0.0; 3])
+        .node(2, [3.0, 0.0, 0.0])
+        .node(3, [3.0, 1.0, 0.0]);
+    s.material("m", &[("E", 2e11)]);
+    s.section("s", &[("A", 0.1), ("I", 1e-5)]);
+    s.member(1, [1, 2], "s", "m");
+    s.member(2, [2, 3], "s", "m");
+    s.support(1, &[Dof::Ux, Dof::Uy, Dof::Rz]);
+    s.mass(3, [2e3, 2e3, 0.0, 0.0, 0.0, 0.0]);
+    let solve = |modes: usize, modal: Modes| {
+        let options = SpectrumOptions {
+            modes,
+            modal,
+            spectra: vec![along_x(vec![(0.0, 2.0), (9.0, 2.0)], 0.0)],
+            ..Default::default()
+        };
+        let results = s.response_spectrum(&options).unwrap();
+        results.envelopes[0].node(3).unwrap().displacements[0]
+    };
+    let direction = json!({"direction": [1.0, 0.0, 0.0], "eccentricity": 0.0,
+        "minimum_base_shear": 0.0, "residual_acceleration": 0.0, "spectra": [{
+            "pairs": [[0.0, 2.0], [9.0, 2.0]], "damping": 0.05, "interpolation": "linear",
+            "units": "periodSecondsAccelerationMetersPerSecondSquared",
+            "extrapolation": "error"}]});
+    let raw = |rule: &str| {
+        let analysis = json!({"method": "responseSpectrum", "options": {"mode_count": 2,
+            "mass_kind": "lumped", "modal_combination": rule, "directions": [direction],
+            "directional_combination": "srss", "directional_factors": [1.0]}});
+        let outcome = engine_api::run(
+            &s.document(analysis).to_string(),
+            &CancelToken::new(),
+            |_| {},
+        );
+        let found: Value = serde_json::from_str(&outcome.document).unwrap();
+        found["envelopes"][0]["nodes"][2]["displacements"][0]
+            .as_f64()
+            .unwrap()
+    };
+    let [cqc, srss] = [Modes::Cqc, Modes::Srss].map(|modal| solve(2, modal));
+    assert_eq!((cqc, srss), (raw("cqc"), raw("srss")));
+    assert!((cqc / srss - 1.0).abs() > 1e-6, "{cqc} {srss}");
+    // One mode has nothing to combine.
+    assert_eq!(solve(1, Modes::Cqc), solve(1, Modes::Srss));
 }

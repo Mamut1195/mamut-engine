@@ -699,13 +699,17 @@ fn recover_surface(
             .ok_or_else(no_geometric)?;
         add_product(&mut internal, &kg, &u)?;
     }
-    let loads = loads
+    let vectors = loads
         .iter()
         .map(|load| s.element.load_vector(&ctx, load))
         .collect::<EResult<Vec<_>>>()?;
     let dofs = s.element.dofs_per_node();
-    balance.add_element(map, s.nodes, dofs, &internal, &loads)?;
-    cuts.add(read, s.id, dofs, &internal, &loads)?;
+    balance.add_element(map, s.nodes, dofs, &internal, &vectors)?;
+    cuts.add(read, s.id, dofs, &internal, &vectors)?;
+    if cuts.strips.splits(s.id) {
+        let normal = s.element.axes(&ctx)?[2];
+        cuts.add_loads(read, s.id, &coords, normal, &loads)?;
+    }
     Ok(SurfaceResult { id: s.id, points })
 }
 
@@ -876,6 +880,9 @@ fn recover_member(
         // For the balance they are nodal loads of the model.
         global_loads.extend(m.element.initial_loads(&ctx)?);
         cuts.add(read, m.id, dofs, &internal, &global_loads)?;
+        if cuts.strips.splits(m.id) {
+            cuts.add_loads(read, m.id, &span, [0.0; 3], &loads)?;
+        }
     }
     Ok(MemberResult {
         id: m.id,

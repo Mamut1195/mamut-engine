@@ -475,7 +475,9 @@ fn the_concrete_of_a_group_against_its_loads() {
     g["concrete"] = json!({"strength": ["even", "wind", "over"], "service": ["even"],
         "cuts": [{"cut": "x", "section": "cap", "shear_distance": 0.3}],
         "punching": [around("column", "C"), around("pile", "1")],
-        "ties": {"area": 0.002, "strength": 420e6}});
+        "ties": {"area": 0.002, "strength": 420e6, "anchorage": {"available": 0.3, "needed": 0.5}},
+        "struts": {"strut_stress": 12e6, "pile_stress": 10e6, "column_stress": 15e6,
+            "tie_height": 0.1}});
     // The section of a pile has nothing for service.
     let error = outcome(
         &document(&{
@@ -511,6 +513,42 @@ fn the_concrete_of_a_group_against_its_loads() {
     let tie = &result["ties"][0];
     close(&tie["demand"], 625e3);
     close(&tie["utilization"], 625e3 / 840e3);
+    let anchorage = &result["anchorages"][0];
+    close(&anchorage["resisted"], 0.6 * 840e3);
+    close(&anchorage["utilization"], 625e3 / (0.6 * 840e3));
+
+    // 500 kN in each pile, at (1, 0.8) under 0.8 m.
+    let (pile, column) = (std::f64::consts::PI * 0.04, 0.25);
+    let nodes = result["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 5);
+    assert_eq!(
+        (&nodes[0]["pile"], &nodes[4]["column"]),
+        (&json!("1"), &json!("C"))
+    );
+    close(&nodes[0]["demand"], 500e3 / pile);
+    close(&nodes[4]["demand"], 2000e3 / column);
+    close(&nodes[4]["utilization"], 2000e3 / column / 15e6);
+    let (out, long) = (math::sqrt(1.64), math::sqrt(1.64 + 0.64));
+    let (sin, cos) = (0.8 / long, out / long);
+    let below = 500e3 / sin / (pile * sin + 0.4 * 0.1 * cos);
+    let above = 2000e3 / (column * sin * sin);
+    let strut = &result["struts"][0];
+    assert_eq!(strut["end"], if below > above { "pile" } else { "column" });
+    close(&strut["demand"], below.max(above));
+    close(&strut["utilization"], below.max(above) / 12e6);
+    for (change, text) in [
+        (json!({}), "it needs `strut_stress`"),
+        (json!({"pile_stress": 0}), "strictly positive"),
+        (
+            json!({"pile_stress": 1e6, "tie_height": -1}),
+            "`tie_height`",
+        ),
+    ] {
+        let mut wrong = options.clone();
+        wrong["groups"][0]["concrete"]["struts"] = change;
+        let error = outcome(&document(&wrong), Status::Invalid).to_string();
+        assert!(error.contains(text), "{error}");
+    }
 
     let mut piles = |load: &str| {
         options["groups"][0]["concrete"] = json!({"strength": [load],

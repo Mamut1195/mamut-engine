@@ -17,6 +17,9 @@ from .facade import CancelToken, Model, Results, _execute_own
 from .types import InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputMasonry_design, InputSteel_design, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
+# Métodos con números en unidades y el atajo que los convierte.
+_SHORTCUTS = {"raft": "raft", "responseSpectrum": "response_spectrum", "pushover": "pushover",
+              "movingLoads": "moving_loads"}
 _ALL = ("Ux", "Uy", "Uz", "Rx", "Ry", "Rz")
 _PLANE = ("Ux", "Uy", "Rz")
 
@@ -817,14 +820,17 @@ class Structure:
         """Ejecuta una entrada de analyses con las opciones del esquema engine-input/1, en SI.
 
         Los demás métodos son atajos de este. units solo cambia los resultados: las opciones van
-        en SI con cualquier sistema. raft y un método sin estructura, como piles, avisan si no es
-        SI: raft(...), y mamut_engine.piles.run y las de las demás áreas sí convierten lo que
-        reciben."""
+        en SI con cualquier sistema. raft, responseSpectrum, pushover, movingLoads,
+        consolidation1d y un método sin estructura, como piles, avisan si no es SI: sus atajos
+        raft(...), response_spectrum(...), pushover(...) y moving_loads(...), y
+        mamut_engine.piles.run y las de las demás áreas sí convierten lo que reciben."""
         method = analysis.get("method")
         if method in MODULES:
             self._reads_si(method, f"; mamut_engine.{MODULES[method]}.run los convierte")
-        elif method == "raft":
-            self._reads_si(method, "; Structure.raft los convierte")
+        elif method in _SHORTCUTS:
+            self._reads_si(method, f"; Structure.{_SHORTCUTS[method]} los convierte")
+        elif method == "consolidation1d":
+            self._reads_si(method)
         return self._run(analysis, cancel)
 
     def _run(self, analysis: Mapping[str, Any], cancel: CancelToken | None = None) -> Results:
@@ -841,7 +847,7 @@ class Structure:
 
     def static_linear(self) -> Results:
         """Estático lineal de todos los casos y combinaciones."""
-        return self.run({"method": "linearStatic"})
+        return self._run({"method": "linearStatic"})
 
     def static_nonlinear(self, case: str, force: Value,
                          factors: Iterable[float] = (1.0,)) -> Results:
@@ -852,14 +858,14 @@ class Structure:
         las multiplica, paso a paso; con suelo basta uno. Los resultados son los del último.
         No queda ninguna fuerza ni momento sin equilibrar mayor que 1e-9 veces force, una
         fuerza del orden de las cargas."""
-        return self.run({"method": "nonlinearStatic", "options": {
+        return self._run({"method": "nonlinearStatic", "options": {
             "case": case, "load_factors": [float(f) for f in factors], "tolerance": 1e-9,
             "max_iterations": 50, "force_scale": self._si(force, "force")}})
 
     def _dynamic(self, method: str, options: dict[str, Any]) -> Results:
         if self._mass_source is not None:
             options["mass_source"] = self._mass_source
-        return self.run({"method": method, "options": options})
+        return self._run({"method": method, "options": options})
 
     def modal(self, modes: int) -> Results:
         """Los primeros modos de vibración, con participación según X e Y. Los de igual
@@ -869,6 +875,7 @@ class Structure:
 
     def response_spectrum(self, modes: int, spectra: Iterable[
             tuple[Vector, Sequence[tuple[float, Value]]]], *, damping: float,
+                          modal: Literal["cqc", "srss"] = "cqc",
                           directions: Literal["srss", "percentage", "cqc3"] = "srss",
                           secondary: float | None = None,
                           residual: Iterable[Value] = (),
@@ -877,9 +884,10 @@ class Structure:
                           amplification: tuple[float, float] | None = None,
                           combinations: Iterable[tuple[
                               str, Iterable[str | tuple[str, float]], float]] = ()) -> Results:
-        """Espectro de respuesta, con CQC entre modos.
+        """Espectro de respuesta.
 
         spectra: pares (dirección, tabla), con la tabla en (periodo en s, aceleración).
+        modal suma los modos: "cqc", que vale siempre, o "srss", solo para periodos separados.
         directions suma las direcciones: "srss"; "percentage", cada una entera con la parte
         secondary de las demás, como 0.3, y el mayor resultado; o "cqc3", el ángulo más
         desfavorable de los dos primeros espectros, que deben ser perpendiculares.
@@ -921,7 +929,7 @@ class Structure:
                 excitation["torsion_amplification"] = _amplification(amplification)
         options: dict[str, Any] = {
             "mode_count": modes, "mass_kind": "lumped", "directions": excitations,
-            "modal_combination": "cqc", "directional_combination": directions,
+            "modal_combination": modal, "directional_combination": directions,
             "directional_factors": [1.0] * len(excitations)}
         if secondary is not None:
             options["secondary_factor"] = float(secondary)
@@ -1231,7 +1239,7 @@ class Structure:
         antes y pushover.stopped dice por qué. Basta una barra por viga o columna."""
         node, dof = control
         quantity: Quantity = "angle" if dof[0] == "R" else "length"
-        return self.run({"method": "pushover", "options": {
+        return self._run({"method": "pushover", "options": {
             "gravity": [_term(case) for case in gravity], "lateral": lateral,
             "control": {"node": index(node), "dof": dof},
             "targets": [self._si(t, quantity) for t in targets],
@@ -1245,7 +1253,7 @@ class Structure:
         combination("pDelta") de los resultados tiene los dos juntos. member_parts (1, 2, 4
         u 8) divide por dentro cada barra de pórtico: con 2, el momento de una columna queda
         a un 0,1 % hasta 0,3 veces su carga de Euler. Los resultados no cambian de barras."""
-        return self.run({"method": "pDelta", "options": {
+        return self._run({"method": "pDelta", "options": {
             "gravity": _term(gravity), "lateral": _term(lateral), "tolerance": 1e-8,
             "max_iterations": 100, "displacement_scale": 1.0, "rotation_scale": 1.0,
             "member_parts": member_parts}})
@@ -1257,7 +1265,7 @@ class Structure:
         combination(id) da cada una, con los axiles que causan sus propias cargas. Los
         resultados de segundo orden no se suman: se combinan las cargas. member_parts es el
         de p_delta."""
-        return self.run({"method": "pDeltaCombinations", "options": {
+        return self._run({"method": "pDeltaCombinations", "options": {
             "tolerance": 1e-8, "max_iterations": 50, "member_parts": member_parts}})
 
     def raft(self, shells: Iterable[int], layers: Iterable[Sequence[Any]], *,
@@ -1300,5 +1308,5 @@ class Structure:
 
         member_parts (1, 2, 4 u 8) divide por dentro cada barra de pórtico, para que una
         columna pueda pandear entre sus nudos: con 4, el factor queda a menos de un 1 %."""
-        return self.run({"method": "buckling.linear", "options": {
+        return self._run({"method": "buckling.linear", "options": {
             "mode_count": modes, "reference": _term(case), "member_parts": member_parts}})

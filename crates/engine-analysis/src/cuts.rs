@@ -7,6 +7,7 @@
 use crate::ground::{Bed, BedResult};
 use crate::stories::{Stories, StoryResult};
 use crate::strips::{StripResult, Strips};
+use engine_contracts::MemberLoad;
 use engine_core::{Dof, EResult, MemberId, NodeId, Real};
 
 /// Cuts of a model, ready to read any of its cases. Empty by default.
@@ -66,6 +67,21 @@ impl Cuts {
         let action = |node: usize| action(node, dofs, internal, loads);
         self.stories.add(&mut results.stories, id, &action)?;
         self.strips.add(&mut results.strips, id, &action)
+    }
+
+    /// Adds to the strips the loads that act beyond a plane between the nodes of a member or
+    /// surface, after [`Self::add`]. `corners` are the ends of the loaded part of a member, or
+    /// the nodes of a surface in order, whose local z is `normal`.
+    pub fn add_loads(
+        &self,
+        results: &mut CutResults,
+        id: MemberId,
+        corners: &[[Real; 3]],
+        normal: [Real; 3],
+        loads: &[MemberLoad],
+    ) -> EResult<()> {
+        self.strips
+            .add_loads(&mut results.strips, id, (corners, normal), loads)
     }
 }
 

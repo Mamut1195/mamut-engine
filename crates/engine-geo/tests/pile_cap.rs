@@ -250,3 +250,63 @@ fn struts_of_two_three_and_four_piles() {
     assert_eq!(code(&inner, Ties::Sides), "ENG-E-0010");
     assert!(struts(&inner, 0.7, 0.0, Ties::AllPairs).is_ok());
 }
+
+/// Two piles with unequal reactions: the resultant moves the seat of the column.
+#[test]
+fn stresses_of_the_struts_and_nodes_by_hand() {
+    let piles = [([1.0, 0.0], 600e3), ([-1.0, 0.0], 200e3)];
+    let truss = struts(&piles, 0.8, 0.0, Ties::Sides).unwrap();
+    let round = Shape::Circle { diameter: 0.4 };
+    let turned = Shape::Rectangle {
+        size: [0.3, 0.5],
+        angle: 0.5 * std::f64::consts::PI,
+    };
+    let column = Shape::Rectangle {
+        size: [1.2, 0.4],
+        angle: 0.0,
+    };
+    let shapes = [([1.0, 0.0], round), ([-1.0, 0.0], turned)];
+    let found = truss.stresses(&shapes, ([0.0, 0.0], column), 0.15).unwrap();
+    // 800 kN at x = 0.5, on 1.2 − 2·0.5 by 0.4 m.
+    let seat = 0.2 * 0.4;
+    close(found.column, 800e3 / seat, 1e-12);
+    let area = std::f64::consts::PI * 0.04;
+    close(found.piles[0], 600e3 / area, 1e-12);
+    close(found.piles[1], 200e3 / 0.15, 1e-12);
+    // The second pile shows its side of 0.3 m to the strut.
+    for (i, (out, reaction, area, width)) in [(0.5, 600e3, area, 0.4), (1.5, 200e3, 0.15, 0.3)]
+        .into_iter()
+        .enumerate()
+    {
+        let long = math::hypot(out, 0.8);
+        let (sin, cos) = (0.8 / long, out / long);
+        let force = reaction / sin;
+        close(
+            found.struts[i][0],
+            force / (area * sin + width * 0.15 * cos),
+            1e-12,
+        );
+        close(found.struts[i][1], 800e3 / (seat * sin * sin), 1e-12);
+    }
+    // A round column: the part symmetric about the resultant, by strips.
+    let found = truss
+        .stresses(&shapes, ([0.3, 0.1], Shape::Circle { diameter: 0.9 }), 0.0)
+        .unwrap();
+    let away = math::hypot(0.2, 0.1);
+    let steps = 200_000;
+    let mut lens = 0.0;
+    for i in 0..steps {
+        let x = away + (0.45 - away) * (f64::from(i) + 0.5) / f64::from(steps);
+        lens += 4.0 * math::sqrt(0.45 * 0.45 - x * x) * (0.45 - away) / f64::from(steps);
+    }
+    close(found.column, 800e3 / lens, 1e-6);
+    // Out of it nothing holds the resultant.
+    let found = truss
+        .stresses(&shapes, ([0.0, 0.0], Shape::Circle { diameter: 0.9 }), 0.0)
+        .unwrap();
+    assert!(found.column.is_infinite() && found.struts[1][1].is_infinite());
+    assert!(truss
+        .stresses(&shapes[..1], ([0.0; 2], column), 0.0)
+        .is_err());
+    assert!(truss.stresses(&shapes, ([0.0; 2], column), -0.1).is_err());
+}

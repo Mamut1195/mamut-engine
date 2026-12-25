@@ -23,6 +23,9 @@ pub(crate) struct Sway {
     pub axis: Axis,
     /// Cases and combinations that give the axial force and the loads along the row.
     pub strength: Vec<String>,
+    /// Adds the torsion of the analysis to the shear.
+    #[serde(default)]
+    pub torsion: bool,
 }
 
 /// Local axis about which a member bends.
@@ -241,12 +244,19 @@ impl Sway {
         if !held {
             return Err(invalid("both of its ends turn freely: it has no hinges."));
         }
-        let shears = |s: &Input| s.resists_shear(self.axis.shear());
+        let shears = |s: &Input| {
+            s.resists_shear(self.axis.shear()) && (!self.torsion || s.resists_torsion())
+        };
+        let what = if self.torsion {
+            "`shear` that resists torsion and the force"
+        } else {
+            "`shear`"
+        };
         for &id in &self.members {
             for pair in changes(options, id).windows(2) {
                 if section_at(options, id, (pair[0] + pair[1]) / 2.0, shears).is_none() {
                     return Err(missing(format!(
-                        "no section of `members` with `shear` along local {} covers member {id} from x/L {} to {}.",
+                        "no section of `members` with {what} along local {} covers member {id} from x/L {} to {}.",
                         ["y", "z"][self.axis.shear()],
                         pair[0],
                         pair[1]

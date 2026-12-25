@@ -17,7 +17,7 @@ use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
 use serde::Deserialize;
 
-pub(crate) use concrete::Concrete;
+pub(crate) use concrete::{Concrete, StrutConcrete};
 pub(crate) use group::{BlockInput, Group, GroupLoad, Model};
 pub(crate) use single::{Pile, PileLoad};
 pub(crate) use soil::{Estimate, Soil};

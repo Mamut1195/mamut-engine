@@ -79,6 +79,7 @@ fn fixtures() -> Vec<(String, String)> {
     }
     let mut warning = value(INPUT.as_bytes());
     warning["combinations"] = json!([{"id":"scaled","terms":[{"case":"D","factor":2.0}]}]);
+    warning["model"]["prescribed"] = json!([{"node":1,"dof":"Uy","value":-0.01}]);
     fixtures.push(("warning-combination".into(), warning.to_string()));
     fixtures
 }

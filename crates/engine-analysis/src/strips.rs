@@ -4,8 +4,9 @@
 //! its parts on planes normal to it. It serves for a coupling beam or a wall made of shells,
 //! a band of a slab, or a beam together with its slab. The recovery fills one
 //! [`StripResult`] per strip from the same end actions that balance the nodes, so the
-//! resultants are in equilibrium with the loads for any mesh. They are exact on the lines of
-//! nodes; between them, the loads inside an element act at its nodes.
+//! resultants are in equilibrium with the loads for any mesh. A plane that crosses an element
+//! between its nodes also takes the loads that act on it beyond the plane, except those that a
+//! surface already has at its nodes.
 //!
 //! Every value is linear in the response, as in [`crate::stories`]. ENG-ANL-014 has the
 //! derivation.
@@ -13,6 +14,7 @@
 use crate::cuts::{cross, dot, moved, turned};
 use crate::finite;
 use crate::results::StationResult;
+use engine_contracts::MemberLoad;
 use engine_core::math;
 use engine_core::{EResult, EngineError, EntityRef, MemberId, Real};
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,6 +87,15 @@ struct Cut {
     sign: Real,
     /// Nodes on the outer side: position in the element and arm from the point of the axis.
     nodes: Vec<(usize, [Real; 3])>,
+    /// The plane, when the element has a part at each side of it.
+    plane: Option<Plane>,
+}
+
+/// Plane with the outer side where its normal goes.
+#[derive(Clone, Copy, Debug)]
+struct Plane {
+    point: [Real; 3],
+    outward: [Real; 3],
 }
 
 /// Strips of a model, ready to read any of its cases. Empty by default.
@@ -224,11 +235,19 @@ impl Strips {
                             continue;
                         }
                         crossed = true;
+                        let side = if after { -1.0 } else { 1.0 };
+                        let out = |a: &Real| side * (a - at);
+                        let split = along.iter().any(|a| out(a) > TOLERANCE)
+                            && along.iter().any(|a| out(a) < -TOLERANCE);
                         result.cuts.entry(*id).or_default().push(Cut {
                             strip: index,
                             station: stations.len(),
                             sign: if after { -1.0 } else { 1.0 },
                             nodes: outer,
+                            plane: split.then(|| Plane {
+                                point,
+                                outward: axes[0].map(|c| side * c),
+                            }),
                         });
                     }
                     if !crossed {
@@ -272,6 +291,7 @@ impl Strips {
                     station: 0,
                     sign: 1.0,
                     nodes,
+                    plane: None,
                 });
             }
             if !found {
@@ -325,4 +345,170 @@ impl Strips {
         }
         Ok(())
     }
+
+    /// Whether a plane leaves loads of an element out of [`Self::add`].
+    pub(crate) fn splits(&self, id: MemberId) -> bool {
+        let cuts = self.cuts.get(&id).into_iter().flatten();
+        cuts.into_iter().any(|cut| cut.plane.is_some())
+    }
+
+    /// Adds the loads that act on the part of an element beyond each plane between its nodes.
+    /// `corners` are the ends of the loaded part of a member, or the nodes of a surface in
+    /// order, whose local z is `normal`.
+    pub(crate) fn add_loads(
+        &self,
+        results: &mut [StripResult],
+        id: MemberId,
+        (corners, normal): (&[[Real; 3]], [Real; 3]),
+        loads: &[MemberLoad],
+    ) -> EResult<()> {
+        for cut in self.cuts.get(&id).into_iter().flatten() {
+            let Some(plane) = &cut.plane else { continue };
+            let station = &mut results[cut.strip].stations[cut.station];
+            for load in loads {
+                let total = if let [a, b] = corners {
+                    plane.on_member([*a, *b], load)
+                } else {
+                    plane.on_surface(corners, normal, load)
+                };
+                let found = turned(total, &self.axes[cut.strip]);
+                for (sum, value) in station.forces_local.iter_mut().zip(found) {
+                    *sum += cut.sign * value;
+                }
+            }
+            finite(&station.forces_local)?;
+        }
+        Ok(())
+    }
+}
+
+/// Adds a force and a moment at a place, seen from a point.
+fn push(total: &mut [Real; 6], arm: [Real; 3], [force, moment]: [[Real; 3]; 2]) {
+    let [f, m] = [force, moment];
+    let own = moved([f[0], f[1], f[2], m[0], m[1], m[2]], arm);
+    for (total, own) in total.iter_mut().zip(own) {
+        *total += own;
+    }
+}
+
+impl Plane {
+    fn beyond(&self, point: [Real; 3]) -> Real {
+        dot(&minus(point, self.point), &self.outward)
+    }
+
+    /// Resultant about the point of the plane of what acts on a member beyond it.
+    fn on_member(&self, [a, b]: [[Real; 3]; 2], load: &MemberLoad) -> [Real; 6] {
+        let mut total = [0.0; 6];
+        let span = minus(b, a);
+        let length = math::sqrt(dot(&span, &span));
+        let at = |s: Real| std::array::from_fn(|i| a[i] + s * span[i]);
+        let arm = |s: Real| minus(at(s), self.point);
+        let (start, end) = (self.beyond(a), self.beyond(b));
+        // x/L of the part beyond.
+        let [from, to] = match (start >= 0.0, end >= 0.0) {
+            (true, true) => [0.0, 1.0],
+            (false, false) => [0.0, 0.0],
+            (true, false) => [0.0, start / (start - end)],
+            (false, true) => [start / (start - end), 1.0],
+        };
+        match load {
+            MemberLoad::Uniform {
+                force_per_length: q,
+                moment_per_length: m,
+            } => {
+                let piece = (to - from) * length;
+                let both = [q.map(|q| q * piece), m.map(|m| m * piece)];
+                push(&mut total, arm((from + to) / 2.0), both);
+            }
+            MemberLoad::Weight {
+                force_per_length: q,
+            } => {
+                let piece = (to - from) * length;
+                push(
+                    &mut total,
+                    arm((from + to) / 2.0),
+                    [q.map(|q| q * piece), [0.0; 3]],
+                );
+            }
+            MemberLoad::Trapezoidal {
+                start,
+                end,
+                force_per_length_start: q,
+                force_per_length_end: r,
+            } => {
+                let (low, high) = (from.max(*start), to.min(*end));
+                if high > low {
+                    // Two Gauss points are exact for the moment of a linear load.
+                    let half = (high - low) / 2.0;
+                    let reach = half / math::sqrt(3.0);
+                    for s in [low + half - reach, low + half + reach] {
+                        let share = (s - start) / (end - start);
+                        let force = |i: usize| (q[i] + share * (r[i] - q[i])) * half * length;
+                        push(&mut total, arm(s), [[0, 1, 2].map(force), [0.0; 3]]);
+                    }
+                }
+            }
+            MemberLoad::Point {
+                position,
+                force,
+                moment,
+            } if self.beyond(at(*position)) >= -TOLERANCE => {
+                push(&mut total, arm(*position), [*force, *moment]);
+            }
+            _ => {}
+        }
+        total
+    }
+
+    /// The same on a flat surface.
+    fn on_surface(&self, corners: &[[Real; 3]], normal: [Real; 3], load: &MemberLoad) -> [Real; 6] {
+        let mut total = [0.0; 6];
+        let part = clipped(corners, |p| self.beyond(p));
+        // Force per area at some level, and its increase per metre below it.
+        let (part, force, increase, level) = match *load {
+            MemberLoad::Surface { force_per_area } => (part, force_per_area, [0.0; 3], 0.0),
+            MemberLoad::Pressure {
+                level,
+                at_level,
+                gradient,
+            } => (
+                clipped(&part, |p| level - p[2]),
+                normal.map(|n| n * at_level),
+                normal.map(|n| n * gradient),
+                level,
+            ),
+            _ => return total,
+        };
+        for i in 2..part.len() {
+            let [a, b, c] = [part[0], part[i - 1], part[i]];
+            let area = cross(minus(b, a), minus(c, a));
+            let area = math::sqrt(dot(&area, &area)) / 2.0;
+            // The middles of the sides are exact for the moment of a linear pressure.
+            for [p, q] in [[a, b], [b, c], [c, a]] {
+                let middle: [Real; 3] = std::array::from_fn(|k| (p[k] + q[k]) / 2.0);
+                let below = level - middle[2];
+                let force: [Real; 3] =
+                    std::array::from_fn(|k| (force[k] + increase[k] * below) * area / 3.0);
+                push(&mut total, minus(middle, self.point), [force, [0.0; 3]]);
+            }
+        }
+        total
+    }
+}
+
+/// Part of a convex polygon where a linear function is not negative.
+fn clipped(corners: &[[Real; 3]], inside: impl Fn([Real; 3]) -> Real) -> Vec<[Real; 3]> {
+    let mut found = Vec::with_capacity(corners.len() + 1);
+    for (i, a) in corners.iter().enumerate() {
+        let b = corners[(i + 1) % corners.len()];
+        let (here, there) = (inside(*a), inside(b));
+        if here >= 0.0 {
+            found.push(*a);
+        }
+        if (here >= 0.0) != (there >= 0.0) {
+            let s = here / (here - there);
+            found.push(std::array::from_fn(|k| a[k] + s * (b[k] - a[k])));
+        }
+    }
+    found
 }

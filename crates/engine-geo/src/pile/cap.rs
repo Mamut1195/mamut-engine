@@ -43,6 +43,56 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// Area, m², of the largest part of it that is symmetric about a point `offset` from its
+    /// center: all of it at the center, and none out of it.
+    fn seat(&self, offset: Point) -> EResult<Real> {
+        for value in offset {
+            finite(value, "eccentricity (m)")?;
+        }
+        Ok(match *self {
+            Self::Circle { diameter } => {
+                let radius = 0.5 * positive(diameter, "diameter (m)")?;
+                let away = math::hypot(offset[0], offset[1]);
+                if away >= radius {
+                    return Ok(0.0);
+                }
+                // Two equal circles with their centers at twice that distance.
+                let half = math::sqrt(radius * radius - away * away);
+                2.0 * radius * radius * math::atan2(half, away) - 2.0 * away * half
+            }
+            Self::Rectangle { size, angle } => {
+                let (sin, cos) = math::sin_cos(finite(angle, "angle of a rectangle (rad)")?);
+                let own = [
+                    offset[0] * cos + offset[1] * sin,
+                    offset[1] * cos - offset[0] * sin,
+                ];
+                let mut area = 1.0;
+                for (side, away) in size.into_iter().zip(own) {
+                    positive(side, "side of a rectangle (m)")?;
+                    area *= (side - 2.0 * away.abs()).max(0.0);
+                }
+                area
+            }
+        })
+    }
+
+    /// Width across a horizontal direction, m; none without a direction.
+    fn width(&self, along: Point) -> Real {
+        let length = math::hypot(along[0], along[1]);
+        if length <= 0.0 {
+            return 0.0;
+        }
+        match *self {
+            Self::Circle { diameter } => diameter,
+            Self::Rectangle { size, angle } => {
+                let (sin, cos) = math::sin_cos(angle);
+                let x = (along[0] * cos + along[1] * sin) / length;
+                let y = (along[1] * cos - along[0] * sin) / length;
+                size[0] * y.abs() + size[1] * x.abs()
+            }
+        }
+    }
+
     /// Convex outline around a center, counterclockwise, with every face `out` metres further out:
     /// the shape itself, or a control perimeter around it. `rounded` gives arcs at the corners of
     /// a rectangle.
@@ -492,6 +542,74 @@ pub struct Struts {
     pub struts: Vec<Strut>,
     /// Ties at the bottom.
     pub ties: Vec<Tie>,
+}
+
+/// Largest compression that the struts of a cap give to the concrete, Pa.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CapStresses {
+    /// Along each strut, at its pile and at the column.
+    pub struts: Vec<[Real; 2]>,
+    /// Pressure of each pile.
+    pub piles: Vec<Real>,
+    /// Pressure of the column.
+    pub column: Real,
+}
+
+impl Struts {
+    /// Stresses of the struts and nodes, with the center and shape of each pile, in their order,
+    /// and of the column.
+    ///
+    /// A strut leaves its pile with the area that the pile and `tie_height`, the height of
+    /// concrete that the ties grip, m, show in its direction: `A sin θ + b h cos θ`, where `b` is
+    /// the width of the pile across the strut. At the column, the pressure is even on the part of
+    /// it whose center is the resultant, and each strut takes a share of that area as large as
+    /// its share of the load; the height of that node does not count, which is on the safe side.
+    /// A stress is infinite where the resultant leaves the column.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` for another number of piles, sizes
+    /// that are not positive, or a negative height.
+    pub fn stresses(
+        &self,
+        piles: &[(Point, Shape)],
+        column: (Point, Shape),
+        tie_height: Real,
+    ) -> EResult<CapStresses> {
+        if piles.len() != self.struts.len() {
+            return Err(invalid("the struts need the shape of each of their piles."));
+        }
+        non_negative(tie_height, "height of the ties (m)")?;
+        let total: Real = self.struts.iter().map(Strut::reaction).sum();
+        let away = [0, 1].map(|i| self.center[i] - column.0[i]);
+        let seat = column.1.seat(away)?;
+        let over = |force: Real, area: Real| if force > 0.0 { force / area } else { 0.0 };
+        let mut struts = Vec::with_capacity(piles.len());
+        let mut pressures = Vec::with_capacity(piles.len());
+        for (strut, (at, shape)) in self.struts.iter().zip(piles) {
+            let (sin, cos) = math::sin_cos(strut.angle);
+            let area = shape.seat([0.0; 2])?;
+            let out = [0, 1].map(|i| at[i] - strut.top[i]);
+            let width = shape.width(out);
+            let reaction = strut.reaction();
+            struts.push([
+                over(strut.force, area * sin + width * tie_height * cos),
+                over(strut.force, seat * reaction / total * sin),
+            ]);
+            pressures.push(over(reaction, area));
+        }
+        Ok(CapStresses {
+            struts,
+            piles: pressures,
+            column: over(total, seat),
+        })
+    }
+}
+
+impl Strut {
+    /// Vertical reaction of its pile, N.
+    fn reaction(&self) -> Real {
+        self.force * math::sin(self.angle)
+    }
 }
 
 /// Struts and ties in space of a cap of two, three, or four piles, for a single column.

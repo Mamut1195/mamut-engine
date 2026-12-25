@@ -33,6 +33,8 @@ pub(crate) struct Concrete {
     pub punching: Vec<Object<Around>>,
     #[serde(default, deserialize_with = "optional")]
     pub ties: Option<Object<Ties>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub struts: Option<Object<StrutConcrete>>,
 }
 
 /// Section of the piles that share a head. Its y goes along their plane 1, and z along plane 2.
@@ -73,11 +75,76 @@ pub(crate) struct Ties {
     area: f64,
     /// Pa.
     strength: f64,
+    #[serde(default, deserialize_with = "optional")]
+    anchorage: Option<Object<Anchorage>>,
+}
+
+/// Length of the bars of a tie beyond the node of a pile.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Anchorage {
+    /// That there is, m.
+    available: f64,
+    /// That which their whole strength needs, m.
+    needed: f64,
+}
+
+/// Stresses that the struts and nodes resist, Pa. Each one that is given is compared.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StrutConcrete {
+    #[serde(default, deserialize_with = "optional")]
+    pub strut_stress: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub pile_stress: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub column_stress: Option<f64>,
+    /// Of the concrete that the ties grip over a pile, m.
+    #[serde(default)]
+    pub tie_height: f64,
 }
 
 impl Ties {
     pub fn resisted(&self) -> f64 {
         self.area * self.strength
+    }
+
+    /// Force that their anchorage holds, N, if it is given.
+    pub fn anchored(&self) -> Option<f64> {
+        let Object(own) = self.anchorage.as_ref()?;
+        Some(self.resisted() * (own.available / own.needed).min(1.0))
+    }
+
+    fn check(&self) -> EResult<()> {
+        if ![self.area, self.strength].into_iter().all(positive) {
+            return Err(invalid("`area` and `strength` must be strictly positive."));
+        }
+        if let Some(Object(own)) = &self.anchorage {
+            if ![own.available, own.needed].into_iter().all(positive) {
+                return Err(invalid(
+                    "`available` and `needed` of `anchorage` must be strictly positive.",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl StrutConcrete {
+    fn check(&self, group: &Group) -> EResult<()> {
+        let given = [self.strut_stress, self.pile_stress, self.column_stress];
+        if given.iter().all(Option::is_none) {
+            return Err(invalid(
+                "it needs `strut_stress`, `pile_stress`, or `column_stress`.",
+            ));
+        }
+        if !given.into_iter().flatten().all(positive) {
+            return Err(invalid("the stresses must be strictly positive."));
+        }
+        if !not_negative(self.tie_height) {
+            return Err(invalid("`tie_height` cannot be negative."));
+        }
+        group.strut_shapes().map(|_| ())
     }
 }
 
@@ -144,19 +211,23 @@ impl Concrete {
             if group.struts.is_none() {
                 return Err(place(invalid("they need the `struts` of the group.")));
             }
-            if ![ties.area, ties.strength].into_iter().all(positive) {
-                return Err(place(invalid(
-                    "`area` and `strength` must be strictly positive.",
-                )));
+            ties.check().map_err(place)?;
+        }
+        if let Some(Object(struts)) = &self.struts {
+            let place = within("struts".into());
+            if group.struts.is_none() {
+                return Err(place(invalid("they need the `struts` of the group.")));
             }
+            struts.check(group).map_err(place)?;
         }
         if self.piles.is_empty()
             && self.cuts.is_empty()
             && self.punching.is_empty()
             && self.ties.is_none()
+            && self.struts.is_none()
         {
             return Err(invalid(
-                "it needs `piles`, `cuts`, `punching`, or `ties` to compare.",
+                "it needs `piles`, `cuts`, `punching`, `ties`, or `struts` to compare.",
             ));
         }
         Ok(())

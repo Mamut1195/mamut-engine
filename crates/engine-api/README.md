@@ -177,8 +177,7 @@ model/1 y job/1 describen aquí las dos partes, sin publicar contratos separados
 Los [fixtures válidos](fixtures/input/valid) incluyen un voladizo linearStatic,
 una viga con combinación explícita, un oscilador modal de 1 GDL, P-Delta y un
 espectro constante. La prueba recorre las carpetas y exige validate sin
-diagnósticos y run satisfactorio: salida 0 salvo la combinación, que conserva
-el aviso `API-W-COMBINED-PRESCRIBED` y salida 1 de #85. Los
+diagnósticos y run satisfactorio: salida 0. Los
 [fixtures inválidos](fixtures/input/invalid) tienen un `.expect` JSON adyacente
 con `code`, `exit_code` y el resultado de `validation` (`invalidInput`,
 `nonFiniteNumber`, `unknownUnit`, `unsupportedSchema` o `diagnostics`). Las
@@ -459,8 +458,8 @@ warning y salida 1, y no cambian los resultados:
 
 Los seguimientos de J4 permanecen abiertos:
 
-- **#85:** toda combinación cuya salida contenga prescritos (incluidos apoyos
-  cero) añade `API-W-COMBINED-PRESCRIBED` y status warning. La salida combinada
+- **#85:** toda combinación con un desplazamiento prescrito que no es cero
+  añade `API-W-COMBINED-PRESCRIBED` y status warning. La salida combinada
   es suma factor·δ; un asentamiento único se pondera íntegramente por su factor.
   `combine` rechaza varios casos con prescritos no nulos, incluso con factor cero.
   Como los prescritos de entrada son comunes a todos los casos, una combinación

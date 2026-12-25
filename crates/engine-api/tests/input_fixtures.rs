@@ -49,14 +49,7 @@ fn valid_fixtures_validate_and_run() {
         if input["analyses"][0]["options"].get("mass_source").is_some() {
             expected.push("API-W-MASS-PROJECTION");
         }
-        // #85: supports are published as zero prescribed displacements. Each combination
-        // is solved, but ENG-API-001 retains its warning and exit code 1.
-        // pDeltaCombinations solves each one, without adding results.
-        // A raft on the ground may have no supports.
-        let supported = !input["model"]["supports"].as_array().unwrap().is_empty();
-        if combined && supported && input["analyses"][0]["method"] == "linearStatic" {
-            expected.extend(vec!["API-W-COMBINED-PRESCRIBED"; combinations]);
-        }
+        // #85: no example has a settlement, so none of their combinations warns.
         let (status, exit_code) = if expected.is_empty() {
             (Status::Ok, 0)
         } else {

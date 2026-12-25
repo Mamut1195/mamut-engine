@@ -121,6 +121,16 @@ pub enum Directions {
     Cqc3,
 }
 
+/// Combination of the modes of a spectrum.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Modes {
+    /// Complete quadratic combination: right also for modes with close periods.
+    #[default]
+    Cqc,
+    /// Square root of the sum of squares: only for modes with periods far apart.
+    Srss,
+}
+
 /// Options of [`Structure::response_spectrum`]; `..Default::default()` leaves the rest.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpectrumOptions {
@@ -128,6 +138,8 @@ pub struct SpectrumOptions {
     pub modes: usize,
     /// One spectrum per direction.
     pub spectra: Vec<Spectrum>,
+    /// Combination of the modes.
+    pub modal: Modes,
     /// Combination of the directions.
     pub directions: Directions,
     /// Static loads that act with the earthquake, for the design of the members.
@@ -1560,7 +1572,7 @@ impl Structure {
             "mass_kind": "lumped", "directions": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]}}))
     }
 
-    /// Response spectrum analysis, with CQC between modes.
+    /// Response spectrum analysis, with CQC between modes unless `modal` says otherwise.
     ///
     /// [`Results::envelopes`] has the greatest displacements, forces, and drifts for each
     /// direction and, last, for all of them. They have no sign and do not act together.
@@ -1591,7 +1603,11 @@ impl Structure {
             .collect();
         let mut analysis = json!({"method": "responseSpectrum", "options": {
             "mode_count": options.modes, "mass_kind": "lumped", "directions": directions,
-            "modal_combination": "cqc", "directional_factors": vec![1.0; spectra.len()]}});
+            "directional_factors": vec![1.0; spectra.len()]}});
+        analysis["options"]["modal_combination"] = json!(match options.modal {
+            Modes::Cqc => "cqc",
+            Modes::Srss => "srss",
+        });
         analysis["options"]["directional_combination"] = json!(match options.directions {
             Directions::Srss => "srss",
             Directions::Percentage(_) => "percentage",

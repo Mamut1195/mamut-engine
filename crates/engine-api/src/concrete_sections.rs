@@ -680,6 +680,16 @@ impl Input {
         })
     }
 
+    /// Whether something in it resists torsion.
+    pub fn resists_torsion(&self) -> bool {
+        self.shear.as_ref().is_some_and(|Object(s)| {
+            let named = |w: &Object<WebInput>| [&s.y, &s.z].contains(&&Some(w.0.id.clone()));
+            let mut webs = self.webs.iter().filter(|w| named(w));
+            let plain = s.plain.as_ref().is_some_and(|p| p.0.torsion.is_some());
+            plain || webs.any(|w| w.0.torsion.is_some())
+        })
+    }
+
     /// Area of the bars of an option of one group, m².
     pub fn bar_area(&self, group: usize, option: usize) -> EResult<f64> {
         let bars = self.bars[group].0.build(option)?;

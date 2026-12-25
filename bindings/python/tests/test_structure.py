@@ -157,6 +157,11 @@ class StructureTest(unittest.TestCase):
                                        damping=0.05).envelopes[-1]
             whole = si.response_spectrum(2, [((1, 0), table)], damping=0.05).envelopes[-1]
             self.close(last.base_shear, whole.base_shear * newton)
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")  # El atajo ya convierte.
+                roots = s.response_spectrum(2, [((1, 0), [(t, a * meter) for t, a in table])],
+                                            damping=0.05, modal="srss").envelopes[-1]
+            self.assertNotEqual(roots.base_shear, last.base_shear)
             self.close(last.nodes[-1].ux, whole.nodes[-1].ux * meter)
             shaken, whole = (
                 x.time_history(1, [((1, 0), [0, 3 * m, -2 * m])], time_step=0.05, damping=0.05,

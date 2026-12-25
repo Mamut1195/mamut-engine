@@ -357,14 +357,15 @@ unknown name and `run` fails with code `ENG-E-0013`.
 ### 4.4 Warnings keep the results
 
 Exit 1 is not a failure. The engine finished, and `engineResults` is complete,
-but a diagnostic with `severity: "warning"` needs review. A combination that
-scales a load case (factor other than 1) of this model raises
-`API-W-COMBINED-PRESCRIBED`:
+but a diagnostic with `severity: "warning"` needs review. A combination of a
+model with a settlement raises `API-W-COMBINED-PRESCRIBED`, because its factor
+also multiplies the settlement:
 
 ```sh agent-example id=exit-warning exit=1
 python3 - <<'PY' > "$TMPDIR/scaled.json"
 import json
 m = json.load(open("docs/examples/agent-cli/two-storey-frame.json"))
+m["model"]["prescribed"] = [{"node": 1, "dof": "Uy", "value": -0.005}]
 m["combinations"] = [{"id": "scaled", "terms": [{"case": "wind", "factor": 2.0}]}]
 print(json.dumps(m))
 PY

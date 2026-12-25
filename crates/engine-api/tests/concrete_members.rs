@@ -571,6 +571,34 @@ fn deflections_match_the_analysis_until_the_concrete_cracks() {
     assert!((at(3) + fine(4000.0)).abs() < 1e-6 * fine(4000.0));
     let moved = -fine(part.position) + part.position / 4000.0 * fine(4000.0);
     assert!((part.deflection[1] - moved).abs() < 1e-6 * moved.abs());
+    // The shear of a beam between supports adds M/(G As), and the chord of the part takes its
+    // end away.
+    let mut soft = design.clone();
+    for beam in soft["deflections"].as_array_mut().unwrap() {
+        beam["shear_stiffness"] = json!([6e8, 3e7]);
+    }
+    let sheared = found(&soft);
+    let moment = |x: f64| 20.0 * x * (6000.0 - x) / 2.0 + 30e3 * x.min(2.0 * (6000.0 - x)) / 3.0;
+    let slid = |x: f64| moment(x) / 3e7;
+    let [whole, part] = sheared.concrete_deflections.as_slice() else {
+        panic!("two beams");
+    };
+    let expected = -fine(whole.position) - slid(whole.position);
+    assert!((whole.deflection[1] - expected).abs() < 1e-6 * expected.abs());
+    let y = 4.0 * whole.position * (6000.0 - whole.position) / 2.0 / 6e8;
+    let expected = sideways(whole.position) + y;
+    assert!((whole.deflection[0].abs() - expected).abs() < 1e-6 * expected);
+    let total = |x: f64| fine(x) + slid(x);
+    let expected = part.position / 4000.0 * total(4000.0) - total(part.position);
+    assert!((part.deflection[1] - expected).abs() < 1e-6 * expected.abs());
+    soft["deflections"][0]["shear_stiffness"] = json!([0.0, 1.0]);
+    s.concrete_design(soft);
+    let fault = format!("{:?}", s.static_linear().unwrap_err());
+    assert!(fault.contains("deflections[0]"), "{fault}");
+    let mut found = |design: &Value| {
+        s.concrete_design(design.clone());
+        s.static_linear().unwrap()
+    };
     // Cracks and shrinkage deflect it more.
     let section = &mut design["sections"][0];
     section["bars"][0]["area"] = json!(1.5e-3);
@@ -618,4 +646,53 @@ fn no_shear_is_left_out_in_silence() {
     close(checked.plain.as_ref().unwrap().utilization, 0.75);
     assert!(checked.stirrups.is_none());
     close(checked.unresisted.unwrap().shear[0], 0.0);
+}
+
+/// A cantilever fixed at either end, whose shear does not turn the fixed section.
+#[test]
+fn shear_deflects_a_cantilever_from_both_ends() {
+    for fixed in [1, 2] {
+        let mut design = design(json!([{"members": [1], "section": "beam"}]));
+        let section = &mut design["sections"][0];
+        section["shape"] = json!({"kind": "rectangle", "width": 0.6, "height": 0.3});
+        section["bars"][0]["layout"]["points"] = json!([[-0.09, -0.24], [0.09, -0.24]]);
+        section["bars"][0]["area"] = json!(1e-12);
+        section["service"] = json!({"curvature": {"tensile_strength": 1e9, "persistence": 1.0}});
+        section.as_object_mut().unwrap().remove("webs");
+        section.as_object_mut().unwrap().remove("shear");
+        let mut s = Structure::space();
+        s.node(1, [0.0; 3]).node(2, [2.0, 0.0, 0.0]);
+        s.material("c", &[("E", 26e9), ("G", 1e10)]);
+        s.section(
+            "deep",
+            &[("A", 0.18), ("J", 3e-3), ("Iy", 5.4e-3), ("Iz", 1.35e-3)],
+        );
+        s.member(1, [1, 2], "deep", "c");
+        s.support(
+            fixed,
+            &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz],
+        );
+        s.uniform_load("dead", 1, [0.0, 0.0, -20e3]);
+        s.node_load("dead", 3 - fixed, [0.0, 9e3, -30e3, 0.0, 0.0, 0.0]);
+        s.allow_experimental();
+        design["deflections"] = json!([{"id": "arm", "members": [1], "service": ["dead"],
+            "reference": if fixed == 1 { "start" } else { "end" },
+            "shear_stiffness": [4e7, 5e7]}]);
+        s.concrete_design(design);
+        let results = s.static_linear().unwrap();
+        let found = &results.concrete_deflections[0];
+        let ei = 26e9 * 5.4e-3;
+        let bent = 20e3 * 16.0 / 8.0 / ei + 30e3 * 8.0 / 3.0 / ei;
+        let slid = (20e3 * 2.0 + 30e3 * 2.0) / 5e7;
+        assert!(
+            (found.deflection[1] + bent + slid).abs() < 1e-6 * bent,
+            "{found:?}"
+        );
+        let side = 9e3 * 8.0 / 3.0 / (26e9 * 1.35e-3) + 9e3 * 2.0 / 4e7;
+        assert!(
+            (found.deflection[0] - side).abs() < 1e-6 * side,
+            "{found:?}"
+        );
+        assert_eq!(found.position, if fixed == 1 { 2.0 } else { 0.0 });
+    }
 }

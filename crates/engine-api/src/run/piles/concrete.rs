@@ -1,10 +1,10 @@
 //! Concrete of the groups of `piles`: their piles as members, the sections of the cap as those of
-//! a wall, its perimeters, and its ties.
+//! a wall, its perimeters, and its struts and ties.
 use super::groups::State;
 use super::{held, used};
 use crate::concrete_sections::within;
 use crate::input::Object;
-use crate::piles::{Concrete, Group, Model, Options};
+use crate::piles::{Concrete, Group, Model, Options, StrutConcrete};
 use crate::run::concrete_members::forces::Forces;
 use crate::run::concrete_members::{compare, left_out, reinforce, Demands, Unchecked, Worst};
 use crate::run::retaining_walls::concrete as walls;
@@ -12,7 +12,7 @@ use crate::run::Failure;
 use crate::CancelToken;
 use engine_core::{EResult, EngineError};
 use engine_design::punching::Loads;
-use engine_geo::pile::cap::{Cap, SectionCut};
+use engine_geo::pile::cap::{Cap, SectionCut, Struts};
 use serde_json::{json, Value};
 
 /// A group with the loads that its piles hold.
@@ -53,8 +53,15 @@ pub(super) fn execute(
             record["punching"] = json!(held.punching(asked, &bare, &caps)?);
         }
     }
-    if asked.ties.is_some() {
-        record["ties"] = json!(held.ties(asked)?);
+    let trusses = held.trusses(asked)?;
+    if let Some(Object(ties)) = &asked.ties {
+        record["ties"] = json!(held.ties(&trusses, ties.resisted()));
+        if let Some(anchored) = ties.anchored() {
+            record["anchorages"] = json!(held.ties(&trusses, anchored));
+        }
+    }
+    if let Some(Object(struts)) = &asked.struts {
+        held.struts(struts, &trusses, &mut record)?;
     }
     let all = asked.strength.iter().chain(&asked.service);
     let mut unstable: Vec<&String> = Vec::new();
@@ -81,6 +88,16 @@ impl Held<'_> {
         }
         if !spectral(&asked.strength) {
             return Ok(());
+        }
+        if asked
+            .struts
+            .as_ref()
+            .is_some_and(|s| s.0.strut_stress.is_some())
+        {
+            return Err(EngineError::new(
+                "ENG-E-0010",
+                "`strut_stress` needs forces that act together, and those of a spectrum do not: the angle of the struts changes with them.",
+            ));
         }
         let piles = asked.piles.iter().map(|p| &p.0.section);
         for id in piles.chain(asked.cuts.iter().map(|c| &c.0.section)) {
@@ -285,12 +302,12 @@ impl Held<'_> {
         Ok(found)
     }
 
-    /// The truss that a load does not form is in `struts_failures`.
-    fn ties(&self, asked: &Concrete) -> EResult<Vec<Value>> {
-        let (Some(Object(struts)), Some(Object(ties))) = (&self.group.struts, &asked.ties) else {
-            return Ok(vec![]);
+    /// The struts and ties of each load. One that they do not carry is in `struts_failures`.
+    fn trusses(&self, asked: &Concrete) -> EResult<Vec<(&str, Struts)>> {
+        let mut found = Vec::new();
+        let Some(Object(struts)) = &self.group.struts else {
+            return Ok(found);
         };
-        let mut worst: Vec<Worst> = Vec::new();
         for state in self.states {
             let from = &state.load.id;
             if !asked.strength.contains(from) {
@@ -298,18 +315,85 @@ impl Held<'_> {
             }
             let reactions = state.found.piles.iter().map(|p| p.on_cap.force[2]);
             let reactions: Vec<f64> = reactions.collect();
-            let Ok(truss) = held(self.group.struts(struts, &reactions))? else {
-                continue;
-            };
+            if let Ok(truss) = held(self.group.struts(struts, &reactions))? {
+                found.push((from.as_str(), truss));
+            }
+        }
+        Ok(found)
+    }
+
+    /// The largest force of each tie against what `resisted` says.
+    fn ties(&self, trusses: &[(&str, Struts)], resisted: f64) -> Vec<Value> {
+        let mut worst: Vec<Worst> = Vec::new();
+        for (from, truss) in trusses {
             worst.resize_with(truss.ties.len(), Worst::default);
             for (worst, tie) in worst.iter_mut().zip(&truss.ties) {
                 worst.add(tie.force, || {
-                    let mut record = used(from, tie.force, ties.resisted());
+                    let mut record = used(from, tie.force, resisted);
                     record["piles"] = json!(tie.piles.map(|i| &self.group.piles[i].0.id));
                     record
                 });
             }
         }
-        Ok(worst.into_iter().filter_map(|w| Some(w.0?.1)).collect())
+        worst.into_iter().filter_map(|w| Some(w.0?.1)).collect()
+    }
+
+    /// Adds the stresses of the struts and nodes that have a strength.
+    fn struts(
+        &self,
+        asked: &StrutConcrete,
+        trusses: &[(&str, Struts)],
+        record: &mut Value,
+    ) -> EResult<()> {
+        let (piles, column) = self.group.strut_shapes()?;
+        let mut struts: Vec<Worst> = piles.iter().map(|_| Worst::default()).collect();
+        let mut nodes: Vec<Worst> = (0..=piles.len()).map(|_| Worst::default()).collect();
+        // Without a place for its resultant, a load has no stress to write.
+        let compared = |from: &str, stress: f64, resisted: f64| {
+            if stress.is_finite() {
+                used(from, stress, resisted)
+            } else {
+                json!({"from": from, "resisted": resisted})
+            }
+        };
+        for (from, truss) in trusses {
+            let found = truss.stresses(&piles, column, asked.tie_height)?;
+            let id = |i: usize| &self.group.piles[i].0.id;
+            if let Some(resisted) = asked.strut_stress {
+                for (i, ends) in found.struts.iter().enumerate() {
+                    for (end, stress) in ["pile", "column"].into_iter().zip(ends) {
+                        struts[i].add(*stress, || {
+                            let mut record = compared(from, *stress, resisted);
+                            record["pile"] = json!(id(i));
+                            record["end"] = json!(end);
+                            record
+                        });
+                    }
+                }
+            }
+            if let Some(resisted) = asked.pile_stress {
+                for (i, stress) in found.piles.iter().enumerate() {
+                    nodes[i].add(*stress, || {
+                        let mut record = compared(from, *stress, resisted);
+                        record["pile"] = json!(id(i));
+                        record
+                    });
+                }
+            }
+            if let Some(resisted) = asked.column_stress {
+                nodes[piles.len()].add(found.column, || {
+                    let mut record = compared(from, found.column, resisted);
+                    record["column"] = json!(self.group.columns[0].0.id);
+                    record
+                });
+            }
+        }
+        for (key, all) in [("struts", struts), ("nodes", nodes)] {
+            let all: Vec<_> = all.into_iter().filter_map(|w| Some(w.0?.1)).collect();
+            if !all.is_empty() {
+                record[key] = json!(all);
+            }
+        }
+        Ok(())
     }
 }

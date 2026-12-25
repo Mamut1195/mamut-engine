@@ -1259,6 +1259,7 @@ fn actual_engine_warning_unsupported_and_unstable_exit_one_three_four() {
     let original: Value = serde_json::from_str(INPUT).unwrap();
     let mut warning = original.clone();
     warning["combinations"] = json!([{"id":"scaled","terms":[{"case":"D","factor":2.0}]}]);
+    warning["model"]["prescribed"] = json!([{"node":1,"dof":"Uy","value":-0.01}]);
     let mut unsupported = original.clone();
     unsupported["model"]["members"][0]["element"] = json!("unknown");
     let mut unstable = original;
@@ -1413,6 +1414,7 @@ fn multiple_steps_preserve_order_and_aggregate_warnings_without_reusing_state() 
     let files = Files::new();
     let mut input: Value = serde_json::from_str(INPUT).unwrap();
     input["combinations"] = json!([{"id":"scaled","terms":[{"case":"D","factor":2.0}]}]);
+    input["model"]["prescribed"] = json!([{"node":1,"dof":"Uy","value":-0.01}]);
     files.write("input.json", &input.to_string());
     let mut workflow = value(RUN.as_bytes());
     workflow["steps"] = json!([

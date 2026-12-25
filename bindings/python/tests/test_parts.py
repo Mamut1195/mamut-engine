@@ -528,7 +528,10 @@ class AreasTest(unittest.TestCase):
             "masonry_design": lambda s: s.masonry_design({"masonries": []}),
             "foundations": lambda s: s.foundations({"footings": []}),
             "raft": lambda s: self.assertRaises(engine.InvalidInputError, s.run,
-                                                {"method": "raft", "options": {}})}
+                                                {"method": "raft", "options": {}}),
+            **{method: lambda s, method=method: self.assertRaises(
+                engine.InvalidInputError, s.run, {"method": method, "options": {}})
+               for method in ("responseSpectrum", "pushover", "movingLoads", "consolidation1d")}}
         for name, call in calls.items():
             with self.subTest(name=name):
                 with self.assertWarns(engine.UnitsWarning) as warned:
