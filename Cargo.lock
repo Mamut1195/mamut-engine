@@ -227,6 +227,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-hydro"
+version = "0.1.0"
+dependencies = [
+ "engine-core",
+ "engine-geo",
+]
+
+[[package]]
 name = "engine-laws"
 version = "0.1.0"
 dependencies = [
