@@ -1030,8 +1030,10 @@ fn analysis_branches_round_trip_without_invented_values() {
             force_scale = 16
             displacement_scale = 2
             displacement_tolerance = 1e-6
+            second_order = true
             "#,
     );
+    assert_eq!(newton["analyses"][0]["options"]["second_order"], true);
     assert_eq!(newton["model"]["springs"][0]["kind"], "spring.nonlinear");
     assert_eq!(newton["model"]["springs"][0]["law"], "L");
     assert!(newton["model"]["springs"][0].get("k").is_none());

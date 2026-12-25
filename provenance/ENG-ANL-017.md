@@ -50,5 +50,4 @@ Una corrección que se pasa, porque el desequilibrio se le opone más de lo que 
 
 - El equilibrio de cada paso no dice que el paso sea bastante corto: hay que repetir con más `substeps`.
 - Sin desplazamientos impuestos en los apoyos, estado inicial distinto de la gravedad, ni temperatura.
-- Con `second_order` no hay láminas, como en `pushover`.
 - Un nudo cuyas barras fluyen todas a la vez no tiene rigidez al giro. El paso se divide; si aun así no hay equilibrio, la respuesta acaba y lo dice.

@@ -33,7 +33,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     options.shorten = !e.fibers.is_empty()
         || !e.hinges.is_empty()
         || !e.isolators.is_empty()
-        || shells.iter().any(Built::variable);
+        || shells.iter().any(Built::sudden);
     let mut system = system(e, members, shells, contributions, cancel)?;
     // The ground under shells has no history to publish.
     let histories = members.iter().filter(|m| m.variable).count();
@@ -460,11 +460,11 @@ pub(super) fn snapshot(
         if shell.loose().is_some() {
             history();
         }
-        let own = shell.reinforced().map(|own| (own, history()));
+        let own = shell.own().map(|own| (own, history()));
         let points = shell.with_ctx(|ctx| {
             let mut forces = match own {
                 Some((own, state)) => {
-                    let forces = own.respond(ctx, &u, state)?.internal_force;
+                    let forces = own.element().respond(ctx, &u, state)?.internal_force;
                     engine_assembly::assemble::assemble_vector(&mut internal, &location, &forces)?;
                     let ground = element.ground_stiffness(ctx)?;
                     let rows = ground.values().chunks_exact(u.len());
@@ -494,8 +494,10 @@ pub(super) fn snapshot(
             }
             match own {
                 Some((own, state)) => {
-                    strains.insert(shell.id().0, own.strains(ctx, &u, state)?);
-                    own.recover_state(ctx, &u, state)
+                    if let Some(found) = own.strains(ctx, &u, state)? {
+                        strains.insert(shell.id().0, found);
+                    }
+                    own.recover(ctx, &u, state)
                 }
                 None => element.recover_loaded_surface(ctx, &u, &loads),
             }

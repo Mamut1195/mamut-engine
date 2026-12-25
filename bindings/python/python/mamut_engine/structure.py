@@ -1018,17 +1018,22 @@ class Structure:
         return self._run({"method": "linearStatic"})
 
     def static_nonlinear(self, case: str, force: Value,
-                         factors: Iterable[float] = (1.0,)) -> Results:
+                         factors: Iterable[float] = (1.0,), *,
+                         second_order: bool = False) -> Results:
         """Un caso con lo que no es lineal: resortes con ley, barras de fibras y suelo que no
         tira (shell_bed con compression_only); exige allow_experimental().
 
         Las cargas que actúan juntas van en case, porque estos resultados no se suman. factors
         las multiplica, paso a paso; con suelo basta uno. Los resultados son los del último.
         No queda ninguna fuerza ni momento sin equilibrar mayor que 1e-9 veces force, una
-        fuerza del orden de las cargas."""
-        return self._run({"method": "nonlinearStatic", "options": {
+        fuerza del orden de las cargas. second_order suma P-Delta en barras y láminas, como en
+        pushover."""
+        options: dict[str, Any] = {
             "case": case, "load_factors": [float(f) for f in factors], "tolerance": 1e-9,
-            "max_iterations": 50, "force_scale": self._si(force, "force")}})
+            "max_iterations": 50, "force_scale": self._si(force, "force")}
+        if second_order:
+            options["second_order"] = True
+        return self._run({"method": "nonlinearStatic", "options": options})
 
     def _dynamic(self, method: str, options: dict[str, Any]) -> Results:
         if self._mass_source is not None:
@@ -1429,7 +1434,7 @@ class Structure:
         con "combination": "srss", o "cqc" y "damping", empuja con cada modo hasta su punto de
         desempeño; envelopes[0] tiene la combinación de lo que cada uno suma a la gravedad.
         Varios targets hacen ciclos. second_order suma P-Delta y exige barras de fibras, o
-        elásticas en el espacio, y ninguna lámina. states pide los resultados en otros
+        elásticas en el espacio; en láminas basta con varias por piso. states pide los resultados en otros
         desplazamientos: case("state1"), case("state2")... performance busca lo que pide un
         sismo: pushover.performance y case("performance").
 

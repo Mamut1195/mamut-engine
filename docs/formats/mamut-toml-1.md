@@ -317,7 +317,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | pDeltaCombinations | method, tolerance, max_iterations, member_parts | tolerance*, max_iterations*. |
 | modal | method, mode_count, mass_kind, directions, mass_source | mode_count*, mass_kind*, directions*. |
 | responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, secondary_factor, combinations, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
-| nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
+| nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance, second_order | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
 | pushover | method, gravity, lateral, lateral_cases, lateral_pattern, control, targets, step, second_order, tolerance, max_iterations, states, mass_kind, mass_source, performance | control*, targets*, step*, second_order*, tolerance*, max_iterations*. |
 | timeHistory | method, mode_count, mass_kind, damping, mode_damping, rayleigh, time_step, steps, motions, functions, forces, initial, direct, nonlinear, history_nodes, history_members, static_loads, mass_source | mass_kind*, time_step*, history_nodes*. |
 | harmonic | method, mode_count, mass_kind, damping, mode_damping, rayleigh, loss_factor, frequencies, loads, direct, history_nodes, history_members, static_loads, mass_source | mass_kind*, frequencies*, loads*. |

@@ -300,12 +300,6 @@ pub(crate) fn check_second_order(e: &input::Execution, method: &str) -> EResult<
         "" => space(m),
         kind => crate::fibers::is(kind) || kind == "frame3d.euler_elastic",
     };
-    if !e.shells.is_empty() {
-        return Err(EngineError::new(
-            "ENG-E-0013",
-            format!("{method}: second_order does not include the axial force of the shells; model the walls as fiber members, or leave it out."),
-        ));
-    }
     if members.any(|(m, b)| !bends(&b.kind, m)) {
         return Err(EngineError::new(
             "ENG-E-0013",

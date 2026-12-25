@@ -374,7 +374,7 @@ moments at midspan. Corner values of neighboring elements differ; the difference
 with the mesh.
 
 Every analysis of members accepts shells. In `pushover`, `nonlinearStatic`, and `timeHistory` with `nonlinear` they stay elastic
-beside the nonlinear members, unless their section is `reinforced` ([below](#7615-walls-and-slabs-up-to-damage)), and `second_order` of `pushover` rejects them. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Triangles are for irregular
+beside the nonlinear members, unless their section is `reinforced` ([below](#7615-walls-and-slabs-up-to-damage)). In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Triangles are for irregular
 plans, openings, and changes of mesh size; they mix with quadrilaterals that share their nodes
 ([ENG-ELM-012](../provenance/ENG-ELM-012.md)). Along a free edge with torsion use quadrilaterals:
 the first row of triangles shows bending moments that do not exist, up to twice the torsion, with any
@@ -752,7 +752,8 @@ carries no values: take them from tests or from the code you use. `repeated`, fr
 part of the rotation of repeated cycles that also spends the curve. The hinge has no flexibility
 of its own before it yields. Results have `hinges` in each member, with their plastic rotation,
 moments, and `usage`, 1 while the hinge turns. The axial force moves the surface but causes no
-plastic elongation. In space, `second_order` also takes elastic members. Measurements are in
+plastic elongation. In space, `second_order` also takes elastic members, and walls and slabs
+([below](#7615-walls-and-slabs-up-to-damage)). Measurements are in
 [ENG-ELM-017](../provenance/ENG-ELM-017.md). Example:
 [portal with hinges](../crates/engine-api/fixtures/input/valid/pushover-hinges.json).
 
@@ -2342,7 +2343,7 @@ nonlinear = { tolerance = 1e-8, max_iterations = 25, dampers = [
   of the elastic one, which adds a force that it can no longer resist. Prefer the damping of modes, or that
   proportional to the mass.
 - A damper of `nonlinear` pulls with `coefficient · v^exponent`, in N·(s/m)^exponent.
-- `second_order` is that of `pushover`. `initial` and temperature are not supported.
+- `second_order` is that of `pushover`, with shells too. `initial` and temperature are not supported.
 - In `energy`, the second number is the work of the elements, stored or spent. Double `substeps` until the
   drifts stop changing: equilibrium in each step does not mean that the step is short enough.
 
@@ -2493,7 +2494,7 @@ with one node of its twenty:
   `static_nonlinear`. It has no `shear_stiffness`: where the slab lifts, the surface of that ground moves
   apart from it. `friction` acts on the whole base, also where it lifts. If the loads leave the base, the
   analysis says that the structure is unstable or does not converge.
-- `pushover` and `timeHistory` with `nonlinear` take these beds too, and shells anywhere, without `second_order`.
+- `pushover` and `timeHistory` with `nonlinear` take these beds too, also with `second_order`.
 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Examples:
 [raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json) and
@@ -2576,6 +2577,15 @@ Each shell of the results has `strains`: the principal ones of the concrete and 
 Give the steel some hardening (`b` above 0): a wall whose bars are perfectly plastic has directions
 without stiffness, and the curve stops there. Near the base, use elements no larger than a quarter of
 the length of the wall: with a third, its strength is about 7 % high.
+
+`second_order`, in the same three methods, makes the membrane forces of every shell act on its deformed
+shape: elastic, layered, ribbed, or `reinforced`, of three or four nodes. Each iteration takes the forces
+that it finds, not those of gravity, and reactions, stories, strips, and energy include the effect. It is
+P-Delta with moderate rotations, not large ones: a wall that leans gets shorter, as members do, but
+curvatures and loads stay those of the initial shape. The deflection between two nodes only counts through
+them, so a wall needs several shells between floors: with 6 along a cantilever, its critical load is 1 % off
+in bending out of its plane, and with 12, 0.3 %. A load that the structure cannot hold is an error in
+`nonlinearStatic`, and ends the curve or the response in the other two.
 
 The concrete has no Poisson effect; its strength does not fall with cracks across it, nor grow with
 confinement; and unloading goes to the origin, so cycles take less energy than in a test. Transverse shear is

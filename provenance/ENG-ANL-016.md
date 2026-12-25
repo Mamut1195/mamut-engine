@@ -52,4 +52,3 @@ Con `F = Mφ` y `φ = 1` en el control: `m* = φᵀMr`, `Γ = m*/φᵀMφ`, `d* 
 
 - Un solo grado de libertad no ve los modos altos, la duración ni el cambio de forma al dañarse. MPA suma modos como si fueran independientes, lo que tras fluir es una aproximación.
 - Las fuerzas combinadas de MPA pueden pasar la resistencia de una barra; no se recalculan a partir de los giros. Las rótulas y las fibras no se combinan: están en `mode1`, `mode2`…
-- Las láminas no llevan P-Delta en `pushover`, y `second_order` las rechaza.

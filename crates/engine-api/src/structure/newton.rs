@@ -19,11 +19,36 @@ impl Structure {
         factors: &[f64],
         force: f64,
     ) -> Result<Results, AnalysisFault> {
+        self.newton(case, factors, force, false)
+    }
+
+    /// [`Self::static_nonlinear`] with P-Delta in members and shells, as
+    /// [`PushoverOptions::second_order`]. The load that the structure does not hold gives an
+    /// error.
+    ///
+    /// [`PushoverOptions::second_order`]: crate::PushoverOptions::second_order
+    pub fn static_second_order(
+        &self,
+        case: &str,
+        factors: &[f64],
+        force: f64,
+    ) -> Result<Results, AnalysisFault> {
+        self.newton(case, factors, force, true)
+    }
+
+    fn newton(
+        &self,
+        case: &str,
+        factors: &[f64],
+        force: f64,
+        second_order: bool,
+    ) -> Result<Results, AnalysisFault> {
         let [force] = si(self.units, [force], Dimension::FORCE);
-        self.run(
-            json!({"method": "nonlinearStatic", "options": {"case": case,
-            "load_factors": factors, "tolerance": 1e-9, "max_iterations": 50,
-            "force_scale": force}}),
-        )
+        let mut options = json!({"case": case, "load_factors": factors, "tolerance": 1e-9,
+            "max_iterations": 50, "force_scale": force});
+        if second_order {
+            options["second_order"] = json!(true);
+        }
+        self.run(json!({"method": "nonlinearStatic", "options": options}))
     }
 }

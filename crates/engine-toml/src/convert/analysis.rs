@@ -92,7 +92,7 @@ const SPECTRUM: [&str; 9] = [
     spectrum_combinations::KEY,
     "mass_source",
 ];
-const NEWTON: [&str; 9] = [
+const NEWTON: [&str; 10] = [
     "case",
     "load_factors",
     "tolerance",
@@ -102,7 +102,10 @@ const NEWTON: [&str; 9] = [
     "displacement_tolerance",
     "energy_scale",
     "energy_tolerance",
+    SECOND_ORDER,
 ];
+/// P-Delta of `nonlinearStatic`, false unless given.
+const SECOND_ORDER: &str = "second_order";
 const SOIL: [&str; 4] = [
     "layers",
     "depths_m",
@@ -668,6 +671,10 @@ fn terms_toml(table: &toml::Table, key: &str, cases: &BTreeSet<String>) -> Resul
     Ok(Json::Array(terms?))
 }
 
+fn flag_wanted(pointer: &str) -> Failure {
+    invalid(pointer, "second_order must be true or false.")
+}
+
 fn newton_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
     super::reject_toml_keys(table, &with_method(&NEWTON), "/analysis")?;
     let case_name = text_toml(table, "case", "/analysis")?;
@@ -705,6 +712,10 @@ fn newton_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Fa
         &mut options,
     )?;
     criterion_toml(table, "energy_tolerance", "energy_scale", &mut options)?;
+    if let Some(value) = table.get(SECOND_ORDER) {
+        let value = value.as_bool().ok_or_else(|| flag_wanted("/analysis"))?;
+        options.insert(SECOND_ORDER.to_string(), json!(value));
+    }
     Ok(json!({"method": "nonlinearStatic", "options": options}))
 }
 
@@ -953,6 +964,9 @@ fn newton_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result
         pointer,
     )?;
     json_criterion(options, "energy_tolerance", "energy_scale", pointer)?;
+    if options.get(SECOND_ORDER).is_some_and(|v| !v.is_boolean()) {
+        return Err(flag_wanted(pointer));
+    }
     Ok(())
 }
 
@@ -1182,6 +1196,9 @@ fn write_newton(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<()
         if let Some(value) = options.get(key) {
             emit_f64(out, key, value)?;
         }
+    }
+    if let Some(value) = options.get(SECOND_ORDER) {
+        out.entry(SECOND_ORDER, &value.to_string());
     }
     Ok(())
 }

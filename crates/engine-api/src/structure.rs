@@ -497,7 +497,7 @@ pub struct PushoverOptions {
     pub targets: Vec<f64>,
     /// Greatest increment between points of the curve, length or rad.
     pub step: f64,
-    /// Adds P-Delta. Needs fiber members, or elastic ones in the space, and no shells.
+    /// Adds P-Delta to members and shells. Needs fiber members, or elastic ones in the space.
     pub second_order: bool,
     /// Displacements of the control whose results are wanted, as cases `state1`, `state2`…
     pub states: Vec<f64>,

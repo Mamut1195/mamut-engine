@@ -176,6 +176,7 @@ impl Analysis {
     /// Whether the elements that can yield carry their axial force in the deformed shape.
     pub fn second_order(&self) -> bool {
         match self {
+            Self::Nonlinear { options } => options.0.second_order,
             Self::Pushover { options } => options.0.second_order,
             Self::TimeHistory { options } => {
                 let nonlinear = options.0.nonlinear.as_ref();

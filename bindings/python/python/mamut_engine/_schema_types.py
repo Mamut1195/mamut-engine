@@ -893,11 +893,13 @@ class InputNewton_optionsRequired(TypedDict):
 class InputNewton_options(InputNewton_optionsRequired, total=False):
     """Absolute factors, allowing unloading/repetitions. tolerance measures the residual infinity
     norm/force_scale. Each additional criterion requires its positive scale; all active criteria
-    must be satisfied. Combinations are not supported."""
+    must be satisfied. second_order is that of pushover, false unless given, and does not go with
+    temperature. Combinations are not supported."""
     displacement_tolerance: float
     energy_tolerance: float
     displacement_scale: float
     energy_scale: float
+    second_order: bool
 
 class InputGeo_parameter(TypedDict):
     value: float
@@ -1018,11 +1020,12 @@ class InputPushover_options(InputPushover_optionsRequired, total=False):
     make cycles. The pattern is one of lateral, a case; lateral_cases, a sum of cases with
     factors, such as an earthquake along X and part of another along Y; and lateral_pattern, in
     proportion to the mass. A step that does not converge is halved up to five times. second_order
-    adds P-Delta and needs every member to be frame2d.fiber, frame3d.fiber, or
-    frame3d.euler_elastic, and no shells. tolerance is the greatest residual over the greatest
-    internal force. states are displacements of the control whose results are given, in cases
-    state1, state2, and so on. lateral_pattern and performance need mass_kind, and take the mass
-    of the model or of mass_source. Temperature and combinations are not supported."""
+    adds P-Delta, with moderate rotations, to members and shells, and needs every member to be
+    frame2d.fiber, frame3d.fiber, or frame3d.euler_elastic; a wall needs several shells along its
+    height. tolerance is the greatest residual over the greatest internal force. states are
+    displacements of the control whose results are given, in cases state1, state2, and so on.
+    lateral_pattern and performance need mass_kind, and take the mass of the model or of
+    mass_source. Temperature and combinations are not supported."""
     lateral: str
     lateral_cases: list[InputTerm]
     lateral_pattern: InputPushover_pattern

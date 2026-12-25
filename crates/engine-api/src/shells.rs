@@ -1,13 +1,16 @@
 //! Walls and slabs (`model.shells`): input, construction, assembly, and results.
 use crate::shell_loads::ByShell;
 use crate::shell_sections::{self, Body};
-use crate::{extensions, input::Execution};
+use crate::{analysis_input::Analysis, extensions, input::Execution};
 use engine_analysis::pdelta::geometric_producer;
 use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, GeometricProducer};
-use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
+use engine_contracts::{
+    CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement, SurfacePoint,
+};
 use engine_core::{Dim, Dof, DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId};
-use engine_elements_shell::reinforced::ReinforcedShell;
+use engine_elements_shell::reinforced::{ReinforcedShell, Strains};
+use engine_elements_shell::second_order::SecondOrderSlab;
 use engine_elements_shell::soil::SoilBed;
 use engine_elements_shell::{Founded, Shell, Slab, Triangle};
 use serde::Deserialize;
@@ -57,6 +60,50 @@ pub(crate) struct PressureLoad {
     pub pressure: f64,
 }
 
+/// Slab that is not linear.
+#[derive(Clone)]
+pub(crate) enum Own {
+    /// Concrete that cracks.
+    Reinforced(ReinforcedShell),
+    /// Elastic, with its membrane forces on the deformed shape.
+    SecondOrder(SecondOrderSlab),
+}
+
+impl Own {
+    pub fn element(&self) -> &dyn Element {
+        match self {
+            Self::Reinforced(shell) => shell,
+            Self::SecondOrder(slab) => slab,
+        }
+    }
+
+    /// Resultants for the accepted history.
+    pub fn recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[f64],
+        state: &[f64],
+    ) -> EResult<Vec<SurfacePoint>> {
+        match self {
+            Self::Reinforced(shell) => shell.recover_state(ctx, u_e, state),
+            Self::SecondOrder(slab) => slab.recover_state(ctx, u_e, state),
+        }
+    }
+
+    /// Strains of the concrete and its bars.
+    pub fn strains(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[f64],
+        state: &[f64],
+    ) -> EResult<Option<Strains>> {
+        match self {
+            Self::Reinforced(shell) => shell.strains(ctx, u_e, state).map(Some),
+            Self::SecondOrder(_) => Ok(None),
+        }
+    }
+}
+
 /// Shell ready to assemble and recover.
 pub(crate) struct Built {
     id: MemberId,
@@ -65,8 +112,8 @@ pub(crate) struct Built {
     element: Founded,
     /// Ground that does not pull.
     loose: Option<SoilBed>,
-    /// Concrete that cracks, whose stiffness at rest is `element`.
-    reinforced: Option<ReinforcedShell>,
+    /// The slab when it is not linear, whose stiffness at rest is `element`.
+    own: Option<Own>,
     thickness: f64,
     /// Per case, without scaling.
     loads: Vec<Vec<MemberLoad>>,
@@ -90,24 +137,26 @@ impl Built {
         self.loose.as_ref()
     }
 
-    /// Concrete that cracks, instead of the slab of [`Self::element`].
-    pub fn reinforced(&self) -> Option<&ReinforcedShell> {
-        self.reinforced.as_ref()
+    /// What is not linear, instead of the slab of [`Self::element`].
+    pub fn own(&self) -> Option<&Own> {
+        self.own.as_ref()
     }
 
-    /// Whether part of it is not linear.
-    pub fn variable(&self) -> bool {
-        self.loose.is_some() || self.reinforced.is_some()
+    /// Whether part of it can lose its stiffness at once.
+    pub fn sudden(&self) -> bool {
+        self.loose.is_some() || matches!(self.own, Some(Own::Reinforced(_)))
     }
 
-    /// The parts that are not linear: ground that does not pull, and then concrete.
+    /// The parts that are not linear: ground that does not pull, and then the slab.
     pub fn variable_parts(&self) -> Vec<Arc<dyn Element>> {
         let mut parts: Vec<Arc<dyn Element>> = vec![];
         if let Some(bed) = &self.loose {
             parts.push(Arc::new(bed.clone()));
         }
-        if let Some(shell) = &self.reinforced {
-            parts.push(Arc::new(shell.clone()));
+        match &self.own {
+            Some(Own::Reinforced(shell)) => parts.push(Arc::new(shell.clone())),
+            Some(Own::SecondOrder(slab)) => parts.push(Arc::new(*slab)),
+            None => {}
         }
         parts
     }
@@ -235,6 +284,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     let mut grounds = crate::shell_beds::grounds(e, &sections)?;
     crate::rafts::springs(e, &sections, &mut grounds)?;
     let more = ByShell::new(e);
+    let second_order = e.analyses.first().is_some_and(Analysis::second_order);
     let mut add = |shell, case: usize, load| {
         loads.entry(shell).or_insert_with(|| vec![vec![]; cases])[case].push(load);
     };
@@ -299,7 +349,17 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                         "Shell: a `reinforced` section needs four nodes.",
                     ));
                 }
-                let reinforced = reinforced.map(|own| ReinforcedShell::new(own, s.axis));
+                let own = match reinforced {
+                    Some(section) => {
+                        let shell = ReinforcedShell::new(section, s.axis)?;
+                        Some(Own::Reinforced(if second_order {
+                            shell.with_second_order()
+                        } else {
+                            shell
+                        }))
+                    }
+                    None => second_order.then(|| Own::SecondOrder(SecondOrderSlab::new(element))),
+                };
                 let mut element = Founded::new(element);
                 let mut loose = None;
                 if let Some(mut ground) = grounds.remove(&s.id) {
@@ -323,7 +383,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                     coords,
                     element,
                     loose,
-                    reinforced: reinforced.transpose()?,
+                    own,
                     thickness: body.thickness(),
                     loads: std::mem::take(&mut loads),
                 })
@@ -411,7 +471,7 @@ pub(crate) fn contributions(
                 }
                 Ok(ElementContribution {
                     // The variable parts are apart.
-                    stiffness: if s.reinforced.is_some() {
+                    stiffness: if s.own.is_some() {
                         s.element.ground_stiffness(ctx)?
                     } else {
                         let still = vec![0.0; location.len()];

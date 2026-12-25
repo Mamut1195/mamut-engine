@@ -392,19 +392,7 @@ fn invalid_shells_have_the_same_diagnostic_in_validate_and_run() {
         change(&mut model);
         model
     };
-    let pushover = json!([{"method": "pushover", "options": {
-        "gravity": [], "lateral": "live", "control": {"node": slab()["model"]["nodes"][40]["id"], "dof": "Uz"},
-        "targets": [0.1], "step": 0.1, "second_order": true, "tolerance": 1e-8,
-        "max_iterations": 5}}]);
     for (code, status, model) in [
-        (
-            "ENG-E-0013",
-            Status::Unsupported,
-            edit(&|m| {
-                m["analyses"] = pushover.clone();
-                m["options"]["allow_experimental"] = json!(true);
-            }),
-        ),
         (
             "ENG-E-0002",
             Status::Invalid,
