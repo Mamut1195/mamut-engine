@@ -800,7 +800,8 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(around, 1000 * (3 + 1.5), 4)
         for q in raft.shells:
             self.assertEqual(q.gap > 0, q.pressure == 0)
-        self.assertEqual(raft.max_pressure[1], max(q.pressure for q in raft.shells))
+        # De varias que solo difieren por redondeo, el motor da la primera.
+        self.assertAlmostEqual(raft.max_pressure[1] / max(q.pressure for q in raft.shells), 1, 8)
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "raft.json").read_text()))
         self.assertEqual(found.combination("1.2D").raft.contact, 1)
