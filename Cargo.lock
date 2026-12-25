@@ -130,6 +130,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-connections"
+version = "0.1.0"
+dependencies = [
+ "engine-core",
+]
+
+[[package]]
 name = "engine-contracts"
 version = "0.1.0"
 dependencies = [
