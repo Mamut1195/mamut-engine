@@ -13,6 +13,7 @@
 //! Several piles:
 //! - [`group`]: forces of each pile under a rigid cap with six degrees of freedom.
 //! - [`block`]: the group as a single block: capacity, uplift, and settlement.
+//! - [`cap`]: forces on sections and control perimeters of the cap, and its struts and ties.
 //!
 //! [`uplift`] covers the spread foundations of towers. Units are unprefixed SI: m, N, Pa, rad.
 //! No factor of any code is built in: the caller gives them. Formulas, sources, and limits are in
@@ -26,6 +27,7 @@ pub mod axial;
 pub mod bending;
 pub mod block;
 pub mod broms;
+pub mod cap;
 pub mod capacity;
 pub mod group;
 pub mod neutral_plane;
