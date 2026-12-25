@@ -112,7 +112,7 @@
     },
     "shell_bed": {
       "type": "object", "additionalProperties": false,
-      "description": "Elastic ground under walls and slabs, consistent with their shapes: springs along the normal, with friction and the shear stiffness of the ground if given. It pushes and pulls, so the response is linear; a negative pressure in the results is ground that would have to pull. Each shell rests on one bed at most.",
+      "description": "Elastic ground under walls and slabs, consistent with their shapes: springs along the normal, with friction and the shear stiffness of the ground if given. It pushes and pulls, so the response is linear, unless compression_only; a negative pressure in the results is ground that would have to pull. Each shell rests on one bed at most.",
       "required": ["id", "shells", "modulus"],
       "properties": {
         "id": {"type": "string"},
@@ -122,7 +122,8 @@
         "friction": {"type": "number", "minimum": 0, "default": 0, "description": "Shear stress over the sliding of the face on the ground, equal in every direction, N/m³. It acts at half the thickness from the nodes. Without it, supports or walls must hold the slab in its plane."},
         "shear_stiffness": {"type": "number", "minimum": 0, "default": 0, "description": "Second parameter G of Pasternak and Vlasov, N/m: the ground presses with k w - G lap(w)."},
         "beyond": {"type": "boolean", "description": "Required with shear_stiffness. Whether the ground goes on outside the border of the shells and helps there, openings included. It needs free ground for a few times sqrt(G/k)."},
-        "toward": {"$ref": "#/$defs/vector3", "description": "Global direction from the shells to the ground. By default [0, 0, -1], below."}
+        "toward": {"$ref": "#/$defs/vector3", "description": "Global direction from the shells to the ground. By default [0, 0, -1], below."},
+        "compression_only": {"type": "boolean", "default": false, "description": "The ground does not pull and the shells come off it, wherever that is inside each shell. Only in nonlinearStatic and without shear_stiffness; friction goes on where they come off."}
       }
     },
     "node_modulus": {

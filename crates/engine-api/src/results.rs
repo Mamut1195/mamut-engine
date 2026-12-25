@@ -323,6 +323,10 @@ pub struct GroundResults {
     pub min: GroundPressure,
     /// At each node.
     pub pressures: Vec<GroundPressure>,
+    /// Part of the area of the shells that presses the ground, with
+    /// [`ShellBed::compression_only`](crate::ShellBed::compression_only).
+    #[serde(default)]
+    pub contact: Option<f64>,
 }
 
 /// Pressure of the ground at a node, positive where it pushes.

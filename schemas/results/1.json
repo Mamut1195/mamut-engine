@@ -114,7 +114,8 @@
         "force": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Force of the ground on the shells, global axes, N, with friction and the ground beyond the border."},
         "max": {"$ref": "#/$defs/ground_pressure"},
         "min": {"$ref": "#/$defs/ground_pressure", "description": "Negative where the ground would have to pull."},
-        "pressures": {"type": "array", "items": {"$ref": "#/$defs/ground_pressure"}, "description": "At each node, in ascending order."}
+        "pressures": {"type": "array", "items": {"$ref": "#/$defs/ground_pressure"}, "description": "At each node, in ascending order."},
+        "contact": {"type": "number", "minimum": 0, "maximum": 1, "description": "Only with compression_only: part of the area of the shells that presses the ground."}
       }
     },
     "ground_pressure": {

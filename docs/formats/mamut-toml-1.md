@@ -160,7 +160,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | group | [[groups]] | D | id obligatorio y al menos una barra, resorte o lámina en members y shells, que conservan su orden. along opcional, vector horizontal. id único. |
 | strip | [[strips]] | D | id, from y to obligatorios; al menos una barra, resorte o lámina en members y shells. orientation, vector, y positions, lista creciente de 0 a 1, opcionales. id único. |
 | spring | [[springs]] | D | Mismas claves del esquema, más name opcional y fuera del JSON. id, nodes, kind, dof obligatorios; condiciones de k/law y direction/rotation en sección 4. |
-| shell_bed | [[shell_beds]] | D | id, shells y modulus obligatorios; friction, shear_stiffness, beyond y toward opcionales. Los nudos con otro módulo van en [[shell_beds.node_moduli]]. |
+| shell_bed | [[shell_beds]] | D | id, shells y modulus obligatorios; friction, shear_stiffness, beyond, toward y compression_only opcionales. Los nudos con otro módulo van en [[shell_beds.node_moduli]]. |
 | node_modulus | [[shell_beds.node_moduli]] | D | node y modulus obligatorios. |
 | shell | [[shells]] | D | id y nodes obligatorios, con thickness y law o con section; axis opcional. Tres o cuatro nudos distintos y espesor > 0. |
 | shell_material | [[shell_materials]] | D | id y modulus obligatorios. |
@@ -261,7 +261,7 @@ rotación tiene tres filas de tres números.
 | [[diaphragms]] | master, slaves | Todas. |
 | [[stories]] | id, bottom, top | Todas. |
 | [[groups]] | id, members, shells, along | id; members admite barras y resortes. |
-| [[shell_beds]] | id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward | id, shells, modulus. beyond, con shear_stiffness. |
+| [[shell_beds]] | id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward, compression_only | id, shells, modulus. beyond, con shear_stiffness. |
 | [[shell_beds.node_moduli]] | node, modulus | Todas. |
 | [[strips]] | id, members, shells, from, to, orientation, positions | id, from, to; members admite barras y resortes. |
 | [[cases]] | name, self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads, shell_temperatures, varying_loads, edge_loads | name; loads omitido: []. |

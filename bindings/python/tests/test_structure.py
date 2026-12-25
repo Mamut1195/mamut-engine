@@ -745,6 +745,35 @@ class ConcreteDesign(unittest.TestCase):
                                    1.2 * dead.pressures[node] + 1.6 * wind.pressures[node], 5)
         self.assertLess(dead.min[1], dead.max[1])
 
+    def test_slab_that_lifts(self):
+        """Una losa rígida en kN-m con la carga fuera del núcleo central: apoya en 3 (L/2 − e)
+        con la presión en triángulo; y el ejemplo del esquema."""
+        s = engine.Structure(units="kN-m")
+        s.material("c", E=2e11, G=8e10)
+        for i, (x, y) in enumerate([(0, 0), (6, 0), (6, 2), (0, 2)], 1):
+            s.node(i, (x, y, 0))
+        s.shell(1, (1, 2, 3, 4), 0.5, "c")
+        s.shell_bed("bed", [1], 20e3, friction=1.0, compression_only=True)
+        for node, share in ((1, -0.1), (2, 0.6), (3, 0.6), (4, -0.1)):
+            s.node_load("P", node, fz=-1000 * share)
+        s.allow_experimental()
+        # La resultante cae en x = 7,2 m, fuera de la base.
+        with self.assertRaises(engine.AnalysisError):
+            s.static_nonlinear("P", 1000)
+        for node in (2, 3):
+            s.node_load("Q", node, fz=-400)
+        for node in (1, 4):
+            s.node_load("Q", node, fz=-100)
+        ground = s.static_nonlinear("Q", 1000).case("Q").ground("bed")
+        length = 3 * (3 - 1.8)
+        self.assertAlmostEqual(ground.contact, length / 6, 3)
+        self.assertAlmostEqual(ground.force[2], 1000, 4)
+        self.assertAlmostEqual(ground.max[1] / (2 * 1000 / (length * 2)), 1, 2)
+        self.assertEqual(ground.min[1], 0)
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "slab-uplift.json").read_text()))
+        self.assertLess(found.case("0.9D+W").ground("raft").contact, 1)
+
     def test_raft_on_layered_ground(self):
         """Una losa rígida en kN-m con la carga fuera del núcleo central: se despega, y el
         terreno equilibra fuerza y momento; y el ejemplo del esquema."""

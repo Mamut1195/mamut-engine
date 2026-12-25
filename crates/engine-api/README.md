@@ -56,7 +56,7 @@ API pública:
 
 - `Structure`: el mismo documento escrito con funciones. `document()` lo devuelve;
   `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `harmonic()`,
-  `random_vibration()`, `moving_loads()`, `footfall()`, `p_delta()`, `buckling()`, `raft()`, `pushover()` y
+  `random_vibration()`, `moving_loads()`, `footfall()`, `p_delta()`, `buckling()`, `raft()`, `static_nonlinear()`, `pushover()` y
   `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
   caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
   `with_units(UnitSystem)` elige las unidades de los números y de `Results`; el
@@ -345,8 +345,8 @@ lámina una sección por capas, nervada o por sus matrices, con `section` en vez
 `shell_temperatures`, `varying_loads` y `edge_loads`, opcionales en cada caso, la calientan, la cargan con un
 valor por nudo o cargan un lado. Ver [guía](../../docs/METHODS_GUIDE.md).
 
-`model.shell_beds`, `[{id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward}]`,
-apoya láminas en suelo elástico. `ground` de cada caso trae la presión en cada nudo, la mayor y la
+`model.shell_beds`, `[{id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward,
+compression_only}]`, apoya láminas en suelo elástico, que con `compression_only` no tira, solo en `nonlinearStatic`. `ground` de cada caso trae la presión en cada nudo, la mayor y la
 menor, y la fuerza del suelo. Si tira, avisa `API-W-GROUND-TENSION`. Ver [guía](../../docs/METHODS_GUIDE.md).
 
 `model.strips`, `[{id, members, shells, from, to, orientation, positions}]`, lee barras y láminas
@@ -436,7 +436,7 @@ warning y salida 1, y no cambian los resultados:
 - `API-W-GROUND-SOLUTION`: en `slopes`, `sheetWalls` o `siteResponse`, algún resultado falta, y
   `reason` dice por qué, o no es de fiar, y `doubts` dice qué fuerzas no puede dar el terreno.
 - `API-W-GROUND-TENSION`: el suelo de un `shell_beds` tendría que tirar en alguna combinación, o en
-  algún caso si no hay combinaciones. La losa se despega y esos resultados no valen; use `raft`. En los
+  algún caso si no hay combinaciones. La losa se despega y esos resultados no valen; use `raft`, o `compression_only` en `nonlinearStatic`. En los
   métodos de vibración solo se mira con `static_loads`, y en `movingLoads` no se mira.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.

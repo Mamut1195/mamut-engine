@@ -196,3 +196,15 @@ Se piden rectángulos con los lados en las mismas dos direcciones, porque el asi
 | Losa girada 0,6 rad, y en kN y m | iguales a 1e-6 |
 | Combinaciones con el viento en los dos sentidos | una es el espejo de la otra |
 | Capa que consolida por índices | varios pasos, más asiento y la misma resultante |
+
+**Losa que se despega de un módulo de balasto.** `compression_only` en `shell_beds`, solo en `nonlinearStatic`. El análisis no cambia: las láminas son una contribución lineal, y el suelo de cada una, con la tangente exacta de la sección 4, un `NewtonElement` más. La energía es convexa y Newton acorta la corrección que se pasa, como con las fibras. Sin desplazamientos la tangente es la del contacto completo, así que el primer paso es el lineal. Al recuperar, la fuerza del suelo se suma a la de la lámina en los cortes por piso y banda, y a las reacciones. `contact` es área que apoya entre área total.
+
+No admite combinaciones: es el límite que ya tenía el método, y las cargas que actúan juntas van en un caso. El rozamiento sigue actuando donde la losa se levanta. Con segundo parámetro se rechaza: en la zona levantada la superficie del terreno tiene su propio desplazamiento, y estos elementos no tienen grados de libertad para él.
+
+| Comprobación por la API, malla de 7×4 celdas con triángulos y cuadriláteros | Resultado |
+| --- | --- |
+| Losa casi rígida de 6×4 m, carga a 1,6 y 2,3 m del centro | contacto 3 (L/2 − e) y presión en triángulo de máximo 2P/(3 (L/2 − e) B), a 1e-4, aunque el borde del contacto cae dentro de las láminas |
+| Losa de 0,5 m que no se despega, en dos pasos | la de `linearStatic`: presiones a 1e-3 Pa; fuerzas de láminas y de una banda a 1e-2 N |
+| Carga fuera de la base | error; no hay resultados |
+
+La losa de 30×30 m de la tabla de `raft`, sobre 3 MN/m³ y con el 2 % de la base despegada, converge en 3 iteraciones: 4,5 s con 900 láminas y 15 s con 3025, en el mismo equipo ocupado.

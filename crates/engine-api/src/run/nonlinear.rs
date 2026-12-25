@@ -1,7 +1,9 @@
 //! Boundary control by steps; Newton and the laws retain their algorithms.
 use super::*;
-use crate::{analysis_input::Analysis, input::Object};
+use crate::{analysis_input::Analysis, input::Object, shells::Built};
 use engine_analysis::newton::{NewtonElement, NewtonSystem, StaticNewton};
+use engine_analysis::results::SurfaceResult;
+use engine_contracts::SurfaceElement;
 use engine_core::{DofIndex, EResult};
 
 pub(crate) fn budget(e: &input::Execution) -> usize {
@@ -14,6 +16,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let MethodContext {
         execution: e,
         members,
+        shells,
         cuts,
         contributions,
         cancel,
@@ -26,8 +29,11 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         return Err(EngineError::new("ENG-E-0012", "Inconsistent Newton dispatch.").into());
     };
     let mut options = o.options()?;
-    options.shorten = !e.fibers.is_empty();
-    let mut system = system(e, members, contributions, cancel)?;
+    // Contact, like cracks, can take away most of the stiffness at once.
+    options.shorten = !e.fibers.is_empty() || shells.iter().any(|s| s.loose().is_some());
+    let mut system = system(e, members, shells, contributions, cancel)?;
+    // The ground under shells has no history to publish.
+    let histories = members.iter().filter(|m| m.variable).count();
     let mut steps = Vec::new();
     document["convergence"] = json!({"method": "nonlinearStatic", "case": o.case, "status": "ok",
         "accepted_factor": null, "tolerance": o.tolerance, "max_iterations": o.max_iterations,
@@ -75,7 +81,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
                 .ok_or_else(|| EngineError::new("ENG-E-0012", "Newton has no accepted factor."))?;
             snapshot(
                 &system,
-                (members, cuts),
+                (members, shells, cuts),
                 e,
                 &Accepted {
                     case: &o.case,
@@ -91,7 +97,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         steps.push(json!({"load_factor": report.load_factor, "iterations": report.iterations, "converged": report.converged,
             "force_norm": report.force_norm, "displacement_norm": report.displacement_norm, "energy_norm": report.energy_norm,
             "relative_force_norm": report.relative_force_norm, "relative_displacement_norm": report.relative_displacement_norm,
-            "relative_energy_norm": report.relative_energy_norm, "results": response, "element_states": if report.converged { Some(&result.element_states) } else { None }}));
+            "relative_energy_norm": report.relative_energy_norm, "results": response, "element_states": if report.converged { Some(&result.element_states[..histories]) } else { None }}));
         document["convergence"]["status"] = json!(if report.converged {
             "ok"
         } else {
@@ -120,6 +126,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
 pub(super) fn system(
     e: &input::Execution,
     members: &[Member],
+    shells: &[Built],
     contributions: &[ElementContribution],
     cancel: &CancelToken,
 ) -> Result<NewtonSystem<Backend>, Failure> {
@@ -141,6 +148,12 @@ pub(super) fn system(
         elements.push(
             NewtonElement::shared(m.element.clone(), location, &ctx)?.with_loads(loads.collect()),
         );
+    }
+    for shell in shells {
+        let Some(bed) = shell.loose() else { continue };
+        let bed = Box::new(bed.clone());
+        let location = shell.location(map)?;
+        elements.push(shell.with_ctx(|ctx| NewtonElement::new(bed, location, ctx))?);
     }
     Ok(NewtonSystem::new(linear, elements)?)
 }
@@ -176,7 +189,7 @@ pub(super) struct Accepted<'a> {
 
 pub(super) fn snapshot(
     system: &NewtonSystem<Backend>,
-    (members, cuts): (&[Member], &Cuts),
+    (members, shells, cuts): (&[Member], &[Built], &Cuts),
     e: &input::Execution,
     accepted: &Accepted<'_>,
 ) -> Result<Value, Failure> {
@@ -288,6 +301,45 @@ pub(super) fn snapshot(
         recovered.push(result);
     }
     recovered.sort_by_key(|m| m["id"].as_u64());
+    let mut surfaces = Vec::with_capacity(shells.len());
+    let mut reactions = BTreeMap::new();
+    for shell in shells {
+        let location = shell.location(map)?;
+        let u: Vec<_> = location
+            .iter()
+            .map(|i| displacements[i.0 as usize])
+            .collect();
+        let mut loads = Vec::new();
+        for &(case, factor) in accepted.loads {
+            for load in shell.loads(case) {
+                loads.push(load.scaled(factor)?);
+            }
+        }
+        let element = shell.element();
+        let points = shell.with_ctx(|ctx| {
+            let mut forces = element.respond(ctx, &u, &[])?.internal_force;
+            if let Some(bed) = shell.loose() {
+                let own = bed.respond(ctx, &u, &[])?.internal_force;
+                engine_assembly::assemble::assemble_vector(&mut internal, &location, &own)?;
+                for (sum, force) in forces.iter_mut().zip(own) {
+                    *sum += force;
+                }
+                reactions.insert(shell.id().0, (shell, bed.reaction(ctx, &u)?));
+            }
+            let applied = loads
+                .iter()
+                .map(|load| element.load_vector(ctx, load))
+                .collect::<EResult<Vec<_>>>()?;
+            let dofs = element.dofs_per_node();
+            cuts.add(&mut read, shell.id(), dofs, &forces, &applied)?;
+            element.recover_loaded_surface(ctx, &u, &loads)
+        })?;
+        surfaces.push(SurfaceResult {
+            id: shell.id(),
+            points,
+        });
+    }
+    surfaces.sort_by_key(|s| s.id);
     let mut nodes = BTreeMap::new();
     for index in 0..map.len() {
         let (id, dof) = map.label(DofIndex(index as u32))?;
@@ -304,6 +356,12 @@ pub(super) fn snapshot(
     }
     let mut object = json!({"case": accepted.case, "factor": accepted.factor, "members": recovered,
         "nodes": nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r})).collect::<Vec<_>>()});
+    if !surfaces.is_empty() {
+        object["shells"] = crate::shells::results(&surfaces);
+    }
+    if !e.shell_beds.is_empty() {
+        object["ground"] = crate::shell_beds::mixed_results(e, read.beds, &reactions);
+    }
     add_cuts(&mut object, &read.stories, &read.strips);
     Ok(object)
 }

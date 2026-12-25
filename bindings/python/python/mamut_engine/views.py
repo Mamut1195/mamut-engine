@@ -298,6 +298,11 @@ class GroundResults(_View[ResultGround]):
         """Presión en cada nudo."""
         return dict(self._pressure(point) for point in self.data["pressures"])
 
+    @property
+    def contact(self) -> float | None:
+        """Parte del área que apoya; None si el suelo no es compression_only."""
+        return self.data.get("contact")
+
 
 @dataclass(frozen=True)
 class RaftShell:

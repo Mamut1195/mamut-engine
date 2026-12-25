@@ -3,10 +3,10 @@ use crate::analysis_input::Analysis;
 use crate::input::{Execution, Object};
 use crate::shell_sections::{self, Body, Ready};
 use crate::shells::{Built, Input as Shell};
-use engine_analysis::ground::{Bed as Readings, Reading};
+use engine_analysis::ground::{Bed as Readings, BedResult, Reading};
 use engine_core::{EResult, EngineError, NodeId};
 use engine_elements_shell::soil::{
-    border, Border, Contact, Face, Soil, SoilBed, SoilCorner, SoilEdge, Spread,
+    border, Border, Contact, Face, Soil, SoilBed, SoilCorner, SoilEdge, SoilReaction, Spread,
 };
 use engine_elements_shell::Founded;
 use serde::Deserialize;
@@ -34,6 +34,9 @@ pub(crate) struct Bed {
     /// Global direction from the shells to the ground.
     #[serde(default = "down")]
     toward: [f64; 3],
+    /// The ground does not pull, and the shells may come off it.
+    #[serde(default)]
+    pub compression_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +68,12 @@ impl Ground {
             bed: Some(bed),
             ..Self::default()
         }
+    }
+
+    /// Takes the bed whose response is not linear, which Newton's method adds apart.
+    pub fn take_loose(&mut self) -> Option<SoilBed> {
+        self.bed
+            .take_if(|bed| bed.soil().contact == Contact::NoTension)
     }
 
     pub fn under(self, slab: Founded, nodes: usize) -> Founded {
@@ -203,7 +212,11 @@ impl<'a> Plan<'a> {
                 shear: bed.shear_stiffness,
                 face,
                 depth: Body::of(shell, sections)?.reach(face == Face::Positive)?,
-                contact: Contact::Bonded,
+                contact: if bed.compression_only {
+                    Contact::NoTension
+                } else {
+                    Contact::Bonded
+                },
                 spread: Spread::Pointwise,
             };
             let ground = Ground::of(SoilBed::new(soil)?);
@@ -263,6 +276,24 @@ fn plans<T>(e: &Execution, mut each: impl FnMut(Plan<'_>) -> EResult<T>) -> ERes
         if !(bed.modulus.is_finite() && bed.modulus > 0.0) {
             return fail("`modulus` must be positive, in N/m³.".into());
         }
+        if bed.compression_only && bed.shear_stiffness > 0.0 {
+            return fail(
+                "with `compression_only` it cannot have `shear_stiffness`: where the shells come \
+                 off, the surface of that ground moves apart from them. Leave the springs alone, \
+                 or give the ground in layers to the method raft."
+                    .into(),
+            );
+        }
+        if bed.compression_only && e.methods.first() != Some(&"nonlinearStatic") {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                format!(
+                    "Bed {name}: `compression_only` needs nonlinearStatic, because the shells \
+                     that come off depend on all the loads together; put them in one case. The \
+                     method raft solves each combination, with ground in layers."
+                ),
+            ));
+        }
         if bed.shear_stiffness > 0.0 && bed.beyond.is_none() {
             return fail(
                 "with `shear_stiffness`, say in `beyond` whether the ground goes on outside the \
@@ -311,14 +342,17 @@ pub(crate) fn grounds(
         .collect())
 }
 
-/// What every case reads, in the order of the input.
+/// What every case reads, in the order of the input, for the ground that pushes and pulls.
 pub(crate) fn readings(e: &Execution, shells: &[Built]) -> EResult<Vec<Readings>> {
     if e.shell_beds.is_empty() {
         return Ok(vec![]);
     }
     let built: BTreeMap<u32, &Built> = shells.iter().map(|s| (s.id().0, s)).collect();
     let mut grounds = grounds(e, &shell_sections::build(e)?)?;
-    plans(e, |plan| {
+    let readings = plans(e, |plan| {
+        if plan.bed.compression_only {
+            return Ok(None);
+        }
         let border: BTreeSet<usize> = plan
             .border
             .iter()
@@ -360,7 +394,7 @@ pub(crate) fn readings(e: &Execution, shells: &[Built]) -> EResult<Vec<Readings>
             rows.map(|(node, row)| (NodeId(node), row.map(|v| v * factor)))
                 .collect()
         };
-        Ok(Readings {
+        Ok(Some(Readings {
             id: plan.bed.id.clone(),
             pressures: plan
                 .nodes
@@ -369,8 +403,50 @@ pub(crate) fn readings(e: &Execution, shells: &[Built]) -> EResult<Vec<Readings>
                 .map(|(node, (sum, area))| (NodeId(*node), reading(sum, 1.0 / area)))
                 .collect(),
             force: force.map(|sum| reading(sum, 1.0)),
-        })
-    })
+        }))
+    })?;
+    Ok(readings.into_iter().flatten().collect())
+}
+
+/// Ground of each bed for some displacements, in the order of the input. `linear` are those that
+/// push and pull, and `reactions`, what the others do under each of their shells.
+pub(crate) fn mixed_results(
+    e: &Execution,
+    linear: Vec<BedResult>,
+    reactions: &BTreeMap<u32, (&Built, SoilReaction)>,
+) -> serde_json::Value {
+    let mut linear: BTreeMap<_, _> = linear.into_iter().map(|b| (b.id.clone(), b)).collect();
+    let mut out = vec![];
+    for bed in &e.shell_beds {
+        if let Some(found) = linear.remove(&bed.id) {
+            out.push(result(&found));
+            continue;
+        }
+        let mut nodes: BTreeMap<NodeId, [f64; 2]> = BTreeMap::new();
+        let (mut force, mut contact, mut area) = ([0.0; 3], 0.0, 0.0);
+        for (shell, ground) in bed.shells.iter().filter_map(|id| reactions.get(id)) {
+            let each = shell.nodes().iter().zip(&ground.pressures);
+            for ((node, pressure), share) in each.zip(&ground.nodal_areas) {
+                let sum = nodes.entry(*node).or_default();
+                *sum = [sum[0] + pressure * share, sum[1] + share];
+                area += share;
+            }
+            for (sum, force) in force.iter_mut().zip(ground.force) {
+                *sum += force;
+            }
+            contact += ground.contact_area;
+        }
+        let found = BedResult {
+            id: bed.id.clone(),
+            pressures: nodes.into_iter().map(|(n, [f, a])| (n, f / a)).collect(),
+            force,
+        };
+        let mut found = result(&found);
+        // The areas are sums of the same terms in another order.
+        found["contact"] = serde_json::json!((contact / area).min(1.0));
+        out.push(found);
+    }
+    serde_json::Value::Array(out)
 }
 
 /// Factors of the displacements of each node.
@@ -398,9 +474,13 @@ pub(crate) fn rows(e: &Execution) -> usize {
     e.shell_beds.iter().map(nodes).sum()
 }
 
-pub(crate) fn results(beds: &[engine_analysis::ground::BedResult]) -> serde_json::Value {
+pub(crate) fn results(beds: &[BedResult]) -> serde_json::Value {
+    beds.iter().map(result).collect()
+}
+
+fn result(bed: &BedResult) -> serde_json::Value {
     use serde_json::json;
-    let extreme = |bed: &engine_analysis::ground::BedResult, sign: f64| {
+    let extreme = |sign: f64| {
         let mut found: Option<(NodeId, f64)> = None;
         for (node, pressure) in &bed.pressures {
             if found.is_none_or(|(_, best)| sign * pressure > sign * best) {
@@ -409,14 +489,10 @@ pub(crate) fn results(beds: &[engine_analysis::ground::BedResult]) -> serde_json
         }
         found.map(|(node, pressure)| json!({"node": node.0, "pressure": pressure}))
     };
-    beds.iter()
-        .map(|bed| {
-            let nodes = bed.pressures.iter();
-            let nodes = nodes.map(|(node, p)| json!({"node": node.0, "pressure": p}));
-            json!({"id": bed.id, "force": bed.force, "max": extreme(bed, 1.0),
-                "min": extreme(bed, -1.0), "pressures": nodes.collect::<Vec<_>>()})
-        })
-        .collect()
+    let nodes = bed.pressures.iter();
+    let nodes = nodes.map(|(node, p)| json!({"node": node.0, "pressure": p}));
+    json!({"id": bed.id, "force": bed.force, "max": extreme(1.0), "min": extreme(-1.0),
+        "pressures": nodes.collect::<Vec<_>>()})
 }
 
 /// Part of the greatest pressure that is rounding, and not a pull.
@@ -476,8 +552,8 @@ pub(crate) fn tension(e: &Execution, document: &serde_json::Value) -> Vec<String
             warnings.push(format!(
                 "The ground of shell_beds {} would have to pull {:.1} Pa at node {node} in \
                  {name}, the worst.{others} Ground only pushes: the shells come off it there, and \
-                 the rest takes more pressure than these results say. For a slab, use the method \
-                 raft, whose ground does not pull.",
+                 the rest takes more pressure than these results say. Give \
+                 `compression_only` to the bed in nonlinearStatic, or use the method raft.",
                 bed.id, -pull
             ));
         }

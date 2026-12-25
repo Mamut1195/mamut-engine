@@ -86,7 +86,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let Some(Analysis::Pushover { options: Object(o) }) = e.analyses.first() else {
         return Err(EngineError::new("ENG-E-0012", "Inconsistent pushover dispatch.").into());
     };
-    let mut system = nonlinear::system(e, members, contributions, cancel)?;
+    let mut system = nonlinear::system(e, members, &[], contributions, cancel)?;
     let (node, dof) = (NodeId(o.control.0.node), o.control.0.dof.dof());
     let map = system.linear_system().dof_map();
     let control = map.global_index(node, dof)?;
@@ -136,7 +136,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         }
         cases.push(nonlinear::snapshot(
             &system,
-            (members, cuts),
+            (members, &[], cuts),
             e,
             &nonlinear::Accepted {
                 case: name,

@@ -364,7 +364,7 @@ stretches the face of the +z normal: a slab with z up and a downward load has ne
 moments at midspan. Corner values of neighboring elements differ; the difference shrinks
 with the mesh.
 
-Every analysis of members accepts shells except `nonlinearStatic` and `pushover`, which return
+Every analysis of members accepts shells except `pushover`, which returns
 `ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Triangles are for irregular
 plans, openings, and changes of mesh size; they mix with quadrilaterals that share their nodes
 ([ENG-ELM-012](../provenance/ENG-ELM-012.md)). Along a free edge with torsion use quadrilaterals:
@@ -630,8 +630,8 @@ criteria must be satisfied. Scales of inactive criteria serialize as 1 if omitte
 A single `NewtonSystem` with its committed history is retained throughout all
 steps. Variable springs are excluded from the linear matrix to avoid counting
 their stiffness twice. Prescribed displacements are constant, without a load
-factor. This method does not support diaphragms or combinations (`ENG-E-0013`).
-Corrections are shortened only with fiber members, when they overshoot. There is no
+factor. This method does not support diaphragms or combinations (`ENG-E-0013`). Shells are elastic.
+Corrections are shortened only with fiber members or ground without tension, when they overshoot. There is no
 automatic subdivision or retry.
 
 `convergence.steps[]` retains the factor, iterations, absolute and relative
@@ -2123,7 +2123,8 @@ with one node of its twenty:
   pull: the slab lifts there and the results are not valid for that case. `API-W-GROUND-TENSION` says
   so, with the worst node and combination. With combinations, it does not look at the cases alone, which
   are only their parts; in methods of vibration, it looks only when they have `static_loads`, and in
-  `movingLoads` never. For a slab that lifts, use `raft`, below.
+  `movingLoads` never. For a slab that lifts, use `compression_only` with a modulus, or `raft`, below,
+  with ground in layers and several combinations.
 - Without `friction`, supports or walls must hold the slab in its plane; without them the analysis says
   that the structure is unstable.
 - A constant modulus gives an even pressure under an even load, whatever the thickness. Real ground is
@@ -2135,10 +2136,29 @@ with one node of its twenty:
   also has a force along its line, which is only in `force`.
 - In an envelope of a spectrum the pressures are the combined ones, without sign; `seismic_combinations`
   adds and subtracts them from the static loads.
-- `nonlinearStatic` and `pushover` reject shells.
+- With `compression_only = true` the ground does not pull, and the shells come off it wherever that is,
+  also inside each one. It needs `nonlinearStatic`, whose one case must have all the loads that act
+  together, already with their factors, and one step is enough:
 
-Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
-[raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json).
+  ```toml
+  [analysis]
+    method = "nonlinearStatic"
+    case = "0.9D+W"
+    load_factors = [1]
+    tolerance = 1e-9             # of the unbalanced force, over force_scale
+    force_scale = 1e6            # N, of the order of the loads
+    max_iterations = 50
+  ```
+
+  `ground` then has `contact`, the part of the area that presses. From Rust and Python,
+  `static_nonlinear`. It has no `shear_stiffness`: where the slab lifts, the surface of that ground moves
+  apart from it. `friction` acts on the whole base, also where it lifts. If the loads leave the base, the
+  analysis says that the structure is unstable or does not converge.
+- `pushover` rejects shells.
+
+Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Examples:
+[raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json) and
+[slab that lifts](../crates/engine-api/fixtures/input/valid/slab-uplift.json).
 
 ### 7.6.14. Shells of layers, with ribs, or of known stiffness
 

@@ -357,8 +357,9 @@ class Structure:
     def shell_bed(self, id: str, shells: Iterable[int], modulus: Value, *,
                   node_moduli: Mapping[int, Value] | None = None, friction: Value = 0.0,
                   shear_stiffness: Value = 0.0, beyond: bool | None = None,
-                  toward: Vector | None = None) -> None:
-        """Apoya láminas en un suelo elástico, que empuja y tira.
+                  toward: Vector | None = None, compression_only: bool = False) -> None:
+        """Apoya láminas en un suelo elástico, que empuja y tira, o solo empuja con
+        compression_only, para static_nonlinear.
 
         modulus: módulo de balasto, presión por asiento. node_moduli: nudos con otro módulo.
         friction: tensión tangencial por deslizamiento; sin ella, otra cosa debe sujetar la losa
@@ -377,6 +378,8 @@ class Structure:
             bed["beyond"] = beyond
         if toward is not None:
             bed["toward"] = _vector(toward)
+        if compression_only:
+            bed["compression_only"] = True
         self._shell_beds.append(bed)
 
     def spring(self, id: int, nodes: Sequence[int], dof: InputDof, stiffness: Value) -> None:
@@ -765,6 +768,19 @@ class Structure:
     def static_linear(self) -> Results:
         """Estático lineal de todos los casos y combinaciones."""
         return self.run({"method": "linearStatic"})
+
+    def static_nonlinear(self, case: str, force: Value,
+                         factors: Iterable[float] = (1.0,)) -> Results:
+        """Un caso con lo que no es lineal: resortes con ley, barras de fibras y suelo que no
+        tira (shell_bed con compression_only); exige allow_experimental().
+
+        Las cargas que actúan juntas van en case, porque estos resultados no se suman. factors
+        las multiplica, paso a paso; con suelo basta uno. Los resultados son los del último.
+        No queda ninguna fuerza ni momento sin equilibrar mayor que 1e-9 veces force, una
+        fuerza del orden de las cargas."""
+        return self.run({"method": "nonlinearStatic", "options": {
+            "case": case, "load_factors": [float(f) for f in factors], "tolerance": 1e-9,
+            "max_iterations": 50, "force_scale": self._si(force, "force")}})
 
     def _dynamic(self, method: str, options: dict[str, Any]) -> Results:
         if self._mass_source is not None:

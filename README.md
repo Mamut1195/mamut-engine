@@ -134,7 +134,7 @@ suggest a unit mistake, such as E in MPa or a displacement larger than the struc
 
 `Structure` also runs `modal`, `response_spectrum`, `time_history`, `harmonic` (machines),
 `random_vibration` (gusts of wind), `moving_loads`, `footfall`, `p_delta`, `buckling`, `raft`
-(slabs that lift from layered ground), and
+(slabs that lift from layered ground), `static_nonlinear`, and
 `pushover`, this one with cracked concrete and yielded steel (`fiber_section`, `fiber_member`); its `run`
 accepts any entry of the `engine-input/1` schema. `me.run` still takes a `dict` or JSON.
 

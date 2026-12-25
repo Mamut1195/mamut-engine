@@ -9,6 +9,7 @@ use engine_loads::seismic::TorsionAmplification;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod newton;
 mod raft;
 mod vibration;
 pub use raft::{Consolidation, GroundLayer, RaftOptions};
@@ -333,6 +334,9 @@ pub struct ShellBed {
     pub beyond: Option<bool>,
     /// Global direction from the shells to the ground; by default −Z.
     pub toward: Option<[f64; 3]>,
+    /// The ground does not pull and the shells come off it. Only for
+    /// [`Structure::static_nonlinear`], and without `shear_stiffness`.
+    pub compression_only: bool,
 }
 
 /// Options of the member just added. The defaults are none of them.
@@ -838,7 +842,8 @@ impl Structure {
         self
     }
 
-    /// Rests walls and slabs on elastic ground, which pushes and pulls.
+    /// Rests walls and slabs on elastic ground, which pushes and, unless
+    /// [`ShellBed::compression_only`], pulls.
     /// [`CaseResults::ground`] has its pressures.
     ///
     /// [`CaseResults::ground`]: crate::CaseResults::ground
@@ -862,6 +867,9 @@ impl Structure {
         }
         if let Some(toward) = bed.toward {
             value["toward"] = json!(toward);
+        }
+        if bed.compression_only {
+            value["compression_only"] = json!(true);
         }
         self.shell_beds.push(value);
         self

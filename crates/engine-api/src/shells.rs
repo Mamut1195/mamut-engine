@@ -6,7 +6,8 @@ use engine_analysis::pdelta::geometric_producer;
 use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, GeometricProducer};
 use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
-use engine_core::{Dim, Dof, EResult, EngineError, EntityRef, MemberId, NodeId};
+use engine_core::{Dim, Dof, DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId};
+use engine_elements_shell::soil::SoilBed;
 use engine_elements_shell::{Founded, Shell, Slab, Triangle};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -61,6 +62,8 @@ pub(crate) struct Built {
     nodes: Vec<NodeId>,
     coords: Vec<[f64; 3]>,
     element: Founded,
+    /// Ground that does not pull.
+    loose: Option<SoilBed>,
     thickness: f64,
     /// Per case, without scaling.
     loads: Vec<Vec<MemberLoad>>,
@@ -77,6 +80,26 @@ impl Built {
 
     pub fn element(&self) -> &Founded {
         &self.element
+    }
+
+    /// Ground that does not pull, which is not in [`Self::element`].
+    pub fn loose(&self) -> Option<&SoilBed> {
+        self.loose.as_ref()
+    }
+
+    pub fn loads(&self, case: usize) -> &[MemberLoad] {
+        &self.loads[case]
+    }
+
+    /// Global index of each displacement of the element.
+    pub fn location(&self, map: &DofMap) -> EResult<Vec<DofIndex>> {
+        let mut location = Vec::with_capacity(6 * self.nodes.len());
+        for &node in &self.nodes {
+            for &dof in self.element.dofs_per_node() {
+                location.push(map.global_index(node, dof)?);
+            }
+        }
+        Ok(location)
     }
 
     pub fn with_ctx<T>(&self, run: impl FnOnce(&ElementCtx<'_>) -> EResult<T>) -> EResult<T> {
@@ -242,7 +265,9 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                     _ => return Err(wrong_count()),
                 };
                 let mut element = Founded::new(element);
-                if let Some(ground) = grounds.remove(&s.id) {
+                let mut loose = None;
+                if let Some(mut ground) = grounds.remove(&s.id) {
+                    loose = ground.take_loose();
                     element = ground.under(element, s.nodes.len());
                 }
                 for (loads, acceleration) in loads.iter_mut().zip(&e.self_weight) {
@@ -261,6 +286,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                     nodes: s.nodes.iter().copied().map(NodeId).collect(),
                     coords,
                     element,
+                    loose,
                     thickness: body.thickness(),
                     loads: std::mem::take(&mut loads),
                 })
@@ -296,10 +322,11 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
             | "pDeltaCombinations"
             | "buckling.linear"
             | "raft"
+            | "nonlinearStatic"
     ) {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Shells: nonlinearStatic and pushover are not supported.",
+            "Shells: pushover is not supported.",
         ));
     }
     if let Some(s) = e.shells.iter().find(|s| !ids.insert(s.id)) {
@@ -323,12 +350,7 @@ pub(crate) fn contributions(
         .iter()
         .map(|s| {
             s.with_ctx(|ctx| {
-                let mut location = Vec::with_capacity(6 * s.nodes.len());
-                for &node in &s.nodes {
-                    for &dof in s.element.dofs_per_node() {
-                        location.push(map.global_index(node, dof)?);
-                    }
-                }
+                let location = s.location(map)?;
                 let mut loads = Vec::new();
                 for (case, records) in cases.iter().zip(&s.loads) {
                     for load in records {

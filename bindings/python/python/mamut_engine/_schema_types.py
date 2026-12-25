@@ -127,8 +127,8 @@ class InputShell_bedRequired(TypedDict):
 class InputShell_bed(InputShell_bedRequired, total=False):
     """Elastic ground under walls and slabs, consistent with their shapes: springs along the normal,
     with friction and the shear stiffness of the ground if given. It pushes and pulls, so the
-    response is linear; a negative pressure in the results is ground that would have to pull. Each
-    shell rests on one bed at most."""
+    response is linear, unless compression_only; a negative pressure in the results is ground that
+    would have to pull. Each shell rests on one bed at most."""
     # Nodes with another modulus, which varies between nodes with the shapes of the shell: stiffer
     # borders, or zones of the ground.
     node_moduli: list[InputNode_modulus]
@@ -143,6 +143,9 @@ class InputShell_bed(InputShell_bedRequired, total=False):
     beyond: bool
     # Global direction from the shells to the ground. By default [0, 0, -1], below.
     toward: InputVector3
+    # The ground does not pull and the shells come off it, wherever that is inside each shell. Only
+    # in nonlinearStatic and without shear_stiffness; friction goes on where they come off.
+    compression_only: bool
 
 class InputNode_modulus(TypedDict):
     node: InputId
@@ -5250,9 +5253,7 @@ class ResultShell(TypedDict):
     id: ResultId
     points: list[ResultShellPoint]
 
-class ResultGround(TypedDict):
-    """Ground of a bed of model.shell_beds. In the extremes of a spectrum or of a time history, each
-    value is the extreme of its own."""
+class ResultGroundRequired(TypedDict):
     id: str
     # Force of the ground on the shells, global axes, N, with friction and the ground beyond the
     # border.
@@ -5262,6 +5263,12 @@ class ResultGround(TypedDict):
     min: ResultGround_pressure
     # At each node, in ascending order.
     pressures: list[ResultGround_pressure]
+
+class ResultGround(ResultGroundRequired, total=False):
+    """Ground of a bed of model.shell_beds. In the extremes of a spectrum or of a time history, each
+    value is the extreme of its own."""
+    # Only with compression_only: part of the area of the shells that presses the ground.
+    contact: float
 
 class ResultGround_pressure(TypedDict):
     node: ResultId

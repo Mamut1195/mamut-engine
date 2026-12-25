@@ -394,6 +394,10 @@ fn result_rows(e: &Execution) -> usize {
         Some(Analysis::PDeltaCombinations { .. }) => {
             case.saturating_mul(e.model.combinations.len())
         }
+        // Each step has all the results, and the last one again as the case.
+        Some(Analysis::Nonlinear { options }) if !e.shells.is_empty() => {
+            case.saturating_mul(options.0.load_factors.len() + 1)
+        }
         Some(Analysis::Raft { options }) => {
             (case + options.0.shells.len()).saturating_mul(e.model.combinations.len())
         }

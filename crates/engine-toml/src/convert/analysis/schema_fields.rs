@@ -2931,6 +2931,7 @@ pub(super) const SHELL_BED: &[Field] = &[
     may("shear_stiffness", Number),
     may("beyond", Flag),
     may("toward", Numbers),
+    may("compression_only", Flag),
 ];
 
 pub(super) const SHELL_MATERIAL: &[Field] = &[
