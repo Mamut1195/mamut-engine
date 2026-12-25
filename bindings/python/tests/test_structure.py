@@ -1278,6 +1278,31 @@ class ConcreteDesign(unittest.TestCase):
         assert compression.demand is not None
         self.assertAlmostEqual(compression.demand, -1e5, places=3)
 
+    def test_load_envelope(self):
+        beam = engine.Structure(units="kN-m")
+        beam.allow_experimental()
+        beam.material("steel", E=210e6, G=80e6)
+        beam.section("s", A=1e-2, Iy=1e-4, Iz=1e-4, J=1e-4)
+        beam.node(1, (0, 0, 0))
+        beam.node(2, (6, 0, 0))
+        beam.member(1, (1, 2), "s", "steel")
+        beam.fixed(1)
+        beam.node_load("down", 2, fz=-10)
+        beam.node_load("up", 2, fz=4, fx=3)
+        beam.load_envelope("all", ["up", "down"])
+        envelope, = beam.static_linear().load_envelopes
+        self.assertEqual((envelope.id, envelope.of), ("all", ("up", "down")))
+        reactions = envelope.reactions(1)
+        self.assertAlmostEqual(reactions.maximum[2].value, 10)
+        self.assertEqual(reactions.maximum[2].source, "down")
+        self.assertEqual(reactions.minimum[2].source, "up")
+        row = reactions.minimum[2].row
+        assert row[0] is not None
+        self.assertAlmostEqual(row[0], -3)
+        peaks = envelope.member(1).extremes
+        self.assertAlmostEqual(max(abs(peaks.maximum[4].value), abs(peaks.minimum[4].value)), 60)
+        self.assertEqual({peaks.maximum[4].at, peaks.minimum[4].at}, {0.0})
+
     def geotechnical(self, name: str) -> tuple[engine.Results, engine.Results]:
         """Los resultados de un ejemplo en N y mm, y en SI."""
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

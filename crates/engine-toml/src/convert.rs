@@ -87,7 +87,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 26] = [
+const ROOT_KEYS: [&str; 27] = [
     "format",
     "units",
     "defaults",
@@ -113,6 +113,7 @@ const ROOT_KEYS: [&str; 26] = [
     "foundations",
     "concrete_design",
     "steel_design",
+    "load_envelopes",
     "options",
 ];
 
@@ -382,6 +383,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
             Some(design) => Some(analysis::steel_design::from_toml(design)?),
             None => None,
         },
+        load_envelopes: analysis::lists::LOAD_ENVELOPES.parse(table, "")?,
     }))
 }
 
@@ -477,6 +479,7 @@ struct ModelParts {
     foundations: Option<Json>,
     concrete_design: Option<Json>,
     steel_design: Option<Json>,
+    load_envelopes: Vec<Json>,
 }
 
 fn assemble(parts: ModelParts) -> Json {
@@ -504,6 +507,7 @@ fn assemble(parts: ModelParts) -> Json {
         foundations,
         concrete_design,
         steel_design,
+        load_envelopes,
     } = parts;
     let options = match experimental {
         Some(value) => json!({"allow_experimental": value}),
@@ -566,6 +570,9 @@ fn assemble(parts: ModelParts) -> Json {
     if let Some(design) = steel_design {
         document["steel_design"] = design;
     }
+    if !load_envelopes.is_empty() {
+        document["load_envelopes"] = Json::Array(load_envelopes);
+    }
     document
 }
 
@@ -583,6 +590,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "foundations",
             "concrete_design",
             "steel_design",
+            "load_envelopes",
             "options",
         ],
         "",
@@ -742,6 +750,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     if let Some(design) = root.get("steel_design") {
         analysis::steel_design::write(&mut out, design)?;
     }
+    let envelopes = json_items(root, "load_envelopes", "/load_envelopes")?;
+    analysis::lists::LOAD_ENVELOPES.write(&mut out, envelopes, "")?;
     if let Some(value) = experimental {
         out.header("[options]");
         out.entry("allow_experimental", if value { "true" } else { "false" });

@@ -131,6 +131,9 @@ impl PreparedLinear {
         if execution.steel_design.is_some() {
             return Err(rejected("prepare does not accept steel_design; use run"));
         }
+        if !execution.load_envelopes.is_empty() {
+            return Err(rejected("prepare does not accept load_envelopes; use run"));
+        }
         if execution.foundations.is_some() {
             return Err(rejected("prepare does not accept foundations; use run"));
         }

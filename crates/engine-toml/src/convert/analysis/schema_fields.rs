@@ -3229,3 +3229,8 @@ pub(super) const SOLIDS: &[Field] = &[
     may("heat", Table(SOLID_HEAT)),
     may("stress", Table(SOLID_STRESS)),
 ];
+
+pub(super) const LOAD_ENVELOPE: &[Field] = &[
+    need("id", Text),
+    need("of", Texts),
+];

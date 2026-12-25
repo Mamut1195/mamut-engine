@@ -14,6 +14,7 @@ from .types import (
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
+    ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
@@ -3760,6 +3761,134 @@ class SteelProfile(_View[ResultSteel_profile]):
     def walls(self) -> list[tuple[float, float]]:
         """Ancho plano y espesor de cada pared."""
         return [self._pair(wall, 1) for wall in self.data["walls"]]
+
+
+@dataclass(frozen=True)
+class EnvelopePeak:
+    """Valor que manda en una envolvente."""
+
+    value: float
+    source: str
+    """Caso o combinación que lo da."""
+    row: tuple[float | None, ...]
+    """Toda la fila en ese momento, con value en su sitio. None donde un espectro no dice qué
+    actúa a la vez."""
+    at: float | None = None
+    """x/L, solo en EnvelopeLine.extremes."""
+
+
+@dataclass(frozen=True)
+class EnvelopeRows:
+    """El mayor y el menor de cada respuesta de una fila, en su orden."""
+
+    maximum: tuple[EnvelopePeak, ...]
+    minimum: tuple[EnvelopePeak, ...]
+
+
+@dataclass(frozen=True)
+class EnvelopeLine:
+    """Barra o banda de una envolvente: (N, Vy, Vz, T, My, Mz)."""
+
+    stations: tuple[tuple[float, EnvelopeRows], ...]
+    """Posición x/L y valores de cada sección que todos los casos tienen."""
+    extremes: EnvelopeRows
+    """Sobre todas las secciones, también las que solo tiene una combinación."""
+
+
+@dataclass(frozen=True)
+class EnvelopeStory:
+    """Piso o grupo de una envolvente: (Fx, Fy, Fz, Mx, My, Mz) en los dos niveles."""
+
+    bottom: EnvelopeRows
+    top: EnvelopeRows
+    drifts: tuple[tuple[EnvelopePeak, EnvelopePeak] | None, ...] = ()
+    """Mayor y menor deriva en X y en Y; row es (deriva,). Vacío en un grupo."""
+
+
+class LoadEnvelope(_View[ResultLoad_envelope]):
+    """El mayor y el menor de cada respuesta sobre varios casos y combinaciones."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def of(self) -> tuple[str, ...]:
+        """Casos y combinaciones, en el orden que decide los empates."""
+        return tuple(self.data["of"])
+
+    def _peaks(self, found: ResultEnvelope_peaks,
+               units: Sequence[Quantity]) -> tuple[EnvelopePeak, ...]:
+        at: Sequence[float | None] = found.get("at", [None] * len(found["rows"]))
+        peaks = []
+        for i, (row, source, place) in enumerate(zip(found["rows"], found["from"], at)):
+            values = tuple(None if v is None else self._value(v, q) for v, q in zip(row, units))
+            peaks.append(EnvelopePeak(cast(float, values[i]), source, values, place))
+        return tuple(peaks)
+
+    def _rows(self, found: Any, units: Sequence[Quantity]) -> EnvelopeRows:
+        return EnvelopeRows(self._peaks(found["maximum"], units),
+                            self._peaks(found["minimum"], units))
+
+    def _line(self, found: ResultEnvelope_member | ResultEnvelope_strip) -> EnvelopeLine:
+        stations = ((s["position"], self._rows(s, _ACTION)) for s in found["stations"])
+        return EnvelopeLine(tuple(stations), self._rows(found["extremes"], _ACTION))
+
+    def _find(self, key: str, id: int | str) -> Any:
+        for item in cast("dict[str, Any]", self.data).get(key, []):
+            if item["id"] == id:
+                return item
+        raise KeyError(id)
+
+    def displacements(self, node: int) -> EnvelopeRows:
+        """(Ux, Uy, Uz, Rx, Ry, Rz) de un nudo."""
+        return self._rows(self._find("nodes", node)["displacements"], _MOTION)
+
+    def reactions(self, node: int) -> EnvelopeRows:
+        """(Fx, Fy, Fz, Mx, My, Mz) de un nudo."""
+        return self._rows(self._find("nodes", node)["reactions"], _ACTION)
+
+    def member(self, id: int) -> EnvelopeLine:
+        return self._line(self._find("members", id))
+
+    def strip(self, id: str) -> EnvelopeLine:
+        return self._line(self._find("strips", id))
+
+    def shell(self, id: int) -> tuple[EnvelopeRows, ...]:
+        """(Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy) por ancho en el centro y en cada esquina."""
+        return tuple(self._rows(p["resultants"], _SHELL) for p in self._find("shells", id)["points"])
+
+    def _drift(self, found: ResultEnvelope_drifts | None) -> tuple[EnvelopePeak, EnvelopePeak] | None:
+        if found is None:
+            return None
+        ends = [EnvelopePeak(d["value"], d["from"], (d["value"],))
+                for d in (found["max"], found["min"])]
+        return ends[0], ends[1]
+
+    def story(self, id: str, group: str | None = None) -> EnvelopeStory:
+        """Un piso entero, o uno de sus grupos."""
+        found = self._find("stories", id)
+        drifts = (self._drift(found["drift_x"]), self._drift(found["drift_y"]))
+        if group is not None:
+            drifts = ()
+            found = next((g for g in found["groups"] if g["id"] == group), None)
+            if found is None:
+                raise KeyError(group)
+        return EnvelopeStory(self._rows(found["bottom"], _ACTION),
+                             self._rows(found["top"], _ACTION), drifts)
+
+    def ground_force(self, id: str) -> EnvelopeRows:
+        """(Fx, Fy, Fz) del suelo de un shell_bed sobre las láminas."""
+        return self._rows(self._find("ground", id)["force"], _ACTION)
+
+    def ground_pressure(self, id: str) -> tuple[EnvelopePeak, EnvelopePeak]:
+        """Mayor y menor presión; row es (presión,)."""
+        found = self._find("ground", id)["pressure"]
+        ends = [EnvelopePeak(v, p["from"], (v,)) for p in (found["max"], found["min"])
+                for v in [self._value(p["pressure"], "stress")]]
+        return ends[0], ends[1]
 
 
 class SteelMember(_View[ResultSteel_member]):

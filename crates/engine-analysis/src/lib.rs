@@ -27,6 +27,7 @@ pub mod buckling;
 pub mod combination;
 pub mod cuts;
 pub mod dynamics;
+pub mod envelope;
 pub mod ground;
 pub mod modal;
 mod oscillator;

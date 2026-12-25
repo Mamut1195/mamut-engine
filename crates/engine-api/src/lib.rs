@@ -33,6 +33,7 @@ pub use i18n::{
 mod json;
 mod limits;
 mod liquefaction;
+mod load_envelopes;
 pub use geo_input::{
     MAX_CONSOLIDATION_COST, MAX_CONSOLIDATION_SEGMENTS, MAX_CONSOLIDATION_SUBSTEPS,
     MAX_CONSOLIDATION_WORK,
@@ -122,6 +123,10 @@ pub use results::{
     RaftSettlement, RaftShell, RandomNode, RandomValues, RandomVibration, Silo, SiloHopper,
     SiloPeak, SiloState, TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak,
     TankStation, TankWall, TankWallCase, TankWave, TrainCrossing, Waves,
+};
+pub use results::{
+    DriftPeak, DriftPeaks, GroundPeaks, GroupPeaks, LinePeaks, LoadEnvelope, NodePeaks, Peaks,
+    PressurePeak, PressurePeaks, RowPeaks, ShellPeaks, ShellPointPeaks, StationPeaks, StoryPeaks,
 };
 pub use run::{
     exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,

@@ -11,6 +11,7 @@ mod foundations;
 pub(crate) mod geo;
 pub(crate) mod gravity_dams;
 pub(crate) mod liquefaction;
+mod load_envelopes;
 pub(crate) mod masonry;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
@@ -242,6 +243,7 @@ pub fn run_parsed(
                 object.remove("moving_loads");
                 object.remove("footfall");
                 object.remove("pushover");
+                object.remove("load_envelopes");
                 object.remove("concrete_sections");
                 object.remove("concrete_members");
                 object.remove("concrete_strips");
@@ -480,6 +482,9 @@ fn execute(
     }
     if let Some(options) = &execution.steel_design {
         steel_design::execute(&execution, options, cancel, document)?;
+    }
+    if !execution.load_envelopes.is_empty() {
+        load_envelopes::execute(&execution, cancel, document)?;
     }
     for warning in crate::shell_beds::tension(&execution, document) {
         push_warning(document, "API-W-GROUND-TENSION", warning);
@@ -1131,6 +1136,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::masonry::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::load_envelopes::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

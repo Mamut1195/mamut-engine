@@ -211,6 +211,8 @@ The curves, limits, and factors are those of your rules
 ([example](crates/engine-api/fixtures/input/valid/steel-members.json)). `Structure.steel_design`
 does it for the members of a structure, in every station and combination that you name
 ([example](crates/engine-api/fixtures/input/valid/steel-design.json)).
+`Structure.load_envelope` gives the greatest and least value of every response over some combinations,
+its cause, and what acts with it ([example](crates/engine-api/fixtures/input/valid/load-envelopes.json)).
 
 **Ground without a structure.** Each of these methods compares several procedures in one run:
 `slopes`, the stability of slopes by limit equilibrium, with the search of the critical circle

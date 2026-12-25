@@ -7,6 +7,9 @@ use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 use engine_core::Dof;
 use serde::Deserialize;
 
+mod envelopes;
+pub use envelopes::*;
+
 mod hydro;
 pub use hydro::{
     BinStation, CaseValue, ConvectiveMass, DamAction, DamCombination, DamCrack, DamGoverning,
@@ -54,6 +57,11 @@ pub struct Results {
     /// Static loads together with a response spectrum, one per combination asked for.
     #[serde(default)]
     pub seismic_combinations: Vec<SeismicCombination>,
+    /// Envelopes of [`Structure::load_envelope`], in the order asked.
+    ///
+    /// [`Structure::load_envelope`]: crate::Structure::load_envelope
+    #[serde(default)]
+    pub load_envelopes: Vec<LoadEnvelope>,
     /// Members of [`Structure::concrete_design`] with their sections, in the order asked.
     ///
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
@@ -4679,6 +4687,9 @@ impl Results {
             case.strips
                 .iter_mut()
                 .for_each(|s| scale.stations(&mut s.stations));
+        }
+        for envelope in &mut self.load_envelopes {
+            envelope.scale(&scale);
         }
         for member in &mut self.concrete_members {
             scale.concrete_member(member);

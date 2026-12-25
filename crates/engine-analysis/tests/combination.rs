@@ -1,11 +1,16 @@
 //! In-house analytical solutions: provenance/ENG-LOAD-002.md. No oracles.
 use engine_analysis::{
-    combination::{combine, envelope, EnvelopeInput, ResultId},
-    results::{CaseResults, Field, MemberRecovery, MemberResult, NodeResult, StationResult},
+    combination::{combine, envelope, EnvelopeInput, ResultId, ValueEnvelope},
+    ground::BedResult,
+    results::{
+        CaseResults, Field, MemberRecovery, MemberResult, NodeResult, StationResult, SurfaceResult,
+    },
+    stories::{CutForces, LineDrift, StoryResult},
+    strips::StripResult,
     StaticLinear,
 };
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, LinearSystem, PrescribedDof};
-use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad};
+use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfacePoint};
 use engine_core::math;
 use engine_core::{Dim, Dof, EResult, EntityRef, MemberId, NodeId};
 use engine_elements_frame::{EulerFrame2D, MomentReleases};
@@ -694,6 +699,85 @@ fn envelope_governs_by_component_sign_station_and_kind() {
         e.nodes[0].displacements[1].max.source,
         ResultId::Combination("C".into())
     );
+}
+
+/// Walls, stories, strips, and ground: each component on its own, with both signs.
+#[test]
+fn envelope_covers_surfaces_stories_strips_and_ground() {
+    let with = |name: &str, sign: f64| {
+        let mut case = fixture(name, sign);
+        let row = |n: usize| (0..n).map(|i| sign * (i as f64 - 1.5)).collect::<Vec<_>>();
+        case.surfaces = vec![SurfaceResult {
+            id: MemberId(21),
+            points: vec![SurfacePoint {
+                natural: [0.5, -0.5],
+                resultants: row(8).try_into().unwrap(),
+            }],
+        }];
+        let cut = |shift: f64| CutForces {
+            bottom: row(6).try_into().unwrap(),
+            top: row(6)
+                .into_iter()
+                .map(|v| v * shift)
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap(),
+        };
+        case.stories = vec![StoryResult {
+            id: "S".into(),
+            drifts: vec![LineDrift {
+                node: NodeId(7),
+                ratio: [sign, -2.0 * sign],
+            }],
+            forces: cut(2.0),
+            groups: vec![("G".into(), cut(-3.0))],
+        }];
+        case.strips = vec![StripResult {
+            id: "B".into(),
+            stations: vec![StationResult {
+                position: 0.25,
+                forces_local: row(6).try_into().unwrap(),
+            }],
+        }];
+        case.beds = vec![BedResult {
+            id: "K".into(),
+            pressures: vec![(NodeId(7), 5.0 * sign)],
+            force: [sign, -sign, 3.0 * sign],
+        }];
+        case
+    };
+    let (a, b) = (with("A", 1.0), with("B", -0.5));
+    let e = envelope(&[EnvelopeInput::Case(&a), EnvelopeInput::Case(&b)]).unwrap();
+    // A is larger where its own value is positive.
+    let check = |found: &[ValueEnvelope], own: &[f64]| {
+        assert_eq!(found.len(), own.len());
+        for (found, own) in found.iter().zip(own) {
+            let other = -0.5 * own;
+            assert_eq!(
+                [found.max.value, found.min.value],
+                [own.max(other), own.min(other)]
+            );
+            let governs = if *own > 0.0 { ["A", "B"] } else { ["B", "A"] };
+            for (found, name) in [&found.max, &found.min].into_iter().zip(governs) {
+                assert_eq!(found.source, ResultId::Case(name.into()));
+            }
+        }
+    };
+    check(
+        &e.surfaces[0].points[0].resultants,
+        &a.surfaces[0].points[0].resultants,
+    );
+    let (story, own) = (&e.stories[0], &a.stories[0]);
+    check(&story.drifts[0].1, &own.drifts[0].ratio);
+    check(&story.forces.top, &own.forces.top);
+    check(&story.groups[0].1.bottom, &own.groups[0].1.bottom);
+    check(&story.groups[0].1.top, &own.groups[0].1.top);
+    check(
+        &e.strips[0].stations[0].forces_local,
+        &a.strips[0].stations[0].forces_local,
+    );
+    check(&e.beds[0].force, &a.beds[0].force);
+    check(std::slice::from_ref(&e.beds[0].pressures[0].1), &[5.0]);
 }
 
 #[test]

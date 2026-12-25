@@ -32,7 +32,7 @@ use crate::ground::BedResult;
 use crate::results::{
     station_extremes, CaseResults, Extreme, Field, MemberResult, NodeResult, SurfaceResult,
 };
-use crate::stories::StoryResult;
+use crate::stories::{CutForces, StoryResult};
 use crate::strips::StripResult;
 use engine_contracts::CaseRef;
 use engine_core::{EResult, EngineError, EntityRef, MemberId, NodeId, Real};
@@ -153,6 +153,66 @@ pub struct MemberEnvelope {
     pub extremes: Vec<FieldEnvelope>,
 }
 
+/// Envelopes of a wall or slab element.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceEnvelope {
+    /// Element identifier.
+    pub id: MemberId,
+    /// Points with their resultants, in the order of [`SurfaceResult::points`].
+    pub points: Vec<SurfacePointEnvelope>,
+}
+
+/// Envelopes at a point of a wall or slab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfacePointEnvelope {
+    /// Natural coordinates.
+    pub natural: [Real; 2],
+    /// In the order of `SurfacePoint::resultants`.
+    pub resultants: [ValueEnvelope; 8],
+}
+
+/// Envelopes of what crosses both levels of a story.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CutEnvelope {
+    /// Just above the lower level.
+    pub bottom: [ValueEnvelope; 6],
+    /// Just below the upper level.
+    pub top: [ValueEnvelope; 6],
+}
+
+/// Envelopes of a story.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoryEnvelope {
+    /// Story identifier.
+    pub id: String,
+    /// Drifts along X and Y of each vertical line, by the node at its top.
+    pub drifts: Vec<(NodeId, [ValueEnvelope; 2])>,
+    /// Everything that crosses each level.
+    pub forces: CutEnvelope,
+    /// The groups, in their order.
+    pub groups: Vec<(String, CutEnvelope)>,
+}
+
+/// Envelopes along a strip.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StripEnvelope {
+    /// Strip identifier.
+    pub id: String,
+    /// In the order of [`StripResult::stations`].
+    pub stations: Vec<StationEnvelope>,
+}
+
+/// Envelopes of the ground under slabs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BedEnvelope {
+    /// Name of the bed.
+    pub id: String,
+    /// Pressure at each node, Pa.
+    pub pressures: Vec<(NodeId, ValueEnvelope)>,
+    /// Force of the ground on the slabs, N.
+    pub force: [ValueEnvelope; 3],
+}
+
 /// Algebraic envelope; each component may have a different governing input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvelopeResults {
@@ -162,6 +222,14 @@ pub struct EnvelopeResults {
     pub nodes: Vec<NodeEnvelope>,
     /// Members by ascending identifier.
     pub members: Vec<MemberEnvelope>,
+    /// Walls and slabs by ascending identifier.
+    pub surfaces: Vec<SurfaceEnvelope>,
+    /// Stories, in the order of the results.
+    pub stories: Vec<StoryEnvelope>,
+    /// Strips, in the order of the results.
+    pub strips: Vec<StripEnvelope>,
+    /// Beds of ground, in the order of the results.
+    pub beds: Vec<BedEnvelope>,
 }
 
 /// Superposes existing results according to the terms of a combination.
@@ -334,10 +402,11 @@ pub fn combine_with_check(
     })
 }
 
-/// Computes maxima/minima per component, station, and member field. Stories are left out.
+/// Computes maxima/minima per component, station, and member field, also of walls, slabs,
+/// stories, strips, and beds. [`crate::envelope`] keeps what acts with each value too.
 ///
 /// ENG-E-0010 for empty/duplicate inputs or incompatible results;
-/// ENG-E-0013 with walls or slabs; ENG-E-0008 for nonfinite data. Ties: first input; for equal
+/// ENG-E-0008 for nonfinite data. Ties: first input; for equal
 /// values within a member: first station. Extrema of each input are
 /// recalculated over its stations, without relying on stored extrema.
 pub fn envelope(inputs: &[EnvelopeInput<'_>]) -> EResult<EnvelopeResults> {
@@ -358,12 +427,6 @@ pub fn envelope(inputs: &[EnvelopeInput<'_>]) -> EResult<EnvelopeResults> {
     for next in &layouts {
         compatible(first, next)?;
     }
-    if !first.surfaces.is_empty() {
-        return Err(EngineError::new(
-            "ENG-E-0013",
-            "Envelope: walls and slabs are not supported.",
-        ));
-    }
     let id = first_input.id();
     let mut output = EnvelopeResults {
         sources: inputs.iter().map(|i| i.id()).collect(),
@@ -377,6 +440,10 @@ pub fn envelope(inputs: &[EnvelopeInput<'_>]) -> EResult<EnvelopeResults> {
             })
             .collect(),
         members: Vec::new(),
+        surfaces: Vec::new(),
+        stories: Vec::new(),
+        strips: Vec::new(),
+        beds: Vec::new(),
     };
     for m in first.members.values() {
         output.members.push(MemberEnvelope {
@@ -441,7 +508,84 @@ pub fn envelope(inputs: &[EnvelopeInput<'_>]) -> EResult<EnvelopeResults> {
             }
         }
     }
+    let ids: Vec<_> = inputs.iter().map(|i| i.id()).collect();
+    let all = Inputs {
+        ids: &ids,
+        layouts: &layouts,
+    };
+    for (id, surface) in &first.surfaces {
+        let points = surface.points.iter().enumerate();
+        output.surfaces.push(SurfaceEnvelope {
+            id: *id,
+            points: points
+                .map(|(p, point)| SurfacePointEnvelope {
+                    natural: point.natural,
+                    resultants: all.each(|data| data.surfaces[id].points[p].resultants),
+                })
+                .collect(),
+        });
+    }
+    for (i, story) in first.stories.iter().enumerate() {
+        let cut = |read: &dyn Fn(&StoryResult) -> CutForces| CutEnvelope {
+            bottom: all.each(|data| read(&data.stories[i]).bottom),
+            top: all.each(|data| read(&data.stories[i]).top),
+        };
+        let drifts = story.drifts.iter().enumerate();
+        let groups = story.groups.iter().enumerate();
+        output.stories.push(StoryEnvelope {
+            id: story.id.clone(),
+            drifts: drifts
+                .map(|(d, line)| (line.node, all.each(|data| data.stories[i].drifts[d].ratio)))
+                .collect(),
+            forces: cut(&|s| s.forces),
+            groups: groups
+                .map(|(g, (id, _))| (id.clone(), cut(&|s| s.groups[g].1)))
+                .collect(),
+        });
+    }
+    for (i, strip) in first.strips.iter().enumerate() {
+        let stations = strip.stations.iter().enumerate();
+        output.strips.push(StripEnvelope {
+            id: strip.id.clone(),
+            stations: stations
+                .map(|(s, station)| StationEnvelope {
+                    position: station.position,
+                    forces_local: all.each(|data| data.strips[i].stations[s].forces_local),
+                })
+                .collect(),
+        });
+    }
+    for (i, bed) in first.beds.iter().enumerate() {
+        let pressures = bed.pressures.iter().enumerate();
+        output.beds.push(BedEnvelope {
+            id: bed.id.clone(),
+            pressures: pressures
+                .map(|(p, (node, _))| {
+                    let [pressure] = all.each(|data| [data.beds[i].pressures[p].1]);
+                    (*node, pressure)
+                })
+                .collect(),
+            force: all.each(|data| data.beds[i].force),
+        });
+    }
     Ok(output)
+}
+
+/// All the inputs of an envelope, already known to be compatible.
+struct Inputs<'a> {
+    ids: &'a [ResultId],
+    layouts: &'a [Layout<'a>],
+}
+
+impl Inputs<'_> {
+    /// Envelope of each component of a response.
+    fn each<const N: usize>(&self, read: impl Fn(&Layout<'_>) -> [Real; N]) -> [ValueEnvelope; N] {
+        let mut found = read(&self.layouts[0]).map(|v| initial(v, &self.ids[0]));
+        for (data, id) in self.layouts.iter().zip(self.ids).skip(1) {
+            update_values(&mut found, &read(data), id);
+        }
+        found
+    }
 }
 
 struct Layout<'a> {
@@ -532,6 +676,12 @@ fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
     }
     for station in results.strips.iter().flat_map(|s| &s.stations) {
         numbers(&station.forces_local)?;
+    }
+    for bed in &results.beds {
+        numbers(&bed.force)?;
+        for (_, pressure) in &bed.pressures {
+            number(*pressure)?;
+        }
     }
     Ok(Layout {
         case: &results.case.0,

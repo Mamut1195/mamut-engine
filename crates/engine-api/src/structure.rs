@@ -294,6 +294,7 @@ pub struct Structure {
     mass_source: Option<Value>,
     concrete_design: Option<Value>,
     steel_design: Option<Value>,
+    load_envelopes: Vec<Value>,
     foundations: Option<Value>,
     allow_experimental: bool,
 }
@@ -530,6 +531,7 @@ impl Structure {
             mass_source: None,
             concrete_design: None,
             steel_design: None,
+            load_envelopes: vec![],
             foundations: None,
             allow_experimental: false,
         }
@@ -1437,6 +1439,9 @@ impl Structure {
         if let Some(foundations) = self.foundations.as_ref().filter(|_| !bare) {
             document["foundations"] = foundations.clone();
         }
+        if !self.load_envelopes.is_empty() && !bare {
+            document["load_envelopes"] = json!(self.load_envelopes);
+        }
         document
     }
 
@@ -1468,6 +1473,16 @@ impl Structure {
     /// concrete design leave them out too. Needs [`Self::allow_experimental`].
     pub fn foundations(&mut self, foundations: Value) -> &mut Self {
         self.foundations = Some(foundations);
+        self
+    }
+
+    /// Envelope of the analyses that follow over some of their cases and combinations: the
+    /// greatest and the least of each response of nodes, members, walls, slabs, stories,
+    /// strips, and ground, what gives it, and what acts at the same time. On a tie the first
+    /// name governs. `modal`, `buckling`, `random_vibration`, and `footfall` leave it out.
+    /// [`Results::load_envelopes`] has them. Needs [`Self::allow_experimental`].
+    pub fn load_envelope(&mut self, id: &str, of: &[&str]) -> &mut Self {
+        self.load_envelopes.push(json!({"id": id, "of": of}));
         self
     }
 

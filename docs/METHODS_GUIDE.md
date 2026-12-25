@@ -530,6 +530,36 @@ the members and shells of the list count, so it needs all those of its width.
 Example: [strips](../crates/engine-api/fixtures/input/valid/strips.json).
 Derivation: [ENG-ANL-014](../provenance/ENG-ANL-014.md).
 
+### 7.2.2.3. Envelopes of cases and combinations
+
+`load_envelopes`, beside any analysis that gives forces, looks for the greatest and the least value of
+each response over the cases and combinations that you name:
+
+```toml
+[[load_envelopes]]
+id = "strength"
+of = ["U1", "U2", "U3", "U4"]
+[options]
+allow_experimental = true
+```
+
+`results.load_envelopes` has `nodes`, `members`, `shells`, `stories` with their groups and drifts,
+`strips`, and `ground`. Each row of responses, such as `[N, Vy, Vz, T, My, Mz]`, has `maximum` and
+`minimum`:
+
+- `rows[i]` is the whole row when response `i` is extreme, so the extreme is `rows[i][i]` and the rest is
+  what acts at the same time.
+- `from[i]` is the case or combination that gives it. On a tie, the first name of `of` governs.
+- `at[i]`, only in the `extremes` of a member or strip, is its x/L.
+
+`stations` has the sections that all the cases share. `extremes` also looks at those where the diagrams
+of only one combination turn, so it can be larger. With a spectrum, name its `combinations`: only the
+axial force and both moments are known to act together, and the rest of the row is null. An envelope is
+not a state in equilibrium: design with its rows, not with its extremes joined.
+
+[Example](../crates/engine-api/fixtures/input/valid/load-envelopes.json). Derivation and limits:
+[ENG-ANL-022](../provenance/ENG-ANL-022.md).
+
 ### 7.2.3. Response spectrum
 
 A symmetric plan has its modes in pairs of the same frequency. If `mode_count` ends inside a

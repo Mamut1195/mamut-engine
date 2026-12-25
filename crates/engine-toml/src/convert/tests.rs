@@ -1300,6 +1300,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "masonry.json",
         "steel-members.json",
         "steel-design.json",
+        "load-envelopes.json",
         "slopes.json",
         "liquefaction.json",
         "sheet-walls.json",
@@ -1346,6 +1347,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         assert_eq!(back["foundations"], source["foundations"], "{name}");
         assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
         assert_eq!(back["steel_design"], source["steel_design"], "{name}");
+        assert_eq!(back["load_envelopes"], source["load_envelopes"], "{name}");
     }
 }
 

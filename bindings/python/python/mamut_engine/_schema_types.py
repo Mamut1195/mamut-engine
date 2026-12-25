@@ -3856,6 +3856,14 @@ class InputSteel_group(InputSteel_groupRequired, total=False):
     length_factors serve members of any length. net_area_share is the net area over the whole one."""
     net_area_share: float
 
+class InputLoad_envelope(TypedDict):
+    """Experimental. Greatest and least value of each response over some cases and combinations of
+    any analysis that gives forces, with what causes it and what acts at the same time. It covers
+    nodes, members, shells, stories, strips, and ground."""
+    id: str
+    # On a tie, the first one governs.
+    of: list[str]
+
 class InputSteel_design(TypedDict):
     """Experimental. Steel members compared with the forces of the analysis in every station of the
     cases and combinations of strength. The profiles do not change the stiffness of the model.
@@ -5487,6 +5495,7 @@ class ModelDocument(ModelDocumentRequired, total=False):
     foundations: InputFoundations
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
+    load_envelopes: list[InputLoad_envelope]
 
 InputVector3: TypeAlias = list[float]
 
@@ -5886,6 +5895,106 @@ class ResultStory_groupRequired(TypedDict):
 
 class ResultStory_group(ResultStory_groupRequired, total=False):
     concurrent: ResultCut_concurrent
+
+ResultEnvelope_peaksRequired = TypedDict("ResultEnvelope_peaksRequired", {
+    "rows": "list[list[float | None]]",
+    "from": "list[str]",
+})
+
+class ResultEnvelope_peaks(ResultEnvelope_peaksRequired, total=False):
+    """Row i has all the components when the i-th is extreme, so the extreme is rows[i][i]; from[i]
+    is its case or combination and at[i], only in extremes, its x/L. null where a spectrum does
+    not say what acts at the same time."""
+    at: list[float]
+
+class ResultEnvelope_rows(TypedDict):
+    maximum: ResultEnvelope_peaks
+    minimum: ResultEnvelope_peaks
+
+class ResultEnvelope_node(TypedDict):
+    id: ResultId
+    displacements: ResultEnvelope_rows
+    reactions: ResultEnvelope_rows
+
+class ResultEnvelope_station(TypedDict):
+    """Section that all the cases have, with [N, Vy, Vz, T, My, Mz]."""
+    position: float
+    maximum: ResultEnvelope_peaks
+    minimum: ResultEnvelope_peaks
+
+class ResultEnvelope_member(TypedDict):
+    id: ResultId
+    stations: list[ResultEnvelope_station]
+    # Over all the stations of all the cases, also those where the diagrams of only one turn.
+    extremes: ResultEnvelope_rows
+
+class ResultEnvelope_strip(TypedDict):
+    id: str
+    stations: list[ResultEnvelope_station]
+    extremes: ResultEnvelope_rows
+
+class ResultEnvelope_shell_points(TypedDict):
+    position: list[float]
+    # [Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy], per meter of width.
+    resultants: ResultEnvelope_rows
+
+class ResultEnvelope_shell(TypedDict):
+    id: ResultId
+    points: list[ResultEnvelope_shell_points]
+
+ResultEnvelope_drift = TypedDict("ResultEnvelope_drift", {
+    "value": "float",
+    "node": "ResultId",
+    "from": "str",
+})
+
+class ResultEnvelope_drifts(TypedDict):
+    """null without two nodes on a vertical line."""
+    max: ResultEnvelope_drift
+    min: ResultEnvelope_drift
+
+class ResultEnvelope_group(TypedDict):
+    id: str
+    bottom: ResultEnvelope_rows
+    top: ResultEnvelope_rows
+
+class ResultEnvelope_story(TypedDict):
+    """Forces and drifts as in the stories of a case."""
+    id: str
+    bottom: ResultEnvelope_rows
+    top: ResultEnvelope_rows
+    drift_x: ResultEnvelope_drifts
+    drift_y: ResultEnvelope_drifts
+    groups: list[ResultEnvelope_group]
+
+ResultEnvelope_pressure = TypedDict("ResultEnvelope_pressure", {
+    "node": "ResultId",
+    "pressure": "float",
+    "from": "str",
+})
+
+class ResultEnvelope_ground_pressure(TypedDict):
+    max: ResultEnvelope_pressure
+    min: ResultEnvelope_pressure
+
+class ResultEnvelope_ground(TypedDict):
+    id: str
+    force: ResultEnvelope_rows
+    pressure: ResultEnvelope_ground_pressure
+
+class ResultLoad_envelopeRequired(TypedDict):
+    id: str
+    of: list[str]
+    nodes: list[ResultEnvelope_node]
+    members: list[ResultEnvelope_member]
+
+class ResultLoad_envelope(ResultLoad_envelopeRequired, total=False):
+    """Greatest and least value of every response over the cases and combinations of of, with the
+    units and axes of a case. On a tie, the first of them governs."""
+    shells: list[ResultEnvelope_shell]
+    stories: list[ResultEnvelope_story]
+    strips: list[ResultEnvelope_strip]
+    ground: list[ResultEnvelope_ground]
 
 class ResultCut_concurrent(TypedDict):
     """Only where a station has concurrent, and with the same meaning, for [Fz, Mx, My] in D3 and
@@ -9127,6 +9236,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     masonry: ResultMasonry_results
     steel_profiles: list[ResultSteel_profile]
     steel_members: list[ResultSteel_member]
+    load_envelopes: list[ResultLoad_envelope]
     slopes: list[ResultSlope]
     infinite_slopes: list[ResultInfinite_slope]
     liquefaction: list[ResultLiquefaction_profile]

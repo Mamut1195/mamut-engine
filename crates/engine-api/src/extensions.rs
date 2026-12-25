@@ -356,13 +356,22 @@ fn elements(e: &Execution) -> usize {
 
 /// Rows of the results document, for the limit on its memory.
 fn result_rows(e: &Execution) -> usize {
-    use crate::analysis_input::Analysis;
-    let nodes = e.model.nodes.len();
-    let case = nodes
+    method_rows(e).saturating_add(crate::load_envelopes::rows(e, case_rows(e)))
+}
+
+/// Rows of one case or combination.
+fn case_rows(e: &Execution) -> usize {
+    e.model.nodes.len()
         + elements(e)
         + e.stories.rows()
         + crate::strips::rows(e)
-        + crate::shell_beds::rows(e);
+        + crate::shell_beds::rows(e)
+}
+
+fn method_rows(e: &Execution) -> usize {
+    use crate::analysis_input::Analysis;
+    let nodes = e.model.nodes.len();
+    let case = case_rows(e);
     let modes = |count: usize| {
         // A count outside its own range is rejected by the method, with its message.
         if count > crate::MAX_JSON_ARRAY_ITEMS {
