@@ -1167,7 +1167,7 @@ const CONNECTION_BASE_PLATE: &[Field] = &[
     need("method", Text),
     need("plate", Table(CONNECTION_PLATE)),
     need("modulus", Number),
-    need("actions", Tables(CONNECTION_ACTION)),
+    may("actions", Tables(CONNECTION_ACTION)),
     may("strength", Number),
     may("anchors", Tables(CONNECTION_ANCHORS)),
     may("bending", Table(CONNECTION_BASE_PLATE_BENDING)),
@@ -1191,7 +1191,7 @@ const CONNECTION_TEE: &[Field] = &[
     need("thickness", Number),
     need("stress", Number),
     need("bolt", Number),
-    need("actions", Tables(CONNECTION_PULL)),
+    may("actions", Tables(CONNECTION_PULL)),
     may("stiffness", Table(CONNECTION_TEE_STIFFNESS)),
 ];
 
@@ -1202,7 +1202,7 @@ const CONNECTION_HELD_BOLT: &[Field] = &[
     need("backed", Flag),
     need("thickness", Number),
     need("stress", Number),
-    need("actions", Tables(CONNECTION_PULL)),
+    may("actions", Tables(CONNECTION_PULL)),
 ];
 
 const CONNECTION_TURN: &[Field] = &[
@@ -1218,7 +1218,7 @@ const CONNECTION_END_PLATE: &[Field] = &[
     need("inner", Numbers),
     need("thickness", Number),
     need("stress", Number),
-    need("actions", Tables(CONNECTION_TURN)),
+    may("actions", Tables(CONNECTION_TURN)),
     may("outer", Number),
 ];
 
@@ -1234,7 +1234,7 @@ const CONNECTION_TUBE_FACE: &[Field] = &[
     need("patch", Numbers),
     need("thickness", Number),
     need("stress", Number),
-    need("actions", Tables(CONNECTION_FACE_LOAD)),
+    may("actions", Tables(CONNECTION_FACE_LOAD)),
     may("offset", Number),
 ];
 
@@ -1248,7 +1248,7 @@ const CONNECTION_YIELD_LINE: &[Field] = &[
     need("pieces", Tables(CONNECTION_CORNERS)),
     need("thickness", Number),
     need("stress", Number),
-    need("actions", Tables(CONNECTION_PULL)),
+    may("actions", Tables(CONNECTION_PULL)),
     may("fixed", Tables(CONNECTION_CORNERS)),
 ];
 
@@ -1266,7 +1266,7 @@ const CONNECTION_BLOCK_SHEAR: &[Field] = &[
     need("tension", Number),
     need("shear_net", Number),
     need("shear_gross", Number),
-    need("actions", Tables(CONNECTION_PULL)),
+    may("actions", Tables(CONNECTION_PULL)),
     may("attached", Integers),
 ];
 
@@ -1293,7 +1293,7 @@ const CONNECTION_GUSSET: &[Field] = &[
     need("along_beam", Number),
     need("along_column", Number),
     need("angle", Number),
-    need("actions", Tables(CONNECTION_BRACE_FORCE)),
+    may("actions", Tables(CONNECTION_BRACE_FORCE)),
     may("beam_group", Text),
     may("column_group", Text),
 ];
@@ -1316,7 +1316,7 @@ const CONNECTION_SPLICE: &[Field] = &[
     need("id", Text),
     need("section", Table(CONNECTION_SPLICE_SECTION)),
     need("sharing", Text),
-    need("actions", Tables(CONNECTION_MEMBER_END)),
+    may("actions", Tables(CONNECTION_MEMBER_END)),
     may("flange_strengths", Numbers),
     may("web_group", Text),
 ];
@@ -1333,7 +1333,7 @@ const CONNECTION_PLATE_SECTION: &[Field] = &[
 const CONNECTION_SHEAR_PLATE: &[Field] = &[
     need("id", Text),
     need("hinge", Numbers),
-    need("actions", Tables(SECTION_DEMAND)),
+    may("actions", Tables(SECTION_DEMAND)),
     may("groups", Texts),
     may("sections", Tables(CONNECTION_PLATE_SECTION)),
 ];
@@ -1342,7 +1342,7 @@ const CONNECTION_DOUBLE_ANGLE: &[Field] = &[
     need("id", Text),
     need("web_group", Text),
     need("support_group", Text),
-    need("actions", Tables(SECTION_DEMAND)),
+    may("actions", Tables(SECTION_DEMAND)),
     may("height", Number),
 ];
 
@@ -1364,7 +1364,7 @@ const CONNECTION_PANEL: &[Field] = &[
     need("thickness", Number),
     need("shear_modulus", Number),
     need("yield_stress", Number),
-    need("actions", Tables(CONNECTION_BEAM_MOMENTS)),
+    may("actions", Tables(CONNECTION_BEAM_MOMENTS)),
     may("corner", Table(CONNECTION_PANEL_CORNER)),
 ];
 
@@ -1403,7 +1403,7 @@ const CONNECTION_ROW_GROUP: &[Field] = &[
 const CONNECTION_JOINT: &[Field] = &[
     need("id", Text),
     need("rows", Tables(CONNECTION_JOINT_ROW)),
-    need("actions", Tables(CONNECTION_JOINT_LOAD)),
+    may("actions", Tables(CONNECTION_JOINT_LOAD)),
     may("row_groups", Tables(CONNECTION_ROW_GROUP)),
     may("rotations", Numbers),
 ];
@@ -3233,4 +3233,28 @@ pub(super) const SOLIDS: &[Field] = &[
 pub(super) const LOAD_ENVELOPE: &[Field] = &[
     need("id", Text),
     need("of", Texts),
+];
+
+const CONNECTION_CHECK_AXES: &[Field] = &[
+    need("x", Numbers),
+    need("y", Numbers),
+];
+
+const CONNECTION_CHECK: &[Field] = &[
+    need("id", Text),
+    need("piece", Text),
+    need("node", Integer),
+    need("strength", Texts),
+    may("member", Integer),
+    may("beams", Integers),
+    may("columns", Integers),
+    may("view", Text),
+    may("axes", Table(CONNECTION_CHECK_AXES)),
+    may("offset", Numbers),
+    may("share", Number),
+];
+
+pub(super) const CONNECTION_DESIGN: &[Field] = &[
+    need("pieces", Table(CONNECTIONS)),
+    need("checks", Tables(CONNECTION_CHECK)),
 ];

@@ -539,7 +539,7 @@ impl Options {
         rows.fold(0, usize::saturating_add)
     }
 
-    fn check(&self) -> EResult<()> {
+    pub fn check(&self) -> EResult<()> {
         let pieces = self.pieces();
         if pieces.is_empty() {
             return Err(invalid(

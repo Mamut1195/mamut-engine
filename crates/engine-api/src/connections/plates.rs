@@ -40,6 +40,7 @@ pub(crate) struct BasePlate {
     anchors: Vec<Object<Anchors>>,
     #[serde(default, deserialize_with = "optional")]
     pub bending: Option<Object<PlateBending>>,
+    #[serde(default)]
     pub actions: Vec<Object<Load>>,
 }
 
@@ -85,6 +86,7 @@ pub(crate) struct Tee {
     bolt: f64,
     #[serde(default, deserialize_with = "optional")]
     stiffness: Option<Object<TeeStiffness>>,
+    #[serde(default)]
     pub actions: Vec<Object<Pull>>,
 }
 
@@ -108,6 +110,7 @@ pub(crate) struct HeldBolt {
     backed: bool,
     thickness: f64,
     stress: f64,
+    #[serde(default)]
     pub actions: Vec<Object<Pull>>,
 }
 
@@ -125,6 +128,7 @@ pub(crate) struct EndPlate {
     inner: Vec<f64>,
     thickness: f64,
     stress: f64,
+    #[serde(default)]
     pub actions: Vec<Object<Turn>>,
 }
 
@@ -150,6 +154,7 @@ pub(crate) struct TubeFace {
     offset: f64,
     thickness: f64,
     stress: f64,
+    #[serde(default)]
     pub actions: Vec<Object<FaceLoad>>,
 }
 
@@ -178,6 +183,7 @@ pub(crate) struct YieldLine {
     fixed: Vec<Object<Side>>,
     thickness: f64,
     stress: f64,
+    #[serde(default)]
     pub actions: Vec<Object<Pull>>,
 }
 
@@ -207,6 +213,7 @@ pub(crate) struct BlockShear {
     shear_gross: f64,
     #[serde(default)]
     attached: Vec<usize>,
+    #[serde(default)]
     pub actions: Vec<Object<Pull>>,
 }
 

@@ -120,9 +120,17 @@ pub struct Results {
     /// Walls of `retainingWalls`, in the order given.
     #[serde(default)]
     pub retaining_walls: Vec<RetainingWall>,
-    /// Pieces of `connections`.
+    /// Pieces of `connections`, or of [`Structure::connection_design`] with the actions that
+    /// govern.
+    ///
+    /// [`Structure::connection_design`]: crate::Structure::connection_design
     #[serde(default)]
     pub connections: connections::Connections,
+    /// Connections of [`Structure::connection_design`], in the order given.
+    ///
+    /// [`Structure::connection_design`]: crate::Structure::connection_design
+    #[serde(default)]
+    pub connection_design: Vec<connections::ConnectionCheck>,
     /// Nets of `cableNetwork`, in the order given.
     #[serde(default)]
     pub cable_networks: Vec<CableNetwork>,
@@ -4687,6 +4695,9 @@ impl Results {
             case.strips
                 .iter_mut()
                 .for_each(|s| scale.stations(&mut s.stations));
+        }
+        for check in &mut self.connection_design {
+            check.scale(&scale);
         }
         for envelope in &mut self.load_envelopes {
             envelope.scale(&scale);

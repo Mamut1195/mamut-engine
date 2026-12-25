@@ -39,6 +39,8 @@ from .units import UnitsWarning as UnitsWarning
 from .connection_views import (
     ConnectionLimit as ConnectionLimit,
     Connections as Connections,
+    ConnectionState as ConnectionState,
+    JoinedConnection as JoinedConnection,
 )
 from .masonry_views import (
     MasonryWorst as MasonryWorst,

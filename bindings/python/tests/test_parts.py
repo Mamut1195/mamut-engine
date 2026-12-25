@@ -524,6 +524,7 @@ class AreasTest(unittest.TestCase):
         calls = {
             "concrete_design": lambda s: s.concrete_design({"concretes": [], "steels": []}),
             "steel_design": lambda s: s.steel_design({"members": []}),
+            "connection_design": lambda s: s.connection_design({"pieces": {}, "checks": []}),
             "foundations": lambda s: s.foundations({"footings": []}),
             "raft": lambda s: self.assertRaises(engine.InvalidInputError, s.run,
                                                 {"method": "raft", "options": {}})}

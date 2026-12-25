@@ -9,7 +9,7 @@ from typing import Any, Iterable, Literal, Mapping, Sequence, TypeVar
 
 from .types import (
     ResultConnection_base_plate, ResultConnection_base_plate_action, ResultConnection_block_shear,
-    ResultConnection_double_angle, ResultConnection_gusset, ResultConnection_group,
+    ResultConnection_check, ResultConnection_double_angle, ResultConnection_gusset, ResultConnection_group,
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
     ResultConnection_limit, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
@@ -689,3 +689,75 @@ class Connections(_View[ResultConnections]):
     @property
     def joints(self) -> list[ConnectionJoint]:
         return [ConnectionJoint(p, self._scale) for p in self.data.get("joints", [])]
+
+
+@dataclass(frozen=True)
+class ConnectionState:
+    """Fuerzas de la barra, o de la estructura sobre el terreno, que actúan a la vez en una
+    pieza, en sus ejes y en su origen."""
+
+    source: str
+    """Caso o combinación que las da."""
+    action: str
+    """Su nombre en Results.connections."""
+    force: Vector
+    moment: Vector
+
+
+class JoinedConnection(_View[ResultConnection_check]):
+    """Pieza de Structure.connection_design en un nudo."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def piece(self) -> str:
+        return self.data["piece"]
+
+    @property
+    def node(self) -> int:
+        return self.data["node"]
+
+    @property
+    def member(self) -> int | None:
+        """Barra que la carga; None en un panel o si la carga la reacción."""
+        return self.data.get("member")
+
+    def _vectors(self, force: Sequence[float], moment: Sequence[float]) -> tuple[Vector, Vector]:
+        x, y, z = (self._value(v, "force") for v in force)
+        mx, my, mz = (self._value(v, "moment") for v in moment)
+        return (x, y, z), (mx, my, mz)
+
+    def _state(self, found: Any) -> ConnectionState | None:
+        if found is None:
+            return None
+        force, moment = self._vectors(found["force"], found["moment"])
+        return ConnectionState(found["from"], found["action"], force, moment)
+
+    @property
+    def governing(self) -> ConnectionLimit | None:
+        """El límite que más se usa; None sin resistencias."""
+        found = self.data.get("governing")
+        if found is None:
+            return None
+        return ConnectionLimit(found["action"], found["limit"], found["utilization"],
+                               found.get("index"), found.get("piece"))
+
+    @property
+    def state(self) -> ConnectionState | None:
+        """Las fuerzas de governing."""
+        return self._state(self.data.get("governing"))
+
+    @property
+    def unstable(self) -> ConnectionState | None:
+        """Primer estado que nada equilibra: la pieza falla, y governing no lo cuenta."""
+        return self._state(self.data.get("unstable"))
+
+    @property
+    def left_out(self) -> tuple[Vector, Vector] | None:
+        """Mayor tamaño de cada fuerza y momento que este tipo de pieza no toma."""
+        found = self.data.get("left_out")
+        return None if found is None else self._vectors(found["force"], found["moment"])

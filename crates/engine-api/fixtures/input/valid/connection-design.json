@@ -1,0 +1,912 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          7.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          3.6,
+          4.8,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 5,
+        "dim": "D3",
+        "coordinates": [
+          3.6,
+          4.8,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 6,
+        "dim": "D3",
+        "coordinates": [
+          -1.2,
+          -1.6,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          -0.8,
+          0.6,
+          0
+        ],
+        "offset_j": [
+          0,
+          0,
+          -0.25
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          -0.8,
+          0.6,
+          0
+        ],
+        "offset_i": [
+          0,
+          0,
+          0.25
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          2,
+          4
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          0.8,
+          -0.6,
+          0
+        ],
+        "offset_i": [
+          0.09,
+          0.12,
+          0
+        ],
+        "offset_j": [
+          -0.09,
+          -0.12,
+          0
+        ]
+      },
+      {
+        "id": 4,
+        "nodes": [
+          5,
+          4
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          -0.8,
+          0.6,
+          0
+        ],
+        "offset_j": [
+          0,
+          0,
+          -0.25
+        ]
+      },
+      {
+        "id": 5,
+        "nodes": [
+          6,
+          2
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          0.8,
+          -0.6,
+          0
+        ],
+        "offset_j": [
+          -0.09,
+          -0.12,
+          0
+        ]
+      },
+      {
+        "id": 6,
+        "nodes": [
+          5,
+          2
+        ],
+        "section": "brace",
+        "law": "steel",
+        "element": "truss3d.linear"
+      }
+    ],
+    "sections": [
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.015
+          },
+          {
+            "name": "J",
+            "value": 2e-06
+          },
+          {
+            "name": "Iy",
+            "value": 9e-05
+          },
+          {
+            "name": "Iz",
+            "value": 0.00026
+          }
+        ]
+      },
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.0116
+          },
+          {
+            "name": "J",
+            "value": 9e-07
+          },
+          {
+            "name": "Iy",
+            "value": 2.1e-05
+          },
+          {
+            "name": "Iz",
+            "value": 0.00048
+          }
+        ]
+      },
+      {
+        "id": "brace",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.003
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "steel",
+        "kind": "elastic",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 210000000000.0
+          },
+          {
+            "name": "G",
+            "value": 81000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 7850
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s5",
+        "node": 5,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "dead",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -60000
+            }
+          ]
+        }
+      ],
+      "self_weight": [
+        0,
+        0,
+        -9.80665
+      ],
+      "member_loads": [
+        {
+          "member": 3,
+          "force_per_length": [
+            0,
+            0,
+            -22000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "member": 5,
+          "force_per_length": [
+            0,
+            0,
+            -22000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 21000
+            },
+            {
+              "dof": "Uy",
+              "value": 17000
+            }
+          ]
+        },
+        {
+          "node": 4,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 9000
+            },
+            {
+              "dof": "Uy",
+              "value": -4000
+            },
+            {
+              "dof": "Uz",
+              "value": 12000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "1.4D",
+      "terms": [
+        {
+          "case": "dead",
+          "factor": 1.4
+        }
+      ]
+    },
+    {
+      "id": "1.2D+1.6W",
+      "terms": [
+        {
+          "case": "dead",
+          "factor": 1.2
+        },
+        {
+          "case": "wind",
+          "factor": 1.6
+        }
+      ]
+    },
+    {
+      "id": "0.9D-1.6W",
+      "terms": [
+        {
+          "case": "dead",
+          "factor": 0.9
+        },
+        {
+          "case": "wind",
+          "factor": -1.6
+        }
+      ]
+    }
+  ],
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  },
+  "connection_design": {
+    "pieces": {
+      "groups": [
+        {
+          "id": "bracket",
+          "method": "elastic",
+          "bolts": [
+            {
+              "grid": {
+                "count": [
+                  2,
+                  3
+                ],
+                "spacing": [
+                  0.12,
+                  0.08
+                ]
+              },
+              "points": [
+                [
+                  0,
+                  0.16
+                ]
+              ],
+              "diameter": 0.022,
+              "hole": 0.026,
+              "strength": {
+                "shear": 120000,
+                "tension": 170000,
+                "interaction": 2
+              }
+            }
+          ],
+          "plates": [
+            {
+              "size": [
+                0.24,
+                0.42
+              ],
+              "thickness": 0.012,
+              "crushing": 880000000,
+              "tearing": 440000000,
+              "loaded": true
+            }
+          ]
+        },
+        {
+          "id": "splice web",
+          "method": "elastic",
+          "bolts": [
+            {
+              "grid": {
+                "count": [
+                  2,
+                  4
+                ],
+                "spacing": [
+                  0.07,
+                  0.09
+                ],
+                "center": [
+                  0.075,
+                  0
+                ]
+              },
+              "diameter": 0.022,
+              "strength": {
+                "shear": 240000
+              }
+            }
+          ]
+        },
+        {
+          "id": "gusset beam",
+          "method": "elastic",
+          "welds": [
+            {
+              "path": [
+                [
+                  0.21,
+                  0.25
+                ],
+                [
+                  0.71,
+                  0.25
+                ]
+              ],
+              "throat": 0.0113,
+              "strength": 220000000
+            }
+          ]
+        },
+        {
+          "id": "gusset column",
+          "method": "elastic",
+          "welds": [
+            {
+              "path": [
+                [
+                  0.18,
+                  0.27
+                ],
+                [
+                  0.18,
+                  0.63
+                ]
+              ],
+              "throat": 0.0085,
+              "strength": 220000000
+            }
+          ]
+        }
+      ],
+      "base_plates": [
+        {
+          "id": "pinned base",
+          "method": "elastic",
+          "plate": {
+            "size": [
+              0.5,
+              0.4
+            ],
+            "thickness": 0.035
+          },
+          "modulus": 50000000000,
+          "strength": 18000000,
+          "anchors": [
+            {
+              "grid": {
+                "count": [
+                  2,
+                  2
+                ],
+                "spacing": [
+                  0.4,
+                  0.3
+                ]
+              },
+              "stiffness": 200000000,
+              "strength": 150000
+            }
+          ],
+          "bending": {
+            "column": [
+              0.29,
+              0.24
+            ],
+            "stress": 235000000,
+            "anchor_width": 0.15
+          }
+        }
+      ],
+      "tees": [
+        {
+          "id": "hanger",
+          "arm": 0.042,
+          "overhang": 0.045,
+          "lengths": [
+            0.11,
+            0.084
+          ],
+          "thickness": 0.018,
+          "stress": 250000000,
+          "bolt": 150000,
+          "stiffness": {
+            "modulus": 200000000000,
+            "bolt": 900000000
+          }
+        }
+      ],
+      "block_shears": [
+        {
+          "id": "flange plate",
+          "plate": {
+            "size": [
+              0.3,
+              0.2
+            ],
+            "thickness": 0.016
+          },
+          "holes": [
+            {
+              "grid": {
+                "count": [
+                  3,
+                  2
+                ],
+                "spacing": [
+                  0.075,
+                  0.1
+                ]
+              },
+              "hole": 0.026
+            }
+          ],
+          "direction": [
+            1,
+            0
+          ],
+          "tension": 330000000,
+          "shear_net": 200000000,
+          "shear_gross": 115000000,
+          "attached": [
+            1
+          ]
+        }
+      ],
+      "gussets": [
+        {
+          "id": "brace",
+          "beam": 0.25,
+          "column": 0.18,
+          "along_beam": 0.28,
+          "along_column": 0.2,
+          "angle": 0.8,
+          "beam_group": "gusset beam",
+          "column_group": "gusset column"
+        }
+      ],
+      "splices": [
+        {
+          "id": "beam splice",
+          "section": {
+            "depth": 0.5,
+            "widths": [
+              0.2,
+              0.2
+            ],
+            "flanges": [
+              0.016,
+              0.02
+            ],
+            "web": 0.0102
+          },
+          "sharing": "elastic",
+          "flange_strengths": [
+            900000,
+            1100000
+          ],
+          "web_group": "splice web"
+        }
+      ],
+      "panels": [
+        {
+          "id": "panel zone",
+          "width": 0.34,
+          "height": 0.48,
+          "thickness": 0.013,
+          "shear_modulus": 77000000000,
+          "yield_stress": 135000000,
+          "corner": {
+            "stiffness": 4000000,
+            "moment": 30000
+          }
+        }
+      ],
+      "joints": [
+        {
+          "id": "end plate joint",
+          "rows": [
+            {
+              "height": 0.42,
+              "side": "tension",
+              "components": [
+                {
+                  "stiffness": 1400000000,
+                  "strength": 260000
+                },
+                {
+                  "points": [
+                    [
+                      0.0002,
+                      180000
+                    ],
+                    [
+                      0.0006,
+                      240000
+                    ]
+                  ],
+                  "capacity": 0.02
+                }
+              ]
+            },
+            {
+              "height": 0.33,
+              "side": "tension",
+              "components": [
+                {
+                  "stiffness": 1800000000,
+                  "strength": 300000
+                },
+                {
+                  "parallel": [
+                    {
+                      "stiffness": 1100000000,
+                      "strength": 170000
+                    },
+                    {
+                      "stiffness": 1100000000,
+                      "strength": 170000,
+                      "capacity": 0.015
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "height": 0,
+              "side": "compression",
+              "components": [
+                {
+                  "stiffness": 2600000000,
+                  "strength": 800000
+                }
+              ]
+            }
+          ],
+          "row_groups": [
+            {
+              "rows": [
+                0,
+                1
+              ],
+              "strength": 470000
+            }
+          ],
+          "rotations": [
+            0.001,
+            0.005,
+            0.02
+          ]
+        }
+      ]
+    },
+    "checks": [
+      {
+        "id": "beam at 2",
+        "piece": "end plate joint",
+        "node": 2,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 3
+      },
+      {
+        "id": "cantilever",
+        "piece": "end plate joint",
+        "node": 2,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 5
+      },
+      {
+        "id": "bracket at 4",
+        "piece": "bracket",
+        "node": 4,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 3,
+        "view": "side",
+        "offset": [
+          0.12,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "splice at 4",
+        "piece": "beam splice",
+        "node": 4,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 3
+      },
+      {
+        "id": "base 1",
+        "piece": "pinned base",
+        "node": 1,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 1
+      },
+      {
+        "id": "base 5",
+        "piece": "pinned base",
+        "node": 5,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ]
+      },
+      {
+        "id": "brace",
+        "piece": "brace",
+        "node": 5,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 6
+      },
+      {
+        "id": "brace plate",
+        "piece": "flange plate",
+        "node": 5,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 6
+      },
+      {
+        "id": "panel 2",
+        "piece": "panel zone",
+        "node": 2,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "beams": [
+          3,
+          5
+        ],
+        "columns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": "hanger",
+        "piece": "hanger",
+        "node": 2,
+        "strength": [
+          "1.4D",
+          "1.2D+1.6W",
+          "0.9D-1.6W"
+        ],
+        "member": 2,
+        "share": 0.25
+      }
+    ]
+  }
+}

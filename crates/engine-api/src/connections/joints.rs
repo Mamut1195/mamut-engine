@@ -26,6 +26,7 @@ pub(crate) struct Gusset {
     pub beam_group: Option<String>,
     #[serde(default, deserialize_with = "optional")]
     pub column_group: Option<String>,
+    #[serde(default)]
     pub actions: Vec<Object<BraceForce>>,
 }
 
@@ -55,6 +56,7 @@ pub(crate) struct Splice {
     /// Bolts of the web at one side of the joint.
     #[serde(default, deserialize_with = "optional")]
     pub web_group: Option<String>,
+    #[serde(default)]
     pub actions: Vec<Object<MemberEnd>>,
 }
 
@@ -99,6 +101,7 @@ pub(crate) struct ShearPlate {
     pub groups: Vec<String>,
     #[serde(default)]
     pub sections: Vec<Object<PlateSection>>,
+    #[serde(default)]
     pub actions: Vec<Object<BeamForce>>,
 }
 
@@ -141,6 +144,7 @@ pub(crate) struct DoubleAngle {
     pub web_group: String,
     /// One leg to the support, from the web.
     pub support_group: String,
+    #[serde(default)]
     pub actions: Vec<Object<BeamForce>>,
 }
 
@@ -157,6 +161,7 @@ pub(crate) struct Panel {
     yield_stress: f64,
     #[serde(default, deserialize_with = "optional")]
     corner: Option<Object<PanelCorner>>,
+    #[serde(default)]
     pub actions: Vec<Object<BeamMoments>>,
 }
 
@@ -190,6 +195,7 @@ pub(crate) struct Joint {
     /// At which each action gives the moment, rad.
     #[serde(default)]
     pub rotations: Vec<f64>,
+    #[serde(default)]
     pub actions: Vec<Object<JointLoad>>,
 }
 

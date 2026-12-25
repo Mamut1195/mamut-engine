@@ -5,6 +5,7 @@ mod concrete_choice;
 mod concrete_members;
 pub(crate) mod concrete_sections;
 mod concrete_trusses;
+mod connection_design;
 pub(crate) mod connections;
 mod divide;
 mod foundations;
@@ -244,6 +245,7 @@ pub fn run_parsed(
                 object.remove("footfall");
                 object.remove("pushover");
                 object.remove("load_envelopes");
+                object.remove("connection_design");
                 object.remove("concrete_sections");
                 object.remove("concrete_members");
                 object.remove("concrete_strips");
@@ -482,6 +484,9 @@ fn execute(
     }
     if let Some(options) = &execution.steel_design {
         steel_design::execute(&execution, options, cancel, document)?;
+    }
+    if let Some(options) = &execution.connection_design {
+        connection_design::execute(&execution, options, cancel, document)?;
     }
     if !execution.load_envelopes.is_empty() {
         load_envelopes::execute(&execution, cancel, document)?;
@@ -1136,6 +1141,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::masonry::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::connection_design::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

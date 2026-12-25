@@ -1,0 +1,250 @@
+//! `connection_design`: which connections a structure has, where, and which results load them.
+//!
+//! The pieces are those of `connections`, without actions: [`crate::run`] takes these from the
+//! finished analysis.
+use crate::concrete_members::{loads, named};
+use crate::concrete_sections::{unique, within};
+use crate::connections;
+use crate::extensions::{nonempty, optional};
+use crate::input::{Execution, Object};
+use engine_core::{EResult, EngineError};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Options {
+    /// Lists of `connections`, as they came: the actions go in later.
+    pub pieces: Map<String, Value>,
+    pub checks: Vec<Object<Check>>,
+}
+
+/// A piece at a node of the structure. Many nodes can share one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Check {
+    #[serde(deserialize_with = "nonempty")]
+    pub id: String,
+    pub piece: String,
+    pub node: u32,
+    /// Whose end at the node loads the piece; without it, the reaction of the node does.
+    #[serde(default, deserialize_with = "optional")]
+    pub member: Option<u32>,
+    /// Beams and columns of a panel, in place of `member`.
+    #[serde(default)]
+    pub beams: Vec<u32>,
+    #[serde(default)]
+    pub columns: Vec<u32>,
+    /// Cases and combinations compared with the strength.
+    pub strength: Vec<String>,
+    #[serde(default, deserialize_with = "optional")]
+    pub view: Option<View>,
+    #[serde(default, deserialize_with = "optional")]
+    pub axes: Option<Object<Axes>>,
+    /// From the face of the member to the origin of the piece, in the axes of the piece, m.
+    #[serde(default)]
+    pub offset: [f64; 3],
+    /// Part of the forces that the piece takes.
+    #[serde(default, deserialize_with = "optional")]
+    pub share: Option<f64>,
+}
+
+/// How the plane of the piece goes with the member.
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum View {
+    /// Across the member: z goes from the node into it.
+    Face,
+    /// Along the member and its height: x goes from the node into it.
+    Side,
+}
+
+/// Axes of the piece, in the local ones of the member, or in the global ones for a reaction.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Axes {
+    pub x: [f64; 3],
+    pub y: [f64; 3],
+}
+
+/// Lists whose plane is across the member.
+const ACROSS: [&str; 5] = [
+    "base_plates",
+    "tees",
+    "held_bolts",
+    "tube_faces",
+    "yield_lines",
+];
+
+fn invalid(message: impl Into<String>) -> EngineError {
+    EngineError::new("ENG-E-0010", message)
+}
+
+fn missing(message: impl Into<String>) -> EngineError {
+    EngineError::new("ENG-E-0003", message)
+}
+
+/// Whether the member at `index` starts at the node.
+pub(crate) fn starts(e: &Execution, member: u32, node: u32) -> EResult<(usize, bool)> {
+    let index = e.model.members.iter().position(|m| m.id.0 == member);
+    let index = index.ok_or_else(|| missing(format!("member {member} is missing.")))?;
+    let nodes = e.model.members[index].nodes.map(|n| n.0);
+    match nodes.iter().position(|n| *n == node) {
+        Some(end) => Ok((index, end == 0)),
+        None => Err(invalid(format!(
+            "member {member} does not reach node {node}."
+        ))),
+    }
+}
+
+impl Options {
+    /// The list that has a piece, and its place there.
+    pub fn find(&self, id: &str) -> EResult<(&str, &Value)> {
+        for (list, pieces) in &self.pieces {
+            let mut pieces = pieces.as_array().into_iter().flatten();
+            if let Some(piece) = pieces.find(|p| p["id"] == id) {
+                return Ok((list, piece));
+            }
+        }
+        Err(missing(format!("piece {id} is missing.")))
+    }
+
+    /// The pieces as `connections` reads them.
+    pub fn read(pieces: Map<String, Value>) -> EResult<connections::Options> {
+        serde_json::from_value(Value::Object(pieces)).map_err(|error| invalid(error.to_string()))
+    }
+
+    fn check(&self, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
+        let pieces = Self::read(self.pieces.clone()).map_err(within("pieces".into()))?;
+        pieces.check().map_err(within("pieces".into()))?;
+        for piece in self.pieces.values().filter_map(Value::as_array).flatten() {
+            if piece["actions"].as_array().is_some_and(|a| !a.is_empty()) {
+                return Err(invalid(format!(
+                    "pieces: {} has `actions`, and here they come from the analysis: leave them out.",
+                    piece["id"]
+                )));
+            }
+        }
+        if self.checks.is_empty() {
+            return Err(invalid("it needs `checks`."));
+        }
+        unique("check", self.checks.iter().map(|c| &c.0.id))?;
+        for Object(check) in &self.checks {
+            check
+                .check(self, e, known)
+                .map_err(within(format!("check {}", check.id)))?;
+        }
+        Ok(())
+    }
+}
+
+impl Check {
+    /// The view that suits its list, if it does not say another.
+    pub fn view(&self, list: &str) -> Option<View> {
+        self.view.or(match list {
+            "groups" => None,
+            _ if ACROSS.contains(&list) => Some(View::Face),
+            _ => Some(View::Side),
+        })
+    }
+
+    fn check(&self, options: &Options, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
+        let (list, piece) = options.find(&self.piece)?;
+        if list == "whitmore_sections" && piece.get("stress").is_none() {
+            return Err(missing(format!(
+                "piece {} needs its `stress`, to compare it.",
+                self.piece
+            )));
+        }
+        if self.strength.is_empty() {
+            return Err(invalid("`strength` needs a case or combination."));
+        }
+        named(known, &self.strength).map_err(missing)?;
+        if self.offset.iter().any(|v| !v.is_finite()) {
+            return Err(EngineError::new("ENG-E-0008", "`offset` must be finite."));
+        }
+        if self.share.is_some_and(|s| !(s > 0.0 && s <= 1.0)) {
+            return Err(invalid("`share` goes from 0 to 1, without 0."));
+        }
+        if !e.model.nodes.iter().any(|n| n.id.0 == self.node) {
+            return Err(missing(format!("node {} is missing.", self.node)));
+        }
+        if self.view.is_some() && self.axes.is_some() {
+            return Err(invalid("give `view` or `axes`, and not both."));
+        }
+        if list == "panels" {
+            if self.member.is_some() || self.view.is_some() || self.axes.is_some() {
+                return Err(invalid(
+                    "a panel takes `beams` and `columns`, and no `member`, `view`, or `axes`.",
+                ));
+            }
+            if !(1..=2).contains(&self.beams.len()) || self.columns.len() > 2 {
+                return Err(invalid(
+                    "a panel needs one or two `beams`, and up to two `columns`.",
+                ));
+            }
+            if self.share.is_some() || self.offset != [0.0; 3] {
+                return Err(invalid("a panel takes no `share` or `offset`."));
+            }
+            for id in self.beams.iter().chain(&self.columns) {
+                starts(e, *id, self.node)?;
+            }
+            return Ok(());
+        }
+        if !self.beams.is_empty() || !self.columns.is_empty() {
+            return Err(invalid("`beams` and `columns` are only for a panel."));
+        }
+        if self.axes.is_none() && self.view(list).is_none() {
+            return Err(missing(
+                "a group can go in any plane: give its `view`, `face` or `side`, or its `axes`.",
+            ));
+        }
+        if let Some(Object(axes)) = &self.axes {
+            frame(axes)?;
+        }
+        match self.member {
+            Some(member) => starts(e, member, self.node).map(|_| ()),
+            None if self.axes.is_none() && self.view(list) == Some(View::Side) => Err(missing(
+                "give the `member` that loads the piece: a reaction has no side.",
+            )),
+            None if !e.model.supports.iter().any(|s| s.node.0 == self.node) => {
+                Err(invalid(format!(
+                    "node {} has no support, so it needs the `member` that loads the piece.",
+                    self.node
+                )))
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+/// Perpendicular x, y, and z of a piece.
+pub(crate) fn frame(axes: &Axes) -> EResult<[[f64; 3]; 3]> {
+    use crate::concrete_line::{cross, dot, unit};
+    let (x, length) = unit(axes.x);
+    let along = dot(axes.y, x);
+    let (y, height) = unit([0, 1, 2].map(|k| axes.y[k] - along * x[k]));
+    let clear = length.is_finite() && length > 0.0 && height.is_finite();
+    if !clear || height <= 1e-9 * engine_core::math::sqrt(dot(axes.y, axes.y)) {
+        return Err(invalid(
+            "`axes` needs two directions that are not parallel.",
+        ));
+    }
+    Ok([x, y, cross(x, y)])
+}
+
+pub(crate) fn validate(e: &Execution) -> EResult<()> {
+    let Some(options) = &e.connection_design else {
+        return Ok(());
+    };
+    if !e.allow_experimental {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "`connection_design` is experimental: it needs options.allow_experimental = true.",
+        ));
+    }
+    let known = loads(e)?;
+    options
+        .check(e, known.as_deref())
+        .map_err(within("connection_design".into()))
+}

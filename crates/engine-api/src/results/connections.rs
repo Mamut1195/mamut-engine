@@ -45,6 +45,80 @@ pub struct Connections {
     pub unstable: Vec<String>,
 }
 
+/// Piece of a connection compared with the forces at a node.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConnectionCheck {
+    /// Its ID.
+    pub id: String,
+    /// Piece that it uses.
+    pub piece: String,
+    /// Node.
+    pub node: u32,
+    /// Member whose end loads it; none for a reaction or a panel.
+    #[serde(default)]
+    pub member: Option<u32>,
+    /// The state that uses most of a strength; none if the piece gives no strength.
+    #[serde(default)]
+    pub governing: Option<ConnectionGoverning>,
+    /// A state that nothing balances: the piece fails, and `governing` does not count it.
+    #[serde(default)]
+    pub unstable: Option<ConnectionState>,
+    /// Forces that the piece does not take, the largest of each: something else has to.
+    #[serde(default)]
+    pub left_out: Option<ConnectionForces>,
+}
+
+/// Forces of the member on the piece, in the axes of the piece.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct ConnectionForces {
+    /// Along x, y, and z.
+    pub force: [f64; 3],
+    /// About x, y, and z, at the origin of the piece.
+    pub moment: [f64; 3],
+}
+
+/// State of a [`ConnectionCheck`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConnectionState {
+    /// Case or combination.
+    pub from: String,
+    /// Name of its action in the piece of [`Connections`].
+    pub action: String,
+    /// Forces that act together.
+    #[serde(flatten)]
+    pub forces: ConnectionForces,
+}
+
+/// State that governs a [`ConnectionCheck`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConnectionGoverning {
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// Name of the limit, as in [`Limit::limit`].
+    pub limit: String,
+    /// Place of the bolt, weld, anchor, side, or section that governs, from 0.
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// Group that governs, when it is not the piece of the check.
+    #[serde(default)]
+    pub piece: Option<String>,
+    /// What loads it.
+    #[serde(flatten)]
+    pub state: ConnectionState,
+}
+
+impl ConnectionCheck {
+    pub(super) fn scale(&mut self, to: &Scale) {
+        let governing = self.governing.as_mut().map(|g| &mut g.state.forces);
+        let unstable = self.unstable.as_mut().map(|s| &mut s.forces);
+        let all = [governing, unstable, self.left_out.as_mut()];
+        for forces in all.into_iter().flatten() {
+            forces.force = forces.force.map(|v| to.force.from_si(v));
+            forces.moment = forces.moment.map(|v| to.moment.from_si(v));
+        }
+    }
+}
+
 /// What governs under an action.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Limit {

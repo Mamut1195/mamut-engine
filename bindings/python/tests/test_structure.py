@@ -1278,6 +1278,32 @@ class ConcreteDesign(unittest.TestCase):
         assert compression.demand is not None
         self.assertAlmostEqual(compression.demand, -1e5, places=3)
 
+    def test_connection_design(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "connection-design.json").read_text())
+        base = next(p for p in document["connection_design"]["pieces"]["base_plates"])
+        column = engine.Structure(units="N-mm")
+        column.allow_experimental()
+        column.material("steel", E=210e3, G=80770)
+        column.section("I400", A=8450, Iy=1.318e7, Iz=2.313e8, J=5.1e5)
+        column.node(1, (0, 0, 0))
+        column.node(2, (0, 0, 4000))
+        column.member(1, (1, 2), "I400", "steel")
+        column.fixed(1)
+        column.node_load("push", 2, fx=5000, fz=-1e5)
+        with self.assertWarns(engine.UnitsWarning):
+            column.connection_design({"pieces": {"base_plates": [base]}, "checks": [
+                {"id": "base", "piece": base["id"], "node": 1, "strength": ["push"]}]})
+        results = column.static_linear()
+        found, = results.connection_design
+        self.assertEqual((found.id, found.node, found.member), ("base", 1, None))
+        assert found.governing and found.state and found.left_out
+        self.assertEqual(found.state.source, "push")
+        self.assertAlmostEqual(found.state.force[2], -1e5, places=3)
+        self.assertAlmostEqual(found.state.moment[1], 2e7, places=1)
+        self.assertAlmostEqual(found.left_out[0][0], 5000, places=4)
+        self.assertEqual(results.connections.base_plates[0].actions[0].action, found.governing.action)
+
     def test_load_envelope(self):
         beam = engine.Structure(units="kN-m")
         beam.allow_experimental()

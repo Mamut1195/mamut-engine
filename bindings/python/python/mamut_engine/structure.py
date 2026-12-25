@@ -14,7 +14,7 @@ import warnings
 
 from ._areas import MODULES
 from .facade import CancelToken, Model, Results, _execute_own
-from .types import InputConcrete_design, InputDof, InputFoundations, InputSteel_design, ModelDocument
+from .types import InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputSteel_design, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
 _ALL = ("Ux", "Uy", "Uz", "Rx", "Ry", "Rz")
@@ -123,6 +123,7 @@ class Structure:
         self._mass_source: dict[str, Any] | None = None
         self._concrete_design: dict[str, Any] | None = None
         self._steel_design: dict[str, Any] | None = None
+        self._connection_design: dict[str, Any] | None = None
         self._load_envelopes: list[dict[str, Any]] = []
         self._foundations: dict[str, Any] | None = None
         self._allow_experimental = False
@@ -718,6 +719,8 @@ class Structure:
             document["concrete_design"] = self._concrete_design
         if self._steel_design is not None and not bare:
             document["steel_design"] = self._steel_design
+        if self._connection_design is not None and not bare:
+            document["connection_design"] = self._connection_design
         if self._foundations is not None and not bare:
             document["foundations"] = self._foundations
         if self._load_envelopes and not bare:
@@ -747,6 +750,18 @@ class Structure:
         buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
         self._reads_si("steel_design")
         self._steel_design = deepcopy(cast("dict[str, Any]", design))
+
+    def connection_design(self, design: InputConnection_design) -> None:
+        """Compara conexiones y placas base con las fuerzas de los análisis que siguen.
+
+        pieces tiene las listas de connections, sin actions, y checks dice en qué nudo está cada
+        pieza y qué extremo de barra la carga; sin member, la reacción del nudo. Con un espectro,
+        cada axil con sus dos momentos se junta con los dos extremos de cada cortante y de la
+        torsión. Los números van en SI, no en las unidades de la estructura. Los resultados están
+        en Results.connection_design, y el detalle de lo que manda, en Results.connections. modal,
+        buckling, random_vibration y footfall lo omiten. Requiere allow_experimental."""
+        self._reads_si("connection_design")
+        self._connection_design = deepcopy(cast("dict[str, Any]", design))
 
     def load_envelope(self, id: str, of: Sequence[str]) -> None:
         """Envolvente de los análisis que siguen sobre algunos de sus casos y combinaciones.

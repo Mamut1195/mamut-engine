@@ -18,6 +18,7 @@ mod concrete_slabs;
 mod concrete_straps;
 mod concrete_trusses;
 mod concrete_walls;
+mod connection_design;
 mod connections;
 mod extensions;
 mod fibers;

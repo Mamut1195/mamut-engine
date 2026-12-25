@@ -295,6 +295,7 @@ pub struct Structure {
     concrete_design: Option<Value>,
     steel_design: Option<Value>,
     load_envelopes: Vec<Value>,
+    connection_design: Option<Value>,
     foundations: Option<Value>,
     allow_experimental: bool,
 }
@@ -532,6 +533,7 @@ impl Structure {
             concrete_design: None,
             steel_design: None,
             load_envelopes: vec![],
+            connection_design: None,
             foundations: None,
             allow_experimental: false,
         }
@@ -1439,6 +1441,9 @@ impl Structure {
         if let Some(foundations) = self.foundations.as_ref().filter(|_| !bare) {
             document["foundations"] = foundations.clone();
         }
+        if let Some(design) = self.connection_design.as_ref().filter(|_| !bare) {
+            document["connection_design"] = design.clone();
+        }
         if !self.load_envelopes.is_empty() && !bare {
             document["load_envelopes"] = json!(self.load_envelopes);
         }
@@ -1473,6 +1478,16 @@ impl Structure {
     /// concrete design leave them out too. Needs [`Self::allow_experimental`].
     pub fn foundations(&mut self, foundations: Value) -> &mut Self {
         self.foundations = Some(foundations);
+        self
+    }
+
+    /// Connections and base plates compared with the forces at their nodes in the analyses that
+    /// follow: the `connection_design` of the `engine-input/1` schema, in SI. It replaces the
+    /// one before. [`Results::connection_design`] has the worst state of each with its cause, and
+    /// [`Results::connections`] its detail. The analyses that leave out the concrete design leave
+    /// it out too. Needs [`Self::allow_experimental`].
+    pub fn connection_design(&mut self, design: Value) -> &mut Self {
+        self.connection_design = Some(design);
         self
     }
 

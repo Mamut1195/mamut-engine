@@ -10,7 +10,7 @@ from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
 from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
-from .connection_views import Connections
+from .connection_views import Connections, JoinedConnection
 from .masonry_views import Masonry
 from .solid_views import Solids
 from .views import (
@@ -426,9 +426,16 @@ class Results:
 
     @property
     def connections(self) -> Connections:
-        """Piezas de connections, una lista por tipo; vacía con los demás métodos."""
+        """Piezas de connections o de Structure.connection_design, una lista por tipo."""
         self.assert_current()
         return Connections(self._data.get("connections", {}), self._scale)
+
+    @property
+    def connection_design(self) -> list[JoinedConnection]:
+        """Conexiones de Structure.connection_design, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("connection_design", [])
+        return [JoinedConnection(item, self._scale) for item in items]
 
     @property
     def cable_networks(self) -> list[CableNetwork]:

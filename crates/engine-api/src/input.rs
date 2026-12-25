@@ -123,6 +123,8 @@ struct Input {
     steel_design: Option<Object<crate::steel_design::Options>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     foundations: Option<Object<crate::foundations::Options>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    connection_design: Option<Object<crate::connection_design::Options>>,
     #[serde(default)]
     load_envelopes: Vec<Object<crate::load_envelopes::Envelope>>,
     options: Object<Options>,
@@ -447,6 +449,8 @@ pub(crate) struct Execution {
     pub steel_design: Option<crate::steel_design::Options>,
     /// Footings under the supports, compared with the ground.
     pub foundations: Option<crate::foundations::Options>,
+    /// Connections compared with the forces at their nodes.
+    pub connection_design: Option<crate::connection_design::Options>,
     /// Envelopes read from the results.
     pub load_envelopes: Vec<Object<crate::load_envelopes::Envelope>>,
 }
@@ -830,6 +834,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         concrete_design: input.concrete_design.map(|Object(d)| d),
         steel_design: input.steel_design.map(|Object(d)| d),
         foundations: input.foundations.map(|Object(f)| f),
+        connection_design: input.connection_design.map(|Object(c)| c),
         load_envelopes: input.load_envelopes,
     })
 }

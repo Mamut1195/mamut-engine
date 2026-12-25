@@ -30,6 +30,13 @@ pub(crate) fn execute(
     else {
         return Err(EngineError::new("ENG-E-0012", "Inconsistent connection dispatch.").into());
     };
+    document["connections"] = solve(options, cancel)?;
+    step(cancel, progress, "connections", total - 1, total)?;
+    Ok(())
+}
+
+/// Every piece under its actions, and the worst of all.
+pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Failure> {
     let mut found = Map::new();
     let mut groups = Groups::new(options, true)?;
     let joints = joints::execute(options, &mut groups, cancel)?;
@@ -57,9 +64,7 @@ pub(crate) fn execute(
     if !unstable.is_empty() {
         found["unstable"] = json!(unstable);
     }
-    step(cancel, progress, "connections", total - 1, total)?;
-    document["connections"] = found;
-    Ok(())
+    Ok(found)
 }
 
 /// Tries the forces that need no search, so that `validate` finds a group that cannot resist its

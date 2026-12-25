@@ -1385,6 +1385,54 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 [Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).
 
+**In a structure.** `connection_design`, beside the analysis as `steel_design`, loads the same pieces
+with the forces of the results:
+
+```toml
+[[connection_design.pieces.base_plates]]
+id = "base"
+method = "elastic"
+plate = { size = [0.5, 0.4], thickness = 0.035 }
+modulus = 50e9
+strength = 18e6
+[[connection_design.checks]]
+id = "column A1"
+piece = "base"
+node = 1
+member = 1
+strength = ["U1", "U2"]
+[options]
+allow_experimental = true
+```
+
+`pieces` has the lists of `connections`, without `actions`. Many checks can share one piece. Each check
+takes the forces that act together in every case or combination of `strength`.
+
+| Field | Meaning |
+| --- | --- |
+| `member` | The member whose end at `node` loads the piece, at its face when it has rigid arms. Without it, what the structure puts on the support of `node` does |
+| `beams`, `columns` | Only for `panels`, in place of `member`: their moments on the joint, and the mean shear of the columns |
+| `view` | `face`: z goes from the node into the member, and y is its local y. `side`: x goes from the node into the member, and y is its local y. Only `groups` need it: the other lists have theirs |
+| `axes` | x and y of the piece in the local axes of the member, or in the global ones for a reaction, in place of `view` |
+| `offset` | From the face to the origin of the piece, in its axes; the forces add their moment |
+| `share` | Part of the forces that the piece takes, such as one bolt of four |
+
+`results.connection_design` gives for each check the `governing` limit, with its combination and its
+forces; `unstable`, the first state that nothing balances, which `governing` does not count; and
+`left_out`, the largest forces that this type of piece does not take, and that need another one. The
+detail of those states is in `results.connections`.
+
+- With a spectrum, only the axial force and both moments of a member are known to act together. Each of
+  these states comes with both extremes of every shear and of the torsion. In a reaction, all six
+  components do. Both are on the safe side.
+- With `timeHistory`, name `peak1`, `peak2`…. With second order, the forces are those of the bent
+  structure.
+- The stiffness of the piece does not change the analysis.
+- A gusset or a plate takes only the force along its member.
+
+[Example](../crates/engine-api/fixtures/input/valid/connection-design.json). Derivation and limits:
+[ENG-CNX-002](../provenance/ENG-CNX-002.md).
+
 ### 7.6.3. Nets of cables and bars
 
 `cableNetwork` solves nets of cables and bars in space, with large displacements and small strains,

@@ -2150,7 +2150,6 @@ class InputConnection_base_plateRequired(TypedDict):
     method: Literal['elastic', 'plastic']
     plate: InputConnection_plate
     modulus: float  # Pa/m
-    actions: list[InputConnection_action]
 
 class InputConnection_base_plate(InputConnection_base_plateRequired, total=False):
     """Rigid plate that presses on a support and lifts from it, held by anchors. modulus is the
@@ -2159,6 +2158,7 @@ class InputConnection_base_plate(InputConnection_base_plateRequired, total=False
     strengths; plastic, the action with the load at which support and anchors yield, and needs all
     the strengths. Its actions have only the z force and the x and y moments; compression is
     negative."""
+    actions: list[InputConnection_action]
     strength: float  # Pa
     anchors: list[InputConnection_anchors]
     # Bending of the plate at the four sides of a rectangle column, [x, y], m, around the origin.
@@ -2179,25 +2179,27 @@ class InputConnection_teeRequired(TypedDict):
     thickness: float  # m
     stress: float  # Pa
     bolt: float  # N
-    actions: list[InputConnection_pull]
 
 class InputConnection_tee(InputConnection_teeRequired, total=False):
     """Half of a T-stub for one bolt, with prying: from the yield line at the stem to the bolt, arm,
     and from it to the edge that presses, overhang, m. lengths are those of flange that yield at
     the stem and at the bolt line, m, less the hole if it counts. stress is that of the flange,
     Pa, and bolt the strength of the bolt, N. Each force is that of one bolt."""
+    actions: list[InputConnection_pull]
     # Modulus of the flange, Pa, and axial stiffness of the bolt, N/m. It adds the elastic prying.
     stiffness: InputConnection_tee_stiffness
 
-class InputConnection_held_bolt(TypedDict):
-    """Plate that a bolt pulls between a line that holds it, at a distance arm, and a free edge, m,
-    by yield lines. backed says whether a support behind the plate stops its edge."""
+class InputConnection_held_boltRequired(TypedDict):
     id: str
     arm: float  # m
     edge: float  # m
     backed: bool
     thickness: float  # m
     stress: float  # Pa
+
+class InputConnection_held_bolt(InputConnection_held_boltRequired, total=False):
+    """Plate that a bolt pulls between a line that holds it, at a distance arm, and a free edge, m,
+    by yield lines. backed says whether a support behind the plate stops its edge."""
     actions: list[InputConnection_pull]
 
 class InputConnection_turn(TypedDict):
@@ -2213,13 +2215,13 @@ class InputConnection_end_plateRequired(TypedDict):
     inner: list[float]  # m
     thickness: float  # m
     stress: float  # Pa
-    actions: list[InputConnection_turn]
 
 class InputConnection_end_plate(InputConnection_end_plateRequired, total=False):
     """End plate of a beam with two columns of bolts, gage apart, by yield lines. Heights go from the
     center of the compression flange, m: flange, the inner and outer faces of the tension flange;
     outer, a row outside it; and inner, the rows inside from the flange down. Only the plate is
     compared: its bolts go in tees or joints."""
+    actions: list[InputConnection_turn]
     outer: float  # m
 
 class InputConnection_face_loadRequired(TypedDict):
@@ -2236,13 +2238,13 @@ class InputConnection_tube_faceRequired(TypedDict):
     patch: list[float]  # m
     thickness: float  # m
     stress: float  # Pa
-    actions: list[InputConnection_face_load]
 
 class InputConnection_tube_face(InputConnection_tube_faceRequired, total=False):
     """Face of a rectangular tube, by yield lines. width is that between the lines at its walls,
     patch the size of what is welded to it across and along the tube, 0 for the thickness of a
     plate, and offset the distance between their middles, m. The parts of the three strengths add
     up, which is safe. It does not cover punching nor the walls, which govern near the full width."""
+    actions: list[InputConnection_face_load]
     offset: float  # m
 
 class InputConnection_corners(TypedDict):
@@ -2259,13 +2261,13 @@ class InputConnection_yield_lineRequired(TypedDict):
     pieces: list[InputConnection_corners]
     thickness: float  # m
     stress: float  # Pa
-    actions: list[InputConnection_pull]
 
 class InputConnection_yield_line(InputConnection_yield_lineRequired, total=False):
     """Mechanism of flat pieces, for a plate that the other lists do not have. nodes are [x, y,
     lift], where lift is the movement for a unit movement of the force; every side that two pieces
     share is a hinge, and so is each side of fixed. The strength is that of this mechanism:
     another one can be weaker."""
+    actions: list[InputConnection_pull]
     fixed: list[InputConnection_side]
 
 class InputConnection_holesRequired(TypedDict):
@@ -2284,7 +2286,6 @@ class InputConnection_block_shearRequired(TypedDict):
     tension: float  # Pa
     shear_net: float  # Pa
     shear_gross: float  # Pa
-    actions: list[InputConnection_pull]
 
 class InputConnection_block_shear(InputConnection_block_shearRequired, total=False):
     """Part of a plate that tears out with its bolts, which push along direction, toward the loaded
@@ -2292,6 +2293,7 @@ class InputConnection_block_shear(InputConnection_block_shearRequired, total=Fal
     and shear_gross on the gross one, Pa; the least shear counts. Gaps between lines of bolts go
     from 0 at the right side, looking along direction; those in attached cannot tear, as where a
     flange meets its web."""
+    actions: list[InputConnection_pull]
     attached: list[int]
 
 class InputConnection_whitmore_sectionRequired(TypedDict):
@@ -2324,7 +2326,6 @@ class InputConnection_gussetRequired(TypedDict):
     along_beam: float  # m
     along_column: float  # m
     angle: float  # rad
-    actions: list[InputConnection_brace_force]
 
 class InputConnection_gusset(InputConnection_gussetRequired, total=False):
     """Gusset plate of a brace between a beam and a column, by uniform forces. beam and column are
@@ -2332,6 +2333,7 @@ class InputConnection_gusset(InputConnection_gussetRequired, total=False):
     center of the joint with the beam, and along_column from the beam flange to that with the
     column, m. angle is that of the brace from the vertical, rad. x goes away from the column and
     y up, from where the axes meet. The groups receive the forces of their joints in these axes."""
+    actions: list[InputConnection_brace_force]
     beam_group: str
     column_group: str
 
@@ -2359,13 +2361,13 @@ class InputConnection_spliceRequired(TypedDict):
     # web, m.
     section: InputConnection_splice_section
     sharing: Literal['elastic', 'flanges']
-    actions: list[InputConnection_member_end]
 
 class InputConnection_splice(InputConnection_spliceRequired, total=False):
     """Splice of a flanged member. sharing divides the axial force and the moment: elastic, by area
     and inertia; flanges, only between them. flange_strengths are what the plates of the top and
     the bottom flange resist, N. web_group is the group of the web at one side; its origin is the
     joint at the center of the web, with x away from the joint and y up."""
+    actions: list[InputConnection_member_end]
     flange_strengths: list[float]  # N
     web_group: str
 
@@ -2391,12 +2393,12 @@ class InputConnection_beam_force(TypedDict):
 class InputConnection_shear_plateRequired(TypedDict):
     id: str
     hinge: list[float]  # m
-    actions: list[InputConnection_beam_force]
 
 class InputConnection_shear_plate(InputConnection_shear_plateRequired, total=False):
     """Shear connection with a plate. hinge is the point without moment, m, which each code sets. The
     groups, as the welds at the support and the bolts at the web, take the force through that
     point, in the same axes."""
+    actions: list[InputConnection_beam_force]
     groups: list[str]
     sections: list[InputConnection_plate_section]
 
@@ -2404,12 +2406,12 @@ class InputConnection_double_angleRequired(TypedDict):
     id: str
     web_group: str
     support_group: str
-    actions: list[InputConnection_beam_force]
 
 class InputConnection_double_angle(InputConnection_double_angleRequired, total=False):
     """Shear connection with two angles and its hinge at the support. web_group joins both to the web
     of the beam, with x from the face of the support; support_group is that of one leg, with x
     from the web along the support. The beam pulls at height, m, in the same y."""
+    actions: list[InputConnection_beam_force]
     height: float  # m
 
 class InputConnection_beam_momentsRequired(TypedDict):
@@ -2433,12 +2435,12 @@ class InputConnection_panelRequired(TypedDict):
     thickness: float  # m
     shear_modulus: float  # Pa
     yield_stress: float  # Pa
-    actions: list[InputConnection_beam_moments]
 
 class InputConnection_panel(InputConnection_panelRequired, total=False):
     """Web of a column between the flanges of its beams: width along the beams, height between the
     centers of their flanges, and thickness with its doubler plates, m; shear modulus and shear
     stress at yield, Pa."""
+    actions: list[InputConnection_beam_moments]
     # One of the four corners of the frame around the panel: N·m/rad and N·m.
     corner: InputConnection_panel_corner
 
@@ -2483,11 +2485,11 @@ class InputConnection_joint_load(InputConnection_joint_loadRequired, total=False
 class InputConnection_jointRequired(TypedDict):
     id: str
     rows: list[InputConnection_joint_row]
-    actions: list[InputConnection_joint_load]
 
 class InputConnection_joint(InputConnection_jointRequired, total=False):
     """Joint of a member by components: rows of springs between two rigid faces. rotations, rad, asks
     for the moment at each of them, with the axial force of each action and toward its moment."""
+    actions: list[InputConnection_joint_load]
     row_groups: list[InputConnection_row_group]
     rotations: list[float]  # rad
 
@@ -3855,6 +3857,46 @@ class InputSteel_group(InputSteel_groupRequired, total=False):
     names the cases and combinations. buckling is over the length of each member, so
     length_factors serve members of any length. net_area_share is the net area over the whole one."""
     net_area_share: float
+
+class InputConnection_check_axes(TypedDict):
+    x: list[float]
+    y: list[float]
+
+class InputConnection_checkRequired(TypedDict):
+    id: str
+    # ID in any list of pieces. Many checks can share one.
+    piece: str
+    node: InputId
+    # Cases and combinations.
+    strength: list[str]
+
+class InputConnection_check(InputConnection_checkRequired, total=False):
+    """Piece at a node. view says how its plane goes: face, across the member, with z from the node
+    into it; or side, along the member and its local y, with x from the node into it. Base plates,
+    tees, held bolts, tube faces, and yield lines take face, a group has to say it, and the others
+    take side. For a reaction, face is horizontal, with z up. axes gives x and y in other
+    directions: in the local axes of the member, or in the global ones for a reaction."""
+    # Member whose end at the node loads the piece. Without it, the reaction of the support does.
+    member: InputId
+    # Only for a panel, in place of member.
+    beams: list[InputId]
+    # Only for a panel: the shear of these columns, or their mean, goes against that of the flanges.
+    columns: list[InputId]
+    view: Literal['face', 'side']
+    axes: InputConnection_check_axes
+    # From the face of the member to the origin of the piece, in the axes of the piece, m.
+    offset: list[float]
+    # Part of the forces that the piece takes, 1 unless given, as one bolt of four.
+    share: float
+
+class InputConnection_design(TypedDict):
+    """Experimental. Connections and base plates under the forces of the analysis that act together
+    at the face of the member, in every case and combination of strength. With a spectrum, only
+    the axial force and both moments of a member are known to act together, so each of these
+    states comes with every pair of extremes of the shears and the torsion, on the safe side."""
+    # As in the method connections, without actions.
+    pieces: InputConnections
+    checks: list[InputConnection_check]
 
 class InputLoad_envelope(TypedDict):
     """Experimental. Greatest and least value of each response over some cases and combinations of
@@ -5495,6 +5537,7 @@ class ModelDocument(ModelDocumentRequired, total=False):
     foundations: InputFoundations
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
+    connection_design: InputConnection_design
     load_envelopes: list[InputLoad_envelope]
 
 InputVector3: TypeAlias = list[float]
@@ -5895,6 +5938,52 @@ class ResultStory_groupRequired(TypedDict):
 
 class ResultStory_group(ResultStory_groupRequired, total=False):
     concurrent: ResultCut_concurrent
+
+ResultConnection_check_governingRequired = TypedDict("ResultConnection_check_governingRequired", {
+    "utilization": "float",
+    "limit": "str",
+    "from": "str",
+    "action": "str",
+    "force": "ResultVector3",
+    "moment": "ResultVector3",
+})
+
+class ResultConnection_check_governing(ResultConnection_check_governingRequired, total=False):
+    """State that uses most of a strength, as in the governing of connections. action names it in the
+    piece."""
+    index: int
+    piece: str
+
+ResultConnection_check_unstable = TypedDict("ResultConnection_check_unstable", {
+    "from": "str",
+    "action": "str",
+    "force": "ResultVector3",
+    "moment": "ResultVector3",
+})
+
+class ResultConnection_check_left_out(TypedDict):
+    """Largest size of each force and moment that this type of piece does not take. Another piece has
+    to."""
+    force: ResultVector3
+    moment: ResultVector3
+
+class ResultConnection_checkRequired(TypedDict):
+    id: str
+    piece: str
+    node: ResultId
+
+class ResultConnection_check(ResultConnection_checkRequired, total=False):
+    """Piece of connection_design under the forces of the member on it, N and N·m, in the axes of the
+    piece and about its origin."""
+    member: ResultId
+    # State that uses most of a strength, as in the governing of connections. action names it in the
+    # piece.
+    governing: ResultConnection_check_governing
+    # First state that nothing balances: the piece fails, and governing does not count it.
+    unstable: ResultConnection_check_unstable
+    # Largest size of each force and moment that this type of piece does not take. Another piece has
+    # to.
+    left_out: ResultConnection_check_left_out
 
 ResultEnvelope_peaksRequired = TypedDict("ResultEnvelope_peaksRequired", {
     "rows": "list[list[float | None]]",
@@ -9237,6 +9326,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     steel_profiles: list[ResultSteel_profile]
     steel_members: list[ResultSteel_member]
     load_envelopes: list[ResultLoad_envelope]
+    connection_design: list[ResultConnection_check]
     slopes: list[ResultSlope]
     infinite_slopes: list[ResultInfinite_slope]
     liquefaction: list[ResultLiquefaction_profile]

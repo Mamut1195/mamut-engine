@@ -186,6 +186,10 @@ without a structure: groups of bolts and welds, prying, yield lines, block shear
 panel zones, and joints by components. Each piece takes many actions and says which one governs, in
 `results.connections` ([example](crates/engine-api/fixtures/input/valid/connections.json)).
 
+`Structure.connection_design` puts these pieces at the nodes of a structure and loads them with the forces
+at the face of a member, or with the reactions
+([example](crates/engine-api/fixtures/input/valid/connection-design.json)).
+
 **Cables.** The method `cableNetwork` solves guyed masts, cable nets, and shallow trusses with large
 displacements, follows them past their limit points, and finds the shape of a net
 ([example](crates/engine-api/fixtures/input/valid/cable-network.json)). `powerLines` gives the tension
