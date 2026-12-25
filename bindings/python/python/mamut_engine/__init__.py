@@ -76,6 +76,11 @@ from .masonry_views import (
     MasonryStrutCheck as MasonryStrutCheck,
     MasonryDesign as MasonryDesign,
 )
+from .staged_views import (
+    ColumnLevel as ColumnLevel,
+    Staged as Staged,
+    StagedTendon as StagedTendon,
+)
 from .solid_views import (
     SolidMesh as SolidMesh,
     SolidGradient as SolidGradient,

@@ -1,4 +1,5 @@
 //! Forces of a slab at every place where it is compared, in every case.
+use super::super::forces::row;
 use super::*;
 use crate::concrete_slabs::Spot;
 
@@ -79,7 +80,7 @@ pub(super) fn visit<'a>(
                         let point = Point {
                             from,
                             shell,
-                            position: position(first, panel.index, i),
+                            position: position(e, first, panel.index, i),
                             column: None,
                         };
                         combine(point, panel, None, &range, &mut each)?;
@@ -105,7 +106,7 @@ pub(super) fn visit<'a>(
                     let point = Point {
                         from,
                         shell: e.shells[panel.index].id,
-                        position: position(first, panel.index, 0),
+                        position: position(e, first, panel.index, 0),
                         column: Some(column),
                     };
                     combine(point, panel, Some(*direction), &mean, &mut each)?;
@@ -173,18 +174,18 @@ fn resultants(
     index: usize,
     point: usize,
 ) -> Result<Option<[f64; 8]>, EngineError> {
-    let row = &case["shells"][index];
     let shell = e.shells[index].id;
-    let points = row["points"].as_array().filter(|_| row["id"] == shell);
+    let points = row(&case["shells"], index, shell).and_then(|r| r["points"].as_array());
     let points = points.ok_or_else(|| {
-        let text = format!("The results have no forces of shell {shell}.");
-        EngineError::new("ENG-E-0012", text)
+        let text = format!("Shell {shell} does not exist in a stage that its design names.");
+        EngineError::new("ENG-E-0010", text)
     })?;
     let read = |p: &Value| std::array::from_fn(|i| number(&p["resultants"][i]));
     Ok(points.get(point).map(read))
 }
 
-fn position(case: &Value, index: usize, point: usize) -> [f64; 2] {
-    let position = &case["shells"][index]["points"][point]["position"];
-    [0, 1].map(|i| number(&position[i]))
+fn position(e: &input::Execution, case: &Value, index: usize, point: usize) -> [f64; 2] {
+    let shell = row(&case["shells"], index, e.shells[index].id);
+    let position = shell.map(|s| &s["points"][point]["position"]);
+    [0, 1].map(|i| position.map_or(0.0, |p| number(&p[i])))
 }

@@ -63,6 +63,7 @@ mod silos;
 mod site_response;
 mod slopes;
 mod solids;
+mod staged;
 mod steel;
 mod steel_design;
 mod steel_members;
@@ -129,6 +130,9 @@ pub use results::{
     TankStation, TankWall, TankWallCase, TankWave, TrainCrossing, Waves,
 };
 pub use results::{
+    ColumnShortening, LevelShortening, StageResults, StagedResults, TendonForce, TendonResults,
+};
+pub use results::{
     DriftPeak, DriftPeaks, GroundPeaks, GroupPeaks, LinePeaks, LoadEnvelope, NodePeaks, Peaks,
     PressurePeak, PressurePeaks, RowPeaks, ShellPeaks, ShellPointPeaks, StationPeaks, StoryPeaks,
 };
@@ -140,6 +144,11 @@ pub use run::{
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
 pub use engine_loads::seismic::TorsionAmplification;
+pub use structure::{
+    AgeCurve, AgeingMaterial, ConstructionStage, CreepCoefficient, CreepTerm, RelaxationLaw,
+    ShorteningOptions, StageCombination, StageLoad, StagedOptions, StagedTendon, Stressing,
+    TendonLine, TendonPiece, TendonShape,
+};
 pub use structure::{
     Consolidation, Control, ControlValue, CrackedConcrete, Crossing, CrossingVibration, Damper,
     DemandRule, DirectIntegration, Directions, Excitation, FiberArea, FiberBar, FiberPatch,

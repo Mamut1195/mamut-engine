@@ -26,7 +26,11 @@ mod raft;
 pub use raft::{RaftPressure, RaftResults, RaftSettlement, RaftShell};
 
 mod solids;
+mod staged;
 pub use solids::*;
+pub use staged::{
+    ColumnShortening, LevelShortening, StageResults, StagedResults, TendonForce, TendonResults,
+};
 
 mod vibration;
 pub use vibration::{
@@ -204,6 +208,9 @@ pub struct Results {
     /// Groups of `piles`, in the order given.
     #[serde(default)]
     pub pile_groups: Vec<PileGroup>,
+    /// Tendons and columns of `stagedConstruction`, and what each stage changes.
+    #[serde(default)]
+    pub staged: Option<StagedResults>,
     /// What `solids` found.
     #[serde(default)]
     pub solids: Option<SolidResults>,
@@ -4868,7 +4875,15 @@ impl Results {
             }
             [&mut c.maximum, &mut c.minimum]
         });
-        for case in self.cases.iter_mut().chain(combined).chain(seismic) {
+        let staged = self.staged.iter_mut().flat_map(|s| &mut s.stages);
+        let changes = staged.filter_map(|s| s.change.as_mut());
+        for case in self
+            .cases
+            .iter_mut()
+            .chain(combined)
+            .chain(seismic)
+            .chain(changes)
+        {
             scale.nodes(&mut case.nodes);
             scale.members(&mut case.members, &self.identities);
             scale.shells(&mut case.shells);
@@ -4995,6 +5010,9 @@ impl Results {
         }
         for group in &mut self.pile_groups {
             scale.pile_group(group);
+        }
+        if let Some(staged) = &mut self.staged {
+            scale.staged(staged);
         }
         if let Some(solids) = &mut self.solids {
             solids.scale(&scale);

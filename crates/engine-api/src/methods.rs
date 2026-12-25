@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 33] = [
+    let factories: [MethodFactory<EngineMethod>; 34] = [
         linear_static,
         combinations,
         pdelta,
@@ -101,6 +101,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         moving_loads,
         footfall,
         raft,
+        staged_construction,
     ];
     for factory in factories {
         let method = factory(&NumericParameters::new()).map_err(ApiError::InvalidInput)?;
@@ -399,6 +400,19 @@ fn raft(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/raft.json",
         "provenance/ENG-ELM-015.md · Losa y terreno por capas con los mismos asientos y sin tracción",
         "provenance/ENG-ELM-015.md",
+    )
+}
+
+fn staged_construction(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "stagedConstruction",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::staged::execute),
+        run::staged::budget,
+        "crates/engine-api/fixtures/input/valid/staged-construction.json",
+        "provenance/ENG-ANL-019.md · Etapas, fluencia y retracción por superposición, y tendones",
+        "provenance/ENG-ANL-019.md",
     )
 }
 

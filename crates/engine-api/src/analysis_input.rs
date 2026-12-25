@@ -93,6 +93,10 @@ pub(crate) enum Analysis {
     Raft {
         options: Object<crate::rafts::Options>,
     },
+    #[serde(rename = "stagedConstruction")]
+    Staged {
+        options: Object<crate::staged::Options>,
+    },
     #[serde(rename = "modal")]
     Modal { options: Object<Modal> },
     #[serde(rename = "responseSpectrum")]
@@ -145,6 +149,7 @@ impl Analysis {
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Raft { .. } => "raft",
+            Self::Staged { .. } => "stagedConstruction",
             Self::Modal { .. } => "modal",
             Self::Spectrum { .. } => "responseSpectrum",
             Self::TimeHistory { .. } => "timeHistory",
@@ -180,6 +185,7 @@ impl Analysis {
             Self::PDelta { options } => options.0.member_parts,
             Self::PDeltaCombinations { options } => options.0.member_parts,
             Self::Buckling { options } => options.0.member_parts,
+            Self::Staged { options } => options.0.member_parts(),
             _ => None,
         };
         parts.unwrap_or(1)

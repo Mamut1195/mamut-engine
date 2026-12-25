@@ -3493,3 +3493,162 @@ pub(super) const PUSHOVER_OPTIONS: &[Field] = &[
     may("mass_source", Table(MASSSOURCE)),
     may("performance", Table(PUSHOVER_PERFORMANCE)),
 ];
+
+const STAGED_LOAD: &[Field] = &[
+    need("case", Text),
+    may("factor", Number),
+    may("only_new", Flag),
+];
+
+const STAGED_STAGE: &[Field] = &[
+    need("id", Text),
+    may("time", Number),
+    may("add", Integers),
+    may("remove", Integers),
+    may("age", Number),
+    may("position", Text),
+    may("add_supports", Texts),
+    may("remove_supports", Texts),
+    may("loads", Tables(STAGED_LOAD)),
+    may("settlements", Tables(NODE_VALUE)),
+    may("tendons", Texts),
+];
+
+const STAGED_EXPONENTIAL: &[Field] = &[
+    need("rate", Number),
+    need("reference", Number),
+    need("power", Number),
+];
+
+const STAGED_GROWTH: &[Field] = &[
+    need("final", Number),
+    need("start", Number),
+    need("delay", Number),
+    may("power", Number),
+    may("exponent", Number),
+];
+
+const STAGED_CURVE: &[Field] = &[
+    may("points", Pairs),
+    may("exponential", Table(STAGED_EXPONENTIAL)),
+    may("growth", Table(STAGED_GROWTH)),
+];
+
+const STAGED_CREEP_TERM: &[Field] = &[
+    need("factor", Number),
+    may("age_shift", Number),
+    may("age_power", Number),
+    need("delay", Number),
+    may("power", Number),
+    may("exponent", Number),
+];
+
+const STAGED_CREEP_TABLE: &[Field] = &[
+    need("ages", Numbers),
+    need("durations", Numbers),
+    need("values", Rows),
+];
+
+const STAGED_CREEP: &[Field] = &[
+    may("terms", Tables(STAGED_CREEP_TERM)),
+    may("table", Table(STAGED_CREEP_TABLE)),
+];
+
+const STAGED_MATERIAL: &[Field] = &[
+    need("id", Text),
+    need("parts", Integers),
+    may("modulus", Table(STAGED_CURVE)),
+    may("creep", Table(STAGED_CREEP)),
+    may("shrinkage", Table(STAGED_CURVE)),
+    may("ageing_coefficient", Number),
+];
+
+const STAGED_PIECE: &[Field] = &[
+    need("to", Number),
+    need("offset", Numbers),
+    may("middle", Numbers),
+    may("joint", Number),
+];
+
+const STAGED_JACKING: &[Field] = &[
+    need("end", Text),
+    need("force", Number),
+    may("slip", Number),
+];
+
+const STAGED_LOSS_TABLE: &[Field] = &[
+    need("ratios", Numbers),
+    need("times", Numbers),
+    need("values", Rows),
+];
+
+const STAGED_LOSS_POWER: &[Field] = &[
+    need("factor", Number),
+    need("rate", Number),
+    need("time", Number),
+    need("power", Number),
+];
+
+const STAGED_LOSS_LOGARITHMIC: &[Field] = &[
+    need("time", Number),
+    need("divisor", Number),
+    need("threshold", Number),
+];
+
+const STAGED_RELAXATION: &[Field] = &[
+    need("reference", Number),
+    may("table", Table(STAGED_LOSS_TABLE)),
+    may("power", Table(STAGED_LOSS_POWER)),
+    may("logarithmic", Table(STAGED_LOSS_LOGARITHMIC)),
+];
+
+const STAGED_TENDON: &[Field] = &[
+    need("id", Text),
+    may("members", Integers),
+    may("shells", Integers),
+    may("from_point", Numbers),
+    may("to_point", Numbers),
+    may("start", Numbers),
+    need("pieces", Tables(STAGED_PIECE)),
+    need("area", Number),
+    need("modulus", Number),
+    may("force", Number),
+    may("jacking", Tables(STAGED_JACKING)),
+    may("friction", Number),
+    may("wobble", Number),
+    may("bonded", Flag),
+    may("pretensioned", Flag),
+    may("relaxation", Table(STAGED_RELAXATION)),
+    may("chords", Integer),
+];
+
+const STAGED_COMBINATION: &[Field] = &[
+    need("id", Text),
+    need("stage", Text),
+    may("factor", Number),
+    may("prestress_factor", Number),
+    may("loads", Tables(TERM)),
+    may("primary", Flag),
+];
+
+const STAGED_COLUMN: &[Field] = &[
+    need("id", Text),
+    need("nodes", Integers),
+];
+
+const STAGED_SHORTENING: &[Field] = &[
+    need("stage", Text),
+    need("reference", Text),
+    need("columns", Tables(STAGED_COLUMN)),
+];
+
+pub(super) const STAGED_OPTIONS: &[Field] = &[
+    need("stages", Tables(STAGED_STAGE)),
+    may("materials", Tables(STAGED_MATERIAL)),
+    may("tendons", Tables(STAGED_TENDON)),
+    may("combinations", Tables(STAGED_COMBINATION)),
+    may("steps", Integer),
+    may("member_parts", Integer),
+    may("changes", Flag),
+    may("shortening", Table(STAGED_SHORTENING)),
+];

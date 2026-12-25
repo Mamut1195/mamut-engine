@@ -726,6 +726,10 @@ class RaftAnalysis(TypedDict):
     method: Literal['raft']
     options: InputRaft_options
 
+class StagedConstructionAnalysis(TypedDict):
+    method: Literal['stagedConstruction']
+    options: InputStaged_options
+
 class SolidsAnalysis(TypedDict):
     method: Literal['solids']
     options: InputSolids
@@ -5866,6 +5870,230 @@ class InputSolids(InputSolidsRequired, total=False):
     heat: InputSolid_heat
     stress: InputSolid_stress
 
+class InputStaged_growthRequired(TypedDict):
+    final: float
+    start: float
+    delay: float
+
+class InputStaged_growth(InputStaged_growthRequired, total=False):
+    """final · ((t − start)^power / (delay + (t − start)^power))^exponent, with t the age: zero
+    before start. power and exponent are 1 by default."""
+    power: float
+    exponent: float
+
+class InputStaged_exponential(TypedDict):
+    """exp(rate · (1 − (reference / age)^power)): 1 at the age reference."""
+    rate: float
+    reference: float
+    power: float
+
+class InputStaged_curve(TypedDict, total=False):
+    """Value by age, in one of three forms. points are [age, value], linear between them and constant
+    outside."""
+    points: list[list[float]]
+    exponential: InputStaged_exponential
+    growth: InputStaged_growth
+
+class InputStaged_creep_termRequired(TypedDict):
+    factor: float
+    delay: float
+
+class InputStaged_creep_term(InputStaged_creep_termRequired, total=False):
+    """factor / (age_shift + age^age_power) · (d^power / (delay + d^power))^exponent, with the age at
+    loading and the duration d of the load. age_shift and age_power are 0 by default, which gives
+    1/(0 + 1), and power and exponent are 1."""
+    age_shift: float
+    age_power: float
+    power: float
+    exponent: float
+
+class InputStaged_creep_table(TypedDict):
+    """Creep coefficient by age at loading, one row each, and by duration of the load, from 0. Linear
+    between them; an age out of the table takes the nearest one, and a longer duration is
+    rejected."""
+    ages: list[float]
+    durations: list[float]
+    values: list[list[float]]
+
+class InputStaged_creep(TypedDict, total=False):
+    """Creep coefficient: creep strain over the elastic strain of the same stress with the modulus E
+    of the law. The sum of terms, or a table."""
+    terms: list[InputStaged_creep_term]
+    table: InputStaged_creep_table
+
+class InputStaged_materialRequired(TypedDict):
+    id: str
+    parts: list[InputId]
+
+class InputStaged_material(InputStaged_materialRequired, total=False):
+    """Members and shells that age together with their stage. modulus is over the E of their law.
+    shrinkage is the strain without stress, negative when it shortens. ageing_coefficient solves
+    each interval between stages in one step with the age-adjusted effective modulus; without it,
+    steps add the creep of every past change of stress."""
+    modulus: InputStaged_curve
+    creep: InputStaged_creep
+    shrinkage: InputStaged_curve
+    ageing_coefficient: float
+
+class InputStaged_pieceRequired(TypedDict):
+    to: float
+    offset: list[float]
+
+class InputStaged_piece(InputStaged_pieceRequired, total=False):
+    """Part of a tendon until the distance to along its line, m, with its [y, z] offset there, m.
+    Straight alone; middle is the offset at half its length and makes it a parabola; joint makes
+    two parabolas without slope at both ends that join at that share of the length."""
+    middle: list[float]
+    joint: float
+
+class InputStaged_jackingRequired(TypedDict):
+    end: Literal['start', 'finish']
+    force: float
+
+class InputStaged_jacking(InputStaged_jackingRequired, total=False):
+    """Pull from one end, N, and the length that its anchorage lets back, m."""
+    slip: float
+
+class InputStaged_loss_table(TypedDict):
+    """Share of the initial stress lost, a row by ratio of that stress over reference and a value by
+    time, from 0. Zero under the first ratio."""
+    ratios: list[float]
+    times: list[float]
+    values: list[list[float]]
+
+class InputStaged_loss_power(TypedDict):
+    """factor · exp(rate · r) · (t / time)^(power · (1 − r)), with the ratio r."""
+    factor: float
+    rate: float
+    time: float
+    power: float
+
+class InputStaged_loss_logarithmic(TypedDict):
+    """log10(1 + t / time) / divisor · (r − threshold), with the ratio r, and zero under threshold."""
+    time: float
+    divisor: float
+    threshold: float
+
+class InputStaged_relaxationRequired(TypedDict):
+    reference: float
+
+class InputStaged_relaxation(InputStaged_relaxationRequired, total=False):
+    """Loss of the steel at constant strain in one of three forms, by its initial stress over
+    reference, Pa. The engine reduces it where the concrete also shortens."""
+    table: InputStaged_loss_table
+    power: InputStaged_loss_power
+    logarithmic: InputStaged_loss_logarithmic
+
+class InputStaged_tendonRequired(TypedDict):
+    id: str
+    pieces: list[InputStaged_piece]
+    area: float
+    modulus: float
+
+class InputStaged_tendon(InputStaged_tendonRequired, total=False):
+    """Tendon in a row of members on one line, with offsets from their axis in local y and z, or over
+    shells from_point to_point, both at the same level, with z up and y to the left. start is its
+    offset at the beginning. Its force is one, N, or comes from jacking with friction, per rad,
+    and wobble, per m. bonded, true by default, strains each chord with the concrete around it;
+    otherwise the whole tendon has one change of force. pretensioned passes force to the structure
+    in its stage, and the shortening of that instant takes some away. chords are those of each
+    piece, 8 by default."""
+    members: list[InputId]
+    shells: list[InputId]
+    from_point: InputVector3
+    to_point: InputVector3
+    start: list[float]
+    force: float
+    jacking: list[InputStaged_jacking]
+    friction: float
+    wobble: float
+    bonded: bool
+    pretensioned: bool
+    relaxation: InputStaged_relaxation
+    chords: int
+
+class InputStaged_loadRequired(TypedDict):
+    case: str
+
+class InputStaged_load(InputStaged_loadRequired, total=False):
+    """Case that acts from the stage on; only_new, on the nodes and parts that appear in the stage,
+    as own weight. It loads only what exists."""
+    factor: float
+    only_new: bool
+
+class InputStaged_settlement(TypedDict):
+    """Movement of a supported node in the stage, m or rad, besides the earlier ones."""
+    node: InputId
+    dof: InputDof
+    value: float
+
+class InputStaged_stageRequired(TypedDict):
+    id: str
+
+class InputStaged_stage(InputStaged_stageRequired, total=False):
+    """Instant of the construction; all of it happens at time, 0 by default, together. add and remove
+    are members, springs, and shells: a new part has no stress where its nodes are, and one that
+    goes leaves its forces on the rest. age is that of the new parts, needed by those of
+    materials. position is where new nodes start: design levels each floor when it is built, and
+    deformed prolongs the structure as it is. A support holds from the start unless some stage
+    adds it."""
+    time: float
+    add: list[InputId]
+    remove: list[InputId]
+    age: float
+    position: Literal['design', 'deformed']
+    add_supports: list[str]
+    remove_supports: list[str]
+    loads: list[InputStaged_load]
+    settlements: list[InputStaged_settlement]
+    tendons: list[str]
+
+class InputStaged_combinationRequired(TypedDict):
+    id: str
+    stage: str
+
+class InputStaged_combination(InputStaged_combinationRequired, total=False):
+    """State of a stage by its factors, 1 by default: prestress_factor for the effect of the tendons
+    since they were stressed, and factor for the rest. loads act on the structure of that stage at
+    that time and do not stay. primary false leaves out of the members the force of the tendons
+    that balances itself in each section: what is left of prestress are the secondary moments, and
+    a section with the tendons as steel resists the result."""
+    factor: float
+    prestress_factor: float
+    loads: list[InputTerm]
+    primary: bool
+
+class InputStaged_column(TypedDict):
+    """Nodes of a column from the lowest up."""
+    id: str
+    nodes: list[InputId]
+
+class InputStaged_shortening(TypedDict):
+    """Vertical shortening of some columns until a stage, compared with that of reference, one of
+    them. All have the same number of nodes, each one built in the design position."""
+    stage: str
+    reference: str
+    columns: list[InputStaged_column]
+
+class InputStaged_optionsRequired(TypedDict):
+    stages: list[InputStaged_stage]
+
+class InputStaged_options(InputStaged_optionsRequired, total=False):
+    """Experimental. Construction by stages with creep, shrinkage, and prestressing. Times and ages
+    are in one unit chosen by the user, such as days, that all of them share. cases of the results
+    are the accumulated state after each stage, with its id, and combinations those of this
+    object; concrete_design, steel_design, and foundations use both names. steps are those of
+    creep between two stages, 20 by default. member_parts divides the members inside, which a
+    tendon needs so that the deflection between nodes counts. changes also writes what changes in
+    each stage. combinations and prescribed of the model stay empty."""
+    materials: list[InputStaged_material]
+    tendons: list[InputStaged_tendon]
+    combinations: list[InputStaged_combination]
+    steps: int
+    member_parts: InputMember_parts
+    changes: bool
+    shortening: InputStaged_shortening
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -5882,24 +6110,24 @@ class ModelDocumentRequired(TypedDict):
 class ModelDocument(ModelDocumentRequired, total=False):
     """SI: m, kg, s, N, Pa, rad; moments N·m. D2 in XY, Z=0; D3 with Z up. run: linearStatic, pDelta,
     pDeltaCombinations, modal, responseSpectrum, timeHistory, harmonic, randomVibration,
-    movingLoads, footfall, raft, pushover, buckling.linear and combinations. pDelta is Stable and
-    enabled by default (ENG-BENCH-002 (PR #132), provenance/ENG-BENCH-002.md). nonlinearStatic,
-    soilProfile and consolidation1d are Experimental pending ENG-VAL-006 and require
-    options.allow_experimental=true at the job root (Jonathan's decision via J0 2026-10-20).
-    buckling.linear is Experimental while provenance/ENG-ANL-006.md stays unsigned and the
-    Timoshenko-Gere page stays unknown; it requires the same opt-in, and so do timeHistory,
-    harmonic, randomVibration, movingLoads, footfall, raft, pDeltaCombinations concreteSections,
-    which checks sections without a structure, retainingWalls, which checks walls and their ground
-    without one, and masonry, which checks masonry without one, and tanks, silos, and gravityDams,
-    also without one, and connections, which checks pieces of steel connections without one, and
-    cableNetwork and powerLines, which have their own nodes and towers, and steelMembers, which
-    checks steel members under given forces; slopes, liquefaction, sheetWalls, and siteResponse
-    are geotechnical, in SI, without a structure either, and piles, for piles and their groups,
-    without one too, and solids, for bodies of finite elements with their own mesh. One analysis
-    per run; explicit dynamic options. Nodal masses or a mass source from loads, without implicit
-    summation; no suction tolerance (#86). Optional extensions: Winkler, releases, springs,
-    uniaxial laws, nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with
-    explicit prefixes kPa and kN/m³."""
+    movingLoads, footfall, raft, stagedConstruction, pushover, buckling.linear and combinations.
+    pDelta is Stable and enabled by default (ENG-BENCH-002 (PR #132), provenance/ENG-
+    BENCH-002.md). nonlinearStatic, soilProfile and consolidation1d are Experimental pending ENG-
+    VAL-006 and require options.allow_experimental=true at the job root (Jonathan's decision via
+    J0 2026-10-20). buckling.linear is Experimental while provenance/ENG-ANL-006.md stays unsigned
+    and the Timoshenko-Gere page stays unknown; it requires the same opt-in, and so do
+    timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction,
+    pDeltaCombinations concreteSections, which checks sections without a structure,
+    retainingWalls, which checks walls and their ground without one, and masonry, which checks
+    masonry without one, and tanks, silos, and gravityDams, also without one, and connections,
+    which checks pieces of steel connections without one, and cableNetwork and powerLines, which
+    have their own nodes and towers, and steelMembers, which checks steel members under given
+    forces; slopes, liquefaction, sheetWalls, and siteResponse are geotechnical, in SI, without a
+    structure either, and piles, for piles and their groups, without one too, and solids, for
+    bodies of finite elements with their own mesh. One analysis per run; explicit dynamic options.
+    Nodal masses or a mass source from loads, without implicit summation; no suction tolerance
+    (#86). Optional extensions: Winkler, releases, springs, uniaxial laws, nonlinearStatic,
+    soilProfile and consolidation1d. Geotechnics: units with explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
@@ -5913,9 +6141,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'solids']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | SolidsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -9826,11 +10054,64 @@ class ResultSolids_result(TypedDict, total=False):
     stages: list[ResultSolid_stage]
     strength_reductions: list[ResultSolid_reduction]
 
+class ResultStaged_tendon_force(TypedDict):
+    """Force of each chord of a tendon at the end of a stage, N."""
+    id: str
+    forces: list[float]
+
+class ResultStaged_stageRequired(TypedDict):
+    id: str
+    time: float
+    load: list[float]
+
+class ResultStaged_stage(ResultStaged_stageRequired, total=False):
+    """Stage: load is the sum [X, Y, Z] of what acts by then, N. change is what the stage changes,
+    with the time since the one before."""
+    tendons: list[ResultStaged_tendon_force]
+    change: ResultCase
+
+class ResultStaged_tendon(TypedDict):
+    """Tendon cut into chords: the distance of both ends of each one along its line, m, the part that
+    holds it, and its force just after stressing, N. elongation is that of the steel at the jacks,
+    m, without the shortening of the structure."""
+    id: str
+    places: list[list[float]]
+    parts: list[ResultId]
+    stressed: list[float]
+    elongation: float | None
+
+class ResultStaged_level(TypedDict):
+    """Node of a column, built in stage, m. before is how much the level below had gone down by then,
+    and after how much this node goes down since it was built; differential is after less that of
+    the reference column. raised is how much higher to build it, and longer how much longer to
+    make the column under it, so that it ends at its design level."""
+    node: ResultId
+    stage: str
+    before: float
+    after: float
+    differential: float
+    raised: float
+    longer: float
+
+class ResultStaged_column(TypedDict):
+    """Shortening of a column, from the lowest node up."""
+    id: str
+    levels: list[ResultStaged_level]
+
+class ResultStaged_resultRequired(TypedDict):
+    stages: list[ResultStaged_stage]
+
+class ResultStaged_result(ResultStaged_resultRequired, total=False):
+    """Results of stagedConstruction that are not of a case. cases has the accumulated state after
+    each stage and combinations those of its options."""
+    tendons: list[ResultStaged_tendon]
+    columns: list[ResultStaged_column]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'solids']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -9916,6 +10197,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     random_vibration: ResultRandom_vibration_result
     moving_loads: ResultMoving_loads_result
     footfall: ResultFootfall_result
+    staged: ResultStaged_result
     solids: ResultSolids_result
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']

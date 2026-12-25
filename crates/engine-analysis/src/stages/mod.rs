@@ -1,0 +1,134 @@
+//! Construction by stages, with creep, shrinkage, and prestressing.
+//!
+//! Each [`Stage`] is an instant where parts and supports appear or go, loads act, supports
+//! settle, and tendons are stressed. Between two stages time passes: concrete creeps and
+//! shrinks and the steel of the tendons relaxes. [`run`] follows the structure through all of
+//! them, and [`Outcome`] reads the forces and displacements of any stage, alone or together
+//! with other loads.
+//!
+//! - **A new part has no stress** on the position that its nodes have when it appears. Forces
+//!   come only from what happens later. [`Placement`] says where its new nodes start.
+//! - **A part that goes** leaves its forces on the rest, and its loads go with it. A support
+//!   that goes leaves its reaction.
+//! - **Creep** is linear with stress and follows the superposition of every past change of
+//!   stress, or the age-adjusted effective modulus, see [`Ageing`]. The whole stiffness of a
+//!   part ages together, with a constant Poisson's ratio. A section with two ages needs two
+//!   parts.
+//! - **Tendons** push on their members and slabs with their own force, chord by chord. The
+//!   force follows the strain of the structure, so the elastic shortening caused by later
+//!   stages, creep, and shrinkage takes it away without further formulas.
+//!
+//! # How it works
+//!
+//! The state of each part is the elastic displacement `w` whose stresses, with the modulus of
+//! the model, are the real ones. With `c` from the compliance of the material, a step gives
+//! `Δw = r (Δu − ε₀ x − Σ cᵢ Δwᵢ)`: `r` divides the modulus, `ε₀ x` is the free shrinkage,
+//! and the sum what all the past stresses creep in the step. Equilibrium is written with the
+//! total forces, not with their changes, so what is removed discharges by itself and errors do
+//! not accumulate.
+//!
+//! # Limits
+//!
+//! Small displacements and linear elements without a foundation of their own when they age.
+//! The deformation of a member between its nodes does not change the force of a tendon:
+//! divide members that carry one into parts.
+
+mod ageing;
+mod combine;
+mod hosts;
+mod parts;
+mod read;
+mod shortening;
+mod solve;
+
+pub use ageing::{Ageing, Creep, CreepTerm, Curve, Growth};
+pub use combine::Combination;
+pub use hosts::{Segment, Tendon};
+pub use parts::{Body, Part};
+pub use shortening::{shortening, ColumnLevel};
+pub use solve::{run, Outcome, StageState};
+
+use engine_assembly::{PrescribedDof, RigidDiaphragm};
+use engine_core::{EResult, EngineError, MemberId, Real};
+use engine_model::Model;
+
+/// Where the new nodes of a stage start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Placement {
+    /// At the position of the drawings: each floor is levelled when it is built, and the
+    /// displacements of its nodes count from there.
+    #[default]
+    Design,
+    /// Following the structure already deformed, as a member that prolongs another one keeps
+    /// its slope. It changes the displacements and not the forces.
+    Deformed,
+}
+
+/// Load case of the model that acts from a stage on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StageLoad {
+    /// Position in the cases of the model.
+    pub case: usize,
+    /// What multiplies it.
+    pub factor: Real,
+    /// Only on the nodes and parts that appear in this stage, as own weight does.
+    pub only_new: bool,
+}
+
+/// Instant of the construction.
+#[derive(Clone, Debug, Default)]
+pub struct Stage {
+    /// Name, for messages.
+    pub id: String,
+    /// When it happens; the same unit for the whole run.
+    pub time: Real,
+    /// Parts that appear.
+    pub add: Vec<MemberId>,
+    /// Parts that go.
+    pub remove: Vec<MemberId>,
+    /// Age of the parts that appear, needed by those that age.
+    pub age: Option<Real>,
+    /// Where their new nodes start.
+    pub placement: Placement,
+    /// Supports of the model that start to hold, by id.
+    pub add_supports: Vec<String>,
+    /// Supports that stop holding.
+    pub remove_supports: Vec<String>,
+    /// Loads that start to act and stay.
+    pub loads: Vec<StageLoad>,
+    /// Movements of supported nodes, besides those of earlier stages, m or rad.
+    pub settlements: Vec<PrescribedDof>,
+    /// Tendons that are stressed, by position in [`Job::tendons`]. Those of one stage are
+    /// stressed together: they do not take force from each other.
+    pub tendons: Vec<usize>,
+}
+
+/// Everything that a run needs. The results of the parts and cuts come from the same data.
+#[derive(Clone, Copy)]
+pub struct Job<'a> {
+    /// Nodes, supports, and nodal loads of the cases.
+    pub model: &'a Model,
+    /// Rigid floors; each one joins its nodes as they appear.
+    pub diaphragms: &'a [RigidDiaphragm],
+    /// Every member, spring, and surface element.
+    pub parts: &'a [Part<'a>],
+    /// Materials of [`Part::ageing`].
+    pub ageing: &'a [Ageing],
+    /// Every tendon.
+    pub tendons: &'a [Tendon],
+    /// In order of time.
+    pub stages: &'a [Stage],
+    /// Steps of the superposition between two stages; one, for the age-adjusted modulus.
+    pub steps: usize,
+}
+
+fn invalid(message: impl Into<String>) -> EngineError {
+    EngineError::new("ENG-E-0010", format!("Stages: {}", message.into()))
+}
+
+fn within<T>(stage: &str, result: EResult<T>) -> EResult<T> {
+    result.map_err(|mut e| {
+        e.message = format!("Stage {stage}: {}", e.message);
+        e
+    })
+}

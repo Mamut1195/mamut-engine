@@ -139,6 +139,7 @@ La consulta local durante esta tarea informa:
 | `movingLoads` | **Experimental** |
 | `footfall` | **Experimental** |
 | `raft` | **Experimental** |
+| `stagedConstruction` | **Experimental** |
 | `pushover` | **Experimental** |
 | `buckling.linear` | **Experimental** |
 

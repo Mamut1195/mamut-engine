@@ -1696,3 +1696,36 @@ class ConcreteDesign(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_staged_construction() -> None:
+    """Una viga pretensada y su prolongación, en kN y m."""
+    s = engine.Structure(2, units="kN-m")
+    s.material("c", E=32e6)
+    s.section("v", A=0.24, I=0.0072)
+    for id, x in ((1, 0.0), (2, 10.0), (3, 18.0)):
+        s.node(id, (x, 0.0))
+    s.member(1, (1, 2), "v", "c")
+    s.member(2, (2, 3), "v", "c")
+    s.support(1, ("Ux", "Uy"))
+    s.support(2, ("Uy",))
+    s.support(3, ("Uy",))
+    s.uniform_load("q", 1, (0.0, -12.0))
+    s.allow_experimental()
+    results = s.staged_construction(
+        [{"id": "first", "time": 7.0, "age": 7.0, "add": [1, 2], "tendons": ["t"],
+          "add_supports": ["s3"], "loads": [{"case": "q"}]},
+         {"id": "late", "time": 5000.0}],
+        materials=[{"id": "c", "parts": [1, 2], "ageing_coefficient": 0.8,
+                    "creep": {"terms": [{"factor": 2.0, "delay": 300.0}]}}],
+        tendons=[{"id": "t", "members": [1], "pieces": [
+            {"to": 10.0, "offset": [0.0, 0.0], "middle": [-0.2, 0.0]}],
+            "area": 8e-4, "modulus": 195e6, "force": 900.0}],
+        combinations=[{"id": "P", "stage": "first", "factor": 0.0, "primary": False}],
+        member_parts=4)
+    assert results.staged.tendon_forces("first", "t")[0] == pytest.approx(900.0)
+    assert results.staged.tendon_forces("late", "t")[3] < 900.0
+    assert results.staged.load("late")[1] == pytest.approx(-120.0)
+    # P e L² · 2/3 de la parábola, repartido en el apoyo: momento secundario de tres momentos.
+    _, second = results.combination("P").member(1).stations[-1]
+    assert second[5] == pytest.approx(900.0 * 0.2 * 10.0 / 18.0, rel=0.01)

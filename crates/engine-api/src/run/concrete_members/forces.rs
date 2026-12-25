@@ -149,6 +149,14 @@ pub(in crate::run) fn number(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)
 }
 
+/// Result of a member or shell in a list. The lists have the order of the model, but a stage
+/// only has what exists then, and some cases have none.
+pub(in crate::run) fn row(list: &Value, index: usize, id: u32) -> Option<&Value> {
+    let same = |row: &&Value| row["id"] == id;
+    let near = list.get(index).filter(same);
+    near.or_else(|| list.as_array()?.iter().find(same))
+}
+
 /// What gives its forces along a line: a member of the model, or one of its strips.
 #[derive(Clone, Copy)]
 pub(in crate::run) enum Bar<'a> {
@@ -169,8 +177,7 @@ impl std::fmt::Display for Bar<'_> {
 impl Bar<'_> {
     pub fn result<'d>(&self, case: &'d Value) -> Option<&'d Value> {
         match self {
-            // Every list of members has the order of the model; some cases have none.
-            Self::Member(id, index) => Some(&case["members"][index]).filter(|m| m["id"] == *id),
+            Self::Member(id, index) => row(&case["members"], *index, *id),
             Self::Strip(id) => case["strips"].as_array()?.iter().find(|s| s["id"] == *id),
         }
     }

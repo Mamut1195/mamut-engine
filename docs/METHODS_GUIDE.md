@@ -2725,6 +2725,97 @@ what the ground does. That of the example with wind, rounded and with one shell 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 [slab with wind](../crates/engine-api/fixtures/input/valid/raft.json).
 
+### Construction by stages, creep, and tendons
+
+`stagedConstruction` follows a structure while it is built and while it ages. In each stage, parts and
+supports appear or go, loads start to act, supports settle, and tendons are stressed. Between two stages
+time passes: concrete creeps and shrinks, and steel relaxes. A beam of two spans, the second one built on
+the first and prestressed, in TOML:
+
+```toml
+[analysis]
+  method = "stagedConstruction"
+  member_parts = 4                 # divides each member inside; a tendon needs it
+
+  [[analysis.stages]]
+    id = "span 1"
+    time = 0
+    age = 5                        # of the new parts, in the unit of time
+    add = [1, 2, 4]                # members, springs, and shells
+    add_supports = ["prop"]
+    loads = [{ case = "weight", only_new = true }]
+  [[analysis.stages]]
+    id = "stress"
+    time = 3
+    tendons = ["first"]
+    remove = [4]
+    remove_supports = ["prop"]
+  [[analysis.stages]]
+    id = "long term"
+    time = 10000
+
+  [[analysis.materials]]           # your curves; the engine names no code
+    id = "c40"
+    parts = [1, 2]
+    modulus = { exponential = { rate = 0.08, reference = 28, power = 0.5 } }
+    creep = { terms = [{ factor = 4, age_shift = 0.1, age_power = 0.2, delay = 500, exponent = 0.3 }] }
+    shrinkage = { growth = { final = -3.5e-4, start = 3, delay = 100 } }
+
+  [[analysis.tendons]]
+    id = "first"
+    members = [1, 2]
+    start = [0, 0]                 # [y, z] from the axis, m
+    pieces = [{ to = 4, offset = [-0.2, 0], joint = 0 }, { to = 10, offset = [0.15, 0], joint = 0.8 }]
+    area = 8e-4
+    modulus = 195e9
+    friction = 0.19                # per rad
+    wobble = 0.001                 # per m
+    jacking = [{ end = "start", force = 1.1e6, slip = 0.005 }]
+
+  [[analysis.combinations]]
+    id = "U"
+    stage = "long term"
+    factor = 1.2
+    loads = [{ case = "live", factor = 1.6 }]
+    primary = false
+
+[options]
+  allow_experimental = true
+```
+
+From Rust it is `Structure::staged_construction`, and from Python, `Structure.staged_construction`.
+
+- **`cases`** are the accumulated state after each stage, by its `id`. With `changes`, each stage of
+  `staged` also has what it changed. `combinations` are those of the options: the combinations of the model
+  must be empty, because a load needs to know on which structure it acts. `concrete_design`,
+  `steel_design`, and `foundations` use both names.
+- **A new part has no stress** where its nodes are when it appears. `position = "design"`, by default,
+  levels each floor when it is built; `"deformed"` prolongs the structure as it is. It changes the
+  displacements and not the forces.
+- **What goes** leaves its forces on the rest. A support holds from the start unless some stage adds it.
+- **Creep** adds the effect of every past change of stress, in `steps` between two stages, 20 by default.
+  With `ageing_coefficient` each interval is one step with the age-adjusted effective modulus: faster,
+  and as good as that coefficient. The creep coefficient refers to the `E` of the law. It is linear: it
+  is unsafe for concrete under high stress, from about half of its strength.
+- **Tendons** follow the strain of the structure, so elastic shortening of later stages, creep, and
+  shrinkage take their force away without more data; `relaxation` adds that of the steel. `force` gives one
+  force instead of `jacking`, and `pretensioned` loses some of it in the transfer. `staged` has the forces
+  of each chord in each stage. Tendons of one stage are stressed at once.
+- A member with a tendon gives the forces **of its section without the tendon**: `-P` and `-P e` are in
+  them. In a combination with `primary = false` they are out, and what is left of prestress are the
+  secondary moments. Use it when the section of the design has the tendon as steel.
+- `factor` multiplies the loads and their creep, and `prestress_factor`, all that the tendons did.
+- Members and shells must be linear. A part with creep cannot have a bed of its own: hold it with springs.
+  Forces act on the structure without deformation, so there is no second order.
+
+`shortening` compares columns. With `stage`, a `reference`, and the `nodes` of each column from the lowest
+up, `staged.columns` says how much each level goes down after it is built, `after`, how much `raised` it
+must be built to end in its place, and how much `longer` the column under it must be.
+
+Example: [bridge of two spans](../crates/engine-api/fixtures/input/valid/staged-construction.json).
+Derivations and limits: [ENG-ANL-019](../provenance/ENG-ANL-019.md),
+[ENG-ANL-020](../provenance/ENG-ANL-020.md), and [ENG-ANL-021](../provenance/ENG-ANL-021.md).
+
 ### Dams, massive concrete, and ground by finite elements
 
 `solids` divides a body into finite elements and solves up to three problems on the same mesh, without a

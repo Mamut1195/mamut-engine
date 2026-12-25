@@ -41,6 +41,7 @@ pub mod pushover;
 pub mod results;
 mod secants;
 pub mod spectrum;
+pub mod stages;
 pub mod static_state;
 pub mod stories;
 pub mod strips;

@@ -166,6 +166,7 @@ pub(crate) fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
         Some(Analysis::PDeltaCombinations { .. } | Analysis::Raft { .. }) => {
             Some(combinations.collect())
         }
+        Some(Analysis::Staged { options }) => Some(options.0.names().collect()),
         Some(Analysis::PDelta { .. }) => Some(vec!["pDelta"]),
         Some(Analysis::Spectrum { options }) => {
             let ids = options.0.combinations.iter().map(|c| c.0.id.as_str());

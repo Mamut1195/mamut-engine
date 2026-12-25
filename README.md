@@ -17,7 +17,7 @@ When the commercial license is needed: [docs/COMMERCIAL_LICENSE.md](docs/COMMERC
 - [Contribution guide](CONTRIBUTING.md)
 
 Portable facade [engine-api](crates/engine-api/README.md): `run()` executes
-linearStatic, pDelta, pDeltaCombinations, modal, responseSpectrum, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft and pushover with canonical results/1 output,
+linearStatic, pDelta, pDeltaCombinations, modal, responseSpectrum, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction and pushover with canonical results/1 output,
 input SHA-256 and cooperative cancellation. The limitations tracked in
 [#78](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/78),
 [#84](https://github.com/Mamut1195/mamut-engine-private-archive-20261103/issues/84),
@@ -134,7 +134,7 @@ suggest a unit mistake, such as E in MPa or a displacement larger than the struc
 
 `Structure` also runs `modal`, `response_spectrum`, `time_history`, `harmonic` (machines),
 `random_vibration` (gusts of wind), `moving_loads`, `footfall`, `p_delta`, `buckling`, `raft`
-(slabs that lift from layered ground), `static_nonlinear`, and
+(slabs that lift from layered ground), `staged_construction` (stages, creep, and tendons), `static_nonlinear`, and
 `pushover`, this one with cracked concrete and yielded steel (`fiber_section`, `fiber_member`); its `run`
 accepts any entry of the `engine-input/1` schema. `me.run` still takes a `dict` or JSON.
 

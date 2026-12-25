@@ -1,0 +1,524 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D2",
+        "coordinates": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D2",
+        "coordinates": [
+          6.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D2",
+        "coordinates": [
+          10.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D2",
+        "coordinates": [
+          18.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 5,
+        "dim": "D2",
+        "coordinates": [
+          6.0,
+          -4.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "beam",
+        "law": "c40"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "beam",
+        "law": "c40"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          3,
+          4
+        ],
+        "section": "beam",
+        "law": "c40"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          5,
+          2
+        ],
+        "section": "prop",
+        "law": "steel"
+      }
+    ],
+    "sections": [
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.24
+          },
+          {
+            "name": "I",
+            "value": 0.0072
+          }
+        ]
+      },
+      {
+        "id": "prop",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.004
+          },
+          {
+            "name": "I",
+            "value": 4e-05
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "c40",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 32000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 2500.0
+          }
+        ]
+      },
+      {
+        "name": "steel",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 210000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 7850.0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "left",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy"
+        ]
+      },
+      {
+        "id": "middle",
+        "node": 3,
+        "restrained": [
+          "Uy"
+        ]
+      },
+      {
+        "id": "right",
+        "node": 4,
+        "restrained": [
+          "Uy"
+        ]
+      },
+      {
+        "id": "prop",
+        "node": 5,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "weight",
+      "loads": [],
+      "self_weight": [
+        0.0,
+        -9.80665,
+        0.0
+      ]
+    },
+    {
+      "name": "deck",
+      "loads": [],
+      "member_loads": [
+        {
+          "member": 1,
+          "force_per_length": [
+            0.0,
+            -8000.0,
+            0.0
+          ],
+          "moment_per_length": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "member": 2,
+          "force_per_length": [
+            0.0,
+            -8000.0,
+            0.0
+          ],
+          "moment_per_length": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "member": 3,
+          "force_per_length": [
+            0.0,
+            -8000.0,
+            0.0
+          ],
+          "moment_per_length": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "live",
+      "loads": [],
+      "member_loads": [
+        {
+          "member": 3,
+          "force_per_length": [
+            0.0,
+            -15000.0,
+            0.0
+          ],
+          "moment_per_length": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "stagedConstruction",
+      "options": {
+        "steps": 10,
+        "member_parts": 4,
+        "changes": true,
+        "materials": [
+          {
+            "id": "c40",
+            "parts": [
+              1,
+              2,
+              3
+            ],
+            "modulus": {
+              "exponential": {
+                "rate": 0.08,
+                "reference": 28,
+                "power": 0.5
+              }
+            },
+            "creep": {
+              "terms": [
+                {
+                  "factor": 4,
+                  "age_shift": 0.1,
+                  "age_power": 0.2,
+                  "delay": 500,
+                  "exponent": 0.3
+                }
+              ]
+            },
+            "shrinkage": {
+              "growth": {
+                "final": -0.00035,
+                "start": 3,
+                "delay": 100
+              }
+            }
+          }
+        ],
+        "tendons": [
+          {
+            "id": "first",
+            "members": [
+              1,
+              2
+            ],
+            "start": [
+              0,
+              0
+            ],
+            "pieces": [
+              {
+                "to": 4,
+                "offset": [
+                  -0.2,
+                  0
+                ],
+                "joint": 0
+              },
+              {
+                "to": 10,
+                "offset": [
+                  0.15,
+                  0
+                ],
+                "joint": 0.8
+              }
+            ],
+            "area": 0.0008,
+            "modulus": 195000000000,
+            "friction": 0.19,
+            "wobble": 0.001,
+            "jacking": [
+              {
+                "end": "start",
+                "force": 1100000,
+                "slip": 0.005
+              }
+            ],
+            "relaxation": {
+              "reference": 1860000000,
+              "table": {
+                "ratios": [
+                  0.5,
+                  0.8
+                ],
+                "times": [
+                  0,
+                  100,
+                  20000
+                ],
+                "values": [
+                  [
+                    0,
+                    0.004,
+                    0.012
+                  ],
+                  [
+                    0,
+                    0.03,
+                    0.08
+                  ]
+                ]
+              }
+            },
+            "chords": 4
+          },
+          {
+            "id": "second",
+            "members": [
+              3
+            ],
+            "start": [
+              0.15,
+              0
+            ],
+            "pieces": [
+              {
+                "to": 4,
+                "offset": [
+                  -0.15,
+                  0
+                ],
+                "middle": [
+                  -0.08,
+                  0
+                ]
+              },
+              {
+                "to": 8,
+                "offset": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "area": 0.0006,
+            "modulus": 195000000000,
+            "force": 700000,
+            "bonded": false,
+            "chords": 4
+          }
+        ],
+        "stages": [
+          {
+            "id": "span 1",
+            "time": 0,
+            "age": 5,
+            "add": [
+              1,
+              2,
+              4
+            ],
+            "add_supports": [
+              "prop"
+            ],
+            "loads": [
+              {
+                "case": "weight",
+                "only_new": true
+              }
+            ]
+          },
+          {
+            "id": "stress 1",
+            "time": 3,
+            "tendons": [
+              "first"
+            ],
+            "remove": [
+              4
+            ],
+            "remove_supports": [
+              "prop"
+            ]
+          },
+          {
+            "id": "span 2",
+            "time": 20,
+            "age": 5,
+            "add": [
+              3
+            ],
+            "add_supports": [
+              "right"
+            ],
+            "position": "deformed",
+            "loads": [
+              {
+                "case": "weight",
+                "only_new": true
+              }
+            ],
+            "tendons": [
+              "second"
+            ]
+          },
+          {
+            "id": "deck",
+            "time": 40,
+            "loads": [
+              {
+                "case": "deck"
+              }
+            ],
+            "settlements": [
+              {
+                "node": 3,
+                "dof": "Uy",
+                "value": -0.002
+              }
+            ]
+          },
+          {
+            "id": "long term",
+            "time": 10000
+          }
+        ],
+        "combinations": [
+          {
+            "id": "U",
+            "stage": "long term",
+            "factor": 1.2,
+            "loads": [
+              {
+                "case": "live",
+                "factor": 1.6
+              }
+            ],
+            "primary": false
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

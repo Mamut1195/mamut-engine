@@ -65,6 +65,7 @@ NAMES = {
         "analysis/movingLoads": "MovingLoadsAnalysis",
         "analysis/footfall": "FootfallAnalysis",
         "analysis/raft": "RaftAnalysis",
+        "analysis/stagedConstruction": "StagedConstructionAnalysis",
         "analysis/solids": "SolidsAnalysis",
         "pushover_options/control": "InputPushoverControl",
         "slab_punching/perimeters": "InputSlab_perimeter",
@@ -107,7 +108,8 @@ BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
           "site_response_options", "piles", "time_history_options", "harmonic_options",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "shell_material", "shell_section",
-          "shell_temperature", "varying_load", "edge_load", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "hinge", "isolator", "pushover_options")
+          "shell_temperature", "varying_load", "edge_load", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "hinge", "isolator", "pushover_options",
+          "staged_options")
 
 # Methods without a structure, with the Python module whose run calls each one. A new one needs its
 # line here, the units of its numbers in the schema, and that module.
@@ -396,7 +398,8 @@ class Tables:
         if "oneOf" in value or value.get("type") == "object":
             return f"Table({self.table(value, name)})"
         if "enum" in value or "const" in value:
-            value = {"type": "string"}
+            whole = all(isinstance(v, int) for v in value.get("enum", [""]))
+            value = {"type": "integer" if whole else "string"}
         if value["type"] != "array":
             return {"number": "Number", "integer": "Integer", "boolean": "Flag",
                     "string": "Text"}[value["type"]]

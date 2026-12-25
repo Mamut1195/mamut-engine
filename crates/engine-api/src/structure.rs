@@ -11,8 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod newton;
 mod raft;
+mod staged;
 mod vibration;
 pub use raft::{Consolidation, GroundLayer, RaftOptions};
+pub use staged::{
+    AgeCurve, AgeingMaterial, ConstructionStage, CreepCoefficient, CreepTerm, RelaxationLaw,
+    ShorteningOptions, StageCombination, StageLoad, StagedOptions, StagedTendon, Stressing,
+    TendonLine, TendonPiece, TendonShape,
+};
 pub use vibration::{
     Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration, Excitation,
     FootfallOptions, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion,

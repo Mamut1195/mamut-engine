@@ -359,6 +359,7 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
             | "pDeltaCombinations"
             | "buckling.linear"
             | "raft"
+            | "stagedConstruction"
             | "nonlinearStatic"
             | "pushover"
     ) {

@@ -13,6 +13,7 @@ from .arrays import ArrayResults, export
 from .connection_views import Connections, JoinedConnection
 from .masonry_views import Masonry, MasonryDesign
 from .solid_views import Solids
+from .staged_views import Staged
 from .views import (
     CableNetwork, PowerLine,
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, Pile, PileGroup, PushoverCurve, RetainingWall, Scale,
@@ -511,6 +512,12 @@ class Results:
         """Mampostería de Structure.masonry_design; vacía sin ella."""
         self.assert_current()
         return MasonryDesign(self._data.get("masonry_design", {}), self._scale)
+
+    @property
+    def staged(self) -> Staged:
+        """Tendones, columnas y cambios de Structure.staged_construction; vacío con otro método."""
+        self.assert_current()
+        return Staged(self._data.get("staged", {"stages": []}), self._scale)
 
     @property
     def solids(self) -> Solids:

@@ -26,8 +26,8 @@ use self::schema_fields::{
     CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS, GRAVITY_DAMS,
     HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS, PILES,
     POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS,
-    SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOLIDS, STEEL_MEMBERS,
-    TANKS, TIME_HISTORY_OPTIONS,
+    SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOLIDS, STAGED_OPTIONS,
+    STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -197,6 +197,7 @@ pub(super) fn from_toml(
         "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
         "piles" => read_options(table, method, PILES)?,
         "raft" => read_options(table, method, RAFT_OPTIONS)?,
+        "stagedConstruction" => read_options(table, method, STAGED_OPTIONS)?,
         "solids" => read_options(table, method, SOLIDS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
@@ -267,6 +268,7 @@ pub(super) fn from_json(
         "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
         "piles" => check_options(analysis, PILES)?,
         "raft" => check_options(analysis, RAFT_OPTIONS)?,
+        "stagedConstruction" => check_options(analysis, STAGED_OPTIONS)?,
         "solids" => check_options(analysis, SOLIDS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
@@ -318,6 +320,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
         "piles" => write_options(out, analysis, PILES),
         "raft" => write_options(out, analysis, RAFT_OPTIONS),
+        "stagedConstruction" => write_options(out, analysis, STAGED_OPTIONS),
         "solids" => write_options(out, analysis, SOLIDS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
@@ -361,6 +364,7 @@ fn finish(
             | "movingLoads"
             | "footfall"
             | "raft"
+            | "stagedConstruction"
             | "pushover"
             | "pDeltaCombinations"
     );

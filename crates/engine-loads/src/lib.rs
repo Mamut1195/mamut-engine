@@ -31,6 +31,7 @@ pub mod mass;
 mod nodal;
 pub mod seismic;
 mod span;
+pub mod tendon;
 mod weight;
 
 pub use engine_assembly::PrescribedDof as ImposedDisplacement;

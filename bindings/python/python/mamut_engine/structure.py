@@ -14,7 +14,10 @@ import warnings
 
 from ._areas import MODULES
 from .facade import CancelToken, Model, Results, _execute_own
-from .types import InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputMasonry_design, InputPushover_pattern, InputSteel_design, ModelDocument
+from .types import (
+    InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputMasonry_design, InputPushover_pattern, InputStaged_combination, InputStaged_material,
+    InputStaged_shortening, InputSteel_design, ModelDocument,
+)
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
 # Métodos con números en unidades y el atajo que los convierte.
@@ -994,6 +997,8 @@ class Structure:
             self._reads_si(method, f"; Structure.{_SHORTCUTS[method]} los convierte")
         elif method == "consolidation1d":
             self._reads_si(method)
+        elif method == "stagedConstruction":
+            self._reads_si(method, "; Structure.staged_construction los convierte")
         return self._run(analysis, cancel)
 
     def _run(self, analysis: Mapping[str, Any], cancel: CancelToken | None = None) -> Results:
@@ -1532,6 +1537,73 @@ class Structure:
             "shells": _ids(shells), "layers": ground,
             "overburden": self._si(overburden, "stress"),
             "friction": self._si(friction, "unit_weight")}})
+
+    def staged_construction(
+            self, stages: Iterable[Mapping[str, Any]], *,
+            materials: Iterable[InputStaged_material] = (),
+            tendons: Iterable[Mapping[str, Any]] = (),
+            combinations: Iterable[InputStaged_combination] = (), steps: int | None = None,
+            member_parts: int | None = None, changes: bool = False,
+            shortening: InputStaged_shortening | None = None) -> Results:
+        """La estructura a lo largo de su construcción, con fluencia, retracción y pretensado;
+        exige allow_experimental().
+
+        Cada lista lleva los campos de InputStaged_stage, InputStaged_material, InputStaged_tendon
+        e InputStaged_combination, con las longitudes, áreas, fuerzas y tensiones en las unidades de
+        la estructura. Los tiempos y las edades van en una sola unidad, como días. Los apoyos son
+        "s1", "s2"…, en el orden en que se crearon.
+
+        Results.case(id) da el estado acumulado de cada etapa y Results.combination(id) el de cada
+        combinación. concrete_design admite los dos nombres. Results.staged tiene los tendones y
+        el acortamiento de las columnas. Las combinaciones de la estructura no intervienen."""
+        turns = ("Rx", "Ry", "Rz")
+        sent = []
+        for given in stages:
+            stage = dict(given)
+            if "settlements" in stage:
+                stage["settlements"] = [
+                    {**s, "value": float(s["value"]) if s["dof"] in turns
+                     else self._si(s["value"], "length")} for s in stage["settlements"]]
+            sent.append(stage)
+        options: dict[str, Any] = {
+            "stages": sent, "materials": [dict(m) for m in materials],
+            "tendons": [self._tendon(t) for t in tendons],
+            "combinations": [dict(c) for c in combinations], "changes": changes}
+        for key, value in (("steps", steps), ("member_parts", member_parts),
+                           ("shortening", shortening)):
+            if value is not None:
+                options[key] = value
+        return self._run({"method": "stagedConstruction", "options": options})
+
+    def _tendon(self, given: Mapping[str, Any]) -> dict[str, Any]:
+        """Un tendón con sus medidas en SI."""
+        tendon = dict(given)
+        units: dict[str, Quantity] = {
+            "area": "area", "modulus": "stress", "force": "force"}
+        for key, quantity in units.items():
+            if key in tendon:
+                tendon[key] = self._si(tendon[key], quantity)
+        for key in ("start", "from_point", "to_point"):
+            if key in tendon:
+                tendon[key] = [self._si(v, "length") for v in tendon[key]]
+        if "wobble" in tendon:
+            tendon["wobble"] = float(tendon["wobble"]) / self._si(1.0, "length")
+        if "relaxation" in tendon:
+            tendon["relaxation"] = {**tendon["relaxation"], "reference": self._si(
+                tendon["relaxation"]["reference"], "stress")}
+        if "jacking" in tendon:
+            tendon["jacking"] = [
+                {**j, "force": self._si(j["force"], "force"),
+                 "slip": self._si(j.get("slip", 0.0), "length")} for j in tendon["jacking"]]
+        pieces = []
+        for piece in tendon["pieces"]:
+            piece = {**piece, "to": self._si(piece["to"], "length")}
+            for key in ("offset", "middle"):
+                if key in piece:
+                    piece[key] = [self._si(v, "length") for v in piece[key]]
+            pieces.append(piece)
+        tendon["pieces"] = pieces
+        return tendon
 
     def buckling(self, case: str | tuple[str, float], modes: int, *,
                  member_parts: int = 4) -> Results:

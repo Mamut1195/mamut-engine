@@ -1,0 +1,459 @@
+//! `stagedConstruction` through `Structure`: what the core does not test, which is the parts of
+//! the model, tendons over members and shells, the design with the names of the stages, and
+//! units. See `provenance/ENG-ANL-019.md` and the two after it.
+use engine_api::*;
+use serde_json::json;
+
+#[track_caller]
+fn near(actual: f64, expected: f64, error: f64) {
+    assert!(
+        (actual - expected).abs() <= error,
+        "{actual} is not {expected}"
+    );
+}
+
+fn all(s: &Structure) -> Vec<u32> {
+    let document = s.document(json!({"method": "linearStatic"}));
+    let lists = ["members", "springs", "shells"];
+    let ids = lists
+        .iter()
+        .flat_map(|l| document["model"][l].as_array().cloned());
+    ids.flatten()
+        .map(|m| m["id"].as_u64().unwrap() as u32)
+        .collect()
+}
+
+fn acts(case: &str) -> StageLoad {
+    StageLoad {
+        case: case.into(),
+        factor: 1.0,
+        only_new: false,
+    }
+}
+
+#[test]
+fn a_building_in_one_stage_is_the_linear_solution() {
+    let mut s = Structure::space();
+    s.material("c", &[("E", 28e9), ("G", 11.6e9)]);
+    s.section(
+        "col",
+        &[("A", 0.16), ("Iy", 2.1e-3), ("Iz", 2.3e-3), ("J", 3.6e-3)],
+    );
+    s.section("bar", &[("A", 2e-3)]);
+    let plan = [[0.0, 0.0], [6.0, 0.0], [7.0, 5.0], [0.0, 4.0]];
+    for (floor, z) in [0.0, 3.0, 6.5].into_iter().enumerate() {
+        for (i, [x, y]) in plan.iter().enumerate() {
+            s.node((10 * floor + i + 1) as u32, [*x, *y, z]);
+        }
+    }
+    for floor in 0..2u32 {
+        for i in [2, 3] {
+            let ends = [10 * floor + i, 10 * floor + 10 + i];
+            s.member(10 * floor + i, ends, "col", "c");
+        }
+        let below = 10 * floor;
+        s.shell(
+            100 + floor,
+            [below + 1, below + 4, below + 14, below + 11],
+            0.2,
+            "c",
+            None,
+        );
+        let level = below + 10;
+        s.shell(
+            200 + floor,
+            [level + 1, level + 2, level + 3, level + 4],
+            0.15,
+            "c",
+            None,
+        );
+        s.surface_load("q", 200 + floor, [0.0, 0.0, -6e3]);
+        s.diaphragm(level + 1, &[level + 2, level + 3, level + 4]);
+        s.node_load("q", level + 1, [90e3, 20e3, 0.0, 0.0, 0.0, 30e3]);
+        s.story(
+            &format!("p{floor}"),
+            if floor == 0 { 0.0 } else { 3.0 },
+            if floor == 0 { 3.0 } else { 6.5 },
+        );
+    }
+    s.truss(50, [2, 13], "bar", "c");
+    s.temperature_load("t", 50, 1e-5, 25.0, [0.0, 0.0]);
+    s.temperature_load("t", 12, 1e-5, 15.0, [40.0, -20.0]);
+    s.shell_temperature("t", &[200], 1e-5, 10.0, Some(30.0));
+    for node in 1..=4 {
+        s.fixed(node);
+    }
+    s.combination("U", &[("q", 1.0), ("t", 1.0)])
+        .allow_experimental();
+    let whole = s.static_linear().unwrap();
+    let whole = whole.combination("U").unwrap();
+    let options = StagedOptions {
+        stages: vec![ConstructionStage {
+            id: "end".into(),
+            add: all(&s),
+            loads: vec![acts("q"), acts("t")],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let results = s.staged_construction(&options).unwrap();
+    let staged = results.case("end").unwrap();
+    for (a, b) in staged.nodes.iter().zip(&whole.nodes) {
+        assert_eq!(a.id, b.id);
+        for i in 0..6 {
+            near(a.displacements[i], b.displacements[i], 1e-12);
+            near(a.reactions[i], b.reactions[i], 1e-4);
+        }
+    }
+    for (a, b) in staged.shells.iter().zip(&whole.shells) {
+        for (a, b) in a.points.iter().zip(&b.points) {
+            for (a, b) in a.resultants.iter().zip(&b.resultants) {
+                near(*a, *b, 1e-4);
+            }
+        }
+    }
+    for (a, b) in staged.members.iter().zip(&whole.members) {
+        near(a.stations[0].forces[5], b.stations[0].forces[5], 1e-4);
+        near(a.stations[0].forces[0], b.stations[0].forces[0], 1e-4);
+    }
+    for (a, b) in staged.stories.iter().zip(&whole.stories) {
+        assert_eq!(a.id, b.id);
+        for i in 0..6 {
+            near(a.bottom[i], b.bottom[i], 1e-3);
+        }
+    }
+    near(
+        results.staged.as_ref().unwrap().stages[0].load[2],
+        -6e3 * 2.0 * 29.0,
+        1e-6,
+    );
+}
+
+/// Slab of 8 m by 3 m on its short sides, turned in plan.
+fn slab(units: UnitSystem) -> (Structure, Vec<u32>) {
+    let kilo = if units == UnitSystem::Si { 1.0 } else { 1e-3 };
+    let mut s = Structure::space().with_units(units);
+    s.material("c", &[("E", 30e9 * kilo), ("G", 15e9 * kilo)]);
+    let turn = |x: f64, y: f64| [0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y, 2.0];
+    let (n, m) = (16u32, 6u32);
+    let at = |i: u32, j: u32| 1 + i + 100 * j;
+    for j in 0..=m {
+        for i in 0..=n {
+            s.node(at(i, j), turn(f64::from(i) * 0.5, f64::from(j) * 0.5));
+        }
+    }
+    let mut shells = vec![];
+    for j in 0..m {
+        for i in 0..n {
+            let id = 1000 + i + 100 * j;
+            let corners = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            s.shell(id, corners, 0.25, "c", None);
+            shells.push(id);
+        }
+    }
+    for j in 0..=m {
+        s.support(
+            at(0, j),
+            if j == 0 {
+                &[Dof::Ux, Dof::Uy, Dof::Uz]
+            } else {
+                &[Dof::Uz]
+            },
+        );
+        s.support(at(n, j), &[Dof::Uz]);
+    }
+    s.spring(5000, &[at(n, 0)], Dof::Ux, 1e3 * kilo);
+    s.spring(5001, &[at(n, 0)], Dof::Uy, 1e3 * kilo);
+    for shell in &shells {
+        s.surface_load("dead", *shell, [0.0, 0.0, -8e3 * kilo]);
+    }
+    s.allow_experimental();
+    (s, shells)
+}
+
+fn slab_options(shells: &[u32], units: UnitSystem) -> StagedOptions {
+    let kilo = if units == UnitSystem::Si { 1.0 } else { 1e-3 };
+    // Three tendons that do not follow the mesh balance 8 kN/m² over 3 m: 8 P e / L² = 24.
+    let e = 0.08;
+    let force = 24e3 * 64.0 / (8.0 * e) / 3.0 * kilo;
+    let turn = |x: f64, y: f64| [0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y, 2.0];
+    let tendons = [0.4, 1.5, 2.6].map(|y| StagedTendon {
+        id: format!("y{y}"),
+        line: TendonLine::Shells {
+            shells: shells.to_vec(),
+            from: turn(0.0, y),
+            to: turn(8.0, y),
+        },
+        start: [0.0, 0.0],
+        pieces: vec![TendonPiece {
+            to: 8.0,
+            offset: [0.0, 0.0],
+            shape: TendonShape::Parabola([0.0, -e]),
+        }],
+        area: 1.2e-3,
+        modulus: 195e9 * kilo,
+        stressing: Stressing::Force(force),
+        bonded: true,
+        relaxation: None,
+        chords: Some(16),
+    });
+    StagedOptions {
+        stages: vec![
+            ConstructionStage {
+                id: "stress".into(),
+                time: 7.0,
+                add: shells.iter().copied().chain([5000, 5001]).collect(),
+                age: Some(7.0),
+                loads: vec![acts("dead")],
+                tendons: tendons.iter().map(|t| t.id.clone()).collect(),
+                ..Default::default()
+            },
+            ConstructionStage {
+                id: "old".into(),
+                time: 10000.0,
+                ..Default::default()
+            },
+        ],
+        materials: vec![AgeingMaterial {
+            id: "slab".into(),
+            parts: shells.to_vec(),
+            creep: Some(CreepCoefficient::Table {
+                ages: vec![1.0, 28.0],
+                durations: vec![0.0, 10000.0],
+                values: vec![vec![0.0, 3.0], vec![0.0, 2.0]],
+            }),
+            ageing_coefficient: Some(0.8),
+            ..Default::default()
+        }],
+        tendons: tendons.to_vec(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn tendons_over_a_slab_balance_its_load_and_lose_force_with_creep() {
+    let (s, shells) = slab(UnitSystem::Si);
+    let options = slab_options(&shells, UnitSystem::Si);
+    let results = s.staged_construction(&options).unwrap();
+    let case = results.case("stress").unwrap();
+    let middle = |case: &CaseResults| {
+        let shells = case.shells.iter().filter(|s| (s.id - 1000) % 100 == 7);
+        let mean = |i: usize| {
+            shells
+                .clone()
+                .map(|s| s.points[0].resultants[i])
+                .sum::<f64>()
+                / 6.0
+        };
+        [mean(0), mean(3)]
+    };
+    let force = 24e3 * 64.0 / (8.0 * 0.08);
+    let [axial, moment] = middle(case);
+    near(axial, -force / 3.0, 2e-3 * force / 3.0);
+    // The load alone gives 64 kN·m/m.
+    assert!(moment.abs() < 1.5e3, "{moment}");
+    // Uniform compression creeps: the loss of a bonded tendon with the age-adjusted modulus.
+    let phi = 3.0 - 6.0 / 27.0 * 1.0;
+    let flexible = 1.0 / (30e9 * 0.75) * 3.0;
+    let stiffness = 195e9 * 1.2e-3;
+    let p = force / 3.0;
+    let lost = phi * p * flexible / (1.0 / stiffness + (1.0 + 0.8 * phi) * flexible);
+    let forces = results.tendon_forces("old", "y1.5").unwrap();
+    let mean = forces.iter().sum::<f64>() / forces.len() as f64;
+    near(p - mean, lost, 0.08 * lost);
+    assert!(results.tendon_forces("stress", "y1.5").unwrap()[0] == p);
+}
+
+#[test]
+fn units_do_not_change_a_staged_structure() {
+    let (s, shells) = slab(UnitSystem::Si);
+    let base = s
+        .staged_construction(&slab_options(&shells, UnitSystem::Si))
+        .unwrap();
+    let units = UnitSystem::KilonewtonMeter;
+    let (s, shells) = slab(units);
+    let same = s
+        .staged_construction(&slab_options(&shells, units))
+        .unwrap();
+    let forces = |r: &Results| r.tendon_forces("old", "y0.4").unwrap().to_vec();
+    for (a, b) in forces(&base).iter().zip(forces(&same)) {
+        near(a / 1e3, b, 1e-6);
+    }
+    let load = |r: &Results| r.staged.as_ref().unwrap().stages[1].load[2];
+    near(load(&base) / 1e3, load(&same), 1e-9);
+}
+
+/// Beam of two spans of 10 m and 8 m with a tendon, in the vertical plane of X.
+fn beam() -> (Structure, StagedOptions) {
+    let mut s = Structure::space();
+    s.material("c", &[("E", 32e9), ("G", 13e9)]);
+    s.section(
+        "b",
+        &[("A", 0.24), ("Iy", 7.2e-3), ("Iz", 3.2e-3), ("J", 7e-3)],
+    );
+    for (id, x) in [(1, 0.0), (2, 10.0), (3, 18.0)] {
+        s.node(id, [x, 0.0, 0.0]);
+    }
+    s.member(1, [1, 2], "b", "c");
+    s.member(2, [2, 3], "b", "c");
+    s.support(1, &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx]);
+    s.support(2, &[Dof::Uy, Dof::Uz]);
+    s.support(3, &[Dof::Uy, Dof::Uz]);
+    for member in [1, 2] {
+        s.uniform_load("dead", member, [0.0, 0.0, -12e3]);
+        s.uniform_load("live", member, [0.0, 0.0, -9e3]);
+    }
+    s.allow_experimental();
+    let piece = |to, offset, joint| TendonPiece {
+        to,
+        offset: [0.0, offset],
+        shape: TendonShape::Smooth(joint),
+    };
+    let tendon = StagedTendon {
+        id: "t".into(),
+        line: TendonLine::Members(vec![1, 2]),
+        start: [0.0, 0.0],
+        pieces: vec![
+            piece(4.0, -0.2, 0.0),
+            piece(10.0, 0.2, 0.8),
+            piece(14.0, -0.15, 0.2),
+            piece(18.0, 0.0, 1.0),
+        ],
+        area: 8e-4,
+        modulus: 195e9,
+        stressing: Stressing::Jacks {
+            pulls: vec![(true, 1.1e6, 0.005), (false, 1.1e6, 0.0)],
+            friction: 0.19,
+            wobble: 0.001,
+        },
+        bonded: true,
+        relaxation: Some((
+            1860e6,
+            RelaxationLaw::Logarithmic {
+                time: 0.0417,
+                divisor: 45.0,
+                threshold: 0.5,
+            },
+        )),
+        chords: None,
+    };
+    let combination =
+        |id: &str, factor: f64, prestress_factor: f64, live: f64, primary| StageCombination {
+            id: id.into(),
+            stage: "old".into(),
+            factor,
+            prestress_factor,
+            loads: vec![("live".into(), live)],
+            primary,
+        };
+    let options = StagedOptions {
+        stages: vec![
+            ConstructionStage {
+                id: "stress".into(),
+                time: 10.0,
+                add: vec![1, 2],
+                age: Some(10.0),
+                loads: vec![acts("dead")],
+                tendons: vec!["t".into()],
+                ..Default::default()
+            },
+            ConstructionStage {
+                id: "old".into(),
+                time: 5000.0,
+                ..Default::default()
+            },
+        ],
+        materials: vec![AgeingMaterial {
+            id: "c40".into(),
+            parts: vec![1, 2],
+            modulus: Some(AgeCurve::Exponential {
+                rate: 0.08,
+                reference: 28.0,
+                power: 0.5,
+            }),
+            creep: Some(CreepCoefficient::Terms(vec![CreepTerm {
+                factor: 4.0,
+                age_shift: 0.1,
+                age_power: 0.2,
+                delay: 500.0,
+                power: 1.0,
+                exponent: 0.3,
+            }])),
+            shrinkage: Some(AgeCurve::Growth {
+                value: -3.5e-4,
+                start: 5.0,
+                delay: 100.0,
+                power: 1.0,
+                exponent: 1.0,
+            }),
+            ageing_coefficient: None,
+        }],
+        tendons: vec![tendon],
+        combinations: vec![
+            combination("U", 1.2, 1.0, 1.6, false),
+            combination("S", 1.0, 1.0, 1.0, true),
+        ],
+        member_parts: Some(8),
+        changes: true,
+        ..Default::default()
+    };
+    (s, options)
+}
+
+#[test]
+fn combinations_of_a_stage_follow_statics() {
+    let (s, options) = beam();
+    // Moments of the ultimate combination, by statics of each span.
+    let results = s.staged_construction(&options).unwrap();
+    let member = |case: &CaseResults, id: u32, x: f64| {
+        let m = case.members.iter().find(|m| m.id == id).unwrap();
+        let near = |s: &&Station| (s.position - x).abs() < 1e-9;
+        m.stations.iter().find(near).unwrap().forces
+    };
+    let u = results.combination("U").unwrap();
+    let middle = member(u, 1, 0.5)[4];
+    let over = member(u, 1, 1.0)[4];
+    let q = 1.2 * 12e3 + 1.6 * 9e3;
+    // Without the primary part, only loads and a line of reactions are left.
+    near(middle.abs(), q * 100.0 / 8.0 - over.abs() / 2.0, 200.0);
+    let axial = member(u, 1, 0.5)[0];
+    near(axial, 0.0, 1.0);
+    let service = member(results.combination("S").unwrap(), 1, 0.5)[0];
+    let forces = results.tendon_forces("old", "t").unwrap();
+    assert!(service < -0.95 * forces[10] && service > -1.1 * forces[10]);
+    let first = results.tendon_forces("stress", "t").unwrap();
+    let share = (first[10] - forces[10]) / first[10];
+    assert!(share > 0.08 && share < 0.3, "{share}");
+    let staged = results.staged.as_ref().unwrap();
+    assert!(staged.tendons[0].elongation.unwrap() > 0.05);
+    let change = staged.stages[1].change.as_ref().unwrap();
+    let moved = |c: &CaseResults| c.nodes[2].displacements[0];
+    let cases = [
+        results.case("old").unwrap(),
+        results.case("stress").unwrap(),
+    ];
+    near(moved(change), moved(cases[0]) - moved(cases[1]), 1e-12);
+}
+
+#[test]
+fn mistakes_name_what_is_wrong() {
+    let (mut s, options) = beam();
+    let fails = |s: &Structure, options: &StagedOptions, text: &str| {
+        let fault = s.staged_construction(options).unwrap_err().to_string();
+        assert!(fault.contains(text), "{fault}");
+    };
+    let mut wrong = options.clone();
+    wrong.tendons[0].pieces[3].to = 17.0;
+    fails(&s, &wrong, "its last piece ends at 17 m");
+    let mut wrong = options.clone();
+    wrong.stages[0].loads[0].case = "wind".into();
+    fails(&s, &wrong, "case wind does not exist");
+    let mut wrong = options.clone();
+    wrong.stages[0].age = None;
+    fails(&s, &wrong, "needs the age");
+    let mut wrong = options.clone();
+    wrong.combinations[0].id = "old".into();
+    fails(&s, &wrong, "is repeated");
+    s.settlement(3, Dof::Uz, -0.01);
+    fails(&s, &options, "`settlements` of a stage");
+}

@@ -56,7 +56,7 @@ API pública:
 
 - `Structure`: el mismo documento escrito con funciones. `document()` lo devuelve;
   `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `harmonic()`,
-  `random_vibration()`, `moving_loads()`, `footfall()`, `p_delta()`, `buckling()`, `raft()`, `static_nonlinear()`, `pushover()` y
+  `random_vibration()`, `moving_loads()`, `footfall()`, `p_delta()`, `buckling()`, `raft()`, `staged_construction()`, `static_nonlinear()`, `pushover()` y
   `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
   caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
   `with_units(UnitSystem)` elige las unidades de los números y de `Results`; el
@@ -132,6 +132,9 @@ máquinas, por viento o ruido, por trenes de fuerzas y por pisadas, en los bloqu
 `raft` es `Experimental`: apoya losas de `model.shells` en un terreno por capas que solo empuja,
 resuelve cada combinación aparte y escribe `raft` en cada una; véase
 [ENG-ELM-015](../../provenance/ENG-ELM-015.md).
+`stagedConstruction` es `Experimental`: etapas de obra, fluencia, retracción, tendones y acortamiento
+de columnas. `cases` son las etapas, y `staged` lleva las fuerzas de los tendones; véase
+[ENG-ANL-019](../../provenance/ENG-ANL-019.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga

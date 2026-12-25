@@ -441,6 +441,7 @@ fn method_rows(e: &Execution) -> usize {
         Some(Analysis::Raft { options }) => {
             (case + options.0.shells.len()).saturating_mul(e.model.combinations.len())
         }
+        Some(Analysis::Staged { options }) => case.saturating_mul(options.0.cases()),
         Some(Analysis::Modal { options }) => modes(options.0.mode_count),
         // Each mode has one response per direction, and the envelopes have everything.
         Some(Analysis::Spectrum { options }) => {

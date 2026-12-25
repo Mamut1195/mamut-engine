@@ -35,7 +35,7 @@ results.combination("U").member(1).range("Mz")  # mínimo y máximo, N·m
 
 `Structure` arma `engine-input/1` y llama a `run`; `s.model(analysis)` devuelve ese
 documento. `modal`, `response_spectrum`, `time_history`, `harmonic`, `random_vibration`,
-`moving_loads`, `footfall`, `p_delta`, `buckling`, `raft`, `static_nonlinear` y `pushover` son atajos de
+`moving_loads`, `footfall`, `p_delta`, `buckling`, `raft`, `staged_construction`, `static_nonlinear` y `pushover` son atajos de
 `s.run(analysis)`, que admite cualquier entrada del esquema. Los resortes no lineales
 y Winkler se escriben hoy en el documento. En Rust, `engine_api::Structure` usa los
 mismos nombres, y las pruebas exigen que los dos den la misma huella.

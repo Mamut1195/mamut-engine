@@ -33,6 +33,7 @@ pub(crate) mod site_response;
 pub(crate) mod slopes;
 pub(crate) mod solids;
 mod spectrum_combinations;
+pub(crate) mod staged;
 pub(crate) mod static_linear;
 mod static_state;
 mod steel;
@@ -287,6 +288,7 @@ pub fn run_parsed(
                 object.remove("piles");
                 object.remove("pile_groups");
                 object.remove("solids");
+                object.remove("staged");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -1170,6 +1172,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::rafts::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::staged::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }
