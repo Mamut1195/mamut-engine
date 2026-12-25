@@ -87,6 +87,16 @@ r.pushover.performance.control_displacement      # y r.case("performance")
 
 Con `"combination": "srss"` empuja con cada modo y `r.envelopes[0]` los combina (MPA).
 
+Con un sismo en el tiempo, `nonlinear={}` deja que la misma estructura se dañe en cada instante:
+
+```python
+r = s.time_history(3, time_step=0.01, motions=[((1, 0, 0), registro)], damping=0.03, nodes=[23],
+                   static_loads=["G"], direct={"substeps": 2}, nonlinear={},
+                   dampers=[("d1", (2, 13), (0, 5, 3), 60.0, 0.4)])     # kN·(s/m)^0.4
+r.time_history.stopped                           # None si llega al final
+r.case("maximum").story("2").drift_x.peak
+```
+
 ### Pisos, fachadas, agua y tierra
 
 ```python

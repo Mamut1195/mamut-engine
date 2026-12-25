@@ -48,7 +48,7 @@ fn empty(n: usize) -> EResult<SparseMatrix> {
 }
 
 /// The stored triangle, or the one of a dense matrix.
-fn lower(matrix: &SymMatrix) -> EResult<SparseMatrix> {
+pub(super) fn lower(matrix: &SymMatrix) -> EResult<SparseMatrix> {
     if let Some(lower) = matrix.lower() {
         return Ok(lower.clone());
     }

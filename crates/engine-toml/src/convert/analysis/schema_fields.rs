@@ -2761,6 +2761,22 @@ const TIME_HISTORY_DIRECT: &[Field] = &[
     may("part_damping", Tables(PART_DAMPING)),
 ];
 
+const POWER_DAMPER: &[Field] = &[
+    need("id", Text),
+    need("node", Integer),
+    may("other_node", Integer),
+    need("direction", Numbers),
+    need("coefficient", Number),
+    may("exponent", Number),
+];
+
+const TIME_HISTORY_NONLINEAR: &[Field] = &[
+    need("tolerance", Number),
+    need("max_iterations", Integer),
+    may("second_order", Flag),
+    may("dampers", Tables(POWER_DAMPER)),
+];
+
 const MASSSOURCE: &[Field] = &[
     need("method", Text),
     need("case", Text),
@@ -2783,6 +2799,7 @@ pub(super) const TIME_HISTORY_OPTIONS: &[Field] = &[
     may("forces", Tables(TIME_FORCE)),
     may("initial", Table(INITIAL_MOTION)),
     may("direct", Table(TIME_HISTORY_DIRECT)),
+    may("nonlinear", Table(TIME_HISTORY_NONLINEAR)),
     need("history_nodes", Integers),
     may("history_members", Integers),
     may("static_loads", Tables(TERM)),

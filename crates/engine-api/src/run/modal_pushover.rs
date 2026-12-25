@@ -67,15 +67,7 @@ pub(super) fn envelope(
     }
     if let Some(mut forces) = part("stories")? {
         // Each vertical line has its own combined drift.
-        let read = |case: &Value| -> EResult<Vec<StoryResult>> {
-            let mut moved = BTreeMap::new();
-            for node in case["nodes"].as_array().into_iter().flatten() {
-                let u = std::array::from_fn(|i| node["displacements"][i].as_f64().unwrap_or(0.0));
-                moved.insert(node["id"].as_u64(), u);
-            }
-            cuts.stories
-                .drifts(|n| moved.get(&Some(u64::from(n.0))).copied())
-        };
+        let read = |case: &Value| drifts(case, cuts);
         let still = read(gravity)?;
         let all = modes.iter().map(read).collect::<EResult<Vec<_>>>()?;
         let mut stories = still.clone();
@@ -108,6 +100,17 @@ pub(super) fn envelope(
     }
     out["base_force"] = json!(base);
     Ok(out)
+}
+
+/// Drifts of every vertical line, from the displacements of a case.
+pub(super) fn drifts(case: &Value, cuts: &Cuts) -> EResult<Vec<StoryResult>> {
+    let mut moved = BTreeMap::new();
+    for node in case["nodes"].as_array().into_iter().flatten() {
+        let u = std::array::from_fn(|i| node["displacements"][i].as_f64().unwrap_or(0.0));
+        moved.insert(node["id"].as_u64(), u);
+    }
+    let read = |n: engine_core::NodeId| moved.get(&Some(u64::from(n.0))).copied();
+    cuts.stories.drifts(read)
 }
 
 /// Combines the numbers in the same place, except those that say where they are. Stations are

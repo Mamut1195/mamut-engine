@@ -187,7 +187,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | fibers | [[sections.<nombre>.patches]], [[...polygons]], [[...circles]] y [[...bars]] | R | Las listas forman fibers, con crushing_length, torsion y density en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" o "frame3d.fiber" y law = "". |
 | pushover_options | [analysis], pushover | R | Se aplana options; siete campos obligatorios y uno de lateral, [[analysis.lateral_cases]] o [analysis.lateral_pattern]. gravity, [[analysis.gravity]], puede omitirse y produce []. [analysis.performance] y [analysis.mass_source] son optativos. Sin combinaciones. |
 | p_delta_combinations_options | [analysis], pDeltaCombinations | R | Se aplana options; tolerance y max_iterations obligatorios y member_parts opcional. |
-| time_history_options | [analysis], timeHistory | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.motions]], [[analysis.functions]], [[analysis.forces]], [analysis.initial], [analysis.direct] y [[analysis.static_loads]]. |
+| time_history_options | [analysis], timeHistory | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.motions]], [[analysis.functions]], [[analysis.forces]], [analysis.initial], [analysis.direct], [analysis.nonlinear] y [[analysis.static_loads]]. |
 | harmonic_options | [analysis], harmonic | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.loads]] y, opcionales, [analysis.direct] y [[analysis.static_loads]]. |
 | random_vibration_options | [analysis], randomVibration | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.sources]] y [[analysis.correlations]], o [analysis.gusts] con [[analysis.gusts.points]]. |
 | moving_loads_options | [analysis], movingLoads | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.trains]], [[analysis.crossings]] y, opcionales, [[analysis.controls]] y dynamic. |
@@ -295,7 +295,7 @@ explícitamente los GDL. type y restrained juntos son error.
 
 En springs, nodes contiene uno o dos ids; con dos, son nudos distintos.
 kind = "spring.linear" exige k ≥ 0 y prohíbe law.
-kind = "spring.nonlinear" exige law, prohíbe k y requiere nonlinearStatic o pushover.
+kind = "spring.nonlinear" exige law, prohíbe k y requiere nonlinearStatic, pushover o timeHistory con nonlinear.
 direction y rotation son mutuamente excluyentes; direction tiene tres
 componentes y rotation es 3×3. La ley se interpreta directamente como
 fuerza/desplazamiento o momento/giro, sin transformación material.
@@ -316,7 +316,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, secondary_factor, combinations, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
 | nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
 | pushover | method, gravity, lateral, lateral_cases, lateral_pattern, control, targets, step, second_order, tolerance, max_iterations, states, mass_kind, mass_source, performance | control*, targets*, step*, second_order*, tolerance*, max_iterations*. |
-| timeHistory | method, mode_count, mass_kind, damping, mode_damping, rayleigh, time_step, steps, motions, functions, forces, initial, direct, history_nodes, history_members, static_loads, mass_source | mass_kind*, time_step*, history_nodes*. |
+| timeHistory | method, mode_count, mass_kind, damping, mode_damping, rayleigh, time_step, steps, motions, functions, forces, initial, direct, nonlinear, history_nodes, history_members, static_loads, mass_source | mass_kind*, time_step*, history_nodes*. |
 | harmonic | method, mode_count, mass_kind, damping, mode_damping, rayleigh, loss_factor, frequencies, loads, direct, history_nodes, history_members, static_loads, mass_source | mass_kind*, frequencies*, loads*. |
 | randomVibration | method, mode_count, mass_kind, damping, mode_damping, rayleigh, duration, sources, correlations, gusts, acceleration_weight, history_nodes, static_loads, mass_source | mode_count*, mass_kind*, duration*. |
 | movingLoads | method, line, direction, spacing, trains, crossings, controls, dynamic, history_nodes, static_loads, mass_source | line*, direction*, spacing*, trains*, crossings*. |

@@ -174,44 +174,14 @@ impl Pushover {
             .iter()
             .position(|dof| *dof == options.control)
             .ok_or_else(|| invalid("Pushover: the control DOF is not free."))?;
-        let mut gravity = vec![0.0; system.linear.dof_map().len()];
-        for (case, factor) in &options.gravity {
-            for (sum, value) in gravity
-                .iter_mut()
-                .zip(system.linear.global_force(case, *factor)?)
-            {
-                *sum += value;
-            }
-        }
-        finite(&gravity)?;
-        let mut lateral = options.forces.clone();
-        lateral.resize(gravity.len(), 0.0);
-        if options.forces.len() > gravity.len()
+        if options.forces.len() > system.linear.dof_map().len()
             || options.lateral.is_empty() && options.forces.is_empty()
         {
             return Err(invalid(
                 "Pushover: the lateral pattern needs a case, or one force per displacement.",
             ));
         }
-        for (case, factor) in &options.lateral {
-            for (sum, value) in lateral
-                .iter_mut()
-                .zip(system.linear.global_force(case, *factor)?)
-            {
-                *sum += value;
-            }
-        }
-        finite(&lateral)?;
-
-        let mut path = Path {
-            system,
-            options,
-            gravity,
-            lateral,
-            load_factor: 0.0,
-            before: None,
-            check,
-        };
+        let mut path = Path::new(system, options, check)?;
         let (_, iterations, failure) = path.advance(|part| Goal {
             part,
             control: None,
@@ -287,7 +257,65 @@ impl Pushover {
     }
 }
 
-impl<B: LinAlgBackend> Path<'_, B> {
+/// Applies some cases from the accepted state of `system`, halving where it needs to. The error
+/// is that of the iteration if they cannot be balanced.
+pub(crate) fn hold<B: LinAlgBackend>(
+    system: &mut NewtonSystem<B>,
+    cases: &[(CaseRef, Real)],
+    tolerance: Real,
+    max_iterations: u32,
+    check: &mut dyn FnMut() -> EResult<()>,
+) -> EResult<()> {
+    let options = PushoverOptions {
+        gravity: cases.to_vec(),
+        lateral: vec![],
+        forces: vec![],
+        control: DofIndex(0),
+        targets: vec![],
+        step: 1.0,
+        states: vec![],
+        tolerance,
+        max_iterations,
+    };
+    let mut path = Path::new(system, &options, check)?;
+    let still = |part| Goal {
+        part,
+        control: None,
+    };
+    let (_, _, failure) = path.advance(still)?;
+    failure.map_or(Ok(()), Err)
+}
+
+impl<'a, B: LinAlgBackend> Path<'a, B> {
+    fn new(
+        system: &'a mut NewtonSystem<B>,
+        options: &'a PushoverOptions,
+        check: &'a mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Self> {
+        let sum = |mut total: Vec<Real>, cases: &[(CaseRef, Real)]| -> EResult<Vec<Real>> {
+            total.resize(system.linear.dof_map().len(), 0.0);
+            for (case, factor) in cases {
+                let force = system.linear.global_force(case, *factor)?;
+                for (sum, value) in total.iter_mut().zip(force) {
+                    *sum += value;
+                }
+            }
+            finite(&total)?;
+            Ok(total)
+        };
+        let gravity = sum(vec![], &options.gravity)?;
+        let lateral = sum(options.forces.clone(), &options.lateral)?;
+        Ok(Self {
+            system,
+            options,
+            gravity,
+            lateral,
+            load_factor: 0.0,
+            before: None,
+            check,
+        })
+    }
+
     fn state(&self) -> PushoverState {
         PushoverState {
             load_factor: self.load_factor,

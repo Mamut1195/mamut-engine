@@ -3,6 +3,7 @@ use super::super::advanced::{
     added_modes, invalid, mass_kind, prepare_mass, reject_combinations, rows,
 };
 use super::*;
+use crate::analysis_input::TimeHistory;
 use crate::vibration::{modal_damping, mode_count};
 use engine_analysis::dynamics::direct_history::{
     DirectHistory, DirectHistoryOptions, DirectHistoryResults,
@@ -30,9 +31,44 @@ impl std::ops::Deref for Solved {
     }
 }
 
+/// Source of a vibration, its function, factor, and delay.
+pub(super) struct Term(Excitation, TimeFunction, f64, f64);
+
+impl Term {
+    pub fn history(&self) -> ExcitationHistory<'_> {
+        ExcitationHistory {
+            source: self.0.clone(),
+            function: &self.1,
+            scale: self.2,
+            delay: self.3,
+        }
+    }
+}
+
+/// The motions of the ground and then the forces.
+pub(super) fn excitations(o: &TimeHistory) -> EResult<Vec<Term>> {
+    let motions = o.motions.iter().map(|Object(m)| {
+        let function = TimeFunction::uniform(o.time_step, &m.accelerations)?;
+        Ok(Term(Excitation::Ground(m.direction), function, 1.0, 0.0))
+    });
+    let forces = o.forces.iter().map(|Object(f)| {
+        let source = Excitation::Case(CaseRef(f.case.clone()));
+        Ok(Term(source, o.function(&f.function)?, f.factor, f.delay))
+    });
+    motions.chain(forces).collect()
+}
+
 /// The cases of the analysis of ground motions, with one more `peakN` per global axis with
 /// forces on the ground.
 pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
+    let execution = context.execution;
+    reject_combinations(execution)?;
+    let Analysis::TimeHistory { options: Object(o) } = &execution.analyses[0] else {
+        return Err(invalid("Inconsistent analysis adapter"));
+    };
+    if let Some(Object(nonlinear)) = &o.nonlinear {
+        return super::nonlinear_history::execute(context, o, nonlinear);
+    }
     let MethodContext {
         execution,
         members,
@@ -46,10 +82,6 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         total,
         ..
     } = context;
-    reject_combinations(execution)?;
-    let Analysis::TimeHistory { options: Object(o) } = &execution.analyses[0] else {
-        return Err(invalid("Inconsistent analysis adapter"));
-    };
     let site = Site {
         execution,
         members,
@@ -64,24 +96,8 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     prepare_mass(execution, members, contributions, system, source, document)?;
     cancel.check()?;
 
-    let motions = o.motions.iter().map(|Object(m)| {
-        let function = TimeFunction::uniform(o.time_step, &m.accelerations)?;
-        Ok((Excitation::Ground(m.direction), function, 1.0, 0.0))
-    });
-    let forces = o.forces.iter().map(|Object(f)| {
-        let source = Excitation::Case(CaseRef(f.case.clone()));
-        Ok((source, o.function(&f.function)?, f.factor, f.delay))
-    });
-    let terms = motions.chain(forces).collect::<EResult<Vec<_>>>()?;
-    let excitations: Vec<_> = terms
-        .iter()
-        .map(|(source, function, scale, delay)| ExcitationHistory {
-            source: source.clone(),
-            function,
-            scale: *scale,
-            delay: *delay,
-        })
-        .collect();
+    let terms = excitations(o)?;
+    let excitations: Vec<_> = terms.iter().map(Term::history).collect();
     let initial = o.initial.as_ref().map(|i| i.0.build()).unwrap_or_default();
     let mut check = || check_cancel(cancel);
     let solved = match &o.direct {

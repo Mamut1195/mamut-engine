@@ -368,11 +368,11 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
         ));
     }
     let own = e.shell_sections.iter().find(|s| s.reinforced.is_some());
-    if let Some(section) = own.filter(|_| !matches!(method, "nonlinearStatic" | "pushover")) {
+    if let Some(section) = own.filter(|_| !e.nonlinear()) {
         return Err(EngineError::new(
             "ENG-E-0013",
             format!(
-                "Shell section {}: `reinforced` requires nonlinearStatic or pushover.",
+                "Shell section {}: `reinforced` requires nonlinearStatic, pushover, or timeHistory with nonlinear.",
                 section.id
             ),
         ));

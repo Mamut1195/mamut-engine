@@ -86,7 +86,9 @@ pub(crate) fn validate(e: &Execution, nonlinear: bool) -> EResult<()> {
                 return unsupported("Hinges are only for frame3d.euler_elastic and frame3d.fiber.");
             }
             if !nonlinear {
-                return unsupported("Hinges require nonlinearStatic or pushover.");
+                return unsupported(
+                    "Hinges require nonlinearStatic, pushover, or timeHistory with nonlinear.",
+                );
             }
             Ok(())
         };

@@ -132,15 +132,40 @@ pub(super) fn system(
     contributions: &[ElementContribution],
     cancel: &CancelToken,
 ) -> Result<NewtonSystem<Backend>, Failure> {
+    join(
+        linear(e, members, contributions)?,
+        e,
+        members,
+        shells,
+        cancel,
+    )
+}
+
+/// Everything but the variable elements.
+pub(super) fn linear(
+    e: &input::Execution,
+    members: &[Member],
+    contributions: &[ElementContribution],
+) -> Result<LinearSystem<Backend>, Failure> {
     // As `run` does for the linear system: a heated truss pushes its nodes.
     let model = temperature::model_for_system(&e.model, members, &e.temperature)?;
-    let linear = LinearSystem::from_model_with_diaphragms(
+    Ok(LinearSystem::from_model_with_diaphragms(
         Backend,
         &model,
         contributions,
         &e.prescribed,
         &e.diaphragms,
-    )?;
+    )?)
+}
+
+/// Adds the variable elements to the rest: the members and then the parts of the shells.
+pub(super) fn join(
+    linear: LinearSystem<Backend>,
+    e: &input::Execution,
+    members: &[Member],
+    shells: &[Built],
+    cancel: &CancelToken,
+) -> Result<NewtonSystem<Backend>, Failure> {
     let map = linear.dof_map();
     let mut elements = Vec::new();
     for m in members.iter().filter(|m| m.variable) {
@@ -178,36 +203,12 @@ pub(super) fn at_rest(
 ) -> Result<LinearSystem<Backend>, Failure> {
     let map = DofMap::new(&e.model.nodes)?;
     let mut all = contributions.to_vec();
-    let mut add = |location: Vec<DofIndex>, stiffness| {
-        all.push(ElementContribution {
-            location,
-            stiffness,
-            mass_lumped: None,
-            mass_consistent: None,
-            geometric: None,
-            loads: vec![],
-        });
-    };
     for m in members.iter().filter(|m| m.variable) {
-        let (coords, location) = place(&map, m)?;
-        let ctx = ElementCtx {
-            dim: m.dim,
-            coords: &coords,
-            params: &m.params,
-        };
-        let still = vec![0.0; location.len()];
-        let response = m
-            .element
-            .respond(&ctx, &still, &m.element.initial_state())?;
-        add(location, response.tangent);
+        all.push(at_rest_member(&map, m)?);
     }
     for shell in shells {
         for part in shell.variable_parts() {
-            let location = shell.location(&map)?;
-            let still = vec![0.0; location.len()];
-            let state = part.initial_state();
-            let response = shell.with_ctx(|ctx| part.respond(ctx, &still, &state))?;
-            add(location, response.tangent);
+            all.push(at_rest_part(&map, shell, part.as_ref())?);
         }
     }
     let mut system = LinearSystem::from_model_with_diaphragms(
@@ -221,8 +222,53 @@ pub(super) fn at_rest(
     Ok(system)
 }
 
+/// Stiffness at rest of every member, variable or not, and then of every shell.
+pub(super) fn rest_elements(
+    e: &input::Execution,
+    members: &[Member],
+    shells: &[Built],
+) -> EResult<Vec<ElementContribution>> {
+    let map = DofMap::new(&e.model.nodes)?;
+    let members = members.iter().map(|m| at_rest_member(&map, m));
+    // With concrete that cracks, `element` is the slab without cracks.
+    let shells = shells.iter().map(|s| at_rest_part(&map, s, s.element()));
+    members.chain(shells).collect()
+}
+
+fn at_rest_member(map: &DofMap, m: &Member) -> EResult<ElementContribution> {
+    let (coords, location) = place(map, m)?;
+    let ctx = ElementCtx {
+        dim: m.dim,
+        coords: &coords,
+        params: &m.params,
+    };
+    let still = vec![0.0; location.len()];
+    let state = m.element.initial_state();
+    let response = m.element.respond(&ctx, &still, &state)?;
+    Ok(resting(location, response.tangent))
+}
+
+fn at_rest_part(map: &DofMap, shell: &Built, part: &dyn Element) -> EResult<ElementContribution> {
+    let location = shell.location(map)?;
+    let still = vec![0.0; location.len()];
+    let state = part.initial_state();
+    let response = shell.with_ctx(|ctx| part.respond(ctx, &still, &state))?;
+    Ok(resting(location, response.tangent))
+}
+
+fn resting(location: Vec<DofIndex>, stiffness: engine_linalg::DMat) -> ElementContribution {
+    ElementContribution {
+        location,
+        stiffness,
+        mass_lumped: None,
+        mass_consistent: None,
+        geometric: None,
+        loads: vec![],
+    }
+}
+
 /// Coordinates and global indices of a member.
-fn place(map: &DofMap, m: &Member) -> EResult<(Vec<[f64; 3]>, Vec<DofIndex>)> {
+pub(super) fn place(map: &DofMap, m: &Member) -> EResult<(Vec<[f64; 3]>, Vec<DofIndex>)> {
     let mut coords = Vec::new();
     let mut location = Vec::new();
     for &id in &m.nodes {

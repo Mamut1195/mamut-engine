@@ -105,9 +105,9 @@ class InputShellRequired(TypedDict):
 
 class InputShell(InputShellRequired, total=False):
     """Elastic element of three or four nodes for walls and slabs, with membrane and bending. Every
-    analysis of members except nonlinearStatic and pushover. Its law is elastic with E and G; nu =
-    E/(2G) - 1. rho counts only for self_weight: mass comes from nodes or from load cases. Ids
-    share one sequence with members and springs."""
+    analysis of members except nonlinearStatic, pushover, and timeHistory with nonlinear. Its law
+    is elastic with E and G; nu = E/(2G) - 1. rho counts only for self_weight: mass comes from
+    nodes or from load cases. Ids share one sequence with members and springs."""
     # Constant thickness, m. Required, with law, unless there is a section.
     thickness: float
     law: str
@@ -198,8 +198,9 @@ class InputShell_reinforcedRequired(TypedDict):
 
 class InputShell_reinforced(InputShell_reinforcedRequired, total=False):
     """Concrete that cracks and crushes, centered on the nodes, with layers of bars that yield: for
-    walls and slabs up to damage. Only in nonlinearStatic and pushover, in shells of four nodes,
-    without temperature. Transverse shear is elastic, so it does not see punching."""
+    walls and slabs up to damage. Only in nonlinearStatic, pushover, and timeHistory with
+    nonlinear, in shells of four nodes, without temperature. Transverse shear is elastic, so it
+    does not see punching."""
     # Length of the zone that crushes with the strain ecu, m; by default, the thickness.
     crushing_length: float
     bars: list[InputShell_bars]
@@ -392,8 +393,8 @@ class InputMemberRequired(TypedDict):
 
 class InputMember(InputMemberRequired, total=False):
     # If absent: frame2d.euler_elastic for D2, frame3d.euler_elastic for D3. frame2d.fiber and
-    # frame3d.fiber take a section with fibers and run in nonlinearStatic and pushover. Unknown
-    # kind: Unsupported.
+    # frame3d.fiber take a section with fibers and run in nonlinearStatic, pushover, and timeHistory
+    # with nonlinear. Unknown kind: Unsupported.
     element: str
     orientation: list[float]
     # Local z moment in D2; local [T,My,Mz] in D3. Euler only.
@@ -408,7 +409,8 @@ class InputMember(InputMemberRequired, total=False):
     # Rigid arm at the second node, from the node to the end of the deformable part, m.
     offset_j: InputVector3
     # Id in hinges: plastic hinge at the start of the deformable part. frame3d.euler_elastic and
-    # frame3d.fiber only, in nonlinearStatic and pushover, and not beside a release at the same end.
+    # frame3d.fiber only, in nonlinearStatic, pushover, and timeHistory with nonlinear, and not
+    # beside a release at the same end.
     hinge_i: str
     # The same at its end.
     hinge_j: str
@@ -839,8 +841,9 @@ class InputSpringRequired(TypedDict):
 class InputSpring(InputSpringRequired, total=False):
     """One node to ground, two between distinct nodes; id shares the members namespace. One local DOF
     per spring. direction/rotation are mutually exclusive. spring.linear requires k without law;
-    spring.nonlinear requires law without k, and also requires the nonlinearStatic or pushover
-    method. The law is interpreted as F(δ) or M(θ), without material or geometry conversion."""
+    spring.nonlinear requires law without k, and also requires nonlinearStatic, pushover, or
+    timeHistory with nonlinear. The law is interpreted as F(δ) or M(θ), without material or
+    geometry conversion."""
     k: float
     law: str
     direction: list[float]
@@ -937,15 +940,15 @@ class InputTime_history_optionsRequired(TypedDict):
     history_nodes: list[InputId]
 
 class InputTime_history_options(InputTime_history_optionsRequired, total=False):
-    """Linear response to motions of the ground, forces, and an initial motion acting together; it
-    needs one of them. The first mode_count modes respond dynamically with one of damping, below 1
-    with motions alone, mode_damping, and rayleigh, integrated in closed form; the rest respond
-    statically. With direct, the whole matrices are integrated step by step instead, without
-    mode_count, damping, or mode_damping. time_step in s. steps is the number of instants with t =
-    0, that of the longest motion unless given; forces and an initial motion alone need it.
-    history_nodes lists the nodes whose motion is written in each step, and history_members the
-    members and springs whose end forces are. static_loads are cases, such as gravity, each one
-    with its factor: their linear response adds to every instant."""
+    """Response to motions of the ground, forces, and an initial motion acting together; it needs one
+    of them. It is linear unless nonlinear is given. The first mode_count modes respond
+    dynamically with one of damping, below 1 with motions alone, mode_damping, and rayleigh,
+    integrated in closed form; the rest respond statically. With direct, the whole matrices are
+    integrated step by step instead, without mode_count, damping, or mode_damping. time_step in s.
+    steps is the number of instants with t = 0, that of the longest motion unless given; forces
+    and an initial motion alone need it. history_nodes lists the nodes whose motion is written in
+    each step, and history_members the members and springs whose end forces are. static_loads are
+    cases, such as gravity, each one with its factor: their linear response adds to every instant."""
     mode_count: int
     damping: float
     # One ratio per requested mode.
@@ -957,6 +960,7 @@ class InputTime_history_options(InputTime_history_optionsRequired, total=False):
     forces: list[InputTime_force]
     initial: InputInitial_motion
     direct: InputTime_history_direct
+    nonlinear: InputTime_history_nonlinear
     history_members: list[InputId]
     static_loads: list[InputTerm]
     mass_source: InputMassSource
@@ -5293,6 +5297,33 @@ class InputHarmonic_direct(TypedDict, total=False):
     dampers: list[InputDamper]
     part_damping: list[InputPart_damping]
 
+class InputTime_history_nonlinearRequired(TypedDict):
+    tolerance: float
+    max_iterations: int
+
+class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=False):
+    """The members, springs, shells, and beds that are not linear yield, crack, or slide while the
+    structure moves, from the equilibrium with static_loads, which stay. It needs direct and no
+    initial. Each step ends when the greatest unbalanced force is tolerance times the greatest
+    force; one that does not in max_iterations is halved, up to 10 times, and then the response
+    ends there and stopped says why. Rayleigh damping takes the stiffness at rest. mode_count with
+    damping or mode_damping adds damping to the first modes at rest. second_order is that of
+    pushover, false unless given. dampers add to those of direct."""
+    second_order: bool
+    dampers: list[InputPower_damper]
+
+class InputPower_damperRequired(TypedDict):
+    id: str
+    node: InputId
+    direction: list[float]
+    coefficient: float
+
+class InputPower_damper(InputPower_damperRequired, total=False):
+    """Viscous damper as in damper, whose force is coefficient times the velocity to the exponent,
+    above 0 and 1 unless given: coefficient in N·(s/m)^exponent."""
+    other_node: InputId
+    exponent: float
+
 class InputHarmonic_optionsRequired(TypedDict):
     mass_kind: Literal['lumped', 'consistent']
     frequencies: list[float]
@@ -6685,11 +6716,17 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     base_shear is the elastic force on the ground, global X, Y, Z, N; dampers that reach it add
     theirs. cases has maximum and minimum, the extremes in time of each value, which are not
     simultaneous, and those of peaks, with the values that act together: one per motion and, with
-    forces or an initial motion, one per global axis. Everything includes static_loads."""
+    forces or an initial motion, one per global axis. Everything includes static_loads. iterations
+    and stopped are only of a nonlinear analysis: the iterations of all the steps, and why the
+    response ends before the last one, null if it does not. There strain is the work of the
+    elements, recoverable or not, from the equilibrium with static_loads, and input includes the
+    work of those loads."""
     damping_ratios: list[float]
     initial_energy: list[float | None]
     energy: list[list[float]]
     dampers: list[ResultDamper_history]
+    iterations: int
+    stopped: str | None
 
 class ResultStrength_point(TypedDict):
     """Point of the strength surface; force has the factor."""

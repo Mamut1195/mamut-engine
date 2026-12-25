@@ -446,6 +446,8 @@ warning y salida 1, y no cambian los resultados:
   métodos de vibración solo se mira con `static_loads`, y en `movingLoads` no se mira.
 - `API-W-STAGE-STOPPED`: una etapa de `solids` solo encontró equilibrio con la parte `reached` de su
   cambio de carga. Sus resultados son los de esa parte, y las etapas que siguen desde ella no tienen.
+- `API-W-HISTORY-STOPPED`: la respuesta de `timeHistory` con `nonlinear` acaba antes del último
+  instante, porque un paso no encontró equilibrio ni dividido 1024 veces. Lo anterior es válido.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un
@@ -713,7 +715,9 @@ Acelerogramas, con `options.allow_experimental = true`:
 láminas, no simultáneos. `time_history` trae periodos, masa representada, cortante
 basal e historia de `history_nodes`. Véase `provenance/ENG-ANL-009.md`. También acepta casos
 multiplicados por funciones del tiempo (`functions` y `forces`), un estado inicial (`initial`) y la
-integración directa (`direct`); véase `provenance/ENG-ANL-015.md`.
+integración directa (`direct`); véase `provenance/ENG-ANL-015.md`. Con `nonlinear`, las fibras, rótulas,
+resortes, láminas y apoyos que no son lineales trabajan en cada instante; en Rust, `NonlinearHistory` en
+`TimeHistoryOptions::nonlinear`. Véase `provenance/ENG-ANL-017.md`.
 
 Empuje lateral con control de desplazamiento, también con `allow_experimental = true`:
 

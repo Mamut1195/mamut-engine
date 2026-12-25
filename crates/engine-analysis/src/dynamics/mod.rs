@@ -5,6 +5,7 @@
 //! | --- | --- |
 //! | [`modal_history`] | Forces and ground motion in time, by modes, exact in each interval |
 //! | [`direct_history`] | The same with Newmark or HHT-α on the whole matrices |
+//! | [`nonlinear_history`] | The same where the elements yield, crack, or slide |
 //! | [`harmonic`] | Steady vibration and frequency sweeps, by modes and direct |
 //! | [`random`] | Stationary random vibration: RMS and expected peaks |
 //! | [`wind`] | Spectral density of the gusts on several points |
@@ -14,7 +15,7 @@
 //! | [`comfort`] | Measures of a history of accelerations |
 //! | [`fatigue`] | Rainflow counting and Miner's sum |
 //!
-//! All the structures are linear. A response is a sum of static patterns `K u = f`, each one
+//! Except in [`nonlinear_history`], the structures are linear. A response is a sum of static patterns `K u = f`, each one
 //! with its coefficient: the patterns are recovered once by [`crate::superposition`] and the
 //! whole model is available in every instant or frequency. **Forces are elastic**: those of
 //! the members and supports are `K u`, plus the loads of the case. The forces of the
@@ -34,6 +35,7 @@ pub mod harmonic;
 pub mod history;
 pub mod modal_history;
 pub mod moving;
+pub mod nonlinear_history;
 pub mod random;
 pub mod response_spectrum;
 pub mod wind;

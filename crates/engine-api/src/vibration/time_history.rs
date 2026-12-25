@@ -1,8 +1,8 @@
 //! What `timeHistory` adds to ground motions from rest by modes: forces in time, an initial
 //! motion, other damping, and the direct integration.
 use super::{
-    check_case, check_dampers, check_ids, check_members, check_nodes, check_parts, invalid,
-    modal_damping, mode_count, Damper, PartDamping,
+    check_case, check_dampers, check_ids, check_members, check_nodes, check_parts, check_places,
+    invalid, modal_damping, mode_count, Damper, PartDamping,
 };
 use crate::analysis_input::{CaseFactor, TimeHistory};
 use crate::extensions::optional;
@@ -11,7 +11,7 @@ use engine_analysis::dynamics::direct_history::StepRule;
 use engine_analysis::dynamics::excitation::TimeFunction;
 use engine_analysis::dynamics::history::InitialMotion;
 use engine_contracts::CaseRef;
-use engine_core::{Dof, EResult, NodeId};
+use engine_core::{Dof, EResult, EngineError, NodeId};
 use serde::Deserialize;
 
 /// Straight segments between points `[t, value]`, and zero outside them.
@@ -103,6 +103,53 @@ impl Direct {
     }
 }
 
+/// The elements can yield, crack, or slide.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Nonlinear {
+    pub tolerance: f64,
+    pub max_iterations: u32,
+    #[serde(default)]
+    pub second_order: bool,
+    #[serde(default)]
+    pub dampers: Vec<Object<Damper>>,
+}
+
+impl Nonlinear {
+    fn validate(&self, e: &Execution, o: &TimeHistory) -> EResult<()> {
+        let most = crate::MAX_JSON_ARRAY_ITEMS;
+        if !(self.tolerance.is_finite() && self.tolerance > 0.0)
+            || !(1..=most).contains(&(self.max_iterations as usize))
+        {
+            return Err(invalid(format!(
+                "timeHistory: `nonlinear` needs a positive `tolerance` and `max_iterations` from 1 to {most}."
+            )));
+        }
+        if o.initial.is_some() {
+            return Err(invalid(
+                "timeHistory: with `nonlinear` the structure starts from rest, with `static_loads` acting; leave out `initial`.",
+            ));
+        }
+        if e.temperature.iter().any(|case| !case.is_empty()) {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "timeHistory: `nonlinear` does not support temperature.",
+            ));
+        }
+        crate::run::pushover::check_second_order(e, "timeHistory")?;
+        let linear = o.direct.iter().flat_map(|d| &d.0.dampers);
+        check_ids("dampers", linear.chain(&self.dampers).map(|d| &d.0.id))?;
+        check_places(e, self.dampers.iter().map(|d| &d.0))?;
+        let mut exponents = self.dampers.iter().filter_map(|d| d.0.exponent);
+        if exponents.any(|x| !(x.is_finite() && x > 0.0)) {
+            return Err(invalid(
+                "timeHistory: the `exponent` of a damper must be positive.",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl TimeHistory {
     /// Whether it asks for more than ground motions from rest by modes with one damping
     /// ratio, which has its own solution.
@@ -114,6 +161,7 @@ impl TimeHistory {
             || self.mode_damping.is_some()
             || self.rayleigh.is_some()
             || self.direct.is_some()
+            || self.nonlinear.is_some()
     }
 
     pub fn step_count(&self) -> usize {
@@ -175,13 +223,22 @@ pub(super) fn validate(e: &Execution, o: &TimeHistory) -> EResult<()> {
     }
     check_nodes(e, "history_nodes", &o.history_nodes)?;
     check_members(e, "history_members", &o.history_members)?;
+    if let Some(Object(nonlinear)) = &o.nonlinear {
+        if o.direct.is_none() {
+            return Err(invalid("timeHistory: `nonlinear` needs `direct`."));
+        }
+        nonlinear.validate(e, o)?;
+    }
     match &o.direct {
         None => {
             mode_count(o.mode_count)?;
             modal_damping(o.damping, o.mode_damping.as_ref(), o.rayleigh.as_ref())?;
         }
         Some(Object(direct)) => {
-            if o.mode_count.is_some() || o.damping.is_some() || o.mode_damping.is_some() {
+            if o.nonlinear.is_some() && o.mode_count.is_some() {
+                mode_count(o.mode_count)?;
+                modal_damping(o.damping, o.mode_damping.as_ref(), None)?;
+            } else if o.mode_count.is_some() || o.damping.is_some() || o.mode_damping.is_some() {
                 return Err(invalid(
                     "timeHistory: `direct` has no modes; its damping is `rayleigh`, `dampers`, and `part_damping`, without `mode_count`, `damping`, or `mode_damping`.",
                 ));

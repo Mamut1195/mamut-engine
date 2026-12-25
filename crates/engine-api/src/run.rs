@@ -585,10 +585,10 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
     let model = &execution.model;
     let mut divider = divide::Divider::new(model, parts);
     let map = DofMap::new(&model.nodes)?;
-    let second_order = matches!(
-        execution.analyses.first(),
-        Some(Analysis::Pushover { options }) if options.0.second_order
-    );
+    let second_order = execution
+        .analyses
+        .first()
+        .is_some_and(Analysis::second_order);
     let dimensions: BTreeMap<_, _> = model.nodes.iter().map(|n| (n.id, n.dim)).collect();
     // Loads of each member by case, in input order.
     let mut span_loads: Vec<BTreeMap<engine_core::MemberId, Vec<engine_contracts::MemberLoad>>> =
@@ -984,6 +984,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-CONNECTION-STIFFNESS" => Some("The stiffness of a semi_rigid end of connection_design is not that of its joint under these forces, because the search ended before, or the joint turns more than it can. change says how far the last two values were, relative to the stiffness. Give more max_iterations, or a stronger joint: near its strength, a joint only turns as much as the rest of the structure lets it."),
         "API-W-COMBINED-PRESCRIBED" => Some("Follow-up #85: prescribed displacements in a combination are the sum of factor·δ, including a single weighted settlement. Check the explicit factor; multiple nonzero settlement cases are rejected."),
         "API-W-DIAPHRAGM-RECOVERY" => Some("Follow-up #84: recovery with diaphragms lacks domain test coverage. Check equilibrium and results before using them."),
+        "API-W-HISTORY-STOPPED" => Some("The response in time of a nonlinear structure ends before its last instant because a step found no equilibrium, even divided 1024 times. The results up to there are valid. It is usually the collapse of the structure; otherwise, give more substeps or max_iterations, or hardening to what yields."),
         "API-W-INPUT-SCALE" => Some("A material or a section has a value that no structure has, almost always because of its units: E below 1e9 Pa, rho above 22600 kg/m³, an inertia too large for the size of the model, or, with self_weight, no density or a gravity that is not an acceleration. With pressure_loads, also a unit weight below 1000 N/m³, lighter than any liquid. The input is SI: N, m, Pa, and kg. The results are those of the values received."),
         "API-W-LARGE-DISPLACEMENT" => Some("A node moves more than the size of the whole model, so a linear analysis does not describe it. Check the units of E, inertias, and loads, which are Pa, m⁴, and N, and then the supports."),
         "API-W-MASS-PROJECTION" => Some("#86: load-to-mass conversion rejects any negative projection, without tolerance; gravity not aligned with the axes may cause rejection due to rounding."),

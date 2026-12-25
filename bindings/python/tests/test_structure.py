@@ -1133,6 +1133,32 @@ class ConcreteDesign(unittest.TestCase):
         self.close(curve.damage(cycles), 1e-6, 1e-9)
         self.close(vibration.equivalent_range(cycles, slope=3), 100.0, 1e-9)
 
+    def test_nonlinear_history(self):
+        """Una columna con una rótula abajo, sacudida hasta que fluye: V = M/L."""
+        shake = [6 * math.sin(0.3 * i) for i in range(60)]
+        for units, newton in (("SI", 1.0), ("kN-m", 1e-3)):
+            s = engine.Structure(dim=3, units=units)
+            s.node(1, (0, 0, 0))
+            s.node(2, (0, 0, 4))
+            s.fixed(1)
+            s.material("m", E=2e11 * newton, G=8e10 * newton)
+            s.section("s", A=1e-2, J=1e-5, Iy=1e-4, Iz=1e-4)
+            s.hinge("h", [(0, (9e4 * newton,) * 2, (9e4 * newton,) * 2)], exponent=2,
+                    curve_y=[(0, 1)], curve_z=[(0, 1)], repeated=0)
+            s.member(1, (1, 2), "s", "m", hinge_i="h")
+            s.mass(2, ux=2e4 * newton, uy=2e4 * newton, uz=2e4 * newton)
+            s.allow_experimental()
+            found = s.time_history(1, time_step=0.02, motions=[((1, 0, 0), shake)], damping=0.02,
+                                   nodes=[2], direct={}, nonlinear={},
+                                   dampers=[("d", (2,), (1, 0, 0), 2e3 * newton, 0.5)])
+            history = found.time_history
+            assert history and history.stopped is None
+            self.assertGreater(history.iterations, 60)
+            top = max(abs(row[0]) for row in history.base_shear)
+            self.close(top, 9e4 * newton / 4, 1e-6)
+            for force, row in zip(history.dampers["d"], history.node(2).velocities):
+                self.close(abs(force), 2e3 * newton * math.sqrt(abs(row[0])), 2.0 * newton)
+
     def test_toml(self):
         s = engine.Structure(dim=2)
         s.node(1, (0, 0))

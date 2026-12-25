@@ -471,6 +471,12 @@ pub(crate) struct Execution {
 }
 
 impl Execution {
+    /// Whether the analysis lets the elements yield, crack, or slide.
+    pub fn nonlinear(&self) -> bool {
+        let analysis = self.analyses.first();
+        analysis.is_some_and(crate::analysis_input::Analysis::nonlinear)
+    }
+
     /// Whether the model has any part, case, or combination; some methods need none.
     pub fn has_structure(&self) -> bool {
         let m = &self.model;

@@ -82,6 +82,14 @@
       "messageKey": "errors.API-W-GROUND-TENSION"
     },
     {
+      "id": "API-W-HISTORY-STOPPED",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "The response in time ends before its last instant.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-HISTORY-STOPPED"
+    },
+    {
       "id": "API-W-INPUT-SCALE",
       "exitCode": 1,
       "outcome": "warning",

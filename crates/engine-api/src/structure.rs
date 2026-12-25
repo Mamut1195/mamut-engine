@@ -16,8 +16,9 @@ pub use raft::{Consolidation, GroundLayer, RaftOptions};
 pub use vibration::{
     Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration, Excitation,
     FootfallOptions, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion,
-    LocalDamping, MovingLoadsOptions, PartDamping, RandomCorrelation, RandomSource,
-    RandomVibrationOptions, Rayleigh, StepHarmonic, StepImpulse, StepRule, TimeForce, Train, Walk,
+    LocalDamping, MovingLoadsOptions, NonlinearHistory, PartDamping, PowerDamper,
+    RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh, StepHarmonic, StepImpulse,
+    StepRule, TimeForce, Train, Walk,
 };
 
 const TRANSLATIONS: [Dof; 3] = [Dof::Ux, Dof::Uy, Dof::Uz];
@@ -198,6 +199,10 @@ pub struct TimeHistoryOptions {
     pub initial: Option<InitialMotion>,
     /// Integrates the whole matrices step by step instead of the modes.
     pub direct: Option<DirectIntegration>,
+    /// Lets the elements that can yield, crack, or slide do it, from the equilibrium with
+    /// `static_loads`. It needs `direct`, where `modes` with their damping, if there are any,
+    /// add to the rest of the damping.
+    pub nonlinear: Option<NonlinearHistory>,
     /// Cases, such as gravity, and factors whose linear response adds in every instant.
     pub static_loads: Vec<(String, f64)>,
     /// Nodes whose motion is given in each step.
@@ -565,7 +570,7 @@ pub struct MemberOptions<'a>(&'a mut Value, UnitSystem);
 
 impl MemberOptions<'_> {
     /// Plastic hinges at both ends, by the id given to [`Structure::hinge`]. Only in space, for
-    /// [`Structure::pushover`] and `nonlinearStatic`.
+    /// [`Structure::pushover`], `nonlinearStatic`, and [`TimeHistoryOptions::nonlinear`].
     pub fn hinges(self, i: Option<&str>, j: Option<&str>) -> Self {
         let mut options = self;
         for (key, id) in [("hinge_i", i), ("hinge_j", j)] {
@@ -1983,7 +1988,8 @@ impl Structure {
         let mut fields = json!({"mass_kind": "lumped",
             "time_step": options.time_step, "motions": motions, "static_loads": static_loads,
             "history_nodes": options.nodes, "history_members": options.members});
-        let modes = options.direct.is_none().then_some(options.modes);
+        let damped = options.nonlinear.is_some() && options.modes > 0;
+        let modes = (options.direct.is_none() || damped).then_some(options.modes);
         vibration::damping(
             &mut fields,
             modes,

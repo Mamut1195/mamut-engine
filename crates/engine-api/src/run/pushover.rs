@@ -282,6 +282,14 @@ pub(crate) fn validate(e: &input::Execution, o: &analysis_input::Pushover) -> ER
             "Pushover: combinations and temperature are not supported.",
         ));
     }
+    check_second_order(e, "Pushover")
+}
+
+/// Whether all that carries axial force does it in the deformed shape, if the method asks.
+pub(crate) fn check_second_order(e: &input::Execution, method: &str) -> EResult<()> {
+    if !e.analyses.first().is_some_and(Analysis::second_order) {
+        return Ok(());
+    }
     // An elastic bar would leave its own axial load out of the overturning.
     let space = |m: &engine_model::Member| {
         let node = e.model.nodes.iter().find(|n| n.id == m.nodes[0]);
@@ -292,16 +300,16 @@ pub(crate) fn validate(e: &input::Execution, o: &analysis_input::Pushover) -> ER
         "" => space(m),
         kind => crate::fibers::is(kind) || kind == "frame3d.euler_elastic",
     };
-    if o.second_order && !e.shells.is_empty() {
+    if !e.shells.is_empty() {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Pushover: second_order does not include the axial force of the shells; model the walls as fiber members, or leave it out.",
+            format!("{method}: second_order does not include the axial force of the shells; model the walls as fiber members, or leave it out."),
         ));
     }
-    if o.second_order && members.any(|(m, b)| !bends(&b.kind, m)) {
+    if members.any(|(m, b)| !bends(&b.kind, m)) {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Pushover: second_order needs every member to be frame2d.fiber, frame3d.fiber, or frame3d.euler_elastic; in the plane, use fibers with a law of kind elastic for the elastic ones.",
+            format!("{method}: second_order needs every member to be frame2d.fiber, frame3d.fiber, or frame3d.euler_elastic; in the plane, use fibers with a law of kind elastic for the elastic ones."),
         ));
     }
     Ok(())

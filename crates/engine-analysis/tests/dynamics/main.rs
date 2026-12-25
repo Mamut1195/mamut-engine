@@ -6,6 +6,7 @@ mod support;
 mod harmonic;
 mod history;
 mod moving;
+mod nonlinear;
 mod people;
 mod random;
 mod records;

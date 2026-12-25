@@ -529,8 +529,7 @@ fn end_springs(e: &Execution, member: &engine_model::Member, beam: &Beam) -> ERe
 }
 
 pub(crate) fn validate(e: &Execution) -> EResult<()> {
-    let method = e.methods.first().copied().unwrap_or("");
-    let nonlinear = matches!(method, "nonlinearStatic" | "pushover");
+    let nonlinear = e.nonlinear();
     if elements(e) > crate::MAX_MEMBERS {
         return Err(invalid(&format!(
             "Maximum of {} members, springs, and shells in total.",
@@ -556,7 +555,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         if s.kind == "spring.nonlinear" && !nonlinear {
             return Err(EngineError::new(
                 "ENG-E-0013",
-                "spring.nonlinear requires nonlinearStatic or pushover.",
+                "spring.nonlinear requires nonlinearStatic, pushover, or timeHistory with nonlinear.",
             ));
         }
         s.build(e).map_err(|mut error| {
@@ -602,7 +601,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             if !nonlinear {
                 return Err(EngineError::new(
                     "ENG-E-0013",
-                    format!("{} requires nonlinearStatic or pushover.", beam.kind),
+                    format!(
+                        "{} requires nonlinearStatic, pushover, or timeHistory with nonlinear.",
+                        beam.kind
+                    ),
                 ));
             }
         } else if let Some(law) = e.laws.iter().find(|l| l.name == member.law) {

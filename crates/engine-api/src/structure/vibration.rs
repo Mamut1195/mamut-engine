@@ -1,6 +1,7 @@
 //! Vibration: what the analyses in time share with the steady ones.
 use super::*;
 use crate::Force;
+use engine_core::math;
 
 /// Damping proportional to mass and stiffness. A mode between two frequencies with the same
 /// ratio has less, and one outside has more.
@@ -80,6 +81,39 @@ pub struct DirectIntegration {
     pub substeps: usize,
     /// Damping besides that of Rayleigh.
     pub damping: LocalDamping,
+}
+
+/// Damper whose force is `coefficient · |v|^exponent`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PowerDamper {
+    /// Its coefficient is a force by (time/length)^exponent.
+    pub damper: Damper,
+    /// Above zero; 1 is a linear damper.
+    pub exponent: f64,
+}
+
+/// Structure that yields, cracks, or slides while it moves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NonlinearHistory {
+    /// Greatest unbalanced force over the greatest force.
+    pub tolerance: f64,
+    /// Iterations before a step is halved.
+    pub max_iterations: usize,
+    /// Axial forces act on the deformed shape, as in [`PushoverOptions::second_order`].
+    pub second_order: bool,
+    /// Besides those of [`DirectIntegration::damping`].
+    pub dampers: Vec<PowerDamper>,
+}
+
+impl Default for NonlinearHistory {
+    fn default() -> Self {
+        Self {
+            tolerance: 1e-8,
+            max_iterations: 30,
+            second_order: false,
+            dampers: vec![],
+        }
+    }
 }
 
 /// Loads of a case that change in time.
@@ -417,17 +451,24 @@ pub(super) fn damping(
 }
 
 impl Structure {
+    fn damper(&self, d: &Damper, exponent: f64) -> Value {
+        let [force, length] =
+            [Dimension::FORCE, Dimension::LENGTH].map(|d| self.units.unit(d).to_si(1.0));
+        let unit = force / math::powf(length, exponent);
+        let mut damper = json!({"id": d.id, "node": d.node, "direction": d.direction,
+            "coefficient": unit * d.coefficient});
+        if let Some(other) = d.other_node {
+            damper["other_node"] = json!(other);
+        }
+        if exponent != 1.0 {
+            damper["exponent"] = json!(exponent);
+        }
+        damper
+    }
+
     fn local_damping(&self, options: &mut Value, local: &LocalDamping) {
-        let unit = self.units.unit(Dimension::FORCE_PER_LENGTH);
-        let dampers = local.dampers.iter().map(|d| {
-            let mut damper = json!({"id": d.id, "node": d.node, "direction": d.direction,
-                "coefficient": unit.to_si(d.coefficient)});
-            if let Some(other) = d.other_node {
-                damper["other_node"] = json!(other);
-            }
-            damper
-        });
-        options["dampers"] = dampers.collect();
+        let dampers = local.dampers.iter();
+        options["dampers"] = dampers.map(|d| self.damper(d, 1.0)).collect();
         let parts = local.parts.iter().map(|p| {
             let mut part = json!({"members": p.members, "shells": p.shells});
             for (key, value) in [("stiffness", p.stiffness), ("loss_factor", p.loss_factor)] {
@@ -494,6 +535,15 @@ impl Structure {
             fields["substeps"] = json!(direct.substeps.max(1));
             self.local_damping(&mut fields, &direct.damping);
             value["direct"] = fields;
+        }
+        if let Some(nonlinear) = &options.nonlinear {
+            let dampers = nonlinear.dampers.iter();
+            let dampers: Vec<_> = dampers
+                .map(|d| self.damper(&d.damper, d.exponent))
+                .collect();
+            value["nonlinear"] = json!({"tolerance": nonlinear.tolerance,
+                "max_iterations": nonlinear.max_iterations,
+                "second_order": nonlinear.second_order, "dampers": dampers});
         }
     }
 

@@ -179,7 +179,7 @@ pub struct NewtonSystem<B> {
     elements: Vec<NewtonElement>,
     pub(crate) accepted_states: Vec<Vec<Real>>,
     accepted_factor: Option<Real>,
-    plan: TangentPlan,
+    pub(crate) plan: TangentPlan,
 }
 
 pub(crate) struct Evaluation {

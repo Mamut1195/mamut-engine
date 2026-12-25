@@ -6,15 +6,18 @@ use crate::input::Object;
 use crate::vibration::{Damper, PartDamping, RayleighInput};
 use engine_analysis::dynamics::complex::Complex;
 use engine_analysis::dynamics::damping::{DampingBlock, Dashpot, StructuralDamping};
+use engine_analysis::dynamics::nonlinear_history::PowerDashpot;
 use engine_analysis::static_state::StaticState;
 use engine_analysis::superposition::ModelParts;
 use engine_core::{EResult, MemberId, NodeId};
 use engine_linalg::DMat;
 use std::collections::BTreeMap;
 
+mod extremes;
 pub(crate) mod footfall;
 pub(crate) mod harmonic;
 pub(crate) mod moving_loads;
+mod nonlinear_history;
 pub(crate) mod random_vibration;
 pub(crate) mod time_history;
 
@@ -105,12 +108,7 @@ impl Site<'_> {
         dampers: &[Object<Damper>],
         parts: &[Object<PartDamping>],
     ) -> EResult<(StructuralDamping, Vec<DampingBlock>)> {
-        let dashpots = dampers.iter().map(|Object(d)| Dashpot {
-            node: NodeId(d.node),
-            other: d.other_node.map(NodeId),
-            direction: d.direction,
-            coefficient: d.coefficient,
-        });
+        let dashpots = dampers.iter().map(|d| d.0.dashpot());
         let mut damping = StructuralDamping {
             rayleigh: rayleigh.map_or(Ok(Default::default()), |r| r.0.build())?,
             dashpots: dashpots.collect(),
@@ -123,8 +121,8 @@ impl Site<'_> {
             // The contributions are those of the members and then those of the shells.
             let elements = members.chain(shells).zip(self.contributions);
             for (_, element) in elements.filter(|((chosen, id), _)| chosen.contains(id)) {
+                let stiffness = &element.stiffness;
                 let scaled = |factor: f64| {
-                    let stiffness = &element.stiffness;
                     let values = stiffness.values().iter().map(|k| factor * k).collect();
                     Ok(DampingBlock {
                         location: element.location.clone(),
@@ -140,6 +138,24 @@ impl Site<'_> {
             }
         }
         Ok((damping, hysteretic))
+    }
+}
+
+impl Damper {
+    fn dashpot(&self) -> Dashpot {
+        Dashpot {
+            node: NodeId(self.node),
+            other: self.other_node.map(NodeId),
+            direction: self.direction,
+            coefficient: self.coefficient,
+        }
+    }
+
+    fn power(&self) -> PowerDashpot {
+        PowerDashpot {
+            dashpot: self.dashpot(),
+            exponent: self.exponent.unwrap_or(1.0),
+        }
     }
 }
 

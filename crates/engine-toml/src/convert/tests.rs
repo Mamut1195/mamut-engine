@@ -2321,6 +2321,17 @@ fn pushover_of_a_building_round_trips() {
 }
 
 #[test]
+fn nonlinear_history_round_trip() {
+    let source = include_str!("../../../engine-api/fixtures/input/valid/nonlinear-history.json");
+    let toml = json_to_toml(source).unwrap();
+    let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
+    let options = &second["analyses"][0]["options"];
+    assert_eq!(options["nonlinear"]["max_iterations"], 25);
+    assert_eq!(options["nonlinear"]["dampers"][0]["exponent"], 0.4);
+    assert_eq!(options["direct"]["alpha"], -0.05);
+}
+
+#[test]
 fn reinforced_shells_round_trip() {
     let source = include_str!("../../../engine-api/fixtures/input/valid/pushover-wall.json");
     let toml = json_to_toml(source).unwrap();

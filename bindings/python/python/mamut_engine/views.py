@@ -1052,6 +1052,16 @@ class TimeHistory(_View[ResultTime_history_result]):
                 for damper in self.data.get("dampers", [])}
 
     @property
+    def iterations(self) -> int:
+        """Iteraciones de todos los pasos; solo con nonlinear."""
+        return self.data.get("iterations", 0)
+
+    @property
+    def stopped(self) -> str | None:
+        """Por qué una respuesta no lineal acaba antes del último paso; None si llega."""
+        return self.data.get("stopped")
+
+    @property
     def nodes(self) -> list[NodeHistory]:
         """Los nudos pedidos."""
         return [NodeHistory(node, self._scale) for node in self.data["nodes"]]

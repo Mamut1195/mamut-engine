@@ -332,8 +332,8 @@ Nonlinear laws connect only to `spring.nonlinear` and to the fibers of a section
 Linear springs are supported in every analysis of members. They have no mass and no
 geometric stiffness: the distance between their nodes adds no second-order moment.
 Dynamic analyses need the translations along the studied directions in every node, also
-in one that only holds springs. Nonlinear springs require `nonlinearStatic` or `pushover`; other
-analyses return `ENG-E-0013`. Output identities appear in
+in one that only holds springs. Nonlinear springs require `nonlinearStatic`, `pushover`, or
+`timeHistory` with `nonlinear`; other analyses return `ENG-E-0013`. Output identities appear in
 `members`: empty `section`, law reference if present and `end_dofs` with the
 recovery labels. For a grounded spring the moving end is called `j`. Python tables
 group springs by kind and labels to preserve their widths and units.
@@ -369,7 +369,7 @@ stretches the face of the +z normal: a slab with z up and a downward load has ne
 moments at midspan. Corner values of neighboring elements differ; the difference shrinks
 with the mesh.
 
-Every analysis of members accepts shells. In `pushover` and `nonlinearStatic` they stay elastic
+Every analysis of members accepts shells. In `pushover`, `nonlinearStatic`, and `timeHistory` with `nonlinear` they stay elastic
 beside the nonlinear members, unless their section is `reinforced` ([below](#7615-walls-and-slabs-up-to-damage)), and `second_order` of `pushover` rejects them. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Triangles are for irregular
 plans, openings, and changes of mesh size; they mix with quadrilaterals that share their nodes
 ([ENG-ELM-012](../provenance/ENG-ELM-012.md)). Along a free edge with torsion use quadrilaterals:
@@ -702,8 +702,8 @@ A member with `"element": "frame2d.fiber"` and `"law": ""` takes its laws from t
 ```
 
 Local y is measured from the member axis. The bars add to the patches: the concrete they
-displace is not removed. These members run in `nonlinearStatic` and `pushover`,
-and each result has `sections`: strain at the axis, curvature, axial force,
+displace is not removed. These members run in `nonlinearStatic`, `pushover`, and
+`timeHistory` with `nonlinear` ([below](#7612-vibration-wind-moving-loads-and-steps)), and each result has `sections`: strain at the axis, curvature, axial force,
 moment, and the least and greatest strain of each law at seven points. One member per
 beam or column is enough: the strength does not depend on the mesh. With `second_order` it
 includes the moment of the axial force on its own deflection, so it needs no `member_parts`.
@@ -2269,7 +2269,7 @@ as that of a positive lateral force above its head.
 
 ### 7.6.12. Vibration, wind, moving loads, and steps
 
-Five methods make a linear structure vibrate. All are `Experimental`: they need
+Five methods make a structure vibrate, linear unless `timeHistory` has `nonlinear`. All are `Experimental`: they need
 `allow_experimental`. The damping is `damping`, one ratio for every mode, `mode_damping`, one per
 mode, or `rayleigh`. The modes that are not requested follow the loads statically, except in
 `footfall`. `static_loads` are cases, such as gravity, that act at the same time.
@@ -2308,6 +2308,40 @@ not fall on a step. `initial_energy` says which part of the initial motion the m
 far from 1, request more. With `direct` there are no modes: the whole matrices are integrated, with
 `dampers` between nodes and `part_damping` in some members. `substeps` divides the step; about 20 in
 the period of a mode give 1 % of error in it. `energy` shows the balance.
+
+**Earthquakes that cause damage.** With `nonlinear`, and `direct`, the fiber members, hinges, nonlinear
+springs, `reinforced` shells, and beds that lift do their work at every instant, from the equilibrium with
+`static_loads`:
+
+```toml
+[analysis]
+method = "timeHistory"
+mass_kind = "lumped"
+time_step = 0.01
+mode_count = 3                   # damping of the first modes at rest
+damping = 0.03
+rayleigh = { mass = 0.2 }        # adds to it, in the whole structure
+direct = { rule = "hht_alpha", alpha = -0.05, substeps = 2 }
+motions = [{ direction = [1, 0, 0], accelerations = [0, 0.8, -1.7, 2.9] }]
+static_loads = [{ case = "G", factor = 1 }]
+history_nodes = [23]
+nonlinear = { tolerance = 1e-8, max_iterations = 25, dampers = [
+  { id = "d1", node = 2, other_node = 13, direction = [0, 5, 3], coefficient = 6e4, exponent = 0.4 }] }
+```
+
+- A step without equilibrium in `max_iterations` is halved, up to ten times. If that is not enough, the
+  response ends there: `time_history.stopped` and `API-W-HISTORY-STOPPED` say why, and what came before is
+  valid. It may be a collapse, or a law that breaks at once.
+- Rayleigh damping takes the stiffness at rest. With `stiffness`, a part that has yielded keeps the damping
+  of the elastic one, which adds a force that it can no longer resist. Prefer the damping of modes, or that
+  proportional to the mass.
+- A damper of `nonlinear` pulls with `coefficient · v^exponent`, in N·(s/m)^exponent.
+- `second_order` is that of `pushover`. `initial` and temperature are not supported.
+- In `energy`, the second number is the work of the elements, stored or spent. Double `substeps` until the
+  drifts stop changing: equilibrium in each step does not mean that the step is short enough.
+
+Measurements are in [ENG-ANL-017](../provenance/ENG-ANL-017.md). Example:
+[floor with hinges and a damper](../crates/engine-api/fixtures/input/valid/nonlinear-history.json).
 
 **Machines.** `harmonic` gives amplitude and phase at each of `frequencies`. For a rotor, put a unit
 force in a case and give `unbalance`, its mass by eccentricity; a force that turns is two loads with
@@ -2407,7 +2441,7 @@ with one node of its twenty:
   `static_nonlinear`. It has no `shear_stiffness`: where the slab lifts, the surface of that ground moves
   apart from it. `friction` acts on the whole base, also where it lifts. If the loads leave the base, the
   analysis says that the structure is unstable or does not converge.
-- `pushover` takes these beds too, and shells anywhere, without `second_order`.
+- `pushover` and `timeHistory` with `nonlinear` take these beds too, and shells anywhere, without `second_order`.
 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Examples:
 [raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json) and
@@ -2470,7 +2504,7 @@ Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 ### 7.6.15. Walls and slabs up to damage
 
 A section with `reinforced` is concrete that cracks and crushes, centered on the nodes, with layers of
-bars that yield. It runs in `nonlinearStatic` and `pushover`, in shells of four nodes:
+bars that yield. It runs in `nonlinearStatic`, `pushover`, and `timeHistory` with `nonlinear`, in shells of four nodes:
 
 ```json
 {"id": "wall", "reinforced": {"thickness": 0.2, "strips": 2, "crushing_length": 1.0,

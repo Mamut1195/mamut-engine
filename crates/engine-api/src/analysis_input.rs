@@ -155,6 +155,25 @@ impl Analysis {
             Self::Footfall { .. } => "footfall",
         }
     }
+    /// Whether the elements can yield, crack, or slide.
+    pub fn nonlinear(&self) -> bool {
+        match self {
+            Self::Nonlinear { .. } | Self::Pushover { .. } => true,
+            Self::TimeHistory { options } => options.0.nonlinear.is_some(),
+            _ => false,
+        }
+    }
+    /// Whether the elements that can yield carry their axial force in the deformed shape.
+    pub fn second_order(&self) -> bool {
+        match self {
+            Self::Pushover { options } => options.0.second_order,
+            Self::TimeHistory { options } => {
+                let nonlinear = options.0.nonlinear.as_ref();
+                nonlinear.is_some_and(|n| n.0.second_order)
+            }
+            _ => false,
+        }
+    }
     /// Equal parts in which the method divides every frame member; 1 leaves them whole.
     pub fn member_parts(&self) -> usize {
         let parts = match self {
@@ -338,6 +357,8 @@ pub(crate) struct TimeHistory {
     pub initial: Option<Object<crate::vibration::time_history::Initial>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     pub direct: Option<Object<crate::vibration::time_history::Direct>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub nonlinear: Option<Object<crate::vibration::time_history::Nonlinear>>,
     pub history_nodes: Vec<u32>,
     #[serde(default)]
     pub history_members: Vec<u32>,

@@ -93,6 +93,9 @@ pub(crate) struct Damper {
     pub other_node: Option<u32>,
     pub direction: [f64; 3],
     pub coefficient: f64,
+    /// Of the velocity, only in a nonlinear history; one unless given.
+    #[serde(default, deserialize_with = "optional")]
+    pub exponent: Option<f64>,
 }
 
 /// Damping of the material of some members and shells.
@@ -187,7 +190,17 @@ pub(crate) fn check_ids<'a>(place: &str, ids: impl IntoIterator<Item = &'a Strin
 
 fn check_dampers(e: &Execution, dampers: &[Object<Damper>]) -> EResult<()> {
     check_ids("dampers", dampers.iter().map(|d| &d.0.id))?;
-    for Object(d) in dampers {
+    if let Some(Object(d)) = dampers.iter().find(|d| d.0.exponent.is_some()) {
+        return Err(invalid(format!(
+            "damper {}: `exponent` is only for the dampers of `nonlinear` in timeHistory.",
+            d.id
+        )));
+    }
+    check_places(e, dampers.iter().map(|d| &d.0))
+}
+
+fn check_places<'a>(e: &Execution, dampers: impl IntoIterator<Item = &'a Damper>) -> EResult<()> {
+    for d in dampers {
         let place = format!("damper {}", d.id);
         check_nodes(e, &place, [d.node].iter().chain(&d.other_node))?;
         let still = d.direction == [0.0; 3] || d.other_node == Some(d.node);

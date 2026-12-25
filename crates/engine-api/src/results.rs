@@ -3721,6 +3721,12 @@ pub struct TimeHistory {
     /// Force of each damper of a direct integration.
     #[serde(default)]
     pub dampers: Vec<DamperHistory>,
+    /// Iterations of all the steps of a nonlinear response.
+    #[serde(default)]
+    pub iterations: usize,
+    /// Why a nonlinear response ends before the last step, if it does.
+    #[serde(default)]
+    pub stopped: Option<String>,
 }
 
 /// Resistance curve of a pushover analysis, from the end of gravity.

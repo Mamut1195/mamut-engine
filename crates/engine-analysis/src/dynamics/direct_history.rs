@@ -64,7 +64,7 @@ impl StepRule {
     };
 
     /// `[α, β, γ]`.
-    fn parameters(self) -> EResult<[Real; 3]> {
+    pub(super) fn parameters(self) -> EResult<[Real; 3]> {
         match self {
             Self::Newmark { beta, gamma } => {
                 finite(&[beta, gamma])?;
@@ -359,7 +359,7 @@ impl DirectHistory {
 }
 
 /// Value of a function at an instant: after a jump, and the last value at its end.
-fn read(function: &TimeFunction, t: Real, h: Real) -> Real {
+pub(super) fn read(function: &TimeFunction, t: Real, h: Real) -> Real {
     let points = function.points();
     let [first, last] = [points[0], points[points.len() - 1]];
     let near = 1e-9 * h;
@@ -376,15 +376,15 @@ fn read(function: &TimeFunction, t: Real, h: Real) -> Real {
 }
 
 /// Components of a node over the free displacements.
-struct Observer {
-    node: NodeId,
+pub(super) struct Observer {
+    pub node: NodeId,
     rows: Vec<(usize, Vec<(DofIndex, Real)>)>,
     /// By source: the motion of the node with a unit acceleration of the ground.
-    ground: Vec<[Real; 6]>,
+    pub ground: Vec<[Real; 6]>,
 }
 
 impl Observer {
-    fn read(&self, free: &[Real]) -> [Real; 6] {
+    pub fn read(&self, free: &[Real]) -> [Real; 6] {
         let mut result = [0.0; 6];
         for (dof, row) in &self.rows {
             result[*dof] = row.iter().map(|(i, c)| c * free[i.0 as usize]).sum();
@@ -393,7 +393,7 @@ impl Observer {
     }
 }
 
-fn observe<B: LinAlgBackend>(
+pub(super) fn observe<B: LinAlgBackend>(
     system: &LinearSystem<B>,
     nodes: &[NodeId],
     forces: &[Force],
@@ -426,7 +426,7 @@ fn observe<B: LinAlgBackend>(
 
 /// Acceleration at t = 0. The components without mass take the position, velocity, and
 /// acceleration of a static response to the others.
-fn start<B: LinAlgBackend>(
+pub(super) fn start<B: LinAlgBackend>(
     system: &mut LinearSystem<B>,
     matrices: &Matrices,
     viscous: &SparseMatrix,

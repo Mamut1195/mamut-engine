@@ -32,8 +32,9 @@ Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 Curve = Iterable[Sequence[float]]
 # Un valor, uno por modo, o los campos de Rayleigh.
 Damping = Union[float, Sequence[float], Mapping[str, Any]]
-# (id, nudos, dirección, coeficiente)
-Damper = tuple[str, Sequence[int], Vector, Value]
+# (id, nudos, dirección, coeficiente[, exponente de la velocidad])
+Damper = Union[tuple[str, Sequence[int], Vector, Value],
+               tuple[str, Sequence[int], Vector, float, float]]
 # (caso, puntos (t, valor)[, factor[, retraso]])
 TimeForce = Union[tuple[str, Sequence[Sequence[float]]],
                   tuple[str, Sequence[Sequence[float]], float],
@@ -170,6 +171,10 @@ class Structure:
     def _values(self, values: Values, quantity: Quantity) -> list[float]:
         return _vector([self._si(v, quantity) for v in values])
 
+    def _pair(self, values: Values, quantity: Quantity) -> list[float]:
+        first, second = values
+        return [self._si(first, quantity), self._si(second, quantity)]
+
     def _components(self, values: Values, first: Quantity,
                     last: Quantity) -> list[dict[str, Any]]:
         converted = [self._si(v, first if i < 3 else last) for i, v in enumerate(values)]
@@ -236,11 +241,11 @@ class Structure:
             return {"strips": index(count)}
 
         def path(points: Iterable[Values]) -> list[list[float]]:
-            return [self._values(point, "length") for point in points]
+            return [self._pair(point, "length") for point in points]
 
         fibers: dict[str, Any] = {
-            "patches": [{"law": material, "y": self._values(y, "length"),
-                         "z": self._values(z, "length"), **strips(count)}
+            "patches": [{"law": material, "y": self._pair(y, "length"),
+                         "z": self._pair(z, "length"), **strips(count)}
                         for material, y, z, count in patches],
             "bars": [{"law": material, "area": self._si(area, "area"),
                       "y": self._si(y, "length"),
@@ -251,7 +256,7 @@ class Structure:
                  for material, points, count, *holes in polygons]
         if found:
             fibers["polygons"] = found
-        found = [{"law": material, "center": self._values(center, "length"),
+        found = [{"law": material, "center": self._pair(center, "length"),
                   "radius": self._si(radius, "length"), "rings": index(rings),
                   "sectors": index(sectors),
                   **({"inner_radius": self._si(inner[0], "length")} if inner else {})}
@@ -272,8 +277,8 @@ class Structure:
                      hinge_i: str | None = None, hinge_j: str | None = None) -> None:
         """Viga o columna que puede agrietarse y fluir en cualquier punto.
 
-        La usan pushover y nonlinearStatic. orientation, los brazos y las
-        rótulas son los de member."""
+        La usan pushover, nonlinearStatic y time_history con nonlinear. orientation, los
+        brazos y las rótulas son los de member."""
         self.member(id, nodes, section, "", orientation=orientation, offset_i=offset_i,
                     offset_j=offset_j, hinge_i=hinge_i, hinge_j=hinge_j)
         self._members[-1]["element"] = f"frame{self.dim}d.fiber"
@@ -290,8 +295,10 @@ class Structure:
         self._hinges.append({
             "id": id, "exponent": float(exponent), "repeated": float(repeated),
             "curve_y": _points(curve_y), "curve_z": _points(curve_z),
-            "capacity": [{"axial": self._si(axial, "force"), "about_y": self._values(y, "moment"),
-                          "about_z": self._values(z, "moment")} for axial, y, z in capacity]})
+            "capacity": [{"axial": self._si(axial, "force"),
+                          "about_y": self._pair(y, "moment"),
+                          "about_z": self._pair(z, "moment")}
+                         for axial, y, z in capacity]})
 
     def section(self, name: str, *, A: Value, I: Value | None = None,
                 J: Value | None = None, Iy: Value | None = None, Iz: Value | None = None,
@@ -320,8 +327,8 @@ class Structure:
         spring_i, spring_j: rigidez de la unión en cada eje local, momento por rad, como
         {"mz": 4e7}; sin ella es rígida.
         offset_i, offset_j: brazos rígidos, vectores globales.
-        hinge_i, hinge_j: rótulas plásticas de hinge(); solo en 3D, para pushover y
-        nonlinearStatic."""
+        hinge_i, hinge_j: rótulas plásticas de hinge(); solo en 3D, para pushover,
+        nonlinearStatic y time_history con nonlinear."""
         member: dict[str, Any] = {"id": index(id), "section": section, "law": material,
                                   "nodes": self._activate(nodes, self._dofs)}
         for key, release in (("release_i", release_i), ("release_j", release_j)):
@@ -1064,12 +1071,17 @@ class Structure:
     def _local_damping(self, dampers: Iterable[Damper],
                        part_damping: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         found = []
-        for id, nodes, direction, coefficient in dampers:
+        for id, nodes, direction, coefficient, *exponent in dampers:
             node, *other = _ids(nodes)
-            damper: dict[str, Any] = {"id": id, "node": node, "direction": _vector(direction),
-                                      "coefficient": self._si(coefficient, "force_per_length")}
+            damper: dict[str, Any] = {"id": id, "node": node, "direction": _vector(direction)}
             if other:
                 damper["other_node"], = other
+            if exponent:
+                power = float(exponent[0])
+                unit = self._si(1.0, "force") / self._si(1.0, "length") ** power
+                damper.update(coefficient=float(coefficient) * unit, exponent=power)
+            else:
+                damper["coefficient"] = self._si(coefficient, "force_per_length")
             found.append(damper)
         return {"dampers": found, "part_damping": [dict(part) for part in part_damping]}
 
@@ -1088,7 +1100,8 @@ class Structure:
                      velocities: Mapping[tuple[int, InputDof], Value] | None = None,
                      released: Iterable[str | tuple[str, float]] = (),
                      direct: Mapping[str, Any] | None = None, dampers: Iterable[Damper] = (),
-                     part_damping: Iterable[Mapping[str, Any]] = ()) -> Results:
+                     part_damping: Iterable[Mapping[str, Any]] = (),
+                     nonlinear: Mapping[str, Any] | None = None) -> Results:
         """Respuesta en el tiempo a acelerogramas y fuerzas simultáneos; exige
         allow_experimental().
 
@@ -1109,6 +1122,15 @@ class Structure:
         aceleración media, y {"rule": "hht_alpha", "alpha": -0.05, "substeps": 4} cambia el
         método y divide el paso. Admite dampers, como (id, (nudo, nudo) o (nudo,), dirección,
         coeficiente), y part_damping, como {"members": [1], "stiffness": 0.001}, en s.
+
+        nonlinear={} deja que fluyan, se fisuren o deslicen las barras de fibras, las rótulas,
+        los resortes, las láminas y los apoyos que no son lineales, desde el equilibrio con
+        static_loads; exige direct. Admite "tolerance" (1e-8), "max_iterations" (30) y
+        "second_order" (False). damping es entonces el de Rayleigh, o el de los primeros modes
+        modos, que se suma a {"mass": …, "stiffness": …} dado en nonlinear como "rayleigh". Un
+        amortiguador puede llevar el exponente de la velocidad después del coeficiente, que es
+        una fuerza por (tiempo/longitud)^exponente. Si un paso no encuentra equilibrio, la
+        respuesta acaba ahí y time_history.stopped dice por qué.
 
         case("maximum") y case("minimum") tienen los extremos de cada valor, que no son
         simultáneos. case("peak1"), case("peak2")… tienen los valores que actúan juntos cuando
@@ -1139,6 +1161,11 @@ class Structure:
         if any(initial.values()):
             options["initial"] = initial
         local = self._local_damping(dampers, part_damping)
+        if nonlinear is not None:
+            own = {"tolerance": 1e-8, "max_iterations": 30, **nonlinear}
+            if "rayleigh" in own:
+                options["rayleigh"] = dict(own.pop("rayleigh"))
+            options["nonlinear"] = {**own, "dampers": local.pop("dampers")}
         if direct is not None:
             options["direct"] = {"rule": "average_acceleration", **direct, **local}
         elif any(local.values()):
