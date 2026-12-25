@@ -104,7 +104,7 @@ Mohr-Coulomb y Drucker-Prager sin endurecimiento. La tensión de prueba se lleva
 
 ## 8. Elementos en tres dimensiones
 
-**Hexaedro de 8 nudos.** El mismo tratamiento que el cuadrilátero: nueve burbujas `1 − ξ²`, `1 − η²` y `1 − ζ²` por dirección. En tres dimensiones el cambio de volumen tiene además términos `ξη`, `ηζ` y `ζξ` que ninguna burbuja compensa; se añaden tres modos de volumen puro. Los doce tienen integral nula en cualquier hexaedro.
+**Hexaedro de 8 nudos.** El mismo tratamiento que el cuadrilátero: nueve burbujas `1 − ξ²`, `1 − η²` y `1 − ζ²` por dirección. En tres dimensiones el cambio de volumen tiene además términos `ξη`, `ηζ` y `ζξ` que ninguna burbuja compensa; se añaden tres modos de volumen puro. Los doce tienen integral nula en cualquier hexaedro. La altura de cada burbuja es el tamaño del elemento, `∛det J₀` (`√det J₀` en el plano): así los doce modos son deformaciones y el sistema que los elimina no mezcla escalas. Con altura 1, un hexaedro de 1 mm o de 1 km que plastificaba se rechazaba como si no tuviera rigidez.
 
 **Tetraedro de 10 nudos.** Isoparamétrico con cuatro puntos. Casi incompresible queda rígido, y sus tensiones en los puntos no sirven; su documentación manda usar el hexaedro.
 

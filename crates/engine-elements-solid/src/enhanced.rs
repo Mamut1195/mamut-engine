@@ -8,6 +8,7 @@
 use crate::cell::Cell;
 use crate::geometry::{jacobian, Point};
 use crate::voigt::Voigt;
+use engine_core::math;
 use engine_core::Real;
 
 /// Strain at a point of a displacement along `axis` with this value and gradient.
@@ -29,15 +30,26 @@ pub(crate) fn modes(cell: Cell, coords: &[[Real; 3]], points: &[Point]) -> Vec<V
     // The Jacobian of the center, scaled by det J0 / det J, makes the integral of each
     // gradient the same as over the natural square: zero.
     let (det0, inverse0) = jacobian(coords, &cell.shape(cell.center()).d, dim);
+    // Bubbles as tall as the element: every mode is then a strain, whatever the size, and the
+    // small system that finds them does not mix scales.
+    let size = if dim == 3 {
+        math::cbrt(det0)
+    } else {
+        math::sqrt(det0)
+    };
     let mut modes: Vec<Vec<Voigt>> = points
         .iter()
         .map(|p| {
             let mut row = Vec::with_capacity(dim * dim);
             for axis in 0..dim {
                 for (k, &x) in p.natural.iter().enumerate().take(dim) {
-                    let slope = -2.0 * x * det0 / p.det;
+                    let slope = -2.0 * size * x * det0 / p.det;
                     let grad = std::array::from_fn(|i| inverse0[i][k] * slope);
-                    row.push(strain_column(axis, grad, (1.0 - x * x) * p.inverse_radius));
+                    row.push(strain_column(
+                        axis,
+                        grad,
+                        size * (1.0 - x * x) * p.inverse_radius,
+                    ));
                 }
             }
             if dim == 3 {

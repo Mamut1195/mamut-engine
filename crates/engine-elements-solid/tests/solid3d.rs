@@ -461,6 +461,46 @@ fn a_triaxial_test_fails_at_the_strength_of_mohr_coulomb() {
 }
 
 #[test]
+fn a_plastic_hexahedron_answers_the_same_at_any_size() {
+    let strength = Strength {
+        cohesion: 20e3,
+        friction: 0.5,
+        dilatancy: 0.1,
+    };
+    let law = MohrCoulomb::new(50e6, 0.3, strength).unwrap();
+    let soil = SolidMaterial::new(Arc::new(law), 0.0, 0.0).unwrap();
+    let mesh = block(Cell::Hex8, [1, 1, 1], crooked);
+    let coords: Vec<_> = mesh.cells()[0]
+        .nodes
+        .iter()
+        .map(|&n| mesh.nodes()[n])
+        .collect();
+    // The same strains in all of them, with shear, bending, and change of volume.
+    let answer = |size: f64| {
+        let scaled: Vec<_> = coords.iter().map(|x| x.map(|v| size * v)).collect();
+        let element = SolidElement::new(Cell::Hex8, Domain::Solid, &scaled, &soil).unwrap();
+        let u: Vec<f64> = coords
+            .iter()
+            .flat_map(|[x, y, z]| [2e-2 * z + 1e-2 * x * y, -1e-2 * y * z, 5e-3 * z * x])
+            .map(|v| size * v)
+            .collect();
+        element
+            .respond(&u, &element.initial_state(), &Fields::default())
+            .unwrap()
+    };
+    let one = answer(1.0);
+    assert!(one.points.iter().any(|p| p.plastic_strain > 0.0));
+    for size in [1e-4, 1e-3, 1e3, 1e4] {
+        let other = answer(size);
+        for (a, b) in one.points.iter().zip(&other.points) {
+            for (a, b) in a.stress.iter().zip(&b.stress) {
+                assert!((a - b).abs() < 1e-3, "{size} m: {b} Pa and not {a}");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_dam_of_dupuit_drains_the_same_in_three_dimensions() {
     // 4 m along the flow (Y), 1.5 m wide, water at 3 and 1 m: Q = k B (h1² − h2²) / 2L.
     let (length, width, k) = (4.0, 1.5, 1e-5);
