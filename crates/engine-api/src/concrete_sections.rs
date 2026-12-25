@@ -17,6 +17,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+mod parts;
+pub(crate) use parts::Strand;
+
 /// Most sections that the options of the bars can make.
 const MAX_CHOICES: usize = 10_000;
 
@@ -151,6 +154,12 @@ pub(crate) struct Input {
     regions: Vec<Object<Region>>,
     #[serde(default)]
     bars: Vec<Object<Bars>>,
+    #[serde(default)]
+    profiles: Vec<Object<parts::Profile>>,
+    #[serde(default)]
+    additions: Vec<Object<parts::Addition>>,
+    #[serde(default)]
+    construction: Vec<Object<parts::StageInput>>,
     #[serde(default, deserialize_with = "optional")]
     pub strength: Option<Object<StrengthInput>>,
     #[serde(default, deserialize_with = "optional")]
@@ -191,11 +200,24 @@ struct Region {
     concrete: String,
 }
 
-/// Equal bars of one steel, or the `options` among which the engine chooses.
+/// Equal bars of one steel, or the `options` among which the engine chooses. With `stress`
+/// they are tendons.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Bars {
+    /// For the stages of `construction`.
+    #[serde(default, deserialize_with = "optional")]
+    id: Option<String>,
     steel: String,
+    /// Stress when the section has no strain, or when the stages anchor the tendon.
+    #[serde(default, deserialize_with = "optional")]
+    stress: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    bonded: Option<bool>,
+    #[serde(default)]
+    pretensioned: bool,
+    #[serde(default, deserialize_with = "optional")]
+    strength_stress: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
     area: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
@@ -828,6 +850,13 @@ fn needed<T, U>(value: Option<T>, build: impl Fn(T) -> EResult<U>, what: &str) -
     build(value.ok_or_else(|| EngineError::new("ENG-E-0003", format!("It needs {what}.")))?)
 }
 
+/// Stress of a tendon without bond in each check.
+fn fixed(using: Use, stress: f64, at_strength: Option<f64>) -> f64 {
+    at_strength
+        .filter(|_| using != Use::Service)
+        .unwrap_or(stress)
+}
+
 impl StrengthInput {
     fn build(&self, section: Section) -> EResult<SectionStrength> {
         for Object(diagram) in &self.diagrams {
@@ -891,8 +920,8 @@ impl ServiceInput {
         if self.widest_crack.is_some() && self.cracks.is_none() && self.bond.is_none() {
             return Err(invalid("`widest_crack` needs `cracks` or `bond`."));
         }
-        if section.bars().len() == 0 {
-            return Err(invalid("The section needs at least one bar."));
+        if !section.has_steel() {
+            return Err(invalid("The section needs at least one bar or profile."));
         }
         if self.cracks.is_some() && self.bond.is_some() {
             return Err(invalid("Give `cracks` or `bond`, not both."));
@@ -1056,12 +1085,20 @@ impl Options {
 
     /// The section with one choice among its options.
     pub fn build(&self, input: &Input, choice: &Choice) -> EResult<Built> {
-        self.build_parts(input, choice)
+        self.build_with(input, choice, &[])
+    }
+
+    /// The same with tendons of the structure.
+    pub fn build_with(&self, input: &Input, choice: &Choice, strands: &[Strand]) -> EResult<Built> {
+        self.build_parts(input, choice, strands)
             .map_err(within(format!("Section {}", input.id)))
     }
 
-    fn build_parts(&self, input: &Input, choice: &Choice) -> EResult<Built> {
+    fn build_parts(&self, input: &Input, choice: &Choice, strands: &[Strand]) -> EResult<Built> {
         let shape = input.shape.0.build()?;
+        let built = self.follow(input, choice)?;
+        // Strain that a part has of its own when the outline has none, and its stress.
+        let own = |i: usize| built.as_ref().and_then(|b| b.parts.get(i).copied());
         let section = |using: Use| {
             let concrete = |id: &str| {
                 let m = material(&self.concretes, id)?;
@@ -1086,9 +1123,57 @@ impl Options {
                 section =
                     section.with_region(region.shape.0.build()?, concrete(&region.concrete)?)?;
             }
+            // A connection that slips is for strength: in service nothing slips here.
+            let slips = |limit: Option<f64>| limit.filter(|_| using != Use::Service);
+            let first = input.bars.len();
+            for (i, Object(p)) in input.profiles.iter().enumerate() {
+                let plane = own(first + i).and_then(|(plane, _)| plane).or(p.initial);
+                let (outline, steel) = (p.shape.0.build()?, steel(&p.steel)?);
+                section = section.with_profile(outline, &steel, plane.unwrap_or_default())?;
+                if let Some(force) = slips(p.connection) {
+                    section = section.with_connection(force)?;
+                }
+            }
+            let first = first + input.profiles.len();
+            for (i, Object(a)) in input.additions.iter().enumerate() {
+                let plane = own(first + i).and_then(|(plane, _)| plane).or(a.initial);
+                let (outline, concrete) = (a.shape.0.build()?, concrete(&a.concrete)?);
+                section = section.with_addition(outline, concrete, plane.unwrap_or_default())?;
+                if let Some(force) = slips(a.connection) {
+                    section = section.with_connection(force)?;
+                }
+            }
+            // Bars can be inside an addition.
             for (i, Object(bars)) in input.bars.iter().enumerate() {
                 let option = choice.bars.get(i).copied().unwrap_or(0);
-                section = section.with_bars(bars.build(option)?, steel(&bars.steel)?)?;
+                let (placed, steel) = (bars.build(option)?, steel(&bars.steel)?);
+                let stress = own(i).map(|(_, stress)| stress).or(bars.stress);
+                section = match (own(i).and_then(|(plane, _)| plane), stress) {
+                    (None, Some(stress)) if bars.bonded == Some(false) => {
+                        section.with_unbonded(placed, fixed(using, stress, bars.strength_stress))?
+                    }
+                    (Some(plane), Some(stress)) => {
+                        let e = material(&self.steels, &bars.steel)?.service_modulus;
+                        let plane = parts::stretched(&steel, plane, stress, e.unwrap_or(1.0))?;
+                        section.with_tendons(placed, steel, plane)?
+                    }
+                    (None, Some(stress)) => {
+                        let strain = steel.strain_at(stress)?;
+                        section.with_tendons(placed, steel, [strain, 0.0, 0.0])?
+                    }
+                    _ => section.with_bars(placed, steel)?,
+                };
+            }
+            for strand in strands {
+                let bar = vec![strand.bar];
+                section = if strand.bonded {
+                    let steel = steel(&strand.steel)?;
+                    let strain = steel.strain_at(strand.stress)?;
+                    section.with_tendons(bar, steel, [strain, 0.0, 0.0])?
+                } else {
+                    let stress = fixed(using, strand.stress, strand.strength_stress);
+                    section.with_unbonded(bar, stress)?
+                };
             }
             Ok::<_, EngineError>(if input.centered {
                 section.centered()
@@ -1154,7 +1239,8 @@ impl Options {
                 section.webs.iter().map(|w| &w.0.id),
             )?;
             let place = within(format!("Section {}", section.id));
-            section.check_options().map_err(place)?;
+            section.check_options().map_err(&place)?;
+            section.check_parts().map_err(place)?;
             // Every option once; the others stay at their last one.
             let groups = section.bar_options();
             let most = groups

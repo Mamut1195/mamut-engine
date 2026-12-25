@@ -317,6 +317,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "staged-construction",
         include_str!("../../fixtures/input/valid/staged-construction.json"),
     ),
+    (
+        "composite-sections",
+        include_str!("../../fixtures/input/valid/composite-sections.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

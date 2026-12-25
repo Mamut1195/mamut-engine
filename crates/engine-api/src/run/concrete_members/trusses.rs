@@ -179,6 +179,7 @@ fn pair(
         let parts = options.build(input, choice)?;
         let chosen = Chosen {
             parts,
+            choice: choice.clone(),
             record: None,
         };
         let mut taken = Vec::with_capacity(rest.len());

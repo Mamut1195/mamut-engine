@@ -2816,6 +2816,72 @@ Example: [bridge of two spans](../crates/engine-api/fixtures/input/valid/staged-
 Derivations and limits: [ENG-ANL-019](../provenance/ENG-ANL-019.md),
 [ENG-ANL-020](../provenance/ENG-ANL-020.md), and [ENG-ANL-021](../provenance/ENG-ANL-021.md).
 
+### Prestressed and composite sections
+
+The sections of `concreteSections` and `concrete_design` can have more than concrete and bars:
+
+| Field | What it adds |
+|---|---|
+| `bars[].stress` | Tendons. It is their stress when the section has no strain, Pa. `bonded = false` keeps it, or `strength_stress` in strength. |
+| `profiles` | Structural steel, all inside the outline or all outside: encased profiles, beams under a slab, and tubes. |
+| `additions` | Concrete that started to work at another time, outside the outline, such as a slab on a precast beam. |
+| `construction` | Stages of the section, which give the strain that each part has of its own. |
+
+A prestressed beam that receives its slab, in TOML:
+
+```toml
+[[analysis.sections]]
+  id = "precast"
+  concrete = "beam"
+  shape = { kind = "polygon", points = [[-0.4, -0.2], [0.4, -0.2], [0.4, 0.2], [-0.4, 0.2]] }
+
+  [[analysis.sections.bars]]
+    id = "strands"
+    steel = "strand"
+    area = 1.4e-4
+    stress = 1.35e9                # before the transfer, because it is pretensioned
+    pretensioned = true
+    layout = { kind = "points", points = [[-0.35, -0.12], [-0.35, 0], [-0.35, 0.12]] }
+  [[analysis.sections.additions]]
+    id = "topping"
+    concrete = "slab"
+    shape = { kind = "polygon", points = [[0.4, -0.7], [0.55, -0.7], [0.55, 0.9], [0.4, 0.9]] }
+
+  [[analysis.sections.construction]]
+    id = "transfer"
+    add = ["section", "strands"]   # `section` is the outline
+    force = [0, 0, 120e3]
+  [[analysis.sections.construction]]
+    id = "wet slab"
+    force = [0, 0, 140e3]          # besides the earlier one
+    [[analysis.sections.construction.interval]]
+      part = "section"
+      creep = 0.8                  # strain of creep over the elastic one, in this interval
+      ageing = 0.85
+      shrinkage = -1.5e-4
+  [[analysis.sections.construction]]
+    id = "composite"
+    add = ["topping"]
+```
+
+`construction` of each section gives the stresses of every part after each stage. The checks start from
+the last one, and **their forces are the total ones**, with those of the stages. `creep`, `shrinkage`,
+`ageing`, and `relaxation` of each interval come from the caller, and each material needs its
+`service_modulus`.
+
+- Without `construction`, give `initial` to a profile or addition when you know it: its strain at the
+  origin, κy, and κz when the outline has no strain.
+- `strength` counts the strain of its own of each part. `factors` and `steel_limit` measure the strain of
+  the section, without what a tendon had before.
+- `profiles` of a service demand has the least and greatest stress of each profile. Crack widths count only
+  what a tendon gains since the concrete around it had no strain.
+- A curve of `kind = "block"` depends on one neutral axis, so it cannot have `additions`.
+- Tendons without bond, in a real member, gain some stress at failure: without `strength_stress` it is on
+  the safe side while the tendon is in the stretched part.
+
+Example: [three sections](../crates/engine-api/fixtures/input/valid/composite-sections.json). Derivation
+and limits: [ENG-SEC-012](../provenance/ENG-SEC-012.md).
+
 ### Dams, massive concrete, and ground by finite elements
 
 `solids` divides a body into finite elements and solves up to three problems on the same mesh, without a

@@ -1191,7 +1191,15 @@ class InputSection_barsRequired(TypedDict):
 
 class InputSection_bars(InputSection_barsRequired, total=False):
     """Equal bars of one steel; area is that of each one, m². With options instead of area and
-    layout, the engine takes the one with least steel that resists."""
+    layout, the engine takes the one with least steel that resists. With stress they are tendons:
+    it is their stress when the section has no strain or, with construction, when they are
+    anchored, before their transfer if pretensioned. bonded false keeps that stress whatever the
+    section strains, or strength_stress in strength."""
+    id: str
+    stress: float  # Pa
+    bonded: bool
+    pretensioned: bool
+    strength_stress: float  # Pa
     area: float  # m²
     layout: InputBars_points | InputBars_rectangle | InputBars_circle
     options: list[InputBar_option]
@@ -1282,10 +1290,15 @@ class InputDesign_sectionRequired(TypedDict):
 
 class InputDesign_section(InputDesign_sectionRequired, total=False):
     """centered moves the origin to the centroid of the outline, where the analysis puts the member
-    axis. It needs strength, service, hinge, webs, or shear."""
+    axis. It needs strength, service, hinge, webs, or shear. construction follows the elastic
+    stresses of its parts by stages, with the service_modulus of each material, and gives the
+    strain that each one has of its own in the checks; their forces are then the total ones."""
     centered: bool
     regions: list[InputSection_region]
     bars: list[InputSection_bars]
+    profiles: list[InputSection_profile]
+    additions: list[InputSection_addition]
+    construction: list[InputSection_stage]
     strength: InputStrength_options
     hinge: InputHinge_options
     service: InputService_options
@@ -6094,6 +6107,57 @@ class InputStaged_options(InputStaged_optionsRequired, total=False):
     changes: bool
     shortening: InputStaged_shortening
 
+class InputSection_profileRequired(TypedDict):
+    steel: str
+    shape: InputSection_outline
+
+class InputSection_profile(InputSection_profileRequired, total=False):
+    """Structural steel, all inside the outline, where it takes the place of the concrete, or all
+    outside. A filled tube is an outline with the core and a profile with a hole. initial is its
+    strain at the origin, κy, and κz, 1/m, when the section has none. connection is the axial
+    force that its connectors resist between the section and the place without moment, N: beyond
+    it the profile slips in strength, and it does not in service."""
+    id: str
+    initial: list[float]  # [1, 1/m, 1/m]
+    connection: float  # N
+
+class InputSection_additionRequired(TypedDict):
+    concrete: str
+    shape: InputSection_outline
+
+class InputSection_addition(InputSection_additionRequired, total=False):
+    """Concrete outside the outline that started to work at another time, such as a slab on a precast
+    beam. initial and connection are as in section_profile. Its concrete and that of the outline
+    need a curve that is not a block."""
+    id: str
+    initial: list[float]  # [1, 1/m, 1/m]
+    connection: float  # N
+
+class InputSection_intervalRequired(TypedDict):
+    part: str
+
+class InputSection_interval(InputSection_intervalRequired, total=False):
+    """What the time before a stage does to a part: creep is the creep strain of the stress that it
+    had over its elastic strain, with the ageing coefficient of the stress that changes meanwhile;
+    shrinkage is a strain, negative when it shortens; relaxation is the stress that steel loses at
+    constant strain, Pa, or all that it loses without bond."""
+    creep: float
+    ageing: float
+    shrinkage: float
+    relaxation: float  # Pa
+
+class InputSection_stageRequired(TypedDict):
+    id: str
+
+class InputSection_stage(InputSection_stageRequired, total=False):
+    """Instant of a section built by stages: first passes the time of interval, and then parts
+    appear, tendons are anchored with their stress, and force acts besides the earlier ones,
+    [axial, My, Mz] in N and N·m. add names parts by id; the outline is section, and what no stage
+    names appears in the first one."""
+    interval: list[InputSection_interval]
+    add: list[str]
+    force: list[float]  # [N, N·m, N·m]
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -7046,8 +7110,9 @@ class ResultService_demandRequired(TypedDict):
 
 class ResultService_demand(ResultService_demandRequired, total=False):
     """strains are those of the plane: at the origin, and curvatures about y and z, 1/m.
-    concrete_stress has one value for the outline and one per region. stiffness is moment over
-    curvature, N·m²."""
+    concrete_stress has one value for the outline, one per region, and one per addition; profiles,
+    the least and greatest of each one, Pa. stiffness is moment over curvature, N·m²."""
+    profiles: list[list[float]]
     stiffness: float
     crack_width: ResultCrack_width
     cracks: ResultCrack_spacing
@@ -7099,6 +7164,7 @@ class ResultConcrete_section(ResultConcrete_sectionRequired, total=False):
     webs: list[ResultSection_web]
     shear: ResultSection_shear
     chosen: ResultChosen_options
+    construction: list[ResultSection_stage]
 
 class ResultCrack_spacing(TypedDict):
     """From bond: spacing, m, mean strain taken away, steel ratio, clear cover, m, and equal
@@ -10106,6 +10172,23 @@ class ResultStaged_result(ResultStaged_resultRequired, total=False):
     each stage and combinations those of its options."""
     tendons: list[ResultStaged_tendon]
     columns: list[ResultStaged_column]
+
+class ResultSection_part_stateRequired(TypedDict):
+    id: str
+    stress: list[float]  # Pa
+
+class ResultSection_part_state(ResultSection_part_stateRequired, total=False):
+    """Part of a section at the end of a stage: its least and greatest stress, Pa, tension positive,
+    and its strain at the origin, κy, and κz, 1/m, when the outline has none. Tendons without bond
+    have no such strain."""
+    initial: list[float]
+
+class ResultSection_stage(TypedDict):
+    """Stage of construction: strain at the origin, κy, and κz, 1/m, since the first one, and the
+    parts with id that exist then."""
+    id: str
+    strains: list[float]
+    parts: list[ResultSection_part_state]
 
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']

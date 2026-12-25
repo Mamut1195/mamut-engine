@@ -1,0 +1,497 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "concreteSections",
+      "options": {
+        "concretes": [
+          {
+            "id": "beam",
+            "curve": {
+              "kind": "parabola",
+              "strength": 34000000,
+              "peak_strain": 0.002,
+              "exponent": 2
+            },
+            "service_modulus": 34000000000
+          },
+          {
+            "id": "slab",
+            "curve": {
+              "kind": "parabola",
+              "strength": 20000000,
+              "peak_strain": 0.002,
+              "exponent": 2
+            },
+            "service_modulus": 30000000000
+          },
+          {
+            "id": "block",
+            "curve": {
+              "kind": "block",
+              "stress": 17000000,
+              "depth_ratio": 1
+            }
+          },
+          {
+            "id": "core",
+            "curve": {
+              "kind": "parabola",
+              "strength": 30000000,
+              "peak_strain": 0.002,
+              "exponent": 2
+            }
+          }
+        ],
+        "steels": [
+          {
+            "id": "strand",
+            "curve": {
+              "kind": "points",
+              "points": [
+                [
+                  0.008,
+                  1560000000
+                ],
+                [
+                  0.03,
+                  1780000000
+                ]
+              ]
+            },
+            "service_modulus": 195000000000
+          },
+          {
+            "id": "bars",
+            "curve": {
+              "kind": "elastic_plastic",
+              "modulus": 200000000000,
+              "yield_stress": 500000000
+            },
+            "service_modulus": 200000000000
+          },
+          {
+            "id": "s355",
+            "curve": {
+              "kind": "elastic_plastic",
+              "modulus": 210000000000,
+              "yield_stress": 355000000
+            }
+          }
+        ],
+        "sections": [
+          {
+            "id": "precast",
+            "concrete": "beam",
+            "shape": {
+              "kind": "polygon",
+              "points": [
+                [
+                  -0.4,
+                  -0.2
+                ],
+                [
+                  0.4,
+                  -0.2
+                ],
+                [
+                  0.4,
+                  0.2
+                ],
+                [
+                  -0.4,
+                  0.2
+                ]
+              ]
+            },
+            "bars": [
+              {
+                "id": "strands",
+                "steel": "strand",
+                "area": 0.00014,
+                "stress": 1350000000,
+                "pretensioned": true,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.35,
+                      -0.12
+                    ],
+                    [
+                      -0.35,
+                      0
+                    ],
+                    [
+                      -0.35,
+                      0.12
+                    ],
+                    [
+                      -0.3,
+                      -0.12
+                    ],
+                    [
+                      -0.3,
+                      0.12
+                    ]
+                  ]
+                }
+              },
+              {
+                "id": "top",
+                "steel": "bars",
+                "area": 0.0002,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      0.48,
+                      -0.5
+                    ],
+                    [
+                      0.48,
+                      0.6
+                    ]
+                  ]
+                }
+              }
+            ],
+            "additions": [
+              {
+                "id": "topping",
+                "concrete": "slab",
+                "shape": {
+                  "kind": "polygon",
+                  "points": [
+                    [
+                      0.4,
+                      -0.7
+                    ],
+                    [
+                      0.55,
+                      -0.7
+                    ],
+                    [
+                      0.55,
+                      0.9
+                    ],
+                    [
+                      0.4,
+                      0.9
+                    ]
+                  ]
+                }
+              }
+            ],
+            "construction": [
+              {
+                "id": "transfer",
+                "add": [
+                  "section",
+                  "strands"
+                ],
+                "force": [
+                  0,
+                  0,
+                  120000
+                ]
+              },
+              {
+                "id": "wet slab",
+                "interval": [
+                  {
+                    "part": "section",
+                    "creep": 0.8,
+                    "ageing": 0.85,
+                    "shrinkage": -0.00015
+                  },
+                  {
+                    "part": "strands",
+                    "relaxation": 25000000
+                  }
+                ],
+                "force": [
+                  0,
+                  0,
+                  140000
+                ]
+              },
+              {
+                "id": "composite",
+                "add": [
+                  "topping",
+                  "top"
+                ]
+              },
+              {
+                "id": "old",
+                "interval": [
+                  {
+                    "part": "section",
+                    "creep": 1.1,
+                    "ageing": 0.8,
+                    "shrinkage": -0.00015
+                  },
+                  {
+                    "part": "topping",
+                    "creep": 2.2,
+                    "ageing": 0.8,
+                    "shrinkage": -0.00035
+                  },
+                  {
+                    "part": "strands",
+                    "relaxation": 40000000
+                  }
+                ]
+              }
+            ],
+            "strength": {
+              "crushing": 0.0035,
+              "demands": [
+                {
+                  "id": "middle",
+                  "force": [
+                    0,
+                    0,
+                    700000
+                  ]
+                }
+              ]
+            },
+            "service": {
+              "demands": [
+                {
+                  "id": "dead",
+                  "force": [
+                    0,
+                    0,
+                    260000
+                  ]
+                },
+                {
+                  "id": "all",
+                  "force": [
+                    0,
+                    0,
+                    420000
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "composite beam",
+            "concrete": "block",
+            "shape": {
+              "kind": "polygon",
+              "points": [
+                [
+                  0,
+                  -1
+                ],
+                [
+                  0.13,
+                  -1
+                ],
+                [
+                  0.13,
+                  1
+                ],
+                [
+                  0,
+                  1
+                ]
+              ]
+            },
+            "profiles": [
+              {
+                "steel": "s355",
+                "shape": {
+                  "kind": "polygon",
+                  "points": [
+                    [
+                      0,
+                      -0.08
+                    ],
+                    [
+                      0,
+                      0.08
+                    ],
+                    [
+                      -0.013,
+                      0.08
+                    ],
+                    [
+                      -0.013,
+                      0.0045
+                    ],
+                    [
+                      -0.387,
+                      0.0045
+                    ],
+                    [
+                      -0.387,
+                      0.08
+                    ],
+                    [
+                      -0.4,
+                      0.08
+                    ],
+                    [
+                      -0.4,
+                      -0.08
+                    ],
+                    [
+                      -0.387,
+                      -0.08
+                    ],
+                    [
+                      -0.387,
+                      -0.0045
+                    ],
+                    [
+                      -0.013,
+                      -0.0045
+                    ],
+                    [
+                      -0.013,
+                      -0.08
+                    ]
+                  ]
+                },
+                "connection": 1200000
+              }
+            ],
+            "strength": {
+              "crushing": 0.02,
+              "demands": [
+                {
+                  "id": "sagging",
+                  "force": [
+                    0,
+                    0,
+                    500000
+                  ]
+                },
+                {
+                  "id": "hogging",
+                  "force": [
+                    0,
+                    0,
+                    -300000
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "filled tube",
+            "concrete": "core",
+            "shape": {
+              "kind": "polygon",
+              "points": [
+                [
+                  -0.14,
+                  -0.09
+                ],
+                [
+                  0.14,
+                  -0.09
+                ],
+                [
+                  0.14,
+                  0.09
+                ],
+                [
+                  -0.14,
+                  0.09
+                ]
+              ]
+            },
+            "profiles": [
+              {
+                "steel": "s355",
+                "shape": {
+                  "kind": "polygon",
+                  "points": [
+                    [
+                      -0.15,
+                      -0.1
+                    ],
+                    [
+                      0.15,
+                      -0.1
+                    ],
+                    [
+                      0.15,
+                      0.1
+                    ],
+                    [
+                      -0.15,
+                      0.1
+                    ]
+                  ],
+                  "holes": [
+                    [
+                      [
+                        -0.14,
+                        -0.09
+                      ],
+                      [
+                        0.14,
+                        -0.09
+                      ],
+                      [
+                        0.14,
+                        0.09
+                      ],
+                      [
+                        -0.14,
+                        0.09
+                      ]
+                    ]
+                  ]
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.0035,
+              "uniform": 0.002,
+              "demands": [
+                {
+                  "id": "biaxial",
+                  "force": [
+                    -1400000,
+                    45000,
+                    90000
+                  ]
+                }
+              ],
+              "diagrams": [
+                {
+                  "angle": 0.6,
+                  "points": 7
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

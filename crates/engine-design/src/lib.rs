@@ -15,12 +15,14 @@
 //! needs for its moments and torsion. [`punching`] gives the control perimeter of a column in a
 //! slab or footing and the punching shear stress on it. [`steel`] gives the properties, the
 //! buckling, and the strength of thin-walled steel members. [`masonry`] gives the strength and
-//! stiffness of masonry walls and infills, in their plane and out of it.
+//! stiffness of masonry walls and infills, in their plane and out of it. [`composite`] gives the
+//! stresses of sections of several materials that are built by stages.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
 
 pub mod capacity;
+pub mod composite;
 pub mod masonry;
 pub mod member;
 pub mod punching;

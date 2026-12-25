@@ -83,6 +83,9 @@ pub(super) fn section(
     if let Some(record) = chosen.record {
         result["chosen"] = record;
     }
+    if let Some(stages) = options.construction(input, &chosen.choice)? {
+        result["construction"] = stages;
+    }
     let built = chosen.parts;
     if let (Some(Object(asked)), Some(section)) = (&input.strength, &built.strength) {
         result["strength"] = strength(&input.id, asked, section, cancel)?;
@@ -171,6 +174,9 @@ fn service(
         let mut record = json!({"id": demand.id, "strains": state.strains, "angle": state.angle,
             "face_strain": state.face_strain, "far_strain": state.far_strain,
             "concrete_stress": state.concrete_stress, "bars": bars});
+        if !state.profiles.is_empty() {
+            record["profiles"] = json!(state.profiles);
+        }
         if let Some(stiffness) = state.stiffness(demand.force) {
             record["stiffness"] = json!(stiffness);
         }

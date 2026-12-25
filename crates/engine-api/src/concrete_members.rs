@@ -256,8 +256,8 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 return Err(place(missing(format!("member {id} is missing."))));
             }
         }
-        // The section was already checked.
-        if let Ok(inertias) = section.inertias() {
+        // The section was already checked. The outline of a composite one is only a part of it.
+        if let (Ok(inertias), false) = (section.inertias(), section.is_composite()) {
             let what = format!("section {}", section.id);
             let hint = "Points of the outline are [y, z]: a rectangle has its height along local y";
             turned(e, &check.members, inertias, &what, hint).map_err(|t| place(invalid(t)))?;

@@ -1317,6 +1317,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "raft.json",
         "slab-uplift.json",
         "staged-construction.json",
+        "composite-sections.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

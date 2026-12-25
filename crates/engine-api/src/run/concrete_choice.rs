@@ -11,6 +11,7 @@ use engine_design::section::{Section, ServiceState};
 /// A section ready to compare and, if it had options, those that it took.
 pub(super) struct Chosen {
     pub parts: Built,
+    pub choice: Choice,
     pub record: Option<Value>,
 }
 
@@ -30,6 +31,7 @@ pub(super) fn choose(
         let parts = options.build(input, &choice)?;
         return Ok(Chosen {
             parts,
+            choice,
             record: None,
         });
     }
@@ -60,7 +62,11 @@ pub(super) fn choose(
         return Err(EngineError::new("ENG-E-0012", "A section has no option to check.").into());
     };
     let record = Some(describe(input, &choice, area, enough && resists)?);
-    Ok(Chosen { parts, record })
+    Ok(Chosen {
+        parts,
+        choice,
+        record,
+    })
 }
 
 /// Options of the stirrups, from the least steel.

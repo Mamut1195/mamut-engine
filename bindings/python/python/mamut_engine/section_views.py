@@ -25,7 +25,7 @@ class SectionService:
     """Estado fisurado de una demanda, con los campos de sections.ServiceState.
 
     stiffness: momento entre curvatura. crack_spacing: la separación que sale de la adherencia.
-    mean: deformaciones medias entre fisuras."""
+    mean: deformaciones medias entre fisuras. profiles: tensión menor y mayor de cada perfil."""
 
     strains: tuple[float, float, float]
     angle: float
@@ -37,6 +37,26 @@ class SectionService:
     crack_width: CrackWidth | None
     crack_spacing: float | None
     mean: MeanState | None
+    profiles: list[tuple[float, float]]
+
+
+@dataclass(frozen=True)
+class SectionPart:
+    """Pieza de una sección al final de una etapa. stress: tensión menor y mayor. initial:
+    deformación propia cuando el contorno no tiene ninguna; None en un tendón sin adherencia."""
+
+    stress: tuple[float, float]
+    initial: tuple[float, float, float] | None
+
+
+@dataclass(frozen=True)
+class SectionStage:
+    """Etapa de una sección. strains: plano desde la primera, con fluencia y retracción. parts:
+    las piezas con id que ya existen; el contorno es section."""
+
+    id: str
+    strains: tuple[float, float, float]
+    parts: dict[str, SectionPart]
 
 
 @dataclass(frozen=True)
@@ -102,6 +122,16 @@ class ConcreteSection(_View[ResultConcrete_section]):
         return {} if found is None else {d["id"]: self._state(d) for d in found["demands"]}
 
     @property
+    def construction(self) -> list[SectionStage]:
+        """Tensiones elásticas de cada etapa de construction; vacío sin ella."""
+        return [SectionStage(
+            stage["id"], self._plane(stage["strains"]),
+            {part["id"]: SectionPart(
+                (self._value(part["stress"][0], "stress"), self._value(part["stress"][1], "stress")),
+                self._plane(part["initial"]) if "initial" in part else None)
+             for part in stage["parts"]}) for stage in self.data.get("construction", [])]
+
+    @property
     def webs(self) -> list[SectionWeb]:
         return [SectionWeb(
             web["id"], web["strut_cot"],
@@ -148,7 +178,9 @@ class ConcreteSection(_View[ResultConcrete_section]):
             None if width is None else CrackWidth(
                 self._value(width["bar"], "length"), self._value(width["face"], "length")),
             None if cracks is None else self._value(cracks["spacing"], "length"),
-            None if mean is None else MeanState(self._plane(mean["strains"]), mean["cracked"]))
+            None if mean is None else MeanState(self._plane(mean["strains"]), mean["cracked"]),
+            [(self._value(low, "stress"), self._value(high, "stress"))
+             for low, high in d.get("profiles", [])])
 
     def _uses(self, demands: Sequence[ResultWeb_usage]) -> dict[str, ShearUse]:
         return {d["id"]: ShearUse(d["stirrups"], d["struts"],

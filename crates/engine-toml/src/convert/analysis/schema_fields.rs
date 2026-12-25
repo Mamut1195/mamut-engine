@@ -93,10 +93,46 @@ const BAR_OPTION: &[Field] = &[
 ];
 
 const SECTION_BARS: &[Field] = &[
+    may("id", Text),
     need("steel", Text),
+    may("stress", Number),
+    may("bonded", Flag),
+    may("pretensioned", Flag),
+    may("strength_stress", Number),
     may("area", Number),
     may("layout", Table(SECTION_BARS_LAYOUT)),
     may("options", Tables(BAR_OPTION)),
+];
+
+const SECTION_PROFILE: &[Field] = &[
+    may("id", Text),
+    need("steel", Text),
+    need("shape", Table(SECTION_OUTLINE)),
+    may("initial", Numbers),
+    may("connection", Number),
+];
+
+const SECTION_ADDITION: &[Field] = &[
+    may("id", Text),
+    need("concrete", Text),
+    need("shape", Table(SECTION_OUTLINE)),
+    may("initial", Numbers),
+    may("connection", Number),
+];
+
+const SECTION_INTERVAL: &[Field] = &[
+    need("part", Text),
+    may("creep", Number),
+    may("ageing", Number),
+    may("shrinkage", Number),
+    may("relaxation", Number),
+];
+
+const SECTION_STAGE: &[Field] = &[
+    need("id", Text),
+    may("interval", Tables(SECTION_INTERVAL)),
+    may("add", Texts),
+    may("force", Numbers),
 ];
 
 const SECTION_DEMAND: &[Field] = &[
@@ -215,6 +251,9 @@ const DESIGN_SECTION: &[Field] = &[
     need("shape", Table(SECTION_OUTLINE)),
     may("regions", Tables(SECTION_REGION)),
     may("bars", Tables(SECTION_BARS)),
+    may("profiles", Tables(SECTION_PROFILE)),
+    may("additions", Tables(SECTION_ADDITION)),
+    may("construction", Tables(SECTION_STAGE)),
     may("strength", Table(STRENGTH_OPTIONS)),
     may("hinge", Table(HINGE_OPTIONS)),
     may("service", Table(SERVICE_OPTIONS)),
