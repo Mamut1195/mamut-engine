@@ -168,7 +168,8 @@ pub(crate) fn check_members<'a>(
 ) -> EResult<()> {
     for &id in members {
         let spring = e.springs.iter().any(|s| s.id == id);
-        if !spring && !e.model.members.iter().any(|m| m.id == MemberId(id)) {
+        let isolator = e.isolators.iter().any(|i| i.id == id);
+        if !spring && !isolator && !e.model.members.iter().any(|m| m.id == MemberId(id)) {
             let mut error = missing(format!("{place}: member {id} does not exist."));
             error.entities.push(EntityRef::Member(MemberId(id)));
             return Err(error);

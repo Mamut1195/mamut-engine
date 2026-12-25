@@ -1159,6 +1159,36 @@ class ConcreteDesign(unittest.TestCase):
             for force, row in zip(history.dampers["d"], history.node(2).velocities):
                 self.close(abs(force), 2e3 * newton * math.sqrt(abs(row[0])), 2.0 * newton)
 
+    def test_isolators(self):
+        """Un bloque sobre un aislador, a tierra, y un disipador que fluye a su lado."""
+        for units, newton in (("SI", 1.0), ("kN-m", 1e-3)):
+            weight, friction, radius = 1e6 * newton, 0.05, 2.0
+            for kind, own, force in (
+                    ("rubber", {"stiffness": 1e6 * newton}, 1e5 * newton),
+                    ("lead_rubber", {"stiffness": 1e6 * newton, "initial_stiffness": 1e7 * newton,
+                                     "strength": 5e4 * newton}, 1.5e5 * newton),
+                    ("friction_pendulum", {"radius": radius, "friction": friction,
+                                           "initial_stiffness": 1e8 * newton},
+                     weight * (0.1 / radius + friction))):
+                s = engine.Structure(dim=3, units=units)
+                s.node(1, (0, 0, 1))
+                s.support(1, ("Rx", "Ry", "Rz"))
+                s.isolator(1, (1,), kind, vertical_stiffness=2e9 * newton, **own)  # type: ignore[arg-type]
+                s.yielding_spring(2, (1,), (1, 0, 0), stiffness=1e7 * newton,
+                                  yield_force=2e4 * newton, hardening=0.0)
+                s.node_load("W", 1, fz=-weight)
+                s.node_load("P", 1, fx=1.0)
+                s.allow_experimental()
+                found = s.pushover("P", (1, "Ux"), [0.1], step=0.02, gravity=["W"],
+                                   second_order=False)
+                self.close(found.pushover.steps[-1].load_factor, force + 2e4 * newton, 1e-6)
+                state = found.case("final").member(1).isolator
+                assert state
+                self.close(state.force[0], force, 1e-6)
+                self.close(state.displacement[0], 0.1, 1e-9)
+                self.close(state.axial_force, -weight, 1e-6)
+                assert found.case("final").member(2).isolator is None
+
     def test_toml(self):
         s = engine.Structure(dim=2)
         s.node(1, (0, 0))

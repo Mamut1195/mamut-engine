@@ -77,6 +77,9 @@ pub(crate) fn build(e: &Execution) -> EResult<Strips> {
     for s in &e.springs {
         nodes.insert(s.id, s.nodes.iter().copied().map(NodeId).collect());
     }
+    for i in &e.isolators {
+        nodes.insert(i.id, i.nodes.iter().copied().map(NodeId).collect());
+    }
     for s in &e.shells {
         nodes.insert(s.id, s.nodes.iter().copied().map(NodeId).collect());
     }

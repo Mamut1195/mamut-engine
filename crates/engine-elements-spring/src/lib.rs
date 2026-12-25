@@ -59,6 +59,7 @@
 mod factory;
 mod geometric;
 mod geometry;
+pub mod isolator;
 mod loads;
 mod mass;
 mod nonlinear;

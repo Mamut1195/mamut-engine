@@ -128,7 +128,7 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
         if kind in ELEMENT_DOFS:
             return kind, tuple(f"{end}.{dof}" for end in ("i", "j")
                                for dof in ELEMENT_DOFS[kind])
-        if kind not in ("spring.linear", "spring.nonlinear"):
+        if kind not in ("spring.linear", "spring.nonlinear", "isolator"):
             raise Unsupported(f"Etiquetas de elemento no soportadas: {kind}",
                               code="ENG-E-0013")
         labels = tuple(identities[id].get("end_dofs", []))

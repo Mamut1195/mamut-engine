@@ -30,8 +30,10 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     };
     let mut options = o.options()?;
     // Contact, like cracks, can take away most of the stiffness at once.
-    options.shorten =
-        !e.fibers.is_empty() || !e.hinges.is_empty() || shells.iter().any(Built::variable);
+    options.shorten = !e.fibers.is_empty()
+        || !e.hinges.is_empty()
+        || !e.isolators.is_empty()
+        || shells.iter().any(Built::variable);
     let mut system = system(e, members, shells, contributions, cancel)?;
     // The ground under shells has no history to publish.
     let histories = members.iter().filter(|m| m.variable).count();
@@ -420,6 +422,10 @@ pub(super) fn snapshot(
                     "usage": h.usage})
             });
             result["hinges"] = rows.collect();
+        }
+        if let Some(state) = element.isolator_state(&ctx, &u, state)? {
+            result["isolator"] = json!({"displacement": state.displacement, "force": state.force,
+                "axial_force": state.axial_force, "elongation": state.elongation});
         }
         recovered.push(result);
     }

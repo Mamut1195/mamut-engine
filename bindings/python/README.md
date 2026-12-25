@@ -97,6 +97,17 @@ r.time_history.stopped                           # None si llega al final
 r.case("maximum").story("2").drift_x.peak
 ```
 
+Un edificio aislado lleva un aislador por columna, a tierra o entre dos nudos:
+
+```python
+s.isolator(301, (1,), "lead_rubber", vertical_stiffness=4e5, stiffness=300, initial_stiffness=3000,
+           strength=90)
+s.isolator(302, (2,), "friction_pendulum", vertical_stiffness=8e5, radius=1.5, friction=0.06,
+           initial_stiffness=2e4)
+s.yielding_spring(401, (1, 12), (6, 0, 3), stiffness=5e4, yield_force=80, hardening=0.02)
+r.case("peak1").member(301).isolator.displacement
+```
+
 ### Pisos, fachadas, agua y tierra
 
 ```python

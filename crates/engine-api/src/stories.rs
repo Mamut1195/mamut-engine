@@ -103,9 +103,11 @@ pub(crate) fn build(e: &Execution) -> EResult<Stories> {
         nodes: m.nodes.to_vec(),
         area: CutArea::Line(areas.get(m.section.as_str()).copied().unwrap_or(0.0)),
     });
-    let springs = e.springs.iter().map(|s| StoryPart {
-        id: MemberId(s.id),
-        nodes: s.nodes.iter().copied().map(NodeId).collect(),
+    let springs = e.springs.iter().map(|s| (s.id, &s.nodes));
+    let springs = springs.chain(e.isolators.iter().map(|i| (i.id, &i.nodes)));
+    let springs = springs.map(|(id, nodes)| StoryPart {
+        id: MemberId(id),
+        nodes: nodes.iter().copied().map(NodeId).collect(),
         area: CutArea::Line(0.0),
     });
     let thicknesses = crate::shell_sections::thicknesses(e)?;

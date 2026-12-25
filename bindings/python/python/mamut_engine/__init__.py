@@ -102,6 +102,7 @@ from .views import (
     Envelope as Envelope,
     FiberState as FiberState,
     HingeState as HingeState,
+    IsolatorState as IsolatorState,
     GroupResults as GroupResults,
     MemberHistory as MemberHistory,
     MemberResults as MemberResults,

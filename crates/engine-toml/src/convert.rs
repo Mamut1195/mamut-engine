@@ -86,7 +86,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 30] = [
+const ROOT_KEYS: [&str; 31] = [
     "format",
     "units",
     "defaults",
@@ -102,6 +102,7 @@ const ROOT_KEYS: [&str; 30] = [
     "shell_materials",
     "shell_sections",
     "hinges",
+    "isolators",
     "prescribed",
     "diaphragms",
     "stories",
@@ -285,13 +286,12 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let groups = optional_array(table, "groups")?;
     let strips = optional_array(table, "strips")?;
     if optional_array(table, "shells")?.is_some() || groups.is_some() || strips.is_some() {
-        for (index, item) in optional_array(table, "springs")?
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            let pointer = format!("/springs/{index}");
-            used.insert(required_u32(as_table(item, &pointer)?, "id", &pointer)?);
+        for key in ["springs", "isolators"] {
+            let items = optional_array(table, key)?.into_iter().flatten();
+            for (index, item) in items.enumerate() {
+                let pointer = format!("/{key}/{index}");
+                used.insert(required_u32(as_table(item, &pointer)?, "id", &pointer)?);
+            }
         }
     }
     let shells = shells::parse(
@@ -304,6 +304,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let shell_materials = analysis::lists::SHELL_MATERIALS.parse(table, "")?;
     let shell_sections = analysis::lists::SHELL_SECTIONS.parse(table, "")?;
     let hinges = analysis::lists::HINGES.parse(table, "")?;
+    let isolators = analysis::lists::ISOLATORS.parse(table, "")?;
     let known = stories::Known {
         members: used,
         shells: shells.iter().map(|shell| shell.id).collect(),
@@ -335,6 +336,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && shell_materials.is_empty()
                 && shell_sections.is_empty()
                 && hinges.is_empty()
+                && isolators.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -366,6 +368,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         shell_materials,
         shell_sections,
         hinges,
+        isolators,
         prescribed,
         diaphragms,
         stories,
@@ -479,6 +482,7 @@ struct ModelParts {
     shell_materials: Vec<Json>,
     shell_sections: Vec<Json>,
     hinges: Vec<Json>,
+    isolators: Vec<Json>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
     stories: Vec<Json>,
@@ -511,6 +515,7 @@ fn assemble(parts: ModelParts) -> Json {
         shell_materials,
         shell_sections,
         hinges,
+        isolators,
         prescribed,
         diaphragms,
         stories,
@@ -557,6 +562,9 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !hinges.is_empty() {
         model["hinges"] = Json::Array(hinges);
+    }
+    if !isolators.is_empty() {
+        model["isolators"] = Json::Array(isolators);
     }
     if !prescribed.is_empty() {
         model["prescribed"] = Json::Array(prescribed);
@@ -677,6 +685,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "shell_materials",
             "shell_sections",
             "hinges",
+            "isolators",
             "stories",
             "groups",
             "strips",
@@ -710,6 +719,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let shell_materials = json_items(model, "shell_materials", "/model/shell_materials")?;
     let shell_sections = json_items(model, "shell_sections", "/model/shell_sections")?;
     let hinges = json_items(model, "hinges", "/model/hinges")?;
+    let isolators = json_items(model, "isolators", "/model/isolators")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
     let stories = json_items(model, "stories", "/model/stories")?;
@@ -735,6 +745,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && shell_materials.is_empty()
                 && shell_sections.is_empty()
                 && hinges.is_empty()
+                && isolators.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -757,11 +768,13 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     write_springs(&mut out, springs, nodes, members, analysis.nonlinear, laws)?;
     let mut used = ids_at(members, "/model/members")?;
     used.extend(ids_at(springs, "/model/springs")?);
+    used.extend(ids_at(isolators, "/model/isolators")?);
     shells::write(&mut out, shells, nodes, laws, used.clone())?;
     analysis::lists::SHELL_BEDS.write(&mut out, shell_beds, "/model")?;
     analysis::lists::SHELL_MATERIALS.write(&mut out, shell_materials, "/model")?;
     analysis::lists::SHELL_SECTIONS.write(&mut out, shell_sections, "/model")?;
     analysis::lists::HINGES.write(&mut out, hinges, "/model")?;
+    analysis::lists::ISOLATORS.write(&mut out, isolators, "/model")?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;
     let known = stories::Known {

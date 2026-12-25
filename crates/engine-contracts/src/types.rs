@@ -304,6 +304,18 @@ pub struct HingeState {
     /// Moment over what the hinge resists now with its axial force: 1 while it turns.
     pub usage: Real,
 }
+/// State of a seismic isolator.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IsolatorState {
+    /// Horizontal displacement of the upper end from the axis of the isolator, along X and Y, m.
+    pub displacement: [Real; 2],
+    /// Horizontal force along X and Y, N.
+    pub force: [Real; 2],
+    /// Axial force, N, positive in tension.
+    pub axial_force: Real,
+    /// Vertical elongation of what is elastic, m; positive where a pendulum has lifted.
+    pub elongation: Real,
+}
 /// Resultants of a surface element at one point, per meter of width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfacePoint {

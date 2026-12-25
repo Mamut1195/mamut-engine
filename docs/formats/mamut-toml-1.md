@@ -84,7 +84,7 @@ distinto de esas opciones de análisis.
 Las colecciones omitidas se convierten en colecciones vacías: nodes,
 members, sections, laws, supports, masses, cases y combinations satisfacen
 así los campos obligatorios del JSON. Las extensiones prescribed,
-diaphragms, springs, shells, shell_beds, shell_materials, shell_sections, stories, groups y strips también admiten vacío. [options] omitido produce {};
+diaphragms, springs, shells, shell_beds, shell_materials, shell_sections, isolators, stories, groups y strips también admiten vacío. [options] omitido produce {};
 allow_experimental ausente mantiene false. El export DEBE omitir
 colecciones vacías. No se inventan propiedades materiales ni opciones
 numéricas de análisis.
@@ -184,6 +184,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | spectrum_combination | [[analysis.combinations]] | D | id, spectrum_factor y static_loads obligatorios. static_loads, en [[analysis.combinations.static_loads]] con case y factor, tiene al menos uno. No son las [[combinations]] del modelo. |
 | newton_options | [analysis], nonlinearStatic | R | Se aplana options; cinco campos obligatorios; criterios adicionales conservan sus escalas positivas. Sin combinaciones ni diafragmas. |
 | hinges[] | [[hinges]] | R | Mismos campos que en JSON; la capacidad va en [[hinges.capacity]]. La barra las nombra con hinge_i y hinge_j. |
+| isolators[] | [[isolators]] | R | Mismos campos que en JSON. |
 | fibers | [[sections.<nombre>.patches]], [[...polygons]], [[...circles]] y [[...bars]] | R | Las listas forman fibers, con crushing_length, torsion y density en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" o "frame3d.fiber" y law = "". |
 | pushover_options | [analysis], pushover | R | Se aplana options; siete campos obligatorios y uno de lateral, [[analysis.lateral_cases]] o [analysis.lateral_pattern]. gravity, [[analysis.gravity]], puede omitirse y produce []. [analysis.performance] y [analysis.mass_source] son optativos. Sin combinaciones. |
 | p_delta_combinations_options | [analysis], pDeltaCombinations | R | Se aplana options; tolerance y max_iterations obligatorios y member_parts opcional. |

@@ -17,7 +17,7 @@ from .types import (
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
-    ResultHinge_state, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
+    ResultHinge_state, ResultIsolator_state, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
     ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
     ResultCrossing_extreme, ResultFootfall_motion, ResultFootfall_node, ResultFootfall_result,
@@ -144,6 +144,34 @@ class NodeResults(_View[ResultNode]):
     @property
     def rz(self) -> float:
         return self.data["displacements"][5]
+
+
+class IsolatorState(_View[ResultIsolator_state]):
+    """Estado de un aislador."""
+
+    __slots__ = ()
+
+    @property
+    def displacement(self) -> tuple[float, float]:
+        """Desplazamiento horizontal del extremo superior respecto a su eje, según X e Y."""
+        x, y = self.data["displacement"]
+        return self._value(x, "length"), self._value(y, "length")
+
+    @property
+    def force(self) -> tuple[float, float]:
+        """Fuerza horizontal según X e Y."""
+        x, y = self.data["force"]
+        return self._value(x, "force"), self._value(y, "force")
+
+    @property
+    def axial_force(self) -> float:
+        """Axil, positivo en tracción."""
+        return self._value(self.data["axial_force"], "force")
+
+    @property
+    def elongation(self) -> float:
+        """Alargamiento vertical; positivo en un péndulo que se ha levantado."""
+        return self._value(self.data["elongation"], "length")
 
 
 class HingeState(_View[ResultHinge_state]):
@@ -297,6 +325,12 @@ class MemberResults(_Bar[ResultMember]):
     def hinges(self) -> list[HingeState]:
         """Sus rótulas plásticas, desde el primer extremo; vacía sin ellas."""
         return [HingeState(h, self._scale) for h in self.data.get("hinges", [])]
+
+    @property
+    def isolator(self) -> IsolatorState | None:
+        """Desplazamiento y fuerza si es un aislador de Structure.isolator."""
+        found = self.data.get("isolator")
+        return IsolatorState(found, self._scale) if found is not None else None
 
     def range(self, force: Force) -> tuple[float, float]:
         """Mínimo y máximo de "N", "Vy", "Vz", "T", "My" o "Mz" a lo largo de la barra."""

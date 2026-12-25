@@ -442,6 +442,31 @@ class InputHinge(TypedDict):
     curve_z: list[list[float]]
     repeated: float
 
+class InputIsolatorRequired(TypedDict):
+    id: InputId
+    nodes: list[InputId]
+    kind: Literal['rubber', 'lead_rubber', 'friction_pendulum']
+    vertical_stiffness: float
+
+class InputIsolator(InputIsolatorRequired, total=False):
+    """Seismic isolator with a vertical axis, from its lower node to the upper one on the same
+    vertical, or from the ground to its only node; D3. id shares the members namespace. It needs
+    nonlinearStatic, pushover, or timeHistory with nonlinear. rubber has stiffness, horizontal,
+    N/m. lead_rubber adds initial_stiffness, before yielding, and strength, N, its force at zero
+    displacement in a wide cycle; stiffness is then the one after yielding. friction_pendulum has
+    radius, m, that of its motion, friction, a constant coefficient, and initial_stiffness, before
+    sliding; it lifts instead of pulling. Both horizontal directions work together.
+    vertical_stiffness, N/m, is that in compression, and tension_stiffness the same unless given.
+    The axial force on the displacement and the shear on the height give moments: moment_at_bottom
+    is the part of the lower node, 0.5 unless given, and 1 for a pendulum with its dish below."""
+    tension_stiffness: float
+    stiffness: float
+    initial_stiffness: float
+    strength: float
+    radius: float
+    friction: float
+    moment_at_bottom: float
+
 class InputHinge_capacity(TypedDict):
     """Moments resisted with one axial force, N, positive in tension: magnitudes of the negative and
     the positive one about local y and z, N·m, with the signs of the stations. The points go in
@@ -723,6 +748,7 @@ class InputModel(InputModelRequired, total=False):
     shell_materials: list[InputShell_material]
     shell_sections: list[InputShell_section]
     hinges: list[InputHinge]
+    isolators: list[InputIsolator]
     stories: list[InputStory]
     groups: list[InputGroup]
     strips: list[InputStrip]
@@ -6015,6 +6041,7 @@ class ResultMemberRequired(TypedDict):
 class ResultMember(ResultMemberRequired, total=False):
     sections: list[ResultSection_state]
     hinges: list[ResultHinge_state]
+    isolator: ResultIsolator_state
 
 class ResultCaseRequired(TypedDict):
     case: str
@@ -6636,6 +6663,15 @@ class ResultSection_state(ResultSection_stateRequired, total=False):
     law."""
     curvature_y: float
     moment_y: float
+
+class ResultIsolator_state(TypedDict):
+    """Isolator: horizontal displacement of its upper end from its axis and horizontal force, along X
+    and Y, m and N, axial force, N, positive in tension, and vertical elongation, m, positive
+    where a pendulum has lifted."""
+    displacement: list[float]
+    force: list[float]
+    axial_force: float
+    elongation: float
 
 class ResultHinge_state(TypedDict):
     """Plastic hinge of a member at x/L 0 or 1: plastic rotation and moment about local [y, z], rad

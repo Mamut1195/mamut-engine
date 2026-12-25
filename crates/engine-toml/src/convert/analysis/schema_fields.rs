@@ -3418,6 +3418,20 @@ pub(super) const HINGE: &[Field] = &[
     need("repeated", Number),
 ];
 
+pub(super) const ISOLATOR: &[Field] = &[
+    need("id", Integer),
+    need("nodes", Integers),
+    need("kind", Text),
+    need("vertical_stiffness", Number),
+    may("tension_stiffness", Number),
+    may("stiffness", Number),
+    may("initial_stiffness", Number),
+    may("strength", Number),
+    may("radius", Number),
+    may("friction", Number),
+    may("moment_at_bottom", Number),
+];
+
 const PUSHOVER_PATTERN: &[Field] = &[
     need("kind", Text),
     need("direction", Numbers),

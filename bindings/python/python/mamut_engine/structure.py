@@ -146,6 +146,7 @@ class Structure:
         self._shell_materials: list[dict[str, Any]] = []
         self._shell_sections: list[dict[str, Any]] = []
         self._hinges: list[dict[str, Any]] = []
+        self._isolators: list[dict[str, Any]] = []
         self._cases: dict[str, dict[str, Any]] = {}
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
@@ -521,6 +522,51 @@ class Structure:
                               "nodes": self._activate(nodes, (dof,)),
                               "dof": dof, "k": self._si(stiffness, quantity)})
 
+    def yielding_spring(self, id: int, nodes: Sequence[int], direction: Vector, *,
+                        stiffness: Value, yield_force: Value, hardening: float) -> None:
+        """Disipador histerético o riostra que fluye igual en tracción y en compresión.
+
+        Trabaja según direction, fija y global, a tierra con un nudo o entre dos. stiffness es
+        la inicial, y hardening, la parte que queda después de fluir. Lo usan static_nonlinear,
+        pushover y time_history con nonlinear."""
+        name = f"yielding_spring {index(id)}"
+        self._nonlinear(name, "steel.bilinear_kinematic", E=self._si(stiffness, "force_per_length"),
+                        fy=self._si(yield_force, "force"), b=float(hardening))
+        dofs: tuple[InputDof, ...] = ("Ux", "Uy", "Uz") if self.dim == 3 else ("Ux", "Uy")
+        self._springs.append({"id": index(id), "kind": "spring.nonlinear", "law": name,
+                              "nodes": self._activate(nodes, dofs), "dof": "Ux",
+                              "direction": _vector(direction)})
+
+    def isolator(self, id: int, nodes: Sequence[int],
+                 kind: Literal["rubber", "lead_rubber", "friction_pendulum"], *,
+                 vertical_stiffness: Value, tension_stiffness: Value | None = None,
+                 stiffness: Value | None = None, initial_stiffness: Value | None = None,
+                 strength: Value | None = None, radius: Value | None = None,
+                 friction: float | None = None, moment_at_bottom: float | None = None) -> None:
+        """Aislador sísmico vertical, en 3D: del nudo inferior al superior, o del suelo a un nudo.
+
+        rubber: stiffness horizontal. lead_rubber: además initial_stiffness, antes de fluir, y
+        strength, la fuerza de un ciclo ancho sin desplazamiento. friction_pendulum: radius,
+        friction, constante, e initial_stiffness antes de deslizar; se levanta en vez de tirar.
+        tension_stiffness: por defecto, la de compresión, y no la lleva un péndulo.
+        moment_at_bottom: parte del momento del peso sobre el desplazamiento que toma el nudo
+        inferior; por defecto 0.5, y 1 si el plato de un péndulo está abajo.
+
+        Lo usan static_nonlinear, pushover y time_history con nonlinear."""
+        isolator: dict[str, Any] = {"id": index(id), "kind": kind,
+                                    "nodes": self._activate(nodes, self._dofs)}
+        values: tuple[tuple[str, Value | None, Quantity], ...] = (
+            ("vertical_stiffness", vertical_stiffness, "force_per_length"),
+            ("tension_stiffness", tension_stiffness, "force_per_length"),
+            ("stiffness", stiffness, "force_per_length"),
+            ("initial_stiffness", initial_stiffness, "force_per_length"),
+            ("strength", strength, "force"), ("radius", radius, "length"))
+        isolator.update((key, self._si(value, quantity)) for key, value, quantity in values
+                        if value is not None)
+        isolator.update((key, float(value)) for key, value in (
+            ("friction", friction), ("moment_at_bottom", moment_at_bottom)) if value is not None)
+        self._isolators.append(isolator)
+
     def fixed(self, *nodes: int) -> None:
         """Restringe todos los GDL de cada nudo."""
         self._supports.extend((node, "fixed") for node in _ids(nodes))
@@ -827,7 +873,8 @@ class Structure:
             "members": members, "sections": self._sections, "laws": self._laws,
             "supports": supports, "masses": self._masses}
         for key, items in (("prescribed", self._prescribed), ("diaphragms", self._diaphragms),
-                           ("springs", self._springs), ("shells", self._shells),
+                           ("springs", self._springs),
+                           ("isolators", self._isolators), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),
                            ("strips", self._strips), ("shell_beds", self._shell_beds),
                            ("shell_materials", self._shell_materials),

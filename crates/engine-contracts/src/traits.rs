@@ -241,6 +241,15 @@ pub trait Element: Send + Sync {
     ) -> EResult<Vec<HingeState>> {
         Ok(Vec::new())
     }
+    /// Displacement and force of a seismic isolator; `None` for the other elements.
+    fn isolator_state(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _u_e: &[Real],
+        _committed: &[Real],
+    ) -> EResult<Option<IsolatorState>> {
+        Ok(None)
+    }
     /// State of the sections the element integrates; empty if it has none to show.
     fn section_states(
         &self,

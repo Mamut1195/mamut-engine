@@ -381,7 +381,7 @@ pub(crate) fn invalid(message: &str) -> EngineError {
 }
 
 fn elements(e: &Execution) -> usize {
-    e.model.members.len() + e.springs.len() + e.shells.len()
+    e.model.members.len() + e.springs.len() + e.isolators.len() + e.shells.len()
 }
 
 /// Rows of the results document, for the limit on its memory.
@@ -532,7 +532,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let nonlinear = e.nonlinear();
     if elements(e) > crate::MAX_MEMBERS {
         return Err(invalid(&format!(
-            "Maximum of {} members, springs, and shells in total.",
+            "Maximum of {} members, springs, isolators, and shells in total.",
             crate::MAX_MEMBERS
         )));
     }
@@ -562,6 +562,28 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             error
                 .entities
                 .push(engine_core::EntityRef::Member(engine_core::MemberId(s.id)));
+            error
+        })?;
+    }
+    for isolator in &e.isolators {
+        let mut check = || {
+            if !ids.insert(isolator.id) {
+                return Err(EngineError::new(
+                    "ENG-E-0002",
+                    "Duplicate member/isolator ID.",
+                ));
+            }
+            if !nonlinear {
+                return Err(EngineError::new(
+                    "ENG-E-0013",
+                    "Isolators require nonlinearStatic, pushover, or timeHistory with nonlinear. In other analyses, use springs with their effective stiffness.",
+                ));
+            }
+            isolator.build(e).map(|_| ())
+        };
+        check().map_err(|mut error| {
+            let member = engine_core::MemberId(isolator.id);
+            error.entities.push(engine_core::EntityRef::Member(member));
             error
         })?;
     }

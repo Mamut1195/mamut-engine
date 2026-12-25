@@ -2321,6 +2321,32 @@ fn pushover_of_a_building_round_trips() {
 }
 
 #[test]
+fn isolators_round_trip() {
+    let source = include_str!("../../../engine-api/fixtures/input/valid/isolated-building.json");
+    let first: Json = serde_json::from_str(source).unwrap();
+    let toml = json_to_toml(source).unwrap();
+    assert!(toml.contains("[[isolators]]"));
+    let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
+    let [a, b] = [&first, &second].map(|d| d["model"]["isolators"].as_array().unwrap());
+    assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(b) {
+        assert_eq!((&a["kind"], &a["nodes"]), (&b["kind"], &b["nodes"]));
+        for key in [
+            "stiffness",
+            "initial_stiffness",
+            "strength",
+            "radius",
+            "friction",
+        ] {
+            assert_eq!(
+                a.get(key).and_then(Json::as_f64),
+                b.get(key).and_then(Json::as_f64)
+            );
+        }
+    }
+}
+
+#[test]
 fn nonlinear_history_round_trip() {
     let source = include_str!("../../../engine-api/fixtures/input/valid/nonlinear-history.json");
     let toml = json_to_toml(source).unwrap();

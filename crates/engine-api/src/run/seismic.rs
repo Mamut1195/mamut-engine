@@ -101,7 +101,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                     "torsion_amplification needs an eccentricity.",
                 ));
             }
-            if e.springs.iter().any(|s| s.kind == "spring.nonlinear") {
+            if !e.isolators.is_empty() || e.springs.iter().any(|s| s.kind == "spring.nonlinear") {
                 return Err(EngineError::new(
                     "ENG-E-0013",
                     format!("Case {name}, seismic_load: torsion_amplification needs a linear structure."),

@@ -305,6 +305,48 @@ pub struct Hinge {
     pub repeated: f64,
 }
 
+/// Horizontal behavior of an [`Isolator`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum IsolatorBehavior {
+    /// Elastic rubber.
+    Rubber {
+        /// Force per length.
+        stiffness: f64,
+    },
+    /// Rubber with a lead core.
+    LeadRubber {
+        /// After yielding.
+        stiffness: f64,
+        /// Before yielding, greater than the other one.
+        initial_stiffness: f64,
+        /// Force at zero displacement of a wide cycle.
+        strength: f64,
+    },
+    /// Slider on a spherical dish. It lifts instead of pulling.
+    FrictionPendulum {
+        /// Of its motion.
+        radius: f64,
+        /// Coefficient of friction, constant.
+        friction: f64,
+        /// Before sliding.
+        initial_stiffness: f64,
+    },
+}
+
+/// Seismic isolator with a vertical axis, given to [`Structure::isolator`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Isolator {
+    /// Both horizontal directions together.
+    pub behavior: IsolatorBehavior,
+    /// Vertical stiffness in compression, force per length.
+    pub vertical_stiffness: f64,
+    /// In tension; by default the same, and none in a pendulum.
+    pub tension_stiffness: Option<f64>,
+    /// Part of the moment of the weight on the displacement that the lower node takes. By default
+    /// 0.5; 1 for a pendulum with its dish below.
+    pub moment_at_bottom: Option<f64>,
+}
+
 /// Reinforcement at one local y of a fiber section.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FiberBar {
@@ -509,6 +551,7 @@ pub struct Structure {
     shell_materials: Vec<Value>,
     shell_sections: Vec<Value>,
     hinges: Vec<Value>,
+    isolators: Vec<Value>,
     stories: Vec<Value>,
     groups: Vec<Value>,
     strips: Vec<Value>,
@@ -778,6 +821,7 @@ impl Structure {
             shell_materials: vec![],
             shell_sections: vec![],
             hinges: vec![],
+            isolators: vec![],
             stories: vec![],
             groups: vec![],
             strips: vec![],
@@ -1259,6 +1303,89 @@ impl Structure {
         self.springs
             .push(json!({"id": id, "nodes": nodes, "kind": "spring.linear",
             "dof": format!("{dof:?}"), "k": stiffness}));
+        self
+    }
+
+    /// Adds a hysteretic damper, or a brace that yields alike in tension and compression, along a
+    /// fixed global direction: to the ground with one node, or between two. `stiffness` is the
+    /// initial one, and `hardening` the part of it after `yield_force`. For
+    /// [`Self::static_nonlinear`], [`Self::pushover`], and [`TimeHistoryOptions::nonlinear`].
+    pub fn yielding_spring(
+        &mut self,
+        id: u32,
+        nodes: &[u32],
+        direction: [f64; 3],
+        (stiffness, yield_force, hardening): (f64, f64, f64),
+    ) -> &mut Self {
+        let name = format!("yielding_spring {id}");
+        let [stiffness] = si(self.units, [stiffness], Dimension::FORCE_PER_LENGTH);
+        let [yield_force] = si(self.units, [yield_force], Dimension::FORCE);
+        self.laws.push(
+            json!({"name": name, "kind": "steel.bilinear_kinematic", "parameters": [
+                {"name": "E", "value": stiffness}, {"name": "fy", "value": yield_force},
+                {"name": "b", "value": hardening}]}),
+        );
+        let dofs = if self.dim == Dim::D3 {
+            &TRANSLATIONS[..]
+        } else {
+            &TRANSLATIONS[..2]
+        };
+        self.activate(nodes, dofs);
+        self.springs.push(
+            json!({"id": id, "nodes": nodes, "kind": "spring.nonlinear", "law": name,
+                "dof": "Ux", "direction": direction}),
+        );
+        self
+    }
+
+    /// Adds a seismic isolator, in space: from its lower node to the upper one, or from the
+    /// ground to its only node. For [`Self::static_nonlinear`], [`Self::pushover`], and
+    /// [`TimeHistoryOptions::nonlinear`].
+    pub fn isolator(&mut self, id: u32, nodes: &[u32], isolator: &Isolator) -> &mut Self {
+        self.activate(nodes, self.dofs());
+        let units = self.units;
+        let per_length = |value: f64| si(units, [value], Dimension::FORCE_PER_LENGTH)[0];
+        let (kind, own) = match isolator.behavior {
+            IsolatorBehavior::Rubber { stiffness } => {
+                ("rubber", vec![("stiffness", per_length(stiffness))])
+            }
+            IsolatorBehavior::LeadRubber {
+                stiffness,
+                initial_stiffness,
+                strength,
+            } => (
+                "lead_rubber",
+                vec![
+                    ("stiffness", per_length(stiffness)),
+                    ("initial_stiffness", per_length(initial_stiffness)),
+                    ("strength", si(units, [strength], Dimension::FORCE)[0]),
+                ],
+            ),
+            IsolatorBehavior::FrictionPendulum {
+                radius,
+                friction,
+                initial_stiffness,
+            } => (
+                "friction_pendulum",
+                vec![
+                    ("radius", si(units, [radius], Dimension::LENGTH)[0]),
+                    ("friction", friction),
+                    ("initial_stiffness", per_length(initial_stiffness)),
+                ],
+            ),
+        };
+        let mut value = json!({"id": id, "nodes": nodes, "kind": kind,
+            "vertical_stiffness": per_length(isolator.vertical_stiffness)});
+        for (key, own) in own {
+            value[key] = json!(own);
+        }
+        if let Some(stiffness) = isolator.tension_stiffness {
+            value["tension_stiffness"] = json!(per_length(stiffness));
+        }
+        if let Some(part) = isolator.moment_at_bottom {
+            value["moment_at_bottom"] = json!(part);
+        }
+        self.isolators.push(value);
         self
     }
 
@@ -1764,6 +1891,7 @@ impl Structure {
             ("shell_materials", &self.shell_materials),
             ("shell_sections", &self.shell_sections),
             ("hinges", &self.hinges),
+            ("isolators", &self.isolators),
             ("stories", &self.stories),
             ("groups", &self.groups),
             ("strips", &self.strips),

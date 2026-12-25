@@ -591,7 +591,23 @@ pub struct MemberResults {
     /// Its plastic hinges, from the first end; empty without them.
     #[serde(default)]
     pub hinges: Vec<HingeState>,
+    /// Its state if it is an isolator.
+    #[serde(default)]
+    pub isolator: Option<IsolatorState>,
     extremes: Vec<Extremes>,
+}
+
+/// State of an isolator.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct IsolatorState {
+    /// Horizontal displacement of the upper end from the axis of the isolator, along X and Y.
+    pub displacement: [f64; 2],
+    /// Horizontal force along X and Y.
+    pub force: [f64; 2],
+    /// Axial force, positive in tension.
+    pub axial_force: f64,
+    /// Vertical elongation; positive where a pendulum has lifted.
+    pub elongation: f64,
 }
 
 /// State of a plastic hinge at one end of a member.
@@ -4607,6 +4623,12 @@ impl Scale {
             for hinge in &mut member.hinges {
                 hinge.axial_force = self.force.from_si(hinge.axial_force);
                 hinge.moment = hinge.moment.map(|v| self.moment.from_si(v));
+            }
+            if let Some(isolator) = &mut member.isolator {
+                isolator.displacement = isolator.displacement.map(|v| self.length.from_si(v));
+                isolator.force = isolator.force.map(|v| self.force.from_si(v));
+                isolator.axial_force = self.force.from_si(isolator.axial_force);
+                isolator.elongation = self.length.from_si(isolator.elongation);
             }
             for extremes in &mut member.extremes {
                 let moment = matches!(extremes.field, Force::T | Force::My | Force::Mz);

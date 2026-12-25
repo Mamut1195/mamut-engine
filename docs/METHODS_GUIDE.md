@@ -338,6 +338,9 @@ in one that only holds springs. Nonlinear springs require `nonlinearStatic`, `pu
 recovery labels. For a grounded spring the moving end is called `j`. Python tables
 group springs by kind and labels to preserve their widths and units.
 
+A hysteretic damper is a `spring.nonlinear` with a `steel.bilinear_kinematic` law, whose `E` is then its
+stiffness, `fy` its force, and `b` its hardening; `yielding_spring` of Python and Rust writes both.
+
 Examples: [linear series](../crates/engine-api/fixtures/input/valid/sfc010-spring-series.json),
 [3D springs](../crates/engine-api/fixtures/input/valid/sfc010-spring3d.json),
 [multilinear](../crates/engine-api/fixtures/input/valid/sfc010-multilinear.json),
@@ -2342,6 +2345,46 @@ nonlinear = { tolerance = 1e-8, max_iterations = 25, dampers = [
 
 Measurements are in [ENG-ANL-017](../provenance/ENG-ANL-017.md). Example:
 [floor with hinges and a damper](../crates/engine-api/fixtures/input/valid/nonlinear-history.json).
+
+**Isolated buildings.** `model.isolators` holds the building on rubber, rubber with lead, or friction
+pendulums, in `nonlinearStatic`, `pushover`, and `timeHistory` with `nonlinear`:
+
+```toml
+[[isolators]]
+id = 301
+nodes = [1]                      # from the ground, or [lower, upper]
+kind = "lead_rubber"
+vertical_stiffness = 4e8
+tension_stiffness = 4e7          # that of compression unless given
+stiffness = 3e5                  # after yielding
+initial_stiffness = 3e6
+strength = 9e3                   # force of a wide cycle at zero displacement
+
+[[isolators]]
+id = 303
+nodes = [3]
+kind = "friction_pendulum"
+vertical_stiffness = 8e8
+radius = 1.5
+friction = 0.06
+initial_stiffness = 2e7          # before sliding
+moment_at_bottom = 1             # the dish is below
+```
+
+- `rubber` takes only `stiffness`. Both horizontal directions work together, and a pendulum lifts instead
+  of pulling.
+- The weight on the displaced isolator bends the ends without `second_order`. `moment_at_bottom` is the
+  part of that moment that the lower end takes, 0.5 unless given.
+- Each member of the results that is an isolator has `isolator`: `displacement`, `force`, `axial_force`,
+  and `elongation`.
+- Friction does not change with the speed, the pressure, or the heat. Run the analysis with the lowest
+  and the highest properties.
+- Avoid `stiffness` in `rayleigh`, and damping in the modes that move the isolators: both take their
+  stiffness at rest, which is high, and add damping that does not exist.
+- A linear analysis rejects isolators; use springs with their effective stiffness there.
+
+Derivation and checks are in [ENG-ANL-018](../provenance/ENG-ANL-018.md). Example:
+[building on three kinds of isolators](../crates/engine-api/fixtures/input/valid/isolated-building.json).
 
 **Machines.** `harmonic` gives amplitude and phase at each of `frequencies`. For a rotor, put a unit
 force in a case and give `unbalance`, its mass by eccentricity; a force that turns is two loads with

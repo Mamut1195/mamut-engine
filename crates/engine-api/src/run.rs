@@ -530,10 +530,15 @@ fn identities(document: &mut Value, execution: &input::Execution, members: &[Mem
     // Identities/geometry above; numerical responses always within their case.
     document["nodes"] = json!(model.nodes.iter().map(|n| json!({"id": n.id.0, "dim": format!("{:?}", n.dim), "coordinates": n.coordinates, "dofs": n.dofs.iter().map(|d| format!("{d:?}")).collect::<Vec<_>>()})).collect::<Vec<_>>());
     let mut identities: Vec<_> = model.members.iter().zip(members).map(|(m, built)| json!({"id": m.id.0, "nodes": m.nodes.map(|n| n.0), "section": m.section, "law": if crate::fibers::is(built.element.kind()) { "" } else { m.law.as_str() }, "element": built.element.kind()})).collect();
-    identities.extend(members.iter().skip(model.members.len()).zip(&execution.springs).map(|(m, s)| {
+    let laws = execution
+        .springs
+        .iter()
+        .map(|s| s.law.as_deref().unwrap_or(""));
+    let laws = laws.chain(execution.isolators.iter().map(|_| ""));
+    identities.extend(members.iter().skip(model.members.len()).zip(laws).map(|(m, law)| {
         let ends: &[&str] = if m.nodes.len() == 1 { &["j"] } else { &["i", "j"] };
         let labels: Vec<_> = ends.iter().flat_map(|end| m.element.dofs_per_node().iter().map(move |dof| format!("{end}.{dof:?}"))).collect();
-        json!({"id": m.id.0, "nodes": m.nodes.iter().map(|n| n.0).collect::<Vec<_>>(), "section": "", "law": s.law.as_deref().unwrap_or(""), "element": m.element.kind(), "end_dofs": labels})
+        json!({"id": m.id.0, "nodes": m.nodes.iter().map(|n| n.0).collect::<Vec<_>>(), "section": "", "law": law, "element": m.element.kind(), "end_dofs": labels})
     }));
     document["members"] = json!(identities);
 }
@@ -576,6 +581,7 @@ pub(crate) fn element_kinds() -> Vec<&'static str> {
         .map(|(kind, _)| *kind)
         .chain([crate::fibers::PLANE, crate::fibers::SPACE])
         .chain(crate::extensions::SPRING_KINDS)
+        .chain([crate::isolators::KIND])
         .chain(crate::shells::KINDS)
         .collect()
 }
@@ -840,6 +846,23 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
             variable: spring.kind == "spring.nonlinear",
             dim,
             element: Arc::from(element),
+            params: ElementParams::default(),
+            loads: vec![vec![]; model.cases.len()],
+            temperature: vec![None; model.cases.len()],
+        });
+    }
+    for isolator in &execution.isolators {
+        members.push(Member {
+            id: engine_core::MemberId(isolator.id),
+            nodes: isolator
+                .nodes
+                .iter()
+                .map(|&n| engine_core::NodeId(n))
+                .collect(),
+            joints: vec![],
+            variable: true,
+            dim: Dim::D3,
+            element: Arc::from(isolator.build(execution)?),
             params: ElementParams::default(),
             loads: vec![vec![]; model.cases.len()],
             temperature: vec![None; model.cases.len()],
@@ -1124,8 +1147,10 @@ pub(crate) fn diagnostics_for_validate(e: &input::Execution) -> Vec<Diagnostic> 
 
 pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     let springs = e.springs.iter().flat_map(|s| &s.nodes);
+    let isolators = e.isolators.iter().flat_map(|i| &i.nodes);
     let shells = e.shells.iter().flat_map(|s| &s.nodes);
-    let attached: std::collections::BTreeSet<_> = springs.chain(shells).copied().collect();
+    let attached: std::collections::BTreeSet<_> =
+        springs.chain(isolators).chain(shells).copied().collect();
     let mut diagnostics: Vec<_> = engine_model::validate(&e.model)
         .into_iter()
         .filter(|d| {
