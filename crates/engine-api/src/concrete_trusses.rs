@@ -826,7 +826,7 @@ impl TrussInput {
             None => {}
         }
         if bent.is_some() {
-            if !bends_once(e) {
+            if !bends_once(e, &self.strength) {
                 return Err(invalid(BENDS_TWICE));
             }
             let mut own = e.strips.iter().filter(|s| self.strips.contains(&s.id));

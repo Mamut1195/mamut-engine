@@ -36,6 +36,8 @@ pub(crate) struct Options {
     pub member_parts: Option<usize>,
     #[serde(default)]
     pub changes: bool,
+    #[serde(default)]
+    pub second_order: bool,
     #[serde(default, deserialize_with = "optional")]
     pub shortening: Option<Object<Shortening>>,
 }
@@ -684,8 +686,9 @@ fn position(list: &[impl AsRef<str>], id: &str, what: &str) -> EResult<usize> {
 }
 
 impl Options {
+    /// A member can buckle between its nodes, which one part does not see well.
     pub fn member_parts(&self) -> Option<usize> {
-        self.member_parts
+        self.member_parts.or(self.second_order.then_some(2))
     }
 
     pub fn steps(&self) -> usize {

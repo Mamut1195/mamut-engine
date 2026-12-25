@@ -1,10 +1,12 @@
 //! Tendons inside members and slabs: the forces of each chord on the part that holds it.
 use super::invalid;
 use super::parts::{Body, Fixed, Part};
+use super::second_order::{along_member, along_surface};
 use crate::cuts::cross;
 use engine_contracts::MemberLoad;
 use engine_core::math;
 use engine_core::{EResult, MemberId, Real};
+use engine_linalg::DMat;
 use engine_loads::tendon::Relaxation;
 
 /// Straight piece of a tendon inside one part.
@@ -55,13 +57,26 @@ pub(super) struct Placed {
     /// The same as nodal forces. With the opposite sign, they are how much the segment
     /// stretches for a unit displacement of each node.
     pub nodal: Vec<Real>,
+    /// What the segment adds to the second order of its part.
+    pub bend: Bending,
 }
 
-fn minus(a: [Real; 3], b: [Real; 3]) -> [Real; 3] {
+/// A tendon inside a part keeps its place in the section, so its tension stiffens the
+/// deflection as much as the compression that it causes softens it.
+pub(super) enum Bending {
+    /// Not followed.
+    None,
+    /// Displacements of a member with a unit tension along the segment and nothing elsewhere.
+    Member(Vec<Real>),
+    /// Geometric stiffness of a unit tension along a chord over a surface.
+    Surface(DMat),
+}
+
+pub(super) fn minus(a: [Real; 3], b: [Real; 3]) -> [Real; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn dot(a: [Real; 3], b: [Real; 3]) -> Real {
+pub(super) fn dot(a: [Real; 3], b: [Real; 3]) -> Real {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
@@ -84,7 +99,12 @@ impl Tendon {
         Ok(())
     }
 
-    pub(super) fn place(&self, parts: &[Part<'_>], fixed: &[Fixed]) -> EResult<Vec<Placed>> {
+    pub(super) fn place(
+        &self,
+        parts: &[Part<'_>],
+        fixed: &[Fixed],
+        second_order: bool,
+    ) -> EResult<Vec<Placed>> {
         let place = |s: &Segment| -> EResult<Placed> {
             let index = parts.iter().position(|p| p.id == s.part).ok_or_else(|| {
                 let id = s.part.0;
@@ -123,11 +143,31 @@ impl Tendon {
                     *sum += v;
                 }
             }
+            let bend = match part.body {
+                _ if !second_order => Bending::None,
+                Body::Member(e) => Bending::Member(along_member(part, e, fixed, &loads)?),
+                Body::Surface(e) => {
+                    let middle = [0, 1, 2].map(|i| (s.ends[0][i] + s.ends[1][i]) / 2.0);
+                    let points = [s.ends[0], middle, s.ends[1]];
+                    let found: Option<Vec<_>> = points
+                        .map(|p| shares(&fixed.coords, p))
+                        .into_iter()
+                        .collect();
+                    let found = found.ok_or_else(|| {
+                        invalid(format!(
+                            "tendon {} has a segment out of shell {}: cut it at the sides.",
+                            self.id, s.part.0
+                        ))
+                    })?;
+                    Bending::Surface(along_surface(&found, length, e.dofs_per_node())?)
+                }
+            };
             Ok(Placed {
                 part: index,
                 length,
                 loads,
                 nodal,
+                bend,
             })
         };
         self.segments.iter().map(place).collect()

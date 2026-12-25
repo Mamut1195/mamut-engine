@@ -1,8 +1,9 @@
 //! Follows the structure through the stages and the time between them.
 use super::ageing::steps;
-use super::combine::Combination;
+use super::combine::{add, Combination};
 use super::hosts::Placed;
 use super::parts::{product, Applied, Fixed, Strain};
+use super::second_order::{born, unloaded, Factored, Tension};
 use super::{invalid, within, Job, Placement, Stage};
 use crate::{equilibrium, finite, EquilibriumReport};
 use engine_assembly::{DofMap, LinearSystem, PrescribedDof, Reaction, RigidDiaphragm};
@@ -23,6 +24,9 @@ pub(super) struct PartState {
     pub loads: Vec<MemberLoad>,
     /// Nodal forces of `loads`.
     pub nodal: Vec<Real>,
+    /// Displacements of the nodes that are not of the part, for the second order; empty
+    /// without it.
+    pub born: Vec<Real>,
 }
 
 /// Response to a group of actions.
@@ -81,14 +85,27 @@ pub struct Outcome<'a> {
 }
 
 /// Structure that acts between two changes.
-struct Config<B: LinAlgBackend> {
-    system: LinearSystem<B>,
+pub(super) struct Config<B: LinAlgBackend> {
+    pub(super) system: LinearSystem<B>,
     /// Ones in the degrees of freedom of a rigid floor that no part holds.
-    idle: Vec<DofIndex>,
+    pub(super) idle: Vec<DofIndex>,
     /// Imposed movements of the instant.
     settled: Vec<Real>,
     factor: Option<(Vec<u64>, Box<dyn SymFactorization>)>,
+    /// The one of the second order.
+    pub(super) bent: Option<Factored>,
 }
+
+/// Factors of a combination that follows the construction again.
+struct Scale {
+    /// Of loads, settlements, and shrinkage.
+    factor: Real,
+    /// Forces of the tendons after each step: those of the run without factors by their own.
+    pulls: Vec<Pulls>,
+}
+
+/// Force of each segment of each tendon; none before it is stressed.
+type Pulls = Vec<Option<Vec<Real>>>;
 
 /// How a part deforms in a step.
 #[derive(Clone)]
@@ -113,6 +130,9 @@ struct Runner<'a, B> {
     active: Vec<bool>,
     supports: Vec<bool>,
     stressed: Vec<Real>,
+    scale: Option<Scale>,
+    /// Forces of the tendons after each step, with second order.
+    pulls: Vec<Pulls>,
 }
 
 /// Runs every stage in order, each structure with a new `backend`, and the combinations at the end of theirs.
@@ -121,7 +141,8 @@ struct Runner<'a, B> {
 /// ENG-E-0008 for nonfinite values; ENG-E-0010 for a stage that adds a part twice, removes one
 /// that is not there, goes back in time, or loads nothing, and for parts that age without an
 /// age; ENG-E-0006 with the stage when the structure of that moment is a mechanism; ENG-E-0013
-/// for elements with history; ENG-E-0007 if the forces of the tendons do not settle.
+/// for elements with history; ENG-E-0007 if the forces of the tendons do not settle. With second
+/// order, ENG-E-0006 says also the stage or combination and the time when the structure buckles.
 pub fn run<'a, B: LinAlgBackend>(
     backend: fn() -> B,
     job: Job<'a>,
@@ -132,43 +153,50 @@ pub fn run<'a, B: LinAlgBackend>(
     runner.validate(combinations)?;
     let mut states = Vec::with_capacity(job.stages.len());
     let mut combined: Vec<Option<StageState>> = combinations.iter().map(|_| None).collect();
-    let mut config: Option<Config<B>> = None;
-    for (index, stage) in job.stages.iter().enumerate() {
-        check()?;
-        if let Some(config) = &mut config {
-            let from = job.stages[index - 1].time;
-            let length = stage.time - from;
-            if length > 0.0 {
-                let ends = steps(length, job.steps);
-                let mut last = from;
-                for (i, end) in ends.iter().enumerate() {
-                    check()?;
-                    let to = if i + 1 == ends.len() {
-                        stage.time
-                    } else {
-                        from + end
-                    };
-                    let none = Changes::none(job.parts.len());
-                    within(&stage.id, runner.step(config, [last, to], &none))?;
-                    last = to;
+    runner.follow_stages(
+        job.stages.len(),
+        check,
+        &mut |runner, now, index, arrived| {
+            let stage = &job.stages[index];
+            let mut state = within(&stage.id, runner.snapshot(now))?;
+            state.arrived = arrived;
+            for (found, combination) in combined.iter_mut().zip(combinations) {
+                if combination.stage == index && (!job.second_order || combination.plain()) {
+                    let result = runner.combined(now, &state, combination, stage.time);
+                    *found = Some(of(combination, result)?);
                 }
             }
-        }
-        let arrived = runner.total.u.clone();
-        let mut now = within(&stage.id, runner.change(stage))?;
-        let mut state = within(&stage.id, runner.snapshot(&mut now))?;
-        state.arrived = arrived;
-        for (found, combination) in combined.iter_mut().zip(combinations) {
-            if combination.stage == index {
-                let result = runner.combined(&mut now, &state, combination, stage.time);
-                *found = Some(within(&combination.id, result)?);
-            }
-        }
-        states.push(state);
-        config = Some(now);
-    }
+            states.push(state);
+            Ok(())
+        },
+    )?;
     if let Some(part) = runner.cast.iter().position(Option::is_none) {
         return Err(job.parts[part].named(invalid("no stage builds this part: add it to one.")));
+    }
+    // Second order does not add up: the construction runs again once for each pair of factors.
+    while let Some(first) = combined.iter().position(Option::is_none) {
+        let pair = combinations[first].pair();
+        let [factor, prestress] = pair;
+        let mut pulls = runner.pulls.clone();
+        let forces = pulls.iter_mut().flatten().flatten().flatten();
+        forces.for_each(|f| *f *= prestress);
+        let same = |c: &Combination| c.pair() == pair;
+        let alike = combinations.iter().filter(|c| same(c)).map(|c| c.stage);
+        let last = alike.max().unwrap_or(0);
+        let mut again = Runner::new(backend, job)?;
+        again.scale = Some(Scale { factor, pulls });
+        let result = again.follow_stages(last + 1, check, &mut |again, now, index, _| {
+            for (found, combination) in combined.iter_mut().zip(combinations) {
+                if combination.stage == index && same(combination) {
+                    let time = job.stages[index].time;
+                    let state = again.snapshot(now)?;
+                    let result = again.combined(now, &state, combination, time);
+                    *found = Some(of(combination, result)?);
+                }
+            }
+            Ok(())
+        });
+        of(&combinations[first], result)?;
     }
     Ok(Outcome {
         job,
@@ -176,6 +204,25 @@ pub fn run<'a, B: LinAlgBackend>(
         stages: states,
         combined: combined.into_iter().flatten().collect(),
     })
+}
+/// Called with the runner, the structure of a stage, its position, and the displacements before it.
+type After<'f, 'a, B> =
+    dyn FnMut(&mut Runner<'a, B>, &mut Config<B>, usize, Vec<Real>) -> EResult<()> + 'f;
+
+fn of<T>(combination: &Combination, result: EResult<T>) -> EResult<T> {
+    result.map_err(|mut e| {
+        e.message = format!("Combination {}: {}", combination.id, e.message);
+        e
+    })
+}
+
+/// What a message says of the time of a step.
+fn moment([from, to]: [Real; 2]) -> String {
+    if from == to {
+        format!("at time {to}")
+    } else {
+        format!("in the wait before it, between times {from} and {to}")
+    }
 }
 
 /// Actions of a step.
@@ -205,7 +252,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         let mut placed = Vec::with_capacity(job.tendons.len());
         for tendon in job.tendons {
             tendon.check()?;
-            placed.push(tendon.place(job.parts, &fixed)?);
+            placed.push(tendon.place(job.parts, &fixed, job.second_order)?);
         }
         let (parts, size) = (job.parts.len(), map.len());
         let empty = Track {
@@ -220,7 +267,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             job,
             backend,
             constant: Constant { map, fixed, placed },
-            prestress: (!job.tendons.is_empty()).then(|| empty.clone()),
+            prestress: (!job.tendons.is_empty() && !job.second_order).then(|| empty.clone()),
             total: empty,
             history: [vec![vec![]; parts], vec![vec![]; parts]],
             cast: vec![None; parts],
@@ -228,7 +275,48 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             active: vec![false; size],
             supports: job.model.supports.iter().map(|s| !later(s)).collect(),
             stressed: vec![0.0; job.tendons.len()],
+            scale: None,
+            pulls: vec![],
         })
+    }
+
+    /// Runs the first `count` stages and calls `after` at the end of each one with its position
+    /// and the displacements just before it.
+    fn follow_stages(
+        &mut self,
+        count: usize,
+        check: &mut dyn FnMut() -> EResult<()>,
+        after: &mut After<'_, 'a, B>,
+    ) -> EResult<()> {
+        let stages = &self.job.stages[..count];
+        let mut config: Option<Config<B>> = None;
+        for (index, stage) in stages.iter().enumerate() {
+            check()?;
+            if let Some(config) = &mut config {
+                let from = stages[index - 1].time;
+                let length = stage.time - from;
+                if length > 0.0 {
+                    let ends = steps(length, self.job.steps);
+                    let mut last = from;
+                    for (i, end) in ends.iter().enumerate() {
+                        check()?;
+                        let to = if i + 1 == ends.len() {
+                            stage.time
+                        } else {
+                            from + end
+                        };
+                        let none = Changes::none(self.job.parts.len());
+                        within(&stage.id, self.step(config, [last, to], &none))?;
+                        last = to;
+                    }
+                }
+            }
+            let arrived = self.total.u.clone();
+            let mut now = within(&stage.id, self.change(stage))?;
+            after(self, &mut now, index, arrived)?;
+            config = Some(now);
+        }
+        Ok(())
     }
 
     fn validate(&self, combinations: &[Combination]) -> EResult<()> {
@@ -345,12 +433,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         let before = self.active.clone();
         for &part in &new_parts {
             let size = self.constant.fixed[part].location.len();
-            let state = PartState {
-                w: vec![0.0; size],
-                strain: [0.0; 6],
-                loads: vec![],
-                nodal: vec![0.0; size],
-            };
+            let state = unloaded(size, vec![]);
             if let Some(track) = &mut self.prestress {
                 track.parts[part] = Some(state.clone());
             }
@@ -391,11 +474,25 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         if stage.placement == Placement::Deformed && new_parts.len() < job.parts.len() {
             self.follow(&new_parts, &before, &new)?;
         }
+        if job.second_order {
+            for &p in &new_parts {
+                let fixed = &self.constant.fixed[p];
+                let born = born(&job.parts[p], fixed, stage.placement, &self.total.u)?;
+                if let Some(state) = &mut self.total.parts[p] {
+                    state.born = born;
+                }
+            }
+        }
         let mut config = self.config(&floors)?;
         config.settled = self.settlements(stage, &floors)?;
+        if let Some(scale) = &self.scale {
+            config.settled.iter_mut().for_each(|v| *v *= scale.factor);
+        }
         let mut changes = Changes::none(job.parts.len());
         for load in &stage.loads {
-            self.load(load, &new, &new_parts, &mut changes)?;
+            let mut load = load.clone();
+            load.factor *= self.scale.as_ref().map_or(1.0, |s| s.factor);
+            self.load(&load, &new, &new_parts, &mut changes)?;
         }
         for &t in &stage.tendons {
             let tendon = job
@@ -512,6 +609,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             idle,
             settled: vec![0.0; map.len()],
             factor: None,
+            bent: None,
         })
     }
 
@@ -735,7 +833,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
                 let mut w = vec![0.0; state.w.len()];
                 if let Some(s) = &softness[p] {
                     if whole {
-                        uniform += s.shrinkage;
+                        uniform += s.shrinkage * self.scale.as_ref().map_or(1.0, |s| s.factor);
                     }
                     for (creep, (past, turned)) in s.creep.iter().zip(&history[p]) {
                         for (w, v) in w.iter_mut().zip(past) {
@@ -765,8 +863,16 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
                 ratios: &ratios,
                 settled: &settled,
             };
-            let coupled = whole.then_some((relaxed.as_slice(), changes.jacked.as_slice()));
-            known.advance(config, track, &mut added, coupled)?;
+            if self.job.second_order {
+                let tension = match &self.scale {
+                    Some(scale) => Tension::Known(&scale.pulls[self.spans.len()]),
+                    None => Tension::Follows(&relaxed, &changes.jacked),
+                };
+                known.advance_bent(config, track, &mut added, &tension, &moment(span))?;
+            } else {
+                let coupled = whole.then_some((relaxed.as_slice(), changes.jacked.as_slice()));
+                known.advance(config, track, &mut added, coupled)?;
+            }
             if whole {
                 forces = track.tendons.clone();
             }
@@ -777,6 +883,9 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             }
         }
         self.spans.push(span);
+        if self.job.second_order {
+            self.pulls.push(self.total.tendons.clone());
+        }
         config.settled.iter_mut().for_each(|v| *v = 0.0);
         Ok(())
     }
@@ -847,6 +956,9 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         combination: &Combination,
         time: Real,
     ) -> EResult<StageState> {
+        if self.job.second_order {
+            return self.combined_bent(config, state, combination, time);
+        }
         let mut live = Track {
             u: vec![0.0; self.active.len()],
             nodal: vec![0.0; self.active.len()],
@@ -897,20 +1009,56 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         let track = combination.track(state, live)?;
         self.state(config, track, None)
     }
+
+    /// With second order the loads act on the structure as it is, with its axial forces.
+    fn combined_bent(
+        &mut self,
+        config: &mut Config<B>,
+        state: &StageState,
+        combination: &Combination,
+        time: Real,
+    ) -> EResult<StageState> {
+        // Its factors are already in the state, and the tendons follow these loads.
+        let scale = self.scale.take();
+        let recorded = self.pulls.len();
+        let none = vec![false; self.active.len()];
+        let mut changes = Changes::none(self.job.parts.len());
+        for &(case, factor) in &combination.loads {
+            let load = super::StageLoad {
+                case,
+                factor,
+                only_new: false,
+            };
+            self.load(&load, &none, &[], &mut changes)?;
+        }
+        if !combination.loads.is_empty() {
+            self.step(config, [time; 2], &changes)?;
+            self.spans.pop();
+            self.pulls.truncate(recorded);
+            for (p, state) in self.total.parts.iter().enumerate() {
+                if state.is_some() && self.job.parts[p].ageing.is_some() {
+                    self.history[0][p].pop();
+                }
+            }
+        }
+        let track = std::mem::replace(&mut self.total, state.total.clone());
+        self.scale = scale;
+        self.state(config, track, None)
+    }
 }
 
 /// What one track needs to advance.
-struct Known<'k, 'a> {
-    job: &'k Job<'a>,
-    constant: &'k Constant,
-    ratios: &'k [Real],
-    settled: &'k [Real],
+pub(super) struct Known<'k, 'a> {
+    pub(super) job: &'k Job<'a>,
+    pub(super) constant: &'k Constant,
+    pub(super) ratios: &'k [Real],
+    pub(super) settled: &'k [Real],
 }
 
 impl Known<'_, '_> {
     /// Forces of the elements on the nodes, less all the loads: zero in equilibrium. The
     /// `added` displacements and strains count too.
-    fn unbalanced(
+    pub(super) fn unbalanced(
         &self,
         track: &Track,
         added: &[Option<(Vec<Real>, Strain)>],
@@ -942,7 +1090,7 @@ impl Known<'_, '_> {
         Ok(force)
     }
 
-    fn push(&self, force: &mut [Real], tendons: &[Option<Vec<Real>>]) {
+    pub(super) fn push(&self, force: &mut [Real], tendons: &[Option<Vec<Real>>]) {
         for (placed, forces) in self.constant.placed.iter().zip(tendons) {
             for (segment, tension) in placed.iter().zip(forces.iter().flatten()) {
                 let location = &self.constant.fixed[segment.part].location;
@@ -1043,7 +1191,13 @@ impl Known<'_, '_> {
     }
 
     /// Force of each segment of a tendon after a movement of the nodes.
-    fn stretched(&self, t: usize, first: &[Real], relaxed: &[Real], moved: &[Real]) -> Vec<Real> {
+    pub(super) fn stretched(
+        &self,
+        t: usize,
+        first: &[Real],
+        relaxed: &[Real],
+        moved: &[Real],
+    ) -> Vec<Real> {
         let tendon = &self.job.tendons[t];
         let placed = &self.constant.placed[t];
         let stretch: Vec<Real> = placed
@@ -1105,6 +1259,17 @@ impl Known<'_, '_> {
     ) -> EResult<(Vec<Reaction>, EquilibriumReport)> {
         let map = &self.constant.map;
         let mut left = self.unbalanced(track, &[])?;
+        // Moments that the axial forces add on the displaced structure.
+        let mut bent = vec![0.0; left.len()];
+        if self.job.second_order {
+            for (p, (part, fixed)) in self.job.parts.iter().zip(&self.constant.fixed).enumerate() {
+                let found = self.constant.bent(part, p, track)?;
+                for (index, f) in fixed.location.iter().zip(found) {
+                    bent[index.0 as usize] += f;
+                }
+            }
+            add(&mut left, &bent, 1.0);
+        }
         self.push(&mut left, &track.tendons);
         let constraints = config.system.constraints();
         let free = constraints.project_force(&left)?;
@@ -1175,6 +1340,9 @@ impl Known<'_, '_> {
                     value: left[i],
                 });
             }
+        }
+        if self.job.second_order {
+            add(&mut force, &bent, -1.0);
         }
         let report = equilibrium(&config.system, &force, &reactions, [0.0; 3])?;
         Ok((reactions, report))

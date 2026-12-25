@@ -7,8 +7,13 @@ use engine_core::{EResult, Real};
 
 /// State of a stage with its own factors, and loads that act then and go.
 ///
-/// The structure is linear, so the state of the stage splits in two that add up: the effect of
-/// the tendons since they were stressed, and the rest.
+/// Without second order the structure is linear, so the state of the stage splits in two that
+/// add up: the effect of the tendons since they were stressed, and the rest.
+///
+/// With [`super::Job::second_order`] nothing adds up. With both factors 1, the loads act on the
+/// structure as the stage leaves it. With others, the construction is followed again with every
+/// load, settlement, and shrinkage by `factor` and the forces that the tendons had by
+/// `prestress_factor`, and the loads act on what results.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Combination {
     /// Name.
@@ -39,7 +44,7 @@ fn append(list: &mut Vec<MemberLoad>, loads: &[MemberLoad], factor: Real) -> ERe
     Ok(())
 }
 
-fn add(sum: &mut [Real], values: &[Real], factor: Real) {
+pub(super) fn add(sum: &mut [Real], values: &[Real], factor: Real) {
     for (sum, v) in sum.iter_mut().zip(values) {
         *sum += factor * v;
     }
@@ -57,6 +62,7 @@ impl Track {
                 strain: [0.0; 6],
                 loads: vec![],
                 nodal: vec![0.0; theirs.nodal.len()],
+                born: vec![],
             });
             add(&mut mine.w, &theirs.w, factor);
             add(&mut mine.strain, &theirs.strain, factor);
@@ -86,6 +92,15 @@ impl Combination {
             )));
         }
         Ok(())
+    }
+
+    /// Whether the loads act on the stage as it is.
+    pub(super) fn plain(&self) -> bool {
+        self.pair() == [1.0, 1.0]
+    }
+
+    pub(super) fn pair(&self) -> [Real; 2] {
+        [self.factor, self.prestress_factor]
     }
 
     /// The state of the stage by its factors, on top of that of the loads.

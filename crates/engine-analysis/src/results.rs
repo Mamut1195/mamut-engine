@@ -1207,11 +1207,11 @@ pub fn critical_stations(
 }
 
 /// Recovery at some stations and the `[N v′, N w′]` of each one.
-type Sampled = (ElementOutput, Vec<[Real; 2]>);
+pub(crate) type Sampled = (ElementOutput, Vec<[Real; 2]>);
 
 /// Body of [`critical_stations`] for any recovery. The moment turns where the shear
 /// normal to the deflected axis vanishes: the transverse force minus N v′.
-fn turning_stations(
+pub(crate) fn turning_stations(
     element: &dyn Element,
     ctx: &ElementCtx<'_>,
     loads: &[MemberLoad],

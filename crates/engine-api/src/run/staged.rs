@@ -80,6 +80,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         tendons: &steel,
         stages: &list,
         steps: o.steps(),
+        second_order: o.second_order,
     };
     let outcome = stages::run(|| Backend, job, &combinations, &mut || check_cancel(cancel));
     cancel.check()?;

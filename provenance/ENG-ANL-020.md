@@ -46,7 +46,23 @@ Errores relativos medidos el 2026-12-25 con las pruebas de depuración, salvo do
 | Voladizo que recibe un apoyo a los 60 días | `R = R_el Δφ / (1/m + χφ)` | 0 en binary64 |
 | Barra de dos materiales entre dos muros, con retracción | A mano, con χ | 2e-16 |
 
-## 5. Límites
+## 5. Pandeo por fluencia
+
+Con `second_order` ([ENG-ANL-019](ENG-ANL-019.md), apartado 8) el axil de cada instante actúa sobre la deformada que la fluencia aumenta. En una columna biarticulada con una curva inicial de media onda, `c₀`, y `β = P/P_cr`, la amplitud que se añade cumple `c(t) = β ∫ E₀J(t, s) d(c + c₀)`.
+
+- Si `β (1 + φ) < 1`, la flecha tiende a la del módulo final, `c₀ β(1 + φ)/(1 − β(1 + φ))`. Si es mayor, crece sin límite, aunque la rigidez de ese instante siga siendo estable. La superposición por pasos muestra ese crecimiento y no da un error por él.
+- Con `ageing_coefficient` el intervalo es un solo paso, inestable cuando `β (1/m + χφ) > 1`: ahí sí se detiene, con la etapa y los dos tiempos.
+
+| Caso | Referencia | Error |
+| --- | --- | --- |
+| Columna con curva inicial, 30 % de su carga crítica, de 14 a 20 000 días | Integración propia de la amplitud, 2000 pasos | súbita 3e-5; al final, con la flecha más de cuatro veces mayor, 2,7 % con 20 pasos, 0,5 % con 80, 0,09 % con 320 |
+| Material sin edad, 40 % de la crítica y `φ` = 1 | Flecha del módulo final | 9e-4 |
+| El mismo al 60 %, sobre la carga a largo plazo | La flecha a 1000 días es más de tres veces la de 300 | se cumple |
+| Módulo ajustado por edad, al 99,5 y al 100,5 % de `P_cr/(1 + χφ)` | Estable con gran flecha, e inestable | se cumple |
+
+El error de los pasos se reduce a la mitad al doblarlos: viene del principio de la curva de fluencia, muy rápido.
+
+## 6. Límites
 
 - Fluencia lineal con la tensión: no vale para tensiones altas, desde cerca de la mitad de la resistencia.
 - Coeficiente de Poisson constante.

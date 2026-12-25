@@ -1,17 +1,22 @@
 //! Results of a stage or combination, in the same form as those of a load case.
+use super::combine::add;
 use super::hosts::END;
 use super::parts::{product, Body, Fixed, Part};
+use super::second_order::Bend;
 use super::solve::{Outcome, PartState, StageState, Track};
 use crate::cuts::{CutResults, Cuts};
 use crate::finite;
 use crate::results::{
-    critical_stations, station_extremes, CaseResults, MemberResult, NodeResult, StationResult,
-    SurfaceResult, DEFAULT_STATIONS,
+    critical_stations, station_extremes, turning_stations, CaseResults, MemberResult, NodeResult,
+    StationResult, SurfaceResult, DEFAULT_STATIONS,
 };
 use engine_contracts::{CaseRef, Element, MemberLoad};
 use engine_core::{DofIndex, EResult, Real};
 use engine_linalg::{DMat, LinAlgBackend, ReferenceBackend};
 use std::collections::BTreeMap;
+
+/// States whose second order adds up, each one with its sign.
+type Signed<'t> = [(Real, Option<&'t Track>); 2];
 
 /// Inside the loads that a tendon puts at the very ends of a member.
 const INSIDE: Real = 2.0 * END;
@@ -30,7 +35,8 @@ impl Outcome<'_> {
             return Ok(None);
         };
         let id = &self.job.stages[index].id;
-        self.read(id, state, &state.total, true, cuts).map(Some)
+        self.read(id, state, (&state.total, None), true, cuts)
+            .map(Some)
     }
 
     /// What changes in a stage, with the time since the one before. A part that has gone is
@@ -51,14 +57,16 @@ impl Outcome<'_> {
             reactions: state.reactions.clone(),
             held: state.held.clone(),
         };
+        let mut earlier = None;
         if let Some(before) = index.checked_sub(1).and_then(|i| self.stages.get(i)) {
-            let mut earlier = before.total.clone();
-            for (part, now) in earlier.parts.iter_mut().zip(&change.parts) {
+            let mut track = before.total.clone();
+            for (part, now) in track.parts.iter_mut().zip(&change.parts) {
                 if now.is_none() {
                     *part = None;
                 }
             }
-            change.add(&earlier, -1.0)?;
+            change.add(&track, -1.0)?;
+            earlier = Some(track);
             for r in &mut held.reactions {
                 let same =
                     |old: &&engine_assembly::Reaction| old.node == r.node && old.dof == r.dof;
@@ -70,7 +78,10 @@ impl Outcome<'_> {
             }
         }
         let id = &self.job.stages[index].id;
-        self.read(id, &held, &change, true, cuts).map(Some)
+        // The second order is not linear: it is that of now less that of before.
+        let bends = [(1.0, Some(&state.total)), (-1.0, earlier.as_ref())];
+        self.read(id, &held, (&change, Some(bends)), true, cuts)
+            .map(Some)
     }
 
     /// Results of the combinations given to [`super::run`], in their order.
@@ -83,7 +94,7 @@ impl Outcome<'_> {
         cuts: &Cuts,
     ) -> EResult<Vec<CaseResults>> {
         let each = self.combined.iter().zip(combinations);
-        each.map(|(state, c)| self.read(&c.id, state, &state.total, c.primary, cuts))
+        each.map(|(state, c)| self.read(&c.id, state, (&state.total, None), c.primary, cuts))
             .collect()
     }
 
@@ -91,10 +102,16 @@ impl Outcome<'_> {
         &self,
         name: &str,
         state: &StageState,
-        track: &Track,
+        (track, bends): (&Track, Option<Signed<'_>>),
         primary: bool,
         cuts: &Cuts,
     ) -> EResult<CaseResults> {
+        let bends = bends.unwrap_or([(1.0, Some(track)), (1.0, None)]);
+        let bends: Vec<_> = bends
+            .into_iter()
+            .filter(|_| self.job.second_order)
+            .filter_map(|(sign, track)| Some((sign, track?)))
+            .collect();
         let map = &self.constant.map;
         let mut nodes = BTreeMap::new();
         for (i, &value) in track.u.iter().enumerate() {
@@ -131,7 +148,11 @@ impl Outcome<'_> {
             let mut read = || -> EResult<()> {
                 match part.body {
                     Body::Member(e) => {
-                        let result = member(part, e, fixed, state, &pushed[p], primary)?;
+                        let of = |&(sign, track): &(Real, &Track)| {
+                            Some((sign, Bend::of(&self.constant, part, p, track)?))
+                        };
+                        let bends: Vec<_> = bends.iter().filter_map(of).collect();
+                        let result = member(part, e, fixed, state, (&pushed[p], &bends), primary)?;
                         members.insert(part.id, result);
                     }
                     Body::Surface(e) => {
@@ -153,6 +174,11 @@ impl Outcome<'_> {
                 if let Some(load) = part.strain_load(&state.strain) {
                     for (f, v) in internal.iter_mut().zip(part.body.load_vector(&ctx, &load)?) {
                         *f -= v;
+                    }
+                }
+                for (sign, track) in &bends {
+                    for (f, v) in internal.iter_mut().zip(self.constant.bent(part, p, track)?) {
+                        *f += sign * v;
                     }
                 }
                 let mut loads = vec![state.nodal.clone()];
@@ -184,14 +210,35 @@ fn member(
     element: &dyn Element,
     fixed: &Fixed,
     state: &PartState,
-    pushed: &[MemberLoad],
+    (pushed, bends): (&[MemberLoad], &[(Real, Bend)]),
     primary: bool,
 ) -> EResult<MemberResult> {
     let ctx = part.ctx(&fixed.coords);
     let mut loads = state.loads.clone();
     loads.extend(part.strain_load(&state.strain));
     let mut places = DEFAULT_STATIONS.to_vec();
-    places.extend(critical_stations(element, &ctx, &state.w, &[], &loads)?);
+    // The loads, and what the axial forces do on the displaced member.
+    let recover = |loads: &[MemberLoad], stations: &[Real]| -> EResult<_> {
+        let mut output = element.recover(&ctx, &state.w, &[], loads, stations)?;
+        let mut inclined = vec![[0.0; 2]; stations.len()];
+        for (sign, bend) in bends {
+            let found = bend.recover(part, element, fixed, stations)?;
+            let more = found.added.end_forces_local;
+            add(&mut output.end_forces_local, &more, *sign);
+            for (sum, more) in output.stations.iter_mut().zip(found.added.stations) {
+                add(&mut sum.forces_local, &more.forces_local, *sign);
+            }
+            for (sum, more) in inclined.iter_mut().zip(found.inclined_axial) {
+                add(sum, &more, *sign);
+            }
+        }
+        Ok((output, inclined))
+    };
+    places.extend(if bends.is_empty() {
+        critical_stations(element, &ctx, &state.w, &[], &loads)?
+    } else {
+        turning_stations(element, &ctx, &loads, |stations| recover(&loads, stations))?
+    });
     for load in pushed {
         if let MemberLoad::Point { position, .. } = load {
             if (INSIDE..=1.0 - INSIDE).contains(position) {
@@ -211,7 +258,7 @@ fn member(
     };
     let asked: Vec<_> = places.iter().map(|s| inner(*s)).collect();
     loads.extend(pushed.iter().cloned());
-    let output = element.recover(&ctx, &state.w, &[], &loads, &asked)?;
+    let (output, _) = recover(&loads, &asked)?;
     finite(&output.end_forces_local)?;
     let mut stations: Vec<_> = places
         .iter()
@@ -237,7 +284,7 @@ fn member(
 }
 
 /// Displacements of a member with its ends held under some loads: only its joints move.
-fn held_ends(
+pub(super) fn held_ends(
     part: &Part<'_>,
     element: &dyn Element,
     fixed: &Fixed,

@@ -12,6 +12,9 @@ use engine_linalg::ReferenceBackend;
 use engine_loads::tendon::{self, Friction, Jacking, Path, Piece, Relaxation, Shape};
 use engine_model::{DofValue, LoadCase, Model, NodalLoad, Node, Support};
 
+#[path = "stages/second_order.rs"]
+mod second_order;
+
 const E: f64 = 30e9;
 const A: f64 = 0.18;
 const I: f64 = 0.0054;
@@ -28,6 +31,7 @@ struct Frame {
     ageing: Vec<Ageing>,
     tendons: Vec<Tendon>,
     params: ElementParams,
+    second_order: bool,
 }
 
 fn element(ends: (bool, bool)) -> Box<dyn Element> {
@@ -128,6 +132,7 @@ impl Frame {
             tendons: &self.tendons,
             stages,
             steps,
+            second_order: self.second_order,
         };
         run(|| ReferenceBackend, job, combinations, &mut || Ok(())).map(|o| read(&o))
     }

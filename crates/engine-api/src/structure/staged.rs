@@ -18,9 +18,12 @@ pub struct StagedOptions {
     /// Steps of creep between two stages; `None` is 20.
     pub steps: Option<usize>,
     /// Parts in which each member is divided inside: 1, 2, 4, or 8. A tendon needs several.
+    /// `None` is 1, or 2 with `second_order`.
     pub member_parts: Option<usize>,
     /// Whether each stage also has what it changes.
     pub changes: bool,
+    /// Whether the axial forces accumulated at each moment act on the displaced structure.
+    pub second_order: bool,
     /// Shortening of columns until a stage.
     pub shortening: Option<ShorteningOptions>,
 }
@@ -447,7 +450,8 @@ impl Structure {
         let mut body = json!({"stages": stages.collect::<Vec<_>>(),
             "materials": options.materials.iter().map(material).collect::<Vec<_>>(),
             "tendons": tendons.collect::<Vec<_>>(),
-            "combinations": combinations.collect::<Vec<_>>(), "changes": options.changes});
+            "combinations": combinations.collect::<Vec<_>>(), "changes": options.changes,
+            "second_order": options.second_order});
         set(&mut body, "steps", options.steps.map(|v| json!(v)));
         set(
             &mut body,

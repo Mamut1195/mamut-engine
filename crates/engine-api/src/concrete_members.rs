@@ -186,21 +186,29 @@ impl Asked<'_> {
 }
 
 /// Why [`bends_once`] matters.
-pub(crate) const BENDS_TWICE: &str = "`slenderness` needs linearStatic, responseSpectrum, timeHistory, harmonic, or movingLoads: the others already bend the member, and it would count twice.";
+pub(crate) const BENDS_TWICE: &str = "`slenderness` needs linearStatic, responseSpectrum, timeHistory, harmonic, movingLoads, or stagedConstruction without `second_order`: the others already bend the member, and it would count twice. With tendons, the names of `strength` must be combinations with `primary` = false: their force inside the member does not bend it more.";
 
-/// Whether the analysis leaves out the bending of a compressed member between its ends.
-pub(crate) fn bends_once(e: &Execution) -> bool {
-    matches!(
-        e.analyses.first(),
+/// Whether the analysis leaves out the bending of a compressed member between its ends in the
+/// results called `names`, and their axial force is the one that causes it.
+pub(crate) fn bends_once(e: &Execution, names: &[String]) -> bool {
+    match e.analyses.first() {
+        Some(Analysis::Staged { options: Object(o) }) => {
+            let outer = |name: &String| {
+                let found = o.combinations.iter().find(|c| c.0.id == *name);
+                found.is_some_and(|c| !c.0.primary)
+            };
+            !o.second_order && (o.tendons.is_empty() || names.iter().all(outer))
+        }
         Some(
             Analysis::LinearStatic {}
-                | Analysis::TimeHistory { .. }
-                | Analysis::Harmonic { .. }
-                | Analysis::MovingLoads { .. }
-                | Analysis::Raft { .. }
-                | Analysis::Spectrum { .. }
-        )
-    ) && !e.analyses.iter().any(Analysis::second_order)
+            | Analysis::TimeHistory { .. }
+            | Analysis::Harmonic { .. }
+            | Analysis::MovingLoads { .. }
+            | Analysis::Raft { .. }
+            | Analysis::Spectrum { .. },
+        ) => !e.analyses.iter().any(Analysis::second_order),
+        _ => false,
+    }
 }
 
 impl Slenderness {
@@ -355,7 +363,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         let asked = check.asked(section);
         asked.validate(known.as_deref()).map_err(&place)?;
         check.tendons(e, options, section).map_err(&place)?;
-        if check.slenderness.is_some() && !bends_once(e) {
+        if check.slenderness.is_some() && !bends_once(e, &check.strength) {
             return Err(place(invalid(BENDS_TWICE)));
         }
     }

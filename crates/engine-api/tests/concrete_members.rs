@@ -1,6 +1,9 @@
 //! `concrete_design` against forces worked by hand and against `concreteSections` with the same
 //! demands; see `provenance/ENG-SEC-005.md`.
-use engine_api::{run, validate, CancelToken, ConcreteMember, Structure};
+use engine_api::{
+    run, validate, CancelToken, ConcreteMember, ConstructionStage, Results, StageLoad,
+    StagedOptions, Structure,
+};
 use engine_core::math;
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
@@ -458,26 +461,43 @@ fn slenderness_adds_the_moment_of_the_bent_shape() {
     s.node_load("dead", 1, [0.0, 0.0, 0.0, 0.0, 0.0, -bottom]);
     s.node_load("dead", 2, [-load, 0.0, 0.0, 0.0, 0.0, top]);
     s.allow_experimental();
+    // The first order by stages leaves out the same bending.
+    let staged = StagedOptions {
+        stages: vec![ConstructionStage {
+            id: "dead".into(),
+            add: vec![1],
+            loads: vec![StageLoad {
+                case: "dead".into(),
+                factor: 1.0,
+                only_new: false,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
     let mut found = |slenderness: Value| {
         let mut check = json!({"members": [1], "section": "beam", "strength": ["dead"]});
         check["slenderness"] = slenderness;
         s.concrete_design(design(json!([check])));
-        s.static_linear().unwrap().concrete_members[0]
-            .strength
-            .clone()
-            .unwrap()
+        let read = |r: Results| r.concrete_members[0].strength.clone().unwrap();
+        (
+            read(s.static_linear().unwrap()),
+            read(s.staged_construction(&staged).unwrap()),
+        )
     };
     // Effective length half as long again.
     let (stiffness, factor) = (2e7, 1.5);
-    let bent = found(json!({"stiffness": [1e9, stiffness], "length_factors": [1.0, factor]}));
+    let (bent, staged) =
+        found(json!({"stiffness": [1e9, stiffness], "length_factors": [1.0, factor]}));
     let k = math::sqrt(load / stiffness) * factor;
     let x = bent.position * length;
     let exact =
         (bottom * math::sin(k * (length - x)) + top * math::sin(k * x)) / math::sin(k * length);
     assert!(x > 0.0 && x < length && exact > 1.1 * top);
     assert!((bent.force[2].abs() - exact).abs() < 1e-6 * exact);
+    assert!((staged.force[2] - bent.force[2]).abs() < 1e-6 * exact);
     // The bow acts in one bending at a time, to the worse side.
-    let bowed = found(json!({"stiffness": [1e9, stiffness], "bow": [0.0, 0.02],
+    let (bowed, _) = found(json!({"stiffness": [1e9, stiffness], "bow": [0.0, 0.02],
         "length_factors": [1.0, factor]}));
     assert!(bowed.utilization > bent.utilization);
     let ratio = load * factor * factor * length * length

@@ -27,9 +27,29 @@
 //! total forces, not with their changes, so what is removed discharges by itself and errors do
 //! not accumulate.
 //!
+//! # Second order
+//!
+//! With [`Job::second_order`], the axial force that each part has at a moment acts on its
+//! displaced position at that moment, `Σ K₀ w + Kg(N) d = F`, so what creep adds to a
+//! deflection bends the columns more.
+//!
+//! - `d` is the whole displacement of the nodes, not only the one since the part appeared: a
+//!   column built on a floor that has already moved takes its load out of the plumb line. A
+//!   member that starts at the [`Placement::Design`] position is straight between the nodes that
+//!   it joins; one that starts [`Placement::Deformed`] follows their rotations. Neither has
+//!   stress from it.
+//! - The axial force of a member includes the tendons inside it. A tendon in its duct moves with
+//!   the section, so its tension straightens what the compression that it causes bends: a
+//!   prestressed column buckles under its external load and not under its tendon. A cable that
+//!   only touches the structure at its ends is a bar, not a tendon.
+//! - Every step ends with a stable structure, or [`run`] says the stage and the time when it
+//!   buckles.
+//! - Results do not add up. A [`Combination`] with factors other than one follows the whole
+//!   construction again with its factors.
+//!
 //! # Limits
 //!
-//! Small displacements and linear elements without a foundation of their own when they age.
+//! Small rotations and linear elements without a foundation of their own when they age.
 //! The deformation of a member between its nodes does not change the force of a tendon:
 //! divide members that carry one into parts.
 
@@ -38,6 +58,7 @@ mod combine;
 mod hosts;
 mod parts;
 mod read;
+mod second_order;
 mod shortening;
 mod solve;
 
@@ -120,6 +141,8 @@ pub struct Job<'a> {
     pub stages: &'a [Stage],
     /// Steps of the superposition between two stages; one, for the age-adjusted modulus.
     pub steps: usize,
+    /// Whether the axial forces accumulated at each moment act on the displaced structure.
+    pub second_order: bool,
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {

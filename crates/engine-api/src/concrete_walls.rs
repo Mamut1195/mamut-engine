@@ -195,7 +195,7 @@ impl Wall {
             return Err(invalid("it needs `strength` or `service`."));
         }
         self.asked(section).validate(known)?;
-        if self.slenderness.is_some() && !bends_once(e) {
+        if self.slenderness.is_some() && !bends_once(e, &self.strength) {
             return Err(invalid(BENDS_TWICE));
         }
         if self.shear_factor.is_some_and(|f| f <= 0.0) {

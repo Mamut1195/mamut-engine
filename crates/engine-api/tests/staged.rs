@@ -31,8 +31,8 @@ fn acts(case: &str) -> StageLoad {
     }
 }
 
-#[test]
-fn a_building_in_one_stage_is_the_linear_solution() {
+/// Two floors on columns and a wall, without symmetry, with a load `q` times its values.
+fn building(scale: f64) -> Structure {
     let mut s = Structure::space();
     s.material("c", &[("E", 28e9), ("G", 11.6e9)]);
     s.section(
@@ -67,7 +67,7 @@ fn a_building_in_one_stage_is_the_linear_solution() {
             "c",
             None,
         );
-        s.surface_load("q", 200 + floor, [0.0, 0.0, -6e3]);
+        s.surface_load("q", 200 + floor, [0.0, 0.0, -6e3 * scale]);
         s.diaphragm(level + 1, &[level + 2, level + 3, level + 4]);
         s.node_load("q", level + 1, [90e3, 20e3, 0.0, 0.0, 0.0, 30e3]);
         s.story(
@@ -79,12 +79,50 @@ fn a_building_in_one_stage_is_the_linear_solution() {
     s.truss(50, [2, 13], "bar", "c");
     s.temperature_load("t", 50, 1e-5, 25.0, [0.0, 0.0]);
     s.temperature_load("t", 12, 1e-5, 15.0, [40.0, -20.0]);
-    s.shell_temperature("t", &[200], 1e-5, 10.0, Some(30.0));
+    s.shell_temperature("t", &[200], 10.0, 30.0, Some(1e-5));
     for node in 1..=4 {
         s.fixed(node);
     }
     s.combination("U", &[("q", 1.0), ("t", 1.0)])
         .allow_experimental();
+    s
+}
+
+/// The same results of both, with an error per unit of displacement and of force.
+fn same(staged: &CaseResults, whole: &CaseResults, [move_, force]: [f64; 2]) {
+    for (a, b) in staged.nodes.iter().zip(&whole.nodes) {
+        assert_eq!(a.id, b.id);
+        for i in 0..6 {
+            near(a.displacements[i], b.displacements[i], move_);
+            near(a.reactions[i], b.reactions[i], force);
+        }
+    }
+    for (a, b) in staged.shells.iter().zip(&whole.shells) {
+        for (a, b) in a.points.iter().zip(&b.points) {
+            for (a, b) in a.resultants.iter().zip(&b.resultants) {
+                near(*a, *b, force);
+            }
+        }
+    }
+    for (a, b) in staged.members.iter().zip(&whole.members) {
+        for (a, b) in a.stations.iter().zip(&b.stations) {
+            near(a.position, b.position, 1e-6);
+            for i in 0..6 {
+                near(a.forces[i], b.forces[i], force);
+            }
+        }
+    }
+    for (a, b) in staged.stories.iter().zip(&whole.stories) {
+        assert_eq!(a.id, b.id);
+        for i in 0..6 {
+            near(a.bottom[i], b.bottom[i], 10.0 * force);
+        }
+    }
+}
+
+#[test]
+fn a_building_in_one_stage_is_the_linear_solution() {
+    let s = building(1.0);
     let whole = s.static_linear().unwrap();
     let whole = whole.combination("U").unwrap();
     let options = StagedOptions {
@@ -98,35 +136,128 @@ fn a_building_in_one_stage_is_the_linear_solution() {
     };
     let results = s.staged_construction(&options).unwrap();
     let staged = results.case("end").unwrap();
-    for (a, b) in staged.nodes.iter().zip(&whole.nodes) {
-        assert_eq!(a.id, b.id);
-        for i in 0..6 {
-            near(a.displacements[i], b.displacements[i], 1e-12);
-            near(a.reactions[i], b.reactions[i], 1e-4);
-        }
-    }
-    for (a, b) in staged.shells.iter().zip(&whole.shells) {
-        for (a, b) in a.points.iter().zip(&b.points) {
-            for (a, b) in a.resultants.iter().zip(&b.resultants) {
-                near(*a, *b, 1e-4);
-            }
-        }
-    }
-    for (a, b) in staged.members.iter().zip(&whole.members) {
-        near(a.stations[0].forces[5], b.stations[0].forces[5], 1e-4);
-        near(a.stations[0].forces[0], b.stations[0].forces[0], 1e-4);
-    }
-    for (a, b) in staged.stories.iter().zip(&whole.stories) {
-        assert_eq!(a.id, b.id);
-        for i in 0..6 {
-            near(a.bottom[i], b.bottom[i], 1e-3);
-        }
-    }
+    same(staged, whole, [1e-12, 1e-4]);
     near(
         results.staged.as_ref().unwrap().stages[0].load[2],
         -6e3 * 2.0 * 29.0,
         1e-6,
     );
+}
+
+#[test]
+fn second_order_in_one_stage_is_p_delta() {
+    let s = building(300.0);
+    let whole = s.p_delta_combinations().unwrap();
+    let whole = whole.combination("U").unwrap();
+    let options = StagedOptions {
+        stages: vec![ConstructionStage {
+            id: "end".into(),
+            add: all(&s),
+            loads: vec![acts("q"), acts("t")],
+            ..Default::default()
+        }],
+        second_order: true,
+        ..Default::default()
+    };
+    let staged = s.staged_construction(&options).unwrap();
+    let staged = staged.case("end").unwrap();
+    same(staged, whole, [1e-9, 0.1]);
+    // It is not the linear solution.
+    let linear = s.static_linear().unwrap();
+    let linear = linear.combination("U").unwrap();
+    let side = |c: &CaseResults| c.nodes.iter().find(|n| n.id == 23).unwrap().displacements[0];
+    assert!((side(staged) / side(linear) - 1.0).abs() > 0.02);
+}
+
+/// Strip of shells of 6 m by 0.6 m by 0.12 m held at one end, turned in plan, with a tendon in
+/// its middle, a load `push` along it at its end, and another one `down`.
+fn blade(tension: Option<f64>, push: f64, down: f64) -> Result<Results, AnalysisFault> {
+    let mut s = Structure::space();
+    s.material("c", &[("E", 30e9), ("G", 15e9)]);
+    let turn = |x: f64, y: f64| [0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y, 2.0];
+    let (n, m) = (12u32, 2u32);
+    let at = |i: u32, j: u32| 1 + j + 100 * i;
+    for i in 0..=n {
+        for j in 0..=m {
+            s.node(at(i, j), turn(0.5 * f64::from(i), 0.3 * f64::from(j)));
+        }
+    }
+    let mut shells = vec![];
+    for i in 0..n {
+        for j in 0..m {
+            let id = 1 + j + 10 * i;
+            let corners = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            s.shell(id, corners, 0.12, "c", None);
+            shells.push(id);
+        }
+    }
+    for j in 0..=m {
+        s.fixed(at(0, j));
+        let share = if j == 1 { 0.5 } else { 0.25 };
+        let push = push * share;
+        s.node_load(
+            "p",
+            at(n, j),
+            [-0.8 * push, -0.6 * push, -down * share, 0.0, 0.0, 0.0],
+        );
+    }
+    s.allow_experimental();
+    let tendon = |force| StagedTendon {
+        id: "t".into(),
+        line: TendonLine::Shells {
+            shells: shells.clone(),
+            from: turn(0.0, 0.3),
+            to: turn(6.0, 0.3),
+        },
+        start: [0.0, 0.0],
+        pieces: vec![TendonPiece {
+            to: 6.0,
+            offset: [0.0, 0.0],
+            shape: TendonShape::Line,
+        }],
+        area: 1e-3,
+        modulus: 195e9,
+        stressing: Stressing::Force(force),
+        bonded: true,
+        relaxation: None,
+        chords: Some(5),
+    };
+    s.staged_construction(&StagedOptions {
+        stages: vec![ConstructionStage {
+            id: "end".into(),
+            add: shells.clone(),
+            loads: vec![acts("p")],
+            tendons: tension.iter().map(|_| "t".to_string()).collect(),
+            ..Default::default()
+        }],
+        tendons: tension.map(tendon).into_iter().collect(),
+        second_order: true,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn a_tendon_inside_shells_does_not_make_them_buckle() {
+    // π²EI/(2L)² of the strip as a beam, a little below the one of a plate.
+    let critical = 9.869_604_401_089_358 * 30e9 * 0.6 * 0.001_728 / 12.0 / 144.0;
+    let tip = |tension, push| {
+        let r = blade(tension, push, 500.0).unwrap();
+        let nodes = &r.case("end").unwrap().nodes;
+        nodes.iter().find(|n| n.id == 1202).unwrap().displacements[2]
+    };
+    let free = tip(None, 1.0);
+    near(tip(Some(3.0 * critical), 1.0) / free, 1.0, 3e-3);
+    let loaded = tip(None, 0.6 * critical);
+    assert!(loaded / free > 2.0);
+    near(
+        tip(Some(3.0 * critical), 0.6 * critical) / loaded,
+        1.0,
+        1e-2,
+    );
+    let fault = blade(None, 1.1 * critical, 500.0).unwrap_err().to_string();
+    assert!(fault.contains("Stage end: at time 0"), "{fault}");
+    assert!(fault.contains("buckles"), "{fault}");
+    assert!(blade(Some(3.0 * critical), 1.1 * critical, 500.0).is_err());
 }
 
 /// Slab of 8 m by 3 m on its short sides, turned in plan.
@@ -454,6 +585,24 @@ fn mistakes_name_what_is_wrong() {
     let mut wrong = options.clone();
     wrong.combinations[0].id = "old".into();
     fails(&s, &wrong, "is repeated");
+    // The slenderness of the design counts only what the analysis leaves out.
+    let mut slender = |strength: &str| {
+        s.concrete_design(json!({
+            "concretes": [{"id": "c", "curve": {"kind": "block", "stress": 21e6, "depth_ratio": 0.85}}],
+            "steels": [{"id": "s", "curve": {"kind": "elastic_plastic", "modulus": 200e9,
+                "yield_stress": 420e6}}],
+            "sections": [{"id": "x", "concrete": "c", "strength": {"crushing": 0.003},
+                "shape": {"kind": "rectangle", "width": 0.8, "height": 0.4},
+                "bars": [{"steel": "s", "area": 1e-3,
+                    "layout": {"kind": "points", "points": [[0.1, 0.0], [-0.1, 0.0]]}}]}],
+            "members": [{"members": [1], "section": "x", "strength": [strength],
+                "slenderness": {"stiffness": [1e8, 1e8]}}]}));
+        s.clone()
+    };
+    fails(&slender("old"), &options, "`primary` = false");
+    let mut bent = options.clone();
+    bent.second_order = true;
+    fails(&slender("old"), &bent, "it would count twice");
     s.settlement(3, Dof::Uz, -0.01);
     fails(&s, &options, "`settlements` of a stage");
 }

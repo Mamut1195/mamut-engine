@@ -1550,6 +1550,7 @@ class Structure:
             tendons: Iterable[Mapping[str, Any]] = (),
             combinations: Iterable[InputStaged_combination] = (), steps: int | None = None,
             member_parts: int | None = None, changes: bool = False,
+            second_order: bool = False,
             shortening: InputStaged_shortening | None = None) -> Results:
         """La estructura a lo largo de su construcción, con fluencia, retracción y pretensado;
         exige allow_experimental().
@@ -1561,7 +1562,10 @@ class Structure:
 
         Results.case(id) da el estado acumulado de cada etapa y Results.combination(id) el de cada
         combinación. concrete_design admite los dos nombres. Results.staged tiene los tendones y
-        el acortamiento de las columnas. Las combinaciones de la estructura no intervienen."""
+        el acortamiento de las columnas. Las combinaciones de la estructura no intervienen.
+
+        Con second_order, el axil acumulado en cada momento actúa sobre la estructura deformada,
+        también con lo que añade la fluencia; si pandea, el error dice la etapa y el instante."""
         turns = ("Rx", "Ry", "Rz")
         sent = []
         for given in stages:
@@ -1574,7 +1578,8 @@ class Structure:
         options: dict[str, Any] = {
             "stages": sent, "materials": [dict(m) for m in materials],
             "tendons": [self._tendon(t) for t in tendons],
-            "combinations": [dict(c) for c in combinations], "changes": changes}
+            "combinations": [dict(c) for c in combinations], "changes": changes,
+            "second_order": second_order}
         for key, value in (("steps", steps), ("member_parts", member_parts),
                            ("shortening", shortening)):
             if value is not None:

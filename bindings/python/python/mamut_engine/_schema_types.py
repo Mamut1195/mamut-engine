@@ -6108,15 +6108,20 @@ class InputStaged_options(InputStaged_optionsRequired, total=False):
     are in one unit chosen by the user, such as days, that all of them share. cases of the results
     are the accumulated state after each stage, with its id, and combinations those of this
     object; concrete_design, steel_design, and foundations use both names. steps are those of
-    creep between two stages, 20 by default. member_parts divides the members inside, which a
-    tendon needs so that the deflection between nodes counts. changes also writes what changes in
-    each stage. combinations and prescribed of the model stay empty."""
+    creep between two stages, 20 by default. member_parts divides the members inside, 1 by default
+    and 2 with second_order; a tendon needs it so that the deflection between nodes counts.
+    second_order makes the axial forces accumulated at each moment act on the displaced structure,
+    with what creep adds; a tendon does not bend more the part that holds it, and a structure that
+    buckles ends the run with its stage and time. A combination with factors other than 1 then
+    follows the whole construction again. changes also writes what changes in each stage.
+    combinations and prescribed of the model stay empty."""
     materials: list[InputStaged_material]
     tendons: list[InputStaged_tendon]
     combinations: list[InputStaged_combination]
     steps: int
     member_parts: InputMember_parts
     changes: bool
+    second_order: bool
     shortening: InputStaged_shortening
 
 class InputSection_profileRequired(TypedDict):

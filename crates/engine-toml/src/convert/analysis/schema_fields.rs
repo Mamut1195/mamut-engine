@@ -3749,5 +3749,6 @@ pub(super) const STAGED_OPTIONS: &[Field] = &[
     may("steps", Integer),
     may("member_parts", Integer),
     may("changes", Flag),
+    may("second_order", Flag),
     may("shortening", Table(STAGED_SHORTENING)),
 ];

@@ -1,0 +1,353 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D2",
+        "coordinates": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D2",
+        "coordinates": [
+          0.02,
+          5.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D2",
+        "coordinates": [
+          0.03,
+          9.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "column",
+        "law": "c40"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "column",
+        "law": "c40"
+      }
+    ],
+    "sections": [
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.09
+          },
+          {
+            "name": "I",
+            "value": 0.000675
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "c40",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 32000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 2500.0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "base",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Rz"
+        ]
+      },
+      {
+        "id": "brace",
+        "node": 2,
+        "restrained": [
+          "Ux"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "weight",
+      "loads": [],
+      "self_weight": [
+        0.0,
+        -9.80665,
+        0.0
+      ]
+    },
+    {
+      "name": "floor",
+      "loads": [
+        {
+          "node": 2,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 0.0
+            },
+            {
+              "dof": "Uy",
+              "value": -120000.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "roof",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 0.0
+            },
+            {
+              "dof": "Uy",
+              "value": -90000.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {
+          "node": 2,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 3000.0
+            },
+            {
+              "dof": "Uy",
+              "value": 0.0
+            }
+          ]
+        },
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": -2000.0
+            },
+            {
+              "dof": "Uy",
+              "value": 0.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "stagedConstruction",
+      "options": {
+        "steps": 10,
+        "changes": true,
+        "second_order": true,
+        "materials": [
+          {
+            "id": "c40",
+            "parts": [
+              1,
+              2
+            ],
+            "modulus": {
+              "exponential": {
+                "rate": 0.08,
+                "reference": 28,
+                "power": 0.5
+              }
+            },
+            "creep": {
+              "terms": [
+                {
+                  "factor": 4,
+                  "age_shift": 0.1,
+                  "age_power": 0.2,
+                  "delay": 500,
+                  "exponent": 0.3
+                }
+              ]
+            },
+            "shrinkage": {
+              "growth": {
+                "final": -0.00035,
+                "start": 3,
+                "delay": 100
+              }
+            }
+          }
+        ],
+        "tendons": [
+          {
+            "id": "bar",
+            "members": [
+              1
+            ],
+            "start": [
+              0.05,
+              0
+            ],
+            "pieces": [
+              {
+                "to": 5.000039999840001,
+                "offset": [
+                  0.05,
+                  0
+                ]
+              }
+            ],
+            "area": 0.0008,
+            "modulus": 195000000000,
+            "force": 600000,
+            "chords": 4
+          }
+        ],
+        "stages": [
+          {
+            "id": "lower",
+            "time": 0,
+            "age": 7,
+            "add": [
+              1
+            ],
+            "loads": [
+              {
+                "case": "weight",
+                "only_new": true
+              },
+              {
+                "case": "floor",
+                "factor": 0.5
+              }
+            ],
+            "tendons": [
+              "bar"
+            ]
+          },
+          {
+            "id": "upper",
+            "time": 14,
+            "age": 7,
+            "add": [
+              2
+            ],
+            "loads": [
+              {
+                "case": "weight",
+                "only_new": true
+              },
+              {
+                "case": "roof"
+              }
+            ]
+          },
+          {
+            "id": "free",
+            "time": 30,
+            "remove_supports": [
+              "brace"
+            ],
+            "loads": [
+              {
+                "case": "floor",
+                "factor": 0.5
+              }
+            ]
+          },
+          {
+            "id": "old",
+            "time": 10000
+          }
+        ],
+        "combinations": [
+          {
+            "id": "now",
+            "stage": "old",
+            "loads": [
+              {
+                "case": "wind",
+                "factor": 1
+              }
+            ]
+          },
+          {
+            "id": "U",
+            "stage": "old",
+            "factor": 1.3,
+            "prestress_factor": 0.9,
+            "loads": [
+              {
+                "case": "wind",
+                "factor": 1.5
+              }
+            ],
+            "primary": false
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

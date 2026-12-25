@@ -72,9 +72,9 @@ impl Check {
             let hint = "The height of a profile goes along local y";
             turned(e, &self.members, [gross.iy, gross.iz], &what, hint).map_err(invalid)?;
         }
-        if library.grows(&asked)? && !bends_once(e) {
+        if library.grows(&asked)? && !bends_once(e, &self.strength) {
             return Err(invalid(
-                "`amplification` of its rules needs linearStatic, responseSpectrum, or timeHistory: the others already bend the member, and it would count twice. Give it rules without `amplification`.",
+                "`amplification` of its rules needs linearStatic, responseSpectrum, timeHistory, or stagedConstruction without `second_order`: the others already bend the member, and it would count twice. Give it rules without `amplification`.",
             ));
         }
         Ok(())

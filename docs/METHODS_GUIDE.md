@@ -984,7 +984,8 @@ act together, it takes the largest moment along the whole member, which is on th
 ```
 
 It does not include the sway of the storey. For that use `pDelta` or `pDeltaCombinations` with
-`member_parts`, which already bend the member, so `slenderness` is rejected there. A compression
+`member_parts`, or `stagedConstruction` with `second_order`, which already bend the member, so
+`slenderness` is rejected there. A compression
 beyond the buckling load ends the run with `ENG-E-0007` and the name of the member.
 
 **Deflections.** `deflections` lists beams, each made of one or more `members` in a row:
@@ -2818,7 +2819,7 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
   `steel_design`, and `foundations` use both names.
 - **A new part has no stress** where its nodes are when it appears. `position = "design"`, by default,
   levels each floor when it is built; `"deformed"` prolongs the structure as it is. It changes the
-  displacements and not the forces.
+  displacements and, without `second_order`, not the forces.
 - **What goes** leaves its forces on the rest. A support holds from the start unless some stage adds it.
 - **Creep** adds the effect of every past change of stress, in `steps` between two stages, 20 by default.
   With `ageing_coefficient` each interval is one step with the age-adjusted effective modulus: faster,
@@ -2832,14 +2833,40 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
   them. In a combination with `primary = false` they are out, and what is left of prestress are the
   secondary moments. Use it when the section of the design has the tendon as steel, with `tendons`.
 - `factor` multiplies the loads and their creep, and `prestress_factor`, all that the tendons did.
+- **`second_order = true`** makes the axial forces accumulated at each moment act on the displaced
+  structure, with what creep adds to it, in members and shells. Use it for slender columns under
+  permanent load: see below.
 - Members and shells must be linear. A part with creep cannot have a bed of its own: hold it with springs.
-  Forces act on the structure without deformation, so there is no second order.
+
+**Second order by stages.** What to know about `second_order`:
+
+- The displacement that counts is the whole one of the nodes, also what they had moved before a part
+  appeared. A column built with `position = "design"` on a floor that has moved is straight from there to
+  its place in the drawings, so its load acts out of plumb. With `"deformed"` it prolongs the slope.
+- An initial imperfection is given in the coordinates of the nodes, or as a small lateral load.
+- `member_parts` is 2 by default instead of 1, so that a member can buckle between its nodes.
+- A tendon does not bend more the part that holds it, bonded or not: it moves with the section, and its
+  tension straightens as much as its compression bends. The column buckles under its outer load alone. A
+  cable outside the section that only touches the structure at its ends must be a bar, not a tendon.
+- If the structure buckles, the run ends with `ENG-E-0006` and says the stage, or the combination, and the
+  time. With the superposition in `steps`, a load over the long-term critical one makes the deflection grow
+  with time before anything buckles: look at the deflections of the last stages, not only at the error.
+- Results do not add up. A combination with `factor` and `prestress_factor` equal to 1 adds its loads to
+  the stage as it is. With others, the construction runs again with every load, settlement, and shrinkage
+  by `factor`, and the tendons with the force that they had by `prestress_factor`. Each different pair of
+  factors costs one more run.
+- Near the critical load the steps matter more: a column that creep bends seven times more has an error of
+  3 % with 20 `steps` and of 0.1 % with 320.
+- `slenderness` of `concrete_design` and `amplification` of `steel_design` are rejected with it, because the
+  analysis already bends the members. Without `second_order` both are accepted. If there are tendons, their
+  names must then be combinations with `primary = false`, whose axial force is that of the outer loads.
 
 `shortening` compares columns. With `stage`, a `reference`, and the `nodes` of each column from the lowest
 up, `staged.columns` says how much each level goes down after it is built, `after`, how much `raised` it
 must be built to end in its place, and how much `longer` the column under it must be.
 
-Example: [bridge of two spans](../crates/engine-api/fixtures/input/valid/staged-construction.json).
+Examples: [bridge of two spans](../crates/engine-api/fixtures/input/valid/staged-construction.json) and
+[slender column with second order](../crates/engine-api/fixtures/input/valid/staged-second-order.json).
 Derivations and limits: [ENG-ANL-019](../provenance/ENG-ANL-019.md),
 [ENG-ANL-020](../provenance/ENG-ANL-020.md), and [ENG-ANL-021](../provenance/ENG-ANL-021.md).
 

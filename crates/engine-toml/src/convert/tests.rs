@@ -1319,6 +1319,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "raft.json",
         "slab-uplift.json",
         "staged-construction.json",
+        "staged-second-order.json",
         "composite-sections.json",
         "composite-beams.json",
         "prestressed-design.json",
