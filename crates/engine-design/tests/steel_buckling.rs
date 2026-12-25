@@ -643,3 +643,61 @@ fn effective_lengths_solve_the_frame_equations() {
         1e-12,
     );
 }
+
+/// Whether a bar stands under a multiple of its loads, against the factor that buckles it, in a
+/// section where every movement joins the others and in one where they do not.
+#[test]
+fn a_bar_stands_up_to_its_factor() {
+    let i_section = *one_axis().properties();
+    for (properties, load_point) in [(i_section, Some([0.175, 0.0])), (unequal_angle(), None)] {
+        let bar = simple(properties, 5.0);
+        let strong = [[0.0, 1.0, 2.0], [2.0, 0.5, -1.0]];
+        let mut diagrams = Diagrams {
+            load_point,
+            ..Diagrams::default()
+        };
+        let turned = |k: usize| strong.map(|v| v.map(|m| properties.moments_of([m, 0.0])[k]));
+        diagrams.my = pieces(&[0.0, 1.8, 5.0], &turned(0));
+        diagrams.mz = pieces(&[0.0, 1.8, 5.0], &turned(1));
+        let most = factor(&bar, &diagrams);
+        assert!(bar.stands(&diagrams, 0.999 * most).unwrap());
+        assert!(!bar.stands(&diagrams, 1.001 * most).unwrap());
+    }
+}
+
+/// Two points of a diagram that nearly touch, as a station beside the one of a point load,
+/// change nothing. The height of the point load counts wherever the node is.
+#[test]
+fn close_points_of_a_diagram_change_nothing() {
+    let bar = simple(*one_axis().properties(), 8.0);
+    let height = Some([0.175, 0.0]);
+    let peak = 3.2;
+    // Tent with its top at `peak`, and one more point `gap` before it.
+    let tent = |x: f64| {
+        if x <= peak {
+            x / peak
+        } else {
+            (8.0 - x) / (8.0 - peak)
+        }
+    };
+    let line = |a: f64, b: f64| [tent(a), (tent(a) + tent(b)) / 2.0, tent(b)].map(|v| -v);
+    let with = |places: &[f64]| {
+        let values: Vec<_> = places.windows(2).map(|w| line(w[0], w[1])).collect();
+        let diagrams = Diagrams {
+            mz: pieces(places, &values),
+            load_point: height,
+            ..Diagrams::default()
+        };
+        factor(&bar, &diagrams)
+    };
+    let clear = with(&[0.0, peak, 8.0]);
+    for gap in [1e-3, 1e-4, 1e-5, 1e-7] {
+        close(with(&[0.0, peak - gap, peak, 8.0]), clear, 2e-4);
+        close(with(&[0.0, gap, peak, 8.0]), clear, 2e-4);
+    }
+    let shear_center = Diagrams {
+        mz: pieces(&[0.0, peak, 8.0], &[line(0.0, peak), line(peak, 8.0)]),
+        ..Diagrams::default()
+    };
+    assert!((factor(&bar, &shear_center) / clear - 1.0).abs() > 0.05);
+}

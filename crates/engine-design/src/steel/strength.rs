@@ -85,6 +85,19 @@ impl Curve {
         }
     }
 
+    /// Whether a larger slenderness never has a larger reduction.
+    pub(super) fn falls(&self) -> bool {
+        match self {
+            Self::Perry { .. } | Self::Winter { .. } => true,
+            Self::Exponential {
+                base,
+                limit,
+                elastic,
+            } => elastic / (limit * limit) <= math::powf(*base, limit * limit),
+            Self::Points(points) => points.windows(2).all(|w| w[1].1 <= w[0].1),
+        }
+    }
+
     /// Reduction, above 0 and up to 1.
     ///
     /// # Errors

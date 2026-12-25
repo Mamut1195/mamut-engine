@@ -159,6 +159,15 @@ impl<'a> SectionStrength<'a> {
         self.base.map(|[a, b]| a.1.max(b.1))
     }
 
+    /// Whether the member resists no less with a larger moment to buckle it, as with any
+    /// reasonable curve.
+    pub fn resists_with_moment(&self) -> bool {
+        match &self.rules.bending.lateral {
+            Lateral::Curve(curve) => curve.falls(),
+            Lateral::Line { .. } => true,
+        }
+    }
+
     /// Slenderness of each flat wall for the limits, or of a round tube.
     fn walls(&self) -> Vec<(Option<super::Flat>, Real)> {
         let strain = self.bar.yield_stress / self.bar.material.e;

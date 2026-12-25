@@ -16,6 +16,9 @@ const PARTS: Real = 32.0;
 /// Shortest reach of warping, over the length of the bar. A profile without warping gets this
 /// one, which adds less than a thousandth to its stiffness.
 const LEAST_REACH: Real = 5e-4;
+/// Least distance between two nodes, over the length of the bar, unless both are supports. The
+/// stiffness of a part goes with the inverse of its cube, and a shorter one hides the rest.
+const SHORTEST: Real = 1e-4;
 /// Unknowns at each node: u, u', v, v', twist, twist'.
 const NODE: usize = 6;
 const GAUSS: [(Real, Real); 4] = [
@@ -132,6 +135,41 @@ pub struct BarBuckling {
     pub shape: Vec<[Real; 4]>,
 }
 
+const LOOSE: &str =
+    "The supports leave the bar loose: hold u, v, and the twist so that it cannot move as a whole.";
+
+/// Matrices of a bar, with the place in them of each unknown of its nodes.
+struct Problem {
+    pencil: Pencil,
+    start: Vec<Real>,
+    place: Vec<Option<usize>>,
+    nodes: Vec<Real>,
+    offset: Vec<[Real; 2]>,
+}
+
+impl Problem {
+    fn lowest(self) -> EResult<Option<BarBuckling>> {
+        let found = self.pencil.lowest_from(self.start, LOOSE)?;
+        Ok(found.map(|(factor, x)| {
+            let value = |i: usize| self.place[i].map_or(0.0, |k| x[k]);
+            let shape = self.nodes.iter().enumerate().map(|(n, at)| {
+                let twist = value(n * NODE + 4);
+                let [a, b] = self.offset[n];
+                [
+                    *at,
+                    value(n * NODE) + b * twist,
+                    value(n * NODE + 2) - a * twist,
+                    twist,
+                ]
+            });
+            BarBuckling {
+                factor,
+                shape: shape.collect(),
+            }
+        }))
+    }
+}
+
 /// Quadratic `a + b s + c s²` of a piece and its length.
 struct Curve {
     from: Real,
@@ -188,9 +226,30 @@ fn curves(pieces: &[Piece], length: Real) -> EResult<Vec<Curve>> {
     Ok(found)
 }
 
+/// The node nearest to a place.
+fn nearest(nodes: &[Real], x: Real) -> usize {
+    let gap = |n: &usize| (nodes[*n] - x).abs();
+    let found = (0..nodes.len()).min_by(|a, b| gap(a).total_cmp(&gap(b)));
+    found.unwrap_or(0)
+}
+
 /// The piece at a place away from the ends of all of them.
 fn at(curves: &[Curve], x: Real) -> Option<&Curve> {
     curves.iter().rev().find(|c| c.from <= x)
+}
+
+/// Whether the moments about the weak axis are what rounding leaves beside the others.
+fn bends_strong_axis(p: &Properties, [my, mz]: &[Vec<Curve>; 2]) -> bool {
+    let turn = |y: [Real; 3], z: [Real; 3]| {
+        [0, 1, 2].map(|k| p.turned_moments([y[k], z[k]]).map(Real::abs))
+    };
+    let parts = |c: &Curve| [c.a, c.b, c.c];
+    let alone = my.iter().map(|c| turn(parts(c), [0.0; 3]));
+    let alone = alone.chain(mz.iter().map(|c| turn([0.0; 3], parts(c))));
+    let most = alone
+        .flatten()
+        .fold([0.0; 2], |m: [Real; 2], [u, v]| [m[0].max(u), m[1].max(v)]);
+    most[1] <= 1e-15 * most[0]
 }
 
 impl ThinBar {
@@ -202,6 +261,23 @@ impl ThinBar {
     /// loose, or a moment at an end that is free to twist: what it does as the end twists
     /// depends on how it is applied.
     pub fn buckling(&self, diagrams: &Diagrams) -> EResult<Option<BarBuckling>> {
+        self.problem(diagrams)?.lowest()
+    }
+
+    /// Whether the bar does not buckle under `trial` times the diagrams. It costs much less than
+    /// [`Self::buckling`].
+    ///
+    /// # Errors
+    /// Those of [`Self::buckling`].
+    pub fn stands(&self, diagrams: &Diagrams, trial: Real) -> EResult<bool> {
+        let problem = self.problem(diagrams)?;
+        problem
+            .pencil
+            .stands(positive(trial, "load factor")?, LOOSE)
+    }
+
+    /// Stiffness and load matrices of the bar.
+    fn problem(&self, diagrams: &Diagrams) -> EResult<Problem> {
         let Elasticity { e, g } = self.material.checked()?;
         let p = self.properties.checked()?;
         let length = positive(self.length, "length (m)")?;
@@ -221,7 +297,8 @@ impl ThinBar {
         };
         let load = from_shear(diagrams.load_point)?;
 
-        // Nodes at every support and at every end of a piece.
+        // Nodes at every support and at every end of a piece. An end so near to another stop
+        // that the part between them would only bring rounding goes without a node.
         let mut stops = vec![0.0, length];
         for support in &self.supports {
             let x = finite(support.at, "support position (m)")?;
@@ -230,8 +307,18 @@ impl ThinBar {
             }
             stops.push(x);
         }
-        let all = || axial.iter().chain(moments.iter().flatten());
-        stops.extend(all().map(|c| c.from));
+        let mut ends: Vec<_> = axial.iter().chain(moments.iter().flatten()).collect();
+        ends.sort_by(|a, b| a.from.total_cmp(&b.from));
+        let mut left_out = Vec::new();
+        for x in ends.into_iter().map(|c| c.from) {
+            match stops.iter().map(|s| (s - x).abs()).fold(length, Real::min) {
+                gap if gap > SHORTEST * length => stops.push(x),
+                // Nearer than this, the node already sees it.
+                gap if gap > 4.0 * near => left_out.push(x),
+                _ => {}
+            }
+        }
+        left_out.dedup();
         stops.sort_by(Real::total_cmp);
         stops.dedup_by(|a, b| *a - *b <= near);
         // Around each stop the twist changes its slope within the length that warping reaches.
@@ -299,17 +386,27 @@ impl ThinBar {
                 }
             }
         }
-        let mut order = 0;
+        // Under a moment about the strong axis alone, nothing joins `u` to the rest, and it does
+        // not buckle: its unknowns only have to be held.
+        let apart = axial.iter().all(|c| [c.a, c.b, c.c] == [0.0; 3])
+            && offset.iter().all(|[_, b]| *b == 0.0)
+            && bends_strong_axis(p, &moments);
+        let along_u = |i: usize| apart && i % NODE < 2;
+        let mut orders = [0; 2];
         let place: Vec<_> = held
             .iter()
-            .map(|held| {
+            .enumerate()
+            .map(|(i, held)| {
+                let order = &mut orders[usize::from(along_u(i))];
                 (!held).then(|| {
-                    order += 1;
-                    order - 1
+                    *order += 1;
+                    *order - 1
                 })
             })
             .collect();
-        let mut pencil = Pencil::new(order, 2 * NODE - 1);
+        let columns = if apart { NODE - 2 } else { NODE };
+        let mut pencil = Pencil::new(orders[0], 2 * columns - 1);
+        let mut sideways = Pencil::new(orders[1], 3);
 
         let radius = p.polar_radius_squared();
         let [major, minor] = p.gross.principal;
@@ -331,21 +428,29 @@ impl ThinBar {
                 let [value, slope, bend] = hermite(place, h);
                 let w = weight * h;
                 let row = |f: [Real; 4], first: usize| {
-                    let mut out = [0.0; 2 * NODE];
-                    for (i, v) in f.into_iter().enumerate() {
-                        out[i / 2 * NODE + first + i % 2] = v;
-                    }
-                    out
+                    [0, 1, 2, 3].map(|i| (i / 2 * NODE + first + i % 2, f[i]))
                 };
                 let (u1, u2) = (row(slope, 0), row(bend, 0));
                 let (v1, v2) = (row(slope, 2), row(bend, 2));
                 let (t0, t1, t2) = (row(value, 4), row(slope, 4), row(bend, 4));
-                let mut add = |to_load: bool, factor: Real, a: &[Real; 12], b: &[Real; 12]| {
+                type Row = [(usize, Real); 4];
+                let mut add = |to_load: bool, factor: Real, a: &Row, b: &Row| {
+                    if factor == 0.0 {
+                        return;
+                    }
                     let matrix = if to_load { &mut s } else { &mut k };
-                    for i in 0..2 * NODE {
-                        for j in 0..2 * NODE {
-                            // Half of each order keeps it symmetric.
-                            matrix[i][j] += w * factor * (a[i] * b[j] + b[i] * a[j]) / 2.0;
+                    // Two different movements have no unknown in common, and half of each
+                    // order keeps the matrix symmetric.
+                    let same = a[0].0 == b[0].0;
+                    for (i, p) in a {
+                        for (j, q) in b {
+                            let value = w * factor * (p * q);
+                            if same {
+                                matrix[*i][*j] += value;
+                            } else {
+                                matrix[*i][*j] += value / 2.0;
+                                matrix[*j][*i] += value / 2.0;
+                            }
                         }
                     }
                 };
@@ -370,11 +475,22 @@ impl ThinBar {
                 }
                 for i in 0..2 * NODE {
                     for j in 0..2 * NODE {
+                        if matrix[i][j] == 0.0 {
+                            continue;
+                        }
                         let (Some(a), Some(b)) = (place[n * NODE + i], place[n * NODE + j]) else {
                             continue;
                         };
+                        if along_u(i) != along_u(j) {
+                            continue;
+                        }
                         if to_load {
-                            pencil.add_load(a, b, matrix[i][j]);
+                            // `u` takes no part of the load when it is apart.
+                            if !along_u(i) {
+                                pencil.add_load(a, b, matrix[i][j]);
+                            }
+                        } else if along_u(i) {
+                            sideways.add_stiffness(a, b, matrix[i][j]);
                         } else {
                             pencil.add_stiffness(a, b, matrix[i][j]);
                         }
@@ -384,19 +500,26 @@ impl ThinBar {
         }
         for (at, stiffness) in springs {
             if let Some(i) = place[at] {
-                pencil.add_stiffness(i, i, stiffness);
+                let own = if along_u(at) {
+                    &mut sideways
+                } else {
+                    &mut pencil
+                };
+                own.add_stiffness(i, i, stiffness);
             }
         }
         // Point loads, at each change of slope of the moments.
-        for (n, x) in nodes.iter().enumerate() {
-            let slope = |curves: &[Curve], x: Real| {
-                if x < 0.0 || x > length {
-                    0.0
-                } else {
-                    at(curves, x).map_or(0.0, |c| c.slope(x))
-                }
-            };
-            // Just beside the node; the slope there differs from that at it by nothing.
+        let slope = |curves: &[Curve], x: Real| {
+            if x < 0.0 || x > length {
+                0.0
+            } else {
+                at(curves, x).map_or(0.0, |c| c.slope(x))
+            }
+        };
+        let jumps = nodes.iter().copied().enumerate();
+        let jumps = jumps.chain(left_out.iter().map(|x| (nearest(&nodes, *x), *x)));
+        for (n, x) in jumps {
+            // Just beside the place; the slope there differs from that at it by nothing.
             let jump = [0, 1].map(|k| {
                 let (before, after) = (x - 4.0 * near, x + 4.0 * near);
                 let bend = |x: Real| at(&moments[k], x).map_or(0.0, Curve::bend);
@@ -419,26 +542,22 @@ impl ThinBar {
                 pencil.add_load(i, i, -(push[0] * load[0] + push[1] * load[1]));
             }
         }
-        let found = pencil.lowest(
-            "The supports leave the bar loose: hold u, v, and the twist so that it cannot move as a whole.",
-        )?;
-        Ok(found.map(|(factor, x)| {
-            let value = |i: usize| place[i].map_or(0.0, |k| x[k]);
-            let shape = nodes.iter().enumerate().map(|(n, at)| {
-                let twist = value(n * NODE + 4);
-                let [a, b] = offset[n];
-                [
-                    *at,
-                    value(n * NODE) + b * twist,
-                    value(n * NODE + 2) - a * twist,
-                    twist,
-                ]
-            });
-            BarBuckling {
-                factor,
-                shape: shape.collect(),
-            }
-        }))
+        if orders[1] > 0 {
+            sideways.check(LOOSE)?;
+        }
+        // Any start serves; that of all the unknowns in order.
+        let free = held.iter().enumerate().filter(|(_, held)| !**held);
+        let start = free.enumerate().filter(|(_, (i, _))| !along_u(*i));
+        let start = start.map(|(k, _)| Pencil::seed(k)).collect();
+        let place = place.iter().enumerate();
+        let place = place.map(|(i, k)| k.filter(|_| !along_u(i))).collect();
+        Ok(Problem {
+            pencil,
+            start,
+            place,
+            nodes,
+            offset,
+        })
     }
 
     fn check_ends(&self, moments: &[Vec<Curve>; 2]) -> EResult<()> {

@@ -186,15 +186,6 @@ fn member(
     let mut checks: Vec<Found> = Vec::new();
     for (l, load) in item.loads.iter().enumerate() {
         for (s, stretch) in stretches.iter().enumerate() {
-            let mut own = strengths[s];
-            if !supports.is_empty() {
-                let critical = sideways(bar, asked, item, load, own.critical, &supports)
-                    .map_err(within(load.from.into()))?;
-                own = section.strengths(critical, net)?;
-                if l == 0 {
-                    strengths[s] = own;
-                }
-            }
             let (start, places) = inside(stretch, &load.places);
             if places.is_empty() {
                 return Err(crate::steel::invalid(format!(
@@ -209,9 +200,47 @@ fn member(
                     shear: place.shear,
                 })
                 .collect();
-            let found = section
-                .compare(&own, &demands, stretch.growth)
-                .map_err(within(load.from.into()))?;
+            let known = |check| {
+                let known = checks.iter().find(|c| c.finding.check == check);
+                known.map(|c| c.finding.utilization)
+            };
+            let compare = |own: &Strengths| {
+                let known = known(Check::Section);
+                let found = section.compare_beyond(own, &demands, stretch.growth, known);
+                found.map_err(within(load.from.into()))
+            };
+            let mut own = strengths[s];
+            let mut found = None;
+            if !supports.is_empty() {
+                let bent = Bent {
+                    bar,
+                    asked,
+                    item,
+                    load,
+                    supports: &supports,
+                };
+                if l > 0 && section.resists_with_moment() {
+                    let at = |moment: f64| {
+                        let mut critical = own.critical;
+                        critical.moments = [Some(moment); 2];
+                        let own = section.strengths(critical, net)?;
+                        Ok((own, compare(&own)?))
+                    };
+                    found = bent.harmless(own.critical.moments[0], &known, &at)?;
+                }
+                if found.is_none() {
+                    let critical = bent.sideways(own.critical);
+                    let critical = critical.map_err(within(load.from.into()))?;
+                    own = section.strengths(critical, net)?;
+                    if l == 0 {
+                        strengths[s] = own;
+                    }
+                }
+            }
+            let found = match found {
+                Some(found) => found,
+                None => compare(&own)?,
+            };
             for finding in found {
                 if strict && finding.utilization > 1.0 {
                     return Ok(None);
@@ -243,46 +272,102 @@ fn member(
     }))
 }
 
-/// Adds the moment that buckles a member with supports under one load.
-fn sideways(
-    bar: &Bar<'_>,
-    asked: &Asked<'_>,
-    item: &Item<'_>,
-    load: &Load<'_>,
-    critical: Critical,
-    supports: &[engine_design::steel::Support],
-) -> Result<Critical, EngineError> {
-    let point = asked.buckling.load_point;
-    let solve = |strong: &[Piece]| critical.with_moment(bar, item.length, supports, strong, point);
-    if let Some([my, mz]) = &load.diagrams {
+/// What a load does to the lateral buckling of a member with supports.
+struct Bent<'b> {
+    bar: &'b Bar<'b>,
+    asked: &'b Asked<'b>,
+    item: &'b Item<'b>,
+    load: &'b Load<'b>,
+    supports: &'b [engine_design::steel::Support],
+}
+
+/// How far below the moment that buckles the member under another load one looks for one that
+/// is already enough, and in how many steps.
+const STEP: f64 = 1.5;
+const STEPS: usize = 8;
+
+impl Bent<'_> {
+    /// The checks of the load, if lateral buckling cannot make it govern, without solving for
+    /// the moment that buckles the member. `known` gives the utilization of the worst load so
+    /// far, and `at` the strengths and checks with some moment to buckle it.
+    fn harmless(
+        &self,
+        other: Option<f64>,
+        known: &dyn Fn(Check) -> Option<f64>,
+        at: &dyn Fn(f64) -> Result<(Strengths, Vec<Finding>), EngineError>,
+    ) -> Result<Option<Vec<Finding>>, EngineError> {
+        let (Some(mut moment), Some(strong)) = (other, self.strong()) else {
+            return Ok(None);
+        };
+        // The least moment that keeps the load below the worst one.
+        let mut enough = None;
+        for _ in 0..STEPS {
+            let (_, found) = at(moment)?;
+            let governs = found.iter().any(|f| {
+                matches!(f.check, Check::StrongBending | Check::Interaction)
+                    && known(f.check).is_none_or(|known| f.utilization > known)
+            });
+            if governs {
+                break;
+            }
+            enough = Some((moment, found));
+            moment /= STEP;
+        }
+        let Some((moment, found)) = enough else {
+            return Ok(None);
+        };
+        let point = self.asked.buckling.load_point;
+        let trial = (strong.as_slice(), moment);
+        let stands = Critical::stands(self.bar, self.item.length, self.supports, trial, point)
+            .map_err(within(self.load.from.into()))?;
+        Ok(stands.then_some(found))
+    }
+
+    /// Diagram of the moment about the strong axis; `None` if its values do not act at once.
+    fn strong(&self) -> Option<Vec<Piece>> {
+        let [my, mz] = self.load.diagrams.as_ref()?;
         let strong = |(y, z): (&Piece, &Piece)| {
-            let value = |k: usize| bar.properties.turned_moments([y.values[k], z.values[k]])[0];
+            let turned = |k: usize| {
+                self.bar
+                    .properties
+                    .turned_moments([y.values[k], z.values[k]])
+            };
             Piece {
-                values: [value(0), value(1), value(2)],
+                values: [0, 1, 2].map(|k| turned(k)[0]),
                 ..*y
             }
         };
-        let strong: Vec<_> = my.iter().zip(mz).map(strong).collect();
-        return solve(&strong);
+        Some(my.iter().zip(mz).map(strong).collect())
     }
-    let bends = load.places.iter().flat_map(|p| &p.rows);
-    let bends = bends.fold(0.0, |m: f64, row| {
-        m.max(bar.properties.turned_moments([row[1], row[2]])[0].abs())
-    });
-    if bends == 0.0 {
-        return Ok(critical);
+
+    /// Adds the moment that buckles the member.
+    fn sideways(&self, critical: Critical) -> Result<Critical, EngineError> {
+        let (bar, length) = (self.bar, self.item.length);
+        let point = self.asked.buckling.load_point;
+        let solve =
+            |strong: &[Piece]| critical.with_moment(bar, length, self.supports, strong, point);
+        if let Some(strong) = self.strong() {
+            return solve(&strong);
+        }
+        let bends = self.load.places.iter().flat_map(|p| &p.rows);
+        let bends = bends.fold(0.0, |m: f64, row| {
+            m.max(bar.properties.turned_moments([row[1], row[2]])[0].abs())
+        });
+        if bends == 0.0 {
+            return Ok(critical);
+        }
+        // The extremes of a spectrum are no diagram: a uniform moment is on the safe side.
+        let uniform = |value: f64| {
+            solve(&[Piece {
+                from: 0.0,
+                to: length,
+                values: [value; 3],
+            }])
+        };
+        let mut both = uniform(1.0)?;
+        both.moments[1] = uniform(-1.0)?.moments[1];
+        Ok(both)
     }
-    // The extremes of a spectrum are no diagram: a uniform moment is on the safe side.
-    let uniform = |value: f64| {
-        solve(&[Piece {
-            from: 0.0,
-            to: item.length,
-            values: [value; 3],
-        }])
-    };
-    let mut both = uniform(1.0)?;
-    both.moments[1] = uniform(-1.0)?.moments[1];
-    Ok(both)
 }
 
 /// Places of a stretch, and how many go before them.

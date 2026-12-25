@@ -218,7 +218,8 @@ fn plastic(turned: &[Vec<Point>], k: usize) -> Real {
     // Area beyond c, and first moment about it.
     let beyond = |c: Real, sign: Real| {
         turned.iter().fold([0.0; 2], |sum, points| {
-            let part = positive_part(points, -sign * c, along(sign));
+            let mut part = Vec::new();
+            positive_part(points, -sign * c, along(sign), &mut part);
             let area = integral(&part, 0, |_| [1.0])[0];
             let moment = integral(&part, 1, |p| [sign * p[k]])[0];
             [sum[0] + area, sum[1] + moment - sign * c * area]

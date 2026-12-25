@@ -57,9 +57,9 @@ pub(super) fn integral<const N: usize>(
     sum
 }
 
-/// Part of a polygon where `a + b·p` is positive.
-pub(super) fn positive_part(points: &[Point], a: Real, b: Point) -> Vec<Point> {
-    let mut kept = Vec::with_capacity(points.len() + 2);
+/// Puts in `kept` the part of a polygon where `a + b·p` is positive.
+pub(super) fn positive_part(points: &[Point], a: Real, b: Point, kept: &mut Vec<Point>) {
+    kept.clear();
     for (p, q) in points.iter().zip(points.iter().cycle().skip(1)) {
         let (from, to) = (a + dot(b, *p), a + dot(b, *q));
         if from >= 0.0 {
@@ -69,5 +69,4 @@ pub(super) fn positive_part(points: &[Point], a: Real, b: Point) -> Vec<Point> {
             kept.push(between(*p, *q, from / (from - to)));
         }
     }
-    kept
 }

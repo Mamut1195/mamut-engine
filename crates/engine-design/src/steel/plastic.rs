@@ -10,7 +10,7 @@
 //! side.
 use super::midline::Midline;
 use super::profile::Profile;
-use super::region::{cross, integral, minus, positive_part, Point, Region};
+use super::region::{cross, dot, integral, minus, positive_part, Point, Region};
 use crate::{finite, invalid, positive};
 use engine_core::math;
 use engine_core::{EResult, Real};
@@ -35,6 +35,8 @@ pub struct Shear {
 pub struct PlasticSection {
     /// Regions about the centroid.
     regions: Vec<Region>,
+    /// Forces of each region under a unit stress, in the units of [`Self::size`].
+    whole: Vec<Vector>,
     line: Midline,
     shear_center: Point,
     flows: Vec<Real>,
@@ -128,8 +130,11 @@ impl PlasticSection {
             plate: region.plate,
         };
         let plates = profile.regions.iter().map(|r| r.plate + 1).max();
+        let size = math::sqrt(p.gross.principal[0] / p.gross.area);
+        let regions: Vec<_> = profile.regions.iter().map(centered).collect();
         Ok(Self {
-            regions: profile.regions.iter().map(centered).collect(),
+            whole: regions.iter().map(|r| resultant(&r.points, size)).collect(),
+            regions,
             line: profile.line.clone(),
             shear_center: p.shear_center,
             flows: profile.torsion.flows.clone(),
@@ -137,7 +142,7 @@ impl PlasticSection {
             plastic_torsion: profile.torsion.plastic,
             yield_stress,
             left: vec![1.0; plates.unwrap_or(0)],
-            size: math::sqrt(p.gross.principal[0] / p.gross.area),
+            size,
         })
     }
 
@@ -307,17 +312,18 @@ impl PlasticSection {
         let [axial, turn_y, turn_z] = plane;
         let slope = [-turn_z / self.size, turn_y / self.size];
         let mut force = [0.0; 3];
-        for region in &self.regions {
-            let resultant = |points: &[Point]| {
-                let area = integral(points, 0, |_| [1.0])[0];
-                let [y, z] = integral(points, 1, |p| p);
-                [area, z / self.size, -y / self.size]
-            };
-            let whole = resultant(&region.points);
-            let tension = resultant(&positive_part(&region.points, axial, slope));
+        let mut part = Vec::new();
+        for (region, whole) in self.regions.iter().zip(&self.whole) {
             let stress = self.yield_stress * self.left[region.plate];
-            force = plus(force, 2.0 * stress, tension);
-            force = plus(force, -stress, whole);
+            // Most plates are whole on one side of the neutral axis.
+            let strain = |p: &Point| axial + dot(slope, *p);
+            if region.points.iter().all(|p| strain(p) >= 0.0) {
+                force = plus(force, 2.0 * stress, *whole);
+            } else if region.points.iter().any(|p| strain(p) >= 0.0) {
+                positive_part(&region.points, axial, slope, &mut part);
+                force = plus(force, 2.0 * stress, resultant(&part, self.size));
+            }
+            force = plus(force, -stress, *whole);
         }
         (scalar(force, plane), force)
     }
@@ -350,10 +356,7 @@ impl PlasticSection {
     }
 
     fn area(&self) -> Real {
-        self.regions
-            .iter()
-            .map(|r| integral(&r.points, 0, |_| [1.0])[0])
-            .sum()
+        self.whole.iter().map(|w| w[0]).sum()
     }
 
     /// Number that multiplies `[N, My, Mz]` to reach the strength, with the moments about the
@@ -448,6 +451,13 @@ impl PlasticSection {
         }
         Ok(high)
     }
+}
+
+/// Axial force and both moments, over `size`, of a unit stress on a polygon.
+fn resultant(points: &[Point], size: Real) -> Vector {
+    let area = integral(points, 0, |_| [1.0])[0];
+    let [y, z] = integral(points, 1, |p| p);
+    [area, z / size, -y / size]
 }
 
 fn unit(direction: [Real; 2]) -> EResult<[Real; 2]> {

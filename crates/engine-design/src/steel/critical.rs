@@ -130,37 +130,68 @@ impl Critical {
         strong: &[Piece],
         load_point: Option<[Real; 2]>,
     ) -> EResult<Self> {
-        let largest = strong
-            .iter()
-            .flat_map(|p| p.values)
-            .fold(0.0, |m: Real, v| m.max(v.abs()));
         self.moments = [None; 2];
-        if largest == 0.0 {
+        let Some((thin, diagrams)) = bent(bar, length, supports, strong, load_point) else {
             return Ok(self);
-        }
-        let [y, z] = bar.properties.moments_of([1.0, 0.0]);
-        let part = |share: Real| {
-            let scale = |p: &Piece| Piece {
-                values: p.values.map(|v| v / largest * share),
-                ..*p
-            };
-            strong.iter().map(scale).collect()
         };
-        let thin = ThinBar {
-            material: bar.material,
-            properties: bar.properties,
-            length,
-            supports: supports.to_vec(),
-        };
-        let found = thin.buckling(&Diagrams {
-            axial: Vec::new(),
-            my: part(y),
-            mz: part(z),
-            load_point,
-        })?;
+        let found = thin.buckling(&diagrams)?;
         self.moments = [found.map(|found| found.factor); 2];
         Ok(self)
     }
+
+    /// Whether the bar does not buckle when the largest moment of the diagram is `trial`: then
+    /// [`Self::with_moment`] would find a larger one.
+    ///
+    /// # Errors
+    /// Those of [`ThinBar::buckling`].
+    pub fn stands(
+        bar: &Bar<'_>,
+        length: Real,
+        supports: &[Support],
+        (strong, trial): (&[Piece], Real),
+        load_point: Option<[Real; 2]>,
+    ) -> EResult<bool> {
+        match bent(bar, length, supports, strong, load_point) {
+            Some((thin, diagrams)) => thin.stands(&diagrams, trial),
+            None => Ok(true),
+        }
+    }
+}
+
+/// The bar with a diagram of 1 N·m at its largest; `None` if it has no moment.
+fn bent(
+    bar: &Bar<'_>,
+    length: Real,
+    supports: &[Support],
+    strong: &[Piece],
+    load_point: Option<[Real; 2]>,
+) -> Option<(ThinBar, Diagrams)> {
+    let values = strong.iter().flat_map(|p| p.values);
+    let largest = values.fold(0.0, |m: Real, v| m.max(v.abs()));
+    if largest == 0.0 {
+        return None;
+    }
+    let [y, z] = bar.properties.moments_of([1.0, 0.0]);
+    let part = |share: Real| {
+        let scale = |p: &Piece| Piece {
+            values: p.values.map(|v| v / largest * share),
+            ..*p
+        };
+        strong.iter().map(scale).collect()
+    };
+    let thin = ThinBar {
+        material: bar.material,
+        properties: bar.properties,
+        length,
+        supports: supports.to_vec(),
+    };
+    let diagrams = Diagrams {
+        axial: Vec::new(),
+        my: part(y),
+        mz: part(z),
+        load_point,
+    };
+    Some((thin, diagrams))
 }
 
 /// The third mode is twist alone, or all together if that comes before any of them alone.

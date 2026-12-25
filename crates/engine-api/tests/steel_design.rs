@@ -246,3 +246,59 @@ fn mistakes_say_where_they_are() {
     };
     rejected(&second_order, "ENG-E-0010", "`amplification`");
 }
+
+/// Every load alone, which leaves nothing out, against all at once, which stops as soon as a
+/// load cannot be the worst. The answer is the same to the last digit.
+#[test]
+fn the_worst_of_many_loads_is_that_of_each_alone() {
+    let mut input = parse(FIXTURE);
+    let mut names = Vec::new();
+    let mut combinations = Vec::new();
+    for (i, (dead, wind)) in [
+        (1.0, 0.0),
+        (0.4, 1.5),
+        (1.35, -0.6),
+        (0.9, -1.5),
+        (1.3, 0.8),
+        (0.0, 1.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        names.push(format!("c{i}"));
+        combinations.push(
+            json!({"id": names[i], "terms": [{"case": "dead", "factor": dead},
+            {"case": "wind", "factor": wind}]}),
+        );
+    }
+    input["combinations"] = json!(combinations);
+    let groups = |input: &mut Value, strength: &[String]| {
+        for group in input["steel_design"]["members"].as_array_mut().unwrap() {
+            group["profiles"] = json!(["I400"]);
+            group["strength"] = json!(strength);
+            group["rules"] = json!("material_factor");
+        }
+        outcome(input, Status::Ok)["steel_members"].take()
+    };
+    let alone: Vec<_> = (0..names.len())
+        .map(|i| groups(&mut input, &names[i..=i]))
+        .collect();
+    let all = groups(&mut input, &names);
+    for (m, member) in all.as_array().unwrap().iter().enumerate() {
+        for check in member["checks"].as_array().unwrap() {
+            let same = |found: &&Value| found["check"] == check["check"];
+            let of = |a: &Value| {
+                a[m]["checks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(same)
+                    .cloned()
+            };
+            let mut found: Vec<_> = alone.iter().filter_map(of).collect();
+            // The first of the largest.
+            found.sort_by(|a, b| number(&b["utilization"]).total_cmp(&number(&a["utilization"])));
+            assert_eq!(*check, found[0], "member {m}");
+        }
+    }
+}

@@ -55,46 +55,56 @@ impl Pencil {
         }
     }
 
-    fn factor(&self, trial: Real) -> Factor {
+    /// Factors `K − trial·S`. With `until_negative` it stops at the first negative pivot, which
+    /// already tells that a load factor lies below the trial.
+    fn factor(&self, trial: Real, until_negative: bool) -> Factor {
         let mut a: Vec<_> = self
             .stiffness
             .iter()
             .zip(&self.load)
             .map(|(k, s)| k - trial * s)
             .collect();
+        let (band, width) = (self.band, self.band + 1);
         let (mut negative, mut weakest) = (0, Real::INFINITY);
+        // Column of L below each pivot.
+        let mut column = vec![0.0; band];
         for i in 0..self.order {
-            let first = i.saturating_sub(self.band);
-            // Row of L D first, then of L.
-            for j in first..i {
-                let mut value = a[self.at(i, j)];
-                for k in first.max(j.saturating_sub(self.band))..j {
-                    value -= a[self.at(i, k)] * a[self.at(j, k)];
-                }
-                let at = self.at(i, j);
-                a[at] = value;
-            }
-            let diagonal = self.at(i, i);
-            let mut pivot = a[diagonal];
-            for j in first..i {
-                let (at, d) = (self.at(i, j), a[self.at(j, j)]);
-                let scaled = a[at] / d;
-                pivot -= scaled * a[at];
-                a[at] = scaled;
-            }
+            let diagonal = i * width + band;
             let size = self.stiffness[diagonal].abs().max(Real::MIN_POSITIVE);
+            let mut pivot = a[diagonal];
             if pivot == 0.0 {
                 pivot = Real::EPSILON * size;
             }
             a[diagonal] = pivot;
             weakest = weakest.min(pivot / size);
             negative += usize::from(pivot < 0.0);
+            if until_negative && negative > 0 {
+                break;
+            }
+            let below = band.min(self.order - 1 - i);
+            for d in 1..=below {
+                // Row i + d from the column of the pivot to its diagonal.
+                let start = (i + d) * width + band - d;
+                let row = &mut a[start..=start + d];
+                let scaled = row[0] / pivot;
+                column[d - 1] = scaled;
+                let unscaled = row[0];
+                for (value, l) in row[1..].iter_mut().zip(&column) {
+                    *value -= unscaled * l;
+                }
+                row[0] = scaled;
+            }
         }
         Factor {
             values: a,
             negative,
             weakest,
         }
+    }
+
+    /// Whether some load factor lies below the trial.
+    fn passes(&self, trial: Real) -> bool {
+        self.factor(trial, true).negative > 0
     }
 
     fn solve(&self, factor: &Factor, x: &mut [Real]) {
@@ -116,7 +126,7 @@ impl Pencil {
 
     /// Solution of `K x = right`.
     pub fn solve_stiffness(&self, mut right: Vec<Real>) -> Vec<Real> {
-        self.solve(&self.factor(0.0), &mut right);
+        self.solve(&self.factor(0.0, false), &mut right);
         right
     }
 
@@ -158,45 +168,66 @@ impl Pencil {
         (best > 1e-9 * size).then(|| 1.0 / best)
     }
 
+    /// Checks that the stiffness alone holds every unknown.
+    ///
+    /// # Errors
+    /// `ENG-E-0010` with `loose` when it does not.
+    pub fn check(&self, loose: &str) -> EResult<()> {
+        // A sum catches any value that is not finite.
+        let all = self.stiffness.iter().chain(&self.load);
+        let sum: Real = all.map(|v| v.abs()).sum();
+        crate::finite(sum, "stiffness of the buckling problem")?;
+        let start = self.factor(0.0, false);
+        if self.order == 0 || start.negative > 0 || start.weakest < 1e-13 {
+            return Err(invalid(loose));
+        }
+        Ok(())
+    }
+
+    /// Whether no load factor lies below the trial, without looking for the lowest one.
+    ///
+    /// # Errors
+    /// Those of [`Self::check`].
+    pub fn stands(&self, trial: Real, loose: &str) -> EResult<bool> {
+        self.check(loose)?;
+        Ok(!self.passes(trial))
+    }
+
+    /// Start of the search in the unknown `i`: nothing orthogonal to a shape by chance.
+    pub fn seed(i: usize) -> Real {
+        1.0 + 0.37 * ((i * 7 + 3) % 11) as Real
+    }
+
     /// Lowest positive factor and its shape. `None` when no positive factor buckles.
     ///
     /// # Errors
     /// `ENG-E-0010` with `loose` when the stiffness alone does not hold every unknown.
     pub fn lowest(&self, loose: &str) -> EResult<Option<(Real, Vec<Real>)>> {
-        // A sum catches any value that is not finite.
-        let sum: Real = self
-            .stiffness
-            .iter()
-            .chain(&self.load)
-            .map(|v| v.abs())
-            .sum();
-        crate::finite(sum, "stiffness of the buckling problem")?;
-        let start = self.factor(0.0);
-        if self.order == 0 || start.negative > 0 || start.weakest < 1e-13 {
-            return Err(invalid(loose));
-        }
+        self.lowest_from((0..self.order).map(Self::seed).collect(), loose)
+    }
+
+    /// As [`Self::lowest`], with the start of its search.
+    pub fn lowest_from(&self, mut x: Vec<Real>, loose: &str) -> EResult<Option<(Real, Vec<Real>)>> {
+        self.check(loose)?;
         let Some(mut high) = self.upper_bound() else {
             return Ok(None);
         };
         high *= 1.0 + 1e-9;
         let mut low = high / 2.0;
-        while self.factor(low).negative > 0 {
+        while self.passes(low) {
             high = low;
             low /= 2.0;
         }
         while high - low > 1e-4 * high {
             let middle = low + (high - low) / 2.0;
-            if self.factor(middle).negative > 0 {
+            if self.passes(middle) {
                 high = middle;
             } else {
                 low = middle;
             }
         }
         // Inverse iteration from just below, where the lowest factor dominates.
-        let near = self.factor(low);
-        let mut x: Vec<_> = (0..self.order)
-            .map(|i| 1.0 + 0.37 * ((i * 7 + 3) % 11) as Real)
-            .collect();
+        let near = self.factor(low, false);
         let mut found = high;
         for _ in 0..40 {
             let before = self.loaded(&x);

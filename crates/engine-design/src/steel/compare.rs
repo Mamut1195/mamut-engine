@@ -82,6 +82,21 @@ impl SectionStrength<'_> {
         demands: &[Demand<'_>],
         growth: [Real; 2],
     ) -> EResult<Vec<Finding>> {
+        self.compare_beyond(strengths, demands, growth, None)
+    }
+
+    /// As [`Self::compare`], when another case already has a [`Check::Section`] of `known`: the
+    /// one of this case is left out if it cannot be larger, which saves most of the work.
+    ///
+    /// # Errors
+    /// Those of [`Self::compare`].
+    pub fn compare_beyond(
+        &self,
+        strengths: &Strengths,
+        demands: &[Demand<'_>],
+        growth: [Real; 2],
+        known: Option<Real>,
+    ) -> EResult<Vec<Finding>> {
         let mut worst: Vec<Finding> = Vec::new();
         let mut ratios = Vec::with_capacity(demands.len());
         for (i, demand) in demands.iter().enumerate() {
@@ -93,7 +108,7 @@ impl SectionStrength<'_> {
             self.across(demand.shear, [i, 0], &mut worst)?;
         }
         self.join(strengths, &ratios, growth, &mut worst)?;
-        self.sections(strengths, demands, &ratios, &mut worst)?;
+        self.sections(strengths, demands, &ratios, known, &mut worst)?;
         worst.sort_by_key(|f| f.check);
         Ok(worst)
     }
@@ -277,6 +292,7 @@ impl SectionStrength<'_> {
         strengths: &Strengths,
         demands: &[Demand<'_>],
         ratios: &[Vec<[Real; 4]>],
+        known: Option<Real>,
         worst: &mut Vec<Finding>,
     ) -> EResult<()> {
         let Some(factor) = self.rules.section else {
@@ -314,7 +330,8 @@ impl SectionStrength<'_> {
         bounds.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (bound, [i, j]) in bounds {
             // The shear fields of the bound come from a repetition that stops a little early.
-            if best.is_some_and(|b| bound * 1.02 <= b.utilization) {
+            let most = [known, best.map(|b| b.utilization)];
+            if most.iter().flatten().any(|most| bound * 1.02 <= *most) {
                 break;
             }
             let Some(surface) = &self.surface else { break };
