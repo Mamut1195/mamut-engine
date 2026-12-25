@@ -341,14 +341,15 @@ class Structure:
                           coupling: Sequence[Values] | None = None,
                           mass_per_area: float = 0.0, expansion: float | None = None) -> None:
         """Sección por sus matrices, en ejes locales: membrana A y cortante, fuerza por
-        longitud; flexión D, momento; acoplamiento B, fuerza. Masa por área, en kg y m."""
+        longitud; flexión D, momento; acoplamiento B, fuerza. mass_per_area: densidad por
+        longitud, como t/m² en kN-m."""
         def matrix(rows: Sequence[Values], quantity: Quantity) -> list[list[float]]:
             return [[self._si(v, quantity) for v in row] for row in rows]
         stiffness: dict[str, Any] = {
             "thickness": self._si(thickness, "length"),
             "membrane": matrix(membrane, "force_per_length"),
             "bending": matrix(bending, "moment"), "shear": matrix(shear, "force_per_length"),
-            "mass_per_area": float(mass_per_area)}
+            "mass_per_area": self._si(float(mass_per_area), "density") * self._si(1.0, "length")}
         if coupling is not None:
             stiffness["coupling"] = matrix(coupling, "force")
         if expansion is not None:

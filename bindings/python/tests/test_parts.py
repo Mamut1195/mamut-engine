@@ -540,6 +540,15 @@ class AreasTest(unittest.TestCase):
             self.assertRaises(engine.InvalidInputError,
                               engine.Structure(units="kN-m").raft, [1], [(1, 1e4, 0.3, 18)])
 
+    def test_mass_of_a_section_by_its_matrices_goes_in_the_units_of_the_structure(self):
+        plane = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        for units, mass in (("SI", 480), ("kN-m", 0.48), ("N-mm", 480e-9)):
+            s = engine.Structure(units=units)
+            s.stiffness_section("slab", thickness=0.2, membrane=plane, bending=plane,
+                                shear=[[1, 0], [0, 1]], mass_per_area=mass)
+            section = s.model({"method": "modal"}).to_dict()["model"]["shell_sections"][0]
+            self.assertAlmostEqual(section["stiffness"]["mass_per_area"], 480)
+
     def test_examples_of_the_guide(self):
         guide = (REPOSITORY / "bindings/python/docs/GUIA_USUARIO.md").read_text()
         section = guide.split("## Áreas sin estructura")[1].split("\n## ")[0]
