@@ -3860,6 +3860,68 @@ class InputSteel_group(InputSteel_groupRequired, total=False):
     length_factors serve members of any length. net_area_share is the net area over the whole one."""
     net_area_share: float
 
+class InputMasonry_design_wall_out_of_plane(TypedDict):
+    """Also bends the wall out of its plane between its ends, with the effect of its deflection: use
+    forces of first order."""
+    # Of the crushing stress.
+    factor: float
+
+class InputMasonry_design_wallRequired(TypedDict):
+    id: str
+    masonry: str
+    # In its plane, m: the height of a spandrel.
+    length: float
+    thickness: float
+    # Cases and combinations.
+    strength: list[str]
+
+class InputMasonry_design_wall(InputMasonry_design_wallRequired, total=False):
+    """Rectangular wall, pier, or spandrel. One of member, strip, and group gives its forces, about
+    the middle of its length."""
+    member: InputId
+    # Strip of the model: with one from floor to floor, the wall can be of shells.
+    strip: str
+    # Group of the model, with one result for each story.
+    group: str
+    # Of the group; all those that it crosses without this.
+    stories: list[str]
+    # Horizontal direction of the length of a group.
+    along: list[float]
+    # Local axis of the member or strip along length; y unless given.
+    in_plane: Literal['y', 'z']
+    # Between floors, m: that of the member, strip, or story unless given.
+    height: float
+    # Compression that a tie or bars along a spandrel can add to its axial force, N.
+    tie: float
+    reinforcement: InputMasonry_reinforcement
+    # Also bends the wall out of its plane between its ends, with the effect of its deflection: use
+    # forces of first order.
+    out_of_plane: InputMasonry_design_wall_out_of_plane
+
+class InputMasonry_design_strut(TypedDict):
+    """Members of the model that stand for the diagonals of an infill."""
+    infill: str
+    members: list[InputId]
+    strength: list[str]
+
+class InputMasonry_design_concrete_design(TypedDict, total=False):
+    concretes: list[InputDesign_concrete]
+    steels: list[InputDesign_steel]
+    sections: list[InputDesign_section]
+
+class InputMasonry_designRequired(TypedDict):
+    masonries: list[InputMasonry_material]
+
+class InputMasonry_design(InputMasonry_designRequired, total=False):
+    """Experimental. Masonry under the forces of the analysis that act together in every case and
+    combination of strength. In a spectrum, each axial force comes with its moments and with the
+    largest shears, on the safe side. The strengths and factors are those of the caller."""
+    walls: list[InputMasonry_design_wall]
+    # As in masonry, without demands.
+    infills: list[InputMasonry_infill]
+    struts: list[InputMasonry_design_strut]
+    concrete_design: InputMasonry_design_concrete_design
+
 class InputEnd_springs(TypedDict, total=False):
     """Stiffness of a joint about the local axes of the member, between its node, or its rigid arm,
     and its end, N·m/rad. Without one it is rigid. D2 only has mz. Elastic frames only."""
@@ -5561,6 +5623,7 @@ class ModelDocument(ModelDocumentRequired, total=False):
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
     connection_design: InputConnection_design
+    masonry_design: InputMasonry_design
     load_envelopes: list[InputLoad_envelope]
 
 InputVector3: TypeAlias = list[float]
@@ -5961,6 +6024,89 @@ class ResultStory_groupRequired(TypedDict):
 
 class ResultStory_group(ResultStory_groupRequired, total=False):
     concurrent: ResultCut_concurrent
+
+ResultMasonry_section_checkRequired = TypedDict("ResultMasonry_section_checkRequired", {
+    "check": "Literal['axial', 'sliding', 'diagonal', 'toe_crushing', 'rocking', 'flexure']",
+    "from": "str",
+    "position": "float",
+    "demand": "float",
+    "strength": "float",
+    "compression": "float",
+    "shear": "float",
+    "moment": "float",
+})
+
+class ResultMasonry_section_check(ResultMasonry_section_checkRequired, total=False):
+    """demand and strength are forces, N, for axial, sliding, and diagonal, and moments, N·m, for the
+    others. Without utilization, nothing resists the demand."""
+    side: Literal['maximum', 'minimum']
+    utilization: float
+
+class ResultMasonry_leaning_state(TypedDict):
+    eccentricity: float
+    at: float
+    stress: float
+
+ResultMasonry_leaningRequired = TypedDict("ResultMasonry_leaningRequired", {
+    "from": "str",
+    "compression": "float",
+    "moments": "list[float]",
+    "pressure": "float",
+})
+
+class ResultMasonry_leaning(ResultMasonry_leaningRequired, total=False):
+    """Wall between two floors out of its plane, per metre of length: moments at the lower and upper
+    end, N, and the pressure that balances their shears, Pa. utilization is the stress over its
+    strength; without it, the wall falls."""
+    side: Literal['maximum', 'minimum']
+    utilization: float
+    eccentricities: list[float]
+    state: ResultMasonry_leaning_state
+
+class ResultMasonry_wall_check_left_out(TypedDict):
+    """Largest moment and shear out of the plane, and torsion, that nothing here compares."""
+    moment: float
+    shear: float
+    torsion: float
+
+class ResultMasonry_wall_checkRequired(TypedDict):
+    wall: str
+    checks: list[ResultMasonry_section_check]
+
+class ResultMasonry_wall_check(ResultMasonry_wall_checkRequired, total=False):
+    """checks has the worst place of each check in the plane, and governing the worst of them."""
+    story: str
+    governing: ResultMasonry_section_check
+    out_of_plane: ResultMasonry_leaning
+    # Largest moment and shear out of the plane, and torsion, that nothing here compares.
+    left_out: ResultMasonry_wall_check_left_out
+
+ResultMasonry_strut_check_worstRequired = TypedDict("ResultMasonry_strut_check_worstRequired", {
+    "from": "str",
+    "force": "float",
+})
+
+class ResultMasonry_strut_check_worst(ResultMasonry_strut_check_worstRequired, total=False):
+    side: Literal['maximum', 'minimum']
+    utilization: float
+
+class ResultMasonry_strut_checkRequired(TypedDict):
+    infill: str
+    member: ResultId
+    width: float
+    mode: Literal['compression', 'corner', 'sliding', 'diagonal']
+    strength: float
+    worst: ResultMasonry_strut_check_worst
+
+class ResultMasonry_strut_check(ResultMasonry_strut_checkRequired, total=False):
+    # E A of the member over that of the diagonal: 1 if the model has its stiffness.
+    stiffness_share: float
+    # Largest tension of the member, N, which an infill does not take.
+    tension: float
+
+class ResultMasonry_design_results(TypedDict, total=False):
+    walls: list[ResultMasonry_wall_check]
+    struts: list[ResultMasonry_strut_check]
 
 ResultConnection_check_governingRequired = TypedDict("ResultConnection_check_governingRequired", {
     "utilization": "float",
@@ -9369,6 +9515,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     steel_members: list[ResultSteel_member]
     load_envelopes: list[ResultLoad_envelope]
     connection_design: list[ResultConnection_check]
+    masonry_design: ResultMasonry_design_results
     slopes: list[ResultSlope]
     infinite_slopes: list[ResultInfinite_slope]
     liquefaction: list[ResultLiquefaction_profile]

@@ -87,7 +87,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 28] = [
+const ROOT_KEYS: [&str; 29] = [
     "format",
     "units",
     "defaults",
@@ -114,6 +114,7 @@ const ROOT_KEYS: [&str; 28] = [
     "concrete_design",
     "steel_design",
     "connection_design",
+    "masonry_design",
     "load_envelopes",
     "options",
 ];
@@ -388,6 +389,10 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
             Some(design) => Some(analysis::steel_design::connections_from_toml(design)?),
             None => None,
         },
+        masonry_design: match optional_table(table, "masonry_design")? {
+            Some(design) => Some(analysis::steel_design::masonry_from_toml(design)?),
+            None => None,
+        },
         load_envelopes: analysis::lists::LOAD_ENVELOPES.parse(table, "")?,
     }))
 }
@@ -485,6 +490,7 @@ struct ModelParts {
     concrete_design: Option<Json>,
     steel_design: Option<Json>,
     connection_design: Option<Json>,
+    masonry_design: Option<Json>,
     load_envelopes: Vec<Json>,
 }
 
@@ -514,6 +520,7 @@ fn assemble(parts: ModelParts) -> Json {
         concrete_design,
         steel_design,
         connection_design,
+        masonry_design,
         load_envelopes,
     } = parts;
     let options = match experimental {
@@ -580,6 +587,9 @@ fn assemble(parts: ModelParts) -> Json {
     if let Some(design) = connection_design {
         document["connection_design"] = design;
     }
+    if let Some(design) = masonry_design {
+        document["masonry_design"] = design;
+    }
     if !load_envelopes.is_empty() {
         document["load_envelopes"] = Json::Array(load_envelopes);
     }
@@ -601,6 +611,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "concrete_design",
             "steel_design",
             "connection_design",
+            "masonry_design",
             "load_envelopes",
             "options",
         ],
@@ -763,6 +774,9 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     }
     if let Some(design) = root.get("connection_design") {
         analysis::steel_design::write_connections(&mut out, design)?;
+    }
+    if let Some(design) = root.get("masonry_design") {
+        analysis::steel_design::write_masonry(&mut out, design)?;
     }
     let envelopes = json_items(root, "load_envelopes", "/load_envelopes")?;
     analysis::lists::LOAD_ENVELOPES.write(&mut out, envelopes, "")?;

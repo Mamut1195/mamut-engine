@@ -45,6 +45,7 @@
 pub mod arching;
 pub mod bending;
 pub mod building;
+pub mod demand;
 pub mod floors;
 pub mod infill;
 pub mod mechanism;

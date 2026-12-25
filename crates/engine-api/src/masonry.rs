@@ -15,7 +15,8 @@ use crate::foundations::{not_negative, positive};
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
 use engine_design::masonry::building as whole;
-use engine_design::masonry::pier::{Joint, Strengthening};
+use engine_design::masonry::demand::Section;
+use engine_design::masonry::pier::{shape_factor, Joint, Masonry, Strengthening};
 use engine_design::masonry::stiffness::{Elastic, Opening};
 use engine_design::section::SectionStrength;
 use serde::Deserialize;
@@ -259,6 +260,16 @@ fn check_factor(factor: f64) -> EResult<()> {
 }
 
 impl Reinforcement {
+    /// For a section of some length that has no others beside it.
+    pub fn along<'s>(&self, sections: &'s Sections, length: f64) -> EResult<Strengthening<'s>> {
+        if self.pier.is_some() {
+            return Err(invalid("`pier` is only for walls with openings."));
+        }
+        let added = self.build(sections)?;
+        check_length(&added, length)?;
+        Ok(added)
+    }
+
     fn build<'s>(&self, sections: &'s Sections) -> EResult<Strengthening<'s>> {
         let forces = [
             ("ties", Some(self.ties)),
@@ -302,6 +313,82 @@ fn check_length(added: &Strengthening<'_>, length: f64) -> EResult<()> {
 }
 
 impl Options {
+    /// Only what `masonry_design` shares.
+    pub fn shared(
+        masonries: Vec<Object<Material>>,
+        infills: Vec<Object<plane::Infill>>,
+        concrete_design: Option<Object<concrete_sections::Options>>,
+    ) -> Self {
+        Self {
+            masonries,
+            infills,
+            concrete_design,
+            ..Self::default()
+        }
+    }
+
+    pub fn infill(&self, id: &str) -> EResult<&plane::Infill> {
+        let found = self.infills.iter().find(|i| i.0.id == id);
+        let found = found.ok_or_else(|| missing(format!("infill {id} is missing.")))?;
+        Ok(&found.0)
+    }
+
+    /// A section of wall with its masonry and factors, between floors at some height.
+    pub fn section_of(
+        &self,
+        masonry: &str,
+        length: f64,
+        thickness: f64,
+        height: f64,
+    ) -> EResult<(Section, Masonry, [f64; 4])> {
+        let material = self.material(masonry)?.in_plane()?;
+        let shape = match material.shape_factor {
+            Some(given) => given,
+            None => shape_factor(height / length)?,
+        };
+        let masonry = Masonry {
+            joint: material.joint,
+            tension: material.tension,
+            shape_factor: shape,
+            crushing: material.crushing,
+        };
+        Ok((Section { length, thickness }, masonry, material.factors))
+    }
+
+    /// Modulus and crushing stress of a wall that bends out of its plane, Pa.
+    pub fn strip_of(&self, masonry: &str) -> EResult<(f64, f64)> {
+        let own = self.material(masonry)?;
+        Ok((
+            own.need("modulus", own.modulus)?,
+            own.need("crushing", own.crushing)?,
+        ))
+    }
+
+    /// Checks the materials, the infills, and the sections, and gives these.
+    pub fn check_shared(&self) -> EResult<Sections> {
+        unique("masonry", self.masonries.iter().map(|m| &m.0.id))?;
+        unique("infill", self.infills.iter().map(|i| &i.0.id))?;
+        for Object(masonry) in &self.masonries {
+            let place = within(format!("masonry {}", masonry.id));
+            masonry.check().map_err(place)?;
+        }
+        if let Some(Object(design)) = &self.concrete_design {
+            crate::retaining_walls::check_design(design)
+                .map_err(within("concrete_design".into()))?;
+        }
+        let sections = self.sections().map_err(within("concrete_design".into()))?;
+        for Object(infill) in &self.infills {
+            let place = within(format!("infill {}", infill.id));
+            if !infill.demands.is_empty() {
+                return Err(place(invalid(
+                    "`demands` come from the analysis here: leave them out.",
+                )));
+            }
+            infill.solve(self).map_err(place)?;
+        }
+        Ok(sections)
+    }
+
     fn material(&self, id: &str) -> EResult<&Material> {
         let found = self.masonries.iter().find(|m| m.0.id == id);
         let found = found.ok_or_else(|| missing(format!("masonry {id} is missing.")))?;

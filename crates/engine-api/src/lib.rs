@@ -40,6 +40,7 @@ pub use geo_input::{
     MAX_CONSOLIDATION_WORK,
 };
 mod masonry;
+mod masonry_design;
 mod methods;
 pub use methods::{method_descriptor, method_descriptors, MethodDescriptor, MethodStatus};
 mod cable_network;

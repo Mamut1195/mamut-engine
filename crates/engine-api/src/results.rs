@@ -131,6 +131,11 @@ pub struct Results {
     /// [`Structure::connection_design`]: crate::Structure::connection_design
     #[serde(default)]
     pub connection_design: Vec<connections::ConnectionCheck>,
+    /// Masonry of [`Structure::masonry_design`]; empty without it.
+    ///
+    /// [`Structure::masonry_design`]: crate::Structure::masonry_design
+    #[serde(default)]
+    pub masonry_design: masonry::MasonryDesign,
     /// Nets of `cableNetwork`, in the order given.
     #[serde(default)]
     pub cable_networks: Vec<CableNetwork>,
@@ -4699,6 +4704,7 @@ impl Results {
         for check in &mut self.connection_design {
             check.scale(&scale);
         }
+        self.masonry_design.scale(&scale);
         for envelope in &mut self.load_envelopes {
             envelope.scale(&scale);
         }

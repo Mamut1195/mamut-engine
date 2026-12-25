@@ -136,6 +136,9 @@ impl PreparedLinear {
                 "prepare does not accept connection_design; use run",
             ));
         }
+        if execution.masonry_design.is_some() {
+            return Err(rejected("prepare does not accept masonry_design; use run"));
+        }
         if !execution.load_envelopes.is_empty() {
             return Err(rejected("prepare does not accept load_envelopes; use run"));
         }

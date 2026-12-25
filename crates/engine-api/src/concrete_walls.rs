@@ -75,6 +75,37 @@ fn horizontal(v: [f64; 3], name: &str) -> EResult<[f64; 3]> {
 }
 
 impl Wall {
+    /// One that only says where its forces are, about the centroid of the group.
+    pub fn plain(group: String, stories: Vec<String>, along: [f64; 3]) -> Self {
+        Self {
+            group,
+            stories,
+            section: String::new(),
+            along,
+            origin: None,
+            strength: vec![],
+            service: vec![],
+            shear_tension: false,
+            shear_factor: None,
+            slenderness: None,
+            sway: vec![],
+        }
+    }
+
+    /// Checks where it is, and gives its stories.
+    pub fn placed(&self, e: &Execution) -> EResult<Vec<Panel>> {
+        if !e.stories.groups.iter().any(|g| g.id == self.group) {
+            return Err(missing(format!("group {} is missing.", self.group)));
+        }
+        for id in &self.stories {
+            if !e.stories.stories.iter().any(|s| s.id == *id) {
+                return Err(missing(format!("story {id} is missing.")));
+            }
+        }
+        self.axes()?;
+        self.panels(e, &crate::stories::build(e)?)
+    }
+
     pub fn asked<'a>(&'a self, section: &'a Input) -> Asked<'a> {
         Asked {
             section,

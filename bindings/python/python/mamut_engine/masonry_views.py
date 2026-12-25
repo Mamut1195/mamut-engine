@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from typing import Literal, Sequence
 
 from .types import (
-    ResultMasonry_building_pier, ResultMasonry_building_wall, ResultMasonry_end_forces,
-    ResultMasonry_governing, ResultMasonry_mechanism, ResultMasonry_modes, ResultMasonry_results,
-    ResultMasonry_slender_demand, ResultMasonry_story, ResultMasonry_worst,
+    ResultMasonry_building_pier, ResultMasonry_building_wall, ResultMasonry_design_results,
+    ResultMasonry_end_forces, ResultMasonry_governing, ResultMasonry_mechanism, ResultMasonry_modes,
+    ResultMasonry_results, ResultMasonry_section_check, ResultMasonry_slender_demand,
+    ResultMasonry_story, ResultMasonry_strut_check, ResultMasonry_wall_check, ResultMasonry_worst,
 )
 from .units import Quantity
 from .views import _View
@@ -448,3 +449,143 @@ class Masonry(_View[ResultMasonry_results]):
         """Fachadas que vuelcan."""
         return [MasonryFacade(f["facade"], [self._mechanism(m) for m in f["mechanisms"]],
                               _worst(f.get("worst"))) for f in self.data.get("facades", [])]
+
+
+Side = Literal["maximum", "minimum"]
+
+
+@dataclass(frozen=True)
+class MasonrySectionCheck:
+    """Una comprobación de una sección en su plano, en el sitio donde es peor.
+
+    demand y strength: fuerzas en axial, sliding y diagonal, y momentos en toe_crushing, rocking
+    y flexure. position: x/L, o 0 y 1 en los niveles de un piso. utilization: None si nada
+    resiste. compression: con el tirante; negativa si tira."""
+
+    check: str
+    source: str
+    position: float
+    demand: float
+    strength: float
+    compression: float
+    shear: float
+    moment: float
+    utilization: float | None = None
+    side: Side | None = None
+
+
+@dataclass(frozen=True)
+class MasonryLeaning:
+    """Muro entre dos forjados que se dobla fuera de su plano, por longitud.
+
+    moments: abajo y arriba. pressure: la que equilibra los cortantes de los dos extremos.
+    eccentricity, at y stress: los de su forma doblada, None si no hay equilibrio; entonces
+    utilization también es None y el muro cae."""
+
+    source: str
+    compression: float
+    moments: Pair
+    pressure: float
+    eccentricity: float | None = None
+    at: float | None = None
+    stress: float | None = None
+    utilization: float | None = None
+    side: Side | None = None
+
+
+@dataclass(frozen=True)
+class MasonryLeftOut:
+    """Mayores fuerzas que nada compara: momento y cortante fuera del plano, y torsión."""
+
+    moment: float
+    shear: float
+    torsion: float
+
+
+@dataclass(frozen=True)
+class MasonryWallCheck:
+    """Muro, machón o dintel; un grupo tiene uno por piso. governing: la peor de checks."""
+
+    wall: str
+    checks: list[MasonrySectionCheck]
+    story: str | None = None
+    governing: MasonrySectionCheck | None = None
+    out_of_plane: MasonryLeaning | None = None
+    left_out: MasonryLeftOut | None = None
+
+
+@dataclass(frozen=True)
+class MasonryStrutCheck:
+    """Barra que hace de diagonal de un relleno, en el caso source donde más se usa.
+
+    stiffness_share: E·A de la barra entre el de la diagonal; 1 si el modelo tiene su rigidez.
+    tension: la mayor tracción de la barra, que un relleno no toma."""
+
+    infill: str
+    member: int
+    width: float
+    mode: str
+    strength: float
+    source: str
+    force: float
+    utilization: float | None = None
+    side: Side | None = None
+    stiffness_share: float | None = None
+    tension: float | None = None
+
+
+class MasonryDesign(_View[ResultMasonry_design_results]):
+    """Resultados de Structure.masonry_design, en el orden pedido."""
+
+    __slots__ = ()
+
+    def _maybe(self, value: float | None, quantity: Quantity) -> float | None:
+        return None if value is None else self._value(value, quantity)
+
+    def _check(self, c: ResultMasonry_section_check) -> MasonrySectionCheck:
+        own: Quantity = "force" if c["check"] in ("axial", "sliding", "diagonal") else "moment"
+        return MasonrySectionCheck(
+            c["check"], c["from"], c["position"], self._value(c["demand"], own),
+            self._value(c["strength"], own), self._value(c["compression"], "force"),
+            self._value(c["shear"], "force"), self._value(c["moment"], "moment"),
+            c.get("utilization"), c.get("side"))
+
+    def _wall(self, w: ResultMasonry_wall_check) -> MasonryWallCheck:
+        governing, across, left = w.get("governing"), w.get("out_of_plane"), w.get("left_out")
+        leaning = None
+        if across is not None:
+            state = across.get("state")
+            bottom, top = across["moments"]
+            leaning = MasonryLeaning(
+                across["from"], self._value(across["compression"], "force_per_length"),
+                # Un momento por longitud es una fuerza.
+                (self._value(bottom, "force"), self._value(top, "force")),
+                self._value(across["pressure"], "stress"),
+                None if state is None else self._value(state["eccentricity"], "length"),
+                None if state is None else self._value(state["at"], "length"),
+                None if state is None else self._value(state["stress"], "stress"),
+                across.get("utilization"), across.get("side"))
+        return MasonryWallCheck(
+            w["wall"], [self._check(c) for c in w["checks"]], w.get("story"),
+            None if governing is None else self._check(governing), leaning,
+            None if left is None else MasonryLeftOut(
+                self._value(left["moment"], "moment"), self._value(left["shear"], "force"),
+                self._value(left["torsion"], "moment")))
+
+    @property
+    def walls(self) -> list[MasonryWallCheck]:
+        """Muros, machones y dinteles."""
+        return [self._wall(w) for w in self.data.get("walls", [])]
+
+    def _strut(self, s: ResultMasonry_strut_check) -> MasonryStrutCheck:
+        worst = s["worst"]
+        return MasonryStrutCheck(
+            s["infill"], s["member"], self._value(s["width"], "length"), s["mode"],
+            self._value(s["strength"], "force"), worst["from"],
+            self._value(worst["force"], "force"), worst.get("utilization"), worst.get("side"),
+            s.get("stiffness_share"), self._maybe(s.get("tension"), "force"))
+
+    @property
+    def struts(self) -> list[MasonryStrutCheck]:
+        """Diagonales de los rellenos, una por barra."""
+        return [self._strut(s) for s in self.data.get("struts", [])]

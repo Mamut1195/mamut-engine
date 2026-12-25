@@ -108,7 +108,9 @@ desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, s
 `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids` y `elevated_tanks`; los otros dos,
 `silos` y `gravity_dams`; véase [ENG-HYD-001](../../provenance/ENG-HYD-001.md).
 `masonry` es `Experimental`: comprueba edificios y muros de mampostería, sin modelo, y escribe
-`masonry`; véase [ENG-MPO-001](../../provenance/ENG-MPO-001.md).
+`masonry`; véase [ENG-MPO-001](../../provenance/ENG-MPO-001.md). `masonry_design`, en la raíz, compara
+los muros, machones, dinteles y rellenos de una estructura con las fuerzas de su análisis; véase
+[ENG-MPO-002](../../provenance/ENG-MPO-002.md).
 `steelMembers` es `Experimental`: propiedades de perfiles de acero, y pandeo y resistencia de barras
 con fuerzas dadas, sin modelo. Escribe `steel_profiles` y `steel_members`. `steel_design`, en la raíz,
 lo hace con las barras y las fuerzas de una estructura; véase

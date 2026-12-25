@@ -14,6 +14,7 @@ pub(crate) mod gravity_dams;
 pub(crate) mod liquefaction;
 mod load_envelopes;
 pub(crate) mod masonry;
+mod masonry_design;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
 pub(crate) mod piles;
@@ -247,6 +248,7 @@ pub fn run_parsed(
                 object.remove("pushover");
                 object.remove("load_envelopes");
                 object.remove("connection_design");
+                object.remove("masonry_design");
                 object.remove("concrete_sections");
                 object.remove("concrete_members");
                 object.remove("concrete_strips");
@@ -438,6 +440,9 @@ fn execute(
     }
     if let Some(options) = &execution.connection_design {
         connection_design::execute(&execution, options, &settled, cancel, document)?;
+    }
+    if let Some(options) = &execution.masonry_design {
+        masonry_design::execute(&execution, options, cancel, document)?;
     }
     if !execution.load_envelopes.is_empty() {
         load_envelopes::execute(&execution, cancel, document)?;
@@ -1175,6 +1180,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::connection_design::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::masonry_design::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

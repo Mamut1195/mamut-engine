@@ -1303,6 +1303,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "load-envelopes.json",
         "connection-design.json",
         "semi-rigid.json",
+        "masonry-design.json",
         "slopes.json",
         "liquefaction.json",
         "sheet-walls.json",
@@ -1352,6 +1353,11 @@ fn published_analysis_fixtures_keep_their_branch() {
         assert_eq!(
             with_floats(&back["connection_design"]),
             with_floats(&source["connection_design"]),
+            "{name}"
+        );
+        assert_eq!(
+            with_floats(&back["masonry_design"]),
+            with_floats(&source["masonry_design"]),
             "{name}"
         );
         assert_eq!(back["load_envelopes"], source["load_envelopes"], "{name}");

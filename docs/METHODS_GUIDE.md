@@ -1834,6 +1834,62 @@ height, and `bending` for one held there.
 [Example](../crates/engine-api/fixtures/input/valid/masonry.json). Derivation, tests, and limits:
 [ENG-MPO-001](../provenance/ENG-MPO-001.md).
 
+**In a structure.** `masonry_design`, beside the analysis as `concrete_design`, compares the masonry of
+the model with its forces:
+
+```toml
+[[masonry_design.masonries]]
+id = "brick"
+cohesion = 0.2e6
+friction = 0.4
+tension = 0.12e6
+crushing = 3.2e6
+factors = { sliding = 0.6, diagonal = 0.7, toe_crushing = 0.65, rocking = 0.9 }
+[[masonry_design.walls]]
+id = "pier A"
+masonry = "brick"
+group = "pier A"
+along = [1, 0, 0]
+length = 1.5
+thickness = 0.25
+strength = ["1.35G", "G+1.5W"]
+```
+
+Each of `walls` is one rectangle that takes its forces from one of these:
+
+| Field | Model | Where it is compared |
+| --- | --- | --- |
+| `member` | A member | Its stations |
+| `strip` | Shells, with a strip along the pier or the spandrel | The stations of the strip |
+| `group` | Shells or members, with a group and the stories | Both levels of each story, with one result per story. It needs `along` |
+
+The axis of the member or strip has to go through the middle of `length`. Its local y goes along
+`length`, or its z with `in_plane = "z"`. `height` is only for `shape_by_ratio` and `out_of_plane`.
+
+- **In the plane**, every place is a section with the axial force, the shear, and the moment that act
+  there: `sliding` and `diagonal` compare the shear, `toe_crushing` and `rocking` the moment, and
+  `axial` the compression with the factor of `toe_crushing`, or a tension, which plain masonry does not
+  resist. With a `section` in `reinforcement`, `flexure` takes the place of the last three.
+- **A spandrel** is a wall that lies down: `length` is its height. Give the masonry of that direction,
+  and in `tie` the compression that a tie or a lintel can add, N. Without compression, it resists
+  nothing.
+- **`out_of_plane`** bends the wall between its two ends, with the moments of the analysis there, the
+  pressure that balances its shears, and the effect of its deflection. Use forces of first order, or the
+  effect counts twice. Without `utilization`, the wall falls.
+- **`left_out`** has the largest forces that nothing compares, such as the moment out of the plane of a
+  wall without `out_of_plane`.
+- With a spectrum, each axial force comes with its own moments, and with the largest shear of both
+  extremes. The states of the two ends of a wall that bends out of its plane can come in any pair.
+
+`struts` says which members stand for the diagonals of each of `infills`. Give them the element
+`truss3d.linear`, and the area of the strut: `stiffness_share` is 1 when E·A is that of the diagonal. A
+linear analysis also pulls the other diagonal, and `tension` says how much: with two diagonals, give
+each one half of the area and compare the sum, or use members that only push in a nonlinear analysis.
+
+[Example](../crates/engine-api/fixtures/input/valid/masonry-design.json): a wall with an opening, made
+of shells, two walls of members, and a frame with an infill. Derivation, tests, and limits:
+[ENG-MPO-002](../provenance/ENG-MPO-002.md).
+
 ### 7.6.9. Steel members
 
 `steelMembers` takes steel profiles and members with their forces, without a structure: the model,

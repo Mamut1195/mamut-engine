@@ -105,7 +105,7 @@ fn inside(found: Vec<Forces<'_>>, height: f64) -> Vec<Forces<'_>> {
 }
 
 /// Forces at the lower level, x/L 0, and the upper one, x/L 1.
-fn cuts<'a>(
+pub(in crate::run) fn cuts<'a>(
     wall: &Wall,
     panel: &Panel,
     name: &'a str,

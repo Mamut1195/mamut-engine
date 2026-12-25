@@ -114,14 +114,14 @@ fn mode_name(mode: Mode) -> &'static str {
 }
 
 /// Writes a share of the strength; without it, nothing resists.
-fn write_share(record: &mut Value, share: f64) {
+pub(super) fn write_share(record: &mut Value, share: f64) {
     if share.is_finite() {
         record["utilization"] = json!(share);
     }
 }
 
 /// Demand over strength; infinite when there is a demand and nothing resists it.
-fn share(demand: f64, strength: f64) -> f64 {
+pub(super) fn share(demand: f64, strength: f64) -> f64 {
     if demand <= 0.0 {
         0.0
     } else if strength > 0.0 {
@@ -191,7 +191,7 @@ fn perforated(input: &PerforatedWall, options: &Options) -> Result<Value, Engine
     )
 }
 
-fn infill(input: &Infill, options: &Options) -> Result<Value, EngineError> {
+pub(super) fn infill(input: &Infill, options: &Options) -> Result<Value, EngineError> {
     let found = input.solve(options)?;
     let name = |mode| match mode {
         StrutMode::Compression => "compression",

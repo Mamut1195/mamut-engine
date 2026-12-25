@@ -176,7 +176,7 @@ pub(crate) fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
         Some(Analysis::MovingLoads { .. }) => None,
         _ => {
             return Err(invalid(
-                "`concrete_design`, `steel_design`, `foundations`, `connection_design`, and `load_envelopes` need an analysis that gives forces that act together.",
+                "`concrete_design`, `steel_design`, `foundations`, `connection_design`, `masonry_design`, and `load_envelopes` need an analysis that gives forces that act together.",
             ))
         }
     })

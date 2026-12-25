@@ -296,6 +296,7 @@ pub struct Structure {
     steel_design: Option<Value>,
     load_envelopes: Vec<Value>,
     connection_design: Option<Value>,
+    masonry_design: Option<Value>,
     foundations: Option<Value>,
     allow_experimental: bool,
 }
@@ -552,6 +553,7 @@ impl Structure {
             steel_design: None,
             load_envelopes: vec![],
             connection_design: None,
+            masonry_design: None,
             foundations: None,
             allow_experimental: false,
         }
@@ -1462,6 +1464,9 @@ impl Structure {
         if let Some(design) = self.connection_design.as_ref().filter(|_| !bare) {
             document["connection_design"] = design.clone();
         }
+        if let Some(design) = self.masonry_design.as_ref().filter(|_| !bare) {
+            document["masonry_design"] = design.clone();
+        }
         if !self.load_envelopes.is_empty() && !bare {
             document["load_envelopes"] = json!(self.load_envelopes);
         }
@@ -1506,6 +1511,16 @@ impl Structure {
     /// it out too. Needs [`Self::allow_experimental`].
     pub fn connection_design(&mut self, design: Value) -> &mut Self {
         self.connection_design = Some(design);
+        self
+    }
+
+    /// Masonry compared with the forces of the analyses that follow: walls, piers, and spandrels
+    /// made of members or shells, and the diagonals of infills. It is the `masonry_design` of the
+    /// `engine-input/1` schema, in SI, and replaces the one before. The results are in
+    /// [`Results::masonry_design`]. The analyses that leave out the concrete design leave it out
+    /// too. Needs [`Self::allow_experimental`].
+    pub fn masonry_design(&mut self, design: Value) -> &mut Self {
+        self.masonry_design = Some(design);
         self
     }
 

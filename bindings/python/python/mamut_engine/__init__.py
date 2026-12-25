@@ -69,6 +69,12 @@ from .masonry_views import (
     MasonryMechanism as MasonryMechanism,
     MasonryFacade as MasonryFacade,
     Masonry as Masonry,
+    MasonrySectionCheck as MasonrySectionCheck,
+    MasonryLeaning as MasonryLeaning,
+    MasonryLeftOut as MasonryLeftOut,
+    MasonryWallCheck as MasonryWallCheck,
+    MasonryStrutCheck as MasonryStrutCheck,
+    MasonryDesign as MasonryDesign,
 )
 from .solid_views import (
     SolidMesh as SolidMesh,

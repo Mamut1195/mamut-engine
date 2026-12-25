@@ -14,7 +14,7 @@ import warnings
 
 from ._areas import MODULES
 from .facade import CancelToken, Model, Results, _execute_own
-from .types import InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputSteel_design, ModelDocument
+from .types import InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputMasonry_design, InputSteel_design, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
 _ALL = ("Ux", "Uy", "Uz", "Rx", "Ry", "Rz")
@@ -124,6 +124,7 @@ class Structure:
         self._concrete_design: dict[str, Any] | None = None
         self._steel_design: dict[str, Any] | None = None
         self._connection_design: dict[str, Any] | None = None
+        self._masonry_design: dict[str, Any] | None = None
         self._load_envelopes: list[dict[str, Any]] = []
         self._foundations: dict[str, Any] | None = None
         self._allow_experimental = False
@@ -728,6 +729,8 @@ class Structure:
             document["steel_design"] = self._steel_design
         if self._connection_design is not None and not bare:
             document["connection_design"] = self._connection_design
+        if self._masonry_design is not None and not bare:
+            document["masonry_design"] = self._masonry_design
         if self._foundations is not None and not bare:
             document["foundations"] = self._foundations
         if self._load_envelopes and not bare:
@@ -769,6 +772,18 @@ class Structure:
         buckling, random_vibration y footfall lo omiten. Requiere allow_experimental."""
         self._reads_si("connection_design")
         self._connection_design = deepcopy(cast("dict[str, Any]", design))
+
+    def masonry_design(self, design: InputMasonry_design) -> None:
+        """Compara la mampostería con las fuerzas de los análisis que siguen.
+
+        masonries tiene los materiales de masonry. Cada elemento de walls es un muro, machón o
+        dintel que toma sus fuerzas de una barra, una banda o un grupo por pisos, en su plano y,
+        con out_of_plane, fuera de él. struts dice qué barras hacen de diagonal de cada elemento
+        de infills. Los números van en SI, no en las unidades de la estructura. Los resultados
+        están en Results.masonry_design. modal, buckling, random_vibration y footfall lo omiten.
+        Requiere allow_experimental."""
+        self._reads_si("masonry_design")
+        self._masonry_design = deepcopy(cast("dict[str, Any]", design))
 
     def load_envelope(self, id: str, of: Sequence[str]) -> None:
         """Envolvente de los análisis que siguen sobre algunos de sus casos y combinaciones.

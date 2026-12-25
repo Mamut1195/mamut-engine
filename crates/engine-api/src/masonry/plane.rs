@@ -141,6 +141,8 @@ pub(crate) struct Strut {
     pub width: f64,
     pub contact: [f64; 2],
     pub stiffness: f64,
+    /// Modulus times the area of the diagonal, N.
+    pub axial: f64,
     /// With their factors.
     pub modes: StrutModes,
     pub frame: Option<Push>,
@@ -259,6 +261,11 @@ impl PerforatedWall {
 }
 
 impl Infill {
+    /// Modulus times the area of the diagonal, N.
+    pub fn axial(&self, options: &Options) -> EResult<f64> {
+        Ok(self.solve(options)?.axial)
+    }
+
     pub fn solve(&self, options: &Options) -> EResult<Strut> {
         unique("demand", self.demands.iter().map(|d| &d.0.id))?;
         for Object(demand) in &self.demands {
@@ -335,6 +342,7 @@ impl Infill {
             width,
             contact,
             stiffness: panel.lateral_stiffness(width)?,
+            axial: panel.modulus * panel.thickness * width,
             modes,
             frame: frame.map_err(within("frame".into()))?,
         })

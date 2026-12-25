@@ -72,7 +72,7 @@ pub(in crate::run) fn diagram(
 }
 
 /// Fills [`Forces::largest`] of all the places of a case, one extreme after the other.
-pub(super) fn pair_extremes(found: &mut [Forces<'_>]) {
+pub(in crate::run) fn pair_extremes(found: &mut [Forces<'_>]) {
     let size = |f: &Forces<'_>| [f.shear[0].abs(), f.shear[1].abs(), f.torsion.abs()];
     let sizes: Vec<_> = found.iter().map(size).collect();
     let sides = if found.iter().any(|f| f.side.is_some()) {

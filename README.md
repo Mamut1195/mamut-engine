@@ -209,6 +209,9 @@ shares the lateral load of each story among its walls, solid or with openings, a
 with its modes of failure, plain, reinforced, or confined. It also has walls alone, infills of frames, and
 walls that bend, arch, or overturn out of their plane, in `results.masonry`
 ([example](crates/engine-api/fixtures/input/valid/masonry.json)).
+`Structure.masonry_design` compares the walls, piers, spandrels, and infills of a structure, made of
+members or shells, with the forces of its analysis
+([example](crates/engine-api/fixtures/input/valid/masonry-design.json)).
 
 **Steel members.** The method `steelMembers` gives the properties of steel profiles, the loads that
 buckle a member, and its strength under given forces, and takes the lightest profile that resists.

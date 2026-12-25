@@ -718,3 +718,182 @@ impl MasonryModes {
         self.flexure.convert(to.force);
     }
 }
+
+/// Masonry of a structure compared with the forces of its analysis.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct MasonryDesign {
+    /// Walls, piers, and spandrels, in the order given; a group has one for each story.
+    #[serde(default)]
+    pub walls: Vec<MasonryWallCheck>,
+    /// Diagonals of infills, one for each member.
+    #[serde(default)]
+    pub struts: Vec<MasonryStrutCheck>,
+}
+
+/// Wall, pier, or spandrel under its forces.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryWallCheck {
+    /// ID given.
+    pub wall: String,
+    /// Story, for a group.
+    #[serde(default)]
+    pub story: Option<String>,
+    /// The worst place of each check in the plane.
+    pub checks: Vec<MasonrySectionCheck>,
+    /// The worst of `checks`.
+    #[serde(default)]
+    pub governing: Option<MasonrySectionCheck>,
+    /// The worst state out of the plane, if asked for.
+    #[serde(default)]
+    pub out_of_plane: Option<MasonryLeaning>,
+    /// Largest forces that nothing here compares.
+    #[serde(default)]
+    pub left_out: Option<MasonryLeftOut>,
+}
+
+/// A check of one section of a wall in its plane.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonrySectionCheck {
+    /// `axial`, `sliding`, `diagonal`, `toe_crushing`, `rocking`, or `flexure`.
+    pub check: String,
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum` of a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L, or 0 and 1 at the levels of a story.
+    pub position: f64,
+    /// Force of `axial`, `sliding`, and `diagonal`, and moment of the others.
+    pub demand: f64,
+    /// Its strength, with its factor.
+    pub strength: f64,
+    /// Demand over strength; none when nothing resists it.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+    /// Compression there, with the tie; negative in tension.
+    pub compression: f64,
+    /// Shear there.
+    pub shear: f64,
+    /// Moment there.
+    pub moment: f64,
+}
+
+/// Wall between two floors that bends out of its plane, per unit length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryLeaning {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum` of a spectrum, for the upper end.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// Stress over strength; none when the wall falls.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+    /// Force per length.
+    pub compression: f64,
+    /// Moments per length at the lower and the upper end.
+    pub moments: [f64; 2],
+    /// Uniform pressure that balances the shears of both ends.
+    pub pressure: f64,
+    /// Of the compression at both ends, length.
+    #[serde(default)]
+    pub eccentricities: Option<[f64; 2]>,
+    /// Bent shape in equilibrium.
+    #[serde(default)]
+    pub state: Option<MasonrySlenderState>,
+}
+
+/// Largest forces that a [`MasonryWallCheck`] does not compare.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MasonryLeftOut {
+    /// Moment out of the plane.
+    pub moment: f64,
+    /// Shear out of the plane.
+    pub shear: f64,
+    /// Torsion.
+    pub torsion: f64,
+}
+
+/// Member that stands for the diagonal of an infill.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryStrutCheck {
+    /// Infill.
+    pub infill: String,
+    /// Member.
+    pub member: u32,
+    /// Width of the diagonal.
+    pub width: f64,
+    /// `compression`, `corner`, `sliding`, or `diagonal`.
+    pub mode: String,
+    /// Compression that it resists, with its factor.
+    pub strength: f64,
+    /// E A of the member over that of the diagonal: 1 if the model has its stiffness.
+    #[serde(default)]
+    pub stiffness_share: Option<f64>,
+    /// The case that uses most of the strength.
+    pub worst: MasonryStrutUse,
+    /// Largest tension, which an infill does not take.
+    #[serde(default)]
+    pub tension: Option<f64>,
+}
+
+/// Compression of a diagonal.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryStrutUse {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum` of a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// Compression.
+    pub force: f64,
+    /// Over the strength.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+impl MasonryDesign {
+    pub(super) fn scale(&mut self, to: &super::Scale) {
+        let force = |v: &mut f64| *v = to.force.from_si(*v);
+        let moment = |v: &mut f64| *v = to.moment.from_si(*v);
+        let length = |v: &mut f64| *v = to.length.from_si(*v);
+        for wall in &mut self.walls {
+            for check in wall.checks.iter_mut().chain(&mut wall.governing) {
+                let shears = matches!(check.check.as_str(), "axial" | "sliding" | "diagonal");
+                for value in [&mut check.demand, &mut check.strength] {
+                    if shears {
+                        force(value);
+                    } else {
+                        moment(value);
+                    }
+                }
+                force(&mut check.compression);
+                force(&mut check.shear);
+                moment(&mut check.moment);
+            }
+            if let Some(own) = &mut wall.out_of_plane {
+                own.compression = to.per_length.from_si(own.compression);
+                // A moment per length is a force.
+                own.moments.iter_mut().for_each(force);
+                own.pressure = to.stress.from_si(own.pressure);
+                own.eccentricities.iter_mut().flatten().for_each(length);
+                if let Some(state) = &mut own.state {
+                    length(&mut state.eccentricity);
+                    length(&mut state.at);
+                    state.stress = to.stress.from_si(state.stress);
+                }
+            }
+            if let Some(left) = &mut wall.left_out {
+                moment(&mut left.moment);
+                force(&mut left.shear);
+                moment(&mut left.torsion);
+            }
+        }
+        for strut in &mut self.struts {
+            length(&mut strut.width);
+            force(&mut strut.strength);
+            force(&mut strut.worst.force);
+            strut.tension.iter_mut().for_each(force);
+        }
+    }
+}

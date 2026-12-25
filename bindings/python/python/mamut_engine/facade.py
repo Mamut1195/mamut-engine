@@ -11,7 +11,7 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .connection_views import Connections, JoinedConnection
-from .masonry_views import Masonry
+from .masonry_views import Masonry, MasonryDesign
 from .solid_views import Solids
 from .views import (
     CableNetwork, PowerLine,
@@ -505,6 +505,12 @@ class Results:
         """Muros, edificios, rellenos y fachadas de masonry; vacío con otro método."""
         self.assert_current()
         return Masonry(self._data.get("masonry", {}), self._scale)
+
+    @property
+    def masonry_design(self) -> MasonryDesign:
+        """Mampostería de Structure.masonry_design; vacía sin ella."""
+        self.assert_current()
+        return MasonryDesign(self._data.get("masonry_design", {}), self._scale)
 
     @property
     def solids(self) -> Solids:

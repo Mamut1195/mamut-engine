@@ -13,7 +13,7 @@ pub(super) mod slabs;
 mod slenderness;
 mod straps;
 mod trusses;
-mod walls;
+pub(super) mod walls;
 
 use self::forces::{forces, Bar, Forces};
 use super::concrete_choice::{choose, cracks_fit, every, widest_crack, within_limit, Chosen};

@@ -1324,6 +1324,33 @@ class ConcreteDesign(unittest.TestCase):
         # P L³/3EI + P L²/k
         self.assertAlmostEqual(tip, -(10 * 27 / 3 / 21e3 + 10 * 9 / 9000), places=9)
 
+    def test_masonry_design(self):
+        wall = engine.Structure(units="kN-m")
+        wall.allow_experimental()
+        wall.material("brick", E=4.5e6, G=1.8e6)
+        wall.section("wall", A=0.4, Iy=1.6 * 0.25**3 / 12, Iz=0.25 * 1.6**3 / 12, J=7.5e-3)
+        wall.node(1, (0, 0, 0))
+        wall.node(2, (0, 0, 2.8))
+        wall.member(1, (1, 2), "wall", "brick", orientation=(0, 1, 0))
+        wall.fixed(1)
+        wall.node_load("push", 2, fx=30, fz=-150)
+        with self.assertWarns(engine.UnitsWarning):
+            wall.masonry_design({
+                "masonries": [{"id": "brick", "cohesion": 2e5, "friction": 0.4, "tension": 1.2e5,
+                               "crushing": 3.2e6, "factors": {
+                                   "sliding": 0.6, "diagonal": 0.7, "toe_crushing": 0.65,
+                                   "rocking": 0.9}}],
+                "walls": [{"id": "west", "masonry": "brick", "member": 1, "length": 1.6,
+                           "thickness": 0.25, "strength": ["push"]}]})
+        found, = wall.static_linear().masonry_design.walls
+        self.assertEqual((found.wall, found.story, found.out_of_plane), ("west", None, None))
+        rocking = next(c for c in found.checks if c.check == "rocking")
+        self.assertEqual((rocking.source, rocking.position), ("push", 0))
+        self.assertAlmostEqual(rocking.demand, 30 * 2.8, places=6)
+        self.assertAlmostEqual(rocking.strength, 0.9 * 150 * 0.8, places=6)
+        assert found.governing and found.governing.utilization
+        self.assertGreaterEqual(found.governing.utilization, 84 / 108)
+
     def test_load_envelope(self):
         beam = engine.Structure(units="kN-m")
         beam.allow_experimental()

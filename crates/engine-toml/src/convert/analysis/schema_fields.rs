@@ -3265,3 +3265,39 @@ pub(super) const CONNECTION_DESIGN: &[Field] = &[
     need("checks", Tables(CONNECTION_CHECK)),
     may("iteration", Table(CONNECTION_DESIGN_ITERATION)),
 ];
+
+const MASONRY_DESIGN_WALL_OUT_OF_PLANE: &[Field] = &[
+    need("factor", Number),
+];
+
+const MASONRY_DESIGN_WALL: &[Field] = &[
+    need("id", Text),
+    need("masonry", Text),
+    may("member", Integer),
+    may("strip", Text),
+    may("group", Text),
+    may("stories", Texts),
+    may("along", Numbers),
+    need("length", Number),
+    need("thickness", Number),
+    may("in_plane", Text),
+    may("height", Number),
+    may("tie", Number),
+    need("strength", Texts),
+    may("reinforcement", Table(MASONRY_REINFORCEMENT)),
+    may("out_of_plane", Table(MASONRY_DESIGN_WALL_OUT_OF_PLANE)),
+];
+
+const MASONRY_DESIGN_STRUT: &[Field] = &[
+    need("infill", Text),
+    need("members", Integers),
+    need("strength", Texts),
+];
+
+pub(super) const MASONRY_DESIGN: &[Field] = &[
+    need("masonries", Tables(MASONRY_MATERIAL)),
+    may("walls", Tables(MASONRY_DESIGN_WALL)),
+    may("infills", Tables(MASONRY_INFILL)),
+    may("struts", Tables(MASONRY_DESIGN_STRUT)),
+    may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
+];
