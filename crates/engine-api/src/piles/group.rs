@@ -239,6 +239,24 @@ fn one() -> f64 {
     1.0
 }
 
+impl GroupLoad {
+    /// Forces and moments that act together, one for each column with its name.
+    pub fn new(id: &str, weight_factor: f64, forces: Vec<(Option<String>, Load)>) -> Self {
+        let force = |(column, load): (Option<String>, Load)| {
+            Object(ColumnForce {
+                column,
+                force: load.force,
+                moment: load.moment,
+            })
+        };
+        Self {
+            id: id.into(),
+            forces: forces.into_iter().map(force).collect(),
+            weight_factor,
+        }
+    }
+}
+
 /// On the cap, in its axes.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -447,6 +465,11 @@ impl Model<'_> {
         matches!(self.axial, Axial::Curve(_)) || matches!(self.lateral, Lateral::Curves(_))
     }
 
+    /// Whether it holds the cap in compression otherwise than in tension.
+    pub fn has_sides(&self) -> bool {
+        self.tension != Tension::Same
+    }
+
     /// Secant stiffness at the movement of the last round, or at rest.
     pub fn stiffness(&self, at: Option<&PileForces>) -> EResult<HeadStiffness> {
         let axial = match &self.axial {
@@ -527,7 +550,7 @@ impl Group {
         self.piles.iter().map(member).collect()
     }
 
-    fn column(&self, name: Option<&str>) -> EResult<usize> {
+    pub fn column(&self, name: Option<&str>) -> EResult<usize> {
         match name {
             Some(id) => {
                 let found = self.columns.iter().position(|c| c.0.id == id);

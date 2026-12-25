@@ -7,7 +7,7 @@ use crate::run::concrete_members::Worst;
 use crate::run::Failure;
 use crate::CancelToken;
 use engine_core::math;
-use engine_core::EResult;
+use engine_core::{EResult, EngineError};
 use engine_geo::pile::group::{self, Equilibrium, PileForces};
 use serde_json::{json, Value};
 
@@ -32,9 +32,12 @@ struct Extremes {
     moment: Worst,
 }
 
+/// Each of `cases` has one load, or, for a spectrum, the ends of the box that has every load that
+/// can act. In that box this takes only what is largest at its ends: see ENG-GEO-017.
 pub(super) fn execute(
     options: &Options,
     group: &Group,
+    cases: &[&[Object<GroupLoad>]],
     cancel: &CancelToken,
 ) -> Result<Value, Failure> {
     let place = within(format!("In group {}", group.id));
@@ -50,7 +53,13 @@ pub(super) fn execute(
     let own = own.collect::<EResult<Vec<&Model<'_>>>>().map_err(&place)?;
 
     let (mut records, mut states) = (Vec::new(), Vec::new());
-    for Object(load) in options.loads(&group.id) {
+    if cases.iter().any(|case| case.len() > 1) {
+        apart(group, &own).map_err(&place)?;
+    }
+    for (case, Object(load)) in cases
+        .iter()
+        .flat_map(|c| c.iter().map(move |load| (c, load)))
+    {
         cancel.check()?;
         let place = within(format!("In group {}, load {}", group.id, load.id));
         let total = group.total(load).map_err(&place)?;
@@ -63,18 +72,26 @@ pub(super) fn execute(
         };
         let found = match held(found).map_err(&place)? {
             Ok(found) => found,
+            Err(reason) if case.len() > 1 => {
+                return Err(place(EngineError::new("ENG-E-0010", reason)).into());
+            }
             Err(reason) => {
                 records.push(json!({"load": load.id, "force": total.force,
                     "moment": total.moment, "failure": reason}));
                 continue;
             }
         };
-        let forces = group.piles.iter().zip(&found.piles);
-        let forces: Vec<Value> = forces.map(|(p, f)| pile(&p.0.id, f)).collect();
-        records.push(
-            json!({"load": load.id, "force": total.force, "moment": total.moment,
-            "displacement": found.displacement, "rotation": found.rotation, "piles": forces}),
-        );
+        if case.len() > 1 {
+            pressed(&own, &found).map_err(&place)?;
+        } else {
+            let forces = group.piles.iter().zip(&found.piles);
+            let forces: Vec<Value> = forces.map(|(p, f)| pile(&p.0.id, f)).collect();
+            records.push(
+                json!({"load": load.id, "force": total.force, "moment": total.moment,
+                "displacement": found.displacement, "rotation": found.rotation,
+                "piles": forces}),
+            );
+        }
         states.push(State {
             load,
             vertical: 0.0 - total.force[2],
@@ -93,6 +110,36 @@ pub(super) fn execute(
         record["block"] = block(options, group, asked, &models, &states).map_err(&place)?;
     }
     Ok(record)
+}
+
+/// Rejects what may be worse between the extremes of a spectrum than at them.
+fn apart(group: &Group, models: &[&Model<'_>]) -> EResult<()> {
+    let why = if models.iter().any(|m| m.changes()) {
+        "the curves of a pile need forces that act together. Give the `axial` and `lateral` of its heads"
+    } else if group.struts.is_some() {
+        "`struts` need forces that act together, because a tie may be worse between the extremes. Take them out, or use `sections`"
+    } else {
+        return Ok(());
+    };
+    let text = format!("{why}: those of a spectrum are extremes that do not act together.");
+    Err(EngineError::new("ENG-E-0010", text))
+}
+
+/// Between ends where no pile pulls, none does, and the forces are linear.
+fn pressed(models: &[&Model<'_>], found: &Equilibrium) -> EResult<()> {
+    let settlements = || found.piles.iter().map(|p| p.settlement);
+    let least = -1e-12 * settlements().fold(0.0, |m: f64, s| m.max(s.abs()));
+    if models
+        .iter()
+        .zip(settlements())
+        .any(|(m, s)| m.has_sides() && s < least)
+    {
+        return Err(EngineError::new(
+            "ENG-E-0010",
+            "a pile pulls at some extremes of a spectrum, which do not act together, and there `tension` must be same.",
+        ));
+    }
+    Ok(())
 }
 
 /// Moments with the sign of those of a pile alone.

@@ -2,11 +2,12 @@
 //!
 //! Here are the input and its checks: [`soil`] has the ground and the methods of capacity,
 //! [`single`] one pile, and [`group`] the cap. [`crate::run`] finds the results. The method needs
-//! no structure. The loads of a group are apart from it, in `group_loads`, so that the reactions
-//! of a structure can take their place.
+//! no structure. The loads of a group are apart from it, in `group_loads`; as `piles` of
+//! [`crate::foundations`], the reactions of the structure take their place, by [`supports`].
 mod group;
 mod single;
 mod soil;
+mod supports;
 
 use crate::analysis_input::Analysis;
 use crate::concrete_sections::{unique, within};
@@ -17,6 +18,7 @@ use serde::Deserialize;
 pub(crate) use group::{BlockInput, Group, GroupLoad, Model};
 pub(crate) use single::{Pile, PileLoad};
 pub(crate) use soil::{Estimate, Soil};
+pub(crate) use supports::{turned, GroupSupport};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,8 +29,12 @@ pub(crate) struct Options {
     pub piles: Vec<Object<Pile>>,
     #[serde(default)]
     pub groups: Vec<Object<Group>>,
+    /// Only in the method.
     #[serde(default)]
     pub group_loads: Vec<Object<GroupLoads>>,
+    /// Only in `foundations`.
+    #[serde(default)]
+    pub group_supports: Vec<Object<GroupSupport>>,
 }
 
 /// Loads of one group.
@@ -97,13 +103,25 @@ impl Options {
     pub fn rows(&self) -> usize {
         let piles = self.piles.iter().map(|p| p.0.rows());
         let groups = self.groups.iter().map(|Object(g)| {
-            let loads = self.loads(&g.id).len();
+            let supports = self.group_supports.iter().filter(|s| s.0.group == g.id);
+            let reactions: usize = supports.map(|s| s.0.loads.len()).sum();
+            let loads = self.loads(&g.id).len() + reactions;
             loads.saturating_mul(1 + g.piles.len())
         });
         piles.chain(groups).fold(0, usize::saturating_add)
     }
 
     fn check(&self) -> EResult<()> {
+        if !self.group_supports.is_empty() {
+            return Err(invalid(
+                "`group_supports` is for the `piles` of `foundations`; here a group has `group_loads`.",
+            ));
+        }
+        self.check_lists(|id| self.loads(id))
+    }
+
+    /// Everything but where the loads come from; `loads` gives those of a group.
+    fn check_lists<'a>(&self, loads: impl Fn(&str) -> &'a [Object<GroupLoad>]) -> EResult<()> {
         if self.piles.is_empty() && self.groups.is_empty() {
             return Err(invalid("it needs `piles`, `groups`, or both."));
         }
@@ -131,7 +149,7 @@ impl Options {
         }
         for Object(group) in &self.groups {
             group
-                .check(self, self.loads(&group.id))
+                .check(self, loads(&group.id))
                 .map_err(within(format!("group {}", group.id)))?;
         }
         Ok(())

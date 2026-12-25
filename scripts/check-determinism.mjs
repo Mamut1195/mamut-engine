@@ -52,7 +52,7 @@ for (const required of [
   'masonry',
   'steel-members', 'steel-design',
   'slopes', 'liquefaction', 'sheet-walls', 'site-response',
-  'piles',
+  'piles', 'pile-foundations',
   'time-forces', 'harmonic', 'random-vibration', 'moving-loads', 'footfall',
   'shell-triangles', 'shell-raft', 'shell-sections',
 ]) {

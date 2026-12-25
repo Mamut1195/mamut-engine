@@ -2163,6 +2163,39 @@ needs no correction factor.
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 [timber, ribs, and deck](../crates/engine-api/fixtures/input/valid/shell-sections.json).
 
+### Piles under a structure
+
+`foundations.piles` puts groups of piles under supports. `soils`, `piles`, and `groups` are those of
+the `piles` method; instead of `group_loads`, each group has one entry in `group_supports`:
+
+```toml
+[[foundations.piles.group_supports]]
+group = "left"
+columns = [{ node = 1 }]
+loads = ["dead", "lateral"]
+```
+
+The opposite of the reactions of the node, with its three forces and three moments, acts at the `at`
+of the column, in each case or combination of `loads`. The name of the case is that of the load, also
+in `block.settlement.loads`. `along` is the direction of the x axis of the group, `[1, 0, 0]` unless
+given. With several columns, each entry has its `column`, and the nodes must be as far from each other
+as the columns. `weight_factors` multiplies the weight of the cap, as that of the footings. The node
+needs a support in Uz, and cannot have a footing too.
+
+The results are the `piles` and `pile_groups` of the `piles` method.
+
+**Spectra.** The extremes of a spectrum do not act together. Under one column, a group takes every
+combination of the extremes of its six reactions: with heads whose stiffnesses are numbers the forces
+are linear, and none is larger between the extremes. Those cases are not in `loads` of the result, only
+in the largest values. It is an error, and not a guess, to ask for a spectrum with stiffness from the
+curves of a pile, with `struts`, with several columns, or when a head that is not `tension = "same"`
+pulls at some extreme.
+
+The group does not change the stiffness of the supports of the model.
+
+[Example](../crates/engine-api/fixtures/input/valid/pile-foundations.json). Derivation and limits:
+[ENG-GEO-017](../provenance/ENG-GEO-017.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

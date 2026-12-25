@@ -3,6 +3,9 @@
 //! A load that the ground does not hold does not stop the rest: its record has a `failure` with
 //! the reason instead of the values. Depths in the results are from the ground surface.
 mod groups;
+mod supports;
+
+pub(super) use supports::execute as under_supports;
 
 use super::concrete_members::Worst;
 use super::*;
@@ -33,19 +36,26 @@ pub(crate) fn execute(
     else {
         return Err(EngineError::new("ENG-E-0012", "Inconsistent pile dispatch.").into());
     };
+    singles(options, cancel, document)?;
+    let mut found = Vec::with_capacity(options.groups.len());
+    for Object(group) in &options.groups {
+        cancel.check()?;
+        let cases: Vec<_> = options.loads(&group.id).chunks(1).collect();
+        found.push(groups::execute(options, group, &cases, cancel)?);
+    }
+    step(cancel, progress, "piles", total - 1, total)?;
+    document["pile_groups"] = json!(found);
+    Ok(())
+}
+
+/// Adds `piles` to a document with the results.
+fn singles(options: &Options, cancel: &CancelToken, document: &mut Value) -> Result<(), Failure> {
     let mut piles = Vec::with_capacity(options.piles.len());
     for Object(pile) in &options.piles {
         cancel.check()?;
         piles.push(single(options, pile, cancel)?);
     }
-    let mut found = Vec::with_capacity(options.groups.len());
-    for Object(group) in &options.groups {
-        cancel.check()?;
-        found.push(groups::execute(options, group, cancel)?);
-    }
-    step(cancel, progress, "piles", total - 1, total)?;
     document["piles"] = json!(piles);
-    document["pile_groups"] = json!(found);
     Ok(())
 }
 

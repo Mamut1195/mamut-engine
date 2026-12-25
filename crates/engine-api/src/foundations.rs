@@ -21,12 +21,14 @@ use serde::Deserialize;
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 /// Largest part of a unit vector that rounding leaves.
 const STRAIGHT: f64 = 1e-9;
-/// Largest difference of level between the nodes of a footing, m.
-const LEVEL: f64 = 1e-6;
+/// Largest difference of level between the nodes of a footing, or of place between a column of a
+/// group of piles and its node, m.
+pub(crate) const LEVEL: f64 = 1e-6;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Options {
+    #[serde(default)]
     pub footings: Vec<Object<Footing>>,
     #[serde(default)]
     pub straps: Vec<Object<Strap>>,
@@ -39,6 +41,9 @@ pub(crate) struct Options {
     pub resistance_factors: Option<Object<ResistanceFactors>>,
     #[serde(default, deserialize_with = "optional")]
     pub settlement: Option<Object<Settlement>>,
+    /// Groups of piles under supports.
+    #[serde(default, deserialize_with = "optional")]
+    pub piles: Option<Object<crate::piles::Options>>,
 }
 
 /// Rigid beam from the center of a footing to that of another, with no ground under it. It
@@ -91,7 +96,7 @@ pub(crate) struct Footing {
     pub strength: Vec<String>,
 }
 
-fn first() -> [f64; 3] {
+pub(crate) fn first() -> [f64; 3] {
     [1.0, 0.0, 0.0]
 }
 
@@ -272,6 +277,26 @@ pub(crate) fn place(e: &Execution, id: u32) -> EResult<[f64; 3]> {
     Ok(node.coordinates)
 }
 
+/// Checks that a node has the vertical reaction that `what` takes.
+pub(crate) fn held(e: &Execution, node: u32, what: &str) -> EResult<()> {
+    let mut supports = e.model.supports.iter().filter(|s| s.node.0 == node);
+    if supports.any(|s| s.restrained.contains(&Dof::Uz)) {
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "node {node} needs a support in Uz: the {what} takes its reaction."
+    )))
+}
+
+/// Horizontal direction `along`, the one normal to it, and up.
+pub(crate) fn horizontal(along: [f64; 3]) -> EResult<[[f64; 3]; 3]> {
+    let (along, size) = unit(along);
+    if size == 0.0 || dot(along, UP).abs() > STRAIGHT {
+        return Err(invalid("`along` needs a horizontal direction."));
+    }
+    Ok([along, cross(UP, along), UP])
+}
+
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0010", message)
 }
@@ -435,11 +460,7 @@ impl Settlement {
 impl Footing {
     /// Global directions of its sides, and up.
     pub fn axes(&self) -> EResult<[[f64; 3]; 3]> {
-        let (along, size) = unit(self.along);
-        if size == 0.0 || dot(along, UP).abs() > STRAIGHT {
-            return Err(invalid("`along` needs a horizontal direction."));
-        }
-        Ok([along, cross(UP, along), UP])
+        horizontal(self.along)
     }
 
     /// In its own axes, from the node.
@@ -518,12 +539,7 @@ impl Footing {
             ));
         }
         for (i, node) in self.nodes().enumerate() {
-            let mut supports = e.model.supports.iter().filter(|s| s.node.0 == node);
-            if !supports.any(|s| s.restrained.contains(&Dof::Uz)) {
-                return Err(invalid(format!(
-                    "node {node} needs a support in Uz: the footing takes its reaction."
-                )));
-            }
+            held(e, node, "footing")?;
             if self.nodes().take(i).any(|n| n == node) {
                 return Err(invalid(format!("node {node} is there twice.")));
             }
@@ -599,8 +615,8 @@ impl Options {
 
     fn check(&self, e: &Execution) -> EResult<()> {
         let known = loads(e)?;
-        if self.footings.is_empty() {
-            return Err(invalid("it needs at least one of `footings`."));
+        if self.footings.is_empty() && self.piles.is_none() {
+            return Err(invalid("it needs at least one of `footings`, or `piles`."));
         }
         unique("footing", self.footings.iter().map(|f| &f.0.id))?;
         unique("soil", self.soils.iter().map(|s| &s.0.id))?;
@@ -618,6 +634,11 @@ impl Options {
                 let text = format!("footing {} is under the same node.", other.0.id);
                 return Err(place(invalid(text)));
             }
+        }
+        if let Some(Object(piles)) = &self.piles {
+            piles
+                .check_supports(e, self, known.as_deref())
+                .map_err(within("piles".into()))?;
         }
         unique("strap", self.straps.iter().map(|s| &s.0.id))?;
         for Object(strap) in &self.straps {
@@ -694,6 +715,11 @@ impl Options {
             return Err(invalid("it needs `service`."));
         }
         named(known, &settlement.service).map_err(missing)?;
+        if self.footings.is_empty() {
+            return Err(invalid(
+                "it is that of `footings`; a group of piles has `settlement` in its `block`.",
+            ));
+        }
         let profile = settlement.profile(0.0);
         engine_geo::settlement::Ground::new(settlement.layers()?, &profile, 0.0)?;
         if !settlement

@@ -851,6 +851,19 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(found.footings[0].pressure.pressure, 650 / 5)
         self.assertAlmostEqual(found.concrete_footings[0].bending[0].moment, 120 * 1.05**2 / 2)
 
+    def test_pile_foundations(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "pile-foundations.json").read_text())
+        found = engine.run(document)
+        left, right = found.pile_groups
+        self.assertEqual([load.load for load in left.loads], ["dead", "lateral"])
+        # Lo contrario de la reacción, con el peso del encepado.
+        reaction = found.case("dead").node(1).reactions[2]
+        self.assertAlmostEqual(-left.loads[0].force[2], reaction + 22500 * 2.8**2, delta=1e-3)
+        governing = right.piles[0].compression
+        assert governing
+        self.assertEqual(governing.source, "lateral")
+
     def test_combined_foundations(self):
         """Una zapata con dos columnas y otras dos con viga de enlace, con espectro."""
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

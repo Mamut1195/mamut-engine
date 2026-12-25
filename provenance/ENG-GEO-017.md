@@ -143,7 +143,21 @@ Fallo que encontró el fixture, corregido y con prueba: en el plano sin carga, e
 | Asiento del bloque | integral | 2e-3 |
 | Grupo con curvas no lineales | el pilote solo con las mismas fuerzas | 1e-4 lateral, 2e-3 axial |
 
-## 10. Límites
+## 10. Grupos bajo una estructura
+
+`foundations.piles` usa los tipos `soils`, `piles` y `groups` del método y cambia `group_loads` por `group_supports`: grupo, nudo de cada columna, dirección `along` y casos. En cada caso, lo contrario de las seis reacciones del nudo, girado a los ejes del grupo, actúa en la columna; el resto es el mismo cálculo.
+
+Espectro: las seis reacciones de una columna están en una caja `[mín, máx]⁶`, pero no se sabe qué puntos de ella actúan a la vez. Se calculan sus vértices, 64 como mucho.
+
+- Con rigideces en números y todos los pilotes sujetos, las fuerzas son lineales en las reacciones. Axiles, momentos y cortantes de una sección y la fuerza de un perímetro son lineales; el cortante y el momento de un pilote y el momento de un perímetro, que juntan dos direcciones con `hypot`, son convexos. El máximo de una función convexa en una caja está en un vértice. El asiento del bloque crece con la carga vertical.
+- Si un pilote que no tira igual que empuja no se despega en ningún vértice, tampoco dentro: los asientos de la cabeza son lineales, y una combinación convexa de valores no negativos no es negativa. Si se despega en alguno, es un error.
+- La rigidez de las curvas no es lineal: error.
+- El tirante entre dos pilotes, `Rᵢ·Rⱼ/ΣR`, no es convexo. Con `R₁ + R₂` fijo es mayor en el centro que en los extremos: error con `struts`.
+- Con varias columnas harían falta `2^(6n)` vértices: error. No es imposible, es que no está hecho.
+
+Pruebas en `tests/pile_foundations.rs`, a mano y con tolerancia de 1e-7: `V/4 ± M/(4·x)` con el momento llevado al pie del encepado y dos direcciones `along`; dos columnas sobre cuatro pilotes; con espectro, `V/4 + M_y/4 + M_x/3.2` con los extremos de cada reacción, y los errores de despegue y de bielas.
+
+## 11. Límites
 
 - α, β, K, Nq, Cs y los factores de grupo los da quien llama. Los gráficos de α, los de Ks y el método de Nordlund no se programan: son figuras leídas a ojo.
 - El pilote lateral es elástico; no hay sección que se agriete ni rótulas. La compresión es constante a lo largo del pilote.
@@ -153,6 +167,7 @@ Fallo que encontró el fixture, corregido y con prueba: en el plano sin carga, e
 - Las bielas son para una sola columna, sin pilotes a tracción y solo con cargas verticales. No se comprueban nudos, armaduras ni anclajes.
 - `inside` admite solo perímetros convexos.
 - Torres: no hay interacción entre conos vecinos, succión ni carga inclinada. Los métodos de Meyerhof y Adams y de EPRI no están porque no se pudieron leer.
-- `piles` no compara el hormigón del pilote ni del encepado: da las fuerzas. No está unido a las reacciones de una estructura.
+- `piles` no compara el hormigón del pilote ni del encepado: da las fuerzas.
+- Bajo una estructura, el grupo no cambia la rigidez de los apoyos del modelo: si importa, hay que darla en el modelo.
 - En `piles` la sección del pilote es una sola, `beta` y `alpha` no eligen su coeficiente, y el efecto de un pilote inclinado en sus curvas p-y no se cuenta.
 - La capacidad del bloque es solo de arcilla y a compresión; el bloque a tracción está en `uplift`, solo en Rust.

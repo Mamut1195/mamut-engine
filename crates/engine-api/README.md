@@ -91,7 +91,8 @@ que piden las barras de una losa de láminas, con la torsión, y lo compara con 
 `footings`; con `footings` en `concrete_design`, calcula sus barras, cortante y punzonamiento en
 `concrete_footings`. Admite varias columnas en una zapata (`more_nodes`) y vigas de enlace (`straps`,
 con `concrete_straps`). Es experimental; véanse [ENG-GEO-010](../../provenance/ENG-GEO-010.md) y
-[ENG-GEO-019](../../provenance/ENG-GEO-019.md).
+[ENG-GEO-019](../../provenance/ENG-GEO-019.md). Con `piles` pone grupos de pilotes bajo los apoyos y
+escribe `piles` y `pile_groups`; véase [ENG-GEO-017](../../provenance/ENG-GEO-017.md).
 `retainingWalls` es `Experimental`: comprueba muros de contención con su terreno y su hormigón,
 sin modelo, y escribe `retaining_walls`; véase [ENG-GEO-016](../../provenance/ENG-GEO-016.md).
 `connections` es `Experimental`: comprueba piezas de conexiones de acero y placas base, sin modelo,

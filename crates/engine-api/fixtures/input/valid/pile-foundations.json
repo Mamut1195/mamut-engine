@@ -1,0 +1,667 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          3
+        ],
+        "section": "column",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          4
+        ],
+        "section": "column",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          3,
+          4
+        ],
+        "section": "beam",
+        "law": "concrete",
+        "orientation": [
+          0,
+          0,
+          1
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.2
+          },
+          {
+            "name": "J",
+            "value": 0.0055
+          },
+          {
+            "name": "Iy",
+            "value": 0.0026667
+          },
+          {
+            "name": "Iz",
+            "value": 0.0041667
+          }
+        ]
+      },
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.15
+          },
+          {
+            "name": "J",
+            "value": 0.0028
+          },
+          {
+            "name": "Iy",
+            "value": 0.003125
+          },
+          {
+            "name": "Iz",
+            "value": 0.001125
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 26000000000
+          },
+          {
+            "name": "G",
+            "value": 10800000000
+          },
+          {
+            "name": "rho",
+            "value": 2500
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "dead",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -500000
+            }
+          ]
+        },
+        {
+          "node": 4,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -400000
+            }
+          ]
+        }
+      ],
+      "member_loads": [
+        {
+          "member": 3,
+          "force_per_length": [
+            0,
+            0,
+            -25000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 30000
+            },
+            {
+              "dof": "Uy",
+              "value": 12000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "lateral",
+      "terms": [
+        {
+          "case": "dead",
+          "factor": 1.2
+        },
+        {
+          "case": "wind",
+          "factor": 1.6
+        }
+      ]
+    }
+  ],
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  },
+  "foundations": {
+    "weight_factors": [
+      {
+        "from": "lateral",
+        "factor": 1.2
+      }
+    ],
+    "piles": {
+      "soils": [
+        {
+          "id": "ground",
+          "water_depth": 3,
+            "water_unit_weight": 9810,
+          "layers": [
+            {
+              "thickness": 6,
+              "unit_weight": 18000,
+              "saturated_unit_weight": 19000,
+              "undrained_strength": [
+                50000,
+                60000
+              ],
+              "tension_ratio": 0.8,
+              "alpha": {
+                "adhesion": 0.6,
+                "bearing_factor": 9
+              },
+              "p_y": {
+                "kind": "matlock",
+                "epsilon_50": 0.01,
+                "j": 0.5
+              },
+              "t_z": {
+                "kind": "points",
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0.006,
+                    1
+                  ]
+                ]
+              }
+            },
+            {
+              "thickness": 14,
+              "unit_weight": 19000,
+              "saturated_unit_weight": 20000,
+              "undrained_strength": [
+                90000,
+                130000
+              ],
+              "tension_ratio": 0.8,
+              "alpha": {
+                "adhesion": 0.5,
+                "bearing_factor": 9
+              },
+              "p_y": {
+                "kind": "matlock",
+                "epsilon_50": 0.007,
+                "j": 0.5
+              },
+              "t_z": {
+                "kind": "points",
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0.006,
+                    1
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "piles": [
+        {
+          "id": "bored",
+          "soil": "ground",
+          "head_depth": 1,
+          "length": 13,
+          "width": 0.6,
+          "perimeter": 1.885,
+          "toe_area": 0.2827,
+          "area": 0.2827,
+          "modulus": 27000000000,
+          "inertia": 0.006362,
+          "capacities": [
+            {
+              "id": "static",
+              "shaft": [
+                "alpha"
+              ],
+              "toe": "alpha",
+              "resistance_factors": {
+                "shaft": 0.5,
+                "toe": 0.5,
+                "tension": 0.4
+              }
+            }
+          ],
+          "settlement": {
+            "capacity": "static"
+          },
+          "lateral": {}
+        }
+      ],
+      "groups": [
+        {
+          "id": "left",
+          "columns": [
+            {
+              "id": "column",
+              "at": [
+                0,
+                0,
+                0
+              ],
+              "shape": {
+                "size": [
+                  0.5,
+                  0.4
+                ]
+              }
+            }
+          ],
+          "heads": [
+            {
+              "id": "bored",
+              "pile": "bored",
+              "axial_factor": 0.8,
+              "p_multipliers": [
+                0.8,
+                0.8
+              ],
+              "tension": "same",
+              "capacity": "static",
+              "shape": {
+                "diameter": 0.6
+              }
+            }
+          ],
+          "piles": [
+            {
+              "id": "1",
+              "head": "bored",
+              "at": [
+                0.9,
+                0.9,
+                -0.9
+              ]
+            },
+            {
+              "id": "2",
+              "head": "bored",
+              "at": [
+                -0.9,
+                0.9,
+                -0.9
+              ]
+            },
+            {
+              "id": "3",
+              "head": "bored",
+              "at": [
+                -0.9,
+                -0.9,
+                -0.9
+              ]
+            },
+            {
+              "id": "4",
+              "head": "bored",
+              "at": [
+                0.9,
+                -0.9,
+                -0.9
+              ]
+            }
+          ],
+          "cap": {
+            "outline": [
+              [
+                1.4,
+                1.4
+              ],
+              [
+                -1.4,
+                1.4
+              ],
+              [
+                -1.4,
+                -1.4
+              ],
+              [
+                1.4,
+                -1.4
+              ]
+            ],
+            "weight": 22500,
+            "middle": -0.45,
+            "sections": [
+              {
+                "id": "x",
+                "point": [
+                  0.25,
+                  0
+                ],
+                "normal": [
+                  1,
+                  0
+                ]
+              },
+              {
+                "id": "y",
+                "point": [
+                  0,
+                  0.2
+                ],
+                "normal": [
+                  0,
+                  1
+                ]
+              }
+            ],
+            "punching": [
+              {
+                "id": "column",
+                "column": "column",
+                "distance": 0.4
+              }
+            ]
+          },
+          "struts": {
+            "height": 0.75
+          }
+        },
+        {
+          "id": "right",
+          "columns": [
+            {
+              "id": "column",
+              "at": [
+                0,
+                0,
+                0
+              ],
+              "shape": {
+                "size": [
+                  0.5,
+                  0.4
+                ]
+              }
+            }
+          ],
+          "heads": [
+            {
+              "id": "numbers",
+              "axial": 250000000,
+              "lateral": [
+                {
+                  "displacement": 30000000,
+                  "coupling": 45000000,
+                  "rotation": 140000000
+                }
+              ],
+              "torsion": 1000000,
+              "tension": "none",
+              "resisted": {
+                "compression": 900000
+              },
+              "shape": {
+                "size": [
+                  0.4,
+                  0.4
+                ]
+              }
+            }
+          ],
+          "piles": [
+            {
+              "id": "1",
+              "head": "numbers",
+              "at": [
+                0.9,
+                0,
+                -0.9
+              ]
+            },
+            {
+              "id": "2",
+              "head": "numbers",
+              "at": [
+                -0.9,
+                0,
+                -0.9
+              ]
+            }
+          ],
+          "cap": {
+            "outline": [
+              [
+                1.4,
+                0.5
+              ],
+              [
+                -1.4,
+                0.5
+              ],
+              [
+                -1.4,
+                -0.5
+              ],
+              [
+                1.4,
+                -0.5
+              ]
+            ],
+            "weight": 22500,
+            "middle": -0.45,
+            "sections": [
+              {
+                "id": "x",
+                "point": [
+                  0.25,
+                  0
+                ],
+                "normal": [
+                  1,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "group_supports": [
+        {
+          "group": "left",
+          "columns": [
+            {
+              "node": 1
+            }
+          ],
+          "loads": [
+            "dead",
+            "lateral"
+          ]
+        },
+        {
+          "group": "right",
+          "columns": [
+            {
+              "node": 2
+            }
+          ],
+          "along": [
+            0,
+            1,
+            0
+          ],
+          "loads": [
+            "dead",
+            "lateral"
+          ]
+        }
+      ]
+    }
+  }
+}

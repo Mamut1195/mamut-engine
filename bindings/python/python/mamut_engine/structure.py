@@ -741,7 +741,8 @@ class Structure:
         """Compara zapatas rígidas bajo apoyos con su suelo en los análisis que siguen.
 
         foundations es el del esquema engine-input/1, en SI: zapatas, con una columna o
-        varias, vigas de enlace, suelos, factores y capas para el asiento. Reemplaza al anterior. Results.footings da el peor caso de cada
+        varias, vigas de enlace, suelos, factores y capas para el asiento, y grupos de pilotes en piles, que salen en
+        Results.pile_groups. Reemplaza al anterior. Results.footings da el peor caso de cada
         comprobación; footings en concrete_design les da las barras. modal y buckling no dan
         reacciones y lo omiten. Requiere allow_experimental."""
         self._foundations = deepcopy(cast("dict[str, Any]", foundations))

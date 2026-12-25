@@ -552,13 +552,301 @@ const FOUNDATIONS_SETTLEMENT: &[Field] = &[
     need("layers", Tables(FOUNDATION_LAYER)),
 ];
 
+const PILE_LAYER_ALPHA: &[Field] = &[
+    need("adhesion", Number),
+    may("bearing_factor", Number),
+];
+
+const PILE_LAYER_BETA: &[Field] = &[
+    may("beta", Number),
+    may("earth_pressure", Number),
+    may("interface_angle", Number),
+    may("limit", Number),
+    may("bearing_factor", Number),
+];
+
+const PILE_LAYER_MEYERHOF: &[Field] = &[
+    need("blows", Number),
+    may("ground", Text),
+];
+
+const PILE_LAYER_BROWN: &[Field] = &[
+    need("blows", Number),
+];
+
+const PILE_LAYER_ESLAMI_FELLENIUS: &[Field] = &[
+    need("coefficient", Number),
+];
+
+const PILE_LAYER_NOTTINGHAM_SCHMERTMANN: &[Field] = &[
+    need("ratio", Number),
+    need("ground", Text),
+];
+
+const PILE_LAYER_P_Y: &[Field] = &[
+    need("kind", Text),
+    may("epsilon_50", Number),
+    may("j", Number),
+    may("subgrade_modulus", Number),
+    may("factors", Rows),
+    may("points", Rows),
+];
+
+const PILE_LAYER_T_Z: &[Field] = &[
+    need("kind", Text),
+    may("peak", Number),
+    may("residual", Number),
+    may("points", Pairs),
+];
+
+const PILE_LAYER: &[Field] = &[
+    need("thickness", Number),
+    need("unit_weight", Number),
+    may("saturated_unit_weight", Number),
+    may("undrained_strength", Numbers),
+    may("friction_angle", Number),
+    may("tension_ratio", Number),
+    may("alpha", Table(PILE_LAYER_ALPHA)),
+    may("beta", Table(PILE_LAYER_BETA)),
+    may("meyerhof", Table(PILE_LAYER_MEYERHOF)),
+    may("brown", Table(PILE_LAYER_BROWN)),
+    may("eslami_fellenius", Table(PILE_LAYER_ESLAMI_FELLENIUS)),
+    may("nottingham_schmertmann", Table(PILE_LAYER_NOTTINGHAM_SCHMERTMANN)),
+    may("side_resistance", Numbers),
+    may("consolidation", Table(FOUNDATION_LAYER_CONSOLIDATION)),
+    may("p_y", Table(PILE_LAYER_P_Y)),
+    may("t_z", Table(PILE_LAYER_T_Z)),
+];
+
+const PILE_SOIL_CONE: &[Field] = &[
+    may("area_ratio", Number),
+    need("readings", Rows),
+];
+
+const PILE_SOIL: &[Field] = &[
+    need("id", Text),
+    need("layers", Tables(PILE_LAYER)),
+    may("water_depth", Number),
+    may("water_unit_weight", Number),
+    may("cone", Table(PILE_SOIL_CONE)),
+];
+
+const PILE_LOADS: &[Field] = &[
+    need("id", Text),
+    may("axial", Number),
+    may("lateral", Number),
+    may("moment", Number),
+];
+
+const PILE_CAPACITY_RESISTANCE_FACTORS: &[Field] = &[
+    may("shaft", Number),
+    may("toe", Number),
+    may("tension", Number),
+];
+
+const PILE_CAPACITY: &[Field] = &[
+    need("id", Text),
+    need("shaft", Texts),
+    may("toe", Text),
+    may("critical_depth", Number),
+    may("toe_limit", Number),
+    may("displacement", Text),
+    may("installation", Numbers),
+    may("widths_above", Number),
+    may("resistance_factors", Table(PILE_CAPACITY_RESISTANCE_FACTORS)),
+    may("loads", Texts),
+];
+
+const PILE_NEUTRAL_PLANE: &[Field] = &[
+    need("capacity", Text),
+    may("negative_ratio", Number),
+    may("toe_ratio", Number),
+    may("loads", Texts),
+];
+
+const PILE_SETTLEMENT: &[Field] = &[
+    need("capacity", Text),
+    may("toe_curve", Pairs),
+    may("ground", Pairs),
+    may("toe_settlements", Numbers),
+    may("profile", Flag),
+    may("loads", Texts),
+];
+
+const PILE_LATERAL: &[Field] = &[
+    may("head", Text),
+    may("spring", Number),
+    may("profile", Flag),
+    may("loads", Texts),
+];
+
+const PILE_BROMS: &[Field] = &[
+    need("ground", Text),
+    may("strength", Number),
+    may("unit_weight", Number),
+    may("passive", Number),
+    need("yield_moment", Number),
+    need("head", Text),
+    may("resistance_factor", Number),
+    may("loads", Texts),
+];
+
+const PILE: &[Field] = &[
+    need("id", Text),
+    need("soil", Text),
+    may("head_depth", Number),
+    need("length", Number),
+    need("width", Number),
+    need("perimeter", Number),
+    need("toe_area", Number),
+    may("area", Number),
+    may("modulus", Number),
+    may("inertia", Number),
+    may("unit_weight", Number),
+    may("spacing", Number),
+    may("loads", Tables(PILE_LOADS)),
+    may("capacities", Tables(PILE_CAPACITY)),
+    may("neutral_plane", Table(PILE_NEUTRAL_PLANE)),
+    may("settlement", Table(PILE_SETTLEMENT)),
+    may("lateral", Table(PILE_LATERAL)),
+    may("broms", Table(PILE_BROMS)),
+];
+
+const PILE_SHAPE: &[Field] = &[
+    may("diameter", Number),
+    may("size", Numbers),
+    may("angle", Number),
+];
+
+const PILE_GROUP_COLUMNS: &[Field] = &[
+    need("id", Text),
+    need("at", Numbers),
+    may("shape", Table(PILE_SHAPE)),
+];
+
+const PILE_HEAD_LATERAL: &[Field] = &[
+    need("displacement", Number),
+    may("coupling", Number),
+    may("rotation", Number),
+];
+
+const PILE_HEAD_RESISTED: &[Field] = &[
+    need("compression", Number),
+    may("tension", Number),
+];
+
+const PILE_HEAD: &[Field] = &[
+    need("id", Text),
+    may("pile", Text),
+    may("axial", Number),
+    may("lateral", Tables(PILE_HEAD_LATERAL)),
+    may("torsion", Number),
+    may("pinned", Flag),
+    may("axial_factor", Number),
+    may("p_multipliers", Numbers),
+    need("tension", Text),
+    may("capacity", Text),
+    may("resisted", Table(PILE_HEAD_RESISTED)),
+    may("shape", Table(PILE_SHAPE)),
+];
+
+const PILE_GROUP_PILES: &[Field] = &[
+    need("id", Text),
+    need("head", Text),
+    need("at", Numbers),
+    may("batter", Number),
+    may("azimuth", Number),
+];
+
+const PILE_GROUP_CAP_SECTIONS: &[Field] = &[
+    need("id", Text),
+    need("point", Numbers),
+    need("normal", Numbers),
+];
+
+const PILE_GROUP_CAP_PUNCHING: &[Field] = &[
+    need("id", Text),
+    may("column", Text),
+    may("pile", Text),
+    may("distance", Number),
+    may("rounded", Flag),
+    may("perimeter", Pairs),
+];
+
+const PILE_GROUP_CAP: &[Field] = &[
+    need("outline", Pairs),
+    may("weight", Number),
+    may("middle", Number),
+    may("sections", Tables(PILE_GROUP_CAP_SECTIONS)),
+    may("punching", Tables(PILE_GROUP_CAP_PUNCHING)),
+];
+
+const PILE_GROUP_STRUTS: &[Field] = &[
+    need("height", Number),
+    may("spread", Number),
+    may("ties", Text),
+];
+
+const PILE_GROUP_BLOCK_CAPACITY: &[Field] = &[
+    need("strength", Number),
+    need("efficiency", Number),
+    may("resistance_factor", Number),
+];
+
+const PILE_GROUP_BLOCK_SETTLEMENT: &[Field] = &[
+    need("depth", Number),
+    need("spread", Number),
+    need("pressure_spread", Number),
+    may("bottom", Number),
+    may("loads", Texts),
+];
+
+const PILE_GROUP_BLOCK: &[Field] = &[
+    need("soil", Text),
+    need("size", Numbers),
+    may("top", Number),
+    need("depth", Number),
+    may("capacity", Table(PILE_GROUP_BLOCK_CAPACITY)),
+    may("settlement", Table(PILE_GROUP_BLOCK_SETTLEMENT)),
+];
+
+const PILE_GROUP: &[Field] = &[
+    need("id", Text),
+    need("columns", Tables(PILE_GROUP_COLUMNS)),
+    need("heads", Tables(PILE_HEAD)),
+    need("piles", Tables(PILE_GROUP_PILES)),
+    may("cap", Table(PILE_GROUP_CAP)),
+    may("struts", Table(PILE_GROUP_STRUTS)),
+    may("block", Table(PILE_GROUP_BLOCK)),
+];
+
+const PILE_GROUP_SUPPORT_COLUMNS: &[Field] = &[
+    may("column", Text),
+    need("node", Integer),
+];
+
+const PILE_GROUP_SUPPORT: &[Field] = &[
+    need("group", Text),
+    need("columns", Tables(PILE_GROUP_SUPPORT_COLUMNS)),
+    may("along", Numbers),
+    need("loads", Texts),
+];
+
+const FOUNDATION_PILES: &[Field] = &[
+    may("soils", Tables(PILE_SOIL)),
+    may("piles", Tables(PILE)),
+    need("groups", Tables(PILE_GROUP)),
+    need("group_supports", Tables(PILE_GROUP_SUPPORT)),
+];
+
 pub(super) const FOUNDATIONS: &[Field] = &[
-    need("footings", Tables(FOUNDATION_FOOTING)),
+    may("footings", Tables(FOUNDATION_FOOTING)),
     may("straps", Tables(FOUNDATIONS_STRAPS)),
     may("soils", Tables(FOUNDATION_SOIL)),
     may("weight_factors", Tables(FOUNDATIONS_WEIGHT_FACTORS)),
     may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),
     may("settlement", Table(FOUNDATIONS_SETTLEMENT)),
+    may("piles", Table(FOUNDATION_PILES)),
 ];
 
 const RETAINING_WALL_STEM: &[Field] = &[
@@ -2282,274 +2570,6 @@ pub(super) const SITE_RESPONSE_OPTIONS: &[Field] = &[
     may("max_iterations", Integer),
     may("frequencies", Numbers),
     may("histories", Flag),
-];
-
-const PILE_LAYER_ALPHA: &[Field] = &[
-    need("adhesion", Number),
-    may("bearing_factor", Number),
-];
-
-const PILE_LAYER_BETA: &[Field] = &[
-    may("beta", Number),
-    may("earth_pressure", Number),
-    may("interface_angle", Number),
-    may("limit", Number),
-    may("bearing_factor", Number),
-];
-
-const PILE_LAYER_MEYERHOF: &[Field] = &[
-    need("blows", Number),
-    may("ground", Text),
-];
-
-const PILE_LAYER_BROWN: &[Field] = &[
-    need("blows", Number),
-];
-
-const PILE_LAYER_ESLAMI_FELLENIUS: &[Field] = &[
-    need("coefficient", Number),
-];
-
-const PILE_LAYER_NOTTINGHAM_SCHMERTMANN: &[Field] = &[
-    need("ratio", Number),
-    need("ground", Text),
-];
-
-const PILE_LAYER_P_Y: &[Field] = &[
-    need("kind", Text),
-    may("epsilon_50", Number),
-    may("j", Number),
-    may("subgrade_modulus", Number),
-    may("factors", Rows),
-    may("points", Rows),
-];
-
-const PILE_LAYER_T_Z: &[Field] = &[
-    need("kind", Text),
-    may("peak", Number),
-    may("residual", Number),
-    may("points", Pairs),
-];
-
-const PILE_LAYER: &[Field] = &[
-    need("thickness", Number),
-    need("unit_weight", Number),
-    may("saturated_unit_weight", Number),
-    may("undrained_strength", Numbers),
-    may("friction_angle", Number),
-    may("tension_ratio", Number),
-    may("alpha", Table(PILE_LAYER_ALPHA)),
-    may("beta", Table(PILE_LAYER_BETA)),
-    may("meyerhof", Table(PILE_LAYER_MEYERHOF)),
-    may("brown", Table(PILE_LAYER_BROWN)),
-    may("eslami_fellenius", Table(PILE_LAYER_ESLAMI_FELLENIUS)),
-    may("nottingham_schmertmann", Table(PILE_LAYER_NOTTINGHAM_SCHMERTMANN)),
-    may("side_resistance", Numbers),
-    may("consolidation", Table(FOUNDATION_LAYER_CONSOLIDATION)),
-    may("p_y", Table(PILE_LAYER_P_Y)),
-    may("t_z", Table(PILE_LAYER_T_Z)),
-];
-
-const PILE_SOIL_CONE: &[Field] = &[
-    may("area_ratio", Number),
-    need("readings", Rows),
-];
-
-const PILE_SOIL: &[Field] = &[
-    need("id", Text),
-    need("layers", Tables(PILE_LAYER)),
-    may("water_depth", Number),
-    may("water_unit_weight", Number),
-    may("cone", Table(PILE_SOIL_CONE)),
-];
-
-const PILE_LOADS: &[Field] = &[
-    need("id", Text),
-    may("axial", Number),
-    may("lateral", Number),
-    may("moment", Number),
-];
-
-const PILE_CAPACITY_RESISTANCE_FACTORS: &[Field] = &[
-    may("shaft", Number),
-    may("toe", Number),
-    may("tension", Number),
-];
-
-const PILE_CAPACITY: &[Field] = &[
-    need("id", Text),
-    need("shaft", Texts),
-    may("toe", Text),
-    may("critical_depth", Number),
-    may("toe_limit", Number),
-    may("displacement", Text),
-    may("installation", Numbers),
-    may("widths_above", Number),
-    may("resistance_factors", Table(PILE_CAPACITY_RESISTANCE_FACTORS)),
-    may("loads", Texts),
-];
-
-const PILE_NEUTRAL_PLANE: &[Field] = &[
-    need("capacity", Text),
-    may("negative_ratio", Number),
-    may("toe_ratio", Number),
-    may("loads", Texts),
-];
-
-const PILE_SETTLEMENT: &[Field] = &[
-    need("capacity", Text),
-    may("toe_curve", Pairs),
-    may("ground", Pairs),
-    may("toe_settlements", Numbers),
-    may("profile", Flag),
-    may("loads", Texts),
-];
-
-const PILE_LATERAL: &[Field] = &[
-    may("head", Text),
-    may("spring", Number),
-    may("profile", Flag),
-    may("loads", Texts),
-];
-
-const PILE_BROMS: &[Field] = &[
-    need("ground", Text),
-    may("strength", Number),
-    may("unit_weight", Number),
-    may("passive", Number),
-    need("yield_moment", Number),
-    need("head", Text),
-    may("resistance_factor", Number),
-    may("loads", Texts),
-];
-
-const PILE: &[Field] = &[
-    need("id", Text),
-    need("soil", Text),
-    may("head_depth", Number),
-    need("length", Number),
-    need("width", Number),
-    need("perimeter", Number),
-    need("toe_area", Number),
-    may("area", Number),
-    may("modulus", Number),
-    may("inertia", Number),
-    may("unit_weight", Number),
-    may("spacing", Number),
-    may("loads", Tables(PILE_LOADS)),
-    may("capacities", Tables(PILE_CAPACITY)),
-    may("neutral_plane", Table(PILE_NEUTRAL_PLANE)),
-    may("settlement", Table(PILE_SETTLEMENT)),
-    may("lateral", Table(PILE_LATERAL)),
-    may("broms", Table(PILE_BROMS)),
-];
-
-const PILE_SHAPE: &[Field] = &[
-    may("diameter", Number),
-    may("size", Numbers),
-    may("angle", Number),
-];
-
-const PILE_GROUP_COLUMNS: &[Field] = &[
-    need("id", Text),
-    need("at", Numbers),
-    may("shape", Table(PILE_SHAPE)),
-];
-
-const PILE_HEAD_LATERAL: &[Field] = &[
-    need("displacement", Number),
-    may("coupling", Number),
-    may("rotation", Number),
-];
-
-const PILE_HEAD_RESISTED: &[Field] = &[
-    need("compression", Number),
-    may("tension", Number),
-];
-
-const PILE_HEAD: &[Field] = &[
-    need("id", Text),
-    may("pile", Text),
-    may("axial", Number),
-    may("lateral", Tables(PILE_HEAD_LATERAL)),
-    may("torsion", Number),
-    may("pinned", Flag),
-    may("axial_factor", Number),
-    may("p_multipliers", Numbers),
-    need("tension", Text),
-    may("capacity", Text),
-    may("resisted", Table(PILE_HEAD_RESISTED)),
-    may("shape", Table(PILE_SHAPE)),
-];
-
-const PILE_GROUP_PILES: &[Field] = &[
-    need("id", Text),
-    need("head", Text),
-    need("at", Numbers),
-    may("batter", Number),
-    may("azimuth", Number),
-];
-
-const PILE_GROUP_CAP_SECTIONS: &[Field] = &[
-    need("id", Text),
-    need("point", Numbers),
-    need("normal", Numbers),
-];
-
-const PILE_GROUP_CAP_PUNCHING: &[Field] = &[
-    need("id", Text),
-    may("column", Text),
-    may("pile", Text),
-    may("distance", Number),
-    may("rounded", Flag),
-    may("perimeter", Pairs),
-];
-
-const PILE_GROUP_CAP: &[Field] = &[
-    need("outline", Pairs),
-    may("weight", Number),
-    may("middle", Number),
-    may("sections", Tables(PILE_GROUP_CAP_SECTIONS)),
-    may("punching", Tables(PILE_GROUP_CAP_PUNCHING)),
-];
-
-const PILE_GROUP_STRUTS: &[Field] = &[
-    need("height", Number),
-    may("spread", Number),
-    may("ties", Text),
-];
-
-const PILE_GROUP_BLOCK_CAPACITY: &[Field] = &[
-    need("strength", Number),
-    need("efficiency", Number),
-    may("resistance_factor", Number),
-];
-
-const PILE_GROUP_BLOCK_SETTLEMENT: &[Field] = &[
-    need("depth", Number),
-    need("spread", Number),
-    need("pressure_spread", Number),
-    may("bottom", Number),
-    may("loads", Texts),
-];
-
-const PILE_GROUP_BLOCK: &[Field] = &[
-    need("soil", Text),
-    need("size", Numbers),
-    may("top", Number),
-    need("depth", Number),
-    may("capacity", Table(PILE_GROUP_BLOCK_CAPACITY)),
-    may("settlement", Table(PILE_GROUP_BLOCK_SETTLEMENT)),
-];
-
-const PILE_GROUP: &[Field] = &[
-    need("id", Text),
-    need("columns", Tables(PILE_GROUP_COLUMNS)),
-    need("heads", Tables(PILE_HEAD)),
-    need("piles", Tables(PILE_GROUP_PILES)),
-    may("cap", Table(PILE_GROUP_CAP)),
-    may("struts", Table(PILE_GROUP_STRUTS)),
-    may("block", Table(PILE_GROUP_BLOCK)),
 ];
 
 const PILE_GROUP_LOAD_LOADS_FORCES: &[Field] = &[

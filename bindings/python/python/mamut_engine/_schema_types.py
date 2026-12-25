@@ -1515,10 +1515,7 @@ class InputFoundation_settlement(TypedDict):
     service: list[str]
     layers: list[InputFoundation_layer]
 
-class InputFoundationsRequired(TypedDict):
-    footings: list[InputFoundation_footing]
-
-class InputFoundations(InputFoundationsRequired, total=False):
+class InputFoundations(TypedDict, total=False):
     """Experimental. Rigid footings compared with their ground, with the reactions of the analysis;
     footings of the results have the worst case of each check. weight_factors multiplies the
     weight of the footings in a case or combination, and resistance_factors what the ground
@@ -1529,12 +1526,15 @@ class InputFoundations(InputFoundationsRequired, total=False):
     column, which is on the safe side. settlement takes the mean pressure of every footing above
     its overburden, in cases whose forces act together, to the layers from the base down: the
     bases are at the same level, and their sides parallel to X and Y. Footings do not change the
-    stiffness of the supports. The engine knows no code."""
+    stiffness of the supports. piles has groups of piles under supports; it needs footings, piles,
+    or both. The engine knows no code."""
+    footings: list[InputFoundation_footing]
     straps: list[InputFoundation_strap]
     soils: list[InputFoundation_soil]
     weight_factors: list[InputFoundation_weight_factor]
     resistance_factors: InputFoundation_resistance_factors
     settlement: InputFoundation_settlement
+    piles: InputFoundation_piles
 
 class InputStrap_column(TypedDict, total=False):
     size: list[float]
@@ -4655,6 +4655,40 @@ class InputPile_group_load(TypedDict):
     """Loads of one of groups."""
     group: str
     loads: list[InputPile_group_load_loads]
+
+class InputPile_group_support_columnsRequired(TypedDict):
+    node: int
+
+class InputPile_group_support_columns(InputPile_group_support_columnsRequired, total=False):
+    """Column of the group at the node of a support in Uz. column is needed with several."""
+    column: str
+
+class InputPile_group_supportRequired(TypedDict):
+    group: str
+    columns: list[InputPile_group_support_columns]
+    loads: list[str]
+
+class InputPile_group_support(InputPile_group_supportRequired, total=False):
+    """Reactions that load one of groups. Every column of the group needs its node, and several nodes
+    must be as far from each other as the columns. along is the horizontal direction of the x axis
+    of the group, [1, 0, 0] unless given. loads are cases and combinations, and their names are
+    those of the loads of the group."""
+    along: list[float]
+
+class InputFoundation_pilesRequired(TypedDict):
+    groups: list[InputPile_group]
+    group_supports: list[InputPile_group_support]
+
+class InputFoundation_piles(InputFoundation_pilesRequired, total=False):
+    """Groups of piles under supports, with the soils, piles, and groups of the piles method; piles
+    and pile_groups of the results have what that method gives. Each group takes the opposite of
+    the reactions of its nodes, which act at its columns, in every case or combination of its
+    loads, and the weight of its cap with weight_factors. A spectrum has extremes that do not act
+    together: a group under one column takes every combination of them, which holds with heads
+    whose stiffness are numbers and piles that pull as they press, or do not pull at any extreme;
+    anything else is an error. The group does not change the stiffness of the supports."""
+    soils: list[InputPile_soil]
+    piles: list[InputPile]
 
 class InputPiles(TypedDict, total=False):
     """Experimental. Single piles and groups under a rigid cap: capacity, drag force, settlement,
@@ -8106,8 +8140,9 @@ class ResultPile_groupRequired(TypedDict):
 
 class ResultPile_group(ResultPile_groupRequired, total=False):
     """Group of piles: each load, and then the largest forces of each pile and of the cap among the
-    loads in equilibrium. struts_failures has the loads that a truss of struts from the column
-    cannot carry."""
+    loads in equilibrium. Under a structure, a case of a spectrum is not in loads, because its
+    forces do not act together. struts_failures has the loads that a truss of struts from the
+    column cannot carry."""
     sections: list[ResultCap_section]
     punching: list[ResultCap_punching]
     struts: list[ResultCap_strut]

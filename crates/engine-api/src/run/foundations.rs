@@ -1,5 +1,5 @@
 //! Takes the reactions of the finished analysis to the base of each footing of `foundations`
-//! and compares them with the ground.
+//! and compares them with the ground. Its groups of piles are in [`super::piles`].
 //!
 //! [`states`] serves the concrete of the footings too.
 use super::concrete_members::forces::{number, results};
@@ -435,7 +435,12 @@ pub(super) fn execute(
     if let Some(Object(settlement)) = &options.settlement {
         settle(e, options, settlement, cancel, document, &mut found)?;
     }
-    document["footings"] = json!(found);
+    if !options.footings.is_empty() {
+        document["footings"] = json!(found);
+    }
+    if let Some(Object(piles)) = &options.piles {
+        super::piles::under_supports(options, piles, cancel, document)?;
+    }
     Ok(())
 }
 
