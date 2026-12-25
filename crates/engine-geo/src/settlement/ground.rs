@@ -194,12 +194,21 @@ fn at_centres<T>(
     footings: &[Footing],
     work: impl Fn(Real, &Influence, &[[Real; 2]]) -> EResult<Vec<T>>,
 ) -> EResult<Vec<T>> {
-    let mut results = Vec::with_capacity(footings.len());
+    let centres: Vec<[Real; 2]> = footings.iter().map(|f| [f.x, f.y]).collect();
+    at_points(footings, &centres, work)
+}
+
+/// The same over any points.
+fn at_points<T>(
+    footings: &[Footing],
+    centres: &[[Real; 2]],
+    work: impl Fn(Real, &Influence, &[[Real; 2]]) -> EResult<Vec<T>>,
+) -> EResult<Vec<T>> {
+    let mut results = Vec::with_capacity(centres.len());
     if footings.is_empty() {
         return Ok(results);
     }
     let narrowest = narrowest(footings)?;
-    let centres: Vec<[Real; 2]> = footings.iter().map(|f| [f.x, f.y]).collect();
     let pairs = if aligned(footings) {
         PAIRS_TO_SHARE
     } else {
@@ -209,6 +218,19 @@ fn at_centres<T>(
         results.extend(work(narrowest, &Influence::new(footings, points), points)?);
     }
     Ok(results)
+}
+
+const MEAN_POINTS: usize = 4;
+
+/// The four Gauss points of each footing, footing by footing.
+fn mean_points(footings: &[Footing]) -> Vec<[Real; 2]> {
+    /// 1/(2√3) of the side.
+    const AWAY: Real = 0.288_675_134_594_812_9;
+    let around = |f: &Footing| {
+        [(-AWAY, -AWAY), (AWAY, -AWAY), (AWAY, AWAY), (-AWAY, AWAY)]
+            .map(|(x, y)| [f.x + x * f.width_x, f.y + y * f.width_y])
+    };
+    footings.iter().flat_map(around).collect()
 }
 
 /// Checks the footings and gives their narrowest side, m.
@@ -334,6 +356,45 @@ impl<'a> Ground<'a> {
         at_centres(footings, |narrowest, influence, _| {
             self.flexibility_at(footings, narrowest, influence)
         })
+    }
+
+    /// Whether the settlements are proportional to the pressures.
+    pub(crate) fn is_linear(&self) -> bool {
+        self.layers.iter().all(|layer| {
+            matches!(
+                layer.compressibility,
+                None | Some(Compressibility::Volume(_))
+            )
+        })
+    }
+
+    /// [`Self::flexibility`] with the mean over each footing instead of the value at its
+    /// centre, by four Gauss points.
+    pub(crate) fn mean_flexibility(&self, footings: &[Footing]) -> EResult<Vec<Vec<Real>>> {
+        let points = mean_points(footings);
+        let rows = at_points(footings, &points, |narrowest, influence, _| {
+            self.flexibility_at(footings, narrowest, influence)
+        })?;
+        Ok(rows
+            .chunks_exact(MEAN_POINTS)
+            .map(|four| {
+                let mean =
+                    |j: usize| four.iter().map(|row| row[j]).sum::<Real>() / MEAN_POINTS as Real;
+                (0..footings.len()).map(mean).collect()
+            })
+            .collect())
+    }
+
+    /// Total settlement of [`Self::under_footings`] with the same mean.
+    pub(crate) fn mean_settlements(&self, footings: &[Footing]) -> EResult<Vec<Real>> {
+        let points = mean_points(footings);
+        let settled = at_points(footings, &points, |narrowest, influence, points| {
+            self.settle(footings, narrowest, influence, points)
+        })?;
+        Ok(settled
+            .chunks_exact(MEAN_POINTS)
+            .map(|four| four.iter().map(|s| s.total).sum::<Real>() / MEAN_POINTS as Real)
+            .collect())
     }
 
     /// Settlement at each point under all the footings.

@@ -8,6 +8,8 @@
 //! Axial curves [`tz`] and [`qz`] use unprefixed SI: m, Pa, and N; their z is
 //! local displacement.
 //! [`settlement`] gives the stress and final settlement of shallow footings in unprefixed SI (Pa, N, m).
+//! [`raft`] joins a slab to that ground and gives its modulus of subgrade reaction by zones, and
+//! [`vlasov`] the two parameters of an elastic layer, in N, m, and Pa.
 //! [`footing`] gives contact pressure and stability of rigid footings in N, m, and Pa.
 //! [`base_springs`] gives the static stiffness of the ground under a rigid footing in N/m and N·m/rad.
 //! [`bearing`] gives the ultimate bearing capacity of shallow footings in Pa, N, m, N/m³ and rad.
@@ -91,7 +93,9 @@ pub mod tz;
 pub use tz::qz;
 
 pub mod consolidation;
+pub mod raft;
 pub mod settlement;
+pub mod vlasov;
 
 pub mod footing;
 
