@@ -382,8 +382,15 @@ fn add(sum: &mut Sum, nodes: &[u32], row: &[f64], factor: f64) {
 
 /// Nodes in the results of each case.
 pub(crate) fn rows(e: &Execution) -> usize {
-    // Repeated nodes only make the limit a little stricter.
-    e.shell_beds.iter().map(|b| 4 * b.shells.len()).sum()
+    if e.shell_beds.is_empty() {
+        return 0;
+    }
+    let shells: BTreeMap<_, _> = e.shells.iter().map(|s| (s.id, s)).collect();
+    let nodes = |bed: &Bed| {
+        let own = bed.shells.iter().filter_map(|id| shells.get(id));
+        own.flat_map(|s| &s.nodes).collect::<BTreeSet<_>>().len()
+    };
+    e.shell_beds.iter().map(nodes).sum()
 }
 
 pub(crate) fn results(beds: &[engine_analysis::ground::BedResult]) -> serde_json::Value {
