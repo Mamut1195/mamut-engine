@@ -15,6 +15,7 @@
 //! [`bearing`] gives the ultimate bearing capacity of shallow footings in Pa, N, m, N/m³ and rad.
 //! [`earth_pressure`] gives the thrust of the ground on a wall, and [`retaining`] what a cantilever
 //! wall takes from it, in Pa, N, m, N/m³ and rad.
+//! [`slope`] gives the stability of slopes by limit equilibrium, in Pa, N/m, m, N/m³ and rad.
 //!
 //! # Units, axes, and assumptions
 //!
@@ -101,6 +102,8 @@ pub mod footing;
 
 pub mod earth_pressure;
 pub mod retaining;
+
+pub mod slope;
 
 mod profile;
 pub use profile::StratifiedProfile;
