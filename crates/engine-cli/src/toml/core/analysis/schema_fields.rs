@@ -1939,3 +1939,20 @@ pub(super) const STEEL_MEMBERS: &[Field] = &[
     may("rules", Tables(STEEL_RULES)),
     may("members", Tables(STEEL_MEMBER)),
 ];
+
+const STEEL_GROUP: &[Field] = &[
+    need("members", Integers),
+    need("profiles", Texts),
+    need("steel", Text),
+    need("rules", Text),
+    need("strength", Texts),
+    need("buckling", Table(STEEL_BUCKLING)),
+    may("net_area_share", Number),
+];
+
+pub(super) const STEEL_DESIGN: &[Field] = &[
+    need("profiles", Tables(STEEL_PROFILE)),
+    need("steels", Tables(STEEL_GRADE)),
+    need("rules", Tables(STEEL_RULES)),
+    need("members", Tables(STEEL_GROUP)),
+];

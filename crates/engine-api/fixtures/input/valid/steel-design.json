@@ -1,0 +1,672 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          8,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          8,
+          0,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          3
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          4
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          3,
+          4
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          0,
+          1,
+          0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.00538
+          },
+          {
+            "name": "J",
+            "value": 2e-07
+          },
+          {
+            "name": "Iy",
+            "value": 6.04e-06
+          },
+          {
+            "name": "Iz",
+            "value": 8.36e-05
+          }
+        ]
+      },
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.00845
+          },
+          {
+            "name": "J",
+            "value": 5.1e-07
+          },
+          {
+            "name": "Iy",
+            "value": 1.318e-05
+          },
+          {
+            "name": "Iz",
+            "value": 0.0002313
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "steel",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 210000000000
+          },
+          {
+            "name": "G",
+            "value": 80770000000
+          },
+          {
+            "name": "rho",
+            "value": 7850
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "dead",
+      "loads": [],
+      "member_loads": [
+        {
+          "member": 3,
+          "force_per_length": [
+            0,
+            0,
+            -20000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 25000
+            },
+            {
+              "dof": "Uy",
+              "value": 2000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "gravity",
+      "terms": [
+        {
+          "case": "dead",
+          "factor": 1.35
+        }
+      ]
+    },
+    {
+      "id": "lateral",
+      "terms": [
+        {
+          "case": "dead",
+          "factor": 1.2
+        },
+        {
+          "case": "wind",
+          "factor": 1.5
+        }
+      ]
+    }
+  ],
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  },
+  "steel_design": {
+    "profiles": [
+      {
+        "id": "I400",
+        "shape": {
+          "kind": "i_section",
+          "height": 0.4,
+          "flange_width": 0.18,
+          "flange_thickness": 0.0135,
+          "web_thickness": 0.0086,
+          "fillet": 0.021
+        }
+      },
+      {
+        "id": "I300",
+        "shape": {
+          "kind": "i_section",
+          "height": 0.3,
+          "flange_width": 0.15,
+          "flange_thickness": 0.0107,
+          "web_thickness": 0.0071,
+          "fillet": 0.015
+        }
+      },
+      {
+        "id": "I240",
+        "shape": {
+          "kind": "i_section",
+          "height": 0.24,
+          "flange_width": 0.12,
+          "flange_thickness": 0.0098,
+          "web_thickness": 0.0062,
+          "fillet": 0.015
+        }
+      }
+    ],
+    "steels": [
+      {
+        "id": "S355",
+        "modulus": 210000000000,
+        "shear_modulus": 80770000000,
+        "yield_stress": 355000000,
+        "ultimate_stress": 490000000
+      }
+    ],
+    "rules": [
+      {
+        "id": "member_factor",
+        "tension": {
+          "yielding": 0.9,
+          "rupture": 0.75
+        },
+        "compression": {
+          "factors": {
+            "yield_stress": 1,
+            "stiffness": 1,
+            "strength": 0.9
+          },
+          "strong": {
+            "kind": "exponential",
+            "base": 0.66,
+            "limit": 1.5,
+            "elastic": 0.88
+          },
+          "weak": {
+            "kind": "exponential",
+            "base": 0.66,
+            "limit": 1.5,
+            "elastic": 0.88
+          },
+          "twist": {
+            "kind": "exponential",
+            "base": 0.66,
+            "limit": 1.5,
+            "elastic": 0.88
+          },
+          "walls": {
+            "internal": 1.4,
+            "outstand": 0.5,
+            "round": 0.1
+          }
+        },
+        "bending": {
+          "factors": {
+            "yield_stress": 1,
+            "stiffness": 1,
+            "strength": 0.9
+          },
+          "walls": {
+            "internal": [
+              [
+                -1,
+                3.5,
+                5
+              ],
+              [
+                1,
+                1.1,
+                1.4
+              ]
+            ],
+            "outstand": [
+              [
+                1,
+                0.35,
+                0.9
+              ]
+            ],
+            "round": [
+              0.07,
+              0.3
+            ]
+          },
+          "gradual": true,
+          "elastic_share": 0.7,
+          "shape_factor": 1.6,
+          "lateral": {
+            "line": {
+              "plastic_length": 1.7,
+              "elastic_share": 0.7
+            }
+          }
+        },
+        "shear": {
+          "factors": {
+            "yield_stress": 1,
+            "stiffness": 1,
+            "strength": 0.9
+          },
+          "curve": {
+            "kind": "points",
+            "points": [
+              [
+                0,
+                1
+              ],
+              [
+                0.8,
+                1
+              ],
+              [
+                2.4,
+                0.3
+              ]
+            ]
+          }
+        },
+        "effective_width": {
+          "internal": {
+            "kind": "winter",
+            "first": 1.3,
+            "second": 0.25
+          },
+          "outstand": {
+            "kind": "winter",
+            "first": 1.4,
+            "second": 0.3
+          },
+          "near_share": 0.5,
+          "stress": "member"
+        },
+        "interaction": [
+          {
+            "axial_to": 0.2,
+            "coefficients": [
+              0.5,
+              1,
+              1
+            ],
+            "exponents": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "axial_from": 0.2,
+            "coefficients": [
+              1,
+              0.9,
+              0.9
+            ],
+            "exponents": [
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "amplification": 1
+      },
+      {
+        "id": "material_factor",
+        "tension": {
+          "yielding": 0.9,
+          "rupture": 0.7
+        },
+        "compression": {
+          "factors": {
+            "yield_stress": 0.9,
+            "stiffness": 1,
+            "strength": 1
+          },
+          "strong": {
+            "kind": "perry",
+            "imperfection": 0.2,
+            "plateau": 0.2
+          },
+          "weak": {
+            "kind": "perry",
+            "imperfection": 0.35,
+            "plateau": 0.2
+          },
+          "twist": {
+            "kind": "perry",
+            "imperfection": 0.35,
+            "plateau": 0.2
+          },
+          "walls": {
+            "internal": 1.4,
+            "outstand": 0.5,
+            "round": 0.1
+          }
+        },
+        "bending": {
+          "factors": {
+            "yield_stress": 0.9,
+            "stiffness": 1,
+            "strength": 1
+          },
+          "walls": {
+            "internal": [
+              [
+                -1,
+                3.5,
+                5
+              ],
+              [
+                1,
+                1.1,
+                1.4
+              ]
+            ],
+            "outstand": [
+              [
+                1,
+                0.35,
+                0.9
+              ]
+            ],
+            "round": [
+              0.07,
+              0.3
+            ]
+          },
+          "gradual": false,
+          "elastic_share": 1,
+          "lateral": {
+            "curve": {
+              "kind": "perry",
+              "imperfection": 0.3,
+              "plateau": 0.2
+            }
+          }
+        },
+        "shear": {
+          "factors": {
+            "yield_stress": 0.9,
+            "stiffness": 1,
+            "strength": 1
+          },
+          "curve": {
+            "kind": "points",
+            "points": [
+              [
+                0,
+                1
+              ]
+            ]
+          }
+        },
+        "effective_width": {
+          "internal": {
+            "kind": "winter",
+            "first": 1,
+            "second": 0.2
+          },
+          "outstand": {
+            "kind": "winter",
+            "first": 1,
+            "second": 0.2
+          },
+          "near_share": 0.5,
+          "stress": "yield"
+        },
+        "interaction": [
+          {
+            "coefficients": [
+              1,
+              1,
+              1
+            ],
+            "exponents": [
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "amplification": 0.9,
+        "section": 0.9
+      }
+    ],
+    "members": [
+      {
+        "members": [
+          1,
+          2
+        ],
+        "profiles": [
+          "I240",
+          "I300",
+          "I400"
+        ],
+        "steel": "S355",
+        "rules": "member_factor",
+        "strength": [
+          "gravity",
+          "lateral"
+        ],
+        "buckling": {
+          "spans": [
+            {
+              "length_factors": {
+                "strong": 1.6,
+                "weak": 1,
+                "twist": 1
+              },
+              "moment_factor": 1.5
+            }
+          ]
+        }
+      },
+      {
+        "members": [
+          3
+        ],
+        "profiles": [
+          "I400"
+        ],
+        "steel": "S355",
+        "rules": "material_factor",
+        "strength": [
+          "gravity",
+          "lateral"
+        ],
+        "buckling": {
+          "supports": [
+            {
+              "position": 0,
+              "holds": [
+                "strong",
+                "weak",
+                "twist"
+              ]
+            },
+            {
+              "position": 0.5,
+              "holds": [
+                "weak",
+                "twist"
+              ]
+            },
+            {
+              "position": 1,
+              "holds": [
+                "strong",
+                "weak",
+                "twist"
+              ]
+            }
+          ],
+          "load_point": [
+            0.2,
+            0
+          ]
+        }
+      }
+    ]
+  }
+}

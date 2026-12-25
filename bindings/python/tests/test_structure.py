@@ -999,6 +999,27 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual([s.range for s in beam.spans], [(0.0, 0.5), (0.5, 1.0)])
         self.assertIsNone(found.steel_members[1].enough)
 
+    def test_steel_design(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "steel-design.json").read_text())
+        frame = engine.Structure(units="N-mm")
+        frame.allow_experimental()
+        frame.material("steel", E=210e3, G=80770)
+        frame.section("I400", A=8450, Iy=1.318e7, Iz=2.313e8, J=5.1e5)
+        frame.node(1, (0, 0, 0))
+        frame.node(2, (0, 0, 4000))
+        frame.member(1, (1, 2), "I400", "steel")
+        frame.fixed(1)
+        frame.node_load("push", 2, fx=5000, fz=-1e5)
+        design = document["steel_design"]
+        design["members"] = [{**design["members"][0], "members": [1], "strength": ["push"]}]
+        frame.steel_design(design)
+        member, = frame.static_linear().steel_members
+        self.assertEqual((member.member, member.id), (1, None))
+        compression = next(c for c in member.checks if c.check == "compression")
+        assert compression.demand is not None
+        self.assertAlmostEqual(compression.demand, -1e5, places=3)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

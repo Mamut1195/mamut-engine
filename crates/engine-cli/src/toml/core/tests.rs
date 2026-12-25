@@ -1249,6 +1249,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "gravity-dams.json",
         "masonry.json",
         "steel-members.json",
+        "steel-design.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {
@@ -1269,6 +1270,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         assert_eq!(back["options"], source["options"], "{name}");
         assert_eq!(back["foundations"], source["foundations"], "{name}");
         assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
+        assert_eq!(back["steel_design"], source["steel_design"], "{name}");
     }
 }
 

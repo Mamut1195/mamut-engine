@@ -266,6 +266,7 @@ pub struct Structure {
     combinations: Vec<Value>,
     mass_source: Option<Value>,
     concrete_design: Option<Value>,
+    steel_design: Option<Value>,
     foundations: Option<Value>,
     allow_experimental: bool,
 }
@@ -384,6 +385,7 @@ impl Structure {
             combinations: vec![],
             mass_source: None,
             concrete_design: None,
+            steel_design: None,
             foundations: None,
             allow_experimental: false,
         }
@@ -1076,6 +1078,9 @@ impl Structure {
         if let Some(design) = self.concrete_design.as_ref().filter(|_| !bare) {
             document["concrete_design"] = design.clone();
         }
+        if let Some(design) = self.steel_design.as_ref().filter(|_| !bare) {
+            document["steel_design"] = design.clone();
+        }
         if let Some(foundations) = self.foundations.as_ref().filter(|_| !bare) {
             document["foundations"] = foundations.clone();
         }
@@ -1090,6 +1095,15 @@ impl Structure {
     /// Needs [`Self::allow_experimental`].
     pub fn concrete_design(&mut self, design: Value) -> &mut Self {
         self.concrete_design = Some(design);
+        self
+    }
+
+    /// Steel members compared with the forces of the analyses that follow: the `steel_design` of
+    /// the `engine-input/1` schema, in SI. It replaces the one before.
+    /// [`Results::steel_members`] has the worst place of each member with its cause. `modal` and
+    /// `buckling`, which give no forces, leave it out. Needs [`Self::allow_experimental`].
+    pub fn steel_design(&mut self, design: Value) -> &mut Self {
+        self.steel_design = Some(design);
         self
     }
 

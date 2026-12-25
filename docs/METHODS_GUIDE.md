@@ -1725,6 +1725,7 @@ tension = { yielding = 0.9 }
 shear = { factors = { yield_stress = 1, stiffness = 1, strength = 0.9 }, curve = { kind = "points", points = [[0, 1]] } }
 interaction = [{ coefficients = [1, 1, 1], exponents = [1, 1, 1] }]
 amplification = 1
+effective_width = { internal = { kind = "winter", first = 1, second = 0.2 }, outstand = { kind = "winter", first = 1, second = 0.2 }, near_share = 0.5, stress = "yield" }
 [analysis.rules.compression]
 factors = { yield_stress = 1, stiffness = 1, strength = 0.9 }
 strong = { kind = "perry", imperfection = 0.2, plateau = 0.2 }
@@ -1778,10 +1779,32 @@ to the strengths of the section, on the safe side.
 **Choice.** With several `profiles`, `profile` is the lightest one that resists every load. If none
 does, it is the heaviest, and `enough` is false.
 
+**In a structure.** `steel_design`, beside the analysis as `concrete_design`, takes the same
+`profiles`, `steels`, and `rules`. Each group of `members` has its `strength`, the cases and
+combinations to compare, and `buckling` over the length of each member, so `length_factors` serve
+members of any length. `results.steel_members` has the worst place of each member and its cause:
+
+```toml
+[[steel_design.members]]
+members = [1, 2]
+profiles = ["I240", "I300", "I400"]
+steel = "S355"
+rules = "mine"
+strength = ["gravity", "lateral"]
+buckling = { spans = [{ length_factors = { strong = 1.6, weak = 1, twist = 1 } }] }
+```
+
+All the members of a group take the same profile. The analysis keeps the stiffness of the model:
+if the chosen profile is another one, change the section and run it again. With `responseSpectrum`,
+rows of forces that act together are not mixed, and `supports` take a uniform moment, on the safe
+side. With `timeHistory`, name `peak1`, `peak2`…. The methods with second order already bend the
+members, so there the rules cannot have `amplification`.
+
 Torsion is uniform: the stresses of restrained warping are not compared. Shear and torsion do not
 lower `interaction`; `section` counts them.
 
-[Example](../crates/engine-api/fixtures/input/valid/steel-members.json). Derivation and limits:
+Examples: [members alone](../crates/engine-api/fixtures/input/valid/steel-members.json) and
+[in a structure](../crates/engine-api/fixtures/input/valid/steel-design.json). Derivation and limits:
 [ENG-STL-001](../provenance/ENG-STL-001.md).
 
 ### 7.7. Layered profile and consolidation

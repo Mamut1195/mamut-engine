@@ -128,6 +128,9 @@ impl PreparedLinear {
         if execution.concrete_design.is_some() {
             return Err(rejected("prepare does not accept concrete_design; use run"));
         }
+        if execution.steel_design.is_some() {
+            return Err(rejected("prepare does not accept steel_design; use run"));
+        }
         if execution.foundations.is_some() {
             return Err(rejected("prepare does not accept foundations; use run"));
         }

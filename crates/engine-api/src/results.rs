@@ -133,7 +133,9 @@ pub struct Results {
     /// Profiles of the steel members, in the order given.
     #[serde(default)]
     pub steel_profiles: Vec<SteelProfile>,
-    /// Members of `steelMembers`, in the order given.
+    /// Members of `steelMembers`, or of [`Structure::steel_design`], in the order given.
+    ///
+    /// [`Structure::steel_design`]: crate::Structure::steel_design
     #[serde(default)]
     pub steel_members: Vec<SteelMember>,
     #[serde(default)]
@@ -1699,7 +1701,11 @@ pub struct SteelProfile {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SteelMember {
     /// ID in `steelMembers`.
-    pub id: String,
+    #[serde(default)]
+    pub id: Option<String>,
+    /// ID in the structure.
+    #[serde(default)]
+    pub member: Option<u32>,
     /// Profile, or the lightest of its options that resists.
     pub profile: String,
     /// With several options, whether one resists; otherwise `profile` is the heaviest.

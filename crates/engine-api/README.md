@@ -105,7 +105,8 @@ desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, s
 `masonry` es `Experimental`: comprueba edificios y muros de mampostería, sin modelo, y escribe
 `masonry`; véase [ENG-MPO-001](../../provenance/ENG-MPO-001.md).
 `steelMembers` es `Experimental`: propiedades de perfiles de acero, y pandeo y resistencia de barras
-con fuerzas dadas, sin modelo. Escribe `steel_profiles` y `steel_members`; véase
+con fuerzas dadas, sin modelo. Escribe `steel_profiles` y `steel_members`. `steel_design`, en la raíz,
+lo hace con las barras y las fuerzas de una estructura; véase
 [ENG-STL-001](../../provenance/ENG-STL-001.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).

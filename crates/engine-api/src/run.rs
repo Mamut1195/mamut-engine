@@ -24,6 +24,7 @@ mod spectrum_combinations;
 pub(crate) mod static_linear;
 mod static_state;
 mod steel;
+mod steel_design;
 pub(crate) mod steel_members;
 pub(crate) mod tanks;
 mod temperature;
@@ -452,6 +453,9 @@ fn execute(
     }
     if let Some(options) = &execution.concrete_design {
         concrete_members::execute(&execution, options, cancel, document)?;
+    }
+    if let Some(options) = &execution.steel_design {
+        steel_design::execute(&execution, options, cancel, document)?;
     }
     if let Some(warning) = scale::displacements(&execution, document) {
         push_diagnostic(document, warning);
@@ -1086,6 +1090,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::masonry::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::steel_design::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, mecánica de barras de acero. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulo `steel` de `engine-design`, y el método `steelMembers` de `engine-api` por JSON, TOML, Rust y Python.
+- Contrato implementado: módulo `steel` de `engine-design`, y el método `steelMembers` y el bloque `steel_design` de `engine-api` por JSON, TOML, Rust y Python.
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de las secciones 2 a 6.
 - Código de terceros copiado: ninguno. No se añade ninguna crate, ni externa ni del repositorio.
-- Validación: analítica y con ejemplos publicados, en `crates/engine-design/tests/steel_profile.rs`, `steel_buckling.rs`, `steel_strength.rs` y `steel_member.rs`, y `crates/engine-api/tests/steel_members.rs`.
+- Validación: analítica y con ejemplos publicados, en `crates/engine-design/tests/steel_profile.rs`, `steel_buckling.rs`, `steel_strength.rs` y `steel_member.rs`, y `crates/engine-api/tests/steel_members.rs` y `steel_design.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -112,6 +112,9 @@ Cortante: tensión uniforme en cada chapa, en equilibrio con `Vy`, `Vz` y sin to
 | Peor punto de la superficie plástica por cotas | Probar todos los puntos | 1e-9 |
 | Cargas críticas con horquillas, en I y canal | Formas cerradas | 0,2 % |
 | Tubo comprimido y flectado por `steelMembers` | Cuentas a mano con sus diámetros | 0,5 % |
+| `steel_design` | `steelMembers` con las fuerzas de sus estaciones | Exacto con longitudes; 0,2 % con apoyos, con la parábola en tramos cortos |
+| Interacción con espectro | Suma a mano sobre las filas concurrentes | 1e-9 |
+| Flexión débil de un I con el alma esbelta | `f_y·W_pl` en ambos signos: el redondeo no comprime el alma | 1e-9 |
 | Perfil elegido | Cada perfil más ligero, por separado, no resiste | Exacto |
 
 En el WRF1200x244 el CISC da `βx` = 763 mm con una fórmula aproximada y `Ix` = 7240·10⁶ mm⁴; a mano, con sus dimensiones, la integral da 792 mm y 7197·10⁶ mm⁴, que son los valores de la prueba. En AISC E.12 el brazo se redondea a 11,3 in; por eso `Cw` difiere un 0,5 %.
@@ -125,6 +128,8 @@ La exploración se borró: 400 perfiles al azar de seis formas, con diagramas y 
 - La interacción no cuenta cortante ni torsión: los cuenta la comprobación de la sección, si las reglas la piden.
 - Cada norma mide las paredes a su manera; el motor usa el ancho plano y `wall_widths` lo cambia.
 - La condición de interacción usa la menor de las compresiones resistentes, no una por eje: del lado seguro.
+- El perfil elegido no cambia la rigidez del modelo: hay que repetir el análisis.
+- Con espectro y apoyos reales, el momento se toma uniforme, del lado seguro: sus extremos no son un diagrama. Un voladizo pide entonces longitudes.
 - `strip_buckling` y `ColumnEnds` siguen solo en Rust.
 
 - Barras rectas, elásticas y de sección constante. No hay alas inclinadas ni variables. La flexión previa al pandeo no cuenta.

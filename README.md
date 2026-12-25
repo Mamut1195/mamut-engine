@@ -184,7 +184,9 @@ walls that bend, arch, or overturn out of their plane, in `results.masonry`
 **Steel members.** The method `steelMembers` gives the properties of steel profiles, the loads that
 buckle a member, and its strength under given forces, and takes the lightest profile that resists.
 The curves, limits, and factors are those of your rules
-([example](crates/engine-api/fixtures/input/valid/steel-members.json)).
+([example](crates/engine-api/fixtures/input/valid/steel-members.json)). `Structure.steel_design`
+does it for the members of a structure, in every station and combination that you name
+([example](crates/engine-api/fixtures/input/valid/steel-design.json)).
 
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each

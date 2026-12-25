@@ -484,7 +484,7 @@ class Results:
 
     @property
     def steel_members(self) -> list[SteelMember]:
-        """Barras de acero de steelMembers, en el orden pedido."""
+        """Barras de acero de steelMembers o Structure.steel_design, en el orden pedido."""
         self.assert_current()
         items = self._data.get("steel_members", [])
         return [SteelMember(item, self._scale) for item in items]

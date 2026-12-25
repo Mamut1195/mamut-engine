@@ -49,6 +49,7 @@ mod run;
 mod shells;
 mod silos;
 mod steel;
+mod steel_design;
 mod steel_members;
 mod stories;
 mod strips;

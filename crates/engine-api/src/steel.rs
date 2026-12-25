@@ -285,6 +285,11 @@ impl Library {
         SectionStrength::new(self.bar(asked, shape)?, rules)
     }
 
+    /// Whether the rules make the moments of a compressed member grow.
+    pub fn grows(&self, asked: &Asked<'_>) -> EResult<bool> {
+        Ok(self.code(asked.rules)?.rules.amplification.is_some())
+    }
+
     /// Checks what a member asks for. `loaded` says whether some forces will choose its profile.
     pub fn check(&self, asked: &Asked<'_>, loaded: bool) -> EResult<()> {
         if asked.profiles.is_empty() {

@@ -3179,8 +3179,14 @@ class SteelMember(_View[ResultSteel_member]):
     __slots__ = ()
 
     @property
-    def id(self) -> str:
-        return self.data["id"]
+    def id(self) -> str | None:
+        """Nombre en steelMembers."""
+        return self.data.get("id")
+
+    @property
+    def member(self) -> int | None:
+        """Barra de la estructura, con Structure.steel_design."""
+        return self.data.get("member")
 
     @property
     def profile(self) -> str:

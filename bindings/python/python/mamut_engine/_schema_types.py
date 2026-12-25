@@ -3529,6 +3529,30 @@ class InputSteel_members(InputSteel_membersRequired, total=False):
     rules: list[InputSteel_rules]
     members: list[InputSteel_member]
 
+class InputSteel_groupRequired(TypedDict):
+    members: list[InputId]
+    profiles: list[str]
+    steel: str
+    rules: str
+    strength: list[str]
+    buckling: InputSteel_buckling
+
+class InputSteel_group(InputSteel_groupRequired, total=False):
+    """Members with one profile: with several, the lightest that resists in all of them. strength
+    names the cases and combinations. buckling is over the length of each member, so
+    length_factors serve members of any length. net_area_share is the net area over the whole one."""
+    net_area_share: float
+
+class InputSteel_design(TypedDict):
+    """Experimental. Steel members compared with the forces of the analysis in every station of the
+    cases and combinations of strength. The profiles do not change the stiffness of the model.
+    With a spectrum, the forces that act together are compared row by row, and with timeHistory,
+    peak1, peak2…; supports take then a uniform moment for a spectrum, on the safe side."""
+    profiles: list[InputSteel_profile]
+    steels: list[InputSteel_grade]
+    rules: list[InputSteel_rules]
+    members: list[InputSteel_group]
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -3561,6 +3585,7 @@ class ModelDocument(ModelDocumentRequired, total=False):
     consolidation1d. Geotechnics: units with explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
+    steel_design: InputSteel_design
 
 InputVector3: TypeAlias = list[float]
 
@@ -6060,17 +6085,19 @@ class ResultSteel_span(ResultSteel_spanRequired, total=False):
     torsion: float
 
 class ResultSteel_memberRequired(TypedDict):
-    id: str
     profile: str
     walls: list[Literal['plastic', 'partial', 'elastic', 'effective', 'slender']]
     checks: list[ResultSteel_check]
     spans: list[ResultSteel_span]
 
 class ResultSteel_member(ResultSteel_memberRequired, total=False):
-    """Steel member compared with its loads. utilization is the largest of checks and cause its name.
-    With several profiles, profile is the lightest that resists, and enough is false when none
-    does; then it is the heaviest. walls is what they let the section reach in bending about the
-    strong and the weak axis."""
+    """Steel member compared with its loads: id is that of steelMembers, and member that of
+    steel_design. utilization is the largest of checks and cause its name. With several profiles,
+    profile is the lightest that resists, and enough is false when none does; then it is the
+    heaviest. walls is what they let the section reach in bending about the strong and the weak
+    axis."""
+    id: str
+    member: int
     enough: bool
     utilization: float
     cause: Literal['tension', 'compression', 'bending_strong', 'bending_weak', 'shear_y', 'shear_z', 'torsion', 'interaction', 'section']

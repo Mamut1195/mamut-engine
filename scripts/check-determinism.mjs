@@ -50,7 +50,7 @@ for (const required of [
   'cable-network', 'power-lines',
   'tanks', 'silos', 'gravity-dams',
   'masonry',
-  'steel-members',
+  'steel-members', 'steel-design',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

@@ -4,7 +4,7 @@ use engine_design::member::Piece;
 
 /// Forces of one member in one place that act together.
 #[derive(Clone)]
-pub(super) struct Forces<'a> {
+pub(in crate::run) struct Forces<'a> {
     pub from: &'a str,
     pub side: Option<&'static str>,
     pub position: f64,
@@ -47,7 +47,7 @@ pub(super) fn jump(a: &Forces<'_>, b: &Forces<'_>) -> bool {
 
 /// Moment diagram of a member of some `length`, and the piece that ends at each place, or
 /// none at the start.
-pub(super) fn diagram(
+pub(in crate::run) fn diagram(
     found: &[Forces<'_>],
     axis: usize,
     length: f64,
@@ -122,7 +122,7 @@ pub(in crate::run) fn results<'d>(
         } else {
             "names more than one case or combination"
         };
-        let message = format!("concrete_design: {name} {why}.");
+        let message = format!("{name} {why}.");
         return Err(EngineError::new("ENG-E-0003", message).into());
     }
     Ok(results)
@@ -134,7 +134,7 @@ pub(in crate::run) fn number(v: &Value) -> f64 {
 
 /// What gives its forces along a line: a member of the model, or one of its strips.
 #[derive(Clone, Copy)]
-pub(super) enum Bar<'a> {
+pub(in crate::run) enum Bar<'a> {
     /// ID and position in the list of members.
     Member(u32, usize),
     Strip(&'a str),
@@ -160,7 +160,7 @@ impl Bar<'_> {
 }
 
 /// Every place of a bar in the case or combination called `name`.
-pub(super) fn forces<'a>(
+pub(in crate::run) fn forces<'a>(
     document: &Value,
     name: &'a str,
     bar: Bar<'_>,

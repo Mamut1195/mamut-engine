@@ -87,7 +87,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 22] = [
+const ROOT_KEYS: [&str; 23] = [
     "format",
     "units",
     "defaults",
@@ -109,6 +109,7 @@ const ROOT_KEYS: [&str; 22] = [
     "analysis",
     "foundations",
     "concrete_design",
+    "steel_design",
     "options",
 ];
 
@@ -365,6 +366,10 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
             Some(design) => Some(analysis::concrete_sections::design_from_toml(design)?),
             None => None,
         },
+        steel_design: match optional_table(table, "steel_design")? {
+            Some(design) => Some(analysis::steel_design::from_toml(design)?),
+            None => None,
+        },
     }))
 }
 
@@ -456,6 +461,7 @@ struct ModelParts {
     analysis: Json,
     foundations: Option<Json>,
     concrete_design: Option<Json>,
+    steel_design: Option<Json>,
 }
 
 fn assemble(parts: ModelParts) -> Json {
@@ -479,6 +485,7 @@ fn assemble(parts: ModelParts) -> Json {
         analysis,
         foundations,
         concrete_design,
+        steel_design,
     } = parts;
     let options = match experimental {
         Some(value) => json!({"allow_experimental": value}),
@@ -529,6 +536,9 @@ fn assemble(parts: ModelParts) -> Json {
     if let Some(design) = concrete_design {
         document["concrete_design"] = design;
     }
+    if let Some(design) = steel_design {
+        document["steel_design"] = design;
+    }
     document
 }
 
@@ -545,6 +555,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "analyses",
             "foundations",
             "concrete_design",
+            "steel_design",
             "options",
         ],
         "",
@@ -688,6 +699,9 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     }
     if let Some(design) = root.get("concrete_design") {
         analysis::concrete_sections::write_design(&mut out, design)?;
+    }
+    if let Some(design) = root.get("steel_design") {
+        analysis::steel_design::write(&mut out, design)?;
     }
     if let Some(value) = experimental {
         out.header("[options]");

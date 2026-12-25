@@ -240,7 +240,7 @@ fn bars<'a>(e: &input::Execution, check: &'a Check) -> Result<Vec<Bar<'a>>, Fail
 }
 
 /// Length of the deformable part of a member, or of the axis of a strip.
-fn length(e: &input::Execution, bar: Bar<'_>) -> Result<f64, Failure> {
+pub(super) fn length(e: &input::Execution, bar: Bar<'_>) -> Result<f64, Failure> {
     Ok(match bar {
         Bar::Member(_, index) => {
             let [a, b] = ends(e, index)?;

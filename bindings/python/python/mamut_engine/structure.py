@@ -13,7 +13,7 @@ from typing import Any, Iterable, Literal, Mapping, Sequence, cast
 import warnings
 
 from .facade import CancelToken, Model, Results, _execute_own
-from .types import InputConcrete_design, InputDof, InputFoundations, ModelDocument
+from .types import InputConcrete_design, InputDof, InputFoundations, InputSteel_design, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
 _ALL = ("Ux", "Uy", "Uz", "Rx", "Ry", "Rz")
@@ -103,6 +103,7 @@ class Structure:
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
         self._concrete_design: dict[str, Any] | None = None
+        self._steel_design: dict[str, Any] | None = None
         self._foundations: dict[str, Any] | None = None
         self._allow_experimental = False
 
@@ -540,6 +541,8 @@ class Structure:
         bare = analysis.get("method") in ("modal", "buckling.linear")
         if self._concrete_design is not None and not bare:
             document["concrete_design"] = self._concrete_design
+        if self._steel_design is not None and not bare:
+            document["steel_design"] = self._steel_design
         if self._foundations is not None and not bare:
             document["foundations"] = self._foundations
         return document
@@ -554,6 +557,15 @@ class Structure:
         concrete_straps, el de muros, bandas, celosías, losas, zapatas y vigas de enlace. modal y
         buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
         self._concrete_design = deepcopy(cast("dict[str, Any]", design))
+
+    def steel_design(self, design: InputSteel_design) -> None:
+        """Compara barras de acero con las fuerzas de los análisis que siguen.
+
+        design es el steel_design del esquema engine-input/1, en SI: perfiles, aceros, reglas y
+        las barras que los llevan, con los casos y combinaciones que las cargan. Reemplaza al
+        anterior. Results.steel_members da el peor punto de cada barra con su causa. modal y
+        buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
+        self._steel_design = deepcopy(cast("dict[str, Any]", design))
 
     def foundations(self, foundations: InputFoundations) -> None:
         """Compara zapatas rígidas bajo apoyos con su suelo en los análisis que siguen.

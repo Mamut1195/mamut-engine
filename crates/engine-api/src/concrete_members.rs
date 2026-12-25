@@ -166,20 +166,24 @@ pub(crate) fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
         Some(Analysis::TimeHistory { .. }) => None,
         _ => {
             return Err(invalid(
-                "`concrete_design` and `foundations` need an analysis that gives forces.",
+                "`concrete_design`, `steel_design`, and `foundations` need an analysis that gives forces.",
             ))
         }
     })
 }
 
-/// Finds members whose stiffer axis is the weaker one of the outline: one of the two sections
-/// is turned a quarter, and the strength would be that of another beam.
-fn turned(e: &Execution, check: &Check, section: &Input) -> Result<(), String> {
-    let Ok([iy, iz]) = section.inertias() else {
-        return Ok(()); // The section was already checked.
-    };
+/// Finds members whose stiffer axis is the weaker one of what is compared with them, with these
+/// second moments of area: one of the two sections is turned a quarter, and the strength would
+/// be that of another beam. `hint` says how the axes go.
+pub(crate) fn turned(
+    e: &Execution,
+    members: &[u32],
+    [iy, iz]: [f64; 2],
+    what: &str,
+    hint: &str,
+) -> Result<(), String> {
     for member in &e.model.members {
-        if !check.members.contains(&member.id.0) {
+        if !members.contains(&member.id.0) {
             continue;
         }
         let elastic = e.model.sections.iter().find(|s| s.id == member.section);
@@ -193,10 +197,9 @@ fn turned(e: &Execution, check: &Check, section: &Input) -> Result<(), String> {
         let opposite = |a: f64, b: f64| a > 1.1 * b;
         if (opposite(iy, iz) && opposite(z, y)) || (opposite(iz, iy) && opposite(y, z)) {
             return Err(format!(
-                "member {} is stiffer about one local axis and section {} about the other. \
-                 Points of the outline are [y, z]: a rectangle has its height along local y, \
+                "member {} is stiffer about one local axis and {what} about the other. {hint}, \
                  and local z points up in a horizontal member unless `orientation` changes it.",
-                member.id.0, section.id
+                member.id.0
             ));
         }
     }
@@ -242,7 +245,12 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 return Err(place(missing(format!("member {id} is missing."))));
             }
         }
-        turned(e, check, section).map_err(|text| place(invalid(text)))?;
+        // The section was already checked.
+        if let Ok(inertias) = section.inertias() {
+            let what = format!("section {}", section.id);
+            let hint = "Points of the outline are [y, z]: a rectangle has its height along local y";
+            turned(e, &check.members, inertias, &what, hint).map_err(|t| place(invalid(t)))?;
+        }
         if let Some([from, to]) = check.range {
             if !(0.0 <= from && from <= to && to <= 1.0) {
                 let text = "`range` goes from the least to the largest x/L, from 0 to 1.";

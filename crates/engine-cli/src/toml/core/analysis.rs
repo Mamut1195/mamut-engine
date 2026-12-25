@@ -12,6 +12,7 @@ pub(super) mod foundations;
 #[rustfmt::skip] // Written by scripts/generate-fields.py.
 mod schema_fields;
 mod spectrum_combinations;
+pub(super) mod steel_design;
 
 use std::collections::BTreeSet;
 
