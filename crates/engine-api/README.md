@@ -102,6 +102,8 @@ desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, s
 `tanks`, `silos` y `gravityDams` son `Experimental` y tampoco llevan modelo. `tanks` escribe
 `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids` y `elevated_tanks`; los otros dos,
 `silos` y `gravity_dams`; véase [ENG-HYD-001](../../provenance/ENG-HYD-001.md).
+`masonry` es `Experimental`: comprueba edificios y muros de mampostería, sin modelo, y escribe
+`masonry`; véase [ENG-MPO-001](../../provenance/ENG-MPO-001.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga

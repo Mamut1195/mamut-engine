@@ -1487,3 +1487,247 @@ const GRAVITY_DAM: &[Field] = &[
 pub(super) const GRAVITY_DAMS: &[Field] = &[
     need("dams", Tables(GRAVITY_DAM)),
 ];
+
+const MASONRY_FACTORS: &[Field] = &[
+    may("sliding", Number),
+    may("diagonal", Number),
+    may("toe_crushing", Number),
+    may("rocking", Number),
+    may("compression", Number),
+    may("corner", Number),
+];
+
+const MASONRY_MATERIAL: &[Field] = &[
+    need("id", Text),
+    may("unit_weight", Number),
+    may("modulus", Number),
+    may("shear_modulus", Number),
+    may("cohesion", Number),
+    may("friction", Number),
+    may("shear_limit", Number),
+    may("interlock", Number),
+    may("tension", Number),
+    may("shape_factor", Number),
+    may("shape_by_ratio", Flag),
+    may("crushing", Number),
+    may("factors", Table(MASONRY_FACTORS)),
+];
+
+const MASONRY_REINFORCEMENT: &[Field] = &[
+    may("pier", Integer),
+    may("section", Text),
+    may("ties", Number),
+    may("horizontal", Number),
+    may("dowels", Number),
+    may("limit", Number),
+];
+
+const MASONRY_PIER_DEMAND: &[Field] = &[
+    need("id", Text),
+    need("compression", Number),
+    may("weight", Number),
+    may("shear", Number),
+];
+
+const MASONRY_PIER: &[Field] = &[
+    need("id", Text),
+    need("masonry", Text),
+    need("length", Number),
+    need("thickness", Number),
+    need("height", Number),
+    may("fixed", Flag),
+    may("shear_span", Number),
+    may("reinforcement", Table(MASONRY_REINFORCEMENT)),
+    need("demands", Tables(MASONRY_PIER_DEMAND)),
+];
+
+const MASONRY_OPENING: &[Field] = &[
+    need("from", Number),
+    need("to", Number),
+    may("sill", Number),
+    need("head", Number),
+];
+
+const MASONRY_WALL_DEMAND: &[Field] = &[
+    need("id", Text),
+    may("shear", Number),
+    may("moment", Number),
+];
+
+const MASONRY_PERFORATED_WALL: &[Field] = &[
+    need("id", Text),
+    need("masonry", Text),
+    need("length", Number),
+    need("height", Number),
+    need("thickness", Number),
+    need("openings", Tables(MASONRY_OPENING)),
+    may("demands", Tables(MASONRY_WALL_DEMAND)),
+];
+
+const MASONRY_STORY_WALL: &[Field] = &[
+    need("id", Text),
+    need("masonry", Text),
+    need("start", Numbers),
+    need("end", Numbers),
+    need("thickness", Number),
+    may("openings", Tables(MASONRY_OPENING)),
+    may("stiffness", Number),
+    may("dead_load", Number),
+    may("live_load", Number),
+    may("carries", Texts),
+    may("transferred", Flag),
+    may("reinforcement", Tables(MASONRY_REINFORCEMENT)),
+];
+
+const MASONRY_STORY: &[Field] = &[
+    need("height", Number),
+    need("floor_area", Number),
+    may("extent", Pairs),
+    need("walls", Tables(MASONRY_STORY_WALL)),
+];
+
+const MASONRY_LATERAL: &[Field] = &[
+    need("force", Numbers),
+    need("at", Numbers),
+    may("torque", Number),
+];
+
+const MASONRY_CASE: &[Field] = &[
+    need("id", Text),
+    need("dead", Number),
+    may("live", Number),
+    need("lateral", Tables(MASONRY_LATERAL)),
+];
+
+const MASONRY_BUILDING: &[Field] = &[
+    need("id", Text),
+    need("floor", Text),
+    may("torsion_helps", Flag),
+    need("stories", Tables(MASONRY_STORY)),
+    need("cases", Tables(MASONRY_CASE)),
+];
+
+const MASONRY_FRAME: &[Field] = &[
+    need("column_length", Number),
+    need("beam_length", Number),
+    need("overstrength", Number),
+];
+
+const MASONRY_INFILL: &[Field] = &[
+    need("id", Text),
+    need("masonry", Text),
+    need("length", Number),
+    need("height", Number),
+    need("thickness", Number),
+    may("modulus", Number),
+    need("compression", Number),
+    need("corner", Number),
+    may("weight", Number),
+    may("width_method", Text),
+    may("width", Number),
+    need("column_stiffness", Number),
+    need("beam_stiffness", Number),
+    may("column_height", Number),
+    may("frame", Table(MASONRY_FRAME)),
+    may("demands", Tables(CONNECTION_PULL)),
+];
+
+const MASONRY_PRESSURE: &[Field] = &[
+    need("id", Text),
+    need("pressure", Number),
+];
+
+const MASONRY_ARCH: &[Field] = &[
+    need("id", Text),
+    need("masonry", Text),
+    need("span", Number),
+    need("thickness", Number),
+    need("centroid", Number),
+    may("contact", Number),
+    may("best_contact", Flag),
+    need("gap", Number),
+    may("support_stiffness", Number),
+    need("factor", Number),
+    may("demands", Tables(MASONRY_PRESSURE)),
+];
+
+const MASONRY_SIDES: &[Field] = &[
+    may("left", Number),
+    may("right", Number),
+    may("bottom", Number),
+    may("top", Number),
+];
+
+const MASONRY_PANEL: &[Field] = &[
+    need("id", Text),
+    need("length", Number),
+    need("height", Number),
+    need("horizontal", Number),
+    need("vertical", Number),
+    need("sides", Table(MASONRY_SIDES)),
+    need("factor", Number),
+    may("demands", Tables(MASONRY_PRESSURE)),
+];
+
+const MASONRY_SLENDER_DEMAND: &[Field] = &[
+    need("id", Text),
+    need("compression", Number),
+    may("pressure", Number),
+];
+
+const MASONRY_SLENDER_WALL: &[Field] = &[
+    need("id", Text),
+    need("masonry", Text),
+    need("height", Number),
+    need("thickness", Number),
+    need("eccentricities", Numbers),
+    need("factor", Number),
+    need("demands", Tables(MASONRY_SLENDER_DEMAND)),
+];
+
+const MASONRY_COURSE: &[Field] = &[
+    need("between", Numbers),
+    need("faces", Numbers),
+    need("weight", Number),
+];
+
+const MASONRY_FACADE_LOAD: &[Field] = &[
+    need("at", Numbers),
+    may("weight", Number),
+    may("inertia", Number),
+    may("push", Number),
+];
+
+const MASONRY_CURVE: &[Field] = &[
+    need("follow", Numbers),
+    need("points", Integer),
+];
+
+const MASONRY_MECHANISM: &[Field] = &[
+    need("id", Text),
+    need("kind", Text),
+    may("height", Number),
+    may("demand", Number),
+    may("curve", Table(MASONRY_CURVE)),
+];
+
+const MASONRY_FACADE: &[Field] = &[
+    need("id", Text),
+    need("courses", Tables(MASONRY_COURSE)),
+    may("loads", Tables(MASONRY_FACADE_LOAD)),
+    need("inset", Number),
+    need("mechanisms", Tables(MASONRY_MECHANISM)),
+];
+
+pub(super) const MASONRY_OPTIONS: &[Field] = &[
+    may("masonries", Tables(MASONRY_MATERIAL)),
+    may("piers", Tables(MASONRY_PIER)),
+    may("perforated_walls", Tables(MASONRY_PERFORATED_WALL)),
+    may("buildings", Tables(MASONRY_BUILDING)),
+    may("infills", Tables(MASONRY_INFILL)),
+    may("arches", Tables(MASONRY_ARCH)),
+    may("panels", Tables(MASONRY_PANEL)),
+    may("slender_walls", Tables(MASONRY_SLENDER_WALL)),
+    may("facades", Tables(MASONRY_FACADE)),
+    may("concrete_design", Table(RETAINING_WALLS_CONCRETE_DESIGN)),
+];

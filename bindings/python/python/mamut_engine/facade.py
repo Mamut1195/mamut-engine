@@ -11,6 +11,7 @@ from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
 from .connection_views import Connections
+from .masonry_views import Masonry
 from .views import (
     CableNetwork, PowerLine,
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, PushoverCurve, RetainingWall, Scale,
@@ -467,6 +468,12 @@ class Results:
         self.assert_current()
         items = self._data.get("gravity_dams", [])
         return [GravityDam(item, self._scale) for item in items]
+
+    @property
+    def masonry(self) -> Masonry:
+        """Muros, edificios, rellenos y fachadas de masonry; vacío con otro método."""
+        self.assert_current()
+        return Masonry(self._data.get("masonry", {}), self._scale)
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

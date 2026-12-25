@@ -36,6 +36,7 @@ pub use geo_input::{
     MAX_CONSOLIDATION_COST, MAX_CONSOLIDATION_SEGMENTS, MAX_CONSOLIDATION_SUBSTEPS,
     MAX_CONSOLIDATION_WORK,
 };
+mod masonry;
 mod methods;
 pub use methods::{method_descriptor, method_descriptors, MethodDescriptor, MethodStatus};
 mod cable_network;
@@ -67,15 +68,21 @@ pub use results::{
     FiberState, Footing, FootingBearing, FootingBending, FootingCheck, FootingContact,
     FootingCrack, FootingDistortion, FootingPressure, FootingPunching, FootingSettlement,
     FootingShear, FootingStress, Force, GroupResults, HistoryPeak, JointShear, JointStrength,
-    LineSag, LineSection, LineSpan, LineState, LineSwing, LineTension, LineTower, MemberHistory,
-    MemberResults, MemberShape, Mode, NodeHistory, NodeResults, Participation, PowerLine,
-    PushoverCurve, PushoverPoint, Results, RetainingBending, RetainingCoefficients, RetainingCrack,
-    RetainingPart, RetainingPressure, RetainingShear, RetainingState, RetainingStress,
-    RetainingWall, SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ShapePoint,
-    ShellPoint, ShellResults, SlabCrack, SlabMoment, SlabOptions, SlabPunching, SlabService,
-    SlabShear, SlabStress, SlabTension, SlabUse, Station, Story, StoryForce, StoryGroup,
-    StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory,
-    TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallSway,
+    LineSag, LineSection, LineSpan, LineState, LineSwing, LineTension, LineTower, MasonryArch,
+    MasonryBuilding, MasonryBuildingPier, MasonryBuildingWall, MasonryCurvePoint, MasonryEndForces,
+    MasonryFacade, MasonryGoverning, MasonryInfill, MasonryInfillFrame, MasonryMechanism,
+    MasonryModes, MasonryPanel, MasonryPerforatedWall, MasonryPiece, MasonryPier,
+    MasonryPierDemand, MasonryPierForces, MasonryPierSize, MasonryResults, MasonrySlenderDemand,
+    MasonrySlenderState, MasonrySlenderWall, MasonryStory, MasonryStoryCase, MasonryStrutModes,
+    MasonryWallDemand, MasonryWallForces, MasonryWorst, MemberHistory, MemberResults, MemberShape,
+    Mode, NodeHistory, NodeResults, Participation, PowerLine, PushoverCurve, PushoverPoint,
+    Results, RetainingBending, RetainingCoefficients, RetainingCrack, RetainingPart,
+    RetainingPressure, RetainingShear, RetainingState, RetainingStress, RetainingWall,
+    SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ShapePoint, ShellPoint,
+    ShellResults, SlabCrack, SlabMoment, SlabOptions, SlabPunching, SlabService, SlabShear,
+    SlabStress, SlabTension, SlabUse, Station, Story, StoryForce, StoryGroup, StoryResults,
+    StoryStiffness, StoryTorsion, StrainRange, StripResults, TimeHistory, TrussBarForce,
+    TrussNodeUse, TrussOutside, Unresisted, WallSway,
 };
 pub use results::{
     BinStation, CaseValue, ConvectiveMass, DamAction, DamCombination, DamCrack, DamGoverning,
@@ -233,7 +240,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, and gravityDams are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, and masonry are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

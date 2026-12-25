@@ -606,7 +606,7 @@ impl Options {
     }
 }
 
-fn check_design(design: &concrete_sections::Options) -> EResult<()> {
+pub(crate) fn check_design(design: &concrete_sections::Options) -> EResult<()> {
     let bare = design.members.is_empty()
         && design.walls.is_empty()
         && design.trusses.is_empty()

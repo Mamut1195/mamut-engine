@@ -10,6 +10,7 @@ mod divide;
 mod foundations;
 pub(crate) mod geo;
 pub(crate) mod gravity_dams;
+pub(crate) mod masonry;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
 pub(crate) mod power_lines;
@@ -249,6 +250,7 @@ pub fn run_parsed(
                 object.remove("elevated_tanks");
                 object.remove("silos");
                 object.remove("gravity_dams");
+                object.remove("masonry");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -1076,6 +1078,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::gravity_dams::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::masonry::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

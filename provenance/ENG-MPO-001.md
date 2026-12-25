@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, casas y edificios de mampostería. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulo `masonry` de `engine-design`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulo `masonry` de `engine-design`, y método `masonry` de `engine-input/1` y `results/1` (sección 12).
 - Fuentes permitidas usadas: las de la tabla. Son informes, guías y artículos públicos.
 - Derivaciones propias: las de las secciones 2 a 9.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
-- Validación: analítica, con ejemplos publicados y con ensayos, en `crates/engine-design/tests/masonry.rs`.
+- Validación: analítica, con ejemplos publicados y con ensayos, en `crates/engine-design/tests/masonry.rs` y `crates/engine-api/tests/masonry.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -108,3 +108,35 @@ El arco de Eindhoven resistió 10,4 y 12,7 kPa. Con la mejor profundidad de cont
 - El arco es de una dirección. Sumar el de la otra no tiene aquí solución verificada.
 - Las líneas de rotura no incluyen palancas de esquina ni huecos, y suponen que el momento se mantiene al girar. En mampostería sin armar eso no es cierto para la adherencia.
 - Los mecanismos son de bloques rígidos, sin deslizamiento ni separación de hojas, y sin la respuesta en el tiempo. Un tirante es una fuerza constante.
+
+## 12. Conexión: método `masonry`
+
+Sin estructura, `Experimental`, por JSON, TOML, Rust y Python. Los datos y sus comprobaciones están en `engine-api/src/masonry/`, y los resultados en `engine-api/src/run/masonry/`. La API solo traduce: lo que faltaba de cálculo se añadió al núcleo.
+
+- `building`: el edificio entero. Une rigidez, reparto, gravedad y modos. La gravedad y el momento bajan por los muros que continúan; un muro al que nadie sostiene es un error, para no perder su carga. Un muro que va al revés que el de encima cambia el signo del momento.
+- `stiffness::Joined::tipped`: machones con el momento que llega del piso de arriba. Entra como tensiones lineales a lo largo del muro, `q = 12 M (x − L/2)/L³`; cada machón toma la fuerza y el momento de su parte, hasta la mitad de los huecos vecinos.
+- `Perforated::carried`: parte de la carga de arriba y área de muro que baja por cada machón.
+- `Pier`: la distancia al momento nulo puede ser negativa o mayor que la altura, y la compresión, una tracción. Con tracción solo queda lo que la tensión principal deja a la grieta diagonal.
+- `Pier::strengths`: modos con su factor. Con una sección, su flexión con el axil de cada extremo sustituye al talón y al balanceo, hacia el lado donde es menor.
+- `Facade::overturning_at`: vuelco de lo que hay sobre una altura.
+
+La carga lateral se toma en los dos sentidos en cada machón, porque la que levanta un extremo comprime el otro. La torsión que se opone al cortante directo no lo reduce, salvo que se pida. Con diafragma flexible, la carga se reparte en línea sobre la planta, con su resultante en el lugar dado, que debe estar en el tercio central.
+
+Sin factor no hay valor por defecto: cada modo pide el suyo. El factor de forma es 1,5 si no se da, el valor seguro. La profundidad de contacto de un arco se pide, porque la mejor queda por encima de los ensayos.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Momento de arriba en un muro con dos huecos | Equilibrio en la base y de cada machón | 1e-9 |
+| Dos pisos, rígido y flexible, con puerta y muro al revés | Cortante, momento y peso en la base | 1e-9 |
+| Casa de un piso, rígida y flexible | Centro, torsión, cortantes y cuatro modos a mano | 1e-8 |
+| Flexión de un muro confinado del edificio | `concreteSections` con la misma sección | 1e-6 |
+| Muro suelto, relleno, arco, panel y fachada | A mano | 1e-6 o menos |
+
+Límites de la conexión:
+
+- La gravedad sola y la flexión fuera del plano no se comparan en `buildings`; se piden en `slender_walls`, `arches` o `panels`.
+- El peso va centrado en cada muro: una excentricidad entre el muro de arriba y el de abajo no da momento.
+- Entre machones de un muro el reparto es elástico, sin redistribuir cuando uno falla.
+- La banda de muro bajo las ventanas no se compara; los machones, sí.
+- El piso semirrígido se acota con los dos extremos: son dos edificios en la misma petición.
+- `replace_bands` y la rigidez con el extremo superior fijo quedan solo en Rust.

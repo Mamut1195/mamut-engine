@@ -175,6 +175,12 @@ cells, flotation, and the liquid in an earthquake, also in elevated tanks.
 hopper. [`gravityDams`](crates/engine-api/fixtures/input/valid/gravity-dams.json) compares sections
 of gravity dams with the limits that you give, and says which combination governs.
 
+**Masonry.** The method `masonry` checks a whole house or building of masonry, without a structure: it
+shares the lateral load of each story among its walls, solid or with openings, and compares every pier
+with its modes of failure, plain, reinforced, or confined. It also has walls alone, infills of frames, and
+walls that bend, arch, or overturn out of their plane, in `results.masonry`
+([example](crates/engine-api/fixtures/input/valid/masonry.json)).
+
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
 one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars

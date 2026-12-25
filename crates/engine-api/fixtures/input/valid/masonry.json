@@ -1,0 +1,1062 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "masonry",
+      "options": {
+        "masonries": [
+          {
+            "id": "brick",
+            "unit_weight": 18000,
+            "modulus": 2000000000,
+            "shear_modulus": 800000000,
+            "cohesion": 200000,
+            "friction": 0.4,
+            "interlock": 0.5,
+            "tension": 150000,
+            "shape_by_ratio": true,
+            "crushing": 2500000,
+            "factors": {
+              "sliding": 0.7,
+              "diagonal": 0.7,
+              "toe_crushing": 0.7,
+              "rocking": 0.8,
+              "compression": 0.6,
+              "corner": 0.6
+            }
+          },
+          {
+            "id": "adobe",
+            "unit_weight": 16000,
+            "modulus": 300000000,
+            "shear_modulus": 120000000,
+            "cohesion": 50000,
+            "friction": 0.5,
+            "shear_limit": 100000,
+            "tension": 30000,
+            "crushing": 800000,
+            "factors": {
+              "sliding": 0.6,
+              "diagonal": 0.6,
+              "toe_crushing": 0.6,
+              "rocking": 0.6
+            }
+          }
+        ],
+        "piers": [
+          {
+            "id": "cantilever",
+            "masonry": "brick",
+            "length": 2.4,
+            "thickness": 0.15,
+            "height": 2.5,
+            "shear_span": 2.5,
+            "demands": [
+              {
+                "id": "light",
+                "compression": 60000,
+                "weight": 16200,
+                "shear": 15000
+              },
+              {
+                "id": "heavy",
+                "compression": 180000,
+                "weight": 16200,
+                "shear": 30000
+              }
+            ]
+          },
+          {
+            "id": "confined",
+            "masonry": "brick",
+            "length": 4,
+            "thickness": 0.15,
+            "height": 2.5,
+            "shear_span": 3.4,
+            "reinforcement": {
+              "section": "confined-4",
+              "ties": 9000,
+              "horizontal": 12000,
+              "dowels": 90000
+            },
+            "demands": [
+              {
+                "id": "light",
+                "compression": 60000,
+                "shear": 70000
+              }
+            ]
+          },
+          {
+            "id": "between-windows",
+            "masonry": "adobe",
+            "length": 1.1,
+            "thickness": 0.4,
+            "height": 1.2,
+            "fixed": true,
+            "demands": [
+              {
+                "id": "strength",
+                "compression": 50000
+              }
+            ]
+          }
+        ],
+        "perforated_walls": [
+          {
+            "id": "front",
+            "masonry": "brick",
+            "length": 6,
+            "height": 2.5,
+            "thickness": 0.15,
+            "openings": [
+              {
+                "from": 1,
+                "to": 2,
+                "head": 2.1
+              },
+              {
+                "from": 3.5,
+                "to": 5,
+                "sill": 0.9,
+                "head": 2.1
+              }
+            ],
+            "demands": [
+              {
+                "id": "storm",
+                "shear": 30000,
+                "moment": 20000
+              }
+            ]
+          }
+        ],
+        "buildings": [
+          {
+            "id": "house",
+            "floor": "rigid",
+            "stories": [
+              {
+                "height": 2.5,
+                "floor_area": 54,
+                "walls": [
+                  {
+                    "id": "west",
+                    "masonry": "brick",
+                    "start": [
+                      0,
+                      0
+                    ],
+                    "end": [
+                      0,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 36000,
+                    "live_load": 9000,
+                    "reinforcement": [
+                      {
+                        "section": "confined-6",
+                        "ties": 9000,
+                        "horizontal": 12000,
+                        "dowels": 90000
+                      }
+                    ]
+                  },
+                  {
+                    "id": "middle",
+                    "masonry": "brick",
+                    "start": [
+                      4.5,
+                      2
+                    ],
+                    "end": [
+                      4.5,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 52000,
+                    "live_load": 16000,
+                    "reinforcement": [
+                      {
+                        "section": "confined-4",
+                        "ties": 9000,
+                        "horizontal": 12000,
+                        "dowels": 90000
+                      }
+                    ]
+                  },
+                  {
+                    "id": "east",
+                    "masonry": "brick",
+                    "start": [
+                      9,
+                      0
+                    ],
+                    "end": [
+                      9,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 36000,
+                    "live_load": 9000,
+                    "openings": [
+                      {
+                        "from": 1.2,
+                        "to": 2.1,
+                        "head": 2.1
+                      },
+                      {
+                        "from": 3.6,
+                        "to": 5,
+                        "sill": 0.9,
+                        "head": 2.1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "south",
+                    "masonry": "brick",
+                    "start": [
+                      0,
+                      0
+                    ],
+                    "end": [
+                      3.5,
+                      0
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 22000,
+                    "live_load": 5000
+                  },
+                  {
+                    "id": "south-east",
+                    "masonry": "brick",
+                    "start": [
+                      5.5,
+                      0
+                    ],
+                    "end": [
+                      9,
+                      0
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 22000,
+                    "live_load": 5000
+                  },
+                  {
+                    "id": "north",
+                    "masonry": "brick",
+                    "start": [
+                      0,
+                      6
+                    ],
+                    "end": [
+                      9,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 48000,
+                    "live_load": 11000,
+                    "openings": [
+                      {
+                        "from": 2,
+                        "to": 3.4,
+                        "sill": 0.9,
+                        "head": 2.1
+                      },
+                      {
+                        "from": 5.8,
+                        "to": 7.2,
+                        "sill": 0.9,
+                        "head": 2.1
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "height": 2.5,
+                "floor_area": 54,
+                "walls": [
+                  {
+                    "id": "west",
+                    "masonry": "brick",
+                    "start": [
+                      0,
+                      0
+                    ],
+                    "end": [
+                      0,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 28800,
+                    "live_load": 9000,
+                    "reinforcement": [
+                      {
+                        "section": "confined-6",
+                        "ties": 9000,
+                        "horizontal": 12000,
+                        "dowels": 90000
+                      }
+                    ]
+                  },
+                  {
+                    "id": "middle",
+                    "masonry": "brick",
+                    "start": [
+                      4.5,
+                      2
+                    ],
+                    "end": [
+                      4.5,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 41600,
+                    "live_load": 16000,
+                    "reinforcement": [
+                      {
+                        "section": "confined-4",
+                        "ties": 9000,
+                        "horizontal": 12000,
+                        "dowels": 90000
+                      }
+                    ]
+                  },
+                  {
+                    "id": "east",
+                    "masonry": "brick",
+                    "start": [
+                      9,
+                      0
+                    ],
+                    "end": [
+                      9,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 28800,
+                    "live_load": 9000,
+                    "openings": [
+                      {
+                        "from": 1.5,
+                        "to": 2.7,
+                        "sill": 0.9,
+                        "head": 2.1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "south",
+                    "masonry": "brick",
+                    "start": [
+                      0,
+                      0
+                    ],
+                    "end": [
+                      3.5,
+                      0
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 17600,
+                    "live_load": 5000
+                  },
+                  {
+                    "id": "south-east",
+                    "masonry": "brick",
+                    "start": [
+                      5.5,
+                      0
+                    ],
+                    "end": [
+                      9,
+                      0
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 17600,
+                    "live_load": 5000
+                  },
+                  {
+                    "id": "north",
+                    "masonry": "brick",
+                    "start": [
+                      0,
+                      6
+                    ],
+                    "end": [
+                      9,
+                      6
+                    ],
+                    "thickness": 0.15,
+                    "dead_load": 38400,
+                    "live_load": 11000,
+                    "openings": [
+                      {
+                        "from": 2,
+                        "to": 3.4,
+                        "sill": 0.9,
+                        "head": 2.1
+                      },
+                      {
+                        "from": 5.8,
+                        "to": 7.2,
+                        "sill": 0.9,
+                        "head": 2.1
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "cases": [
+              {
+                "id": "quake-x",
+                "dead": 1,
+                "live": 0.25,
+                "lateral": [
+                  {
+                    "force": [
+                      48000,
+                      0
+                    ],
+                    "at": [
+                      4.5,
+                      3.4
+                    ]
+                  },
+                  {
+                    "force": [
+                      76800,
+                      0
+                    ],
+                    "at": [
+                      4.5,
+                      3.4
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "quake-y+",
+                "dead": 1,
+                "live": 0.25,
+                "lateral": [
+                  {
+                    "force": [
+                      0,
+                      48000
+                    ],
+                    "at": [
+                      5,
+                      3.1
+                    ]
+                  },
+                  {
+                    "force": [
+                      0,
+                      76800
+                    ],
+                    "at": [
+                      5,
+                      3.1
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "quake-y-",
+                "dead": 1,
+                "live": 0.25,
+                "lateral": [
+                  {
+                    "force": [
+                      0,
+                      48000
+                    ],
+                    "at": [
+                      4,
+                      3.1
+                    ]
+                  },
+                  {
+                    "force": [
+                      0,
+                      76800
+                    ],
+                    "at": [
+                      4,
+                      3.1
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "adobe",
+            "floor": "flexible",
+            "stories": [
+              {
+                "height": 2.7,
+                "floor_area": 40,
+                "extent": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    8,
+                    5
+                  ]
+                ],
+                "walls": [
+                  {
+                    "id": "A",
+                    "masonry": "adobe",
+                    "start": [
+                      0,
+                      0
+                    ],
+                    "end": [
+                      0,
+                      5
+                    ],
+                    "thickness": 0.4,
+                    "dead_load": 20000
+                  },
+                  {
+                    "id": "B",
+                    "masonry": "adobe",
+                    "start": [
+                      8,
+                      0
+                    ],
+                    "end": [
+                      8,
+                      5
+                    ],
+                    "thickness": 0.4,
+                    "dead_load": 20000,
+                    "openings": [
+                      {
+                        "from": 2,
+                        "to": 3,
+                        "head": 2.1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "C",
+                    "masonry": "adobe",
+                    "start": [
+                      0,
+                      0
+                    ],
+                    "end": [
+                      8,
+                      0
+                    ],
+                    "thickness": 0.4,
+                    "stiffness": 250000000
+                  },
+                  {
+                    "id": "D",
+                    "masonry": "adobe",
+                    "start": [
+                      8,
+                      5
+                    ],
+                    "end": [
+                      0,
+                      5
+                    ],
+                    "thickness": 0.4
+                  }
+                ]
+              }
+            ],
+            "cases": [
+              {
+                "id": "quake",
+                "dead": 1,
+                "lateral": [
+                  {
+                    "force": [
+                      30000,
+                      40000
+                    ],
+                    "at": [
+                      4.2,
+                      2.6
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "infills": [
+          {
+            "id": "narrow",
+            "masonry": "brick",
+            "length": 4,
+            "height": 2.6,
+            "thickness": 0.15,
+            "compression": 1200000,
+            "corner": 2000000,
+            "width_method": "mainstone",
+            "column_stiffness": 16875000,
+            "beam_stiffness": 25000000,
+            "column_height": 3,
+            "frame": {
+              "column_length": 2.6,
+              "beam_length": 4,
+              "overstrength": 1.3
+            },
+            "demands": [
+              {
+                "id": "quake",
+                "force": 60000
+              }
+            ]
+          },
+          {
+            "id": "wide",
+            "masonry": "brick",
+            "length": 4,
+            "height": 2.6,
+            "thickness": 0.15,
+            "modulus": 1500000000,
+            "compression": 1200000,
+            "corner": 2000000,
+            "width_method": "contact",
+            "column_stiffness": 16875000,
+            "beam_stiffness": 25000000
+          }
+        ],
+        "arches": [
+          {
+            "id": "panel",
+            "masonry": "brick",
+            "span": 2.6,
+            "thickness": 0.15,
+            "centroid": 0.5,
+            "contact": 0.015,
+            "gap": 0.001,
+            "support_stiffness": 50000000,
+            "factor": 0.6,
+            "demands": [
+              {
+                "id": "wind",
+                "pressure": 1200
+              },
+              {
+                "id": "quake",
+                "pressure": 1800
+              }
+            ]
+          }
+        ],
+        "panels": [
+          {
+            "id": "gable",
+            "length": 4,
+            "height": 2.6,
+            "horizontal": 1500,
+            "vertical": 600,
+            "sides": {
+              "left": 1500,
+              "right": 0,
+              "bottom": 0
+            },
+            "factor": 0.9,
+            "demands": [
+              {
+                "id": "wind",
+                "pressure": 900
+              }
+            ]
+          }
+        ],
+        "slender_walls": [
+          {
+            "id": "ground",
+            "masonry": "brick",
+            "height": 2.5,
+            "thickness": 0.15,
+            "eccentricities": [
+              0,
+              0.02
+            ],
+            "factor": 0.6,
+            "demands": [
+              {
+                "id": "gravity",
+                "compression": 60000
+              },
+              {
+                "id": "wind",
+                "compression": 40000,
+                "pressure": -700
+              }
+            ]
+          }
+        ],
+        "facades": [
+          {
+            "id": "church",
+            "inset": 0.02,
+            "courses": [
+              {
+                "between": [
+                  0,
+                  3.2
+                ],
+                "faces": [
+                  0,
+                  0.6
+                ],
+                "weight": 69000
+              },
+              {
+                "between": [
+                  3.2,
+                  6
+                ],
+                "faces": [
+                  0.1,
+                  0.6
+                ],
+                "weight": 50000
+              }
+            ],
+            "loads": [
+              {
+                "at": [
+                  0.15,
+                  3.2
+                ],
+                "weight": 20000
+              },
+              {
+                "at": [
+                  0.2,
+                  6
+                ],
+                "weight": 8000,
+                "inertia": 4000,
+                "push": 500
+              }
+            ],
+            "mechanisms": [
+              {
+                "id": "whole",
+                "kind": "overturning",
+                "demand": 0.08,
+                "curve": {
+                  "follow": [
+                    0.3,
+                    5
+                  ],
+                  "points": 6
+                }
+              },
+              {
+                "id": "upper",
+                "kind": "overturning",
+                "height": 3.2,
+                "demand": 0.12
+              },
+              {
+                "id": "held",
+                "kind": "bending",
+                "demand": 0.15
+              }
+            ]
+          }
+        ],
+        "concrete_design": {
+          "concretes": [
+            {
+              "id": "masonry",
+              "curve": {
+                "kind": "parabola",
+                "strength": 2500000,
+                "peak_strain": 0.002,
+                "exponent": 2
+              }
+            },
+            {
+              "id": "concrete",
+              "curve": {
+                "kind": "parabola",
+                "strength": 15000000,
+                "peak_strain": 0.002,
+                "exponent": 2
+              }
+            }
+          ],
+          "steels": [
+            {
+              "id": "bars",
+              "curve": {
+                "kind": "elastic_plastic",
+                "modulus": 200000000000,
+                "yield_stress": 420000000
+              }
+            }
+          ],
+          "sections": [
+            {
+              "id": "confined-6",
+              "concrete": "masonry",
+              "shape": {
+                "kind": "rectangle",
+                "width": 0.15,
+                "height": 6
+              },
+              "regions": [
+                {
+                  "concrete": "concrete",
+                  "shape": {
+                    "kind": "polygon",
+                    "points": [
+                      [
+                        -3,
+                        -0.075
+                      ],
+                      [
+                        -2.85,
+                        -0.075
+                      ],
+                      [
+                        -2.85,
+                        0.075
+                      ],
+                      [
+                        -3,
+                        0.075
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "concrete": "concrete",
+                  "shape": {
+                    "kind": "polygon",
+                    "points": [
+                      [
+                        2.85,
+                        -0.075
+                      ],
+                      [
+                        3,
+                        -0.075
+                      ],
+                      [
+                        3,
+                        0.075
+                      ],
+                      [
+                        2.85,
+                        0.075
+                      ]
+                    ]
+                  }
+                }
+              ],
+              "bars": [
+                {
+                  "steel": "bars",
+                  "area": 7.1e-05,
+                  "layout": {
+                    "kind": "points",
+                    "points": [
+                      [
+                        -2.965,
+                        -0.04
+                      ],
+                      [
+                        -2.965,
+                        0.04
+                      ],
+                      [
+                        -2.885,
+                        -0.04
+                      ],
+                      [
+                        -2.885,
+                        0.04
+                      ],
+                      [
+                        2.885,
+                        -0.04
+                      ],
+                      [
+                        2.885,
+                        0.04
+                      ],
+                      [
+                        2.965,
+                        -0.04
+                      ],
+                      [
+                        2.965,
+                        0.04
+                      ]
+                    ]
+                  }
+                }
+              ],
+              "strength": {
+                "crushing": 0.003,
+                "factors": [
+                  [
+                    0.002,
+                    0.7
+                  ],
+                  [
+                    0.005,
+                    0.8
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "confined-4",
+              "concrete": "masonry",
+              "shape": {
+                "kind": "rectangle",
+                "width": 0.15,
+                "height": 4
+              },
+              "regions": [
+                {
+                  "concrete": "concrete",
+                  "shape": {
+                    "kind": "polygon",
+                    "points": [
+                      [
+                        -2,
+                        -0.075
+                      ],
+                      [
+                        -1.85,
+                        -0.075
+                      ],
+                      [
+                        -1.85,
+                        0.075
+                      ],
+                      [
+                        -2,
+                        0.075
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "concrete": "concrete",
+                  "shape": {
+                    "kind": "polygon",
+                    "points": [
+                      [
+                        1.85,
+                        -0.075
+                      ],
+                      [
+                        2,
+                        -0.075
+                      ],
+                      [
+                        2,
+                        0.075
+                      ],
+                      [
+                        1.85,
+                        0.075
+                      ]
+                    ]
+                  }
+                }
+              ],
+              "bars": [
+                {
+                  "steel": "bars",
+                  "area": 7.1e-05,
+                  "layout": {
+                    "kind": "points",
+                    "points": [
+                      [
+                        -1.965,
+                        -0.04
+                      ],
+                      [
+                        -1.965,
+                        0.04
+                      ],
+                      [
+                        -1.885,
+                        -0.04
+                      ],
+                      [
+                        -1.885,
+                        0.04
+                      ],
+                      [
+                        1.885,
+                        -0.04
+                      ],
+                      [
+                        1.885,
+                        0.04
+                      ],
+                      [
+                        1.965,
+                        -0.04
+                      ],
+                      [
+                        1.965,
+                        0.04
+                      ]
+                    ]
+                  }
+                }
+              ],
+              "strength": {
+                "crushing": 0.003,
+                "factors": [
+                  [
+                    0.002,
+                    0.7
+                  ],
+                  [
+                    0.005,
+                    0.8
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

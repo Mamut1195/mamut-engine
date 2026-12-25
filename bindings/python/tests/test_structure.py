@@ -942,6 +942,40 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(base.compression.stress * 1e6, si_base.compression.stress, places=3)
         self.assertEqual(base.actions[0].action, "weight")
 
+    def test_masonry(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "masonry.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).masonry
+        same = engine.run(document).masonry
+        house, si = found.buildings[0], same.buildings[0]
+        self.assertEqual([b.building for b in found.buildings], ["house", "adobe"])
+        assert house.governing and si.governing and house.stories[0].center
+        self.assertEqual(house.governing, si.governing)
+        story = house.stories[house.governing.story]
+        wall = next(w for w in story.walls if w.wall == house.governing.wall)
+        pier = wall.piers[house.governing.pier]
+        self.assertEqual((pier.utilization, pier.mode, pier.source),
+                         (house.governing.utilization, house.governing.mode,
+                          house.governing.source))
+        self.assertEqual(pier.strength, min(pier.modes.values()))
+        plain = si.stories[0].walls[0]
+        self.assertAlmostEqual(house.stories[0].walls[0].forces[1].moment / 1e3,
+                               plain.forces[1].moment, places=4)
+        self.assertIsNone(found.buildings[1].stories[0].center)
+        infill, bare = found.infills[0], same.infills[0]
+        assert infill.frame and bare.frame and infill.worst
+        self.assertAlmostEqual(infill.width / 1e3, bare.width)
+        self.assertAlmostEqual(infill.frame.column.moments[0] / 1e3, bare.frame.column.moments[0],
+                               places=4)
+        self.assertAlmostEqual(found.arches[0].pressure * 1e6, same.arches[0].pressure, places=4)
+        self.assertEqual([p.side for p in found.panels[0].pieces], ["left", "right", "bottom"])
+        self.assertEqual(len(found.facades[0].mechanisms[0].curve), 6)
+        self.assertEqual(found.slender_walls[0].demands[1].source, "wind")
+        self.assertEqual(set(found.perforated_walls[0].demands), {"storm"})
+        self.assertIsNone(found.piers[2].worst)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

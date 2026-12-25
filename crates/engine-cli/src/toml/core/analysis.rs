@@ -20,7 +20,7 @@ use toml::Value as Toml;
 
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
-    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, POWER_LINES, GRAVITY_DAMS, RETAINING_WALLS,
+    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, POWER_LINES, GRAVITY_DAMS, MASONRY_OPTIONS, RETAINING_WALLS,
 , SILOS, TANKS};
 use super::Failure;
 
@@ -191,6 +191,7 @@ pub(super) fn from_toml(
         "tanks" => read_options(table, method, TANKS)?,
         "silos" => read_options(table, method, SILOS)?,
         "gravityDams" => read_options(table, method, GRAVITY_DAMS)?,
+        "masonry" => read_options(table, method, MASONRY_OPTIONS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -245,6 +246,7 @@ pub(super) fn from_json(
         "tanks" => check_options(analysis, TANKS)?,
         "silos" => check_options(analysis, SILOS)?,
         "gravityDams" => check_options(analysis, GRAVITY_DAMS)?,
+        "masonry" => check_options(analysis, MASONRY_OPTIONS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -284,6 +286,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "tanks" => write_options(out, analysis, TANKS),
         "silos" => write_options(out, analysis, SILOS),
         "gravityDams" => write_options(out, analysis, GRAVITY_DAMS),
+        "masonry" => write_options(out, analysis, MASONRY_OPTIONS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -311,6 +314,7 @@ fn finish(
             | "tanks"
             | "silos"
             | "gravityDams"
+            | "masonry"
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
@@ -363,6 +367,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "An analysis of tanks, silos, or dams requires an empty structural model.",
+        ));
+    }
+    if method == "masonry" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of masonry requires an empty structural model.",
         ));
     }
     Ok(MappedAnalysis { body, nonlinear })

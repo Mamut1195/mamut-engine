@@ -360,6 +360,10 @@ class GravityDamsAnalysis(TypedDict):
     method: Literal['gravityDams']
     options: InputGravity_dams
 
+class MasonryAnalysis(TypedDict):
+    method: Literal['masonry']
+    options: InputMasonry_options
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -2843,6 +2847,346 @@ class InputGravity_dams(TypedDict):
     every factor and limit: the engine knows no code."""
     dams: list[InputGravity_dam]
 
+class InputMasonry_factors(TypedDict, total=False):
+    """What multiplies the strength of each mode: 1 if the strengths are already reduced. A wall
+    needs sliding, diagonal, toe_crushing, and rocking; an infill, compression, corner, sliding,
+    and diagonal. A mode without its factor is an error."""
+    sliding: float
+    diagonal: float
+    toe_crushing: float
+    rocking: float
+    compression: float
+    corner: float
+
+class InputMasonry_materialRequired(TypedDict):
+    id: str
+
+class InputMasonry_material(InputMasonry_materialRequired, total=False):
+    """Masonry, SI. What uses it says which fields it lacks. cohesion and friction are those of its
+    bed joints, and shear_limit the largest shear stress there. interlock, twice the height of a
+    unit over its length, is for a crack in steps, of Mann and Müller. tension is the diagonal
+    strength of Turnšek and Čačovič, and shape_factor the largest shear stress over the mean, 1.5
+    unless given; shape_by_ratio takes the height over the length of each pier instead, from 1 to
+    1.5, which can be unsafe in low walls. crushing is the uniform stress of the compressed toe."""
+    unit_weight: float
+    modulus: float
+    shear_modulus: float
+    cohesion: float
+    friction: float
+    shear_limit: float
+    interlock: float
+    tension: float
+    shape_factor: float
+    shape_by_ratio: bool
+    crushing: float
+    factors: InputMasonry_factors
+
+InputMasonry_openingRequired = TypedDict("InputMasonry_openingRequired", {
+    "from": "float",
+    "to": "float",
+    "head": "float",
+})
+
+class InputMasonry_opening(InputMasonry_openingRequired, total=False):
+    """Hole from the start of the wall and from its base, m. sill is 0 unless given, as in a door."""
+    sill: float
+
+class InputMasonry_reinforcement(TypedDict, total=False):
+    """What concrete ties and bars add to a wall, or to a pier, from 0 at the start, of one with
+    openings. section, one of concrete_design, gives its bending with each compression, and takes
+    the place of toe crushing and rocking; the length of the wall goes along its local y. ties and
+    horizontal, N, add to the diagonal strength, up to limit, and dowels to the sliding one, with
+    the friction of the clamping that the vertical bars give, which the engine does not count: the
+    caller decides how much of each works."""
+    pier: int
+    section: str
+    ties: float
+    horizontal: float
+    dowels: float
+    limit: float
+
+class InputMasonry_pier_demandRequired(TypedDict):
+    id: str
+    compression: float
+
+class InputMasonry_pier_demand(InputMasonry_pier_demandRequired, total=False):
+    """compression at the top and weight of the wall, N. Without shear, N, it only gives the
+    strength."""
+    weight: float
+    shear: float
+
+class InputMasonry_pierRequired(TypedDict):
+    id: str
+    masonry: str
+    length: float
+    thickness: float
+    height: float
+    demands: list[InputMasonry_pier_demand]
+
+class InputMasonry_pier(InputMasonry_pierRequired, total=False):
+    """Rectangular wall in its plane, alone. It needs fixed, if both ends keep their rotation, or
+    shear_span, from the base to where the moment is zero, m: its height in a cantilever."""
+    fixed: bool
+    shear_span: float
+    reinforcement: InputMasonry_reinforcement
+
+class InputMasonry_wall_demandRequired(TypedDict):
+    id: str
+
+class InputMasonry_wall_demand(InputMasonry_wall_demandRequired, total=False):
+    """Shear, N, and moment, N·m, at the top of the wall, both toward its far end."""
+    shear: float
+    moment: float
+
+class InputMasonry_perforated_wallRequired(TypedDict):
+    id: str
+    masonry: str
+    length: float
+    height: float
+    thickness: float
+    openings: list[InputMasonry_opening]
+
+class InputMasonry_perforated_wall(InputMasonry_perforated_wallRequired, total=False):
+    """Wall of one story with openings, fixed at its base: stiffness, and forces of the piers between
+    them, joined by their lintels."""
+    demands: list[InputMasonry_wall_demand]
+
+class InputMasonry_story_wallRequired(TypedDict):
+    id: str
+    masonry: str
+    start: list[float]
+    end: list[float]
+    thickness: float
+
+class InputMasonry_story_wall(InputMasonry_story_wallRequired, total=False):
+    """Wall in plan, from start to end, m, as high as its story. stiffness, N/m, is that of a
+    cantilever, with its openings, unless given. dead_load and live_load are what its floor puts
+    on it, N; its own weight is added. carries names the walls of the story above that rest on it,
+    which pass their gravity and moment: the one with the same id unless given. transferred says
+    that something other than a wall takes it down."""
+    openings: list[InputMasonry_opening]
+    stiffness: float
+    dead_load: float
+    live_load: float
+    carries: list[str]
+    transferred: bool
+    reinforcement: list[InputMasonry_reinforcement]
+
+class InputMasonry_storyRequired(TypedDict):
+    height: float
+    floor_area: float
+    walls: list[InputMasonry_story_wall]
+
+class InputMasonry_story(InputMasonry_storyRequired, total=False):
+    """Floor and the walls under it. floor_area, m², is for the density of walls. extent, two
+    opposite corners, m, is where a flexible floor spreads its lateral load."""
+    extent: list[list[float]]
+
+class InputMasonry_lateralRequired(TypedDict):
+    force: list[float]
+    at: list[float]
+
+class InputMasonry_lateral(InputMasonry_lateralRequired, total=False):
+    """Lateral load of one floor only, N, and where its resultant acts, m, with the eccentricity of
+    the code. torque, N·m, from x toward y, is only for rigid floors."""
+    torque: float
+
+class InputMasonry_caseRequired(TypedDict):
+    id: str
+    dead: float
+    lateral: list[InputMasonry_lateral]
+
+class InputMasonry_case(InputMasonry_caseRequired, total=False):
+    """Factors of the gravity loads, and the lateral load of each story, already factored, from the
+    lowest up. live is needed if some wall has live_load."""
+    live: float
+
+class InputMasonry_buildingRequired(TypedDict):
+    id: str
+    floor: Literal['rigid', 'flexible']
+    stories: list[InputMasonry_story]
+    cases: list[InputMasonry_case]
+
+class InputMasonry_building(InputMasonry_buildingRequired, total=False):
+    """Whole building, with its stories from the lowest up. A rigid floor shares the load by
+    stiffness, with torsion; a flexible one, as simple beams between lines of walls, which go
+    along x or y. torsion_helps lets the torsion that opposes the direct shear of a wall reduce
+    it; it does not unless given."""
+    torsion_helps: bool
+
+class InputMasonry_strut_demand(TypedDict):
+    """Force along the diagonal, N."""
+    id: str
+    force: float
+
+class InputMasonry_frame(TypedDict):
+    """Clear lengths of the members around an infill, m. overstrength multiplies the strength of the
+    strut without factors, which is what pushes them."""
+    column_length: float
+    beam_length: float
+    overstrength: float
+
+class InputMasonry_infillRequired(TypedDict):
+    id: str
+    masonry: str
+    length: float
+    height: float
+    thickness: float
+    compression: float
+    corner: float
+    column_stiffness: float
+    beam_stiffness: float
+
+class InputMasonry_infill(InputMasonry_infillRequired, total=False):
+    """Solid infill of a frame as a diagonal strut, with its clear length and height. modulus along
+    the diagonal is that of its masonry unless given. compression is the strength along the
+    diagonal, and corner that against the frame, Pa. weight is the compression that it already
+    carries, N. It needs width, m, or width_method: mainstone, narrow, needs column_height between
+    beam axes, and contact, wide, comes from the contact lengths of Stafford Smith.
+    column_stiffness and beam_stiffness are EI in the plane, N·m²."""
+    modulus: float
+    weight: float
+    width_method: Literal['mainstone', 'contact']
+    width: float
+    column_height: float
+    frame: InputMasonry_frame
+    demands: list[InputMasonry_strut_demand]
+
+class InputMasonry_pressure(TypedDict):
+    """Pressure out of the plane, Pa."""
+    id: str
+    pressure: float
+
+class InputMasonry_archRequired(TypedDict):
+    id: str
+    masonry: str
+    span: float
+    thickness: float
+    centroid: float
+    gap: float
+    factor: float
+
+class InputMasonry_arch(InputMasonry_archRequired, total=False):
+    """Wall that arches between two supports, with the modulus and crushing of its masonry. centroid
+    is the depth of the resultant of a contact over that of the contact: 0.5 for uniform stress.
+    It needs contact, the depth of the contacts, m, or best_contact, the depth that resists most,
+    which is above some tests. gap is what closes before it touches its supports, m.
+    support_stiffness is the thrust per length that opens them 1 m, N/m²; without it they are
+    rigid. factor multiplies the pressure that it resists."""
+    contact: float
+    best_contact: bool
+    support_stiffness: float
+    demands: list[InputMasonry_pressure]
+
+class InputMasonry_sides(TypedDict, total=False):
+    """Moment that each held side resists, N·m/m, 0 where the panel only rests. One that is absent is
+    free."""
+    left: float
+    right: float
+    bottom: float
+    top: float
+
+class InputMasonry_panelRequired(TypedDict):
+    id: str
+    length: float
+    height: float
+    horizontal: float
+    vertical: float
+    sides: InputMasonry_sides
+    factor: float
+
+class InputMasonry_panel(InputMasonry_panelRequired, total=False):
+    """Panel held on one to four sides, by yield lines. horizontal is the moment inside that resists
+    horizontal spanning, with vertical cracks, and vertical, the other one, N·m/m. They must last
+    while the panel turns: the bond of plain masonry does not. factor multiplies the pressure that
+    it resists."""
+    demands: list[InputMasonry_pressure]
+
+class InputMasonry_slender_demandRequired(TypedDict):
+    id: str
+    compression: float
+
+class InputMasonry_slender_demand(InputMasonry_slender_demandRequired, total=False):
+    """Compression, N/m, and pressure, Pa, toward the side of positive eccentricities, or negative
+    toward the other."""
+    pressure: float
+
+class InputMasonry_slender_wall(TypedDict):
+    """Plain wall between two floors, per metre, with the effect of its own deflection. It takes the
+    modulus and crushing of its masonry. eccentricities are those of the compression at the bottom
+    and at the top, m. factor multiplies what it resists."""
+    id: str
+    masonry: str
+    height: float
+    thickness: float
+    eccentricities: list[float]
+    factor: float
+    demands: list[InputMasonry_slender_demand]
+
+class InputMasonry_course(TypedDict):
+    """Part of a facade: heights of its lower and upper sides, inner and outer faces, m, and weight,
+    N. It falls toward its outer face."""
+    between: list[float]
+    faces: list[float]
+    weight: float
+
+class InputMasonry_facade_loadRequired(TypedDict):
+    at: list[float]
+
+class InputMasonry_facade_load(InputMasonry_facade_loadRequired, total=False):
+    """Load on a facade at a place [across, up], m. weight goes down, N, and inertia is the part of
+    it that the earthquake also pushes, all of it unless given. push goes outward, N, and is
+    negative for a tie."""
+    weight: float
+    inertia: float
+    push: float
+
+class InputMasonry_curve(TypedDict):
+    """Points of the curve from the start to where the wall falls, following the displacement of the
+    place [across, up], m."""
+    follow: list[float]
+    points: int
+
+class InputMasonry_mechanismRequired(TypedDict):
+    id: str
+    kind: Literal['overturning', 'bending']
+
+class InputMasonry_mechanism(InputMasonry_mechanismRequired, total=False):
+    """overturning turns what is above height, the foot unless given, without anything that holds its
+    head. bending breaks the wall, held at its foot and its head, at height, or where it is
+    weakest unless given. demand is the share of the weights to compare with the multiplier that
+    starts it."""
+    height: float
+    demand: float
+    curve: InputMasonry_curve
+
+class InputMasonry_facadeRequired(TypedDict):
+    id: str
+    courses: list[InputMasonry_course]
+    inset: float
+    mechanisms: list[InputMasonry_mechanism]
+
+class InputMasonry_facade(InputMasonry_facadeRequired, total=False):
+    """Wall that overturns out of its plane as rigid blocks. inset is the depth of its hinges from
+    the face, m, half of the block that crushes there."""
+    loads: list[InputMasonry_facade_load]
+
+class InputMasonry_options(TypedDict, total=False):
+    """Experimental. Masonry without a structure: whole buildings, walls and piers in their plane,
+    infills of frames, and walls out of their plane. It needs at least one of these lists. The
+    structural model, cases, and combinations must be empty. The input gives every strength and
+    factor: the engine knows no code."""
+    masonries: list[InputMasonry_material]
+    piers: list[InputMasonry_pier]
+    perforated_walls: list[InputMasonry_perforated_wall]
+    buildings: list[InputMasonry_building]
+    infills: list[InputMasonry_infill]
+    arches: list[InputMasonry_arch]
+    panels: list[InputMasonry_panel]
+    slender_walls: list[InputMasonry_slender_wall]
+    facades: list[InputMasonry_facade]
+    concrete_design: InputRetaining_design
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -2866,12 +3210,13 @@ class ModelDocument(ModelDocumentRequired, total=False):
     ANL-006.md stays unsigned and the Timoshenko-Gere page stays unknown; it requires the same
     opt-in, and so do timeHistory, pDeltaCombinations concreteSections, which checks sections
     without a structure, retainingWalls, which checks walls and their ground without one, and
-    tanks, silos, and gravityDams, also without one, and connections, which checks pieces of steel
-    connections without one, and cableNetwork and powerLines, which have their own nodes and
-    towers. One analysis per run; explicit dynamic options. Nodal masses or a mass source from
-    loads, without implicit summation; no suction tolerance (#86). Optional extensions: Winkler,
-    releases, springs, uniaxial laws, nonlinearStatic, soilProfile and consolidation1d.
-    Geotechnics: units with explicit prefixes kPa and kN/m³."""
+    masonry, which checks masonry without one, and tanks, silos, and gravityDams, also without
+    one, and connections, which checks pieces of steel connections without one, and cableNetwork
+    and powerLines, which have their own nodes and towers. One analysis per run; explicit dynamic
+    options. Nodal masses or a mass source from loads, without implicit summation; no suction
+    tolerance (#86). Optional extensions: Winkler, releases, springs, uniaxial laws,
+    nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with explicit prefixes
+    kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
 
@@ -2881,9 +3226,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -5022,11 +5367,295 @@ class ResultGravity_dam(TypedDict):
     governs: ResultGravity_dam_governs
     sections: list[ResultDam_section]
 
+class ResultMasonry_modesRequired(TypedDict):
+    sliding: float
+    diagonal: float
+
+class ResultMasonry_modes(ResultMasonry_modesRequired, total=False):
+    """Shear of each mode with its factor, N. flexure takes the place of toe_crushing and rocking in
+    a wall with a section."""
+    toe_crushing: float
+    rocking: float
+    flexure: float
+
+ResultMasonry_worstRequired = TypedDict("ResultMasonry_worstRequired", {
+    "from": "str",
+})
+
+class ResultMasonry_worst(ResultMasonry_worstRequired, total=False):
+    """Demand that asks most, and its mode where there are several. utilization is demand over
+    strength; without it, nothing resists."""
+    mode: str
+    utilization: float
+
+class ResultMasonry_pier_demandRequired(TypedDict):
+    id: str
+    modes: ResultMasonry_modes
+    mode: Literal['sliding', 'diagonal', 'toe_crushing', 'rocking', 'flexure']
+    strength: float
+
+class ResultMasonry_pier_demand(ResultMasonry_pier_demandRequired, total=False):
+    """strength is that of the mode that governs, N, and cracking, in a wall with ties or bars, the
+    shear that cracks its masonry along the diagonal, without factor. With a strength of 0 there
+    is no utilization."""
+    cracking: float
+    utilization: float
+
+class ResultMasonry_pierRequired(TypedDict):
+    pier: str
+    demands: list[ResultMasonry_pier_demand]
+
+class ResultMasonry_pier(ResultMasonry_pierRequired, total=False):
+    """Wall alone, with its demands in the order given."""
+    worst: ResultMasonry_worst
+
+class ResultMasonry_pier_size(TypedDict):
+    """Pier: its middle along the wall, its length, and the heights between which it bends, m."""
+    center: float
+    length: float
+    between: list[float]
+
+class ResultMasonry_pier_forces(TypedDict):
+    """Shear, N, compression that the lateral load adds, N, negative if it lifts, and moments at the
+    lower and the upper end, N·m, positive when each bends the pier as a fixed end does."""
+    shear: float
+    compression: float
+    moments: list[float]
+
+class ResultMasonry_wall_demand(TypedDict):
+    id: str
+    piers: list[ResultMasonry_pier_forces]
+
+class ResultMasonry_perforated_wall(TypedDict):
+    """Stiffness of the wall and of the same one without openings, N/m, and its piers from the start."""
+    wall: str
+    stiffness: float
+    solid_stiffness: float
+    piers: list[ResultMasonry_pier_size]
+    demands: list[ResultMasonry_wall_demand]
+
+class ResultMasonry_wall_forces(TypedDict):
+    """Wall in one case, from its start to its end. shear, N, is what is compared: direct, from the
+    displacement of the floor, plus torsion, unless torsion opposes it and does not help. moment
+    is at its base and moment_above what the walls above leave at its top, N·m. compression is
+    that of gravity at its base and at its top, N."""
+    case: str
+    direct: float
+    torsion: float
+    shear: float
+    moment: float
+    moment_above: float
+    compression: list[float]
+
+ResultMasonry_building_pierRequired = TypedDict("ResultMasonry_building_pierRequired", {
+    "from": "str",
+    "length": "float",
+    "between": "list[float]",
+    "shear": "float",
+    "compression": "list[float]",
+    "moments": "list[float]",
+    "modes": "ResultMasonry_modes",
+    "mode": "Literal['sliding', 'diagonal', 'toe_crushing', 'rocking', 'flexure']",
+    "strength": "float",
+})
+
+class ResultMasonry_building_pier(ResultMasonry_building_pierRequired, total=False):
+    """Pier of a wall in the case, and with the direction of the load, where it is worst. A solid
+    wall has one. compression is at its base and at its top, N, negative if it is lifted. Without
+    utilization, nothing resists."""
+    cracking: float
+    utilization: float
+
+class ResultMasonry_building_wall(TypedDict):
+    """Wall of a story, with its stiffness, N/m."""
+    wall: str
+    stiffness: float
+    forces: list[ResultMasonry_wall_forces]
+    piers: list[ResultMasonry_building_pier]
+
+class ResultMasonry_story_caseRequired(TypedDict):
+    case: str
+    force: list[float]
+
+class ResultMasonry_story_case(ResultMasonry_story_caseRequired, total=False):
+    """Load of this floor and of those above, N. A rigid floor also gives the torque about its center
+    of stiffness, N·m, and its displacement there, m, and turn, rad, relative to the floor below."""
+    torque: float
+    displacement: list[float]
+    turn: float
+
+ResultMasonry_governingRequired = TypedDict("ResultMasonry_governingRequired", {
+    "wall": "str",
+    "pier": "int",
+    "from": "str",
+    "mode": "Literal['sliding', 'diagonal', 'toe_crushing', 'rocking', 'flexure']",
+})
+
+class ResultMasonry_governing(ResultMasonry_governingRequired, total=False):
+    """Pier that asks most, from 0 at the start of its wall. In a building, story, from 0 at the
+    lowest, says where. Without utilization, nothing resists."""
+    utilization: float
+    story: int
+
+class ResultMasonry_storyRequired(TypedDict):
+    density: list[float]
+    cases: list[ResultMasonry_story_case]
+    walls: list[ResultMasonry_building_wall]
+
+class ResultMasonry_story(ResultMasonry_storyRequired, total=False):
+    """density is the area of the piers over that of the floor, along x and along y. A rigid floor
+    has the center of stiffness, m, and the torque that turns it 1 rad, N·m."""
+    center: list[float]
+    torsional_stiffness: float
+    governing: ResultMasonry_governing
+
+class ResultMasonry_buildingRequired(TypedDict):
+    building: str
+    stories: list[ResultMasonry_story]
+
+class ResultMasonry_building(ResultMasonry_buildingRequired, total=False):
+    """Building with its stories from the lowest up."""
+    governing: ResultMasonry_governing
+
+class ResultMasonry_strut_modesRequired(TypedDict):
+    compression: float
+    corner: float
+    diagonal: float
+
+class ResultMasonry_strut_modes(ResultMasonry_strut_modesRequired, total=False):
+    """Force along the diagonal at which each mode comes, with its factor, N. Without sliding,
+    friction alone holds it."""
+    sliding: float
+
+class ResultMasonry_end_forces(TypedDict):
+    """Shear, N, and moment, N·m, at the end next to the strut and at the other one, to add to those
+    of the frame."""
+    shears: list[float]
+    moments: list[float]
+
+class ResultMasonry_infill_frame(TypedDict):
+    """What the strut does to the frame with force along it, N: seats are the lengths of column and
+    beam that it pushes, m."""
+    force: float
+    seats: list[float]
+    column: ResultMasonry_end_forces
+    beam: ResultMasonry_end_forces
+
+class ResultMasonry_infillRequired(TypedDict):
+    infill: str
+    diagonal: float
+    width: float
+    contact: list[float]
+    lateral_stiffness: float
+    modes: ResultMasonry_strut_modes
+    mode: Literal['compression', 'corner', 'sliding', 'diagonal']
+    strength: float
+
+class ResultMasonry_infill(ResultMasonry_infillRequired, total=False):
+    """Strut of an infill: its length and width, the contact with column and beam, m, the horizontal
+    force that moves the top 1 m, N/m, and its strength along the diagonal, N."""
+    frame: ResultMasonry_infill_frame
+    worst: ResultMasonry_worst
+
+class ResultMasonry_archRequired(TypedDict):
+    arch: str
+    pressure: float
+    thrust: float
+    contact: float
+    deflection: float
+    snaps: bool
+
+class ResultMasonry_arch(ResultMasonry_archRequired, total=False):
+    """pressure is what it resists, Pa, with its factor. thrust, N/m, is what its supports must
+    resist, without it. contact and deflection, m, are those of that state; snaps says that it
+    snaps through before its contacts crush."""
+    worst: ResultMasonry_worst
+
+class ResultMasonry_piece(TypedDict):
+    """Part of a panel that turns about a side, with its corners from the lower left one of the
+    panel, m."""
+    side: Literal['left', 'right', 'bottom', 'top']
+    corners: list[list[float]]
+
+class ResultMasonry_panelRequired(TypedDict):
+    panel: str
+    pressure: float
+    pieces: list[ResultMasonry_piece]
+
+class ResultMasonry_panel(ResultMasonry_panelRequired, total=False):
+    """pressure is what it resists, Pa, with its factor; the yield lines are between its pieces."""
+    worst: ResultMasonry_worst
+
+class ResultMasonry_slender_state(TypedDict):
+    """Largest eccentricity of the bent wall, m, its height, m, and the largest stress, Pa."""
+    eccentricity: float
+    at: float
+    stress: float
+
+class ResultMasonry_slender_demandRequired(TypedDict):
+    id: str
+    mode: Literal['compression', 'pressure']
+
+class ResultMasonry_slender_demand(ResultMasonry_slender_demandRequired, total=False):
+    """state is that of the bent wall; without it there is no equilibrium. pressure is the largest
+    one that it resists with its compression, Pa, with the factor, if the demand has any. mode
+    says which of them asks more."""
+    state: ResultMasonry_slender_state
+    pressure: float
+    utilization: float
+
+class ResultMasonry_slender_wallRequired(TypedDict):
+    wall: str
+    compression: float
+    demands: list[ResultMasonry_slender_demand]
+
+class ResultMasonry_slender_wall(ResultMasonry_slender_wallRequired, total=False):
+    """compression is the largest one without pressure, N/m, with the factor."""
+    worst: ResultMasonry_worst
+
+class ResultMasonry_curve_point(TypedDict):
+    """Turn of the lower block, rad, displacement of the place followed, m, and share of the weights
+    in balance there."""
+    turn: float
+    displacement: float
+    multiplier: float
+
+class ResultMasonry_mechanismRequired(TypedDict):
+    id: str
+    height: float
+    multiplier: float
+    mass_share: float
+
+class ResultMasonry_mechanism(ResultMasonry_mechanismRequired, total=False):
+    """height of its hinge, m. multiplier is the share of the weights that starts it, and the
+    acceleration is multiplier times gravity over mass_share. Zero or less, the wall falls without
+    earthquake and has no utilization."""
+    curve: list[ResultMasonry_curve_point]
+    utilization: float
+
+class ResultMasonry_facadeRequired(TypedDict):
+    facade: str
+    mechanisms: list[ResultMasonry_mechanism]
+
+class ResultMasonry_facade(ResultMasonry_facadeRequired, total=False):
+    worst: ResultMasonry_worst
+
+class ResultMasonry_results(TypedDict, total=False):
+    """Results of masonry, each list in the order given."""
+    piers: list[ResultMasonry_pier]
+    perforated_walls: list[ResultMasonry_perforated_wall]
+    buildings: list[ResultMasonry_building]
+    infills: list[ResultMasonry_infill]
+    arches: list[ResultMasonry_arch]
+    panels: list[ResultMasonry_panel]
+    slender_walls: list[ResultMasonry_slender_wall]
+    facades: list[ResultMasonry_facade]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -5092,6 +5721,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     elevated_tanks: list[ResultElevated_tank]
     silos: list[ResultSilo]
     gravity_dams: list[ResultGravity_dam]
+    masonry: ResultMasonry_results
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

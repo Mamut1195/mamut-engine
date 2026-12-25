@@ -125,6 +125,7 @@ La consulta local durante esta tarea informa:
 | `tanks` | **Experimental** |
 | `silos` | **Experimental** |
 | `gravityDams` | **Experimental** |
+| `masonry` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

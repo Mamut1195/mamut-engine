@@ -53,6 +53,10 @@ pub(crate) enum Analysis {
     GravityDams {
         options: Object<crate::gravity_dams::Options>,
     },
+    #[serde(rename = "masonry")]
+    Masonry {
+        options: Object<crate::masonry::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -82,6 +86,7 @@ impl Analysis {
             Self::Tanks { .. } => "tanks",
             Self::Silos { .. } => "silos",
             Self::GravityDams { .. } => "gravityDams",
+            Self::Masonry { .. } => "masonry",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

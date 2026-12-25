@@ -378,6 +378,7 @@ fn result_rows(e: &Execution) -> usize {
         Some(Analysis::Tanks { options }) => options.0.rows(),
         Some(Analysis::Silos { options }) => options.0.rows(),
         Some(Analysis::GravityDams { options }) => options.0.rows(),
+        Some(Analysis::Masonry { options }) => options.0.rows(),
         // The lateral case has no members; the second one has everything.
         Some(Analysis::PDelta { .. }) => nodes + case,
         Some(Analysis::PDeltaCombinations { .. }) => {

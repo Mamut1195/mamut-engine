@@ -15,6 +15,9 @@ pub use hydro::{
     TankWall, TankWallCase, TankWave,
 };
 
+mod masonry;
+pub use masonry::*;
+
 /// Complete results of an analysis, in the units of the structure. Lists that the method
 /// does not produce are empty.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -124,6 +127,9 @@ pub struct Results {
     /// Dams of `gravityDams`, in the order given.
     #[serde(default)]
     pub gravity_dams: Vec<GravityDam>,
+    /// What `masonry` found.
+    #[serde(default)]
+    pub masonry: Option<MasonryResults>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -2847,6 +2853,9 @@ impl Results {
         }
         for strap in &mut self.concrete_straps {
             scale.concrete_strap(strap);
+        }
+        if let Some(masonry) = &mut self.masonry {
+            masonry.scale(&scale);
         }
         for wall in &mut self.retaining_walls {
             scale.retaining_wall(wall);

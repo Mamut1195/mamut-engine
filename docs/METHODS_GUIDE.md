@@ -1597,6 +1597,111 @@ earthquake, factor the weight and the water.
 [Example](../crates/engine-api/fixtures/input/valid/gravity-dams.json). Derivation and limits:
 [ENG-HYD-001](../provenance/ENG-HYD-001.md).
 
+### Masonry walls and buildings
+
+`masonry` checks masonry without a structure: the model, cases, and combinations must be empty. It
+takes one or more of these lists, each independent of the others:
+
+| List | What it gives |
+| --- | --- |
+| `buildings` | Lateral load shared among the walls of every story, and each wall against its modes of failure. |
+| `piers` | Shear that a wall alone resists, by mode. |
+| `perforated_walls` | Stiffness of a wall with openings, and the forces of its piers. |
+| `infills` | Diagonal strut of an infill, its strength, and what it does to the frame. |
+| `arches`, `panels`, `slender_walls` | Pressure or compression that a wall resists out of its plane. |
+| `facades` | Share of its weight that overturns a wall, and its curve up to the fall. |
+
+A house of one story, in TOML:
+
+```toml
+[options]
+allow_experimental = true
+[analysis]
+method = "masonry"
+[[analysis.masonries]]
+id = "brick"
+unit_weight = 18e3
+modulus = 2e9
+shear_modulus = 0.8e9
+cohesion = 0.2e6
+friction = 0.4
+tension = 0.15e6
+crushing = 2.5e6
+factors = { sliding = 0.6, diagonal = 0.7, toe_crushing = 0.8, rocking = 0.9 }
+[[analysis.buildings]]
+id = "house"
+floor = "rigid"
+[[analysis.buildings.stories]]
+height = 2.5
+floor_area = 48
+[[analysis.buildings.stories.walls]]
+id = "west"
+masonry = "brick"
+start = [0, 0]
+end = [0, 6]
+thickness = 0.15
+dead_load = 30e3
+[[analysis.buildings.stories.walls]]
+id = "east"
+masonry = "brick"
+start = [8, 0]
+end = [8, 6]
+thickness = 0.15
+dead_load = 30e3
+openings = [{ from = 1.5, to = 2.7, sill = 0.9, head = 2.1 }]
+[[analysis.buildings.stories.walls]]
+id = "south"
+masonry = "brick"
+start = [0, 0]
+end = [8, 0]
+thickness = 0.15
+[[analysis.buildings.cases]]
+id = "quake"
+dead = 0.9
+lateral = [{ force = [0, 35e3], at = [4.4, 3] }]
+```
+
+**Masonry.** `masonries` has the materials, and the other lists name them. Each use asks for the
+fields that it needs, and for a factor for each mode: write 1 if the strengths are already reduced.
+
+**Buildings.** Stories go from the lowest up, and so does `lateral`, with the load of each floor only.
+A `rigid` floor shares it by stiffness, with torsion about the center of stiffness; `at` includes the
+eccentricity of the code, so each sign is one case. A `flexible` one works as simple beams between lines
+of walls, and spreads the load over `extent` with its resultant at `at`. Between both, run the two: they
+are the usual bounds. The stiffness of a wall is that of a cantilever, with bending, shear, and its
+openings, unless `stiffness` gives it.
+
+Gravity and moments go down through the walls that continue: the one with the same `id` in the story
+above, or those that `carries` names. A wall that no other one carries is an error, unless
+`transferred` says that something else takes it. The torsion that opposes the direct shear of a wall is
+left out, unless `torsion_helps`.
+
+Each pier is compared with the lateral load in both directions, because a load that lifts one end
+presses the other. `utilization` is the shear over the least of the modes: `sliding`, `diagonal`,
+`toe_crushing`, and `rocking`. Without it, nothing resists. `governing` says which pier, case, and mode
+ask most in each story and in the building, and `density` is the area of the piers over that of the
+floor. Gravity alone and bending out of the plane are not compared there: use `slender_walls`.
+
+**Ties and bars.** `reinforcement` adds what the caller decides that ties, horizontal bars, and dowels
+give. The engine does not count how vertical bars clamp a joint that slides: put that friction in
+`dowels`, or sliding will govern too soon. Its `section` is one of `concrete_design`, as in 7.4: masonry is the concrete of the outline, each
+tie a region, the length goes along local y, and the thickness along z. Its bending then takes the place
+of `toe_crushing` and `rocking`, with the compression of each case. A wall with openings names the
+`pier`, from 0 at its start.
+
+**Infills.** `mainstone` gives a narrow strut and `contact` a wide one: the first lets the frame move
+more, and the second attracts more load, so neither is safe for everything. `frame` gives the shear and
+moment that the strut adds to the column and the beam at its strength without factors, times
+`overstrength`.
+
+**Out of the plane.** An arch needs supports that take its thrust. `best_contact` is an upper bound that
+some tests did not reach; `contact` gives the depth. The moments of a panel must last while it turns, and
+the bond of plain masonry does not. In a facade, `overturning` is for a wall free at its head, about any
+height, and `bending` for one held there.
+
+[Example](../crates/engine-api/fixtures/input/valid/masonry.json). Derivation, tests, and limits:
+[ENG-MPO-001](../provenance/ENG-MPO-001.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require
