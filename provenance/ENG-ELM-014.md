@@ -17,8 +17,11 @@
 | R. Pfefferkorn y P. Betsch, KIT, <https://publikationen.bibliothek.kit.edu/1000096665/149669630>, y la tesis de Pfefferkorn, <https://library.oapen.org/bitstream/id/d7e076ab-8e9d-4310-a1b1-53b0fc17ab9a/eas-elements-for-solid-mechanics-mesh-distortion-insensitive-and-hourglassing-free-formulations-with-increased-robustness.pdf>, leídos por extractos | Que los modos de Wilson son un caso de deformación mejorada, y la condición de la prueba de parcela. |
 | Guía de ESRD de los ensayos NAFEMS, <https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf>, y las páginas de Feel++ <http://docs.feelpp.org/toolboxes/latest/csm/NAFEMS-le1/index.html>, por extractos | Datos y objetivo de LE1. |
 | Altair, <https://help.altair.com/2022/hwsolvers/os/topics/solvers/os/cantilevered_tapered_membrane_fv32_r.htm>, por extracto | Material y frecuencias objetivo de FV32. Las dimensiones (10 m, 5 m, 1 m) son conocimiento general. |
+| Manual de Itasca, <http://docs.itascacg.com/pfc700/flac3d/zone/test3d/Fluid/FreeSurfaceSteadyStateFluidFlow/freesurfacesteadystatefluidflow.html>, por extracto | Que el caudal de Dupuit es exacto en la presa rectangular (Charny). |
+| arXiv 2601.19357, <https://arxiv.org/html/2601.19357>, por extracto | Salida de la superficie libre a 0,6624 m en la presa de 0,5 × 1 m con 0,5 m aguas abajo. |
+| Tutorial de DIANA de T4, <https://tutorials.dianafea.com/2DHeatTransferConvection.pdf>, y <https://badgermecx.com/software/benchmarks>, por extractos | Datos y objetivo de T4 (18,3 °C; 18,254 °C con malla fina) y objetivo de T3 (36,60 °C). Los datos de T3 son conocimiento general. |
 
-Son conocimiento general, sin leer su fuente: las funciones de forma, Gauss, Lamé, Kirsch, la membrana de Cook y su referencia 23,96, la masa diagonal proporcional a la consistente y la recuperación por parches de Zienkiewicz y Zhu. Lamé y Kirsch se comprueban solos: la prueba converge a ellos.
+Son conocimiento general, sin leer su fuente: las funciones de forma, Gauss, Lamé, Kirsch, la membrana de Cook y su referencia 23,96, la masa diagonal proporcional a la consistente y la recuperación por parches de Zienkiewicz y Zhu. También la presión extendida de Brezis, Kinderlehrer y Stampacchia, la parábola de Kozeny, Thiem, la madurez de Arrhenius y el esquema SDIRK2. Las soluciones exactas se comprueban solas: las pruebas convergen a ellas.
 
 ## 1. Elementos planos
 
@@ -51,3 +54,27 @@ Si un paso no converge se parte por la mitad. No llegar al final es un resultado
 - LE1 (92,7 MPa) con 12×18: 88,6, 93,2, 93,3 y 93,4 MPa.
 - FV32 con 12×6 elementos de 8 nudos: 44,63, 130,06, 162,70, 246,15, 380,23 y 391,46 Hz, frente a 44,623, 130,03, 162,70, 246,05, 379,90 y 391,44.
 - Fuerza y momento de cargas a mano, dilatación libre e impedida, material ortótropo girado 30°, y terreno con agua y tensión inicial en equilibrio.
+
+## 4. Filtración y calor
+
+Comparten `div(k·grad v) + fuente = capacidad·dv/dt` y las funciones de forma del sólido. La conductividad es un tensor simétrico cualquiera.
+
+**Superficie libre.** Se probó primero bajar la conductividad donde la presión es negativa: el caudal salía a 0,4 %, pero la iteración tardaba cientos de vueltas o no acababa, y había que abrir y cerrar nudos de salida. Se cambió por la presión extendida: `v = −k(grad p/γw + H(p)·vertical)`, con `H` de 0 a 1. La matriz es constante y se factoriza una vez, el terreno seco queda con presión nula y, con presión nula en toda la cara de salida, el principio del máximo impide que entre agua por ella: no hay nudos que conmutar. Newton acaba en pocas iteraciones.
+
+`H` sube entre cero y media altura del elemento. En reposo la presión decae sobre el nivel como `exp(−z/δ)`, y la cantidad de agua es correcta si la superficie se dibuja en `δ/e`; así se hace. A menos de un elemento de la cara de salida esa lectura queda baja.
+
+El caudal de una presa rectangular sale exacto en cualquier malla: `x/L` está en el espacio de elementos y el término vertical no trabaja con él, así que el caudal discreto es la diferencia de `∫p dy` entre las dos caras.
+
+**Calor en el tiempo.** SDIRK2 con γ = 1 − 1/√2: segundo orden, y amortigua lo que el paso no resuelve. El calor de hidratación entra como diferencia de una curva acumulada, con las mismas fórmulas que el calor almacenado; por eso no se pierde ni sobra calor con ningún paso. La edad puede seguir a la temperatura con Arrhenius; la curva y la energía de activación las da quien llama.
+
+**Hacia el sólido.** `Flow::pore_pressure` y las temperaturas nodales son las entradas de `SolidLoads`. La succión no se pasa: daría una resistencia que la lluvia quita.
+
+## 5. Comprobaciones de filtración y calor
+
+- Presa rectangular de 9 × 6 m y de 0,5 × 1 m: caudal de Dupuit a 1e-14; lo que entra sale. Superficie a 0,03 m de la salida de la segunda: 0,697 m, y salida publicada a 0,6624 m.
+- Dren de Kozeny con la superficie cortando los elementos: caudal a 0,5 % y superficie a 0,11 m con elementos de hasta 0,8 m; con la mitad de tamaño, 0,17 % y 0,055 m.
+- Pozo de Thiem a 0,2 %, capas a 30° a mano, y columna con flujo ascendente: tensión efectiva media de cada elemento a 0,1 % de γ·1 m.
+- Muro con fuente contra su serie de Fourier: 0,1 %, y orden 2 en el tiempo.
+- T3: 36,60 °C a 0,02. T4: 18,25 °C a 0,1.
+- Hidratación sin pérdidas: el calor de la curva a 1e-7 K con cualquier paso. Con madurez, contra la ecuación diferencial integrada aparte.
+- Tubo con temperatura logarítmica, tensiones termoelásticas exactas: 0,2 %.

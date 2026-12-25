@@ -7,6 +7,8 @@
 //!   orthotropic.
 //! - [`Mesh`] and [`SolidProblem`] assemble a body, find its equilibrium in stages, its
 //!   vibration modes, and smooth stresses with an estimate of their error.
+//! - [`seepage`] and [`heat`] solve the head of the water and the temperature on the same
+//!   meshes; their pore pressure and temperature change load the solid.
 //!
 //! SI units. Tension is positive in stresses; pressures, of pores and on faces, are positive
 //! in compression. Components go `[xx, yy, zz, xy, yz, zx]` with engineering shear strains,
@@ -53,6 +55,7 @@ mod mesh;
 mod problem;
 mod quadrature;
 mod recovery;
+mod scalar;
 mod system;
 mod voigt;
 
@@ -68,6 +71,7 @@ pub use problem::{
     Advance, NewtonSettings, SolidLoads, SolidModes, SolidProblem, SolidState, Support,
 };
 pub use recovery::SmoothStress;
+pub use scalar::{heat, seepage, Conductivity, FlowPoint};
 pub use voigt::{Tangent, Voigt};
 
 use engine_core::{EResult, EngineError, Real};
