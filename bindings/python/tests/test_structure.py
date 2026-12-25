@@ -802,7 +802,7 @@ class ConcreteDesign(unittest.TestCase):
         strap, = found.concrete_straps
         assert strap.strength and strap.plain
         self.assertEqual((strap.strap, strap.section, strap.unstable), ("tie", "strap", []))
-        self.assertLess(strap.strength.utilization, 1.0)
+        self.assertLess(strap.strength.value, 1.0)
         self.assertEqual(strap.strength.source, "dead+quake")
 
     def test_retaining_walls(self):

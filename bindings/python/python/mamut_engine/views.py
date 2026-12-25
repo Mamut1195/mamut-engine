@@ -17,7 +17,8 @@ from .units import Quantity, Units
 
 _D = TypeVar("_D")
 _B = TypeVar("_B", ResultMember, ResultStrip)
-_C = TypeVar("_C", ResultConcrete_member, ResultConcrete_strip, ResultConcrete_wall)
+_C = TypeVar("_C", ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strip,
+             ResultConcrete_wall)
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 _MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
 _ACCELERATION: tuple[Quantity, ...] = ("acceleration",) * 3 + ("angle",) * 3

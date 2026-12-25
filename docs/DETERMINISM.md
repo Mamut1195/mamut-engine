@@ -515,7 +515,7 @@ native/wasm and debug/release:
 | concrete-trusses | `66dc768d61746d95b7affdae03f31ae29747c2b75a8ab0dc1f33ee9a9f1ec32f` |
 | concrete-slabs | `60e52976d52f8fdb5755f767a10ec3e9f28dd10801617807710cb0548db61019` |
 | foundations | `99d2ac02d115588a132e8460fc69c070e62f3a38f2f258e6b2ea4cf73bbd8c3f` |
-| combined-foundations | `acb12b445a026f9f1fb4b5859ff0ad0c8cb5703a822b0c031a1a8363a7838739` |
+| combined-foundations | `ee3c9267a11dbcdc315a9249f47bf18035ed1082bb427d5f03e9ab88990383a7` |
 | retaining-walls | `dfcecf0a1df77c9e04c2d5707d67b3419b723035145039e5ceb94efb4fe943ca` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |

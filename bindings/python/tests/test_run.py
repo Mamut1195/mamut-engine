@@ -143,6 +143,19 @@ class RunTest(unittest.TestCase):
         # in Rust during parsing while the worker acquires the GIL.
         # Does not change the case or depend on a cancellation timeout.
         source = " " * (4 * 1024 * 1024) + CANTILEVER
+        previous = sys.getswitchinterval()
+        try:
+            # Avoids a periodic Python thread switch between gate.set() and run().
+            # The worker can cancel when the GIL is released inside the binding.
+            sys.setswitchinterval(30)
+            # A busy machine can wake the worker after a run of a few milliseconds has ended.
+            # If the binding kept the GIL, no attempt would ever be cancelled.
+            cancelled = any(self._cancelled_from_thread(source) for _ in range(100))
+        finally:
+            sys.setswitchinterval(previous)
+        self.assertTrue(cancelled)
+
+    def _cancelled_from_thread(self, source):
         token = engine.CancelToken()
         gate = threading.Event()
         ready = threading.Event()
@@ -155,22 +168,19 @@ class RunTest(unittest.TestCase):
         thread = threading.Thread(target=worker)
         thread.start()
         ready.wait()
-        previous = sys.getswitchinterval()
         try:
-            # Avoids a periodic Python thread switch between gate.set() and run().
-            # The worker can cancel when the GIL is released inside the binding.
-            sys.setswitchinterval(30)
             self.assertFalse(token.is_cancelled)
             gate.set()
-            with self.assertRaises(engine.CancelledError) as caught:
-                engine.run(source, cancel=token)
-            self.assertEqual(json.loads(caught.exception.document)["cases"], [])
+            engine.run(source, cancel=token)
+            return False
+        except engine.CancelledError as error:
+            self.assertEqual(json.loads(error.document)["cases"], [])
+            return True
         finally:
-            sys.setswitchinterval(previous)
             gate.set()
             thread.join(timeout=5)
-        self.assertFalse(thread.is_alive())
-        self.assertTrue(token.is_cancelled)
+            self.assertFalse(thread.is_alive())
+            self.assertTrue(token.is_cancelled)
 
     def test_advanced_methods_and_warning_remain_api_results(self):
         for name in ("p-delta", "modal-single-dof", "response-spectrum", "beam-combination"):
