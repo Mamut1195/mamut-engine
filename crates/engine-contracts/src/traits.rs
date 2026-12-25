@@ -226,6 +226,11 @@ pub trait Element: Send + Sync {
         loads: &[MemberLoad],
         stations: &[Real],
     ) -> EResult<ElementOutput>;
+    /// Whether the tangent is the symmetric part of the derivative of the force, or leaves out
+    /// some of it, so that Newton alone converges by a constant factor.
+    fn symmetrized(&self) -> bool {
+        false
+    }
     /// State of the plastic hinges of the element; empty if it has none.
     fn hinge_states(
         &self,

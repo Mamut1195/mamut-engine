@@ -82,7 +82,7 @@ impl Modes {
     }
 }
 
-pub(super) fn dot(a: &[Real], b: &[Real]) -> Real {
+pub(crate) fn dot(a: &[Real], b: &[Real]) -> Real {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 

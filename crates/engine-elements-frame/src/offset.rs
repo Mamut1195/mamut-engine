@@ -302,6 +302,10 @@ impl Element for RigidOffsets {
         self.inner
             .recover(&ctx, &self.at_ends(u_e)?, committed, loads, stations)
     }
+    fn symmetrized(&self) -> bool {
+        self.inner.symmetrized()
+    }
+
     fn hinge_states(
         &self,
         ctx: &ElementCtx<'_>,

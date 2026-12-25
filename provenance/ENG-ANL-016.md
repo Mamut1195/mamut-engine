@@ -24,6 +24,8 @@ El residuo se reduce con la traspuesta de las restricciones: las fuerzas de un n
 
 Con plasticidad perfecta la fuerza lateral deja de crecer y la tangente es singular, aunque con el desplazamiento impuesto la solución existe. Solo entonces se suma a la tangente un resorte `k` en el GDL de control y al residuo su tirón `k·(objetivo − u_c)`. Con `δu_c = objetivo − u_c` los dos términos se anulan, así que la corrección es la misma y el sistema es regular. `k` es el propio término diagonal.
 
+Una rótula cambia de momento con el axil, pero su giro no cambia el axil: la tangente exacta no es simétrica. Repartir ese término entre los dos lados inventaba axiles, y un edificio de 255 barras se paraba a 0,10 m con 15 iteraciones por paso. Ahora se deja fuera (`ENG-ELM-017`) y se corrige con lo que hizo el desequilibrio en las últimas iteraciones (`ENG-ANL-017`, sección 3). El mismo edificio llega a los 0,50 m pedidos con 2 a 5 iteraciones. Solo se aplica si algún elemento lo necesita, así que los demás resultados no cambian.
+
 ## 3. Repartos
 
 - `uniform`: `M·r`. `modal`: `M·φ` del modo con las rigideces en reposo; se divide entre `rᵀMφ`, para que la resultante según la dirección sea 1 N. Con masas excéntricas o pisos que giran lleva su torsión.
@@ -42,6 +44,7 @@ Con `F = Mφ` y `φ = 1` en el control: `m* = φᵀMr`, `Γ = m*/φᵀMφ`, `d* 
 
 - Edificio excéntrico de tres pisos, en régimen elástico: MPA igual a `responseSpectrum` con CQC, a 1e-5 en desplazamientos, reacciones, esfuerzos y derivas. Con dos pisos y muro de láminas, con X − 0,3Y y en los dos sentidos: igual a `linearStatic`, a 1e-8.
 - Piso sobre columnas con rótulas: `Σ2M/h` a 1e-6 sin excentricidad de resistencia; con ella, entre las dos cotas, con giro del signo debido y equilibrio de fuerza y torsión a 1e-5.
+- Torre de cuatro pisos con rótulas en las vigas y en la base, con el momento de la base lineal en el axil: el mecanismo a mano, `Σ2M_viga + Σ(M₀ + c·N)` entre el brazo de las fuerzas, a 1e-7, en los dos sentidos y con ocho iteraciones por paso como mucho.
 - Dos pórticos de fibras iguales bajo un piso rígido contra el mismo pórtico plano, con ida y vuelta: 2e-3 de la fuerza máxima, por el distinto reparto de fibras en z.
 - N2 a mano en un voladizo elastoplástico, a los dos lados del periodo de esquina y en dos sistemas de unidades: 1e-5. Curvas bilineales y coeficientes a mano: 1e-12 y 1e-9.
 

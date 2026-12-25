@@ -30,6 +30,10 @@ Con los momentos de prueba elásticos, cada `m` sale de `m + γ·g·m^(n−1) = 
 
 La rótula necesita una rigidez elástica en serie, diez veces `6EI/L` o la mayor bajada de su curva. Ese giro elástico se resta de forma exacta en las ecuaciones de la barra, así que la rótula no añade flexibilidad: antes de plastificar la barra es la elástica.
 
+La tangente de la barra lleva entre axil y giros solo la derivada del axil respecto a los giros, que sin fibras y en primer orden es cero. La derivada de los momentos respecto al axil queda fuera, porque haría la matriz no simétrica; quien itera la recupera (`Element::symmetrized`).
+
+En primer orden, las tres deformaciones de cada sección se eliminan por bloques antes de resolver los cinco esfuerzos y las rótulas: 9 ecuaciones en vez de 30.
+
 ## 3. Comprobaciones
 
 - Superficie con exponente 1,6 y axil entre puntos; curva con subida y bajada; derivadas contra diferencias finitas.

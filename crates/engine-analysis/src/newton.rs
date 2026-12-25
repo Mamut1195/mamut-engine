@@ -51,6 +51,7 @@
 //! ```
 
 use crate::finite;
+use crate::secants::Secants;
 use engine_assembly::{assemble::assemble_vector, LinearSystem, TangentPlan};
 use engine_contracts::{
     CaseRef, Element, ElementCtx, ElementParams, ElementResponse, MemberLoad, Status, SystemView,
@@ -278,6 +279,11 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         })
     }
 
+    /// Whether the tangent of some element is not the whole derivative of its force.
+    pub(crate) fn symmetrized(&self) -> bool {
+        self.elements.iter().any(|e| e.element.symmetrized())
+    }
+
     /// Reduced tangent of an evaluation.
     pub(crate) fn tangent(&self, evaluation: &Evaluation) -> EResult<SymMatrix> {
         self.plan.assemble(1.0, None, evaluation.tangents.iter())
@@ -453,12 +459,16 @@ impl StaticNewton {
             let cases = [(case.clone(), factor)];
             let mut evaluation = system.evaluate(&u, &cases, &[], check)?;
             let mut residual = free_residual(system, &force, &evaluation.internal)?;
+            let mut secants = system.symmetrized().then(Secants::default);
             for iteration in 1..=options.max_iterations {
                 check()?;
                 let tangent = system.tangent(&evaluation)?;
                 let mut delta = system
                     .linear
                     .solve_correction_with_check(&tangent, &residual, check)?;
+                if let Some(secants) = &mut secants {
+                    delta = secants.improve(&delta, &residual);
+                }
                 let first = work(&delta, &residual)?.abs();
                 let (from, full, mut part) = (u.clone(), delta.clone(), 1.0);
                 for cut in 0..=MAX_CUTS {
@@ -478,6 +488,9 @@ impl StaticNewton {
                     // Zero of the line between the start and here, with a floor.
                     part *= (first / (first - after)).max(0.1);
                     delta = full.iter().map(|d| part * d).collect();
+                }
+                if let Some(secants) = &mut secants {
+                    secants.moved(delta.clone());
                 }
                 let report = report(factor, iteration, &residual, &delta, options)?;
                 if report.converged {

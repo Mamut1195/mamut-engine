@@ -39,6 +39,7 @@ pub mod performance;
 pub mod pile;
 pub mod pushover;
 pub mod results;
+mod secants;
 pub mod spectrum;
 pub mod static_state;
 pub mod stories;

@@ -391,3 +391,82 @@ fn hinged_cantilever_reaches_its_displacement_by_n2() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn a_tower_with_yielding_beams_resists_what_its_mechanism_says() -> Checked {
+    // Strong columns: every beam along X turns at both ends, and every column at its base, whose
+    // moment is a line of its axial force. The axial forces add up to the weight, however the
+    // push shares them, so the mechanism is known by hand.
+    let (floors, weight, beam) = (4, 200.0, 70.0);
+    let (at_rest, per_axial) = (150.0, 0.1);
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.material("m", &[("E", 30e6), ("G", 12e6)]);
+    s.section("c", &[("A", 0.12), ("J", 2e-3), ("Iy", 3e-3), ("Iz", 3e-3)]);
+    hinged(&mut s, "beam", beam, 1e6);
+    let point = |axial: f64| HingePoint {
+        axial,
+        about_y: [at_rest - per_axial * axial; 2],
+        about_z: [1e6; 2],
+    };
+    s.hinge(
+        "base",
+        &Hinge {
+            capacity: vec![point(-1200.0), point(700.0)],
+            exponent: 2.0,
+            curve_y: vec![[0.0, 1.0]],
+            curve_z: vec![[0.0, 1.0]],
+            repeated: 0.0,
+        },
+    );
+    let mut lever = 0.0;
+    for floor in 0..=floors {
+        let z = HEIGHT * f64::from(floor);
+        let at = |i: u32| 10 * floor + i;
+        for (i, [x, y]) in (1..).zip([[0.0, 0.0], [6.0, 0.0], [6.0, 5.0], [0.0, 5.0]]) {
+            s.node(at(i), [x, y, z]);
+        }
+        if floor == 0 {
+            (1..=4).for_each(|i| {
+                s.fixed(i);
+            });
+            continue;
+        }
+        for i in 1..=4 {
+            s.member(at(i), [at(i) - 10, at(i)], "c", "m")
+                .hinges((floor == 1).then_some("base"), None);
+            let own = (i % 2 == 1).then_some("beam");
+            s.member(100 + at(i), [at(i), at(i % 4 + 1)], "c", "m")
+                .hinges(own, own);
+            s.node_load("G", at(i), [0.0, 0.0, -weight, 0.0, 0.0, 0.0]);
+        }
+        s.diaphragm(at(3), &[1, 2, 4].map(at));
+        // Through the middle of the plan.
+        s.node_load("X", at(1), [f64::from(floor), 0.0, 0.0, 0.0, 0.0, 0.0]);
+        s.node_load("X", at(4), [f64::from(floor), 0.0, 0.0, 0.0, 0.0, 0.0]);
+        lever += 2.0 * f64::from(floor) * z;
+    }
+    s.allow_experimental();
+    let beams = 2.0 * f64::from(floors) * 2.0 * beam;
+    let bases = 4.0 * at_rest + per_axial * 4.0 * f64::from(floors) * weight;
+    for target in [0.4, -0.4] {
+        let mut options = options("X".into(), (43, Dof::Ux), target);
+        options.gravity = vec![("G".into(), 1.0)];
+        options.step = 0.02;
+        let found = s.pushover(&options)?;
+        let curve = found.pushover().ok_or("curve")?;
+        assert_eq!(curve.stopped, None);
+        let last = curve.steps.last().ok_or("step")?;
+        let expected = (beams + bases) / lever * target.signum();
+        assert!(
+            (last.load_factor / expected - 1.0).abs() < 1e-7,
+            "{} {expected}",
+            last.load_factor
+        );
+        // The axial force moves the hinges and still each step takes few iterations.
+        let document: serde_json::Value = serde_json::from_str(found.to_json())?;
+        let steps = document["pushover"]["steps"].as_array().ok_or("steps")?;
+        let most = steps.iter().filter_map(|step| step["iterations"].as_u64());
+        assert!(most.max() <= Some(8));
+    }
+    Ok(())
+}

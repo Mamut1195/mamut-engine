@@ -564,10 +564,17 @@ impl PlasticFrame3D {
             .collect();
         let force = self.actions(&solved.unknowns)[0] + span.mean;
         let chord = if self.second_order { force * l } else { 0.0 };
+        let hinged = self.hinged();
         let mut half = [[0.0; 12]; 5];
         for (a, row) in half.iter_mut().enumerate() {
             for (b, shape) in basic.shape.iter().enumerate() {
-                let k = 0.5 * (columns[a][b] + columns[b][a]);
+                let k = match (a, b) {
+                    // The axial force changes the moments of a hinge, but its rotation does
+                    // not change the axial force: half in each side would invent one.
+                    (0, b) if hinged => columns[b][0],
+                    (a, 0) if hinged => columns[a][0],
+                    _ => 0.5 * (columns[a][b] + columns[b][a]),
+                };
                 for (value, right) in row.iter_mut().zip(shape) {
                     *value += k * right;
                 }
@@ -766,6 +773,11 @@ impl Element for PlasticFrame3D {
             });
         }
         Ok(out)
+    }
+
+    /// The capacity of a hinge changes with the axial force, but does not stretch the bar.
+    fn symmetrized(&self) -> bool {
+        self.hinged()
     }
 
     fn hinge_states(

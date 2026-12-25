@@ -187,7 +187,7 @@ impl PlasticFrame3D {
         let (ea, r, l) = (self.axial, self.radius, self.length);
         let (n, one) = (self.unknowns(), self.section_start());
         let mut history = vec![0.0; committed.len() - n];
-        let mut system = Equations::new(n);
+        let mut system = Equations::new(n, !bent);
         for (i, strain) in basic.strain.iter().enumerate() {
             let scale = if i == 0 { 1.0 } else { r };
             system.residual[ACTIONS + i] = strain * scale / l - span.missed[i];

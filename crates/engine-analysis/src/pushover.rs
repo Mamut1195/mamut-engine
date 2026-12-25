@@ -22,6 +22,7 @@
 use crate::{
     finite,
     newton::{free_residual, Evaluation, NewtonSystem},
+    secants::Secants,
 };
 use engine_contracts::{CaseRef, SystemView};
 use engine_core::{DofIndex, EResult, EngineError, Real};
@@ -414,13 +415,14 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
         let mut evaluation = self.system.evaluate(&u, &cases(factor), rate, self.check)?;
         let (mut residual, _) = self.residual(goal, factor, &evaluation)?;
         let mut imposes = true;
+        let mut secants = self.system.symmetrized().then(Secants::default);
         for _ in 0..self.options.max_iterations {
             (self.check)()?;
             *iterations = iterations.saturating_add(1);
             let pattern = free_residual(self.system, &self.lateral, &evaluation.rate)?;
             let tangent = self.system.tangent(&evaluation)?;
             let linear = &mut self.system.linear;
-            let (change, correction) = if let Some((control, target)) = goal.control {
+            let (mut change, mut correction) = if let Some((control, target)) = goal.control {
                 let missing = target - u[control];
                 let plain = [residual.as_slice(), &pattern];
                 let [mut from_residual, from_pattern] =
@@ -450,6 +452,14 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
                     linear.solve_correction_with_check(&tangent, &residual, self.check)?;
                 (0.0, correction)
             };
+            if let Some(secants) = &mut secants {
+                // λ goes last, without work, and its forces are part of what is balanced.
+                let forces = residual.iter().zip(&pattern).map(|(r, p)| r + change * p);
+                let balanced: Vec<_> = forces.chain([0.0]).collect();
+                correction.push(change);
+                correction = secants.improve(&correction, &balanced);
+                change = correction.pop().unwrap_or_default();
+            }
             let (from, start) = (u.clone(), factor);
             // Work of the unbalanced forces on the correction: positive while the energy of
             // the structure decreases along it.
@@ -490,6 +500,10 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
                 };
                 cuts += 1;
             };
+            if let Some(secants) = &mut secants {
+                let moved = u.iter().zip(&from).map(|(a, b)| a - b);
+                secants.moved(moved.chain([factor - start]).collect());
+            }
             imposes = false;
             if magnitude(&residual) <= self.options.tolerance * scale {
                 (self.check)()?;
