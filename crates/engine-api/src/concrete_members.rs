@@ -200,7 +200,7 @@ pub(crate) fn bends_once(e: &Execution) -> bool {
                 | Analysis::Raft { .. }
                 | Analysis::Spectrum { .. }
         )
-    )
+    ) && !e.analyses.iter().any(Analysis::second_order)
 }
 
 impl Slenderness {

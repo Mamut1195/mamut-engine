@@ -1438,7 +1438,7 @@ class Structure:
         antes y pushover.stopped dice por qué. Basta una barra por viga o columna."""
         node, dof = control
         quantity: Quantity = "angle" if dof[0] == "R" else "length"
-        options_run: dict[str, Any] = {
+        options: dict[str, Any] = {
             "gravity": [_term(case) for case in gravity],
             "control": {"node": index(node), "dof": dof},
             "targets": [self._si(t, quantity) for t in targets],
@@ -1456,7 +1456,7 @@ class Structure:
         if performance is not None:
             options["performance"] = self._demand(performance)
         if performance is None and "lateral_pattern" not in options:
-            return self.run({"method": "pushover", "options": options})
+            return self._run({"method": "pushover", "options": options})
         options["mass_kind"] = "lumped"
         return self._dynamic("pushover", options)
 

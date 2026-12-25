@@ -489,16 +489,25 @@ fn method_rows(e: &Execution) -> usize {
     }
 }
 
+/// Whether an end can be elastic: the springs are condensed out of a constant stiffness.
+pub(crate) fn takes_end_springs(e: &Execution, id: u32, beam: &Beam) -> bool {
+    !beam.kind.starts_with("truss")
+        && !crate::fibers::is(&beam.kind)
+        && beam.hinges == [None, None]
+        && !e.analyses.first().is_some_and(Analysis::second_order)
+        && !crate::staged::stays_whole(e, id)
+}
+
 /// The springs of a member need ends that turn and that nothing else releases.
 fn end_springs(e: &Execution, member: &engine_model::Member, beam: &Beam) -> EResult<()> {
     let springs = beam.springs.map(EndSprings::all);
     if springs.iter().flatten().all(Option::is_none) {
         return Ok(());
     }
-    if beam.kind.starts_with("truss") || crate::fibers::is(&beam.kind) {
+    if !takes_end_springs(e, member.id.0, beam) {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "spring_i and spring_j need an elastic frame.",
+            "spring_i and spring_j need an elastic frame without hinges, tendons, or a material that ages, and an analysis without `second_order`.",
         ));
     }
     let node = e.model.nodes.iter().find(|n| n.id == member.nodes[0]);

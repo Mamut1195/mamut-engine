@@ -22,7 +22,7 @@ S = Σ (nudos de fuera) f + Σ (cargas más allá del plano)
 
 El segundo sumando faltaba: antes solo era exacto en las líneas de nudos. En una barra es la integral de la carga entre el plano y su extremo, con su brazo; una carga puntual en el mismo plano cuenta fuera, como los nudos. En una lámina se recorta su polígono con el plano, y con el nivel del agua si lo hay, y se integra por triángulos con los puntos medios de sus lados, exactos para el momento de una presión lineal.
 
-En una línea de nudos no cambia nada. Siguen en los nudos las cargas de borde y las que varían dentro de una lámina, que el elemento ya convirtió. `nonlinearStatic` no llama a `Cuts::add_loads`, y sus cortes entre nudos siguen como antes.
+En una línea de nudos no cambia nada. Siguen en los nudos las cargas de borde y las que varían dentro de una lámina, que el elemento ya convirtió. Los análisis no lineales también llaman a `Cuts::add_loads`: con piezas elásticas dan los mismos cortes que `linearStatic`.
 
 ## 2. Flecha con cortante
 

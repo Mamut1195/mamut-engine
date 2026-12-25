@@ -288,8 +288,9 @@ Winkler–Hetényi equation `EI v''''+kv=q` and belongs to the element's Hermite
 
 `spring_i` and `spring_j` put a joint of some stiffness between the node, or its rigid arm, and the end
 of an elastic frame: `{ mz = 4e7 }`, in N·m/rad about the local axes, with `t` and `my` too in 3D. An
-axis without a value is rigid, and one cannot also have a release. They work in every method, also with
-P-Delta, buckling, and mass. Derivation: [ENG-CNX-002](../provenance/ENG-CNX-002.md).
+axis without a value is rigid, and one cannot also have a release. They work also with P-Delta,
+buckling, and mass, but not with hinges, with `second_order`, or on a member of `stagedConstruction`
+with a tendon or a material that ages. Derivation: [ENG-CNX-002](../provenance/ENG-CNX-002.md).
 
 ### 7.2. Springs and uniaxial laws
 

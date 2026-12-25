@@ -196,6 +196,27 @@ fn mistakes_say_what_to_change() {
         },
         "about the same axis",
     );
+    // The springs are condensed out of a stiffness that neither the axial force nor time changes.
+    let whole = |analysis: Value, text: &str| {
+        let change = |d: &mut Value| {
+            d.as_object_mut().unwrap().remove("connection_design");
+            d["analyses"] = json!([analysis]);
+        };
+        rejected(&change, text);
+    };
+    whole(
+        json!({"method": "pushover", "options": {"gravity": [{"case": "down", "factor": 1}],
+            "lateral": "up", "control": {"node": 3, "dof": "Ux"}, "targets": [0.01],
+            "step": 0.01, "second_order": true, "tolerance": 1e-8, "max_iterations": 25}}),
+        "analysis without `second_order`",
+    );
+    whole(
+        json!({"method": "stagedConstruction", "options": {
+            "materials": [{"id": "old", "parts": [2], "modulus": {"points": [[0, 0.5], [28, 1]]}}],
+            "stages": [{"id": "all", "time": 0, "age": 7, "add": [1, 2],
+                "add_supports": ["a", "b"], "loads": [{"case": "down"}]}]}}),
+        "a material that ages",
+    );
     rejected(
         &|d| d["connection_design"]["checks"][0]["offset"] = json!([0.1, 0, 0]),
         "takes no `offset`",

@@ -706,7 +706,7 @@ fn recover_surface(
     let dofs = s.element.dofs_per_node();
     balance.add_element(map, s.nodes, dofs, &internal, &vectors)?;
     cuts.add(read, s.id, dofs, &internal, &vectors)?;
-    if cuts.strips.splits(s.id) {
+    if cuts.splits(s.id) {
         let normal = s.element.axes(&ctx)?[2];
         cuts.add_loads(read, s.id, &coords, normal, &loads)?;
     }
@@ -880,7 +880,7 @@ fn recover_member(
         // For the balance they are nodal loads of the model.
         global_loads.extend(m.element.initial_loads(&ctx)?);
         cuts.add(read, m.id, dofs, &internal, &global_loads)?;
-        if cuts.strips.splits(m.id) {
+        if cuts.splits(m.id) {
             cuts.add_loads(read, m.id, &span, [0.0; 3], &loads)?;
         }
     }

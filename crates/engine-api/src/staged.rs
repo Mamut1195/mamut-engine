@@ -462,6 +462,15 @@ pub(crate) struct Stressed {
     pub elongation: Option<f64>,
 }
 
+/// Whether a member ages or holds a tendon, which the springs of its ends do not follow.
+pub(crate) fn stays_whole(e: &Execution, id: u32) -> bool {
+    let Some(Analysis::Staged { options: Object(o) }) = e.analyses.first() else {
+        return false;
+    };
+    let ages = o.materials.iter().any(|m| m.0.parts.contains(&id));
+    ages || o.tendons.iter().any(|t| t.0.members.contains(&id))
+}
+
 /// Straight line that a path follows, and where it leaves each part.
 struct Guide {
     origin: [f64; 3],

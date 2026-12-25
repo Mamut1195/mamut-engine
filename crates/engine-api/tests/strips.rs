@@ -481,8 +481,9 @@ fn a_cut_between_nodes_counts_the_loads_along_a_member() {
             ..Strip::default()
         },
     );
-    s.combination("twice", &[("w", -2.0)]);
     s.allow_experimental();
+    same_when_nonlinear(&s, "w", "same");
+    s.combination("twice", &[("w", -2.0)]);
     let results = s.static_linear().unwrap();
     let case = results.case("w").unwrap();
     let member = case.member(1).unwrap();
@@ -497,6 +498,20 @@ fn a_cut_between_nodes_counts_the_loads_along_a_member() {
             near(*value, own.unwrap().forces[k], 1e5);
             near(twice[k], -2.0 * value, 1e5);
         }
+    }
+}
+
+/// `nonlinearStatic` of a linear structure cuts a strip as `linearStatic`, at half its load.
+fn same_when_nonlinear(s: &Structure, case: &str, strip: &str) {
+    let linear = s.static_linear().unwrap();
+    let steps = s.static_nonlinear(case, &[0.5], 1e5).unwrap();
+    let [linear, half] = [&linear, &steps].map(|r| {
+        let stations = &r.case(case).unwrap().strip(strip).unwrap().stations;
+        stations.iter().map(|s| s.forces).collect::<Vec<_>>()
+    });
+    assert_eq!(linear.len(), half.len());
+    for (linear, half) in linear.iter().flatten().zip(half.iter().flatten()) {
+        near(*half, 0.5 * linear, 1e5);
     }
 }
 
@@ -560,4 +575,6 @@ fn a_cut_between_nodes_counts_the_loads_on_shells() {
             near(found[3], 0.0, 1e5);
         }
     }
+    same_when_nonlinear(&s, "wind", "wall");
+    same_when_nonlinear(&s, "water", "wall");
 }

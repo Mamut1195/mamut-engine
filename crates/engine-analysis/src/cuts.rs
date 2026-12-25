@@ -69,6 +69,11 @@ impl Cuts {
         self.strips.add(&mut results.strips, id, &action)
     }
 
+    /// Whether a plane between the nodes of an element needs [`Self::add_loads`].
+    pub fn splits(&self, id: MemberId) -> bool {
+        self.strips.splits(id)
+    }
+
     /// Adds to the strips the loads that act beyond a plane between the nodes of a member or
     /// surface, after [`Self::add`]. `corners` are the ends of the loaded part of a member, or
     /// the nodes of a surface in order, whose local z is `normal`.

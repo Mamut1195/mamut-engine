@@ -230,10 +230,10 @@ impl Check {
                 "member {member} already has a spring or a release there: leave it to the joint."
             )));
         }
-        if element.kind.starts_with("truss") || crate::fibers::is(&element.kind) {
+        if !crate::extensions::takes_end_springs(e, member, element) {
             return Err(EngineError::new(
                 "ENG-E-0013",
-                "`semi_rigid` needs an elastic frame.",
+                "`semi_rigid` needs an elastic frame without hinges, tendons, or a material that ages, and an analysis without `second_order`.",
             ));
         }
         Ok(())

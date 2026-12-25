@@ -386,6 +386,9 @@ pub(super) fn snapshot(
             &end_forces,
             &applied,
         )?;
+        if cuts.splits(m.id) {
+            cuts.add_loads(&mut read, m.id, &element.span(&ctx)?, [0.0; 3], &loads)?;
+        }
         let mut stations =
             engine_analysis::results::critical_stations(element, &ctx, &u, state, &loads)?;
         stations.extend(engine_analysis::results::DEFAULT_STATIONS);
@@ -485,6 +488,10 @@ pub(super) fn snapshot(
                 .collect::<EResult<Vec<_>>>()?;
             let dofs = element.dofs_per_node();
             cuts.add(&mut read, shell.id(), dofs, &forces, &applied)?;
+            if cuts.splits(shell.id()) {
+                let normal = element.axes(ctx)?[2];
+                cuts.add_loads(&mut read, shell.id(), ctx.coords, normal, &loads)?;
+            }
             match own {
                 Some((own, state)) => {
                     strains.insert(shell.id().0, own.strains(ctx, &u, state)?);
