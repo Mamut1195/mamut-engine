@@ -51,7 +51,7 @@ engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev
 | Soil profiles and consolidation | `engine-geo` |
 | Footings, rafts, piles, retaining walls, and settlement | `engine-geo` |
 | Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
-| Static, modal, spectrum, time history, P-Delta, buckling, pushover | `engine-analysis` |
+| Static, modal, spectrum, time history, P-Delta, buckling, pushover, wind and machine vibration | `engine-analysis` |
 | Everything: models written with functions, or JSON input and output | `engine-api` |
 
 `engine-api` builds and runs a model with functions:
