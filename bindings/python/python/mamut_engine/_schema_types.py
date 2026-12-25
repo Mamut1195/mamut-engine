@@ -384,6 +384,10 @@ class SiteResponseAnalysis(TypedDict):
     method: Literal['siteResponse']
     options: InputSite_response_options
 
+class PilesAnalysis(TypedDict):
+    method: Literal['piles']
+    options: InputPiles
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -4024,6 +4028,443 @@ class InputSite_response_options(InputSite_response_optionsRequired, total=False
     frequencies: list[float]
     histories: bool
 
+class InputPile_layer_alphaRequired(TypedDict):
+    adhesion: float
+
+class InputPile_layer_alpha(InputPile_layer_alphaRequired, total=False):
+    """Total stresses: the shaft holds adhesion times undrained_strength, and a toe in this layer,
+    bearing_factor, Nc, times it."""
+    bearing_factor: float
+
+class InputPile_layer_beta(TypedDict, total=False):
+    """Effective stresses: the shaft holds beta, or earth_pressure times the tangent of
+    interface_angle, rad, times the effective vertical stress, up to limit, Pa. bearing_factor is
+    Nq, for a toe in this layer."""
+    beta: float
+    earth_pressure: float
+    interface_angle: float
+    limit: float
+    bearing_factor: float
+
+class InputPile_layer_meyerhofRequired(TypedDict):
+    blows: float
+
+class InputPile_layer_meyerhof(InputPile_layer_meyerhofRequired, total=False):
+    """Meyerhof, 1976, from the SPT: blows corrected for the overburden, and the ground of a toe in
+    this layer."""
+    ground: Literal['sand', 'silt']
+
+class InputPile_layer_brown(TypedDict):
+    """Brown, 2001, from the SPT: blows at 60 % of the energy."""
+    blows: float
+
+class InputPile_layer_eslami_fellenius(TypedDict):
+    """Eslami and Fellenius, 1997, from the CPT: shaft coefficient of the ground."""
+    coefficient: float
+
+class InputPile_layer_nottingham_schmertmann(TypedDict):
+    """Nottingham and Schmertmann, 1975, from the CPT: shaft friction over sleeve friction."""
+    ratio: float
+    ground: Literal['sand', 'clay']
+
+class InputPile_layer_p_yRequired(TypedDict):
+    kind: Literal['matlock', 'reese', 'points']
+
+class InputPile_layer_p_y(InputPile_layer_p_yRequired, total=False):
+    """p-y curves for static load. matlock, soft clay, takes undrained_strength, epsilon_50, and j.
+    reese, sand, takes friction_angle, subgrade_modulus, N/m³, and factors, rows of depth over
+    width, A, and B. points has rows of displacement, m, from [0, 0, 0], and resistance at the top
+    and at the bottom of the layer, N/m."""
+    epsilon_50: float
+    j: float
+    subgrade_modulus: float
+    factors: list[list[float]]
+    points: list[list[float]]
+
+class InputPile_layer_t_zRequired(TypedDict):
+    kind: Literal['sand', 'clay', 'points']
+
+class InputPile_layer_t_z(InputPile_layer_t_zRequired, total=False):
+    """Shape of the t-z curves. sand and clay are those of API RP 2GEO with their movement at the
+    peak, m, and clay with residual, the part left after it. points has rows of movement, m, and
+    part of the largest friction, from 0 to 1."""
+    peak: float
+    residual: float
+    points: list[list[float]]
+
+class InputPile_layerRequired(TypedDict):
+    thickness: float
+    unit_weight: float
+
+class InputPile_layer(InputPile_layerRequired, total=False):
+    """Layer from the ground surface down, SI and rad. Each method of capacity takes the data with
+    its name. undrained_strength, Pa, at the top and at the bottom of the layer.
+    saturated_unit_weight, with the water, is needed under the water table. tension_ratio is the
+    shaft friction in tension over that in compression, needed by a pile that pulls except with
+    brown, which has its own. side_resistance, Pa, is that of the ground against itself beside a
+    block, instead of undrained_strength. consolidation is for the settlement of a block."""
+    saturated_unit_weight: float
+    undrained_strength: list[float]
+    friction_angle: float
+    tension_ratio: float
+    # Total stresses: the shaft holds adhesion times undrained_strength, and a toe in this layer,
+    # bearing_factor, Nc, times it.
+    alpha: InputPile_layer_alpha
+    # Effective stresses: the shaft holds beta, or earth_pressure times the tangent of
+    # interface_angle, rad, times the effective vertical stress, up to limit, Pa. bearing_factor is
+    # Nq, for a toe in this layer.
+    beta: InputPile_layer_beta
+    # Meyerhof, 1976, from the SPT: blows corrected for the overburden, and the ground of a toe in
+    # this layer.
+    meyerhof: InputPile_layer_meyerhof
+    # Brown, 2001, from the SPT: blows at 60 % of the energy.
+    brown: InputPile_layer_brown
+    # Eslami and Fellenius, 1997, from the CPT: shaft coefficient of the ground.
+    eslami_fellenius: InputPile_layer_eslami_fellenius
+    # Nottingham and Schmertmann, 1975, from the CPT: shaft friction over sleeve friction.
+    nottingham_schmertmann: InputPile_layer_nottingham_schmertmann
+    side_resistance: list[float]
+    consolidation: InputFoundation_consolidation
+    # p-y curves for static load. matlock, soft clay, takes undrained_strength, epsilon_50, and j.
+    # reese, sand, takes friction_angle, subgrade_modulus, N/m³, and factors, rows of depth over
+    # width, A, and B. points has rows of displacement, m, from [0, 0, 0], and resistance at the top
+    # and at the bottom of the layer, N/m.
+    p_y: InputPile_layer_p_y
+    # Shape of the t-z curves. sand and clay are those of API RP 2GEO with their movement at the
+    # peak, m, and clay with residual, the part left after it. points has rows of movement, m, and
+    # part of the largest friction, from 0 to 1.
+    t_z: InputPile_layer_t_z
+
+class InputPile_soil_coneRequired(TypedDict):
+    readings: list[list[float]]
+
+class InputPile_soil_cone(InputPile_soil_coneRequired, total=False):
+    """Cone test: rows of depth, m, cone stress, sleeve friction, and pore pressure behind the cone,
+    Pa. area_ratio is that of the cone, for eslami_fellenius."""
+    area_ratio: float
+
+class InputPile_soilRequired(TypedDict):
+    id: str
+    layers: list[InputPile_layer]
+
+class InputPile_soil(InputPile_soilRequired, total=False):
+    """Soil profile. Depths are from the ground surface."""
+    water_depth: float
+    water_unit_weight: float
+    # Cone test: rows of depth, m, cone stress, sleeve friction, and pore pressure behind the cone,
+    # Pa. area_ratio is that of the cone, for eslami_fellenius.
+    cone: InputPile_soil_cone
+
+class InputPile_capacity_resistance_factors(TypedDict, total=False):
+    shaft: float
+    toe: float
+    tension: float
+
+class InputPile_capacityRequired(TypedDict):
+    id: str
+    shaft: list[Literal['none', 'alpha', 'beta', 'meyerhof', 'brown', 'eslami_fellenius', 'nottingham_schmertmann']]
+
+class InputPile_capacity(InputPile_capacityRequired, total=False):
+    """Capacity of a pile. shaft has one method for all the layers, or one for each from the surface
+    to the toe; without toe it does not count. critical_depth, m, is where the stress of beta
+    stops growing. toe_limit, Pa. displacement is for meyerhof; installation, factors of the shaft
+    and of the toe, for brown; widths_above, widths over the toe that count, for eslami_fellenius.
+    resistance_factors are 1 unless given. loads are those compared, all unless given."""
+    toe: Literal['alpha', 'beta', 'meyerhof', 'brown', 'eslami_fellenius', 'nottingham_schmertmann']
+    critical_depth: float
+    toe_limit: float
+    displacement: Literal['large', 'small']
+    installation: list[float]
+    widths_above: float
+    resistance_factors: InputPile_capacity_resistance_factors
+    loads: list[str]
+
+class InputPile_loadsRequired(TypedDict):
+    id: str
+
+class InputPile_loads(InputPile_loadsRequired, total=False):
+    """On the head, without the weight of the pile. axial is positive when it presses. moment is
+    positive when it turns as a positive lateral force above the head."""
+    axial: float
+    lateral: float
+    moment: float
+
+class InputPile_neutral_planeRequired(TypedDict):
+    capacity: str
+
+class InputPile_neutral_plane(InputPile_neutral_planeRequired, total=False):
+    """Drag force of ground that settles, with the resistances of one of capacities without factors.
+    negative_ratio multiplies the friction that hangs from the pile, and toe_ratio is the part of
+    the toe that works; both are 1 unless given. loads are permanent ones, without factors."""
+    negative_ratio: float
+    toe_ratio: float
+    loads: list[str]
+
+class InputPile_settlementRequired(TypedDict):
+    capacity: str
+
+class InputPile_settlement(InputPile_settlementRequired, total=False):
+    """Load against settlement with t-z and q-z curves, whose largest values are those of one of
+    capacities without factors. toe_curve has rows of movement, m, and part of the toe resistance,
+    from [0, 0]; that of API RP 2GEO unless given. ground has rows of depth and settlement of the
+    ground, m. toe_settlements, m, asks for points of the curve, and profile for the stations."""
+    toe_curve: list[list[float]]
+    ground: list[list[float]]
+    toe_settlements: list[float]
+    profile: bool
+    loads: list[str]
+
+class InputPile_lateral(TypedDict, total=False):
+    """Lateral load on the p-y curves of the layers, with the axial load on the deflection. spring,
+    N·m/rad, holds the rotation of the head."""
+    head: Literal['free', 'fixed', 'spring']
+    spring: float
+    profile: bool
+    loads: list[str]
+
+class InputPile_bromsRequired(TypedDict):
+    ground: Literal['clay', 'sand']
+    yield_moment: float
+    head: Literal['free', 'fixed']
+
+class InputPile_broms(InputPile_bromsRequired, total=False):
+    """Ultimate lateral load by Broms, 1964, in uniform ground: clay with strength, Pa, or sand with
+    its effective unit_weight, N/m³, and passive, Kp. yield_moment, N·m, is that of the section."""
+    strength: float
+    unit_weight: float
+    passive: float
+    resistance_factor: float
+    loads: list[str]
+
+class InputPileRequired(TypedDict):
+    id: str
+    soil: str
+    length: float
+    width: float
+    perimeter: float
+    toe_area: float
+
+class InputPile(InputPileRequired, total=False):
+    """One pile, SI. head_depth is below the ground surface, 0 unless given and negative if it stands
+    out. perimeter is that in contact with the ground, and area, modulus, and inertia are those of
+    the material. Without unit_weight the weight of the pile does not count. spacing, m, is that
+    of its stations, half of width unless given."""
+    head_depth: float
+    area: float
+    modulus: float
+    inertia: float
+    unit_weight: float
+    spacing: float
+    loads: list[InputPile_loads]
+    capacities: list[InputPile_capacity]
+    # Drag force of ground that settles, with the resistances of one of capacities without factors.
+    # negative_ratio multiplies the friction that hangs from the pile, and toe_ratio is the part of
+    # the toe that works; both are 1 unless given. loads are permanent ones, without factors.
+    neutral_plane: InputPile_neutral_plane
+    # Load against settlement with t-z and q-z curves, whose largest values are those of one of
+    # capacities without factors. toe_curve has rows of movement, m, and part of the toe resistance,
+    # from [0, 0]; that of API RP 2GEO unless given. ground has rows of depth and settlement of the
+    # ground, m. toe_settlements, m, asks for points of the curve, and profile for the stations.
+    settlement: InputPile_settlement
+    # Lateral load on the p-y curves of the layers, with the axial load on the deflection. spring,
+    # N·m/rad, holds the rotation of the head.
+    lateral: InputPile_lateral
+    # Ultimate lateral load by Broms, 1964, in uniform ground: clay with strength, Pa, or sand with
+    # its effective unit_weight, N/m³, and passive, Kp. yield_moment, N·m, is that of the section.
+    broms: InputPile_broms
+
+class InputPile_shape(TypedDict, total=False):
+    """Either diameter or size, m, turned by angle, rad."""
+    diameter: float
+    size: list[float]
+    angle: float
+
+class InputPile_head_lateralRequired(TypedDict):
+    displacement: float
+
+class InputPile_head_lateral(InputPile_head_lateralRequired, total=False):
+    """Shear = displacement·y + coupling·y', and moment = coupling·y + rotation·y', with y' the slope
+    down the pile. A long pile in uniform ground has the three positive."""
+    coupling: float
+    rotation: float
+
+class InputPile_head_resistedRequired(TypedDict):
+    compression: float
+
+class InputPile_head_resisted(InputPile_head_resistedRequired, total=False):
+    """Largest forces of a pile, N, already with their factors."""
+    tension: float
+
+class InputPile_headRequired(TypedDict):
+    id: str
+    tension: Literal['same', 'none', 'separates']
+
+class InputPile_head(InputPile_headRequired, total=False):
+    """Head shared by several piles. axial, N/m, and lateral, one plane for both or one for each, are
+    its stiffness; what is not given comes from the curves of pile, one of piles, by iteration.
+    Without either there is no lateral stiffness. axial_factor lowers the axial stiffness of pile
+    and p_multipliers its p-y curves in planes 1 and 2, for the effect of the other piles; both
+    are required when they apply. A pinned head turns freely in the cap. In tension it pulls with
+    the same stiffness, takes none of the pull but stays in place, or separates from the cap.
+    capacity is one of those of pile, or resisted has the numbers."""
+    pile: str
+    axial: float
+    lateral: list[InputPile_head_lateral]
+    torsion: float
+    pinned: bool
+    axial_factor: float
+    p_multipliers: list[float]
+    capacity: str
+    # Largest forces of a pile, N, already with their factors.
+    resisted: InputPile_head_resisted
+    shape: InputPile_shape
+
+class InputPile_group_columnsRequired(TypedDict):
+    id: str
+    at: list[float]
+
+class InputPile_group_columns(InputPile_group_columnsRequired, total=False):
+    """Point where loads act, m."""
+    shape: InputPile_shape
+
+class InputPile_group_pilesRequired(TypedDict):
+    id: str
+    head: str
+    at: list[float]
+
+class InputPile_group_piles(InputPile_group_pilesRequired, total=False):
+    """Pile of the group, with the place of its head, m. batter is its angle with the vertical, rad,
+    and azimuth the direction toward which its toe leans, from x toward y. Plane 1 goes along
+    azimuth, also in a vertical pile."""
+    batter: float
+    azimuth: float
+
+class InputPile_group_cap_sections(TypedDict):
+    """Vertical section of the whole cap through point, seen from the side of normal."""
+    id: str
+    point: list[float]
+    normal: list[float]
+
+class InputPile_group_cap_punchingRequired(TypedDict):
+    id: str
+
+class InputPile_group_cap_punching(InputPile_group_cap_punchingRequired, total=False):
+    """Control perimeter around a column or a pile: at a distance from its face, with round corners
+    if rounded, or perimeter."""
+    column: str
+    pile: str
+    distance: float
+    rounded: bool
+    perimeter: list[list[float]]
+
+class InputPile_group_capRequired(TypedDict):
+    outline: list[list[float]]
+
+class InputPile_group_cap(InputPile_group_capRequired, total=False):
+    """Convex cap. weight, Pa, is that of the cap and of the ground on it. middle is the height of
+    the middle of its thickness, for sections."""
+    weight: float
+    middle: float
+    sections: list[InputPile_group_cap_sections]
+    punching: list[InputPile_group_cap_punching]
+
+class InputPile_group_strutsRequired(TypedDict):
+    height: float
+
+class InputPile_group_struts(InputPile_group_strutsRequired, total=False):
+    """Struts and ties in space of a cap with one column and two, three, or four piles. height, m, is
+    between the ties and the upper nodes, and spread moves each upper node from the column toward
+    its pile, as a part of the way below 1. With four piles, ties go along the sides unless given."""
+    spread: float
+    ties: Literal['sides', 'all_pairs']
+
+class InputPile_group_block_capacityRequired(TypedDict):
+    strength: float
+    efficiency: float
+
+class InputPile_group_block_capacity(InputPile_group_block_capacityRequired, total=False):
+    """Block in clay. strength, Pa, is the undrained one in the two widths under it. efficiency
+    multiplies the sum of the piles, and resistance_factor the block, 1 unless given."""
+    resistance_factor: float
+
+class InputPile_group_block_settlementRequired(TypedDict):
+    depth: float
+    spread: float
+    pressure_spread: float
+
+class InputPile_group_block_settlement(InputPile_group_block_settlementRequired, total=False):
+    """Consolidation under an equivalent footing at a depth, wider than the block by spread at each
+    side per metre down to it. Below, the pressure widens by pressure_spread. bottom is where the
+    ground stops settling, that of the soil unless given."""
+    bottom: float
+    loads: list[str]
+
+class InputPile_group_blockRequired(TypedDict):
+    soil: str
+    size: list[float]
+    depth: float
+
+class InputPile_group_block(InputPile_group_blockRequired, total=False):
+    """The piles and the ground between them as one, from top to depth."""
+    top: float
+    # Block in clay. strength, Pa, is the undrained one in the two widths under it. efficiency
+    # multiplies the sum of the piles, and resistance_factor the block, 1 unless given.
+    capacity: InputPile_group_block_capacity
+    # Consolidation under an equivalent footing at a depth, wider than the block by spread at each
+    # side per metre down to it. Below, the pressure widens by pressure_spread. bottom is where the
+    # ground stops settling, that of the soil unless given.
+    settlement: InputPile_group_block_settlement
+
+class InputPile_groupRequired(TypedDict):
+    id: str
+    columns: list[InputPile_group_columns]
+    heads: list[InputPile_head]
+    piles: list[InputPile_group_piles]
+
+class InputPile_group(InputPile_groupRequired, total=False):
+    """Piles under a rigid cap. x and y are horizontal, and z points up."""
+    # Convex cap. weight, Pa, is that of the cap and of the ground on it. middle is the height of
+    # the middle of its thickness, for sections.
+    cap: InputPile_group_cap
+    # Struts and ties in space of a cap with one column and two, three, or four piles. height, m, is
+    # between the ties and the upper nodes, and spread moves each upper node from the column toward
+    # its pile, as a part of the way below 1. With four piles, ties go along the sides unless given.
+    struts: InputPile_group_struts
+    # The piles and the ground between them as one, from top to depth.
+    block: InputPile_group_block
+
+class InputPile_group_load_loads_forcesRequired(TypedDict):
+    force: list[float]
+
+class InputPile_group_load_loads_forces(InputPile_group_load_loads_forcesRequired, total=False):
+    """On the cap at a column, in the axes of the group, N and N·m; a force that presses is negative
+    in z. column is needed with several."""
+    column: str
+    moment: list[float]
+
+class InputPile_group_load_loadsRequired(TypedDict):
+    id: str
+    forces: list[InputPile_group_load_loads_forces]
+
+class InputPile_group_load_loads(InputPile_group_load_loadsRequired, total=False):
+    """Forces that act together. weight_factor multiplies the weight of the cap, 1 unless given."""
+    weight_factor: float
+
+class InputPile_group_load(TypedDict):
+    """Loads of one of groups."""
+    group: str
+    loads: list[InputPile_group_load_loads]
+
+class InputPiles(TypedDict, total=False):
+    """Experimental. Single piles and groups under a rigid cap: capacity, drag force, settlement,
+    lateral load, forces of each pile, and forces inside the cap. It needs piles, groups, or both.
+    The structural model, cases, and combinations must be empty. The engine knows no code: every
+    factor comes from here."""
+    soils: list[InputPile_soil]
+    piles: list[InputPile]
+    groups: list[InputPile_group]
+    group_loads: list[InputPile_group_load]
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -4051,11 +4492,11 @@ class ModelDocument(ModelDocumentRequired, total=False):
     one, and connections, which checks pieces of steel connections without one, and cableNetwork
     and powerLines, which have their own nodes and towers, and steelMembers, which checks steel
     members under given forces; slopes, liquefaction, sheetWalls, and siteResponse are
-    geotechnical, in SI, without a structure either. One analysis per run; explicit dynamic
-    options. Nodal masses or a mass source from loads, without implicit summation; no suction
-    tolerance (#86). Optional extensions: Winkler, releases, springs, uniaxial laws,
-    nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with explicit prefixes
-    kPa and kN/m³."""
+    geotechnical, in SI, without a structure either, and piles, for piles and their groups,
+    without one too. One analysis per run; explicit dynamic options. Nodal masses or a mass source
+    from loads, without implicit summation; no suction tolerance (#86). Optional extensions:
+    Winkler, releases, springs, uniaxial laws, nonlinearStatic, soilProfile and consolidation1d.
+    Geotechnics: units with explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
@@ -4066,9 +4507,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -6882,11 +7323,273 @@ class ResultSite_column(ResultSite_columnRequired, total=False):
     """Column of siteResponse. largest is the record that shakes the surface most."""
     largest: ResultSite_column_largest
 
+ResultPile_useRequired = TypedDict("ResultPile_useRequired", {
+    "from": "str",
+    "demand": "float",
+})
+
+class ResultPile_use(ResultPile_useRequired, total=False):
+    """Largest demand, N, with its load. Without resistance there is no utilization; up to 1 it
+    resists."""
+    resisted: float
+    utilization: float
+
+class ResultPile_capacity_friction(TypedDict):
+    """Unit friction, Pa, in a straight line between two depths, m."""
+    depths: list[float]
+    resistance: list[float]
+
+class ResultPile_capacityRequired(TypedDict):
+    capacity: str
+    shaft: float
+    toe: float
+    weight: float
+    compression: float
+    friction: list[ResultPile_capacity_friction]
+
+class ResultPile_capacity(ResultPile_capacityRequired, total=False):
+    """Capacity of a pile, N. shaft, shaft_in_tension, toe, and weight are without factors;
+    compression and tension, the largest loads on the head, with them. A layer without
+    tension_ratio leaves out those in tension."""
+    shaft_in_tension: float
+    tension: float
+    in_compression: ResultPile_use
+    in_tension: ResultPile_use
+
+ResultPile_neutral_planeRequired = TypedDict("ResultPile_neutral_planeRequired", {
+    "from": "str",
+})
+
+class ResultPile_neutral_plane(ResultPile_neutral_planeRequired, total=False):
+    """Neutral plane, m, and forces of the pile, N. failure says why there is none."""
+    failure: str
+    depth: float
+    drag_force: float
+    largest_force: float
+    toe_force: float
+
+class ResultPile_settlement_stations(TypedDict):
+    """Force, N, positive when it presses, settlement, m, and friction, Pa, positive when it holds
+    the pile."""
+    depth: float
+    force: float
+    settlement: float
+    friction: float
+
+ResultPile_settlementRequired = TypedDict("ResultPile_settlementRequired", {
+    "from": "str",
+})
+
+class ResultPile_settlement(ResultPile_settlementRequired, total=False):
+    """Pile under an axial load. neutral_plane is where the ground stops hanging from it. failure
+    says why the ground does not hold the load, and then there is nothing else."""
+    failure: str
+    settlement: float
+    toe_load: float
+    toe_settlement: float
+    largest_force: float
+    largest_force_depth: float
+    neutral_plane: float
+    stations: list[ResultPile_settlement_stations]
+
+class ResultPile_lateral_stations(TypedDict):
+    """ground is the force of the ground on the pile, N/m."""
+    depth: float
+    displacement: float
+    slope: float
+    moment: float
+    shear: float
+    ground: float
+
+ResultPile_lateralRequired = TypedDict("ResultPile_lateralRequired", {
+    "from": "str",
+})
+
+class ResultPile_lateral(ResultPile_lateralRequired, total=False):
+    """Pile under a lateral load: displacement, m, and slope of its head, and largest moment, N·m,
+    and shear, N. Moments are positive as that of a positive lateral force above the head.
+    beyond_curves says that the ground passed the last point of a curve, whose resistance it
+    keeps. failure says why the ground does not hold the load, and then there is nothing else."""
+    failure: str
+    displacement: float
+    slope: float
+    head_moment: float
+    moment: float
+    moment_depth: float
+    shear: float
+    shear_depth: float
+    beyond_curves: bool
+    stations: list[ResultPile_lateral_stations]
+
+ResultPile_broms = TypedDict("ResultPile_broms", {
+    "from": "str",
+    "demand": "float",
+    "resisted": "float",
+    "utilization": "float",
+    "failure_mode": "Literal['short', 'intermediate', 'long']",
+    "moment": "float",
+    "moment_depth": "float",
+    "head_moment": "float",
+})
+
+class ResultPile_settlement_curve(TypedDict):
+    """Point of the load-settlement curve, N and m."""
+    load: float
+    settlement: float
+    toe_load: float
+    toe_settlement: float
+
+class ResultPileRequired(TypedDict):
+    pile: str
+
+class ResultPile(ResultPileRequired, total=False):
+    """Pile alone. Depths are from the ground surface. Lists follow the order of the loads, and broms
+    has the worst one."""
+    capacities: list[ResultPile_capacity]
+    neutral_planes: list[ResultPile_neutral_plane]
+    settlements: list[ResultPile_settlement]
+    settlement_curve: list[ResultPile_settlement_curve]
+    lateral: list[ResultPile_lateral]
+    broms: ResultPile_broms
+
+class ResultPile_force(TypedDict):
+    """Head of a pile under one load, N, N·m, and m: axial and settlement along the pile, positive
+    when it presses, and the others in its planes 1 and 2. separated says that the cap came off
+    it."""
+    pile: str
+    axial: float
+    settlement: float
+    displacement: list[float]
+    shear: list[float]
+    moment: list[float]
+    torsion: float
+    separated: bool
+
+class ResultPile_group_stateRequired(TypedDict):
+    load: str
+    force: list[float]
+    moment: list[float]
+
+class ResultPile_group_state(ResultPile_group_stateRequired, total=False):
+    """Group under one load: everything on the cap about the origin, with its weight, and the
+    movement of the cap there. failure says why there is no equilibrium, and then there is nothing
+    else."""
+    displacement: list[float]
+    rotation: list[float]
+    piles: list[ResultPile_force]
+    failure: str
+
+ResultPile_extremes_momentRequired = TypedDict("ResultPile_extremes_momentRequired", {
+    "from": "str",
+    "demand": "float",
+})
+
+class ResultPile_extremes_moment(ResultPile_extremes_momentRequired, total=False):
+    """N·m. distance, m, is from the head down the pile; without it the moment is that of the head,
+    because the stiffness came as numbers."""
+    distance: float
+
+class ResultPile_extremesRequired(TypedDict):
+    pile: str
+
+class ResultPile_extremes(ResultPile_extremesRequired, total=False):
+    """Largest forces of a pile of the group, each with the load that governs. shear, at the head,
+    and moment join both planes."""
+    compression: ResultPile_use
+    tension: ResultPile_use
+    shear: ResultPile_use
+    # N·m. distance, m, is from the head down the pile; without it the moment is that of the head,
+    # because the stiffness came as numbers.
+    moment: ResultPile_extremes_moment
+
+ResultCap_force = TypedDict("ResultCap_force", {
+    "from": "str",
+    "moment": "float",
+    "shear": "float",
+    "axial": "float",
+})
+
+class ResultCap_sectionRequired(TypedDict):
+    section: str
+
+class ResultCap_section(ResultCap_sectionRequired, total=False):
+    """Vertical section of a cap, m wide, with the loads of the largest moment that pulls at the
+    bottom and at the top, and of the largest shear."""
+    width: float
+    bottom: ResultCap_force
+    top: ResultCap_force
+    shear: ResultCap_force
+
+ResultCap_punching_force = TypedDict("ResultCap_punching_force", {
+    "from": "str",
+    "force": "float",
+    "moment": "list[float]",
+})
+
+class ResultCap_punchingRequired(TypedDict):
+    punching: str
+    outline: list[list[float]]
+
+class ResultCap_punching(ResultCap_punchingRequired, total=False):
+    """Control perimeter, with the loads of the largest force and of the largest moment."""
+    force: ResultCap_punching_force
+    moment: ResultCap_punching_force
+
+ResultCap_strut = TypedDict("ResultCap_strut", {
+    "pile": "str",
+    "from": "str",
+    "force": "float",
+    "angle": "float",
+    "top": "list[float]",
+})
+
+ResultCap_tie = TypedDict("ResultCap_tie", {
+    "piles": "list[str]",
+    "from": "str",
+    "force": "float",
+})
+
+ResultPile_block_settlement = TypedDict("ResultPile_block_settlement", {
+    "from": "str",
+    "load": "float",
+    "settlement": "float",
+})
+
+class ResultPile_block(TypedDict, total=False):
+    """Group as a block: what the sum of the piles and the block hold, N, with their factors, and the
+    largest vertical load against the least of both."""
+    piles: float
+    block: float
+    in_compression: ResultPile_use
+    # Largest settlement, m, with its vertical load, N.
+    settlement: ResultPile_block_settlement
+
+ResultPile_group_struts_failures = TypedDict("ResultPile_group_struts_failures", {
+    "from": "str",
+    "failure": "str",
+})
+
+class ResultPile_groupRequired(TypedDict):
+    group: str
+    loads: list[ResultPile_group_state]
+    piles: list[ResultPile_extremes]
+
+class ResultPile_group(ResultPile_groupRequired, total=False):
+    """Group of piles: each load, and then the largest forces of each pile and of the cap among the
+    loads in equilibrium. struts_failures has the loads that a truss of struts from the column
+    cannot carry."""
+    sections: list[ResultCap_section]
+    punching: list[ResultCap_punching]
+    struts: list[ResultCap_strut]
+    ties: list[ResultCap_tie]
+    struts_failures: list[ResultPile_group_struts_failures]
+    block: ResultPile_block
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -6963,6 +7666,8 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     excavation_piping: list[ResultExcavation_piping]
     anchor_lengths: list[ResultAnchor_length]
     site_response: list[ResultSite_column]
+    piles: list[ResultPile]
+    pile_groups: list[ResultPile_group]
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

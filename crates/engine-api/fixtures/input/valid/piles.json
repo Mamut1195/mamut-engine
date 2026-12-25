@@ -1,0 +1,744 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "piles",
+      "options": {
+        "soils": [
+          {
+            "id": "site",
+            "water_depth": 2,
+            "water_unit_weight": 9810,
+            "layers": [
+              {
+                "thickness": 8,
+                "unit_weight": 17000,
+                "saturated_unit_weight": 17500,
+                "undrained_strength": [
+                  30000,
+                  50000
+                ],
+                "tension_ratio": 1,
+                "alpha": {
+                  "adhesion": 0.8
+                },
+                "p_y": {
+                  "kind": "matlock",
+                  "epsilon_50": 0.01,
+                  "j": 0.5
+                },
+                "t_z": {
+                  "kind": "clay",
+                  "peak": 0.006,
+                  "residual": 0.9
+                }
+              },
+              {
+                "thickness": 10,
+                "unit_weight": 18000,
+                "saturated_unit_weight": 20000,
+                "friction_angle": 0.6,
+                "tension_ratio": 0.75,
+                "side_resistance": [
+                  60000,
+                  110000
+                ],
+                "beta": {
+                  "earth_pressure": 0.8,
+                  "interface_angle": 0.5,
+                  "limit": 95000,
+                  "bearing_factor": 40
+                },
+                "consolidation": {
+                  "volume_compressibility": 2e-08
+                },
+                "p_y": {
+                  "kind": "reese",
+                  "subgrade_modulus": 16300000,
+                  "factors": [
+                    [
+                      0,
+                      2.9,
+                      2.2
+                    ],
+                    [
+                      5,
+                      0.88,
+                      0.5
+                    ]
+                  ]
+                },
+                "t_z": {
+                  "kind": "sand",
+                  "peak": 0.003
+                }
+              },
+              {
+                "thickness": 12,
+                "unit_weight": 18000,
+                "saturated_unit_weight": 19000,
+                "undrained_strength": [
+                  120000,
+                  150000
+                ],
+                "consolidation": {
+                  "indices": {
+                    "compression": 0.2,
+                    "recompression": 0.03,
+                    "void_ratio": 0.8,
+                    "overconsolidation_ratio": 2
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "river",
+            "water_depth": 1,
+            "water_unit_weight": 9810,
+            "cone": {
+              "area_ratio": 0.8,
+              "readings": [
+                [
+                  0,
+                  2000000,
+                  20000,
+                  0
+                ],
+                [
+                  1,
+                  2600000,
+                  24000,
+                  0
+                ],
+                [
+                  2,
+                  3200000,
+                  28000,
+                  9810
+                ],
+                [
+                  3,
+                  3800000,
+                  32000,
+                  19620
+                ],
+                [
+                  4,
+                  4400000,
+                  36000,
+                  29430
+                ],
+                [
+                  5,
+                  5000000,
+                  40000,
+                  39240
+                ],
+                [
+                  6,
+                  5600000,
+                  44000,
+                  49050
+                ],
+                [
+                  7,
+                  6200000,
+                  48000,
+                  58860
+                ],
+                [
+                  8,
+                  6800000,
+                  52000,
+                  68670
+                ],
+                [
+                  9,
+                  7399999.999999999,
+                  56000,
+                  78480
+                ],
+                [
+                  10,
+                  8000000,
+                  60000,
+                  88290
+                ],
+                [
+                  11,
+                  8600000,
+                  64000,
+                  98100
+                ],
+                [
+                  12,
+                  9200000,
+                  68000,
+                  107910
+                ],
+                [
+                  13,
+                  9800000,
+                  72000,
+                  117720
+                ],
+                [
+                  14,
+                  10400000,
+                  76000,
+                  127530
+                ],
+                [
+                  15,
+                  11000000,
+                  80000,
+                  137340
+                ],
+                [
+                  16,
+                  11600000,
+                  84000,
+                  147150
+                ]
+              ]
+            },
+            "layers": [
+              {
+                "thickness": 7,
+                "unit_weight": 17000,
+                "saturated_unit_weight": 19000,
+                "tension_ratio": 0.7,
+                "meyerhof": {
+                  "blows": 12
+                },
+                "brown": {
+                  "blows": 12
+                },
+                "eslami_fellenius": {
+                  "coefficient": 0.01
+                },
+                "nottingham_schmertmann": {
+                  "ratio": 0.8,
+                  "ground": "sand"
+                }
+              },
+              {
+                "thickness": 9,
+                "unit_weight": 18000,
+                "saturated_unit_weight": 20000,
+                "tension_ratio": 0.7,
+                "meyerhof": {
+                  "blows": 28,
+                  "ground": "sand"
+                },
+                "brown": {
+                  "blows": 28
+                },
+                "eslami_fellenius": {
+                  "coefficient": 0.008
+                },
+                "nottingham_schmertmann": {
+                  "ratio": 0.6,
+                  "ground": "sand"
+                }
+              }
+            ]
+          }
+        ],
+        "piles": [
+          {
+            "id": "bored",
+            "soil": "site",
+            "head_depth": 1,
+            "length": 15,
+            "width": 0.6,
+            "perimeter": 1.884956,
+            "toe_area": 0.282743,
+            "area": 0.282743,
+            "modulus": 28000000000,
+            "inertia": 0.00636173,
+            "unit_weight": 24500,
+            "loads": [
+              {
+                "id": "permanent",
+                "axial": 600000
+              },
+              {
+                "id": "wind",
+                "axial": 450000,
+                "lateral": 60000,
+                "moment": 40000
+              },
+              {
+                "id": "uplift",
+                "axial": -250000,
+                "lateral": 30000
+              }
+            ],
+            "capacities": [
+              {
+                "id": "static",
+                "shaft": [
+                  "alpha",
+                  "beta"
+                ],
+                "toe": "beta",
+                "toe_limit": 4000000,
+                "resistance_factors": {
+                  "shaft": 0.6,
+                  "toe": 0.5,
+                  "tension": 0.5
+                }
+              }
+            ],
+            "neutral_plane": {
+              "capacity": "static",
+              "toe_ratio": 0.6,
+              "loads": [
+                "permanent"
+              ]
+            },
+            "settlement": {
+              "capacity": "static",
+              "ground": [
+                [
+                  0,
+                  0.05
+                ],
+                [
+                  8,
+                  0.004
+                ],
+                [
+                  16,
+                  0
+                ]
+              ],
+              "toe_settlements": [
+                0,
+                0.01,
+                0.03
+              ],
+              "loads": [
+                "permanent",
+                "wind"
+              ]
+            },
+            "lateral": {
+              "profile": true,
+              "loads": [
+                "wind",
+                "uplift"
+              ]
+            },
+            "broms": {
+              "ground": "clay",
+              "strength": 40000,
+              "yield_moment": 350000,
+              "head": "free",
+              "loads": [
+                "wind"
+              ]
+            }
+          },
+          {
+            "id": "driven",
+            "soil": "river",
+            "length": 12,
+            "width": 0.35,
+            "perimeter": 1.4,
+            "toe_area": 0.1225,
+            "loads": [
+              {
+                "id": "down",
+                "axial": 500000
+              },
+              {
+                "id": "up",
+                "axial": -120000
+              }
+            ],
+            "capacities": [
+              {
+                "id": "meyerhof",
+                "shaft": [
+                  "meyerhof"
+                ],
+                "toe": "meyerhof",
+                "displacement": "large"
+              },
+              {
+                "id": "brown",
+                "shaft": [
+                  "brown"
+                ],
+                "toe": "brown",
+                "installation": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "id": "cone-ef",
+                "shaft": [
+                  "eslami_fellenius"
+                ],
+                "toe": "eslami_fellenius",
+                "widths_above": 8
+              },
+              {
+                "id": "cone-ns",
+                "shaft": [
+                  "nottingham_schmertmann"
+                ],
+                "toe": "nottingham_schmertmann",
+                "loads": [
+                  "down"
+                ]
+              }
+            ]
+          }
+        ],
+        "groups": [
+          {
+            "id": "tower",
+            "columns": [
+              {
+                "id": "C1",
+                "at": [
+                  0,
+                  0,
+                  0.9
+                ],
+                "shape": {
+                  "size": [
+                    0.5,
+                    0.5
+                  ]
+                }
+              }
+            ],
+            "heads": [
+              {
+                "id": "bored",
+                "pile": "bored",
+                "axial_factor": 0.7,
+                "p_multipliers": [
+                  0.8,
+                  0.8
+                ],
+                "tension": "same",
+                "capacity": "static",
+                "shape": {
+                  "diameter": 0.6
+                }
+              }
+            ],
+            "piles": [
+              {
+                "id": "T1",
+                "head": "bored",
+                "at": [
+                  0.9,
+                  0.9,
+                  0
+                ]
+              },
+              {
+                "id": "T2",
+                "head": "bored",
+                "at": [
+                  -0.9,
+                  0.9,
+                  0
+                ]
+              },
+              {
+                "id": "T3",
+                "head": "bored",
+                "at": [
+                  -0.9,
+                  -0.9,
+                  0
+                ]
+              },
+              {
+                "id": "T4",
+                "head": "bored",
+                "at": [
+                  0.9,
+                  -0.9,
+                  0
+                ]
+              }
+            ],
+            "cap": {
+              "outline": [
+                [
+                  1.4,
+                  1.4
+                ],
+                [
+                  -1.4,
+                  1.4
+                ],
+                [
+                  -1.4,
+                  -1.4
+                ],
+                [
+                  1.4,
+                  -1.4
+                ]
+              ],
+              "weight": 22500,
+              "middle": 0.45,
+              "sections": [
+                {
+                  "id": "x",
+                  "point": [
+                    0.25,
+                    0
+                  ],
+                  "normal": [
+                    1,
+                    0
+                  ]
+                },
+                {
+                  "id": "y",
+                  "point": [
+                    0,
+                    0.25
+                  ],
+                  "normal": [
+                    0,
+                    1
+                  ]
+                }
+              ],
+              "punching": [
+                {
+                  "id": "column",
+                  "column": "C1",
+                  "distance": 0.35
+                },
+                {
+                  "id": "pile",
+                  "pile": "T1",
+                  "distance": 0.35,
+                  "rounded": true
+                }
+              ]
+            },
+            "struts": {
+              "height": 0.75
+            },
+            "block": {
+              "soil": "site",
+              "size": [
+                2.4,
+                2.4
+              ],
+              "top": 1,
+              "depth": 16,
+              "capacity": {
+                "strength": 120000,
+                "efficiency": 0.8,
+                "resistance_factor": 0.5
+              },
+              "settlement": {
+                "depth": 11,
+                "spread": 0.25,
+                "pressure_spread": 0.5,
+                "loads": [
+                  "gravity"
+                ]
+              }
+            }
+          },
+          {
+            "id": "pier",
+            "columns": [
+              {
+                "id": "A",
+                "at": [
+                  -1,
+                  0,
+                  1
+                ]
+              },
+              {
+                "id": "B",
+                "at": [
+                  1,
+                  0,
+                  1
+                ]
+              }
+            ],
+            "heads": [
+              {
+                "id": "driven",
+                "axial": 150000000,
+                "lateral": [
+                  {
+                    "displacement": 8000000,
+                    "coupling": 9000000,
+                    "rotation": 20000000
+                  }
+                ],
+                "tension": "separates",
+                "resisted": {
+                  "compression": 600000
+                }
+              }
+            ],
+            "piles": [
+              {
+                "id": "P1",
+                "head": "driven",
+                "at": [
+                  1.5,
+                  1,
+                  0
+                ],
+                "batter": 0.2,
+                "azimuth": 0
+              },
+              {
+                "id": "P2",
+                "head": "driven",
+                "at": [
+                  1.5,
+                  -1,
+                  0
+                ],
+                "batter": 0.2,
+                "azimuth": 0
+              },
+              {
+                "id": "P3",
+                "head": "driven",
+                "at": [
+                  -1.5,
+                  1,
+                  0
+                ],
+                "batter": 0.2,
+                "azimuth": 3.141592654
+              },
+              {
+                "id": "P4",
+                "head": "driven",
+                "at": [
+                  -1.5,
+                  -1,
+                  0
+                ],
+                "batter": 0.2,
+                "azimuth": 3.141592654
+              }
+            ]
+          }
+        ],
+        "group_loads": [
+          {
+            "group": "tower",
+            "loads": [
+              {
+                "id": "gravity",
+                "forces": [
+                  {
+                    "force": [
+                      0,
+                      0,
+                      -1400000
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "wind-x",
+                "forces": [
+                  {
+                    "force": [
+                      120000,
+                      0,
+                      -1200000
+                    ],
+                    "moment": [
+                      0,
+                      350000,
+                      0
+                    ]
+                  }
+                ],
+                "weight_factor": 0.9
+              },
+              {
+                "id": "wind-y",
+                "forces": [
+                  {
+                    "force": [
+                      0,
+                      -150000,
+                      -1200000
+                    ],
+                    "moment": [
+                      450000,
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "group": "pier",
+            "loads": [
+              {
+                "id": "both",
+                "forces": [
+                  {
+                    "column": "A",
+                    "force": [
+                      0,
+                      0,
+                      -700000
+                    ]
+                  },
+                  {
+                    "column": "B",
+                    "force": [
+                      90000,
+                      20000,
+                      -900000
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

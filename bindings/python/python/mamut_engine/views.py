@@ -11,6 +11,7 @@ from .types import (
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
+    ResultCap_force, ResultCap_punching_force, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
@@ -20,6 +21,7 @@ from .units import Quantity, Units
 
 _D = TypeVar("_D")
 _B = TypeVar("_B", ResultMember, ResultStrip)
+_P = TypeVar("_P", ResultPile, ResultPile_group)
 _C = TypeVar("_C", ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strip,
              ResultConcrete_wall)
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
@@ -3902,6 +3904,460 @@ class SiteColumn(_View[ResultSite_column]):
         if found is None:
             return None
         return found["record"], self._value(found["surface_acceleration"], "acceleration")
+
+
+@dataclass(frozen=True)
+class PileUse:
+    """Mayor demanda en un pilote y lo que la resiste: hasta 1 resiste. resisted y utilization:
+    None si la entrada no lo da."""
+
+    demand: float
+    source: str
+    resisted: float | None = None
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class PileCapacity:
+    """Capacidad axial. shaft, shaft_in_tension, toe y weight, sin factores; compression y
+    tension, la mayor carga en la cabeza, con ellos. friction: profundidades de dos puntos y
+    rozamiento unitario en ellos. Sin tension_ratio en una capa, la tracción es None."""
+
+    capacity: str
+    shaft: float
+    toe: float
+    weight: float
+    compression: float
+    friction: list[tuple[tuple[float, float], tuple[float, float]]]
+    shaft_in_tension: float | None = None
+    tension: float | None = None
+    in_compression: PileUse | None = None
+    in_tension: PileUse | None = None
+
+
+@dataclass(frozen=True)
+class PileDrag:
+    """Plano neutro y rozamiento negativo bajo una carga. failure: por qué no lo hay."""
+
+    source: str
+    failure: str | None = None
+    depth: float | None = None
+    drag_force: float | None = None
+    largest_force: float | None = None
+    toe_force: float | None = None
+
+
+@dataclass(frozen=True)
+class PileAxialStation:
+    """Punto de un pilote con carga axial. friction: positiva si lo sujeta."""
+
+    depth: float
+    force: float
+    settlement: float
+    friction: float
+
+
+@dataclass(frozen=True)
+class PileSettlement:
+    """Pilote bajo una carga axial. neutral_plane: donde el terreno deja de colgarse de él.
+    failure: por qué el terreno no la aguanta; entonces no hay nada más."""
+
+    source: str
+    failure: str | None = None
+    settlement: float | None = None
+    toe_load: float | None = None
+    toe_settlement: float | None = None
+    largest_force: float | None = None
+    largest_force_depth: float | None = None
+    neutral_plane: float | None = None
+    stations: tuple[PileAxialStation, ...] = ()
+
+
+@dataclass(frozen=True)
+class PileCurvePoint:
+    """Punto de la curva carga-asiento."""
+
+    load: float
+    settlement: float
+    toe_load: float
+    toe_settlement: float
+
+
+@dataclass(frozen=True)
+class PileStation:
+    """Punto de un pilote con carga lateral. ground: fuerza del terreno por longitud."""
+
+    depth: float
+    displacement: float
+    slope: float
+    moment: float
+    shear: float
+    ground: float
+
+
+@dataclass(frozen=True)
+class PileLateral:
+    """Pilote bajo una carga lateral, con curvas p-y. Los momentos son positivos como el de una
+    fuerza lateral positiva sobre la cabeza. beyond_curves: el terreno pasó del último punto de
+    una curva. failure: por qué el terreno no la aguanta; entonces no hay nada más."""
+
+    source: str
+    failure: str | None = None
+    displacement: float | None = None
+    slope: float | None = None
+    head_moment: float | None = None
+    moment: float | None = None
+    moment_depth: float | None = None
+    shear: float | None = None
+    shear_depth: float | None = None
+    beyond_curves: bool | None = None
+    stations: tuple[PileStation, ...] = ()
+
+
+@dataclass(frozen=True)
+class PileBroms:
+    """Peor carga lateral frente a la última de Broms. Los momentos son los de esta."""
+
+    demand: float
+    resisted: float
+    utilization: float
+    source: str
+    failure_mode: Literal["short", "intermediate", "long"]
+    moment: float
+    moment_depth: float
+    head_moment: float
+
+
+class _Piles(_View[_P]):
+    """Conversiones comunes de un pilote solo y de un grupo."""
+
+    __slots__ = ()
+
+    def _maybe(self, value: float | None, unit: Quantity) -> float | None:
+        return None if value is None else self._value(value, unit)
+
+    def _use(self, found: ResultPile_use | None) -> PileUse | None:
+        if found is None:
+            return None
+        return PileUse(self._value(found["demand"], "force"), found["from"],
+                       self._maybe(found.get("resisted"), "force"), found.get("utilization"))
+
+
+class Pile(_Piles[ResultPile]):
+    """Pilote solo de piles. Las profundidades van desde la superficie del terreno, y las listas,
+    en el orden de las cargas."""
+
+    __slots__ = ()
+
+    @property
+    def pile(self) -> str:
+        return self.data["pile"]
+
+    @property
+    def capacities(self) -> list[PileCapacity]:
+        found = []
+        for c in self.data.get("capacities", []):
+            shaft, toe, weight, compression = (
+                self._value(v, "force")
+                for v in (c["shaft"], c["toe"], c["weight"], c["compression"]))
+            friction = []
+            for f in c["friction"]:
+                top, bottom = (self._value(z, "length") for z in f["depths"])
+                first, last = (self._value(r, "stress") for r in f["resistance"])
+                friction.append(((top, bottom), (first, last)))
+            found.append(PileCapacity(
+                c["capacity"], shaft, toe, weight, compression, friction,
+                self._maybe(c.get("shaft_in_tension"), "force"),
+                self._maybe(c.get("tension"), "force"),
+                self._use(c.get("in_compression")), self._use(c.get("in_tension"))))
+        return found
+
+    @property
+    def neutral_planes(self) -> list[PileDrag]:
+        return [PileDrag(p["from"], p.get("failure"), self._maybe(p.get("depth"), "length"),
+                         self._maybe(p.get("drag_force"), "force"),
+                         self._maybe(p.get("largest_force"), "force"),
+                         self._maybe(p.get("toe_force"), "force"))
+                for p in self.data.get("neutral_planes", [])]
+
+    @property
+    def settlements(self) -> list[PileSettlement]:
+        return [PileSettlement(
+            s["from"], s.get("failure"), self._maybe(s.get("settlement"), "length"),
+            self._maybe(s.get("toe_load"), "force"),
+            self._maybe(s.get("toe_settlement"), "length"),
+            self._maybe(s.get("largest_force"), "force"),
+            self._maybe(s.get("largest_force_depth"), "length"),
+            self._maybe(s.get("neutral_plane"), "length"),
+            tuple(PileAxialStation(self._value(a["depth"], "length"),
+                                   self._value(a["force"], "force"),
+                                   self._value(a["settlement"], "length"),
+                                   self._value(a["friction"], "stress"))
+                  for a in s.get("stations", [])))
+            for s in self.data.get("settlements", [])]
+
+    @property
+    def settlement_curve(self) -> list[PileCurvePoint]:
+        """Un punto por cada asiento de la punta pedido."""
+        return [PileCurvePoint(self._value(p["load"], "force"),
+                               self._value(p["settlement"], "length"),
+                               self._value(p["toe_load"], "force"),
+                               self._value(p["toe_settlement"], "length"))
+                for p in self.data.get("settlement_curve", [])]
+
+    @property
+    def lateral(self) -> list[PileLateral]:
+        return [PileLateral(
+            b["from"], b.get("failure"), self._maybe(b.get("displacement"), "length"),
+            b.get("slope"), self._maybe(b.get("head_moment"), "moment"),
+            self._maybe(b.get("moment"), "moment"),
+            self._maybe(b.get("moment_depth"), "length"),
+            self._maybe(b.get("shear"), "force"),
+            self._maybe(b.get("shear_depth"), "length"), b.get("beyond_curves"),
+            tuple(PileStation(self._value(a["depth"], "length"),
+                              self._value(a["displacement"], "length"), a["slope"],
+                              self._value(a["moment"], "moment"),
+                              self._value(a["shear"], "force"),
+                              self._value(a["ground"], "force_per_length"))
+                  for a in b.get("stations", [])))
+            for b in self.data.get("lateral", [])]
+
+    @property
+    def broms(self) -> PileBroms | None:
+        b = self.data.get("broms")
+        if b is None:
+            return None
+        return PileBroms(self._value(b["demand"], "force"), self._value(b["resisted"], "force"),
+                         b["utilization"], b["from"], b["failure_mode"],
+                         self._value(b["moment"], "moment"),
+                         self._value(b["moment_depth"], "length"),
+                         self._value(b["head_moment"], "moment"))
+
+
+@dataclass(frozen=True)
+class PileForce:
+    """Cabeza de un pilote de un grupo bajo una carga. axial y settlement: positivos si aprieta.
+    displacement, shear y moment: en sus planos 1 y 2. separated: el encepado se despegó."""
+
+    pile: str
+    axial: float
+    settlement: float
+    displacement: tuple[float, float]
+    shear: tuple[float, float]
+    moment: tuple[float, float]
+    torsion: float
+    separated: bool
+
+
+@dataclass(frozen=True)
+class PileGroupLoad:
+    """Grupo bajo una carga: todo lo que actúa en el encepado respecto al origen, con su peso, y
+    su movimiento ahí. failure: por qué no hay equilibrio; entonces no hay movimiento."""
+
+    load: str
+    force: tuple[float, float, float]
+    moment: tuple[float, float, float]
+    failure: str | None = None
+    displacement: tuple[float, float, float] | None = None
+    rotation: tuple[float, float, float] | None = None
+    piles: tuple[PileForce, ...] = ()
+
+
+@dataclass(frozen=True)
+class PileMoment:
+    """Mayor momento de un pilote, con los dos planos juntos. distance: desde la cabeza; None si
+    la rigidez se dio con números, y entonces es el de la cabeza."""
+
+    demand: float
+    source: str
+    distance: float | None = None
+
+
+@dataclass(frozen=True)
+class PileExtremes:
+    """Mayores fuerzas de un pilote del grupo, cada una con la carga que gobierna. shear: en la
+    cabeza, con los dos planos juntos."""
+
+    pile: str
+    compression: PileUse | None
+    tension: PileUse | None
+    shear: PileUse | None
+    moment: PileMoment | None
+
+
+@dataclass(frozen=True)
+class CapForce:
+    """Fuerzas de toda la sección. moment: positivo si estira abajo. axial: positivo si estira."""
+
+    moment: float
+    shear: float
+    axial: float
+    source: str
+
+
+@dataclass(frozen=True)
+class CapSection:
+    """Sección vertical del encepado. bottom y top: con el mayor momento que estira abajo y
+    arriba. shear: con el mayor cortante."""
+
+    section: str
+    width: float | None
+    bottom: CapForce | None
+    top: CapForce | None
+    shear: CapForce | None
+
+
+@dataclass(frozen=True)
+class CapPunchingForce:
+    """Fuerza vertical, negativa si aprieta un pilar, y momentos en X e Y en el centro."""
+
+    force: float
+    moment: tuple[float, float]
+    source: str
+
+
+@dataclass(frozen=True)
+class CapPunching:
+    """Perímetro de punzonamiento, con la mayor fuerza y con el mayor momento."""
+
+    punching: str
+    outline: list[tuple[float, float]]
+    force: CapPunchingForce | None
+    moment: CapPunchingForce | None
+
+
+@dataclass(frozen=True)
+class CapStrut:
+    """Mayor compresión de la biela que va a un pilote, su ángulo con la horizontal y su nudo de
+    arriba."""
+
+    pile: str
+    force: float
+    angle: float
+    top: tuple[float, float]
+    source: str
+
+
+@dataclass(frozen=True)
+class CapTie:
+    """Mayor tracción entre dos pilotes."""
+
+    piles: tuple[str, str]
+    force: float
+    source: str
+
+
+@dataclass(frozen=True)
+class PileBlock:
+    """Grupo como un bloque. piles y block: lo que aguantan la suma de los pilotes y el bloque.
+    settlement: el mayor asiento, con su carga vertical load."""
+
+    piles: float | None = None
+    block: float | None = None
+    in_compression: PileUse | None = None
+    settlement: float | None = None
+    load: float | None = None
+    source: str | None = None
+
+
+class PileGroup(_Piles[ResultPile_group]):
+    """Grupo de piles: cada carga, y los mayores esfuerzos entre las que están en equilibrio."""
+
+    __slots__ = ()
+
+    @property
+    def group(self) -> str:
+        return self.data["group"]
+
+    def _three(self, values: list[float], unit: Quantity) -> tuple[float, float, float]:
+        return (self._value(values[0], unit), self._value(values[1], unit),
+                self._value(values[2], unit))
+
+    def _two(self, values: list[float], unit: Quantity) -> tuple[float, float]:
+        return self._value(values[0], unit), self._value(values[1], unit)
+
+    @property
+    def loads(self) -> list[PileGroupLoad]:
+        found = []
+        for g in self.data["loads"]:
+            moved, turned = g.get("displacement"), g.get("rotation")
+            found.append(PileGroupLoad(
+                g["load"], self._three(g["force"], "force"), self._three(g["moment"], "moment"),
+                g.get("failure"), None if moved is None else self._three(moved, "length"),
+                None if turned is None else self._three(turned, "angle"),
+                tuple(PileForce(p["pile"], self._value(p["axial"], "force"),
+                                self._value(p["settlement"], "length"),
+                                self._two(p["displacement"], "length"),
+                                self._two(p["shear"], "force"),
+                                self._two(p["moment"], "moment"),
+                                self._value(p["torsion"], "moment"), p["separated"])
+                      for p in g.get("piles", []))))
+        return found
+
+    @property
+    def piles(self) -> list[PileExtremes]:
+        found = []
+        for p in self.data["piles"]:
+            m = p.get("moment")
+            found.append(PileExtremes(
+                p["pile"], self._use(p.get("compression")), self._use(p.get("tension")),
+                self._use(p.get("shear")),
+                None if m is None else PileMoment(self._value(m["demand"], "moment"), m["from"],
+                                                  self._maybe(m.get("distance"), "length"))))
+        return found
+
+    def _cap(self, f: ResultCap_force | None) -> CapForce | None:
+        if f is None:
+            return None
+        return CapForce(self._value(f["moment"], "moment"), self._value(f["shear"], "force"),
+                        self._value(f["axial"], "force"), f["from"])
+
+    @property
+    def sections(self) -> list[CapSection]:
+        return [CapSection(s["section"], self._maybe(s.get("width"), "length"),
+                           self._cap(s.get("bottom")), self._cap(s.get("top")),
+                           self._cap(s.get("shear"))) for s in self.data.get("sections", [])]
+
+    def _punching(self, f: ResultCap_punching_force | None) -> CapPunchingForce | None:
+        if f is None:
+            return None
+        return CapPunchingForce(self._value(f["force"], "force"),
+                                self._two(f["moment"], "moment"), f["from"])
+
+    @property
+    def punching(self) -> list[CapPunching]:
+        return [CapPunching(p["punching"], [self._two(at, "length") for at in p["outline"]],
+                            self._punching(p.get("force")), self._punching(p.get("moment")))
+                for p in self.data.get("punching", [])]
+
+    @property
+    def struts(self) -> list[CapStrut]:
+        return [CapStrut(s["pile"], self._value(s["force"], "force"), s["angle"],
+                         self._two(s["top"], "length"), s["from"])
+                for s in self.data.get("struts", [])]
+
+    @property
+    def ties(self) -> list[CapTie]:
+        return [CapTie((t["piles"][0], t["piles"][1]), self._value(t["force"], "force"),
+                       t["from"]) for t in self.data.get("ties", [])]
+
+    @property
+    def struts_failures(self) -> dict[str, str]:
+        """Cargas que las bielas desde el pilar no pueden llevar, y por qué."""
+        return {f["from"]: f["failure"] for f in self.data.get("struts_failures", [])}
+
+    @property
+    def block(self) -> PileBlock | None:
+        b = self.data.get("block")
+        if b is None:
+            return None
+        s = b.get("settlement")
+        used = self._use(b.get("in_compression"))
+        piles, own = self._maybe(b.get("piles"), "force"), self._maybe(b.get("block"), "force")
+        if s is None:
+            return PileBlock(piles, own, used)
+        return PileBlock(piles, own, used, self._value(s["settlement"], "length"),
+                         self._value(s["load"], "force"), s["from"])
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):

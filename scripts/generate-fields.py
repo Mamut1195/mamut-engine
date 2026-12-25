@@ -51,6 +51,7 @@ NAMES = {
         "analysis/liquefaction": "LiquefactionAnalysis",
         "analysis/sheetWalls": "SheetWallsAnalysis",
         "analysis/siteResponse": "SiteResponseAnalysis",
+        "analysis/piles": "PilesAnalysis",
         "pushover_options/control": "InputPushoverControl",
         "slab_punching/perimeters": "InputSlab_perimeter",
         "slab_punching/perimeters/reinforcement": "InputSlab_reinforcement",
@@ -74,6 +75,8 @@ NAMES = {
         "retaining_front/passive": "InputRetaining_passive",
         "retaining_case/factors": "InputRetaining_factors",
         "masonry_options/concrete_design": "InputRetaining_design",
+        "pile_layer/consolidation": "InputFoundation_consolidation",
+        "pile_layer/consolidation/indices": "InputFoundation_indices",
     },
     "Result": {
         "shell/points": "ResultShellPoint",
@@ -88,7 +91,7 @@ NAMES = {
 # TOML blocks that match JSON, by the definition that has their fields.
 BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
-          "site_response_options")
+          "site_response_options", "piles")
 
 SCALARS = {"number": "float", "string": "str", "boolean": "bool", "integer": "int",
            "null": "None"}

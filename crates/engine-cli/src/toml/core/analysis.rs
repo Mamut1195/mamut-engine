@@ -22,7 +22,7 @@ use toml::Value as Toml;
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
     CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, GRAVITY_DAMS, LIQUEFACTION_OPTIONS,
-    MASONRY_OPTIONS, POWER_LINES, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
+    MASONRY_OPTIONS, PILES, POWER_LINES, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
     SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS,
 };
 use super::Failure;
@@ -200,6 +200,7 @@ pub(super) fn from_toml(
         "liquefaction" => read_options(table, method, LIQUEFACTION_OPTIONS)?,
         "sheetWalls" => read_options(table, method, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
+        "piles" => read_options(table, method, PILES)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -260,6 +261,7 @@ pub(super) fn from_json(
         "liquefaction" => check_options(analysis, LIQUEFACTION_OPTIONS)?,
         "sheetWalls" => check_options(analysis, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
+        "piles" => check_options(analysis, PILES)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -305,6 +307,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "liquefaction" => write_options(out, analysis, LIQUEFACTION_OPTIONS),
         "sheetWalls" => write_options(out, analysis, SHEET_WALLS_OPTIONS),
         "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
+        "piles" => write_options(out, analysis, PILES),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -338,6 +341,7 @@ fn finish(
             | "liquefaction"
             | "sheetWalls"
             | "siteResponse"
+            | "piles"
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
@@ -411,6 +415,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "An analysis of steel members requires an empty structural model.",
+        ));
+    }
+    if method == "piles" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of piles requires an empty structural model.",
         ));
     }
     Ok(MappedAnalysis { body, nonlinear })

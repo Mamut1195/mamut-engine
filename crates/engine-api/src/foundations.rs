@@ -214,7 +214,7 @@ struct Layer {
 /// Either `volume_compressibility` or the indices.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Consolidation {
+pub(crate) struct Consolidation {
     #[serde(default, deserialize_with = "optional")]
     volume_compressibility: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
@@ -380,7 +380,7 @@ impl Seismic {
 }
 
 impl Consolidation {
-    fn build(&self) -> EResult<Compressibility> {
+    pub(crate) fn build(&self) -> EResult<Compressibility> {
         let indices = match (self.volume_compressibility, &self.indices) {
             (Some(volume), None) => return Ok(Compressibility::Volume(volume)),
             (None, Some(Object(indices))) => indices,

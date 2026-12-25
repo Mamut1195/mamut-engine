@@ -196,6 +196,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | liquefaction_options | [analysis], liquefaction | R | Se aplana options; earthquakes y profiles obligatorios: [[analysis.earthquakes]] y [[analysis.profiles]] con [[analysis.profiles.layers]]. |
 | sheet_walls_options | [analysis], sheetWalls | R | Se aplana options; al menos una de [[analysis.walls]], [[analysis.bottoms]], [[analysis.piping]] y [[analysis.anchors]]. Las fases van en [[analysis.walls.staged.stages]]. |
 | site_response_options | [analysis], siteResponse | R | Se aplana options; [[analysis.columns]] con [[analysis.columns.layers]] y [[analysis.records]] obligatorios; [[analysis.curves]], opcional. |
+| piles | [analysis], piles | R | Se aplana options; piles, groups o ambas. Los campos de piles, con los nombres y el anidamiento de JSON: [[analysis.soils]], [[analysis.piles]], [[analysis.groups]] y [[analysis.group_loads]]. |
 | foundations | [foundations] | R | Tabla de la raíz, opcional, junto a un análisis de estructura en el espacio. Los campos de foundations, con los nombres y el anidamiento de JSON: [[foundations.footings]] y, opcionales, [[foundations.soils]], [[foundations.straps]], [[foundations.weight_factors]], resistance_factors y [foundations.settlement] con [[foundations.settlement.layers]]. |
 | concrete_design | [concrete_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de concrete_sections_options y al menos uno de members, walls, trusses, slabs, footings o straps; sin members ni walls, concretes y sections son opcionales; con los nombres y el anidamiento de JSON: [[concrete_design.members]], [[concrete_design.walls]], [[concrete_design.trusses]], [[concrete_design.slabs]], [[concrete_design.footings]], [[concrete_design.straps]] y, opcionales, [[concrete_design.deflections]], [[concrete_design.capacity_shears]] y [[concrete_design.joints]]. |
 | steel_design | [steel_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de steel_design, con los nombres y el anidamiento de JSON: [[steel_design.profiles]], [[steel_design.steels]], [[steel_design.rules]] y [[steel_design.members]], los cuatro obligatorios. |
@@ -307,10 +308,11 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | liquefaction | method, earthquakes, profiles | earthquakes*, profiles*. |
 | sheetWalls | method, walls, bottoms, piping, anchors | una de las cuatro listas. |
 | siteResponse | method, curves, columns, records, tolerance, max_iterations, frequencies, histories | columns*, records*. |
+| piles | method, soils, piles, groups, group_loads | piles o groups. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -372,10 +374,10 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls y siteResponse, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse y piles, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls y siteResponse, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse y piles, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

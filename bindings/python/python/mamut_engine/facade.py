@@ -14,7 +14,7 @@ from .connection_views import Connections
 from .masonry_views import Masonry
 from .views import (
     CableNetwork, PowerLine,
-    BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, PushoverCurve, RetainingWall, Scale,
+    BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, Pile, PileGroup, PushoverCurve, RetainingWall, Scale,
     ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall, SteelMember, SteelProfile,
     AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
     SiteColumn, Slope,
@@ -547,6 +547,18 @@ class Results:
         self.assert_current()
         items = self._data.get("site_response", [])
         return [SiteColumn(item, self._scale) for item in items]
+
+    @property
+    def piles(self) -> list[Pile]:
+        """Pilotes solos de piles, en el orden pedido."""
+        self.assert_current()
+        return [Pile(item, self._scale) for item in self._data.get("piles", [])]
+
+    @property
+    def pile_groups(self) -> list[PileGroup]:
+        """Grupos con encepado de piles, en el orden pedido."""
+        self.assert_current()
+        return [PileGroup(item, self._scale) for item in self._data.get("pile_groups", [])]
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

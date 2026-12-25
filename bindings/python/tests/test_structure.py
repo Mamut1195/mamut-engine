@@ -1080,6 +1080,36 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(a.records[0].layers[0].modulus * 1e6,
                                b.records[0].layers[0].modulus, places=1)
 
+    def test_piles(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "piles.json").read_text())
+        s = engine.Structure(units="kN-m")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0])
+        same = engine.run(document)
+        self.assertEqual([p.pile for p in found.piles], ["bored", "driven"])
+        pile, si = found.piles[0], same.piles[0]
+        capacity, plain = pile.capacities[0], si.capacities[0]
+        assert capacity.tension and plain.tension and capacity.in_compression
+        self.assertAlmostEqual(capacity.tension * 1e3, plain.tension, places=3)
+        self.assertEqual(capacity.in_compression.source, "permanent")
+        self.assertAlmostEqual(capacity.friction[0][1][0] * 1e3, plain.friction[0][1][0])
+        bent, bare = pile.lateral[0], si.lateral[0]
+        assert bent.moment and bare.moment and pile.broms
+        self.assertAlmostEqual(bent.moment * 1e3, bare.moment, places=3)
+        self.assertAlmostEqual(bent.stations[2].ground * 1e3, bare.stations[2].ground, places=3)
+        self.assertEqual((bent.failure, pile.broms.failure_mode), (None, "long"))
+        group, plain_group = found.pile_groups[0], same.pile_groups[0]
+        self.assertEqual([load.failure for load in group.loads], [None] * 3)
+        state, plain_state = group.loads[1], plain_group.loads[1]
+        self.assertAlmostEqual(state.piles[0].axial * 1e3, plain_state.piles[0].axial, places=3)
+        self.assertAlmostEqual(group.ties[0].force * 1e3, plain_group.ties[0].force, places=3)
+        used, moment = group.piles[0].compression, group.piles[0].moment
+        assert used and used.utilization and moment and moment.distance and group.block
+        self.assertLess(used.utilization, 1.0)
+        self.assertEqual((group.sections[0].width, group.block.source), (2.8, "gravity"))
+        self.assertIsNone(found.pile_groups[1].block)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

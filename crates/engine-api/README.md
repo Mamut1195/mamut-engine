@@ -113,6 +113,8 @@ Cada uno compara varios métodos o correlaciones en varios estados, sismos o reg
 `slopes` e `infinite_slopes`; `liquefaction`; `sheet_walls`, `excavation_bottoms`,
 `excavation_piping` y `anchor_lengths`; y `site_response`. Un método sin solución no detiene a los
 demás: su resultado lleva `reason`. Véase [ENG-GEO-018](../../provenance/ENG-GEO-018.md).
+`piles` es `Experimental`: calcula pilotes solos y grupos con encepado rígido, sin modelo, y escribe
+`piles` y `pile_groups`; véase [ENG-GEO-017](../../provenance/ENG-GEO-017.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga

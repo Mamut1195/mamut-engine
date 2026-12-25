@@ -42,6 +42,7 @@ mod methods;
 pub use methods::{method_descriptor, method_descriptors, MethodDescriptor, MethodStatus};
 mod cable_network;
 mod gravity_dams;
+mod piles;
 mod power_lines;
 mod query;
 mod results;
@@ -68,7 +69,8 @@ pub use results::connections as connection_results;
 pub use results::{
     AnchorLength, BaseForce, BucklingMode, CableBranch, CableCase, CableCritical, CableExtremes,
     CableForm, CableFormMember, CableFormNode, CableMember, CableMode, CableNetwork, CableNode,
-    CablePeak, CablePoint, CaseResults, ChosenBars, ChosenOptions, ChosenStirrups, ChosenTie,
+    CablePeak, CablePoint, CapForce, CapPunching, CapPunchingForce, CapSection, CapStrut,
+    CapStrutsFailure, CapTie, CaseResults, ChosenBars, ChosenOptions, ChosenStirrups, ChosenTie,
     ChosenTies, CombinationResults, ConcreteBending, ConcreteCapacityShear, ConcreteDeflection,
     ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteShear, ConcreteSlab, ConcreteStrap,
     ConcreteStrip, ConcreteTruss, ConcreteWall, CutConcurrent, Drift, DriftRange, Envelope,
@@ -84,17 +86,20 @@ pub use results::{
     MasonryPierSize, MasonryResults, MasonrySlenderDemand, MasonrySlenderState, MasonrySlenderWall,
     MasonryStory, MasonryStoryCase, MasonryStrutModes, MasonryWallDemand, MasonryWallForces,
     MasonryWorst, MemberHistory, MemberResults, MemberShape, Mode, NodeHistory, NodeResults,
-    Participation, PowerLine, PushoverCurve, PushoverPoint, Results, RetainingBending,
-    RetainingCoefficients, RetainingCrack, RetainingPart, RetainingPressure, RetainingShear,
-    RetainingState, RetainingStress, RetainingWall, SeismicCombination, SeismicForces,
-    ServiceCrack, ServiceStress, ShapePoint, SheetWall, SheetWallEquilibrium, SheetWallGoverning,
-    SheetWallPeaks, SheetWallStage, ShellPoint, ShellResults, SiteColumn, SiteLargest, SiteLayer,
-    SiteMotion, SlabCrack, SlabMoment, SlabOptions, SlabPunching, SlabService, SlabShear,
-    SlabStress, SlabTension, SlabUse, Slope, SlopeDisplacement, SlopeDoubt, SlopeLowest,
-    SlopeSlice, SlopeSolution, SoilPressures, Station, SteelCheck, SteelMember, SteelProfile,
-    SteelSpan, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness, StoryTorsion,
-    StrainRange, StripResults, SupportForce, SupportPeak, TimeHistory, TrussBarForce, TrussNodeUse,
-    TrussOutside, Unresisted, WallPoint, WallPressure, WallSection, WallSway,
+    Participation, Pile, PileAxialStation, PileBending, PileBlock, PileBlockSettlement, PileBroms,
+    PileCapacity, PileCurvePoint, PileDrag, PileExtremes, PileForce, PileFriction, PileGroup,
+    PileGroupLoad, PileGroupState, PileLateral, PileMoment, PileNeutralPlane, PileSettlement,
+    PileStation, PileTransfer, PileUse, PowerLine, PushoverCurve, PushoverPoint, Results,
+    RetainingBending, RetainingCoefficients, RetainingCrack, RetainingPart, RetainingPressure,
+    RetainingShear, RetainingState, RetainingStress, RetainingWall, SeismicCombination,
+    SeismicForces, ServiceCrack, ServiceStress, ShapePoint, SheetWall, SheetWallEquilibrium,
+    SheetWallGoverning, SheetWallPeaks, SheetWallStage, ShellPoint, ShellResults, SiteColumn,
+    SiteLargest, SiteLayer, SiteMotion, SlabCrack, SlabMoment, SlabOptions, SlabPunching,
+    SlabService, SlabShear, SlabStress, SlabTension, SlabUse, Slope, SlopeDisplacement, SlopeDoubt,
+    SlopeLowest, SlopeSlice, SlopeSolution, SoilPressures, Station, SteelCheck, SteelMember,
+    SteelProfile, SteelSpan, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness,
+    StoryTorsion, StrainRange, StripResults, SupportForce, SupportPeak, TimeHistory, TrussBarForce,
+    TrussNodeUse, TrussOutside, Unresisted, WallPoint, WallPressure, WallSection, WallSway,
 };
 pub use results::{
     BinStation, CaseValue, ConvectiveMass, DamAction, DamCombination, DamCrack, DamGoverning,
@@ -252,7 +257,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, and siteResponse are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, and piles are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

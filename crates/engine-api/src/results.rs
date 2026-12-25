@@ -162,6 +162,12 @@ pub struct Results {
     /// Columns of `siteResponse`, in the order given.
     #[serde(default)]
     pub site_response: Vec<SiteColumn>,
+    /// Single piles of `piles`, in the order given.
+    #[serde(default)]
+    pub piles: Vec<Pile>,
+    /// Groups of `piles`, in the order given.
+    #[serde(default)]
+    pub pile_groups: Vec<PileGroup>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -2358,6 +2364,479 @@ pub struct SiteLayer {
     pub acceleration: f64,
 }
 
+/// A pile alone of `piles`. Depths are from the ground surface, and lists follow the order of
+/// the loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Pile {
+    /// Pile ID.
+    pub pile: String,
+    /// By each of its capacities.
+    #[serde(default)]
+    pub capacities: Vec<PileCapacity>,
+    /// Drag force of ground that settles.
+    #[serde(default)]
+    pub neutral_planes: Vec<PileNeutralPlane>,
+    /// Under each axial load.
+    #[serde(default)]
+    pub settlements: Vec<PileSettlement>,
+    /// Load against settlement, for each settlement of the toe asked for.
+    #[serde(default)]
+    pub settlement_curve: Vec<PileCurvePoint>,
+    /// Under each lateral load, on p-y curves.
+    #[serde(default)]
+    pub lateral: Vec<PileLateral>,
+    /// Worst lateral load by Broms.
+    #[serde(default)]
+    pub broms: Option<PileBroms>,
+}
+
+/// Largest demand on a pile, and what resists it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileUse {
+    /// Load.
+    pub from: String,
+    /// Without sign.
+    pub demand: f64,
+    /// `None` when the input does not say it.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Demand over strength: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Axial capacity of a [`Pile`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileCapacity {
+    /// Its ID.
+    pub capacity: String,
+    /// Shaft in compression, without factors.
+    pub shaft: f64,
+    /// Shaft in tension, without factors; `None` when a layer has no `tension_ratio`.
+    #[serde(default)]
+    pub shaft_in_tension: Option<f64>,
+    /// Without factors.
+    pub toe: f64,
+    /// Of the pile, less the push of the water.
+    pub weight: f64,
+    /// Largest load that presses the head, with the factors.
+    pub compression: f64,
+    /// Largest load that pulls the head, with the factors.
+    #[serde(default)]
+    pub tension: Option<f64>,
+    /// Unit friction in compression along the pile.
+    pub friction: Vec<PileFriction>,
+    /// Largest load that presses.
+    #[serde(default)]
+    pub in_compression: Option<PileUse>,
+    /// Largest load that pulls.
+    #[serde(default)]
+    pub in_tension: Option<PileUse>,
+}
+
+/// Unit friction of a [`Pile`] in a straight line between two depths.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileFriction {
+    /// Top and bottom.
+    pub depths: [f64; 2],
+    /// At both, as a stress.
+    pub resistance: [f64; 2],
+}
+
+/// Drag force of a [`Pile`] under a permanent load.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileNeutralPlane {
+    /// Load.
+    pub from: String,
+    /// Why nothing holds this load; `None` when `state` has the results.
+    #[serde(default)]
+    pub failure: Option<String>,
+    /// Neutral plane.
+    #[serde(flatten)]
+    pub state: Option<PileDrag>,
+}
+
+/// Neutral plane of a [`Pile`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileDrag {
+    /// Where the ground stops hanging from the pile.
+    pub depth: f64,
+    /// Friction that hangs from it.
+    pub drag_force: f64,
+    /// Load and drag force, at the neutral plane.
+    pub largest_force: f64,
+    /// At the toe.
+    pub toe_force: f64,
+}
+
+/// A [`Pile`] under an axial load.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileSettlement {
+    /// Load.
+    pub from: String,
+    /// Why nothing holds this load; `None` when `state` has the results.
+    #[serde(default)]
+    pub failure: Option<String>,
+    /// Forces and settlements.
+    #[serde(flatten)]
+    pub state: Option<PileTransfer>,
+}
+
+/// Load that a [`Pile`] leaves in the ground.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileTransfer {
+    /// Of the head.
+    pub settlement: f64,
+    /// At the toe.
+    pub toe_load: f64,
+    /// Of the toe.
+    pub toe_settlement: f64,
+    /// Along the pile, positive when it presses.
+    pub largest_force: f64,
+    /// Where it is.
+    pub largest_force_depth: f64,
+    /// Depth where the ground stops hanging from the pile, if it does.
+    #[serde(default)]
+    pub neutral_plane: Option<f64>,
+    /// From the head to the toe, with `profile`.
+    #[serde(default)]
+    pub stations: Vec<PileAxialStation>,
+}
+
+/// Point of a [`Pile`] under an axial load.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileAxialStation {
+    /// Depth.
+    pub depth: f64,
+    /// Positive when it presses.
+    pub force: f64,
+    /// Of the pile.
+    pub settlement: f64,
+    /// As a stress, positive when it holds the pile.
+    pub friction: f64,
+}
+
+/// Point of the load-settlement curve of a [`Pile`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileCurvePoint {
+    /// On the head.
+    pub load: f64,
+    /// Of the head.
+    pub settlement: f64,
+    /// At the toe.
+    pub toe_load: f64,
+    /// Of the toe.
+    pub toe_settlement: f64,
+}
+
+/// A [`Pile`] under a lateral load.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileLateral {
+    /// Load.
+    pub from: String,
+    /// Why nothing holds this load; `None` when `state` has the results.
+    #[serde(default)]
+    pub failure: Option<String>,
+    /// Deflection and forces.
+    #[serde(flatten)]
+    pub state: Option<PileBending>,
+}
+
+/// Deflection and forces of a [`Pile`]. Moments are positive as that of a positive lateral force
+/// above the head.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileBending {
+    /// Of the head.
+    pub displacement: f64,
+    /// Of the head, rad.
+    pub slope: f64,
+    /// At the head.
+    pub head_moment: f64,
+    /// Largest one, with its sign.
+    pub moment: f64,
+    /// Where it is.
+    pub moment_depth: f64,
+    /// Largest one, with its sign.
+    pub shear: f64,
+    /// Where it is.
+    pub shear_depth: f64,
+    /// Whether the ground passed the last point of a curve, whose resistance it keeps.
+    pub beyond_curves: bool,
+    /// From the head to the toe, with `profile`.
+    #[serde(default)]
+    pub stations: Vec<PileStation>,
+}
+
+/// Point of a [`Pile`] under a lateral load.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileStation {
+    /// Depth.
+    pub depth: f64,
+    /// Sideways.
+    pub displacement: f64,
+    /// Slope, rad.
+    pub slope: f64,
+    /// Bending moment.
+    pub moment: f64,
+    /// Horizontal force on the section.
+    pub shear: f64,
+    /// Force of the ground on the pile, per length.
+    pub ground: f64,
+}
+
+/// Lateral load of a [`Pile`] against its ultimate one by Broms.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileBroms {
+    /// Load.
+    pub from: String,
+    /// Without sign.
+    pub demand: f64,
+    /// With its factor.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// `short`, `intermediate`, or `long`.
+    pub failure_mode: String,
+    /// Largest one in the ground under the ultimate load, without its factor.
+    pub moment: f64,
+    /// Where it is.
+    pub moment_depth: f64,
+    /// At a fixed head.
+    pub head_moment: f64,
+}
+
+/// A group of `piles`: each load, and the largest forces of each pile and of the cap among the loads
+/// in equilibrium.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileGroup {
+    /// Group ID.
+    pub group: String,
+    /// In the order given.
+    pub loads: Vec<PileGroupLoad>,
+    /// In the order of the group.
+    pub piles: Vec<PileExtremes>,
+    /// Vertical sections of the cap.
+    #[serde(default)]
+    pub sections: Vec<CapSection>,
+    /// Control perimeters of the cap.
+    #[serde(default)]
+    pub punching: Vec<CapPunching>,
+    /// From the column to each pile.
+    #[serde(default)]
+    pub struts: Vec<CapStrut>,
+    /// Between the piles.
+    #[serde(default)]
+    pub ties: Vec<CapTie>,
+    /// Loads that struts from the column cannot carry.
+    #[serde(default)]
+    pub struts_failures: Vec<CapStrutsFailure>,
+    /// The group as a block.
+    #[serde(default)]
+    pub block: Option<PileBlock>,
+}
+
+/// A [`PileGroup`] under one load.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileGroupLoad {
+    /// Its ID.
+    pub load: String,
+    /// Everything on the cap, with its weight.
+    pub force: [f64; 3],
+    /// About the origin.
+    pub moment: [f64; 3],
+    /// Why nothing holds this load; `None` when `state` has the results.
+    #[serde(default)]
+    pub failure: Option<String>,
+    /// Movement and forces.
+    #[serde(flatten)]
+    pub state: Option<PileGroupState>,
+}
+
+/// A [`PileGroup`] in equilibrium.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileGroupState {
+    /// Of the cap at the origin.
+    pub displacement: [f64; 3],
+    /// Of the cap, rad.
+    pub rotation: [f64; 3],
+    /// In the order of the group.
+    pub piles: Vec<PileForce>,
+}
+
+/// Head of a pile of a [`PileGroup`] under one load, with the sideways values in its planes 1 and 2.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileForce {
+    /// Pile ID.
+    pub pile: String,
+    /// Positive when it presses.
+    pub axial: f64,
+    /// Along the pile.
+    pub settlement: f64,
+    /// Sideways.
+    pub displacement: [f64; 2],
+    /// Sideways.
+    pub shear: [f64; 2],
+    /// Positive as that of a positive shear above the head.
+    pub moment: [f64; 2],
+    /// Around the pile.
+    pub torsion: f64,
+    /// Whether the cap came off it.
+    pub separated: bool,
+}
+
+/// Largest forces of a pile of a [`PileGroup`], each with the load that governs.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileExtremes {
+    /// Pile ID.
+    pub pile: String,
+    /// `None` if it never presses.
+    #[serde(default)]
+    pub compression: Option<PileUse>,
+    /// `None` if nothing pulls it.
+    #[serde(default)]
+    pub tension: Option<PileUse>,
+    /// At the head, both planes together.
+    #[serde(default)]
+    pub shear: Option<PileUse>,
+    /// Both planes together.
+    #[serde(default)]
+    pub moment: Option<PileMoment>,
+}
+
+/// Largest moment of a pile of a [`PileGroup`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileMoment {
+    /// Load.
+    pub from: String,
+    /// Moment.
+    pub demand: f64,
+    /// From the head down the pile. `None` when the stiffness came as numbers: the moment is that of
+    /// the head.
+    #[serde(default)]
+    pub distance: Option<f64>,
+}
+
+/// Vertical section of the cap of a [`PileGroup`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapSection {
+    /// Section ID.
+    pub section: String,
+    /// Of the cap there; `None` without a load in equilibrium.
+    #[serde(default)]
+    pub width: Option<f64>,
+    /// Largest moment that pulls at the bottom.
+    #[serde(default)]
+    pub bottom: Option<CapForce>,
+    /// Largest moment that pulls at the top.
+    #[serde(default)]
+    pub top: Option<CapForce>,
+    /// Largest shear.
+    #[serde(default)]
+    pub shear: Option<CapForce>,
+}
+
+/// Forces of a whole [`CapSection`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapForce {
+    /// Load.
+    pub from: String,
+    /// Positive when it pulls at the bottom.
+    pub moment: f64,
+    /// Of the part beyond, positive upward.
+    pub shear: f64,
+    /// Positive when it pulls.
+    pub axial: f64,
+}
+
+/// Control perimeter of the cap of a [`PileGroup`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapPunching {
+    /// Its ID.
+    pub punching: String,
+    /// Its corners.
+    pub outline: Vec<[f64; 2]>,
+    /// With the largest vertical force.
+    #[serde(default)]
+    pub force: Option<CapPunchingForce>,
+    /// With the largest moment.
+    #[serde(default)]
+    pub moment: Option<CapPunchingForce>,
+}
+
+/// Forces of everything inside a [`CapPunching`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapPunchingForce {
+    /// Load.
+    pub from: String,
+    /// Vertical, negative when a column presses.
+    pub force: f64,
+    /// About x and y at the centre of the column or pile.
+    pub moment: [f64; 2],
+}
+
+/// Strut of the cap of a [`PileGroup`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapStrut {
+    /// Pile where it ends.
+    pub pile: String,
+    /// Load.
+    pub from: String,
+    /// Compression.
+    pub force: f64,
+    /// With the horizontal, rad.
+    pub angle: f64,
+    /// Upper node.
+    pub top: [f64; 2],
+}
+
+/// Tie of the cap of a [`PileGroup`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapTie {
+    /// Piles that it joins.
+    pub piles: [String; 2],
+    /// Load.
+    pub from: String,
+    /// Tension.
+    pub force: f64,
+}
+
+/// Load that the struts of a [`PileGroup`] cannot carry.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapStrutsFailure {
+    /// Load.
+    pub from: String,
+    /// Why.
+    pub failure: String,
+}
+
+/// A [`PileGroup`] as a block.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileBlock {
+    /// What the sum of the piles holds.
+    #[serde(default)]
+    pub piles: Option<f64>,
+    /// What the block holds.
+    #[serde(default)]
+    pub block: Option<f64>,
+    /// Largest vertical load against the least of both.
+    #[serde(default)]
+    pub in_compression: Option<PileUse>,
+    /// Largest one.
+    #[serde(default)]
+    pub settlement: Option<PileBlockSettlement>,
+}
+
+/// Settlement of a [`PileGroup`] as a block.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileBlockSettlement {
+    /// Load.
+    pub from: String,
+    /// Vertical.
+    pub load: f64,
+    /// Settlement.
+    pub settlement: f64,
+}
+
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
 /// most, or with a demand of `concreteSections`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -3401,6 +3880,147 @@ impl Scale {
         }
     }
 
+    fn pile_use(&self, used: &mut Option<PileUse>) {
+        if let Some(u) = used {
+            u.demand = self.force.from_si(u.demand);
+            u.resisted = u.resisted.map(|v| self.force.from_si(v));
+        }
+    }
+
+    fn pile(&self, pile: &mut Pile) {
+        let (force, length, moment) = (self.force, self.length, self.moment);
+        for c in &mut pile.capacities {
+            for value in [&mut c.shaft, &mut c.toe, &mut c.weight, &mut c.compression] {
+                *value = force.from_si(*value);
+            }
+            c.shaft_in_tension = c.shaft_in_tension.map(|v| force.from_si(v));
+            c.tension = c.tension.map(|v| force.from_si(v));
+            for f in &mut c.friction {
+                f.depths = f.depths.map(|v| length.from_si(v));
+                f.resistance = f.resistance.map(|v| self.stress.from_si(v));
+            }
+            self.pile_use(&mut c.in_compression);
+            self.pile_use(&mut c.in_tension);
+        }
+        for p in pile.neutral_planes.iter_mut().flat_map(|p| &mut p.state) {
+            p.depth = length.from_si(p.depth);
+            for value in [&mut p.drag_force, &mut p.largest_force, &mut p.toe_force] {
+                *value = force.from_si(*value);
+            }
+        }
+        for s in pile.settlements.iter_mut().flat_map(|s| &mut s.state) {
+            for value in [
+                &mut s.settlement,
+                &mut s.toe_settlement,
+                &mut s.largest_force_depth,
+            ] {
+                *value = length.from_si(*value);
+            }
+            s.neutral_plane = s.neutral_plane.map(|v| length.from_si(v));
+            s.toe_load = force.from_si(s.toe_load);
+            s.largest_force = force.from_si(s.largest_force);
+            for at in &mut s.stations {
+                at.depth = length.from_si(at.depth);
+                at.force = force.from_si(at.force);
+                at.settlement = length.from_si(at.settlement);
+                at.friction = self.stress.from_si(at.friction);
+            }
+        }
+        for p in &mut pile.settlement_curve {
+            p.load = force.from_si(p.load);
+            p.settlement = length.from_si(p.settlement);
+            p.toe_load = force.from_si(p.toe_load);
+            p.toe_settlement = length.from_si(p.toe_settlement);
+        }
+        for b in pile.lateral.iter_mut().flat_map(|l| &mut l.state) {
+            for value in [&mut b.displacement, &mut b.moment_depth, &mut b.shear_depth] {
+                *value = length.from_si(*value);
+            }
+            b.head_moment = moment.from_si(b.head_moment);
+            b.moment = moment.from_si(b.moment);
+            b.shear = force.from_si(b.shear);
+            for at in &mut b.stations {
+                at.depth = length.from_si(at.depth);
+                at.displacement = length.from_si(at.displacement);
+                at.moment = moment.from_si(at.moment);
+                at.shear = force.from_si(at.shear);
+                at.ground = self.per_length.from_si(at.ground);
+            }
+        }
+        if let Some(b) = &mut pile.broms {
+            b.demand = force.from_si(b.demand);
+            b.resisted = force.from_si(b.resisted);
+            b.moment = moment.from_si(b.moment);
+            b.moment_depth = length.from_si(b.moment_depth);
+            b.head_moment = moment.from_si(b.head_moment);
+        }
+    }
+
+    fn pile_group(&self, group: &mut PileGroup) {
+        let (force, length, moment) = (self.force, self.length, self.moment);
+        for load in &mut group.loads {
+            load.force = load.force.map(|v| force.from_si(v));
+            load.moment = load.moment.map(|v| moment.from_si(v));
+            let Some(state) = &mut load.state else {
+                continue;
+            };
+            state.displacement = state.displacement.map(|v| length.from_si(v));
+            for p in &mut state.piles {
+                p.axial = force.from_si(p.axial);
+                p.settlement = length.from_si(p.settlement);
+                p.displacement = p.displacement.map(|v| length.from_si(v));
+                p.shear = p.shear.map(|v| force.from_si(v));
+                p.moment = p.moment.map(|v| moment.from_si(v));
+                p.torsion = moment.from_si(p.torsion);
+            }
+        }
+        for p in &mut group.piles {
+            self.pile_use(&mut p.compression);
+            self.pile_use(&mut p.tension);
+            self.pile_use(&mut p.shear);
+            if let Some(m) = &mut p.moment {
+                m.demand = moment.from_si(m.demand);
+                m.distance = m.distance.map(|v| length.from_si(v));
+            }
+        }
+        for s in &mut group.sections {
+            s.width = s.width.map(|v| length.from_si(v));
+            for f in [&mut s.bottom, &mut s.top, &mut s.shear]
+                .into_iter()
+                .flatten()
+            {
+                f.moment = moment.from_si(f.moment);
+                f.shear = force.from_si(f.shear);
+                f.axial = force.from_si(f.axial);
+            }
+        }
+        for p in &mut group.punching {
+            for point in &mut p.outline {
+                *point = point.map(|v| length.from_si(v));
+            }
+            for f in [&mut p.force, &mut p.moment].into_iter().flatten() {
+                f.force = force.from_si(f.force);
+                f.moment = f.moment.map(|v| moment.from_si(v));
+            }
+        }
+        for s in &mut group.struts {
+            s.force = force.from_si(s.force);
+            s.top = s.top.map(|v| length.from_si(v));
+        }
+        for t in &mut group.ties {
+            t.force = force.from_si(t.force);
+        }
+        if let Some(b) = &mut group.block {
+            b.piles = b.piles.map(|v| force.from_si(v));
+            b.block = b.block.map(|v| force.from_si(v));
+            self.pile_use(&mut b.in_compression);
+            if let Some(s) = &mut b.settlement {
+                s.load = force.from_si(s.load);
+                s.settlement = length.from_si(s.settlement);
+            }
+        }
+    }
+
     fn slab(&self, at: &mut SlabService) {
         // A moment per length is a force.
         at.moment = self.force.from_si(at.moment);
@@ -3791,6 +4411,12 @@ impl Results {
         }
         for column in &mut self.site_response {
             scale.site_column(column);
+        }
+        for pile in &mut self.piles {
+            scale.pile(pile);
+        }
+        for group in &mut self.pile_groups {
+            scale.pile_group(group);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

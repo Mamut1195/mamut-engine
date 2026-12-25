@@ -14,6 +14,7 @@ pub(crate) mod liquefaction;
 pub(crate) mod masonry;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
+pub(crate) mod piles;
 pub(crate) mod power_lines;
 mod prepared;
 pub(crate) mod pushover;
@@ -268,6 +269,8 @@ pub fn run_parsed(
                 object.remove("excavation_piping");
                 object.remove("anchor_lengths");
                 object.remove("site_response");
+                object.remove("piles");
+                object.remove("pile_groups");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -1124,6 +1127,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
             append_extension_error(&mut diagnostics, error);
             return diagnostics;
         }
+    }
+    if let Err(error) = crate::piles::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
     }
     if let Err(error) = crate::foundations::validate(e) {
         append_extension_error(&mut diagnostics, error);

@@ -77,6 +77,10 @@ pub(crate) enum Analysis {
     SiteResponse {
         options: Object<crate::site_response::Options>,
     },
+    #[serde(rename = "piles")]
+    Piles {
+        options: Object<crate::piles::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -112,6 +116,7 @@ impl Analysis {
             Self::Liquefaction { .. } => "liquefaction",
             Self::SheetWalls { .. } => "sheetWalls",
             Self::SiteResponse { .. } => "siteResponse",
+            Self::Piles { .. } => "piles",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

@@ -1872,6 +1872,93 @@ Examples: [slopes](../crates/engine-api/fixtures/input/valid/slopes.json),
 [site response](../crates/engine-api/fixtures/input/valid/site-response.json). Derivation, checks,
 and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md).
 
+### Piles and pile caps
+
+`piles` takes single piles and groups under a rigid cap, without a structure: the model, cases, and
+combinations must be empty. It has four lists: `soils`, `piles`, `groups`, and `group_loads`. In
+TOML:
+
+```toml
+[analysis]
+method = "piles"
+[[analysis.soils]]
+id = "clay"
+layers = [{ thickness = 20, unit_weight = 18e3, undrained_strength = [40e3, 80e3], tension_ratio = 0.8, alpha = { adhesion = 0.6, bearing_factor = 9 } }]
+[[analysis.piles]]
+id = "P"
+soil = "clay"
+length = 12
+width = 0.4
+perimeter = 1.6
+toe_area = 0.16
+loads = [{ id = "dead", axial = 300e3 }]
+capacities = [{ id = "alpha", shaft = ["alpha"], toe = "alpha", resistance_factors = { shaft = 0.5, toe = 0.5 } }]
+[[analysis.groups]]
+id = "G"
+columns = [{ id = "C", at = [0, 0, 0] }]
+heads = [{ id = "h", axial = 200e6, lateral = [{ displacement = 10e6 }], tension = "same", pile = "P", capacity = "alpha" }]
+piles = [{ id = "1", head = "h", at = [1, 1, 0] }, { id = "2", head = "h", at = [-1, 1, 0] }, { id = "3", head = "h", at = [0, -1, 0] }]
+[[analysis.group_loads]]
+group = "G"
+loads = [{ id = "dead", forces = [{ force = [0, 0, -600e3] }] }]
+```
+
+**Capacity.** Each entry of `capacities` names a method for the shaft, one for every layer or one for
+each, and one for the toe. Each layer has the data of its methods:
+
+| Method | Ground | Data of the layer |
+|---|---|---|
+| `alpha` | Clay, total stresses | `undrained_strength`, `alpha` |
+| `beta` | Effective stresses | `beta`; `critical_depth` and `toe_limit` in the capacity |
+| `meyerhof` | SPT, sand and silt | `meyerhof`; `displacement` in the capacity |
+| `brown` | SPT | `brown`; `installation` in the capacity |
+| `eslami_fellenius` | CPT | `eslami_fellenius`; `cone` in the soil and `widths_above` in the capacity |
+| `nottingham_schmertmann` | CPT | `nottingham_schmertmann`; `cone` in the soil |
+| `none` | Shaft only | |
+
+`tension_ratio` is the friction in tension over that in compression. It has no value by default: a
+load that pulls is an error without it. `resistance_factors` are 1 unless given, and only this
+comparison uses them.
+
+**Drag force.** `neutral_plane` finds where the ground stops hanging from the pile, from forces alone.
+Give permanent loads without factors.
+
+**Settlement.** `settlement` uses t-z curves with the shape of `t_z` in each layer and the friction of
+one capacity, and a q-z curve at the toe. After the last point of a curve the resistance stays. With
+`ground`, the settlement of the ground by depth, it finds the drag force too.
+
+**Lateral load.** `lateral` uses the p-y curves of the layers: `matlock` for soft clay, `reese` for
+sand, both static, or your own `points`. The axial load acts on the deflection. The section is
+elastic: lower `inertia` for cracked concrete. `broms` is a check by hand for uniform ground.
+
+**Groups.** The cap is rigid and its axes are x and y in plan and z up. A `head` has the stiffness of
+the piles that share it. `axial` and `lateral` are numbers; what is missing comes from the curves of
+`pile`, and the group iterates until its forces and those of the curves agree. Then `axial_factor`
+and `p_multipliers` say how much the other piles weaken it: they are required, and 1 means nothing.
+`tension` is required too: `same`, `none`, or `separates`. Plane 1 of a pile goes along its
+`azimuth`, and plane 2 across it.
+
+`group_loads` has the loads that act together, at the columns. `piles` of the result has the largest
+compression, tension, shear, and moment of each pile, each with the load that governs.
+
+**Cap.** `sections` gives moment, shear, and axial force of whole vertical sections, `punching`, the
+force inside a perimeter around a column or a pile, and `struts`, the struts and ties of caps of two,
+three, or four piles. The vertical reactions of `struts` include the weight of the cap, as if it came
+down the column, which is on the safe side. The engine does not compare them with the concrete.
+
+**Block.** `block.capacity` is that of the piles and the ground between them, in clay, and
+`block.settlement`, the consolidation under an equivalent footing.
+
+**When a load does not stand.** Its record has `failure` with the reason, and the other loads go on. It
+is not among the largest values, so look for `failure` before using them. Without a resistance there
+is no `utilization`.
+
+Depths in the results of a single pile are from the ground surface. The moments of a pile are positive
+as that of a positive lateral force above its head.
+
+[Example](../crates/engine-api/fixtures/input/valid/piles.json). Derivation, sources, and limits:
+[ENG-GEO-017](../provenance/ENG-GEO-017.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

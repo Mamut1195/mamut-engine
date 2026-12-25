@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 26] = [
+    let factories: [MethodFactory<EngineMethod>; 27] = [
         linear_static,
         combinations,
         pdelta,
@@ -93,6 +93,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         liquefaction,
         sheet_walls,
         site_response,
+        piles,
         buckling,
     ];
     for factory in factories {
@@ -546,6 +547,18 @@ fn site_response(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/site-response.json",
         "provenance/ENG-GEO-018.md · Apartado 4, método lineal equivalente",
         "provenance/ENG-GEO-018.md",
+    )
+}
+fn piles(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "piles",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::piles::execute),
+        run::piles::budget,
+        "crates/engine-api/fixtures/input/valid/piles.json",
+        "provenance/ENG-GEO-017.md · Capacidad, transferencia de carga, flexión, grupo y encepado",
+        "provenance/ENG-GEO-017.md",
     )
 }
 fn buckling(_: &NumericParameters) -> Result<EngineMethod, String> {
