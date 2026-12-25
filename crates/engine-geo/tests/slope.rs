@@ -464,6 +464,48 @@ fn critical_circle_against_brute_force() -> EResult<()> {
     Ok(())
 }
 
+/// Soft clay over hard clay: the critical circle is tangent to their contact, and a search along
+/// fixed axes stops before the lowest of the tangent circles. Those are tried one by one here.
+#[test]
+fn critical_circle_tangent_to_a_hard_layer() -> EResult<()> {
+    let soft = [
+        [-40.0, -3.0],
+        [60.0, -3.0],
+        [60.0, 8.0],
+        [16.0, 8.0],
+        [0.0, 0.0],
+        [-40.0, 0.0],
+    ];
+    let hard = [[-40.0, -20.0], [60.0, -20.0], [60.0, -3.0], [-40.0, -3.0]];
+    let slope = Slope::new(ground(&[
+        (&soft, soil(18e3, 30e3, 0.0)),
+        (&hard, soil(18e3, 300e3, 0.0)),
+    ])?);
+    let mut lowest = f64::INFINITY;
+    for i in 0..60 {
+        for j in 0..80 {
+            let radius = 11.5 + 0.25 * f64::from(j);
+            let center = [0.25 * f64::from(i), radius - 3.0];
+            let circle = SlipSurface::circle(center, radius)?;
+            if let Ok(body) = slope.body(&circle, 25) {
+                lowest = lowest.min(body.factor(&Method::Bishop).unwrap_or(f64::INFINITY));
+            }
+        }
+    }
+    for divisions in [3, 5, 8] {
+        let search = CircleSearch {
+            toe: [-20.0, 4.0],
+            crest: [15.0, 45.0],
+            slices: 25,
+            divisions,
+            ..CircleSearch::default()
+        };
+        let found = slope.critical_circle(&search, &Method::Bishop)?;
+        close(found.factor, lowest, 2e-3);
+    }
+    Ok(())
+}
+
 /// A thin weak seam: the refined surface follows it and gets well below the best circle.
 #[test]
 fn refined_surface_finds_a_weak_seam() -> EResult<()> {

@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, geotecnia sin elementos finitos: taludes, licuefacción, pantallas y respuesta del terreno. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulos `slope`, `liquefaction`, `sheet_wall` y `site_response` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulos `slope`, `liquefaction`, `sheet_wall` y `site_response` de `engine-geo`, y los métodos `slopes`, `liquefaction`, `sheetWalls` y `siteResponse` de `engine-api`.
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de cada sección.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
-- Validación: soluciones exactas, sumas y búsquedas independientes, y cálculos a mano publicados, en `crates/engine-geo/tests/`, un archivo por módulo.
+- Validación: soluciones exactas, sumas y búsquedas independientes, y cálculos a mano publicados, en `crates/engine-geo/tests/`, un archivo por módulo, y `crates/engine-api/tests/geotechnics.rs` para la conexión.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -59,7 +59,7 @@ Avisos: tracción efectiva en la base, `mα < 0,2`, tracción entre rebanadas, y
 
 ### Búsquedas
 
-Un círculo queda dado por sus dos extremos en el terreno y su abertura respecto a la cuerda, entre cero y la que lo pone vertical arriba: así todos los puntos de la malla son círculos con sentido. De la malla se refinan sus seis mínimos locales más bajos con búsqueda por patrones de Hooke y Jeeves. La poligonal se refina igual, moviendo vértices, siempre cóncava hacia arriba y sin admitir clases de aviso que el inicio no tuviera.
+Un círculo queda dado por sus dos extremos en el terreno y su abertura respecto a la cuerda, entre cero y la que lo pone vertical arriba: así todos los puntos de la malla son círculos con sentido. De la malla se refinan sus seis mínimos locales más bajos con búsqueda por patrones de Hooke y Jeeves. Esa búsqueda por ejes se para en los pliegues del factor, que son los círculos tangentes a un contacto entre capas. Por eso, desde el mejor punto, se mueven otra vez los dos extremos dando a cada par su mejor abertura, que se busca en una dimensión. La poligonal se refina igual, moviendo vértices, siempre cóncava hacia arriba y sin admitir clases de aviso que el inicio no tuviera.
 
 ### Talud infinito y Newmark
 
@@ -79,6 +79,7 @@ El talud infinito es cerrado, con cohesión, presión de poros y sismo; la acele
 | El mismo con `ru` = 0,25: 1,607; 1,766; 1,761; 1,764; 1,735 | 1,606; 1,759; 1,757; 1,757; 1,711 |
 | ACADS 1(a), árbitros 1,00 | Bishop 0,985 y Spencer 0,984 |
 | Círculo crítico contra una malla de 121 500 centros y radios con otro Bishop | por debajo de la malla, a menos de 0,3 % |
+| Arcilla blanda sobre un estrato duro: círculo crítico con 3, 5 y 8 divisiones contra 4800 círculos tangentes | a menos de 0,2 % |
 | Newmark: pulso rectangular cerrado; triángulo contra pasos pequeños | 1e-9 y 1e-5 |
 
 La diferencia de 0,2 % a 0,4 % en Bishop con Fredlund y Krahn viene de la tracción de la cabecera: un cálculo aparte da 2,0756 con ella y 2,0818 sin ella, a los dos lados de 2,080.
@@ -206,3 +207,15 @@ La deformación de cada capa es la de su punto medio, con el máximo en el tiemp
 - Ni presión de poros ni desplazamiento permanente: eso pide un cálculo no lineal en el tiempo.
 - No hay un perfil publicado con resultados comprobado: los que se encontraron son resultados de programas, que la sala limpia excluye.
 - Las curvas de módulo y amortiguamiento las da quien llama; no hay ninguna incluida.
+
+## 5. Conexión con los formatos
+
+Cuatro métodos `Experimental`, sin estructura. `engine-api/src/{slopes,liquefaction,sheet_walls,site_response}.rs` leen y comprueban, y `run/` llama al núcleo y escribe. No calculan nada propio, salvo aplicar `passive_factor` a la ley pasiva entera de cada capa y tomar el peor sentido de cada registro en Newmark.
+
+- **Dato inválido o falta de solución.** El núcleo da el mismo código a los dos. Para distinguirlos se expusieron sus comprobaciones previas: `Slope::check`, `CircleSearch::check`, `SideForce::check`, `Conditions::check`, `StagedWall::check` y `Column::check`. Lo que falla ahí, o al cortar la masa, es una entrada inválida que nombra su objeto. Lo que falla después es un resultado: `reason` en ese método, el aviso `API-W-GROUND-SOLUTION` y los demás métodos siguen.
+- **Obligatorios porque su ausencia no sería segura:** `passive_factor`, `strain_ratio`, `cementation`, `overburden_exponent`, `saturated_unit_weight` con agua, y la medida de cada capa de licuefacción. `fines` vale 0 y `magnitude_scaling`, `idriss`, porque dan la resistencia menor.
+- **Límites infinitos:** `strength` ausente en un puntal es que no plastifica; `length` ausente en `bottoms`, una zanja sin fin; `terzaghi` ausente en el resultado, que el terreno de al lado se sostiene solo.
+- **Cortante de las fases:** `WallPoint` gana `shear_above`, porque en un apoyo el mayor cortante puede estar justo encima.
+- **Hormigón:** las pantallas dan momento y cortante en estaciones y no los comparan con una sección. Las funciones que lo hacen en los muros dependen de sus casos y de sus partes; `concreteSections` acepta esas fuerzas.
+
+`geotechnics.rs` compara por la interfaz pública: un círculo en arcilla y su aceleración crítica contra una suma independiente de momentos, talud infinito y Newmark, un punto de Youd et al., Blum y apoyo libre, fondo, sifonamiento y longitud libre, y la función de transferencia de una capa, todos a mano; además unidades y errores.

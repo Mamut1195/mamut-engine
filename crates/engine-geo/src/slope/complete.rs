@@ -20,7 +20,12 @@ pub enum SideForce {
 }
 
 impl SideForce {
-    fn check(&self) -> EResult<()> {
+    /// Checks the points of the function.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for negative ones, or a `t`
+    /// that does not increase from 0 to 1.
+    pub fn check(&self) -> EResult<()> {
         let Self::Points(points) = self else {
             return Ok(());
         };

@@ -186,7 +186,12 @@ pub struct Column {
 }
 
 impl Column {
-    fn check(&self) -> EResult<()> {
+    /// Checks the layers and the rock, as [`Self::response`] does.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for no layers or data out of
+    /// range.
+    pub fn check(&self) -> EResult<()> {
         if self.layers.is_empty() {
             return Err(invalid("give at least one layer of soil."));
         }

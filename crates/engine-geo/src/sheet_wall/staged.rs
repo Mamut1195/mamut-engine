@@ -84,6 +84,8 @@ pub struct WallPoint {
     pub deflection: Real,
     /// Shear force just below, N/m: sum of the forces above.
     pub shear: Real,
+    /// The same just above, which differs at a support.
+    pub shear_above: Real,
     /// Bending moment, N·m/m.
     pub moment: Real,
 }
@@ -248,7 +250,13 @@ impl StagedWall {
         Ok(results)
     }
 
-    fn check(&self, stages: &[Stage]) -> EResult<()> {
+    /// Checks the data of the wall and its stages, as [`Self::run`] does. A wall that passes may
+    /// still have a stage that the ground cannot hold.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for data out of range,
+    /// layers that end above the toe, or a mesh too fine.
+    pub fn check(&self, stages: &[Stage]) -> EResult<()> {
         positive(self.length, "length (m)")?;
         positive(self.stiffness, "bending stiffness (N·m²/m)")?;
         positive(self.mesh, "size of the mesh (m)")?;
@@ -263,7 +271,9 @@ impl StagedWall {
                 "the layers end above the toe of the wall; extend the lowest one.",
             ));
         }
+        let layers: Vec<WallLayer> = self.layers.iter().map(|l| l.soil).collect();
         for stage in stages {
+            stage.conditions.check(&layers)?;
             if stage.conditions.excavation >= self.length {
                 return Err(invalid(
                     "the excavation must end above the toe of the wall.",
@@ -282,7 +292,7 @@ impl StagedWall {
                 }
             }
         }
-        Ok(())
+        self.mesh(stages).map(|_| ())
     }
 
     /// Depths of the nodes: every change of soil, load or stage, and points between them.
@@ -543,11 +553,13 @@ impl StagedWall {
         let mut pieces = gauss.zip(work.points.chunks_exact(GAUSS.len()));
         for (i, depth) in depths.iter().enumerate() {
             let held = placed.iter().filter(|p| p.node == i);
+            let shear_above = shear;
             shear -= held.map(|p| p.force).sum::<Real>();
             wall.push(WallPoint {
                 depth: *depth,
                 deflection: moved[2 * i],
                 shear,
+                shear_above,
                 moment,
             });
             let Some((gauss, springs)) = pieces.next() else {

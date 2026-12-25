@@ -1,5 +1,5 @@
 //! Search of the critical circle.
-use super::{finite, invalid, not_negative, Method, SlipSurface, Slope};
+use super::{finite, invalid, not_negative, Ground, Method, SlipSurface, Slope};
 use engine_core::math;
 use engine_core::{EResult, Real};
 
@@ -7,6 +7,8 @@ use engine_core::{EResult, Real};
 const STARTS: usize = 6;
 /// Relative size of the last step of the refinement.
 const LAST_STEP: Real = 1e-5;
+/// The same for the ends of the circle once each pair has its best opening.
+const LAST_END_STEP: Real = 1e-3;
 
 /// Where to look for the critical circle: every circle that comes out of the ground in two
 /// ranges of `x`.
@@ -38,6 +40,36 @@ impl Default for CircleSearch {
     }
 }
 
+impl CircleSearch {
+    /// Checks the data against the ground, as [`Slope::critical_circle`] does before it starts.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for ranges out of order,
+    /// outside the ground or that overlap, a negative least depth, or divisions out of
+    /// `[2, 100]`.
+    pub fn check(&self, ground: &Ground) -> EResult<()> {
+        for range in [self.toe, self.crest] {
+            finite(range[0], "limit of the search (m)")?;
+            finite(range[1], "limit of the search (m)")?;
+            if range[0] > range[1] {
+                return Err(invalid("give the ranges of the search from left to right."));
+            }
+            ground.surface_at(range[0])?;
+            ground.surface_at(range[1])?;
+        }
+        if self.toe[1] >= self.crest[0] && self.crest[1] >= self.toe[0] {
+            return Err(invalid(
+                "the ranges of the toe and of the crest overlap; separate them.",
+            ));
+        }
+        not_negative(self.minimum_depth, "least depth of the slide (m)")?;
+        if !(2..=100).contains(&self.divisions) {
+            return Err(invalid("give between 2 and 100 divisions for the search."));
+        }
+        Ok(())
+    }
+}
+
 /// Circle with the lowest factor of safety found.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CriticalCircle {
@@ -60,8 +92,10 @@ impl Slope {
     ///
     /// It goes through a grid of circles given by their two ends and how much they bend, from
     /// almost the chord to vertical at the upper end, and refines the lowest points of the grid
-    /// by a search along the axes until the steps are 1e-5 of the ranges. The same data give the
-    /// same circle. It is a local search from many points: a narrow minimum between points of the
+    /// by a search along the axes until the steps are 1e-5 of the ranges. From the best of them it
+    /// moves the ends again, each time with their best opening, because the critical circle is
+    /// often tangent to a layer, and there no step along one axis improves it. The same data give
+    /// the same circle. It is a local search from many points: a narrow minimum between points of the
     /// grid can escape it, so repeat it with more divisions, or with ranges around each possible
     /// slide.
     ///
@@ -74,25 +108,7 @@ impl Slope {
         search: &CircleSearch,
         method: &Method,
     ) -> EResult<CriticalCircle> {
-        for range in [search.toe, search.crest] {
-            finite(range[0], "limit of the search (m)")?;
-            finite(range[1], "limit of the search (m)")?;
-            if range[0] > range[1] {
-                return Err(invalid("give the ranges of the search from left to right."));
-            }
-            self.ground.surface_at(range[0])?;
-            self.ground.surface_at(range[1])?;
-        }
-        if search.toe[1] >= search.crest[0] && search.crest[1] >= search.toe[0] {
-            return Err(invalid(
-                "the ranges of the toe and of the crest overlap; separate them.",
-            ));
-        }
-        not_negative(search.minimum_depth, "least depth of the slide (m)")?;
-        if !(2..=100).contains(&search.divisions) {
-            return Err(invalid("give between 2 and 100 divisions for the search."));
-        }
-
+        search.check(&self.ground)?;
         let mut trial = Trial {
             slope: self,
             search,
@@ -139,6 +155,7 @@ impl Slope {
                 best = Some(found);
             }
         }
+        let best = best.map(|found| trial.polish(found, 0.5 / n as Real));
         let surface = best.and_then(|(factor, at)| Some((trial.circle(at)?.ok()?, factor, at)));
         let Some((surface, factor, at)) = surface else {
             return Err(trial.reason.take().unwrap_or_else(|| {
@@ -218,6 +235,67 @@ impl Trial<'_> {
                 self.factor([at[0], at[1], at[2]])
             });
         (value, [at[0], at[1], at[2]])
+    }
+
+    /// Moves the two ends, giving each pair the opening with the lowest factor. It follows the
+    /// circles tangent to a layer, a fold of the factor where [`Self::refine`] stops.
+    fn polish(&mut self, start: (Real, [Real; 3]), step: Real) -> (Real, [Real; 3]) {
+        let mut best = start;
+        let ends = vec![start.1[0], start.1[1]];
+        pattern_search(start.0, ends, &[step; 2], LAST_END_STEP / step, |at| {
+            // Beyond a limit counts as at the limit.
+            let ends = [at[0].clamp(0.0, 1.0), at[1].clamp(0.0, 1.0)];
+            let (factor, opening) = self.best_opening(ends, best.1[2], 0.25 * step);
+            if factor < best.0 {
+                best = (factor, [ends[0], ends[1], opening]);
+            }
+            factor
+        });
+        best
+    }
+
+    /// Lowest factor, and its opening, of the circles through two ends: steps that double from an
+    /// opening while the factor falls, and then sections of the interval that holds the lowest.
+    fn best_opening(&mut self, ends: [Real; 2], from: Real, step: Real) -> (Real, Real) {
+        let mut factor = |opening: Real| {
+            if opening > 0.0 {
+                self.factor([ends[0], ends[1], opening])
+            } else {
+                Real::INFINITY
+            }
+        };
+        let mut best = (factor(from), from);
+        let mut limits = [from; 2];
+        for (side, sign) in [-1.0, 1.0].into_iter().enumerate() {
+            let (mut size, mut moved) = (step, false);
+            loop {
+                let at = (best.1 + sign * size).clamp(0.0, 1.0);
+                let found = factor(at);
+                if found >= best.0 {
+                    limits[side] = at;
+                    break;
+                }
+                limits[1 - side] = best.1;
+                best = (found, at);
+                (size, moved) = (2.0 * size, true);
+            }
+            if moved {
+                break;
+            }
+        }
+        while limits[1] - limits[0] > LAST_STEP {
+            // The golden section of the longer part.
+            let side = usize::from(limits[1] - best.1 > best.1 - limits[0]);
+            let at = best.1 + 0.381_966 * (limits[side] - best.1);
+            let found = factor(at);
+            if found < best.0 {
+                limits[1 - side] = best.1;
+                best = (found, at);
+            } else {
+                limits[side] = at;
+            }
+        }
+        best
     }
 }
 

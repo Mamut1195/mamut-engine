@@ -95,6 +95,33 @@ impl Body {
 }
 
 impl Slope {
+    /// Checks the water, the loads and the earthquake, as [`Self::body`] does.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for loads or water out of
+    /// range.
+    pub fn check(&self) -> EResult<()> {
+        if let Some(w) = &self.water {
+            w.check(self.ground.range(), self.ground.tolerance())?;
+        }
+        for s in &self.surcharges {
+            s.check()?;
+        }
+        for a in &self.anchors {
+            a.check()?;
+        }
+        if let Some(c) = &self.crack {
+            c.check()?;
+        }
+        if let Some(seismic) = self.seismic {
+            finite(seismic.horizontal, "horizontal seismic coefficient")?;
+            if finite(seismic.vertical, "vertical seismic coefficient")? >= 1.0 {
+                return Err(invalid("the vertical seismic coefficient must be below 1."));
+            }
+        }
+        Ok(())
+    }
+
     /// Mass above a slip surface, cut into at least `slices` slices.
     ///
     /// Thirty slices give the factor of safety within about 0.1 % for a circle, and the error
@@ -108,28 +135,12 @@ impl Slope {
         if !(1..=10_000).contains(&slices) {
             return Err(invalid("give between 1 and 10 000 slices."));
         }
+        self.check()?;
         let tolerance = self.ground.tolerance();
-        if let Some(w) = &self.water {
-            w.check(self.ground.range(), tolerance)?;
-        }
-        for s in &self.surcharges {
-            s.check()?;
-        }
-        for a in &self.anchors {
-            a.check()?;
-        }
-        if let Some(c) = &self.crack {
-            c.check()?;
-        }
         let seismic = self.seismic.unwrap_or(Seismic {
             horizontal: 0.0,
             vertical: 0.0,
         });
-        finite(seismic.horizontal, "horizontal seismic coefficient")?;
-        if finite(seismic.vertical, "vertical seismic coefficient")? >= 1.0 {
-            return Err(invalid("the vertical seismic coefficient must be below 1."));
-        }
-
         let cut = Cut {
             slope: self,
             surface,

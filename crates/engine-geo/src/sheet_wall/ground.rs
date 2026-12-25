@@ -69,6 +69,16 @@ impl Conditions {
             extra: None,
         }
     }
+
+    /// Checks the layers and these data, as every method does before it starts.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for no layers, thicknesses
+    /// or a weight of the water that are not positive, negative depths or loads, a flow without
+    /// water on both sides, or an excavation deeper than the layers.
+    pub fn check(&self, layers: &[WallLayer]) -> EResult<()> {
+        WallGround::new(layers, self).map(|_| ())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
