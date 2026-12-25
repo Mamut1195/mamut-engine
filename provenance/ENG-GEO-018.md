@@ -1,9 +1,9 @@
 # Bitácora de sala limpia · ENG-GEO-018
 
-- Ticket / PR: MAM-1055, geotecnia sin elementos finitos: taludes, licuefacción y pantallas. Sin PR.
+- Ticket / PR: MAM-1055, geotecnia sin elementos finitos: taludes, licuefacción, pantallas y respuesta del terreno. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulos `slope`, `liquefaction` y `sheet_wall` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulos `slope`, `liquefaction`, `sheet_wall` y `site_response` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de cada sección.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -24,6 +24,8 @@
 | Yi, *Procedure to evaluate liquefaction-induced settlement based on shear wave velocity* (2010), <https://www.caee.ca/10CCEEpdf/2010EQConf-000291.pdf> | Deformación posterior con la velocidad de onda, y las ecuaciones de Yoshimine. |
 | USACE EM 1110-2-2504 (1994), <https://www.publications.usace.army.mil/Portals/76/Publications/EngineerManuals/EM_1110-2-2504.pdf>, capítulo 5 | Presión neta de la pantalla en voladizo completa y método del apoyo libre. |
 | Caltrans, *Trenching and Shoring Manual* (2025), <https://dot.ca.gov/-/media/dot-media/programs/engineering/documents/structureconstruction/ts/sc-ts-a11y.pdf>, capítulos 7, 8 y 10 | Método simplificado, levantamiento del fondo según Terzaghi y según Bjerrum y Eide, y los cálculos a mano de los ejemplos 7-1A, 8-1 y 10-2. Sus figuras hechas con programa no se usan. |
+| Kottke y Rathje, *Technical Manual for Strata*, PEER 2008/10, <https://peer.berkeley.edu/sites/default/files/web_peer810_albert_r._kottke_ellen_m._rathje.pdf>, apartado 2.1 | Recursión de las ondas, movimiento aflorante e interior, y pasos del método lineal equivalente. Solo la teoría: ni el programa ni sus resultados. |
+| Bardet, Ichii y Lin, manual de EERA (2000), <https://www.ce.memphis.edu/7137/PDFs/EERA2/EERAManual.pdf>, apartados 2 y 3 | Módulo complejo y amortiguamiento equivalente. Solo la teoría. |
 
 Idriss y Boulanger, *Soil Liquefaction during Earthquakes* (MNO-12, 2008), de donde salen las deformaciones posteriores con SPT y CPT, solo se leyó en extractos: su PDF no se pudo descargar. Las de SPT coinciden con las de Yi por su relación entre golpes y velocidad.
 
@@ -174,3 +176,33 @@ Terzaghi con bloque de 0,7 veces el ancho, Bjerrum y Eide, y sifonamiento. Para 
 - La grieta con agua en arcilla se da como presión añadida.
 - La filtración reparte la pérdida por igual a lo largo del camino; con capas de distinta permeabilidad no vale.
 - No está la reducción de momentos de Rowe: son curvas empíricas. Tampoco la estabilidad del bloque de anclaje; el círculo o la poligonal de `slope` con el anclaje la cubre.
+
+## 4. Respuesta del terreno (`site_response`)
+
+Con `u = A·e^{ikz} + B·e^{−ikz}` en cada capa, `k = ω/v*`, `v* = √(G*/ρ)` y `α = ρv*/(ρ'v*')`, desde la superficie, donde `A = B`:
+
+```text
+A' = ½·[A·(1 + α)·e^{ikh} + B·(1 − α)·e^{−ikh}]
+B' = ½·[A·(1 − α)·e^{ikh} + B·(1 + α)·e^{−ikh}]
+G* = G·(1 − 2D² + 2iD·√(1 − D²)),   |G*| = G
+```
+
+`e^{ikh}` crece con el espesor y el amortiguamiento. Se saca de cada paso y se devuelve como su inverso desde la roca hacia arriba: nada desborda. El registro aflorante divide por `2A` de la roca y el interior por `A + B`. La base rígida es la misma cuenta con el registro interior.
+
+La deformación de cada capa es la de su punto medio, con el máximo en el tiempo. `G` y `D` salen de la curva de quien llama con una fracción de ese máximo, y se repite hasta que cambian menos que la tolerancia. Si no se asienta se da error. La transformada de Fourier es propia, de base dos, con ceros detrás del registro hasta al menos el doble de su longitud.
+
+| Caso | Resultado |
+| --- | --- |
+| Una capa sobre base rígida, `1/cos kH`, y sobre roca elástica, `1/(cos kH + iα sen kH)`, con amortiguamiento y de 0,3 a 60 Hz, en tamaño y fase | 1e-11 y 1e-10 |
+| Capa sin amortiguamiento sobre roca elástica, contra la suma de ondas reflejadas en el tiempo | 1e-6 del máximo |
+| Tres suelos con cada capa entera o en 45 partes | 1e-9 |
+| Tensión contra la inercia del suelo de encima | 1e-3 |
+| El movimiento bajo el suelo, dado como registro interior, devuelve la superficie | 1e-3 del máximo |
+| Módulo y amortiguamiento contra la curva a 0,65 de la deformación | 1e-5 |
+
+### Límites
+
+- Un solo módulo y amortiguamiento por capa durante todo el sismo: con deformaciones cercanas al 1 % no es de fiar, y amortigua de más las frecuencias altas.
+- Ni presión de poros ni desplazamiento permanente: eso pide un cálculo no lineal en el tiempo.
+- No hay un perfil publicado con resultados comprobado: los que se encontraron son resultados de programas, que la sala limpia excluye.
+- Las curvas de módulo y amortiguamiento las da quien llama; no hay ninguna incluida.
