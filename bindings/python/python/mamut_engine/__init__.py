@@ -1,4 +1,6 @@
 """API Python pura y tipada sobre engine-api. SI, ejes X-Y-Z, sin física Python."""
+from types import ModuleType as _ModuleType
+
 from .errors import (
     AnalysisError as AnalysisError,
     Cancelled as Cancelled,
@@ -295,36 +297,7 @@ from .types import (
 )
 
 __version__: str = version()["engine_version"]
-__all__ = [
-    "Structure", "BucklingMode", "CaseResults", "Envelope", "MemberResults", "Mode",
-    "FiberState", "MemberHistory", "NodeHistory", "NodeResults", "PushoverCurve",
-    "PushoverPoint", "ShellResults", "TimeHistory", "Drift", "DriftRange", "GroupResults",
-    "ChosenBars", "ChosenOptions", "ChosenStirrups", "ConcreteCapacityShear",
-    "ConcreteDeflection", "ConcreteJoint", "JointShear", "JointStrength",
-    "ConcreteMember", "ConcretePlace", "ConcreteStrap", "ConcreteStrip", "ChosenTies", "ConcreteTruss", "ConcreteSlab", "SlabMoment", "SlabPunching", "SlabService", "SlabShear", "SlabTension", "SlabUse", "RetainingBending", "RetainingPart", "RetainingPressure", "RetainingService", "RetainingShear", "RetainingState", "RetainingWall",
-    "CaseValue", "TankPeak", "TankStation", "TankWall", "TankPanel", "TankFilling",
-    "TankCells", "TankFlotation", "ImpulsiveMass", "ConvectiveMass", "LiquidPressure", "LiquidMotion",
-    "TankWave", "TankLiquid", "ElevatedMode", "ElevatedMotion", "ElevatedTank", "SiloPeak",
-    "BinStation", "HopperStation", "HopperState", "SiloState", "SiloHopper", "Silo",
-    "DamAction", "DamCombination", "DamStress", "DamCrack", "DamGoverning", "DamSection",
-    "GravityDam",
-    "ConnectionLimit", "Connections", "MasonryWorst", "MasonryStrength", "MasonryPier", "MasonryPierSize", "MasonryPierForces", "MasonryPerforatedWall", "MasonryWallForces", "MasonryBuildingPier", "MasonryBuildingWall", "MasonryStoryCase", "MasonryGoverning", "MasonryStory", "MasonryBuilding", "MasonryEndForces", "MasonryInfillFrame", "MasonryInfill", "MasonryArch", "MasonryPiece", "MasonryPanel", "MasonrySlenderDemand", "MasonrySlenderWall", "MasonryCurvePoint", "MasonryMechanism", "MasonryFacade", "Masonry", "SolidMesh", "SolidGradient", "SolidFlowPoint", "SolidFlow", "SolidHeatPoint", "SolidHeatState", "SolidHeatPeak", "SolidHeatRun", "SolidStressPeak", "SolidStressPoint", "SolidStage", "SolidTrial", "SolidReduction", "Solids", "SteelCheck", "SteelMember", "SteelProfile", "SteelSpan",
-    "SlopeDisplacement", "SlopeDoubt", "SlopeLowest", "SlopeSlice", "SlopeSolution", "Slope", "InfiniteSlope", "LiquefactionLayer", "LiquefactionLowest", "LiquefactionResult", "LiquefactionProfile", "WallSection", "WallPressure", "WallPoint", "SoilPressures", "SheetWallGoverning", "SupportPeak", "SheetWallPeaks", "SheetWallEquilibrium", "SheetWallStage", "SheetWall", "ExcavationBottom", "ExcavationPiping", "AnchorLength", "SiteLayer", "SiteMotion", "SiteColumn",
-    "CapCut", "CapPerimeter", "CapTieUse", "GroupConcrete", "PileConcrete", "CapForce", "CapPunching", "CapPunchingForce", "CapSection", "CapStrut", "CapTie", "Pile", "PileAxialStation", "PileBlock", "PileBroms", "PileCapacity", "PileCurvePoint", "PileDrag", "PileExtremes", "PileForce", "PileGroup", "PileGroupLoad", "PileLateral", "PileMoment", "PileSettlement", "PileStation", "PileUse", "ConcreteFooting", "FootingPressure", "FootingContact", "FootingCheck", "FootingBearing", "FootingPullout", "FootingSprings", "FootingSettlement", "FootingDistortion", "FootingBending", "FootingShear", "FootingPunching", "FootingService", "Footing", "TrussOutside", "ConcreteWall", "CutConcurrent", "SeismicCombination", "Unresisted", "WallSway",
-    "CableBranch", "CableCase", "CableCritical", "CableExtremes", "CableForm", "CableFormMember", "CableMember", "CableMode", "CableNetwork", "CableNode", "CablePeak", "CablePoint",
-    "LineSag", "LineSection", "LineSpan", "LineState", "LineSwing", "LineTension", "LineTower", "PowerLine",
-    "SeismicForces", "Story", "StoryForce",
-    "StoryPoints", "StoryResults", "StripResults", "GroundResults", "RaftResults", "RaftShell", "StoryStiffness",
-    "StoryTorsion", "MemberShape", "ShapePoint",
-    "UnitsWarning",
-    "Harmonic", "HarmonicMember", "HarmonicNode", "Waves",
-    "ControlExtreme", "Footfall", "FootfallMotion", "FootfallNode", "FootfallPace",
-    "MovingLoads", "RandomNode", "RandomValues", "RandomVibration", "TrainCrossing",
-    "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
-    "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",
-    "EngineError", "InternalEngineError", "InvalidInputError", "NotConverged",
-    "StaleResultsError", "Unstable", "Unsupported", "Model", "ModelLike", "PreparedLinear",
-    "Results", "Capabilities", "CaseDisplacements", "ModelDocument", "NodeDisplacement",
-    "Progress", "ResultsDocument", "ValidationReport", "VersionInfo", "capabilities",
-    "explain", "prepare", "run", "schema", "validate", "version", "__version__",
-]
+# Lo importado arriba es público: un nombre nuevo se escribe una sola vez. Las vistas de un área
+# nueva van en su módulo, como mamut_engine.concrete, y no hace falta traerlas aquí.
+__all__ = ["__version__", *(name for name, value in globals().items()
+                            if not name.startswith("_") and not isinstance(value, _ModuleType))]

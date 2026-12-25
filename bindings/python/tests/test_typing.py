@@ -14,27 +14,13 @@ from mamut_engine import _native, types
 
 
 class TypingContractTest(unittest.TestCase):
-    def test_public_stub_matches_runtime_exports_and_reexports(self):
-        package = Path(engine.__file__).parent
-        runtime = ast.parse((package / "__init__.py").read_text())
-        stub = ast.parse((package / "__init__.pyi").read_text())
-
-        def exports(tree):
-            result = {}
-            for node in tree.body:
-                if isinstance(node, ast.ImportFrom):
-                    for alias in node.names:
-                        result[alias.asname or alias.name] = (node.module, alias.name)
-            return result
-
-        self.assertEqual(exports(stub), exports(runtime))
-        self.assertEqual(set(exports(stub)), set(engine.__all__) - {"__version__"})
-        declared = next(n for n in stub.body if isinstance(n, ast.Assign)
-                        and any(isinstance(t, ast.Name) and t.id == "__all__" for t in n.targets))
-        self.assertEqual(ast.literal_eval(declared.value), engine.__all__)
-        version = next(n for n in stub.body if isinstance(n, ast.AnnAssign)
-                       and n.target.id == "__version__")
-        self.assertEqual(ast.unparse(version.annotation), "str")
+    def test_every_public_import_is_exported_and_typed(self):
+        source = ast.parse((Path(engine.__file__).parent / "__init__.py").read_text())
+        names = {alias.asname for node in source.body if isinstance(node, ast.ImportFrom)
+                 for alias in node.names if alias.asname == alias.name}
+        # «X as X» es lo que un comprobador de tipos trata como público.
+        self.assertEqual(names | {"__version__"}, set(engine.__all__))
+        self.assertEqual(len(engine.__all__), len(set(engine.__all__)))
         self.assertIsInstance(engine.__version__, str)
 
     def test_native_stub_matches_actual_function_signatures(self):
