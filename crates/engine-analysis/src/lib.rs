@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! `static.linear`, [`newton`] (`static.newton`), [`pushover`], [`pdelta`], [`modal`], [`spectrum`], [`time_history`], and [`buckling`] analysis, in SI units.
+//! `static.linear`, [`newton`] (`static.newton`), [`pushover`], [`pdelta`], [`modal`], [`spectrum`], [`time_history`], [`dynamics`], and [`buckling`] analysis, in SI units.
 //!
 //! `static.linear` solves independent cases with a single factorization
 //! of K_red = T_fᵀ K T_f over the free independent DOFs. Recovers dependent
@@ -26,6 +26,7 @@
 pub mod buckling;
 pub mod combination;
 pub mod cuts;
+pub mod dynamics;
 pub mod modal;
 mod oscillator;
 mod patterns;
