@@ -76,7 +76,7 @@ class TypingContractTest(unittest.TestCase):
                          types.ConcreteSectionsAnalysis, types.RetainingWallsAnalysis,
                          types.ConnectionsAnalysis,
                          types.CableNetworkAnalysis, types.PowerLinesAnalysis,
-                         types.TanksAnalysis, types.SilosAnalysis, types.CompositeBeamsAnalysis,
+                         types.TanksAnalysis, types.CompositeBeamsAnalysis, types.SilosAnalysis,
                          types.GravityDamsAnalysis,
                          types.MasonryAnalysis,
                          types.SteelMembersAnalysis,
@@ -85,7 +85,7 @@ class TypingContractTest(unittest.TestCase):
                          types.PilesAnalysis,
                          types.HarmonicAnalysis, types.RandomVibrationAnalysis,
                          types.MovingLoadsAnalysis, types.FootfallAnalysis,
-                         types.RaftAnalysis,
+                         types.RaftAnalysis, types.StagedConstructionAnalysis,
                          types.SolidsAnalysis)
         self.assertEqual(len(analysis_branches), len(analysis_dtos))
         for branch, dto in zip(analysis_branches, analysis_dtos):

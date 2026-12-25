@@ -29,7 +29,7 @@ from .errors import (
 )
 from .types import (
     Capabilities, CaseDisplacements, JSONDocument, JSONValue, ModelDocument, Progress,
-    ResultDiagnostic, ResultsDocument, ValidationReport, VersionInfo,
+    ResultDiagnostic, ResultsDocument, ResultStaged_result, ValidationReport, VersionInfo,
 )
 from .units import Units, UnitSystem
 
@@ -524,7 +524,8 @@ class Results:
     def staged(self) -> Staged:
         """Tendones, columnas y cambios de Structure.staged_construction; vacío con otro método."""
         self.assert_current()
-        return Staged(self._data.get("staged", {"stages": []}), self._scale)
+        empty: ResultStaged_result = {"stages": []}
+        return Staged(self._data.get("staged", empty), self._scale)
 
     @property
     def solids(self) -> Solids:

@@ -4080,9 +4080,10 @@ class LoadEnvelope(_View[ResultLoad_envelope]):
     def story(self, id: str, group: str | None = None) -> EnvelopeStory:
         """Un piso entero, o uno de sus grupos."""
         found = self._find("stories", id)
-        drifts = (self._drift(found["drift_x"]), self._drift(found["drift_y"]))
-        if group is not None:
-            drifts = ()
+        drifts: tuple[tuple[EnvelopePeak, EnvelopePeak] | None, ...] = ()
+        if group is None:
+            drifts = (self._drift(found["drift_x"]), self._drift(found["drift_y"]))
+        else:
             found = next((g for g in found["groups"] if g["id"] == group), None)
             if found is None:
                 raise KeyError(group)

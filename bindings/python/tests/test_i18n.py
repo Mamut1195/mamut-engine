@@ -58,6 +58,7 @@ class I18nTest(unittest.TestCase):
             model = json.loads(source)
             if warning:
                 model["combinations"] = [{"id": "scaled", "terms": [{"case": "D", "factor": 2.0}]}]
+                model["model"]["prescribed"] = [{"node": 1, "dof": "Uy", "value": -0.01}]
             baseline = engine.run(model)
             if warning:
                 self.assertTrue(baseline.diagnostics)

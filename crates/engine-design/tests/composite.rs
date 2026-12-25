@@ -457,7 +457,8 @@ fn fibers(
     parts: &[(&Shape, &dyn Fn(f64) -> f64)],
     reach: f64,
 ) -> [f64; 3] {
-    let n = 700;
+    // Fibers of 1 mm for a reach of 0.26 m: the straight edges of the parts fall between them.
+    let n = 520;
     let side = 2.0 * reach / f64::from(n);
     let mut sum = [0.0; 3];
     for i in 0..n {

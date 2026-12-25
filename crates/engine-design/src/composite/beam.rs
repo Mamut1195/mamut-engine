@@ -200,6 +200,11 @@ fn dot(a: &[Real; SIZE], b: &[Real]) -> Real {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
+/// Whether a place is in the beam, with what the conversion of units rounds.
+fn inside(place: Real, length: Real) -> bool {
+    (-1e-9 * length..=length * (1.0 + 1e-9)).contains(&place)
+}
+
 impl CompositeBeam {
     /// Beam of some `length`, m, with its first part above or below the second.
     ///
@@ -221,7 +226,7 @@ impl CompositeBeam {
             positive(part.bending, "bending stiffness (N·m²)")?;
             finite(part.centroid, "centroid (m)")?;
         }
-        let inside = |v: Real| (0.0..=length).contains(&v);
+        let inside = |v: Real| inside(v, length);
         for c in &connectors {
             let [from, to] = c.range;
             if !inside(from) || !inside(to) || from >= to {
@@ -399,7 +404,7 @@ impl CompositeBeam {
             marks.push(*at);
         }
         marks.extend(stations);
-        if marks.iter().any(|m| !(0.0..=self.length).contains(m)) {
+        if marks.iter().any(|m| !inside(*m, self.length)) {
             return Err(invalid("A load or a station is out of the beam."));
         }
         marks.extend(self.supports.iter().map(|s| s.at));
@@ -410,6 +415,7 @@ impl CompositeBeam {
             *last = self.length;
         }
         let longest = self.length / self.elements as Real;
+        marks[0] = 0.0;
         let mut nodes = vec![0.0];
         for pair in marks.windows(2) {
             let count = ((pair[1] - pair[0]) / longest * (1.0 - 1e-9))

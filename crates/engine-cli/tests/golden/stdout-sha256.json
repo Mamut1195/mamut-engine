@@ -137,8 +137,8 @@
     },
     {
       "name": "input-beam-combination-run",
-      "bytes": 5841,
-      "sha256": "a130072637f7d8854879da8ab3145c1178d6a4cc6997bc658c38ab8a9bff1a3a"
+      "bytes": 5562,
+      "sha256": "93c6a0ed196df5417871bcf30f6fce95daf6a41f466a205f244eb84c1cc11454"
     },
     {
       "name": "input-beam-combination-validate",
@@ -176,9 +176,29 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-composite-beams-run",
+      "bytes": 15137,
+      "sha256": "f1f04da7269e9dfccebc3ae39a8b2b58cff26cc8917a5bd87efd39343406ee94"
+    },
+    {
+      "name": "input-composite-beams-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-composite-sections-run",
+      "bytes": 6938,
+      "sha256": "046b055adbcd54ff0f92e9083aa5508419622d537640d44a17f93d48429e7469"
+    },
+    {
+      "name": "input-composite-sections-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-concrete-capacity-run",
-      "bytes": 24527,
-      "sha256": "a34847062dad4e866ceacca213ea545c8aa6b2ec8895c56b4e1651ed57c02e25"
+      "bytes": 24240,
+      "sha256": "6da4b31d3b56d90cb47c15516cbc441014576c5a71e1c95302c0c165342b6ef8"
     },
     {
       "name": "input-concrete-capacity-validate",
@@ -187,8 +207,8 @@
     },
     {
       "name": "input-concrete-design-run",
-      "bytes": 24489,
-      "sha256": "3aac05af688f5e332deaa9de12ac01b03531ae4ef03db5e919d9884a14291cdb"
+      "bytes": 24202,
+      "sha256": "a8d479d93835534d0fd772eb1e1ffd673abb37a18964c508c704797346564a3a"
     },
     {
       "name": "input-concrete-design-validate",
@@ -197,8 +217,8 @@
     },
     {
       "name": "input-concrete-reinforcement-run",
-      "bytes": 23701,
-      "sha256": "c46f3333e8e9a16504b1eb9e670d115997e5f9dfc6eaa6aa2420876809d04c21"
+      "bytes": 23414,
+      "sha256": "b6cdbc7e2ca9b7b08cfe9cea4783527b01562512cd3ff6aee70e09f5c151958a"
     },
     {
       "name": "input-concrete-reinforcement-validate",
@@ -217,8 +237,8 @@
     },
     {
       "name": "input-concrete-slabs-run",
-      "bytes": 117274,
-      "sha256": "de5d45244f49ec1b9aacdf9cefa127fe8a76cf1b7ee446461171223a0cc9daec"
+      "bytes": 116983,
+      "sha256": "0e17ab3e2c2eb18aa8f3e07b4bc16ed91fbf7a7b5238176bf16db6e3ddff3c45"
     },
     {
       "name": "input-concrete-slabs-validate",
@@ -227,8 +247,8 @@
     },
     {
       "name": "input-concrete-trusses-run",
-      "bytes": 58633,
-      "sha256": "ed282c9a61963f5f6b9f81600e89f49fa59814c4305276af6daaf29d60ebb27a"
+      "bytes": 58348,
+      "sha256": "b5082e7877b6970095587b9b14b3a97219b9c431547fb402f9d209ac68867a43"
     },
     {
       "name": "input-concrete-trusses-validate",
@@ -242,6 +262,16 @@
     },
     {
       "name": "input-concrete-walls-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-connection-design-run",
+      "bytes": 73842,
+      "sha256": "992d6b919e6846e42b343d6f0ade9983d302312edbe29c5ad5b407b6f91db02e"
+    },
+    {
+      "name": "input-connection-design-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
@@ -267,8 +297,8 @@
     },
     {
       "name": "input-foundations-run",
-      "bytes": 24078,
-      "sha256": "7a362c6add3db774de3a990c6c37d9b870803dd8e698d96ba97d46c69f4a3d66"
+      "bytes": 23791,
+      "sha256": "4682911a326f7647cfec392e1c80b3b0035e1741cf5acbfd99842e0f6e2c7e69"
     },
     {
       "name": "input-foundations-validate",
@@ -296,12 +326,42 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-isolated-building-run",
+      "bytes": 176594,
+      "sha256": "d28a0265d3cbb6dc1327f916ec861d8fbeb80e8b4658087401ff0a1c55d66fed"
+    },
+    {
+      "name": "input-isolated-building-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-liquefaction-run",
       "bytes": 15683,
       "sha256": "928a863b382e01dacb143ea66cfc50c3b35f09eabdc07bb83ea7ccf9a0e8b0e1"
     },
     {
       "name": "input-liquefaction-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-load-envelopes-run",
+      "bytes": 683699,
+      "sha256": "258fd1c73fdacb78007ab541532c7f32d00045057e198d2ea1d8a106c30f625f"
+    },
+    {
+      "name": "input-load-envelopes-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-masonry-design-run",
+      "bytes": 262942,
+      "sha256": "86bf6f7f4f00b103410f4b17e9c8c172aeca7d4ff945db45440cd2a91f85c882"
+    },
+    {
+      "name": "input-masonry-design-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
@@ -346,6 +406,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-nonlinear-history-run",
+      "bytes": 118791,
+      "sha256": "446f91f6ce722db4a5f103124ed9b3ef03e0285a0710957e84b80d72e56266d7"
+    },
+    {
+      "name": "input-nonlinear-history-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-p-delta-combinations-run",
       "bytes": 147576,
       "sha256": "cbe7ea60d3e003f9208e6cfe04f3cd91f30bc3e85d776c90b1d0349bcc81d5ef"
@@ -367,8 +437,8 @@
     },
     {
       "name": "input-pile-foundations-run",
-      "bytes": 33621,
-      "sha256": "ac665aa177ee99aef39bc67641dac9946786231d5e2a0fa27bc07e7f3fa72f83"
+      "bytes": 33334,
+      "sha256": "da5aa3e7be459f8b21eaf891c973c0f96340ec9c573c1c220606b09fe3183f3d"
     },
     {
       "name": "input-pile-foundations-validate",
@@ -396,12 +466,62 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-prestressed-design-run",
+      "bytes": 37422,
+      "sha256": "794abe5823efd14d3a23b91c65da76103f974c0b6e17a0551085c254cf1ed6ee"
+    },
+    {
+      "name": "input-prestressed-design-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-pushover-building-run",
+      "bytes": 202952,
+      "sha256": "accb5bdb7d61b0624cf96ec4fc3b2dc78c9a8bfc891c785938c43e5afec7ac8e"
+    },
+    {
+      "name": "input-pushover-building-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-pushover-column-run",
       "bytes": 50536,
       "sha256": "575a45d2a371d0b0a200acf39ddc10c756f9d2d2a9d8b600aa1e6eeab3e29944"
     },
     {
       "name": "input-pushover-column-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-pushover-hinges-run",
+      "bytes": 26227,
+      "sha256": "70bd66baf11b461512232c37fd440b1d1666e54c622a7a9ac0d93a761a0a5ccc"
+    },
+    {
+      "name": "input-pushover-hinges-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-pushover-space-run",
+      "bytes": 18328,
+      "sha256": "6d3d1caee424117e69cdc69bbcffda9bdb3eac98d9d20cefc2651383d5a6fe94"
+    },
+    {
+      "name": "input-pushover-space-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-pushover-wall-run",
+      "bytes": 34345,
+      "sha256": "4ad940053aad13dffd2b02d2fae5e024f343dd9e5a8ad66223c996ea00c0267a"
+    },
+    {
+      "name": "input-pushover-wall-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
@@ -447,11 +567,21 @@
     },
     {
       "name": "input-seismic-building-run",
-      "bytes": 296506,
-      "sha256": "33f2c48a87ec15bfc2899c779d5a3ac06a9d0aadbad7674f927cd7329e16dbed"
+      "bytes": 296240,
+      "sha256": "e3f5eb443a8d6a49dabaa04cb14059a1a5836264ad15ef67f0d50c49a7409085"
     },
     {
       "name": "input-seismic-building-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-semi-rigid-run",
+      "bytes": 12295,
+      "sha256": "e9972f79fa764f99bf1f3b2d45f3f64a783cf6079f71a434560a41fda3c251b9"
+    },
+    {
+      "name": "input-semi-rigid-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
@@ -587,8 +717,8 @@
     },
     {
       "name": "input-shell-sections-run",
-      "bytes": 53777,
-      "sha256": "0a374f59e94d3bf06e741691d9c7c37a4dfcbd71f114af045b92434be133aaf7"
+      "bytes": 53482,
+      "sha256": "ee531db22806a87ae870e5d0851fe2807c2f58567f69e63dd54e6b5e00b45ec0"
     },
     {
       "name": "input-shell-sections-validate",
@@ -597,8 +727,8 @@
     },
     {
       "name": "input-shell-triangles-run",
-      "bytes": 61420,
-      "sha256": "ef15c016c2a95e3511076e24b151106c067bf06126bb4b52a6e8be60d0cfe898"
+      "bytes": 61131,
+      "sha256": "0cae6adaa8b85a069371f80d60395de2edb9093e035116ede8b592fdec490dcb"
     },
     {
       "name": "input-shell-triangles-validate",
@@ -637,8 +767,8 @@
     },
     {
       "name": "input-slab-uplift-run",
-      "bytes": 40906,
-      "sha256": "ce0aab6079aa8cee4b1631b4bca82f8f081048303b5dae36fb20ee33df1db407"
+      "bytes": 40832,
+      "sha256": "5a1d01026de8d66a922c9319e5371d4bf4aa38d1c77651994d4a8b18d48d773c"
     },
     {
       "name": "input-slab-uplift-validate",
@@ -696,9 +826,19 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-staged-construction-run",
+      "bytes": 84595,
+      "sha256": "c9fca1b8bac7739f227dbecd5b1580f8f7928da607148bfe107ae3ad8986ede2"
+    },
+    {
+      "name": "input-staged-construction-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-steel-design-run",
-      "bytes": 34376,
-      "sha256": "c029d5669266a2b0e9b140dfb283848ff8986bc2facfd377c2670844803b5255"
+      "bytes": 33811,
+      "sha256": "689b179fd6ad83a9d418da7aa651b37eb3fed600cff2307d1edda58a76cbbf5d"
     },
     {
       "name": "input-steel-design-validate",
@@ -717,8 +857,8 @@
     },
     {
       "name": "input-stories-building-run",
-      "bytes": 105251,
-      "sha256": "2f5b4efc9380dbc3665fcf0e7cae2f70e179981fb236b7a7938f379b6535a90b"
+      "bytes": 104985,
+      "sha256": "c0e42d1fc747e8e5808d11a8c19b3cca78720a77e615a63c25431fb9e4ba60f7"
     },
     {
       "name": "input-stories-building-validate",
@@ -767,8 +907,8 @@
     },
     {
       "name": "input-tower-foundations-run",
-      "bytes": 12943,
-      "sha256": "9e27f04ce88e0077fee06a2fa8cc5f4450e195f0b999ab13ccf8ad24d5316b25"
+      "bytes": 12660,
+      "sha256": "ed1e71510b3ecc8b9d4bca2e3525c02fd22db8ce96ae0bd8ed254b16309e66ed"
     },
     {
       "name": "input-tower-foundations-validate",
@@ -777,8 +917,8 @@
     },
     {
       "name": "warning-combination-run",
-      "bytes": 4991,
-      "sha256": "ae22388efc7411b3c7cd2f59b70d24ee4ec78a43088ad91f9bb457464818791f"
+      "bytes": 5009,
+      "sha256": "6d53ccf2887361523b8480244b2a515d8f4ba342856512524a3271fc7cb60ace"
     },
     {
       "name": "warning-combination-validate",
