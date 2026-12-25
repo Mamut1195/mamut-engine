@@ -13,7 +13,8 @@
 //! members and joints whose neighbors have yielded. [`struts`] gives the
 //! strength of deep parts, such as low walls, as a truss. [`slab`] gives the bars that a slab
 //! needs for its moments and torsion. [`punching`] gives the control perimeter of a column in a
-//! slab or footing and the punching shear stress on it.
+//! slab or footing and the punching shear stress on it. [`steel`] gives the properties, the
+//! buckling, and the strength of thin-walled steel members.
 #![deny(missing_docs)]
 
 use engine_core::{EResult, EngineError, Real};
@@ -24,6 +25,7 @@ pub mod punching;
 pub mod section;
 pub mod shear;
 pub mod slab;
+pub mod steel;
 pub mod struts;
 
 fn invalid(message: impl Into<String>) -> EngineError {
