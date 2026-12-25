@@ -1,9 +1,9 @@
 # Bitácora de sala limpia · ENG-GEO-018
 
-- Ticket / PR: MAM-1055, geotecnia sin elementos finitos: taludes y licuefacción. Sin PR.
+- Ticket / PR: MAM-1055, geotecnia sin elementos finitos: taludes, licuefacción y pantallas. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulos `slope` y `liquefaction` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulos `slope`, `liquefaction` y `sheet_wall` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de cada sección.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -22,8 +22,12 @@
 | Boulanger e Idriss, UCD/CGM-14/01 (2014), <https://faculty.engineering.ucdavis.edu/boulanger/wp-content/uploads/sites/71/2014/09/Boulanger_Idriss_CPT_and_SPT_Liq_triggering_CGM-14-01_20141.pdf> | Todas las ecuaciones de `boulanger_idriss_*` y tres casos de la tabla 3.1. |
 | National Academies, informe 23474, capítulo 7 | Índice de Iwasaki. |
 | Yi, *Procedure to evaluate liquefaction-induced settlement based on shear wave velocity* (2010), <https://www.caee.ca/10CCEEpdf/2010EQConf-000291.pdf> | Deformación posterior con la velocidad de onda, y las ecuaciones de Yoshimine. |
+| USACE EM 1110-2-2504 (1994), <https://www.publications.usace.army.mil/Portals/76/Publications/EngineerManuals/EM_1110-2-2504.pdf>, capítulo 5 | Presión neta de la pantalla en voladizo completa y método del apoyo libre. |
+| Caltrans, *Trenching and Shoring Manual* (2025), <https://dot.ca.gov/-/media/dot-media/programs/engineering/documents/structureconstruction/ts/sc-ts-a11y.pdf>, capítulos 7, 8 y 10 | Método simplificado, levantamiento del fondo según Terzaghi y según Bjerrum y Eide, y los cálculos a mano de los ejemplos 7-1A, 8-1 y 10-2. Sus figuras hechas con programa no se usan. |
 
 Idriss y Boulanger, *Soil Liquefaction during Earthquakes* (MNO-12, 2008), de donde salen las deformaciones posteriores con SPT y CPT, solo se leyó en extractos: su PDF no se pudo descargar. Las de SPT coinciden con las de Yi por su relación entre golpes y velocidad.
+
+El apoyo fijo de Blum, el factor de Skempton, el 5,7 y el prisma de Terzaghi, y los muelles con reposo, activo y pasivo son conocimiento general, sin leer en su fuente. Skempton da 7,47 donde la gráfica de Bjerrum y Eide que reproduce Caltrans da 7,6.
 
 La corrección `f₀` de Janbu, el límite `mα < 0,2` de Whitman y Bailey y el bloque de Newmark son conocimiento general, sin leer en su fuente. `f₀` se contrastó con los valores corregidos de Fredlund y Krahn.
 
@@ -119,3 +123,54 @@ La fila de Python detecta errores al escribir, no al leer una fórmula; para eso
 - Terreno casi horizontal: la corrección por cortante estático `Kα` no está, porque Youd et al. desaconsejan su uso general.
 - Ni probabilidad de licuefacción, ni gravas, ni ablandamiento de arcillas, ni desplazamiento lateral.
 - El asiento de la arena seca encima del agua no se calcula.
+
+## 3. Pantallas (`sheet_wall`)
+
+### Terreno
+
+Las presiones salen de `earth_pressure::Ground` a cada lado, con la ley activa o pasiva de cada capa. Una capa que no drena se calcula en tensiones totales, sin presión de agua aparte. El agua está quieta a cada lado o rodea la punta: entonces pierde altura por igual en todo el camino, con `i = Δh/(bajada + subida)`, y eso equivale a un agua de peso `γw(1 − i)` detrás y `γw(1 + i)` delante. Si delante pesa más que el suelo, se da error: el fondo se levanta.
+
+### Equilibrio límite
+
+- `cantilever`: presión neta activa hasta una profundidad `t`, y desde ella una recta hasta la pasiva neta de la punta. Para cada punta se halla `t` con la suma de fuerzas y queda un momento.
+- `cantilever_blum`: momento nulo en el punto de giro y una fuerza ahí. Alargarla es cosa de quien llama.
+- `free_earth`: momento nulo respecto al apoyo.
+- `fixed_earth`: en la punta no hay flecha, giro ni momento, y el apoyo no se mueve: `∫M·(z − s)·dz = 0`, exacta por tramos con Gauss.
+
+Se toma la primera punta que equilibra, entre 400 tanteos más juntos arriba, y se afina por bisección.
+
+### Muelles por fases
+
+Viga de Euler con funciones cúbicas y cuatro puntos de Gauss por tramo. En cada punto hay un muelle por lado:
+
+```text
+p = entre pa y pp de { p_anterior + K0·Δσv ± k·(y − y_anterior) }
+```
+
+La memoria es la presión de la fase anterior. Los apoyos funcionan igual entre cero y su resistencia; en la fase en que se colocan solo dan su carga inicial. El equilibrio es el mínimo de una energía convexa y se busca con Newton y búsqueda en la línea; si no hay mínimo, el terreno no sostiene la pantalla y se da error. Cortantes y momentos se suman desde arriba con las presiones, no con derivadas de la flecha.
+
+### Fondo
+
+Terzaghi con bloque de 0,7 veces el ancho, Bjerrum y Eide, y sifonamiento. Para una pantalla sola en un suelo sin fin la altura de agua delante es `h/π·Re asen((z + ix)/D)`: gradiente de salida `h/(πD)`, y media bajo el prisma de Terzaghi 0,353961·h. El suelo de más que hay detrás solo frena el agua, así que queda del lado seguro; en una zanja estrecha no.
+
+### Comprobaciones
+
+| Caso | Resultado |
+| --- | --- |
+| Caltrans 7-1A, voladizo completo: empotramiento 13,526 ft, giro a 3,351 ft, momento 379,90 kip·ft | 2e-4 en longitudes y 1e-3 en momento |
+| Caltrans 8-1, apoyo libre: 4,89 ft, momento 22 494 y cortante 8026 | 5e-4, 1e-3 y 2e-3. La fuerza de anclaje impresa, 14 387, no cuadra con sus cortantes, que suman 14 254; sale 14 244 |
+| Arena seca: Blum cerrado, apoyo libre por momentos, apoyo fijo con la elástica sumada aparte | 1e-10, 1e-9 y 1e-8 |
+| Arcilla en tensiones totales bajo arena con agua, a mano | 1e-9 |
+| Tres fases con dos suelos, agua, puntal con carga y puntal que plastifica, contra diferencias finitas en Python | 0,2 % en flechas y fuerzas; 0,1 % en momento |
+| Pantalla de muelles apoyada arriba: se cae al llegar a la profundidad del apoyo libre | entre 0,997 y 1,003 veces |
+| Lo mismo en 500 pantallas al azar, con agua, filtración y tres rigideces (no se guardan) | aguantan todas con 1,03 veces el empotramiento y caen todas con 0,97; de 0,25 a 0,1 m de malla cambia 0,3 % la fuerza y 0,8 % el momento |
+| Caltrans 10-2, levantamiento del fondo | exacto |
+
+### Límites
+
+- Muelles independientes: no hay efecto arco ni asiento del trasdós. Eso necesita elementos finitos.
+- Las capas son horizontales e iguales a los dos lados; un talud detrás entra solo por los coeficientes.
+- Un muelle que perdió el contacto empuja en cuanto la pantalla vuelve: no recuerda el hueco.
+- La grieta con agua en arcilla se da como presión añadida.
+- La filtración reparte la pérdida por igual a lo largo del camino; con capas de distinta permeabilidad no vale.
+- No está la reducción de momentos de Rowe: son curvas empíricas. Tampoco la estabilidad del bloque de anclaje; el círculo o la poligonal de `slope` con el anclaje la cubre.
