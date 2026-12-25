@@ -246,7 +246,7 @@ pub(crate) struct Settlement {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Layer {
+pub(crate) struct Layer {
     thickness: f64,
     modulus: f64,
     poisson: f64,
@@ -283,18 +283,18 @@ struct Indices {
 pub(crate) struct Profile<'a> {
     /// At the base, Pa.
     pub overburden: f64,
-    settlement: &'a Settlement,
+    pub layers: &'a [Object<Layer>],
 }
 
 impl StressProfile for Profile<'_> {
     fn total_depth_m(&self) -> f64 {
-        let layers = self.settlement.layers.iter();
+        let layers = self.layers.iter();
         layers.fold(0.0, |sum, l| sum + l.0.thickness)
     }
 
     fn stresses_at(&self, depth_m: f64) -> GeoResult<StressResult> {
         let (mut stress, mut left) = (self.overburden, depth_m);
-        for Object(layer) in &self.settlement.layers {
+        for Object(layer) in self.layers {
             let inside = left.min(layer.thickness);
             stress += inside * layer.unit_weight;
             left -= inside;
@@ -542,26 +542,34 @@ impl Consolidation {
 
 impl Settlement {
     pub fn layers(&self) -> EResult<Vec<SoilLayer>> {
-        let layer = |Object(l): &Object<Layer>| {
-            let consolidation = l.consolidation.as_ref();
-            Ok(SoilLayer {
-                thickness: l.thickness,
-                elastic: Elastic {
-                    modulus: l.modulus,
-                    poisson: l.poisson,
-                },
-                compressibility: consolidation.map(|c| c.0.build()).transpose()?,
-            })
-        };
-        self.layers.iter().map(layer).collect()
+        soil_layers(&self.layers)
     }
 
     pub fn profile(&self, overburden: f64) -> Profile<'_> {
         Profile {
             overburden,
-            settlement: self,
+            layers: &self.layers,
         }
     }
+}
+
+/// Checks the layers and gives them to the core.
+pub(crate) fn soil_layers(layers: &[Object<Layer>]) -> EResult<Vec<SoilLayer>> {
+    let layer = |Object(l): &Object<Layer>| {
+        if !not_negative(l.unit_weight) {
+            return Err(invalid("`unit_weight` of a layer cannot be negative."));
+        }
+        let consolidation = l.consolidation.as_ref();
+        Ok(SoilLayer {
+            thickness: l.thickness,
+            elastic: Elastic {
+                modulus: l.modulus,
+                poisson: l.poisson,
+            },
+            compressibility: consolidation.map(|c| c.0.build()).transpose()?,
+        })
+    };
+    layers.iter().map(layer).collect()
 }
 
 impl Footing {
@@ -830,13 +838,6 @@ impl Options {
         }
         let profile = settlement.profile(0.0);
         engine_geo::settlement::Ground::new(settlement.layers()?, &profile, 0.0)?;
-        if !settlement
-            .layers
-            .iter()
-            .all(|l| not_negative(l.0.unit_weight))
-        {
-            return Err(invalid("`unit_weight` of a layer cannot be negative."));
-        }
         for Object(footing) in &self.footings {
             let place = within(format!("footing {}", footing.id));
             if footing.overburden.is_none() {

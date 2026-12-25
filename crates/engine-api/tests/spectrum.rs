@@ -466,6 +466,7 @@ fn every_combination_is_read_at_the_sections_of_all() {
         stories: vec![],
         strips: vec![],
         ground: vec![],
+        raft: None,
     };
     let quake = values(&quake);
     for c in &combinations {

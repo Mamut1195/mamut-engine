@@ -137,6 +137,7 @@ La consulta local durante esta tarea informa:
 | `randomVibration` | **Experimental** |
 | `movingLoads` | **Experimental** |
 | `footfall` | **Experimental** |
+| `raft` | **Experimental** |
 | `pushover` | **Experimental** |
 
 **Fuente del criterio:** la descripción de `schemas/engine-input/1.json` (línea 5)

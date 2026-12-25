@@ -2120,8 +2120,10 @@ with one node of its twenty:
 ```
 
 - The ground pushes and pulls, so the response is linear. A negative `min` is ground that would have to
-  pull: the slab lifts there and the results are not valid for that case. Combinations add pressures with
-  their factors: read `min` in the combination, not in the wind alone.
+  pull: the slab lifts there and the results are not valid for that case. `API-W-GROUND-TENSION` says
+  so, with the worst node and combination. With combinations, it does not look at the cases alone, which
+  are only their parts; in methods of vibration, it looks only when they have `static_loads`, and in
+  `movingLoads` never. For a slab that lifts, use `raft`, below.
 - Without `friction`, supports or walls must hold the slab in its plane; without them the analysis says
   that the structure is unstable.
 - A constant modulus gives an even pressure under an even load, whatever the thickness. Real ground is
@@ -2278,6 +2280,64 @@ Four more things that `foundations` gives of its footings, each one only if aske
 [Example](../crates/engine-api/fixtures/input/valid/tower-foundations.json). Derivation, sources, and
 limits: [ENG-GEO-017](../provenance/ENG-GEO-017.md), [ENG-GEO-012](../provenance/ENG-GEO-012.md), and
 [ENG-GEO-009](../provenance/ENG-GEO-009.md).
+
+### Slabs that lift from layered ground
+
+`raft` rests some slabs of the model on layers of ground, instead of on a modulus of subgrade reaction.
+Every point settles with the pressures of the whole base, so the borders and the center differ without
+choosing moduli by zones, and the ground only pushes:
+
+```toml
+[analysis]
+  method = "raft"
+  shells = [1, 2, 3, 4]          # rectangles of four nodes, at one level and turned the same
+  friction = 5e6                 # shear stress over sliding, N/m³
+  overburden = 20e3              # effective stress at the base before building, Pa
+
+  [[analysis.layers]]            # from the base down
+    thickness = 3
+    modulus = 15e6
+    poisson = 0.35
+    unit_weight = 9e3            # effective
+    consolidation = { volume_compressibility = 4e-8 }
+  [[analysis.layers]]
+    thickness = 7
+    modulus = 60e6
+    poisson = 0.3
+    unit_weight = 10e3
+
+[options]
+  allow_experimental = true
+```
+
+From Rust it is `Structure::raft`, and from Python, `Structure.raft`. `raft` of each combination says
+what the ground does. That of the example with wind, rounded and with one shell of its twelve:
+
+```json
+{"force": [-200000, 0, 1737979], "contact": 0.75, "iterations": 1,
+ "max_pressure": {"shell": 4, "pressure": 194970}, "max_settlement": {"shell": 8, "settlement": 0.0287},
+ "shells": [{"id": 1, "pressure": 0, "settlement": -0.0069, "gap": 0.0081, "modulus": 0}]}
+```
+
+- Each combination is solved on its own, with its loads already multiplied. `cases` is empty, and adding
+  results of two combinations has no meaning.
+- `contact` is the part of the base that presses the ground. Below 1 the slab lifts, and `gap` says how
+  much in each shell. It is an error when the loads leave the base and nothing holds it.
+- Each shell presses evenly, so the mesh says how fine the pressures are. A stiff slab has very high
+  pressures at its border: a rigid square of n by n equal shells settles about 0.22/n of itself too much.
+  Narrower shells at the border halve that.
+- The shells must be rectangles with their sides in the same two directions. The error names the shell and
+  the side that is not. The rest of the model has no such limit, and `shell_beds` can hold other shells.
+- `modulus` is pressure over settlement: the modulus of subgrade reaction that gives the same. It is
+  another one in each combination, and can be huge or negative where a shell hardly settles.
+- `friction` acts on the whole base, also where it lifts. Without it, supports must hold the structure in
+  its plane.
+- Layers with `consolidation.indices` depend on the pressure, need `overburden`, and take several steps in
+  each combination, so they are much slower. The pressures are those on top of `overburden`.
+- The most is 5000 shells. The time and the memory grow with their square.
+
+Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
+[slab with wind](../crates/engine-api/fixtures/input/valid/raft.json).
 
 ### 7.7. Layered profile and consolidation
 

@@ -19,6 +19,9 @@ pub use hydro::{
 mod masonry;
 pub use masonry::*;
 
+mod raft;
+pub use raft::{RaftPressure, RaftResults, RaftSettlement, RaftShell};
+
 mod vibration;
 pub use vibration::{
     ControlExtreme, ControlExtremes, DamperHistory, DamperWave, Footfall, FootfallMotion,
@@ -256,6 +259,9 @@ pub struct CaseResults {
     /// Ground under walls and slabs, one per bed.
     #[serde(default)]
     pub ground: Vec<GroundResults>,
+    /// Layered ground of [`Structure::raft`](crate::Structure::raft).
+    #[serde(default)]
+    pub raft: Option<RaftResults>,
 }
 
 /// Story of the model. The centers do not depend on the case.
@@ -4658,6 +4664,7 @@ impl Results {
             scale.members(&mut case.members, &self.identities);
             scale.shells(&mut case.shells);
             scale.ground(&mut case.ground);
+            case.raft.iter_mut().for_each(|raft| scale.raft(raft));
             scale.stories(&mut case.stories);
             case.strips
                 .iter_mut()

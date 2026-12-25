@@ -700,7 +700,7 @@ class Structure:
                            ("shell_sections", self._shell_sections)):
             if items:
                 model[key] = items
-        combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations")
+        combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations", "raft")
         document = {"schema": "engine-input/1", "units": "SI", "model": model,
                     "cases": list(self._cases.values()),
                     "combinations": self._combinations if combined else [],
@@ -1169,6 +1169,40 @@ class Structure:
         de p_delta."""
         return self.run({"method": "pDeltaCombinations", "options": {
             "tolerance": 1e-8, "max_iterations": 50, "member_parts": member_parts}})
+
+    def raft(self, shells: Iterable[int], layers: Iterable[Sequence[Any]], *,
+             friction: Value = 0.0, overburden: Value = 0.0) -> Results:
+        """Cada combinación con losas sobre un terreno por capas que solo empuja; exige
+        allow_experimental().
+
+        shells: rectángulos de cuatro nudos, al mismo nivel y con el mismo giro. layers, desde la
+        base hacia abajo: (espesor, módulo, Poisson, peso específico efectivo) y si acaso lo que
+        consolida: la compresibilidad volumétrica, deformación por tensión, o {"compression",
+        "recompression", "void_ratio", "overconsolidation_ratio"}. Bajo la última capa nada se
+        deforma. friction: tensión tangencial por deslizamiento; sin ella, otra cosa debe sujetar
+        la losa en su plano. overburden: tensión efectiva en la base antes de construir, que solo
+        piden los índices.
+
+        combination(id).raft tiene presiones, asientos y la parte de la base que apoya: si es
+        menor que 1, la losa se despega. Cada punto asienta con toda la base, así que bordes y
+        centro difieren sin elegir módulos por zonas. No hay casos, y los resultados no se suman:
+        se combinan las cargas."""
+        ground = []
+        for thickness, modulus, poisson, unit_weight, *more in layers:
+            layer: dict[str, Any] = {
+                "thickness": self._si(thickness, "length"), "modulus": self._si(modulus, "stress"),
+                "poisson": float(poisson), "unit_weight": self._si(unit_weight, "unit_weight")}
+            if more:
+                consolidation, = more
+                layer["consolidation"] = (
+                    {"indices": {key: float(v) for key, v in consolidation.items()}}
+                    if isinstance(consolidation, Mapping) else
+                    {"volume_compressibility": float(consolidation) / self._si(1.0, "stress")})
+            ground.append(layer)
+        return self.run({"method": "raft", "options": {
+            "shells": _ids(shells), "layers": ground,
+            "overburden": self._si(overburden, "stress"),
+            "friction": self._si(friction, "unit_weight")}})
 
     def buckling(self, case: str | tuple[str, float], modes: int, *,
                  member_parts: int = 4) -> Results:

@@ -574,6 +574,10 @@ class FootfallAnalysis(TypedDict):
     method: Literal['footfall']
     options: InputFootfall_options
 
+class RaftAnalysis(TypedDict):
+    method: Literal['raft']
+    options: InputRaft_options
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -5122,6 +5126,24 @@ class InputFootfall_options(InputFootfall_optionsRequired, total=False):
     impulse: InputFootfall_impulse
     mass_source: InputMassSource
 
+class InputRaft_optionsRequired(TypedDict):
+    shells: list[InputId]
+    layers: list[InputFoundation_layer]
+
+class InputRaft_options(InputRaft_optionsRequired, total=False):
+    """Experimental. Slabs of model.shells on layered ground that only pushes: each combination is
+    solved on its own, and the slab lifts where the ground would have to pull. Every point settles
+    with the pressures of the whole base. shells must be rectangles of four nodes at the same
+    level, with their sides in the same two directions, and not in shell_beds; they may be of
+    several slabs. Each one presses the ground evenly, so the mesh says how fine the pressures
+    are. layers go from the base down, and nothing deforms under the last one. overburden is the
+    effective vertical stress at the base before building, Pa, which only consolidation by indices
+    needs; the pressures are those on top of it. friction is the shear stress over the sliding of
+    the base, N/m³, also where the slab lifts; without it, supports must hold the structure
+    horizontally. It needs combinations, and cases stays empty."""
+    overburden: float
+    friction: float
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -5138,14 +5160,14 @@ class ModelDocumentRequired(TypedDict):
 class ModelDocument(ModelDocumentRequired, total=False):
     """SI: m, kg, s, N, Pa, rad; moments N·m. D2 in XY, Z=0; D3 with Z up. run: linearStatic, pDelta,
     pDeltaCombinations, modal, responseSpectrum, timeHistory, harmonic, randomVibration,
-    movingLoads, footfall, pushover, buckling.linear and combinations. pDelta is Stable and
+    movingLoads, footfall, raft, pushover, buckling.linear and combinations. pDelta is Stable and
     enabled by default (ENG-BENCH-002 (PR #132), provenance/ENG-BENCH-002.md). nonlinearStatic,
     soilProfile and consolidation1d are Experimental pending ENG-VAL-006 and require
     options.allow_experimental=true at the job root (Jonathan's decision via J0 2026-10-20).
     buckling.linear is Experimental while provenance/ENG-ANL-006.md stays unsigned and the
     Timoshenko-Gere page stays unknown; it requires the same opt-in, and so do timeHistory,
-    harmonic, randomVibration, movingLoads, footfall, pDeltaCombinations concreteSections, which
-    checks sections without a structure, retainingWalls, which checks walls and their ground
+    harmonic, randomVibration, movingLoads, footfall, raft, pDeltaCombinations concreteSections,
+    which checks sections without a structure, retainingWalls, which checks walls and their ground
     without one, and masonry, which checks masonry without one, and tanks, silos, and gravityDams,
     also without one, and connections, which checks pieces of steel connections without one, and
     cableNetwork and powerLines, which have their own nodes and towers, and steelMembers, which
@@ -5165,9 +5187,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -5297,6 +5319,7 @@ class ResultCase(ResultCaseRequired, total=False):
     strips: list[ResultStrip]
     # Only with model.shell_beds, in its order.
     ground: list[ResultGround]
+    raft: ResultRaft_result
 
 class ResultEntity(TypedDict):
     kind: Literal['node', 'member', 'dof', 'case', 'law']
@@ -8543,11 +8566,46 @@ class ResultFootfall_result(TypedDict):
     worst: ResultFootfall_worst | None
     nodes: list[ResultFootfall_node]
 
+class ResultRaft_shell(TypedDict):
+    id: ResultId
+    # Of the ground on the shell, Pa; 0 where it lifts.
+    pressure: float
+    # Mean of the shell, m, positive down.
+    settlement: float
+    # Between ground and shell where it lifts, m.
+    gap: float
+    # Pressure over settlement, N/m³: the modulus of subgrade reaction of this shell in this
+    # combination.
+    modulus: float
+
+class ResultRaft_pressure(TypedDict):
+    """Greatest pressure, Pa."""
+    shell: ResultId
+    pressure: float
+
+class ResultRaft_settlement(TypedDict):
+    """Greatest settlement, m."""
+    shell: ResultId
+    settlement: float
+
+class ResultRaft_result(TypedDict):
+    """Slabs of raft on their layered ground, in one combination. The results of several combinations
+    cannot be added."""
+    # Force of the ground on the slab, global axes, N.
+    force: list[float]
+    # Part of the base that presses the ground: below 1, the slab lifts.
+    contact: float
+    iterations: int
+    max_pressure: ResultRaft_pressure
+    max_settlement: ResultRaft_settlement
+    # In the order of options.shells.
+    shells: list[ResultRaft_shell]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None

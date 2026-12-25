@@ -3009,3 +3009,10 @@ pub(super) const EDGE_LOAD: &[Field] = &[
     need("nodes", Integers),
     need("force_per_length", Rows),
 ];
+
+pub(super) const RAFT_OPTIONS: &[Field] = &[
+    need("shells", Integers),
+    need("layers", Tables(FOUNDATION_LAYER)),
+    may("overburden", Number),
+    may("friction", Number),
+];

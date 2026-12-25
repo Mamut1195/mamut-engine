@@ -1,5 +1,5 @@
 //! Layered ground under several footings: settlement per layer and between footings.
-use super::influence::{aligned, Influence};
+use super::influence::{aligned, Influence, Sides};
 use super::load::{point, Elastic, Footing};
 use super::soil::Compressibility;
 use super::{finite, invalid, non_negative, positive};
@@ -195,13 +195,14 @@ fn at_centres<T>(
     work: impl Fn(Real, &Influence, &[[Real; 2]]) -> EResult<Vec<T>>,
 ) -> EResult<Vec<T>> {
     let centres: Vec<[Real; 2]> = footings.iter().map(|f| [f.x, f.y]).collect();
-    at_points(footings, &centres, work)
+    at_points(footings, &centres, Sides::Exact, work)
 }
 
 /// The same over any points.
 fn at_points<T>(
     footings: &[Footing],
     centres: &[[Real; 2]],
+    measured: Sides,
     work: impl Fn(Real, &Influence, &[[Real; 2]]) -> EResult<Vec<T>>,
 ) -> EResult<Vec<T>> {
     let mut results = Vec::with_capacity(centres.len());
@@ -215,7 +216,11 @@ fn at_points<T>(
         PAIRS_IN_CACHE
     };
     for points in centres.chunks((pairs / footings.len()).max(1)) {
-        results.extend(work(narrowest, &Influence::new(footings, points), points)?);
+        results.extend(work(
+            narrowest,
+            &Influence::new(footings, points, measured),
+            points,
+        )?);
     }
     Ok(results)
 }
@@ -319,7 +324,7 @@ impl<'a> Ground<'a> {
     pub fn settlement_at(&self, footings: &[Footing], x: Real, y: Real) -> EResult<Settlement> {
         let narrowest = narrowest(footings)?;
         point(x, y, 0.0)?;
-        let influence = Influence::new(footings, &[[x, y]]);
+        let influence = Influence::new(footings, &[[x, y]], Sides::Exact);
         let mut settlements = self.settle(footings, narrowest, &influence, &[[x, y]])?;
         Ok(settlements.remove(0))
     }
@@ -372,7 +377,8 @@ impl<'a> Ground<'a> {
     /// centre, by four Gauss points.
     pub(crate) fn mean_flexibility(&self, footings: &[Footing]) -> EResult<Vec<Vec<Real>>> {
         let points = mean_points(footings);
-        let rows = at_points(footings, &points, |narrowest, influence, _| {
+        let measured = Sides::Rounded;
+        let rows = at_points(footings, &points, measured, |narrowest, influence, _| {
             self.flexibility_at(footings, narrowest, influence)
         })?;
         Ok(rows
@@ -388,9 +394,13 @@ impl<'a> Ground<'a> {
     /// Total settlement of [`Self::under_footings`] with the same mean.
     pub(crate) fn mean_settlements(&self, footings: &[Footing]) -> EResult<Vec<Real>> {
         let points = mean_points(footings);
-        let settled = at_points(footings, &points, |narrowest, influence, points| {
-            self.settle(footings, narrowest, influence, points)
-        })?;
+        let measured = Sides::Rounded;
+        let settled = at_points(
+            footings,
+            &points,
+            measured,
+            |narrowest, influence, points| self.settle(footings, narrowest, influence, points),
+        )?;
         Ok(settled
             .chunks_exact(MEAN_POINTS)
             .map(|four| four.iter().map(|s| s.total).sum::<Real>() / MEAN_POINTS as Real)

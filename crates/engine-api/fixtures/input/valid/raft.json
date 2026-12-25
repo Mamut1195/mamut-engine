@@ -1,0 +1,85 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {"id": 1, "dim": "D3", "coordinates": [0, 0, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 2, "dim": "D3", "coordinates": [1.5, 0, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 3, "dim": "D3", "coordinates": [3, 0, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 4, "dim": "D3", "coordinates": [4.5, 0, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 5, "dim": "D3", "coordinates": [6, 0, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 6, "dim": "D3", "coordinates": [0, 1.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 7, "dim": "D3", "coordinates": [1.5, 1.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 8, "dim": "D3", "coordinates": [3, 1.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 9, "dim": "D3", "coordinates": [4.5, 1.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 10, "dim": "D3", "coordinates": [6, 1.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 11, "dim": "D3", "coordinates": [0, 3, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 12, "dim": "D3", "coordinates": [1.5, 3, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 13, "dim": "D3", "coordinates": [3, 3, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 14, "dim": "D3", "coordinates": [4.5, 3, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 15, "dim": "D3", "coordinates": [6, 3, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 16, "dim": "D3", "coordinates": [0, 4.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 17, "dim": "D3", "coordinates": [1.5, 4.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 18, "dim": "D3", "coordinates": [3, 4.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 19, "dim": "D3", "coordinates": [4.5, 4.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]},
+      {"id": 20, "dim": "D3", "coordinates": [6, 4.5, 0], "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]}
+    ],
+    "members": [],
+    "sections": [],
+    "laws": [{"name": "c", "parameters": [{"name": "E", "value": 30000000000}, {"name": "G", "value": 12500000000}, {"name": "rho", "value": 2500}]}],
+    "supports": [],
+    "masses": [],
+    "shells": [
+      {"id": 1, "nodes": [1, 2, 7, 6], "thickness": 0.5, "law": "c"},
+      {"id": 2, "nodes": [2, 3, 8, 7], "thickness": 0.5, "law": "c"},
+      {"id": 3, "nodes": [3, 4, 9, 8], "thickness": 0.5, "law": "c"},
+      {"id": 4, "nodes": [4, 5, 10, 9], "thickness": 0.5, "law": "c"},
+      {"id": 5, "nodes": [6, 7, 12, 11], "thickness": 0.5, "law": "c"},
+      {"id": 6, "nodes": [7, 8, 13, 12], "thickness": 0.5, "law": "c"},
+      {"id": 7, "nodes": [8, 9, 14, 13], "thickness": 0.5, "law": "c"},
+      {"id": 8, "nodes": [9, 10, 15, 14], "thickness": 0.5, "law": "c"},
+      {"id": 9, "nodes": [11, 12, 17, 16], "thickness": 0.5, "law": "c"},
+      {"id": 10, "nodes": [12, 13, 18, 17], "thickness": 0.5, "law": "c"},
+      {"id": 11, "nodes": [13, 14, 19, 18], "thickness": 0.5, "law": "c"},
+      {"id": 12, "nodes": [14, 15, 20, 19], "thickness": 0.5, "law": "c"}
+    ]
+  },
+  "cases": [
+    {
+      "name": "dead",
+      "loads": [
+        {"node": 7, "values": [{"dof": "Uz", "value": -400000}]},
+        {"node": 9, "values": [{"dof": "Uz", "value": -400000}]},
+        {"node": 12, "values": [{"dof": "Uz", "value": -400000}]},
+        {"node": 14, "values": [{"dof": "Uz", "value": -400000}]}
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {"node": 8, "values": [{"dof": "Ux", "value": 100000}, {"dof": "Ry", "value": 1500000}]},
+        {"node": 13, "values": [{"dof": "Ux", "value": 100000}, {"dof": "Ry", "value": 1500000}]}
+      ]
+    },
+    {"name": "own", "loads": [], "self_weight": [0, 0, -9.81]}
+  ],
+  "combinations": [
+    {"id": "1.2D", "terms": [{"case": "dead", "factor": 1.2}, {"case": "own", "factor": 1.2}]},
+    {"id": "0.9D+W", "terms": [{"case": "dead", "factor": 0.9}, {"case": "own", "factor": 0.9}, {"case": "wind", "factor": 1}]}
+  ],
+  "analyses": [
+    {
+      "method": "raft",
+      "options": {
+        "shells": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        "layers": [
+          {"thickness": 3, "modulus": 15000000, "poisson": 0.35, "unit_weight": 9000, "consolidation": {"volume_compressibility": 4e-08}},
+          {"thickness": 7, "modulus": 60000000, "poisson": 0.3, "unit_weight": 10000}
+        ],
+        "friction": 5000000
+      }
+    }
+  ],
+  "options": {"allow_experimental": true}
+}

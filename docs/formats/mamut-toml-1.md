@@ -190,6 +190,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | random_vibration_options | [analysis], randomVibration | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.sources]] y [[analysis.correlations]], o [analysis.gusts] con [[analysis.gusts.points]]. |
 | moving_loads_options | [analysis], movingLoads | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.trains]], [[analysis.crossings]] y, opcionales, [[analysis.controls]] y dynamic. |
 | footfall_options | [analysis], footfall | R | Se aplana options, con los nombres y el anidamiento de JSON: weight, [[analysis.harmonics]] y, opcionales, walk e impulse. |
+| raft_options | [analysis], raft | R | Se aplana options, con los nombres y el anidamiento de JSON: shells, [[analysis.layers]] y, opcionales, overburden y friction. |
 | geo_parameter | Tabla en línea {value, provenance} | D | Ambos obligatorios; provenance solo measured o assumed. No se sustituye por número desnudo. |
 | soil_layer | [[analysis.layers]], soilProfile | D | thickness_m obligatorio; gamma_kn_m3 y gamma_sat_kn_m3 son geo_parameter, con requisitos físicos adicionales del motor. |
 | soil_options | [analysis], soilProfile | R | Se aplana options; layers y depths_m obligatorios. Sin valores geotécnicos implícitos; requisitos adicionales en sección 4. |
@@ -314,6 +315,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | randomVibration | method, mode_count, mass_kind, damping, mode_damping, rayleigh, duration, sources, correlations, gusts, acceleration_weight, history_nodes, static_loads, mass_source | mode_count*, mass_kind*, duration*. |
 | movingLoads | method, line, direction, spacing, trains, crossings, controls, dynamic, history_nodes, static_loads, mass_source | line*, direction*, spacing*, trains*, crossings*. |
 | footfall | method, mode_count, mass_kind, damping, mode_damping, rayleigh, weight, harmonics, paces, walk, impulse, history_nodes, mass_source | mode_count*, mass_kind*, weight*, harmonics*, paces*, history_nodes*. |
+| raft | method, shells, layers, overburden, friction | shells*, layers*. |
 | soilProfile | method, layers, depths_m, groundwater_depth_m, water_unit_weight_kn_m3 | layers*, depths_m*. |
 | consolidation1d | method, layers, drainage, history, output_times_s, theta, max_step_s, water_unit_weight_kn_m3 | layers*, drainage*, history*, output_times_s*, theta*, max_step_s*. |
 | concreteSections | method, concretes, steels, sections, trusses | sections o trusses. |
@@ -334,7 +336,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.

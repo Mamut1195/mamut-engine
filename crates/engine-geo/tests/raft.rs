@@ -1,13 +1,12 @@
 //! Rigid and flexible slabs on continuous ground, and the ground of two parameters.
 use engine_core::math;
 use engine_core::EResult;
-use engine_geo::raft::{couple, Contact, Coupled, SlabResponse};
+use engine_geo::raft::{Contact, Coupled, Raft, SlabResponse};
 use engine_geo::settlement::{
     rigid_disc, Compressibility, Elastic, Footing, Ground, Preconsolidation, SoilLayer,
 };
 use engine_geo::vlasov;
 use engine_geo::{Layer, Parameter, Provenance, StratifiedProfile};
-use engine_linalg::DMat;
 use std::f64::consts::PI;
 
 const SOIL: Elastic = Elastic {
@@ -76,14 +75,22 @@ fn rigid(
     };
     let loaded = motion(load);
     let settlements: Vec<f64> = cells.iter().map(|c| dot(loaded, row(c))).collect();
-    let pairs = cells.iter().flat_map(|i| cells.iter().map(move |j| (i, j)));
-    let flexibility = pairs.map(|(i, j)| dot(row(i), motion(row(j)))).collect();
+    let flexibility = |forces: &[f64]| {
+        let mut load = [0.0; 3];
+        for (c, f) in cells.iter().zip(forces) {
+            for (sum, v) in load.iter_mut().zip(row(c)) {
+                *sum += f * v;
+            }
+        }
+        let motion = motion(load);
+        Ok(cells.iter().map(|c| dot(motion, row(c))).collect())
+    };
     let slab = SlabResponse {
         moduli: &vec![k; cells.len()],
         settlements: &settlements,
-        flexibility: &DMat::new(cells.len(), cells.len(), flexibility)?,
+        flexibility: &flexibility,
     };
-    couple(ground, cells, &slab, contact)
+    Raft::new(ground, cells)?.couple(&slab, contact)
 }
 /// Resultant force and moments of the ground.
 fn resultant(cells: &[Footing], r: &Coupled) -> [f64; 3] {
@@ -253,14 +260,14 @@ fn bad_data_of_a_raft_is_rejected() {
     let profile = profile();
     let ground = half_space(&profile);
     let cells = grid([2.0, 1.0], [2, 1]);
-    let one = DMat::new(2, 2, vec![1e-7, 0.0, 0.0, 1e-7]).unwrap();
+    let one = |forces: &[f64]| Ok(forces.iter().map(|f| 1e-7 * f).collect());
     let run = |moduli: &[f64], settlements: &[f64], cells: &[Footing]| {
         let slab = SlabResponse {
             moduli,
             settlements,
             flexibility: &one,
         };
-        couple(&ground, cells, &slab, Contact::Bonded)
+        Raft::new(&ground, cells)?.couple(&slab, Contact::Bonded)
     };
     assert!(run(&[1e7; 2], &[0.01; 2], &cells).is_ok());
     for (moduli, settlements, cells, code) in [
@@ -271,6 +278,15 @@ fn bad_data_of_a_raft_is_rejected() {
     ] {
         assert_eq!(run(moduli, settlements, cells).unwrap_err().code, code);
     }
+    let short = |forces: &[f64]| Ok(forces[1..].to_vec());
+    let slab = SlabResponse {
+        moduli: &[1e7; 2],
+        settlements: &[0.01; 2],
+        flexibility: &short,
+    };
+    let raft = Raft::new(&ground, &cells).unwrap();
+    let error = raft.couple(&slab, Contact::Bonded).unwrap_err();
+    assert_eq!(error.code, "ENG-E-0010");
     let r = run(&[1e7; 2], &[0.01; 2], &cells).unwrap();
     assert_eq!(r.zone_moduli(&cells, &[0]).unwrap_err().code, "ENG-E-0010");
     assert_eq!(

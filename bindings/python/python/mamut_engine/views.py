@@ -14,7 +14,7 @@ from .types import (
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
-    ResultGround, ResultGround_pressure,
+    ResultGround, ResultGround_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -297,6 +297,62 @@ class GroundResults(_View[ResultGround]):
     def pressures(self) -> dict[int, float]:
         """Presión en cada nudo."""
         return dict(self._pressure(point) for point in self.data["pressures"])
+
+
+@dataclass(frozen=True)
+class RaftShell:
+    """Lámina de una losa sobre terreno por capas."""
+
+    id: int
+    pressure: float
+    """Del terreno, igual en toda la lámina; 0 donde se despega."""
+    settlement: float
+    """Medio de la lámina, positivo hacia abajo."""
+    gap: float
+    """Entre terreno y lámina donde se despega; 0 en las demás."""
+    modulus: float
+    """Presión entre asiento: el módulo de balasto de esta lámina en esta combinación."""
+
+
+class RaftResults(_View[ResultRaft_result]):
+    """Losas de Structure.raft y su terreno en una combinación."""
+
+    __slots__ = ()
+
+    @property
+    def force(self) -> tuple[float, ...]:
+        """(Fx, Fy, Fz) del terreno sobre la losa, con el rozamiento."""
+        return _values(self._scale, self.data["force"], ("force",) * 3)
+
+    @property
+    def contact(self) -> float:
+        """Parte de la base que apoya; menor que 1 si la losa se despega."""
+        return self.data["contact"]
+
+    @property
+    def iterations(self) -> int:
+        """Pasos del cálculo; uno si ninguna capa consolida por índices."""
+        return self.data["iterations"]
+
+    @property
+    def max_pressure(self) -> tuple[int, float]:
+        """(lámina, presión) de la mayor presión."""
+        found = self.data["max_pressure"]
+        return found["shell"], self._value(found["pressure"], "stress")
+
+    @property
+    def max_settlement(self) -> tuple[int, float]:
+        """(lámina, asiento) del mayor asiento."""
+        found = self.data["max_settlement"]
+        return found["shell"], self._value(found["settlement"], "length")
+
+    @property
+    def shells(self) -> list[RaftShell]:
+        """Una por lámina, en el orden dado."""
+        return [RaftShell(s["id"], self._value(s["pressure"], "stress"),
+                          self._value(s["settlement"], "length"), self._value(s["gap"], "length"),
+                          self._value(s["modulus"], "unit_weight"))
+                for s in self.data["shells"]]
 
 
 @dataclass(frozen=True)
@@ -646,6 +702,12 @@ class _Responses(Generic[_R]):
 
 class CaseResults(_Responses[ResultCase]):
     """Resultados de un caso o combinación, buscados por id."""
+
+    @property
+    def raft(self) -> RaftResults | None:
+        """Losa y terreno por capas; None si el análisis no fue Structure.raft."""
+        found = self.data.get("raft")
+        return None if found is None else RaftResults(found, self._scale)
 
 
 def _shape(nodes: Sequence[ResultNode], scale: Scale | None, factor: float) -> list[NodeResults]:

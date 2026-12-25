@@ -745,6 +745,38 @@ class ConcreteDesign(unittest.TestCase):
                                    1.2 * dead.pressures[node] + 1.6 * wind.pressures[node], 5)
         self.assertLess(dead.min[1], dead.max[1])
 
+    def test_raft_on_layered_ground(self):
+        """Una losa rígida en kN-m con la carga fuera del núcleo central: se despega, y el
+        terreno equilibra fuerza y momento; y el ejemplo del esquema."""
+        s = engine.Structure(units="kN-m")
+        s.material("c", E=2e11, G=8e10)
+        for j in range(4):
+            for i in range(7):
+                s.node(1 + i + 7 * j, (i, j, 0))
+        shells = [100 + i + 6 * j for j in range(3) for i in range(6)]
+        for shell in shells:
+            i, j = (shell - 100) % 6, (shell - 100) // 6
+            s.shell(shell, tuple(1 + i + a + 7 * (j + b) for a, b in
+                                 ((0, 0), (1, 0), (1, 1), (0, 1))), 0.5, "c")
+        for node in (4 + 7, 4 + 14):
+            s.node_load("P", node, fz=-500, my=750)
+        s.combination("U", {"P": 1})
+        s.allow_experimental()
+        raft = s.raft(shells, [(3, 20e3, 0.3, 19), (7, 60e3, 0.3, 19, 2e-5)],
+                      friction=2e3).combination("U").raft
+        self.assertLess(raft.contact, 1)
+        self.assertAlmostEqual(raft.force[2], 1000, 4)
+        self.assertAlmostEqual(sum(q.pressure for q in raft.shells), 1000, 4)
+        around = sum(q.pressure * ((q.id - 100) % 6 + 0.5) for q in raft.shells)
+        self.assertAlmostEqual(around, 1000 * (3 + 1.5), 4)
+        for q in raft.shells:
+            self.assertEqual(q.gap > 0, q.pressure == 0)
+        self.assertEqual(raft.max_pressure[1], max(q.pressure for q in raft.shells))
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "raft.json").read_text()))
+        self.assertEqual(found.combination("1.2D").raft.contact, 1)
+        self.assertLess(found.combination("0.9D+W").raft.contact, 1)
+
     def test_shell_sections(self):
         """Voladizo de madera por capas en kN-m, con peso, calor, presión y carga en el borde."""
         s = engine.Structure(units="kN-m")

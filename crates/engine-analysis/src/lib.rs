@@ -30,6 +30,7 @@ pub mod dynamics;
 pub mod ground;
 pub mod modal;
 mod oscillator;
+pub mod patches;
 mod patterns;
 pub mod pdelta;
 pub mod pdelta_combination;

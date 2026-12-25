@@ -24,8 +24,8 @@ use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
     CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS, GRAVITY_DAMS,
     HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS, PILES,
-    POWER_LINES, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
-    SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
+    POWER_LINES, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS,
+    SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -201,6 +201,7 @@ pub(super) fn from_toml(
         "sheetWalls" => read_options(table, method, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
         "piles" => read_options(table, method, PILES)?,
+        "raft" => read_options(table, method, RAFT_OPTIONS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -269,6 +270,7 @@ pub(super) fn from_json(
         "sheetWalls" => check_options(analysis, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
         "piles" => check_options(analysis, PILES)?,
+        "raft" => check_options(analysis, RAFT_OPTIONS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -318,6 +320,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "sheetWalls" => write_options(out, analysis, SHEET_WALLS_OPTIONS),
         "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
         "piles" => write_options(out, analysis, PILES),
+        "raft" => write_options(out, analysis, RAFT_OPTIONS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -358,6 +361,7 @@ fn finish(
             | "randomVibration"
             | "movingLoads"
             | "footfall"
+            | "raft"
             | "pushover"
             | "pDeltaCombinations"
     );

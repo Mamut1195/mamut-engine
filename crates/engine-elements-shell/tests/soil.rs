@@ -674,7 +674,7 @@ fn a_beam_that_lifts_keeps_a_contact_of_pi_over_lambda() {
 /// Slab of 6×4 m in cells of 1 m on a layer of 9 m, with three columns: gives the coupled
 /// ground and the moduli of its cells.
 fn raft(thickness: f64, even: bool) -> (Vec<f64>, Vec<f64>) {
-    use engine_geo::raft::{couple, Contact, SlabResponse};
+    use engine_geo::raft::{Contact, Raft, SlabResponse};
     use engine_geo::settlement::{Elastic, Footing, Ground, SoilLayer};
     use engine_geo::{Layer, Parameter, Provenance, StratifiedProfile};
     let measured = |v| Some(Parameter::new(v, Provenance::Measured));
@@ -727,16 +727,15 @@ fn raft(thickness: f64, even: bool) -> (Vec<f64>, Vec<f64>) {
     let reference = vec![4e6; count];
     let factor = on(&reference).factor();
     let loaded = factor.solve(&load);
-    let mut flexibility = vec![0.0; count * count];
-    for (j, list) in mesh.lists.iter().enumerate() {
-        let mut unit = vec![0.0; load.len()];
-        for n in list {
-            unit[6 * n + 2] = -0.25;
+    let under = |forces: &[f64]| {
+        let mut load = vec![0.0; 6 * mesh.nodes.len()];
+        for (list, force) in mesh.lists.iter().zip(forces) {
+            for n in list {
+                load[6 * n + 2] -= force / 4.0;
+            }
         }
-        for (i, w) in settled(&factor.solve(&unit)).into_iter().enumerate() {
-            flexibility[count * i + j] = w;
-        }
-    }
+        Ok(settled(&factor.solve(&load)))
+    };
     let cells: Vec<Footing> = (0..count)
         .map(|c| Footing {
             x: (c % 6) as f64 + 0.5,
@@ -749,9 +748,10 @@ fn raft(thickness: f64, even: bool) -> (Vec<f64>, Vec<f64>) {
     let slab = SlabResponse {
         moduli: &reference,
         settlements: &settled(&loaded),
-        flexibility: &engine_linalg::DMat::new(count, count, flexibility).unwrap(),
+        flexibility: &under,
     };
-    let r = couple(&ground, &cells, &slab, Contact::NoTension).unwrap();
+    let coupled = Raft::new(&ground, &cells).unwrap();
+    let r = coupled.couple(&slab, Contact::NoTension).unwrap();
     assert!((r.pressures.iter().sum::<f64>() / whole - 1.0).abs() < 1e-10);
 
     // The slab on the moduli found, and on the first springs with the corrections, settles as

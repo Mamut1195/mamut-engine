@@ -1255,6 +1255,19 @@ fn analysis_branch_rules_stay_closed() {
     );
 }
 
+/// TOML writes 1.0 as 1.
+fn with_floats(value: &Json) -> Json {
+    match value {
+        Json::Number(number) => json!(number.as_f64()),
+        Json::Array(items) => items.iter().map(with_floats).collect(),
+        Json::Object(fields) => {
+            let fields = fields.iter().map(|(k, v)| (k.clone(), with_floats(v)));
+            Json::Object(fields.collect())
+        }
+        other => other.clone(),
+    }
+}
+
 #[test]
 fn published_analysis_fixtures_keep_their_branch() {
     for name in [
@@ -1296,6 +1309,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "shell-triangles.json",
         "shell-raft.json",
         "shell-sections.json",
+        "raft.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {
@@ -1315,7 +1329,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         assert_eq!(back["analyses"], source["analyses"], "{name}");
         assert_eq!(back["options"], source["options"], "{name}");
         for list in ["shells", "shell_beds", "shell_materials", "shell_sections"] {
-            let [back, source] = [&back, &source].map(|d| decimals(&d["model"][list]));
+            let [back, source] = [&back, &source].map(|d| decimals(&d|d| with_floats(&d["model"][list]));
             assert_eq!(back, source, "{name}");
         }
         for (index, case) in source["cases"].as_array().into_iter().flatten().enumerate() {

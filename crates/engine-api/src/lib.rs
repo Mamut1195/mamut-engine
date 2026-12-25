@@ -45,6 +45,7 @@ mod gravity_dams;
 mod piles;
 mod power_lines;
 mod query;
+mod rafts;
 mod results;
 mod retaining_walls;
 mod run;
@@ -113,10 +114,10 @@ pub use results::{
     ElevatedMode, ElevatedMotion, ElevatedTank, Footfall, FootfallMotion, FootfallNode,
     FootfallPace, FootfallWorst, GravityDam, GroundPressure, GroundResults, Harmonic,
     HarmonicMember, HarmonicNode, HarmonicPeak, HopperState, HopperStation, ImpulsiveMass,
-    InfluenceLine, LiquidMotion, LiquidPressure, MovingLoads, RandomNode, RandomValues,
-    RandomVibration, Silo, SiloHopper, SiloPeak, SiloState, TankCells, TankFilling, TankFlotation,
-    TankLiquid, TankPanel, TankPeak, TankStation, TankWall, TankWallCase, TankWave, TrainCrossing,
-    Waves,
+    InfluenceLine, LiquidMotion, LiquidPressure, MovingLoads, RaftPressure, RaftResults,
+    RaftSettlement, RaftShell, RandomNode, RandomValues, RandomVibration, Silo, SiloHopper,
+    SiloPeak, SiloState, TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak,
+    TankStation, TankWall, TankWallCase, TankWave, TrainCrossing, Waves,
 };
 pub use run::{
     exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
@@ -127,14 +128,14 @@ pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
 pub use engine_loads::seismic::TorsionAmplification;
 pub use structure::{
-    Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration, Directions,
-    Excitation, FiberBar, FiberPatch, FootfallOptions, GroundMotion, Gust, Gusts, HarmonicFactor,
-    HarmonicLoad, HarmonicOptions, InitialMotion, LocalDamping, MemberOptions, MovingLoadsOptions,
-    PartDamping, PushoverOptions, RandomCorrelation, RandomSource, RandomVibrationOptions,
-    Rayleigh, RibbedSection, SeismicLoad, SeismicShear, ShellBed, ShellDeck, ShellLayer,
-    ShellMaterial, ShellRibs, Spectrum, SpectrumCombination, SpectrumOptions, StepHarmonic,
-    StepImpulse, StepRule, StiffnessSection, Strip, Structure, TimeForce, TimeHistoryOptions,
-    Train, Walk,
+    Consolidation, Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration,
+    Directions, Excitation, FiberBar, FiberPatch, FootfallOptions, GroundLayer, GroundMotion, Gust,
+    Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion, LocalDamping,
+    MemberOptions, MovingLoadsOptions, PartDamping, PushoverOptions, RaftOptions,
+    RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh, RibbedSection, SeismicLoad,
+    SeismicShear, ShellBed, ShellDeck, ShellLayer, ShellMaterial, ShellRibs, Spectrum,
+    SpectrumCombination, SpectrumOptions, StepHarmonic, StepImpulse, StepRule, StiffnessSection,
+    Strip, Structure, TimeForce, TimeHistoryOptions, Train, Walk,
 };
 
 use engine_core::{EntityRef, Severity};

@@ -10,7 +10,7 @@
 //! The base of the slab is divided in cells, rectangles with an even pressure. The slab gives
 //! how its cells settle under forces when it rests on some reference springs
 //! ([`SlabResponse`]), whatever the elements it is made of and whatever stands on it;
-//! [`couple`] finds the pressures. With the moduli of the result in place of the reference
+//! [`Raft::couple`] finds the pressures. With the moduli of the result in place of the reference
 //! ones, or with the forces [`Coupled::corrections`] on the reference springs, the slab is in
 //! equilibrium with the ground.
 //!
@@ -18,10 +18,9 @@
 //! `provenance/ENG-ELM-015.md`.
 //!
 //! ```
-//! use engine_geo::raft::{couple, Contact, SlabResponse};
+//! use engine_geo::raft::{Contact, Raft, SlabResponse};
 //! use engine_geo::settlement::{Elastic, Footing, Ground, SoilLayer};
 //! use engine_geo::{Layer, Parameter, Provenance, StratifiedProfile};
-//! use engine_linalg::DMat;
 //! let measured = |value| Parameter::new(value, Provenance::Measured);
 //! let profile = StratifiedProfile::new(
 //!     vec![Layer::new(20.0, Some(measured(18.0)), None)],
@@ -36,25 +35,25 @@
 //! let cell = |x| Footing { x, y: 0.0, width_x: 1.0, width_y: 1.0, pressure: 0.0 };
 //! let cells = [cell(-1.0), cell(0.0), cell(1.0)];
 //! let k = 10e6;
-//! let mut flexibility = Vec::new();
-//! for a in &cells {
-//!     for b in &cells {
-//!         flexibility.push(1.0 / (3.0 * k) + a.x * b.x / (2.0 * k));
-//!     }
-//! }
+//! let flexibility = |forces: &[f64]| {
+//!     let total: f64 = forces.iter().sum();
+//!     let moment: f64 = forces.iter().zip(&cells).map(|(f, c)| f * c.x).sum();
+//!     let settled = cells.iter().map(|c| total / (3.0 * k) + moment * c.x / (2.0 * k));
+//!     Ok(settled.collect())
+//! };
 //! let slab = SlabResponse {
 //!     moduli: &[k; 3],
 //!     settlements: &[0.01; 3],
-//!     flexibility: &DMat::new(3, 3, flexibility)?,
+//!     flexibility: &flexibility,
 //! };
-//! let coupled = couple(&ground, &cells, &slab, Contact::NoTension)?;
+//! let coupled = Raft::new(&ground, &cells)?.couple(&slab, Contact::NoTension)?;
 //! assert!((coupled.pressures.iter().sum::<f64>() - 300e3).abs() < 1e-3);
 //! assert!(coupled.moduli[0] > 1.1 * coupled.moduli[1]);
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 use crate::settlement::{Footing, Ground};
+use engine_core::math;
 use engine_core::{EResult, EngineError, Real};
-use engine_linalg::{DMat, LinAlgBackend, ReferenceBackend};
 
 /// Whether the ground can pull the slab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,16 +68,20 @@ pub enum Contact {
 ///
 /// The springs only make the slab stable while it is solved: any positive moduli lead to the
 /// same result. Those of the order of the ground lose fewer digits.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct SlabResponse<'a> {
     /// Modulus of the spring of each cell, Pa/m: it pushes with modulus × area × settlement of
     /// the cell.
     pub moduli: &'a [Real],
     /// Settlement of each cell under the loads of the slab, m.
     pub settlements: &'a [Real],
-    /// Settlement of the cell of each row for 1 N downward on the cell of each column, m/N.
-    pub flexibility: &'a DMat,
+    /// Settlement of each cell, m, under forces on the cells alone, N downward. It must be
+    /// linear.
+    pub flexibility: &'a Flexibility<'a>,
 }
+
+/// Settlements for some forces, both cell by cell.
+pub type Flexibility<'a> = dyn Fn(&[Real]) -> EResult<Vec<Real>> + 'a;
 
 /// Slab and ground in equilibrium.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,109 +167,137 @@ fn largest(values: &[Real]) -> Real {
     values.iter().fold(0.0, |m, v| m.max(v.abs()))
 }
 
-/// Finds the pressures with which the slab and the ground settle the same.
-///
-/// With `K₀` the reference springs, `C` the flexibility and `w₀` the settlements of the slab on
-/// them, `P` the forces on the ground, `s(P)` its settlement and `g ≥ 0` the gap,
-/// `w = s − g` and `w = w₀ + C (K₀ w − P)`. Newton's method uses the tangent flexibility of the
-/// ground, and each step finds which cells lift.
-///
-/// The pressures of `cells` are not used. The settlement of the ground under a cell is its
-/// mean by four Gauss points. The pressure of a stiff slab grows without limit at its sides, so
-/// a rigid square of `n` by `n` equal cells settles about `0.22/n` of itself too much; narrower
-/// cells at the sides halve that.
-///
-/// # Errors
-/// `ENG-E-0010` for sizes that do not match, reference moduli that are not positive, or the
-/// data of the ground. `ENG-E-0008` for values that are not finite. `ENG-E-0006` when no
-/// pressures hold the slab. `ENG-E-0007` when the steps do not converge.
-pub fn couple(
-    ground: &Ground<'_>,
-    cells: &[Footing],
-    slab: &SlabResponse<'_>,
-    contact: Contact,
-) -> EResult<Coupled> {
-    let n = cells.len();
-    let SlabResponse {
-        moduli,
-        settlements,
-        flexibility,
-    } = *slab;
-    if n == 0
-        || [
-            moduli.len(),
-            settlements.len(),
-            flexibility.rows(),
-            flexibility.cols(),
-        ] != [n; 4]
-    {
-        return Err(invalid(format!(
-            "{n} cells, {} reference moduli, {} settlements, and a flexibility of {}×{}; give at \
-             least one cell and the same number of each.",
-            moduli.len(),
-            settlements.len(),
-            flexibility.rows(),
-            flexibility.cols()
-        )));
-    }
-    finite(moduli, "reference modulus")?;
-    finite(settlements, "settlement of the slab")?;
-    finite(flexibility.values(), "flexibility of the slab")?;
-    if moduli.iter().any(|k| *k <= 0.0) {
-        return Err(invalid("the reference moduli must be positive.".into()));
-    }
-    let springs: Vec<Real> = cells
-        .iter()
-        .zip(moduli)
-        .map(|(c, k)| c.area() * k)
-        .collect();
-    let system = System {
-        flexibility,
-        springs: &springs,
-        loaded: settlements,
-    };
-    // The reaction of the reference springs already balances the loads.
-    let start = springs.iter().zip(settlements).map(|(k, w)| k * w);
-    let mut forces: Vec<Real> = match contact {
-        Contact::Bonded => start.collect(),
-        Contact::NoTension => start.map(|p| p.max(0.0)).collect(),
-    };
-    for iteration in 1..=MOST_ITERATIONS {
-        let pressed = with_forces(cells, &forces);
-        let tangent = ground.mean_flexibility(&pressed)?;
-        // Settlement for no force along the tangent: the ground follows `offset + F P`.
-        let offset: Vec<Real> = if ground.is_linear() {
-            vec![0.0; n]
-        } else {
-            let settled = ground.mean_settlements(&pressed)?;
-            (0..n)
-                .map(|i| settled[i] - along(&tangent[i], &forces))
-                .collect()
+/// Ground under the cells of a slab, ready for several load cases.
+pub struct Raft<'a> {
+    ground: &'a Ground<'a>,
+    cells: &'a [Footing],
+    /// Flexibility of ground that does not depend on the pressures.
+    constant: Option<Columns>,
+}
+
+impl<'a> Raft<'a> {
+    /// The pressures of `cells` are not used. The settlement of the ground under a cell is its
+    /// mean by four Gauss points. The pressure of a stiff slab grows without limit at its
+    /// sides, so a rigid square of `n` by `n` equal cells settles about `0.22/n` of itself too
+    /// much; narrower cells at the sides halve that.
+    ///
+    /// # Errors
+    /// `ENG-E-0010` without cells or for the data of the ground.
+    pub fn new(ground: &'a Ground<'a>, cells: &'a [Footing]) -> EResult<Self> {
+        if cells.is_empty() {
+            return Err(invalid("give at least one cell.".into()));
+        }
+        let mut raft = Self {
+            ground,
+            cells,
+            constant: None,
         };
-        let (next, gaps) = system.solve(&tangent, &offset, contact)?;
-        let predicted: Vec<Real> = (0..n)
-            .map(|i| offset[i] + along(&tangent[i], &next))
-            .collect();
-        forces = next;
         if ground.is_linear() {
-            return finish(cells, &springs, &forces, predicted, &gaps, iteration);
+            raft.constant = Some(raft.tangent(&vec![0.0; cells.len()])?);
         }
-        let reached = ground.mean_settlements(&with_forces(cells, &forces))?;
-        let error = predicted
-            .iter()
-            .zip(&reached)
-            .fold(0.0, |m: Real, (a, b)| m.max((a - b).abs()));
-        if error <= TOLERANCE * largest(&reached) {
-            return finish(cells, &springs, &forces, reached, &gaps, iteration);
-        }
+        Ok(raft)
     }
-    Err(EngineError::new(
-        "ENG-E-0007",
-        format!(
-            "Raft: the slab and the ground did not agree after {MOST_ITERATIONS} steps; check the \
-             loads and the preconsolidation of the ground."
-        ),
-    ))
+
+    fn tangent(&self, forces: &[Real]) -> EResult<Columns> {
+        let rows = self
+            .ground
+            .mean_flexibility(&with_forces(self.cells, forces))?;
+        Ok(Columns::new(&rows))
+    }
+
+    fn settled(&self, forces: &[Real]) -> EResult<Vec<Real>> {
+        self.ground
+            .mean_settlements(&with_forces(self.cells, forces))
+    }
+
+    /// Finds the pressures with which the slab and the ground settle the same.
+    ///
+    /// With `K₀` the reference springs, `C` the flexibility and `w₀` the settlements of the
+    /// slab on them, `P` the forces on the ground, `s(P)` its settlement and `g ≥ 0` the gap,
+    /// `w = s − g` and `w = w₀ + C (K₀ w − P)`. Newton's method uses the tangent flexibility of
+    /// the ground, and each step finds which cells lift.
+    ///
+    /// # Errors
+    /// `ENG-E-0010` for sizes that do not match, reference moduli that are not positive, or
+    /// the data of the ground. `ENG-E-0008` for values that are not finite. `ENG-E-0006` when
+    /// no pressures hold the slab. `ENG-E-0007` when the steps do not converge.
+    pub fn couple(&self, slab: &SlabResponse<'_>, contact: Contact) -> EResult<Coupled> {
+        let cells = self.cells;
+        let n = cells.len();
+        let SlabResponse {
+            moduli,
+            settlements,
+            flexibility,
+        } = *slab;
+        if [moduli.len(), settlements.len()] != [n; 2] {
+            return Err(invalid(format!(
+                "{n} cells, {} reference moduli, and {} settlements; give the same number of \
+                 each.",
+                moduli.len(),
+                settlements.len(),
+            )));
+        }
+        finite(moduli, "reference modulus")?;
+        finite(settlements, "settlement of the slab")?;
+        if moduli.iter().any(|k| *k <= 0.0) {
+            return Err(invalid("the reference moduli must be positive.".into()));
+        }
+        let springs: Vec<Real> = cells
+            .iter()
+            .zip(moduli)
+            .map(|(c, k)| c.area() * k)
+            .collect();
+        let system = System {
+            flexibility,
+            springs: &springs,
+            loaded: settlements,
+        };
+        // The reaction of the reference springs already balances the loads.
+        let start = springs.iter().zip(settlements).map(|(k, w)| k * w);
+        let mut forces: Vec<Real> = match contact {
+            Contact::Bonded => start.collect(),
+            Contact::NoTension => start.map(|p| p.max(0.0)).collect(),
+        };
+        let mut settled = match self.constant {
+            Some(_) => vec![],
+            None => self.settled(&forces)?,
+        };
+        for iteration in 1..=MOST_ITERATIONS {
+            let current;
+            // Settlement for no force along the tangent: the ground follows `offset + F P`.
+            let (tangent, offset) = match &self.constant {
+                Some(constant) => (constant, vec![0.0; n]),
+                None => {
+                    current = self.tangent(&forces)?;
+                    let along = current.times(&forces);
+                    let offset = settled.iter().zip(along).map(|(s, f)| s - f).collect();
+                    (&current, offset)
+                }
+            };
+            let (next, gaps) = system.solve(tangent, &offset, contact, &forces)?;
+            let along = tangent.times(&next);
+            let predicted: Vec<Real> = offset.iter().zip(along).map(|(o, f)| o + f).collect();
+            forces = next;
+            if self.constant.is_some() {
+                return finish(cells, &springs, &forces, predicted, &gaps, iteration);
+            }
+            settled = self.settled(&forces)?;
+            let error = predicted
+                .iter()
+                .zip(&settled)
+                .fold(0.0, |m: Real, (a, b)| m.max((a - b).abs()));
+            if error <= TOLERANCE * largest(&settled) {
+                return finish(cells, &springs, &forces, settled, &gaps, iteration);
+            }
+        }
+        Err(EngineError::new(
+            "ENG-E-0007",
+            format!(
+                "Raft: the slab and the ground did not agree after {MOST_ITERATIONS} steps; check \
+                 the loads and the preconsolidation of the ground."
+            ),
+        ))
+    }
 }
 
 fn finish(
@@ -303,8 +334,48 @@ fn finish(
     })
 }
 
-fn along(row: &[Real], forces: &[Real]) -> Real {
-    row.iter().zip(forces).map(|(f, p)| f * p).sum()
+/// Square matrix by columns, so that a product adds whole columns.
+struct Columns {
+    n: usize,
+    values: Vec<Real>,
+}
+
+impl Columns {
+    fn new(rows: &[Vec<Real>]) -> Self {
+        let n = rows.len();
+        let mut values = vec![0.0; n * n];
+        for (i, row) in rows.iter().enumerate() {
+            for (j, value) in row.iter().enumerate() {
+                values[n * j + i] = *value;
+            }
+        }
+        Self { n, values }
+    }
+
+    fn diagonal(&self, i: usize) -> Real {
+        self.values[(self.n + 1) * i]
+    }
+
+    fn times(&self, x: &[Real]) -> Vec<Real> {
+        let mut out = vec![0.0; self.n];
+        for (column, x) in self.values.chunks_exact(self.n).zip(x) {
+            if *x != 0.0 {
+                add(&mut out, *x, column);
+            }
+        }
+        out
+    }
+}
+
+/// `sum += factor · values`.
+fn add(sum: &mut [Real], factor: Real, values: &[Real]) {
+    for (sum, value) in sum.iter_mut().zip(values) {
+        *sum += factor * value;
+    }
+}
+
+fn dot(a: &[Real], b: &[Real]) -> Real {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 fn with_forces(cells: &[Footing], forces: &[Real]) -> Vec<Footing> {
@@ -317,78 +388,94 @@ fn with_forces(cells: &[Footing], forces: &[Real]) -> Vec<Footing> {
 
 /// The slab on its reference springs.
 struct System<'a> {
-    flexibility: &'a DMat,
+    flexibility: &'a Flexibility<'a>,
     springs: &'a [Real],
     loaded: &'a [Real],
 }
 
 impl System<'_> {
-    /// Forces and gaps for ground that settles `offset + F P`.
+    /// `w − C (K₀ w − P)`.
+    fn unsprung(&self, settlements: &[Real], forces: Option<&[Real]>) -> EResult<Vec<Real>> {
+        let springs = self.springs.iter().zip(settlements);
+        let mut held: Vec<Real> = springs.map(|(k, w)| k * w).collect();
+        if let Some(forces) = forces {
+            add(&mut held, -1.0, forces);
+        }
+        let mut out = (self.flexibility)(&held)?;
+        if out.len() != held.len() {
+            return Err(invalid(format!(
+                "the flexibility of the slab gave {} settlements for {} cells.",
+                out.len(),
+                held.len()
+            )));
+        }
+        finite(&out, "settlement of the slab")?;
+        for (out, w) in out.iter_mut().zip(settlements) {
+            *out = w - *out;
+        }
+        Ok(out)
+    }
+
+    /// Forces and gaps for ground that settles `offset + F P`, from some near forces.
     ///
     /// Each cell has one unknown: its force while it presses, its gap once it lifts. A cell
     /// changes side when its unknown comes out negative.
     fn solve(
         &self,
-        tangent: &[Vec<Real>],
+        tangent: &Columns,
         offset: &[Real],
         contact: Contact,
+        near: &[Real],
     ) -> EResult<(Vec<Real>, Vec<Real>)> {
         let n = offset.len();
-        let c = self.flexibility.values();
-        // B = I − C K₀, by rows, and B F + C.
-        let left: Vec<Real> = (0..n * n)
-            .map(|at| Real::from(at / n == at % n) - c[at] * self.springs[at % n])
-            .collect();
-        let mut pressing = c.to_vec();
-        for (row, own) in pressing.chunks_exact_mut(n).zip(left.chunks_exact(n)) {
-            for (factor, ground) in own.iter().zip(tangent) {
-                for (sum, f) in row.iter_mut().zip(ground) {
-                    *sum += factor * f;
-                }
-            }
+        let mut right = self.unsprung(offset, None)?;
+        for (right, w) in right.iter_mut().zip(self.loaded) {
+            *right = w - *right;
         }
-        let right: Vec<Real> = (0..n)
-            .map(|i| self.loaded[i] - along(&left[n * i..n * (i + 1)], offset))
-            .collect();
-        let right = DMat::new(n, 1, right)?;
         let mut lifted = vec![false; n];
+        let mut values = near.to_vec();
+        // Which cells lift comes out before the last digits do.
+        let mut wanted = match contact {
+            Contact::Bonded => WANTED,
+            Contact::NoTension => ROUGH,
+        };
         for _ in 0..=2 * n {
             // The gaps are measured in the force that would settle the cell as much.
-            let matrix = (0..n * n).map(|at| {
-                let column = at % n;
-                if lifted[column] {
-                    -left[at] * tangent[column][column]
-                } else {
-                    pressing[at]
+            let split = |x: &[Real]| {
+                let mut out = (x.to_vec(), vec![0.0; n]);
+                for i in (0..n).filter(|i| lifted[*i]) {
+                    out.0[i] = 0.0;
+                    out.1[i] = x[i] * tangent.diagonal(i);
                 }
-            });
-            let matrix = DMat::new(n, n, matrix.collect())?;
-            let solved = ReferenceBackend.solve_dense(&matrix, &right).map_err(|e| {
-                EngineError::new(
-                    e.code,
-                    format!(
-                        "Raft: no pressures of the ground hold the slab; check that its loads \
-                         press it down inside its base. {}",
-                        e.message
-                    ),
-                )
-            })?;
-            let values = solved.values();
-            let rounding = -1e-12 * largest(values);
+                out
+            };
+            let apply = |x: &[Real]| {
+                let (forces, gaps) = split(x);
+                let mut settlements = tangent.times(&forces);
+                add(&mut settlements, -1.0, &gaps);
+                self.unsprung(&settlements, Some(&forces))
+            };
+            let error;
+            (values, error) = gmres(&apply, &right, values, wanted)?;
+            // Beyond the error of the solution.
+            let rounding = -(1e3 * wanted).max(10.0 * error) * largest(&values);
             let mut changed = false;
             if contact == Contact::NoTension {
-                for (side, value) in lifted.iter_mut().zip(values) {
+                for (side, value) in lifted.iter_mut().zip(&mut values) {
                     if *value < rounding {
                         *side = !*side;
+                        *value = 0.0;
                         changed = true;
                     }
                 }
             }
-            if !changed {
+            if !changed && wanted > WANTED {
+                wanted = WANTED;
+            } else if !changed {
                 let mut out = (vec![0.0; n], vec![0.0; n]);
                 for (i, value) in values.iter().enumerate() {
                     if lifted[i] {
-                        out.1[i] = value.max(0.0) * tangent[i][i];
+                        out.1[i] = value.max(0.0) * tangent.diagonal(i);
                     } else {
                         out.0[i] = match contact {
                             Contact::Bonded => *value,
@@ -407,5 +494,101 @@ impl System<'_> {
             "Raft: the part of the slab that lifts does not settle; check that the loads press \
              the slab down inside its base.",
         ))
+    }
+}
+
+/// Directions before a restart, which bounds the memory.
+const DIRECTIONS: usize = 200;
+/// Residual that the iteration looks for over the right-hand side, and while some cells may
+/// still lift.
+const WANTED: Real = 1e-13;
+const ROUGH: Real = 1e-7;
+/// Largest residual that is a solution when it no longer falls: the settlements of an almost
+/// rigid slab lose digits.
+const ACCEPTED: Real = 1e-8;
+
+/// Solves `A x = b` by the generalized minimal residual method, from `x`. The ground spreads
+/// the forces smoothly and the slab only holds those of long waves, so few directions are
+/// enough whatever the number of cells. It also gives the residual over that of zero.
+fn gmres(
+    apply: &dyn Fn(&[Real]) -> EResult<Vec<Real>>,
+    b: &[Real],
+    mut x: Vec<Real>,
+    wanted: Real,
+) -> EResult<(Vec<Real>, Real)> {
+    let norm = |v: &[Real]| math::sqrt(dot(v, v));
+    let scale = norm(b);
+    if scale == 0.0 {
+        return Ok((vec![0.0; b.len()], 0.0));
+    }
+    let mut last = Real::INFINITY;
+    loop {
+        let mut residual = apply(&x)?;
+        for (r, b) in residual.iter_mut().zip(b) {
+            *r = b - *r;
+        }
+        let size = norm(&residual);
+        if size <= wanted * scale || (size <= ACCEPTED * scale && size > 0.1 * last) {
+            return Ok((x, size / scale));
+        }
+        if !size.is_finite() || size > 0.5 * last {
+            return Err(EngineError::new(
+                "ENG-E-0006",
+                "Raft: no pressures of the ground hold the slab; check that its loads press it \
+                 down inside its base.",
+            ));
+        }
+        last = size;
+        let mut basis = vec![residual.iter().map(|r| r / size).collect::<Vec<Real>>()];
+        // Triangular factor by columns, the turns that make it, and the turned residual.
+        let mut triangle: Vec<Vec<Real>> = Vec::new();
+        let mut turns: Vec<[Real; 2]> = Vec::new();
+        let mut turned = vec![size];
+        while turns.len() < DIRECTIONS.min(b.len()) {
+            let k = turns.len();
+            let mut next = apply(&basis[k])?;
+            let before = norm(&next);
+            let mut column = vec![0.0; k + 1];
+            // Twice: once loses digits when the direction is almost among the others.
+            for _ in 0..2 {
+                for (h, v) in column.iter_mut().zip(&basis) {
+                    let part = dot(v, &next);
+                    *h += part;
+                    add(&mut next, -part, v);
+                }
+            }
+            let rest = norm(&next);
+            for (i, [c, s]) in turns.iter().enumerate() {
+                let (a, b) = (column[i], column[i + 1]);
+                column[i] = c * a + s * b;
+                column[i + 1] = c * b - s * a;
+            }
+            let pivot = math::hypot(column[k], rest);
+            if pivot <= 1e-15 * before || pivot == 0.0 {
+                // A direction that the matrix erases: the restart finds out.
+                break;
+            }
+            let [c, s] = [column[k] / pivot, rest / pivot];
+            column[k] = pivot;
+            triangle.push(column);
+            turns.push([c, s]);
+            let own = turned[k];
+            turned[k] = c * own;
+            turned.push(-s * own);
+            if (s * own).abs() <= 0.5 * wanted * scale || rest <= 1e-15 * before {
+                break;
+            }
+            basis.push(next.iter().map(|v| v / rest).collect());
+        }
+        let mut factors = vec![0.0; triangle.len()];
+        for i in (0..triangle.len()).rev() {
+            let known: Real = (i + 1..triangle.len())
+                .map(|j| triangle[j][i] * factors[j])
+                .sum();
+            factors[i] = (turned[i] - known) / triangle[i][i];
+        }
+        for (factor, v) in factors.iter().zip(&basis) {
+            add(&mut x, *factor, v);
+        }
     }
 }

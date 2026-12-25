@@ -85,6 +85,10 @@ pub(crate) enum Analysis {
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
     PDeltaCombinations { options: Object<PDeltaCombinations> },
+    #[serde(rename = "raft")]
+    Raft {
+        options: Object<crate::rafts::Options>,
+    },
     #[serde(rename = "modal")]
     Modal { options: Object<Modal> },
     #[serde(rename = "responseSpectrum")]
@@ -135,6 +139,7 @@ impl Analysis {
             Self::Piles { .. } => "piles",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
+            Self::Raft { .. } => "raft",
             Self::Modal { .. } => "modal",
             Self::Spectrum { .. } => "responseSpectrum",
             Self::TimeHistory { .. } => "timeHistory",

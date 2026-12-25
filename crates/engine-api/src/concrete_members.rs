@@ -122,6 +122,7 @@ pub(crate) fn bends_once(e: &Execution) -> bool {
                 | Analysis::TimeHistory { .. }
                 | Analysis::Harmonic { .. }
                 | Analysis::MovingLoads { .. }
+                | Analysis::Raft { .. }
                 | Analysis::Spectrum { .. }
         )
     )
@@ -162,7 +163,9 @@ pub(crate) fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
     let combinations = e.model.combinations.iter().map(|c| c.id.as_str());
     Ok(match e.analyses.first() {
         Some(Analysis::LinearStatic {}) => Some(cases.chain(combinations).collect()),
-        Some(Analysis::PDeltaCombinations { .. }) => Some(combinations.collect()),
+        Some(Analysis::PDeltaCombinations { .. } | Analysis::Raft { .. }) => {
+            Some(combinations.collect())
+        }
         Some(Analysis::PDelta { .. }) => Some(vec!["pDelta"]),
         Some(Analysis::Spectrum { options }) => {
             let ids = options.0.combinations.iter().map(|c| c.0.id.as_str());

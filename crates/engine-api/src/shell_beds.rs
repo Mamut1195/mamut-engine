@@ -1,4 +1,5 @@
 //! Ground under walls and slabs (`model.shell_beds`): input, elements, and readings.
+use crate::analysis_input::Analysis;
 use crate::input::{Execution, Object};
 use crate::shell_sections::{self, Body, Ready};
 use crate::shells::{Built, Input as Shell};
@@ -59,6 +60,13 @@ pub(crate) struct Ground {
 }
 
 impl Ground {
+    pub fn of(bed: SoilBed) -> Self {
+        Self {
+            bed: Some(bed),
+            ..Self::default()
+        }
+    }
+
     pub fn under(self, slab: Founded, nodes: usize) -> Founded {
         let mut slab = slab;
         if let Some(bed) = self.bed {
@@ -198,10 +206,7 @@ impl<'a> Plan<'a> {
                 contact: Contact::Bonded,
                 spread: Spread::Pointwise,
             };
-            let ground = Ground {
-                bed: Some(SoilBed::new(soil)?),
-                ..Ground::default()
-            };
+            let ground = Ground::of(SoilBed::new(soil)?);
             all.push((shell.id, places, direction, ground));
         }
         if let (Some(border), Some(true)) = (&self.border, bed.beyond) {
@@ -412,4 +417,70 @@ pub(crate) fn results(beds: &[engine_analysis::ground::BedResult]) -> serde_json
                 "min": extreme(bed, -1.0), "pressures": nodes.collect::<Vec<_>>()})
         })
         .collect()
+}
+
+/// Part of the greatest pressure that is rounding, and not a pull.
+const PULLS: f64 = 1e-6;
+
+/// One warning per bed that pulls where its loads act together.
+pub(crate) fn tension(e: &Execution, document: &serde_json::Value) -> Vec<String> {
+    // Without what the structure carries before, a vibration pulls half of the time.
+    let alone = match e.analyses.first() {
+        Some(Analysis::TimeHistory { options }) => options.0.static_loads.is_empty(),
+        Some(Analysis::Harmonic { options }) => options.0.static_loads.is_empty(),
+        Some(Analysis::RandomVibration { options }) => options.0.static_loads.is_empty(),
+        Some(Analysis::MovingLoads { .. }) => true,
+        _ => false,
+    };
+    if e.shell_beds.is_empty() || alone {
+        return vec![];
+    }
+    let list = |key: &str| document[key].as_array().into_iter().flatten();
+    let named = |c: &'_ serde_json::Value| c["id"].as_str().unwrap_or_default().to_owned();
+    // The cases alone are only parts of the combinations.
+    let mut states: Vec<_> = list("combinations")
+        .map(|c| (format!("combination {}", named(c)), &c["results"]))
+        .chain(
+            list("seismic_combinations")
+                .map(|c| (format!("combination {}", named(c)), &c["minimum"])),
+        )
+        .collect();
+    if states.is_empty() {
+        let name = |c: &'_ serde_json::Value| c["case"].as_str().unwrap_or_default().to_owned();
+        states = list("cases")
+            .map(|c| (format!("case {}", name(c)), c))
+            .collect();
+    }
+    let mut warnings = vec![];
+    for (place, bed) in e.shell_beds.iter().enumerate() {
+        let mut worst: Option<(&str, f64, u64)> = None;
+        let mut count = 0;
+        for (name, results) in &states {
+            let ground = &results["ground"][place];
+            let pressure = |key: &str| ground[key]["pressure"].as_f64().unwrap_or(0.0);
+            let least = pressure("min");
+            if least >= 0.0 || -least <= PULLS * pressure("max").abs() {
+                continue;
+            }
+            count += 1;
+            if worst.is_none_or(|(_, pull, _)| least < pull) {
+                let node = ground["min"]["node"].as_u64().unwrap_or(0);
+                worst = Some((name, least, node));
+            }
+        }
+        if let Some((name, pull, node)) = worst {
+            let others = match count {
+                1 => String::new(),
+                _ => format!(" It pulls in {count} of them."),
+            };
+            warnings.push(format!(
+                "The ground of shell_beds {} would have to pull {:.1} Pa at node {node} in \
+                 {name}, the worst.{others} Ground only pushes: the shells come off it there, and \
+                 the rest takes more pressure than these results say. For a slab, use the method \
+                 raft, whose ground does not pull.",
+                bed.id, -pull
+            ));
+        }
+    }
+    warnings
 }

@@ -9,7 +9,9 @@ use engine_loads::seismic::TorsionAmplification;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod raft;
 mod vibration;
+pub use raft::{Consolidation, GroundLayer, RaftOptions};
 pub use vibration::{
     Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration, Excitation,
     FootfallOptions, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion,
@@ -1404,7 +1406,7 @@ impl Structure {
             .collect();
         // The other methods reject them.
         let combinations = match analysis["method"].as_str() {
-            Some("linearStatic" | "pDeltaCombinations") => self.combinations.as_slice(),
+            Some("linearStatic" | "pDeltaCombinations" | "raft") => self.combinations.as_slice(),
             _ => &[],
         };
         let mut options = Map::new();

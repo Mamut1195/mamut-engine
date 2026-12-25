@@ -17,6 +17,8 @@ pub const MAX_LOADS: usize = 200_000;
 pub const MAX_RESULT_ROWS: usize = 250_000;
 /// Maximum combinations in `combinations`.
 pub const MAX_COMBINATIONS: usize = 128;
+/// Maximum shells on the layered ground of `raft`: its flexibility takes 16 bytes per pair.
+pub(crate) const MAX_RAFT_SHELLS: usize = 5_000;
 /// Maximum simultaneously open objects/arrays; the root counts as one.
 pub const MAX_JSON_DEPTH: usize = 64;
 /// Maximum entries in any array without its own limit above.

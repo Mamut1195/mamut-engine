@@ -71,6 +71,10 @@ impl Built {
         self.id
     }
 
+    pub fn nodes(&self) -> &[NodeId] {
+        &self.nodes
+    }
+
     pub fn element(&self) -> &Founded {
         &self.element
     }
@@ -181,6 +185,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     let sides = QuadSides::new(&e.shells);
     let sections = shell_sections::build(e)?;
     let mut grounds = crate::shell_beds::grounds(e, &sections)?;
+    crate::rafts::springs(e, &sections, &mut grounds)?;
     let more = ByShell::new(e);
     let mut add = |shell, case: usize, load| {
         loads.entry(shell).or_insert_with(|| vec![vec![]; cases])[case].push(load);
@@ -290,6 +295,7 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
             | "pDelta"
             | "pDeltaCombinations"
             | "buckling.linear"
+            | "raft"
     ) {
         return Err(EngineError::new(
             "ENG-E-0013",

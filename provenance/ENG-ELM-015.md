@@ -85,6 +85,8 @@ w = s(P) − g        w = w₀ + C (K₀ w − P)
 
 Es Newton con la flexibilidad tangente de `settlement`. Dentro de cada paso, una celda tiene como incógnita su fuerza o su separación, y cambia de lado si sale negativa. Un suelo elástico lineal se resuelve en un paso, sin iterar módulos. El módulo de cada celda es presión entre asiento, y `zone_moduli` da el de una zona: fuerza entre volumen desplazado. `corrections` son las fuerzas que, sobre los muelles de referencia, dan el mismo resultado.
 
+El sistema de cada paso se resuelve por residuos mínimos generalizados (GMRES), sin formar `C`: basta con que la losa sepa dar los asientos de unas fuerzas. El suelo reparte las fuerzas con suavidad y la losa solo se opone a ondas largas, así que bastan pocas direcciones con cualquier número de celdas. Las pasadas que buscan qué celdas se despegan usan un residuo de 1e-7, y la última, de 1e-13. Se admite hasta 1e-8 si ya no baja: los asientos de una losa casi rígida pierden cifras.
+
 El asiento de una celda es la media de cuatro puntos de Gauss. Con el del centro el cuadrado rígido salía peor: 0,925 frente a 0,904 con 5 celdas por lado.
 
 ## 7. Vlasov
@@ -128,7 +130,14 @@ Donde hay tres valores y no se dice otra cosa, son cuadriláteros, triángulos y
 - **Ciclo de Vlasov.** Losa de 6×4 m con tres columnas, desde γ = 1: 25 vueltas hasta 1e-10, γ = 2,294. El trabajo de la carga es máximo ahí; una variación del 1 % a cada lado lo confirma. La prueba falla si se quita la corrección por pendiente de `∫w²` y `∫|∇w|²` en los lados.
 - **Consolidación.** Las presiones halladas, puestas en `settlement`, dan los asientos de la losa a 1e-8.
 
-En `release`, `raft` con 900 celdas tarda 2,2 s, y 3,4 s con despegue.
+Tiempos de `raft` por la API, en `release`, en un equipo de 4 núcleos ocupado con otras compilaciones. Losa de 30×30 m con 36 columnas y tres combinaciones, dos de ellas con el 6 % de la base despegada:
+
+| Láminas | Terreno | Combinación sin despegue | Combinación con despegue | Total |
+| --- | --- | --- | --- | --- |
+| 900 | 0,3 s | 0,7 s | 1,0 s | 3 s |
+| 3025 | 5,3 s | 3,8 s | 7,8 s | 25 s (20 s de CPU) |
+
+Con consolidación por índices, la flexibilidad cambia en cada paso: 900 celdas tardan de 14 a 18 s por combinación.
 
 ## 9. Límites
 
@@ -137,7 +146,7 @@ En `release`, `raft` con 900 celdas tarda 2,2 s, y 3,4 s con despegue.
 - El triángulo con carga lineal en el borde es de primer orden junto a él.
 - El suelo exterior de dos parámetros necesita terreno libre en unas pocas veces `1/λ`. No sirve para un hueco pequeño ni para dos losas próximas. En la esquina es exacto con asiento uniforme.
 - Vlasov impide el movimiento horizontal y es más rígido que el suelo, sin límite con ν cerca de 0,5. `raft` no tiene ese defecto.
-- `raft` no cuenta rozamiento ni giro dentro de una celda. La presión de una losa rígida no tiene límite en el borde: con n celdas iguales por lado, un cuadrado asienta cerca de 0,22/n de más. El coste crece con el cubo de las celdas.
+- `raft` no cuenta rozamiento ni giro dentro de una celda. La presión de una losa rígida no tiene límite en el borde: con n celdas iguales por lado, un cuadrado asienta cerca de 0,22/n de más. La memoria y el tiempo crecen con el cuadrado de las celdas.
 - Un módulo puede salir negativo o enorme si una celda aprieta un suelo que no baja allí. Entonces solo sirven las correcciones.
 
 ## 10. Conexión con el modelo
@@ -164,10 +173,26 @@ La presión y la resultante son sumas de desplazamientos con factores constantes
 
 `beyond` es obligatorio con segundo parámetro, porque ninguna de las dos respuestas es segura por defecto. Una lámina descansa en un solo suelo. Dos suelos contiguos con terreno exterior se rechazan: contaría dos veces el lado común.
 
-El suelo tira donde la losa se levanta. `min` negativo lo dice y no hay más aviso. El despegue de la sección 4 necesita iterar y los análisis no lineales no aceptan láminas.
+El suelo tira donde la losa se levanta. `min` negativo lo dice, y `API-W-GROUND-TENSION` avisa con el peor nudo y la peor combinación. Con combinaciones no mira los casos sueltos, que solo son sus partes. En el espectro mira el mínimo de `seismic_combinations`; las envolventes no tienen signo. En los métodos de vibración solo mira si hay `static_loads`, y en `movingLoads`, nunca: sin el peso, media vibración tira.
 
 **Secciones.** `model.shell_materials` y `model.shell_sections`. `Faced` añade a la sección la altura de sus dos caras y su deformación libre por grado en cada una, así que temperatura media y gradiente son lo mismo en capas, nervios y matrices dadas. La altura de la cara sitúa el rozamiento del suelo. Una lámina con `section` no lleva espesor ni ley; su espesor en los resultados es la distancia entre caras. `concrete_design.slabs` la rechaza: el diseño supone una losa maciza de un material.
 
 **Cargas.** Dos variantes nuevas de `MemberLoad`. `SurfaceNodal` lleva las fuerzas en los nudos que calculó el propio elemento, para la presión variable y el borde. `SurfaceStrain` es la deformación sin tensión. Al recuperar y al formar Kg se resta, por lo que una lámina sujeta y caliente pandea. Kg recibe las cargas de los casos de referencia; antes recibía una lista vacía. Sin temperatura, la operación es la misma y los bits también.
 
 La temperatura no es peso: un caso con ella no sirve de masa. `masses_from_case` rechaza la presión variable y la carga de borde, que no lee; `system_case` las cuenta. El peso propio actúa en el plano de los nudos: en un muro con la sección fuera de él falta un momento.
+
+**Losa sobre terreno por capas.** Método `raft`. Cada lámina de la losa es una celda. La estructura se factoriza una vez sobre muelles de referencia (`engine-analysis::patches`), con módulo del orden del terreno: el resultado no depende de él. Por combinación se hallan los asientos de las celdas, se acoplan con el terreno (sección 6) y se resuelve otra vez con las correcciones como cargas de superficie. Así las fuerzas de las láminas, los pisos, las bandas y el control de equilibrio de cada nudo cuentan la presión hallada. El asiento de una celda es el trabajo de una presión unidad, el conjugado de esa carga.
+
+Un terreno sin índices de consolidación es lineal, y su flexibilidad sirve para todas las combinaciones. Las medias de `raft` redondean las distancias a 2⁻³⁶ m (1,5e-11 m) para reutilizar las integrales de celdas iguales; `settlement` no redondea y da los mismos bits que antes.
+
+Se piden rectángulos con los lados en las mismas dos direcciones, porque el asiento de `settlement` es el de un rectángulo cargado. Otra malla exigiría repartir cada lámina en rectángulos o integrar triángulos.
+
+| Comprobación por la API | Resultado |
+| --- | --- |
+| Losa casi rígida de 6×4 m, carga a 0,3 m del centro | toda la base apoya; fuerza y momento de la carga a 1e-7 |
+| La misma, carga a 1,5 m, fuera del núcleo central de 1 m | se despega; fuerza y momento a 1e-7; asientos en un plano a 5e-7 m, por su flexión |
+| Losa de 0,35 m con despegue: las presiones halladas, puestas en `settlement` | dan el asiento más la separación a 1e-8 |
+| La misma losa sola en `linearStatic` bajo la carga y esas presiones | misma flexión a 1e-8 y mismas fuerzas; los apoyos no toman nada |
+| Losa girada 0,6 rad, y en kN y m | iguales a 1e-6 |
+| Combinaciones con el viento en los dos sentidos | una es el espejo de la otra |
+| Capa que consolida por índices | varios pasos, más asiento y la misma resultante |

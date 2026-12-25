@@ -37,6 +37,73 @@ pub(super) fn aligned(footings: &[Footing]) -> bool {
     2 * most <= footings.len()
 }
 
+/// How the sides are measured before they are compared.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sides {
+    /// As they come.
+    Exact,
+    /// To 2⁻³⁶ m, so that the pairs of a grid whose lines have rounding still share work.
+    Rounded,
+}
+
+impl Sides {
+    fn of(self, side: Real) -> u64 {
+        const STEPS: Real = (1u64 << 36) as Real;
+        // Adding zero leaves only one of the two zeros.
+        match self {
+            Self::Exact => side,
+            Self::Rounded => (side * STEPS).round() / STEPS + 0.0,
+        }
+        .to_bits()
+    }
+}
+
+/// The two ends of footings as seen from points along one axis.
+struct Axis {
+    /// The different pairs of ends.
+    ends: Vec<[u64; 2]>,
+    /// Which one is that of each line of footings and line of points.
+    table: Vec<u32>,
+    footings: Vec<u32>,
+    points: Vec<u32>,
+    point_lines: usize,
+}
+
+impl Axis {
+    /// `line` is what places a footing along the axis, and `ends` its ends from a point.
+    fn new(
+        footings: &[Footing],
+        points: impl Iterator<Item = Real>,
+        line: fn(&Footing) -> [Real; 2],
+        ends: impl Fn(&Footing, Real) -> [u64; 2],
+    ) -> Self {
+        let (lines, numbers) = numbered(footings.iter().map(|f| line(f).map(Real::to_bits)));
+        let mut examples = vec![0; lines.len()];
+        for (footing, number) in numbers.iter().enumerate() {
+            examples[*number as usize] = footing;
+        }
+        let (places, points) = numbered(points.map(Real::to_bits));
+        let seen = examples.iter().flat_map(|&footing| {
+            let place = places.iter().map(|&bits| Real::from_bits(bits));
+            place.map(move |place| (footing, place))
+        });
+        let (ends, table) = numbered(seen.map(|(f, place)| ends(&footings[f], place)));
+        Self {
+            ends,
+            table,
+            footings: numbers,
+            points,
+            point_lines: places.len(),
+        }
+    }
+
+    /// Its row of the table.
+    fn of_footing(&self, footing: usize) -> &[u32] {
+        let first = self.footings[footing] as usize * self.point_lines;
+        &self.table[first..first + self.point_lines]
+    }
+}
+
 /// Corners of a rectangle and the sign of each one in the sum.
 struct Rectangle {
     corners: [u32; 4],
@@ -56,13 +123,55 @@ pub(super) struct Influence {
 }
 
 impl Influence {
-    pub(super) fn new(footings: &[Footing], points: &[[Real; 2]]) -> Self {
-        let seen = footings.iter().flat_map(|footing| {
-            points
-                .iter()
-                .map(|&[x, y]| footing.sides_from(x, y).map(Real::to_bits))
+    pub(super) fn new(footings: &[Footing], points: &[[Real; 2]], measured: Sides) -> Self {
+        let along_x = points.iter().map(|p| p[0]);
+        let x = Axis::new(
+            footings,
+            along_x,
+            |f| [f.x, f.width_x],
+            |f, x| {
+                let [first, second, ..] = f.sides_from(x, 0.0);
+                [measured.of(first), measured.of(second)]
+            },
+        );
+        let along_y = points.iter().map(|p| p[1]);
+        let y = Axis::new(
+            footings,
+            along_y,
+            |f| [f.y, f.width_y],
+            |f, y| {
+                let [.., first, second] = f.sides_from(0.0, y);
+                [measured.of(first), measured.of(second)]
+            },
+        );
+        let seen = (0..footings.len()).flat_map(|footing| {
+            let (row_x, row_y) = (x.of_footing(footing), y.of_footing(footing));
+            let places = x.points.iter().zip(&y.points);
+            places.map(|(i, j)| (row_x[*i as usize], row_y[*j as usize]))
         });
-        let (seen, pairs) = numbered(seen);
+        // Most of the products of both axes are there in a grid: a table of them needs no sort.
+        let all = x.ends.len() * y.ends.len();
+        let (seen, pairs) = if all <= 4 * footings.len() * points.len() {
+            let mut numbers = vec![u32::MAX; all];
+            let mut different = Vec::new();
+            let number = |(i, j): (u32, u32)| {
+                let number = &mut numbers[i as usize * y.ends.len() + j as usize];
+                if *number == u32::MAX {
+                    *number = different.len() as u32;
+                    different.push((i, j));
+                }
+                *number
+            };
+            let pairs = seen.map(number).collect();
+            (different, pairs)
+        } else {
+            numbered(seen)
+        };
+        let ends = |(i, j): (u32, u32)| {
+            let ([x1, x2], [y1, y2]) = (x.ends[i as usize], y.ends[j as usize]);
+            [x1, x2, y1, y2]
+        };
+        let seen: Vec<[u64; 4]> = seen.into_iter().map(ends).collect();
         let sizes = seen.iter().flatten();
         let (sides, places) = numbered(sizes.map(|&bits| Real::from_bits(bits).abs().to_bits()));
         let corners = places.chunks_exact(4).flat_map(|side| {

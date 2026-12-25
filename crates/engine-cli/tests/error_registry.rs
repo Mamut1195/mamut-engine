@@ -19,6 +19,7 @@ const FROZEN_DEFINITIONS: &[&str] = &[
     r#"{"id":"API-W-COMBINED-PRESCRIBED","exitCode":1,"outcome":"warning","description":"Combined prescribed displacements require review.","introduced":"1.0.0","messageKey":"errors.API-W-COMBINED-PRESCRIBED"}"#,
     r#"{"id":"API-W-DIAPHRAGM-RECOVERY","exitCode":1,"outcome":"warning","description":"Diaphragm recovery has limited domain test coverage.","introduced":"1.0.0","messageKey":"errors.API-W-DIAPHRAGM-RECOVERY"}"#,
     r#"{"id":"API-W-GROUND-SOLUTION","exitCode":1,"outcome":"warning","description":"Some geotechnical results are missing or should not be trusted.","introduced":"1.0.0","messageKey":"errors.API-W-GROUND-SOLUTION"}"#,
+    r#"{"id":"API-W-GROUND-TENSION","exitCode":1,"outcome":"warning","description":"The ground under some shells would have to pull, so the slab lifts.","introduced":"1.0.0","messageKey":"errors.API-W-GROUND-TENSION"}"#,
     r#"{"id":"API-W-INPUT-SCALE","exitCode":1,"outcome":"warning","description":"A material or section value suggests a unit mistake.","introduced":"1.0.0","messageKey":"errors.API-W-INPUT-SCALE"}"#,
     r#"{"id":"API-W-LARGE-DISPLACEMENT","exitCode":1,"outcome":"warning","description":"Displacements exceed the size of the model.","introduced":"1.0.0","messageKey":"errors.API-W-LARGE-DISPLACEMENT"}"#,
     r#"{"id":"API-W-MASS-PROJECTION","exitCode":1,"outcome":"warning","description":"Mass conversion rejects negative load projections without a tolerance.","introduced":"1.0.0","messageKey":"errors.API-W-MASS-PROJECTION"}"#,

@@ -56,7 +56,7 @@ API pública:
 
 - `Structure`: el mismo documento escrito con funciones. `document()` lo devuelve;
   `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `harmonic()`,
-  `random_vibration()`, `moving_loads()`, `footfall()`, `p_delta()`, `buckling()`, `pushover()` y
+  `random_vibration()`, `moving_loads()`, `footfall()`, `p_delta()`, `buckling()`, `raft()`, `pushover()` y
   `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
   caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
   `with_units(UnitSystem)` elige las unidades de los números y de `Results`; el
@@ -124,6 +124,9 @@ demás: su resultado lleva `reason`. Véase [ENG-GEO-018](../../provenance/ENG-G
 máquinas, por viento o ruido, por trenes de fuerzas y por pisadas, en los bloques `harmonic`,
 `random_vibration`, `moving_loads` y `footfall`; véase
 [ENG-ANL-015](../../provenance/ENG-ANL-015.md).
+`raft` es `Experimental`: apoya losas de `model.shells` en un terreno por capas que solo empuja,
+resuelve cada combinación aparte y escribe `raft` en cada una; véase
+[ENG-ELM-015](../../provenance/ENG-ELM-015.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga
@@ -344,7 +347,7 @@ valor por nudo o cargan un lado. Ver [guía](../../docs/METHODS_GUIDE.md).
 
 `model.shell_beds`, `[{id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward}]`,
 apoya láminas en suelo elástico. `ground` de cada caso trae la presión en cada nudo, la mayor y la
-menor, y la fuerza del suelo. Ver [guía](../../docs/METHODS_GUIDE.md).
+menor, y la fuerza del suelo. Si tira, avisa `API-W-GROUND-TENSION`. Ver [guía](../../docs/METHODS_GUIDE.md).
 
 `model.strips`, `[{id, members, shells, from, to, orientation, positions}]`, lee barras y láminas
 como una sola barra: vigas de acople, muros o franjas de losa. `strips` de cada caso trae sus
@@ -432,6 +435,9 @@ warning y salida 1, y no cambian los resultados:
   losas, `shear`.
 - `API-W-GROUND-SOLUTION`: en `slopes`, `sheetWalls` o `siteResponse`, algún resultado falta, y
   `reason` dice por qué, o no es de fiar, y `doubts` dice qué fuerzas no puede dar el terreno.
+- `API-W-GROUND-TENSION`: el suelo de un `shell_beds` tendría que tirar en alguna combinación, o en
+  algún caso si no hay combinaciones. La losa se despega y esos resultados no valen; use `raft`. En los
+  métodos de vibración solo se mira con `static_loads`, y en `movingLoads` no se mira.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un
