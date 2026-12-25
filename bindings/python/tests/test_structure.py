@@ -1020,6 +1020,66 @@ class ConcreteDesign(unittest.TestCase):
         assert compression.demand is not None
         self.assertAlmostEqual(compression.demand, -1e5, places=3)
 
+    def geotechnical(self, name: str) -> tuple[engine.Results, engine.Results]:
+        """Los resultados de un ejemplo en N y mm, y en SI."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / f"{name}.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        return s.run(document["analyses"][0]), engine.run(document)
+
+    def test_slopes(self):
+        found, si = self.geotechnical("slopes")
+        slope, same = found.slopes[0], si.slopes[0]
+        self.assertEqual([f.method for f in slope.lowest],
+                         ["fellenius", "bishop", "janbu", "spencer", "morgenstern_price"])
+        self.assertEqual(slope.solutions[1].factor, same.solutions[1].factor)
+        critical = [(a, b) for a, b in zip(found.slopes[1].solutions, si.slopes[1].solutions)
+                    if a.kind == "critical"]
+        self.assertEqual(len(critical), 2)
+        for a, b in critical:
+            assert a.radius and b.radius and a.factor
+            self.assertAlmostEqual(a.radius / 1e3, b.radius)
+            self.assertEqual(a.factor, b.factor)
+        hill, bare = found.infinite_slopes[0], si.infinite_slopes[0]
+        self.assertAlmostEqual(hill.displacements[0].displacement / 1e3,
+                               bare.displacements[0].displacement)
+
+    def test_liquefaction(self):
+        found, si = self.geotechnical("liquefaction")
+        self.assertEqual([p.profile for p in found.liquefaction], ["borehole", "sounding"])
+        result, same = found.liquefaction[0].results[0], si.liquefaction[0].results[0]
+        self.assertEqual([x.state for x in result.layers],
+                         ["above_water", "sand", "excluded", "sand", "too_dense"])
+        self.assertAlmostEqual(result.settlement / 1e3, same.settlement)
+        layer, bare = result.layers[1], same.layers[1]
+        assert layer.total_stress and bare.total_stress
+        self.assertAlmostEqual(layer.total_stress * 1e6, bare.total_stress, places=4)
+        self.assertEqual(layer.factor, bare.factor)
+
+    def test_sheet_walls(self):
+        found, si = self.geotechnical("sheet-walls")
+        wall, same = found.sheet_walls[0], si.sheet_walls[0]
+        a, b = wall.equilibrium[0], same.equilibrium[0]
+        assert a.toe and b.toe and a.support_force and b.support_force
+        self.assertAlmostEqual(a.toe / 1e3, b.toe)
+        self.assertAlmostEqual(a.support_force * 1e3, b.support_force, places=4)
+        assert wall.peaks and same.peaks
+        self.assertAlmostEqual(wall.peaks.moment, same.peaks.moment, places=3)
+        self.assertEqual(set(wall.stages[-1].supports), {"top", "slab"})
+        self.assertAlmostEqual(found.anchor_lengths[0].free_length / 1e3,
+                               si.anchor_lengths[0].free_length)
+
+    def test_site_response(self):
+        found, si = self.geotechnical("site-response")
+        a, b = found.site_response[0], si.site_response[0]
+        assert a.largest and b.largest
+        self.assertEqual(a.largest[0], b.largest[0])
+        self.assertAlmostEqual(a.largest[1] / 1e3, b.largest[1])
+        self.assertEqual(len(a.records[0].accelerations), 120)
+        self.assertAlmostEqual(a.records[0].layers[0].modulus * 1e6,
+                               b.records[0].layers[0].modulus, places=1)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

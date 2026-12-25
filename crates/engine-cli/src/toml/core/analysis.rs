@@ -21,8 +21,9 @@ use toml::Value as Toml;
 
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
-    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, GRAVITY_DAMS, MASONRY_OPTIONS,
-    POWER_LINES, RETAINING_WALLS, SILOS, STEEL_MEMBERS, TANKS,
+    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, GRAVITY_DAMS, LIQUEFACTION_OPTIONS,
+    MASONRY_OPTIONS, POWER_LINES, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
+    SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS,
 };
 use super::Failure;
 
@@ -195,6 +196,10 @@ pub(super) fn from_toml(
         "gravityDams" => read_options(table, method, GRAVITY_DAMS)?,
         "masonry" => read_options(table, method, MASONRY_OPTIONS)?,
         "steelMembers" => read_options(table, method, STEEL_MEMBERS)?,
+        "slopes" => read_options(table, method, SLOPES_OPTIONS)?,
+        "liquefaction" => read_options(table, method, LIQUEFACTION_OPTIONS)?,
+        "sheetWalls" => read_options(table, method, SHEET_WALLS_OPTIONS)?,
+        "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -251,6 +256,10 @@ pub(super) fn from_json(
         "gravityDams" => check_options(analysis, GRAVITY_DAMS)?,
         "masonry" => check_options(analysis, MASONRY_OPTIONS)?,
         "steelMembers" => check_options(analysis, STEEL_MEMBERS)?,
+        "slopes" => check_options(analysis, SLOPES_OPTIONS)?,
+        "liquefaction" => check_options(analysis, LIQUEFACTION_OPTIONS)?,
+        "sheetWalls" => check_options(analysis, SHEET_WALLS_OPTIONS)?,
+        "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -292,6 +301,10 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "gravityDams" => write_options(out, analysis, GRAVITY_DAMS),
         "masonry" => write_options(out, analysis, MASONRY_OPTIONS),
         "steelMembers" => write_options(out, analysis, STEEL_MEMBERS),
+        "slopes" => write_options(out, analysis, SLOPES_OPTIONS),
+        "liquefaction" => write_options(out, analysis, LIQUEFACTION_OPTIONS),
+        "sheetWalls" => write_options(out, analysis, SHEET_WALLS_OPTIONS),
+        "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -321,6 +334,10 @@ fn finish(
             | "gravityDams"
             | "masonry"
             | "steelMembers"
+            | "slopes"
+            | "liquefaction"
+            | "sheetWalls"
+            | "siteResponse"
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
@@ -339,7 +356,16 @@ fn finish(
             "A nonlinear analysis does not allow combinations or diaphragms.",
         ));
     }
-    if matches!(method, "soilProfile" | "consolidation1d") && !side.structural_empty {
+    let geotechnical = matches!(
+        method,
+        "soilProfile"
+            | "consolidation1d"
+            | "slopes"
+            | "liquefaction"
+            | "sheetWalls"
+            | "siteResponse"
+    );
+    if geotechnical && !side.structural_empty {
         return Err(invalid(
             pointer,
             "A geotechnical analysis requires an empty structural model.",

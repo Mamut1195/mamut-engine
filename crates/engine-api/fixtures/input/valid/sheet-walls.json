@@ -1,0 +1,219 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "sheetWalls",
+      "options": {
+        "walls": [
+          {
+            "id": "quay",
+            "water_unit_weight": 9810,
+            "layers": [
+              {
+                "thickness": 5,
+                "unit_weight": 18000,
+                "saturated_unit_weight": 20000,
+                "friction_angle": 0.54,
+                "at_rest": 0.5,
+                "subgrade": 15000000
+              },
+              {
+                "thickness": 25,
+                "unit_weight": 19000,
+                "saturated_unit_weight": 21000,
+                "friction_angle": 0.6,
+                "passive": {
+                  "coefficient": 5.2
+                },
+                "at_rest": 0.45,
+                "subgrade": 40000000
+              }
+            ],
+            "methods": [
+              "free_earth",
+              "fixed_earth",
+              "cantilever",
+              "cantilever_blum"
+            ],
+            "states": [
+              {
+                "id": "shallow",
+                "conditions": {
+                  "excavation": 4,
+                  "surcharge": 10000
+                },
+                "passive_factor": 0.67,
+                "support_depth": 1
+              },
+              {
+                "id": "deep",
+                "conditions": {
+                  "excavation": 7,
+                  "surcharge": 10000,
+                  "water_behind": 3,
+                  "water_front": 7,
+                  "seepage": true
+                },
+                "passive_factor": 0.67,
+                "support_depth": 1
+              }
+            ],
+            "stations": 10,
+            "staged": {
+              "length": 13,
+              "stiffness": 60000000,
+              "mesh": 0.5,
+              "initial_water": 3,
+              "soil_pressures": true,
+              "stages": [
+                {
+                  "id": "first dig",
+                  "conditions": {
+                    "excavation": 2,
+                    "surcharge": 10000,
+                    "water_behind": 3,
+                    "water_front": 3
+                  },
+                  "place": [
+                    {
+                      "id": "top",
+                      "depth": 1,
+                      "stiffness": 20000000,
+                      "preload": 50000,
+                      "strength": 300000
+                    }
+                  ]
+                },
+                {
+                  "id": "second dig",
+                  "conditions": {
+                    "excavation": 5,
+                    "surcharge": 10000,
+                    "water_behind": 3,
+                    "water_front": 5
+                  },
+                  "place": [
+                    {
+                      "id": "low",
+                      "depth": 4,
+                      "stiffness": 30000000
+                    }
+                  ]
+                },
+                {
+                  "id": "bottom",
+                  "conditions": {
+                    "excavation": 7.5,
+                    "surcharge": 10000,
+                    "water_behind": 3,
+                    "water_front": 7.5
+                  }
+                },
+                {
+                  "id": "slab",
+                  "conditions": {
+                    "excavation": 7.5,
+                    "surcharge": 10000,
+                    "water_behind": 3,
+                    "water_front": 7.5
+                  },
+                  "place": [
+                    {
+                      "id": "slab",
+                      "depth": 7,
+                      "stiffness": 500000000
+                    }
+                  ],
+                  "remove": [
+                    "low"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "clay",
+            "layers": [
+              {
+                "thickness": 3,
+                "unit_weight": 18000,
+                "friction_angle": 0.5
+              },
+              {
+                "thickness": 20,
+                "unit_weight": 18500,
+                "undrained_strength": 60000
+              }
+            ],
+            "methods": [
+              "cantilever"
+            ],
+            "states": [
+              {
+                "id": "open",
+                "conditions": {
+                  "excavation": 3.5,
+                  "pressures": [
+                    {
+                      "top": 0.5,
+                      "bottom": 3,
+                      "at_top": 4000,
+                      "at_bottom": 1000
+                    }
+                  ]
+                },
+                "passive_factor": 0.8
+              }
+            ]
+          }
+        ],
+        "bottoms": [
+          {
+            "id": "shaft",
+            "excavation": 6,
+            "width": 8,
+            "length": 20,
+            "unit_weight": 18000,
+            "surcharge": 10000,
+            "strength": 40000,
+            "side_strength": 25000,
+            "firm_depth": 4
+          }
+        ],
+        "piping": [
+          {
+            "id": "quay",
+            "head": 4,
+            "embedment": 5,
+            "saturated_unit_weight": 21000,
+            "water_unit_weight": 9810
+          }
+        ],
+        "anchors": [
+          {
+            "id": "tie",
+            "depth": 1,
+            "wedge_depth": 9,
+            "inclination": 0.35,
+            "friction_angle": 0.56
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

@@ -1807,6 +1807,71 @@ Examples: [members alone](../crates/engine-api/fixtures/input/valid/steel-member
 [in a structure](../crates/engine-api/fixtures/input/valid/steel-design.json). Derivation and limits:
 [ENG-STL-001](../provenance/ENG-STL-001.md).
 
+### Slopes, liquefaction, embedded walls, and site response
+
+Four methods of the ground without a structure: the model, cases, and combinations must be empty.
+Everything is in SI, per metre where it applies, and nothing is factored. Each one takes several
+procedures at once, to compare them. A procedure without a solution does not stop the others: its
+record has `reason` instead of a result, and `API-W-GROUND-SOLUTION` says so.
+
+**`slopes`.** Polygons of soil, `[x, y]` with y upward, and `states` with water, surcharges, a
+tension crack, and an earthquake. In TOML:
+
+```toml
+[analysis]
+method = "slopes"
+[[analysis.soils]]
+id = "clay"
+unit_weight = 20e3
+cohesion = 3e3
+friction_angle = 0.342
+[[analysis.slopes]]
+id = "cut"
+methods = ["bishop", "spencer"]
+search = { toe = [22, 40], crest = [45, 65] }
+[[analysis.slopes.regions]]
+soil = "clay"
+outline = [[20, 20], [70, 20], [70, 35], [50, 35], [30, 25], [20, 25]]
+[[analysis.slopes.states]]
+id = "dry"
+```
+
+`fellenius`, `bishop`, `janbu`, `spencer`, and `morgenstern_price` solve every state on the
+`surfaces` given, circles or polylines, and on the critical circle of `search`. `refine` and
+`refine_vertices` move a polyline to a lower factor. `lowest` has the lowest factor of each method.
+Read `doubts` before a factor: it lists the forces that the ground cannot give. Tension at the upper
+end of a cohesive slope asks for a `crack`. With `at_limit`, widen the ranges. The factor of `janbu`
+is not corrected; `correction` is apart. `critical_acceleration` gives the seismic coefficient that
+brings the factor to 1 on that same surface, and with `records` the displacement of Newmark in the
+worse of both senses. `infinite_slopes` slide on a plane parallel to the face.
+
+**`liquefaction`.** Each layer has one measurement, and each correlation keeps its own factors:
+`youd_spt`, `youd_cpt`, `andrus_stokoe`, `boulanger_idriss_spt`, and `boulanger_idriss_cpt`. `ground`
+gives the stresses from the unit weights, or the layer brings them. Only a layer whose `state` is
+`sand` has a factor. `clay` may still soften, which is not checked. A layer without the measurement
+of a correlation is an error, not a layer that resists: mark with `excluded` a soil that cannot
+liquefy. The results add the index of Iwasaki and the settlement. The settlement takes the density
+of each correlation, so it changes with it.
+
+**`sheetWalls`.** `cantilever`, `cantilever_blum`, `free_earth`, and `fixed_earth` find the least
+depth of the toe in each of `states`, with the shear and the moment at equal `stations`.
+`passive_factor` is required: with 1 the wall is about to fail. `cantilever_blum` and `fixed_earth`
+end at the point where the wall turns: add depth under it. `staged` is the elastic wall on springs
+that yield, excavated by stages with memory. `peaks` has the largest values with their stage. Its
+moments and shears go to `concreteSections` to compare them with a section. `bottoms` checks the
+heave of clay, `piping` the water that goes up, and `anchors` gives the free length.
+
+**`siteResponse`.** `columns` of soil under several `records`, by the equivalent linear method. The
+input gives every curve of modulus and damping, as points `[strain, modulus, damping]`. `place` says
+whether the record is on rock at the surface, `outcrop`, or under the soil, `within`. With strains
+near 1 %, or in soils that liquefy, do not trust it. Records have up to 16 384 points.
+
+Examples: [slopes](../crates/engine-api/fixtures/input/valid/slopes.json),
+[liquefaction](../crates/engine-api/fixtures/input/valid/liquefaction.json),
+[sheet walls](../crates/engine-api/fixtures/input/valid/sheet-walls.json), and
+[site response](../crates/engine-api/fixtures/input/valid/site-response.json). Derivation, checks,
+and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

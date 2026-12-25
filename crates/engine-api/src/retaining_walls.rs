@@ -229,11 +229,11 @@ impl Place {
     }
 }
 
-fn invalid(message: impl Into<String>) -> EngineError {
+pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0010", message)
 }
 
-fn missing(message: impl Into<String>) -> EngineError {
+pub(crate) fn missing(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0003", message)
 }
 
@@ -245,11 +245,11 @@ fn check(fields: &[(&str, f64)], fits: fn(f64) -> bool, rule: &str) -> EResult<(
     }
 }
 
-fn check_positive(fields: &[(&str, f64)]) -> EResult<()> {
+pub(crate) fn check_positive(fields: &[(&str, f64)]) -> EResult<()> {
     check(fields, positive, "must be strictly positive")
 }
 
-fn check_not_negative(fields: &[(&str, f64)]) -> EResult<()> {
+pub(crate) fn check_not_negative(fields: &[(&str, f64)]) -> EResult<()> {
     check(fields, not_negative, "cannot be negative")
 }
 

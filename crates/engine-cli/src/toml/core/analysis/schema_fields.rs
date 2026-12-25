@@ -1956,3 +1956,330 @@ pub(super) const STEEL_DESIGN: &[Field] = &[
     need("rules", Tables(STEEL_RULES)),
     need("members", Tables(STEEL_GROUP)),
 ];
+
+const SLOPE_SOIL: &[Field] = &[
+    need("id", Text),
+    need("unit_weight", Number),
+    may("saturated_unit_weight", Number),
+    may("cohesion", Number),
+    may("friction_angle", Number),
+    may("undrained_strength", Number),
+    may("strength_gradient", Number),
+    may("strength_from", Text),
+    may("strength_level", Number),
+    may("pore_pressure_ratio", Number),
+    may("dry", Flag),
+];
+
+const SLOPE_REGIONS: &[Field] = &[
+    need("soil", Text),
+    need("outline", Pairs),
+];
+
+const SLOPE_STATE_WATER: &[Field] = &[
+    need("line", Pairs),
+    need("unit_weight", Number),
+    may("pressure", Text),
+];
+
+const SLOPE_STATE_SURCHARGES: &[Field] = &[
+    need("from", Number),
+    need("to", Number),
+    need("pressure", Number),
+];
+
+const SLOPE_STATE_CRACK: &[Field] = &[
+    need("depth", Number),
+    may("water_height", Number),
+    may("water_unit_weight", Number),
+];
+
+const SLOPE_STATE_SEISMIC: &[Field] = &[
+    need("horizontal", Number),
+    may("vertical", Number),
+];
+
+const SLOPE_STATE: &[Field] = &[
+    need("id", Text),
+    may("water", Table(SLOPE_STATE_WATER)),
+    may("surcharges", Tables(SLOPE_STATE_SURCHARGES)),
+    may("crack", Table(SLOPE_STATE_CRACK)),
+    may("seismic", Table(SLOPE_STATE_SEISMIC)),
+];
+
+const SLOPE_ANCHOR_BOND: &[Field] = &[
+    need("length", Number),
+    need("resistance", Number),
+];
+
+const SLOPE_ANCHOR: &[Field] = &[
+    need("id", Text),
+    need("head", Numbers),
+    need("end", Numbers),
+    need("force", Number),
+    need("action", Text),
+    may("bond", Table(SLOPE_ANCHOR_BOND)),
+];
+
+const SLOPE_SURFACE: &[Field] = &[
+    need("id", Text),
+    may("center", Numbers),
+    may("radius", Number),
+    may("points", Pairs),
+    may("axis", Numbers),
+    may("refine", Flag),
+];
+
+const SLOPE_SEARCH: &[Field] = &[
+    need("toe", Numbers),
+    need("crest", Numbers),
+    may("minimum_depth", Number),
+    may("divisions", Integer),
+    may("refine_vertices", Integer),
+];
+
+const SLOPE: &[Field] = &[
+    need("id", Text),
+    need("regions", Tables(SLOPE_REGIONS)),
+    need("states", Tables(SLOPE_STATE)),
+    need("methods", Texts),
+    may("side_force", Pairs),
+    may("anchors", Tables(SLOPE_ANCHOR)),
+    may("surfaces", Tables(SLOPE_SURFACE)),
+    may("search", Table(SLOPE_SEARCH)),
+    may("slices", Integer),
+    may("critical_acceleration", Flag),
+    may("forces", Flag),
+];
+
+const INFINITE_SLOPE_SEEPAGE: &[Field] = &[
+    need("height", Number),
+    need("unit_weight", Number),
+    may("flow", Number),
+];
+
+const INFINITE_SLOPE: &[Field] = &[
+    need("id", Text),
+    need("inclination", Number),
+    need("depth", Number),
+    need("unit_weight", Number),
+    need("friction_angle", Number),
+    may("cohesion", Number),
+    may("pore_pressure", Number),
+    may("seepage", Table(INFINITE_SLOPE_SEEPAGE)),
+    may("seismic", Table(SLOPE_STATE_SEISMIC)),
+];
+
+const MOTION_RECORD: &[Field] = &[
+    need("id", Text),
+    need("step", Number),
+    need("accelerations", Numbers),
+];
+
+pub(super) const SLOPES_OPTIONS: &[Field] = &[
+    may("soils", Tables(SLOPE_SOIL)),
+    may("slopes", Tables(SLOPE)),
+    may("infinite_slopes", Tables(INFINITE_SLOPE)),
+    may("records", Tables(MOTION_RECORD)),
+    may("gravity", Number),
+];
+
+const LIQUEFACTION_OPTIONS_EARTHQUAKES: &[Field] = &[
+    need("id", Text),
+    need("acceleration", Number),
+    need("magnitude", Number),
+];
+
+const LIQUEFACTION_LAYER: &[Field] = &[
+    need("id", Text),
+    need("top", Number),
+    need("bottom", Number),
+    may("depth", Number),
+    may("total_stress", Number),
+    may("effective_stress", Number),
+    may("blows", Number),
+    may("tip", Number),
+    may("sleeve", Number),
+    may("velocity", Number),
+    may("cementation", Number),
+    may("fines", Number),
+    may("reduction", Number),
+    may("overburden_exponent", Number),
+    may("excluded", Flag),
+];
+
+const LIQUEFACTION_GROUND_LAYERS: &[Field] = &[
+    need("thickness", Number),
+    need("unit_weight", Number),
+    may("saturated_unit_weight", Number),
+];
+
+const LIQUEFACTION_GROUND: &[Field] = &[
+    need("water_depth", Number),
+    need("water_unit_weight", Number),
+    need("layers", Tables(LIQUEFACTION_GROUND_LAYERS)),
+];
+
+const LIQUEFACTION_PROFILE: &[Field] = &[
+    need("id", Text),
+    need("layers", Tables(LIQUEFACTION_LAYER)),
+    need("correlations", Texts),
+    may("ground", Table(LIQUEFACTION_GROUND)),
+    may("overburden_exponent", Number),
+    may("magnitude_scaling", Text),
+];
+
+pub(super) const LIQUEFACTION_OPTIONS: &[Field] = &[
+    need("earthquakes", Tables(LIQUEFACTION_OPTIONS_EARTHQUAKES)),
+    need("profiles", Tables(LIQUEFACTION_PROFILE)),
+];
+
+const WALL_LAW: &[Field] = &[
+    need("coefficient", Number),
+    may("constant", Number),
+];
+
+const SHEET_WALL_LAYER: &[Field] = &[
+    need("thickness", Number),
+    need("unit_weight", Number),
+    may("saturated_unit_weight", Number),
+    may("friction_angle", Number),
+    may("cohesion", Number),
+    may("undrained_strength", Number),
+    may("active", Table(WALL_LAW)),
+    may("passive", Table(WALL_LAW)),
+    may("at_rest", Number),
+    may("subgrade", Number),
+];
+
+const SHEET_WALL_CONDITIONS: &[Field] = &[
+    need("excavation", Number),
+    may("surcharge", Number),
+    may("excavation_surcharge", Number),
+    may("water_behind", Number),
+    may("water_front", Number),
+    may("seepage", Flag),
+    may("pressures", Tables(TANK_SEGMENT)),
+];
+
+const SHEET_WALL_STATE: &[Field] = &[
+    need("id", Text),
+    need("conditions", Table(SHEET_WALL_CONDITIONS)),
+    need("passive_factor", Number),
+    may("support_depth", Number),
+];
+
+const SHEET_WALL_SUPPORT: &[Field] = &[
+    need("id", Text),
+    need("depth", Number),
+    need("stiffness", Number),
+    may("preload", Number),
+    may("strength", Number),
+];
+
+const SHEET_WALL_STAGE: &[Field] = &[
+    need("id", Text),
+    need("conditions", Table(SHEET_WALL_CONDITIONS)),
+    may("place", Tables(SHEET_WALL_SUPPORT)),
+    may("remove", Texts),
+];
+
+const SHEET_WALL_STAGED: &[Field] = &[
+    need("length", Number),
+    need("stiffness", Number),
+    need("mesh", Number),
+    need("stages", Tables(SHEET_WALL_STAGE)),
+    may("initial_water", Number),
+    may("soil_pressures", Flag),
+];
+
+const SHEET_WALL: &[Field] = &[
+    need("id", Text),
+    need("layers", Tables(SHEET_WALL_LAYER)),
+    may("water_unit_weight", Number),
+    may("methods", Texts),
+    may("states", Tables(SHEET_WALL_STATE)),
+    may("stations", Integer),
+    may("staged", Table(SHEET_WALL_STAGED)),
+];
+
+const EXCAVATION_BOTTOM: &[Field] = &[
+    need("id", Text),
+    need("excavation", Number),
+    need("width", Number),
+    need("unit_weight", Number),
+    need("strength", Number),
+    may("length", Number),
+    may("surcharge", Number),
+    may("side_strength", Number),
+    may("firm_depth", Number),
+];
+
+const EXCAVATION_PIPING: &[Field] = &[
+    need("id", Text),
+    need("head", Number),
+    need("embedment", Number),
+    need("saturated_unit_weight", Number),
+    need("water_unit_weight", Number),
+];
+
+const ANCHOR_LENGTH: &[Field] = &[
+    need("id", Text),
+    need("depth", Number),
+    need("wedge_depth", Number),
+    need("friction_angle", Number),
+    may("inclination", Number),
+];
+
+pub(super) const SHEET_WALLS_OPTIONS: &[Field] = &[
+    may("walls", Tables(SHEET_WALL)),
+    may("bottoms", Tables(EXCAVATION_BOTTOM)),
+    may("piping", Tables(EXCAVATION_PIPING)),
+    may("anchors", Tables(ANCHOR_LENGTH)),
+];
+
+const SITE_LAYER: &[Field] = &[
+    need("id", Text),
+    need("thickness", Number),
+    need("density", Number),
+    need("velocity", Number),
+    may("curve", Text),
+    may("damping", Number),
+];
+
+const SITE_COLUMN_ROCK: &[Field] = &[
+    need("kind", Text),
+    may("density", Number),
+    may("velocity", Number),
+    may("damping", Number),
+];
+
+const SITE_COLUMN: &[Field] = &[
+    need("id", Text),
+    need("layers", Tables(SITE_LAYER)),
+    need("rock", Table(SITE_COLUMN_ROCK)),
+];
+
+const SITE_RECORD: &[Field] = &[
+    need("id", Text),
+    need("step", Number),
+    need("accelerations", Numbers),
+    need("place", Text),
+    need("strain_ratio", Number),
+    may("factor", Number),
+];
+
+const SOIL_CURVE: &[Field] = &[
+    need("id", Text),
+    need("points", Rows),
+];
+
+pub(super) const SITE_RESPONSE_OPTIONS: &[Field] = &[
+    need("columns", Tables(SITE_COLUMN)),
+    need("records", Tables(SITE_RECORD)),
+    may("curves", Tables(SOIL_CURVE)),
+    may("tolerance", Number),
+    may("max_iterations", Integer),
+    may("frequencies", Numbers),
+    may("histories", Flag),
+];

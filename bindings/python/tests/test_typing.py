@@ -93,7 +93,9 @@ class TypingContractTest(unittest.TestCase):
                          types.TanksAnalysis, types.SilosAnalysis,
                          types.GravityDamsAnalysis,
                          types.MasonryAnalysis,
-                         types.SteelMembersAnalysis)
+                         types.SteelMembersAnalysis,
+                         types.SlopesAnalysis, types.LiquefactionAnalysis,
+                         types.SheetWallsAnalysis, types.SiteResponseAnalysis)
         self.assertEqual(len(analysis_branches), len(analysis_dtos))
         for branch, dto in zip(analysis_branches, analysis_dtos):
             self.assert_fields(dto, branch)

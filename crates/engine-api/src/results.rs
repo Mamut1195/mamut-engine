@@ -138,6 +138,30 @@ pub struct Results {
     /// [`Structure::steel_design`]: crate::Structure::steel_design
     #[serde(default)]
     pub steel_members: Vec<SteelMember>,
+    /// Slopes of `slopes`, in the order given.
+    #[serde(default)]
+    pub slopes: Vec<Slope>,
+    /// Long slopes of `slopes`, in the order given.
+    #[serde(default)]
+    pub infinite_slopes: Vec<InfiniteSlope>,
+    /// Profiles of `liquefaction`, in the order given.
+    #[serde(default)]
+    pub liquefaction: Vec<LiquefactionProfile>,
+    /// Walls of `sheetWalls`, in the order given.
+    #[serde(default)]
+    pub sheet_walls: Vec<SheetWall>,
+    /// Bottoms of `sheetWalls`, in the order given.
+    #[serde(default)]
+    pub excavation_bottoms: Vec<ExcavationBottom>,
+    /// Piping of `sheetWalls`, in the order given.
+    #[serde(default)]
+    pub excavation_piping: Vec<ExcavationPiping>,
+    /// Anchors of `sheetWalls`, in the order given.
+    #[serde(default)]
+    pub anchor_lengths: Vec<AnchorLength>,
+    /// Columns of `siteResponse`, in the order given.
+    #[serde(default)]
+    pub site_response: Vec<SiteColumn>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -1797,6 +1821,543 @@ pub struct SteelSpan {
     pub critical_moments: [Option<f64>; 2],
 }
 
+/// A slope of `slopes`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Slope {
+    /// Slope ID.
+    pub slope: String,
+    /// By states, then surfaces, then methods.
+    pub solutions: Vec<SlopeSolution>,
+    /// One for each method that has a factor.
+    pub lowest: Vec<SlopeLowest>,
+}
+
+/// Factor of safety of a slip surface by a method.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlopeSolution {
+    /// State.
+    pub state: String,
+    /// `fellenius`, `bishop`, `janbu`, `spencer`, or `morgenstern_price`.
+    pub method: String,
+    /// `given`, `critical` for the circle of the search, or `refined`.
+    pub kind: String,
+    /// ID of the surface given, or of the one refined.
+    #[serde(default)]
+    pub surface: Option<String>,
+    /// Factor of safety, without the correction of Janbu.
+    #[serde(default)]
+    pub factor: Option<f64>,
+    /// Why there is no factor, or no critical coefficient.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Scale λ of the side forces.
+    #[serde(default)]
+    pub side_ratio: Option<f64>,
+    /// Factor by which Janbu multiplied his.
+    #[serde(default)]
+    pub correction: Option<f64>,
+    /// Upper end and toe of the slip surface.
+    #[serde(default)]
+    pub ends: Option<[[f64; 2]; 2]>,
+    /// Greatest vertical depth.
+    #[serde(default)]
+    pub depth: Option<f64>,
+    /// Of the critical circle.
+    #[serde(default)]
+    pub center: Option<[f64; 2]>,
+    /// Of the critical circle.
+    #[serde(default)]
+    pub radius: Option<f64>,
+    /// Of a refined polyline.
+    #[serde(default)]
+    pub points: Vec<[f64; 2]>,
+    /// Surfaces tried.
+    #[serde(default)]
+    pub evaluated: Option<usize>,
+    /// The toe or the crest ended at a limit of its range, which is to be widened.
+    #[serde(default)]
+    pub at_limit: Option<[bool; 2]>,
+    /// Forces that the ground cannot give.
+    #[serde(default)]
+    pub doubts: Vec<SlopeDoubt>,
+    /// Horizontal seismic coefficient that brings the factor to 1.
+    #[serde(default)]
+    pub critical_coefficient: Option<f64>,
+    /// One for each record.
+    #[serde(default)]
+    pub displacements: Vec<SlopeDisplacement>,
+    /// With `forces`.
+    #[serde(default)]
+    pub slices: Vec<SlopeSlice>,
+}
+
+/// Lowest factor of a method in a [`Slope`]; it may have doubts.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlopeLowest {
+    /// Method.
+    pub method: String,
+    /// State.
+    pub state: String,
+    /// As in [`SlopeSolution`].
+    pub kind: String,
+    /// Factor of safety.
+    pub factor: f64,
+    /// ID, if it was given.
+    #[serde(default)]
+    pub surface: Option<String>,
+}
+
+/// Reason not to trust a factor of safety.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlopeDoubt {
+    /// `base_tension`, `small_m_alpha`, `side_tension`, or `thrust_outside`.
+    pub kind: String,
+    /// Where, as two `x`.
+    pub range: [f64; 2],
+    /// Lowest value of `small_m_alpha`.
+    #[serde(default)]
+    pub lowest: Option<f64>,
+}
+
+/// Forces of a slice per length of slope, from the upper end to the toe.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlopeSlice {
+    /// `x` of its base.
+    pub ends: [f64; 2],
+    /// Of its base, rad, positive down toward the toe.
+    pub inclination: f64,
+    /// Of its base.
+    pub length: f64,
+    /// Total, on its base.
+    pub normal: f64,
+    /// Part of it that the pore water carries.
+    pub pore: f64,
+    /// Strength divided by the factor of safety.
+    pub shear: f64,
+    /// Horizontal, at its downhill side.
+    #[serde(default)]
+    pub side_normal: Option<f64>,
+    /// Vertical, at its downhill side.
+    #[serde(default)]
+    pub side_shear: Option<f64>,
+    /// Level where `side_normal` acts.
+    #[serde(default)]
+    pub thrust: Option<f64>,
+}
+
+/// Sliding block of Newmark under a record.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlopeDisplacement {
+    /// Record.
+    pub record: String,
+    /// When it stops.
+    pub displacement: f64,
+    /// Largest velocity, length per s.
+    pub peak_velocity: f64,
+    /// The worse sense is the opposite one to the record.
+    pub reversed: bool,
+}
+
+/// A long slope of `slopes`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct InfiniteSlope {
+    /// Slope ID.
+    pub slope: String,
+    /// Factor of safety.
+    pub factor: f64,
+    /// Horizontal seismic coefficient that brings the factor to 1, negative if it fails without earthquake.
+    pub critical_coefficient: f64,
+    /// One for each record.
+    #[serde(default)]
+    pub displacements: Vec<SlopeDisplacement>,
+}
+
+/// Lowest factor of a correlation in a [`LiquefactionProfile`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LiquefactionLowest {
+    /// Correlation.
+    pub correlation: String,
+    /// Earthquake.
+    pub earthquake: String,
+    /// Layer.
+    pub layer: String,
+    /// Factor of safety.
+    pub factor: f64,
+}
+
+/// A profile of `liquefaction`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LiquefactionProfile {
+    /// Profile ID.
+    pub profile: String,
+    /// By earthquakes, then correlations.
+    pub results: Vec<LiquefactionResult>,
+    /// One for each correlation that has a factor.
+    pub lowest: Vec<LiquefactionLowest>,
+}
+
+/// A profile in an earthquake by a correlation.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LiquefactionResult {
+    /// Earthquake.
+    pub earthquake: String,
+    /// Correlation.
+    pub correlation: String,
+    /// In the order given.
+    pub layers: Vec<LiquefactionLayer>,
+    /// Of Iwasaki, from 0 to 100.
+    pub potential_index: f64,
+    /// As the pore water drains.
+    pub settlement: f64,
+}
+
+/// A layer in an earthquake by a correlation. The measurements keep the units of the correlation.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LiquefactionLayer {
+    /// Layer ID.
+    pub layer: String,
+    /// `sand`, `too_dense`, `clay`, `above_water`, or `excluded`; only a sand has a factor.
+    pub state: String,
+    /// Of the measurement.
+    #[serde(default)]
+    pub depth: Option<f64>,
+    /// Vertical.
+    #[serde(default)]
+    pub total_stress: Option<f64>,
+    /// Vertical.
+    #[serde(default)]
+    pub effective_stress: Option<f64>,
+    /// Stress reduction with depth.
+    #[serde(default)]
+    pub reduction: Option<f64>,
+    /// Cyclic, of the earthquake.
+    #[serde(default)]
+    pub stress_ratio: Option<f64>,
+    /// Measurement at 100 kPa: blows, tip over 100 kPa, or m/s.
+    #[serde(default)]
+    pub normalized: Option<f64>,
+    /// That of the equivalent clean sand.
+    #[serde(default)]
+    pub clean_sand: Option<f64>,
+    /// 1 for a magnitude of 7.5.
+    #[serde(default)]
+    pub magnitude_factor: Option<f64>,
+    /// 1 for 100 kPa.
+    #[serde(default)]
+    pub overburden_factor: Option<f64>,
+    /// Cyclic, with both factors.
+    #[serde(default)]
+    pub resistance: Option<f64>,
+    /// `resistance` over `stress_ratio`.
+    #[serde(default)]
+    pub factor: Option<f64>,
+    /// Largest; `None` where the relation gives no bound.
+    #[serde(default)]
+    pub shear_strain: Option<f64>,
+    /// As the pore water drains.
+    #[serde(default)]
+    pub volume_strain: Option<f64>,
+}
+
+/// A wall of `sheetWalls`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SheetWall {
+    /// Wall ID.
+    pub wall: String,
+    /// By states, then methods.
+    #[serde(default)]
+    pub equilibrium: Vec<SheetWallEquilibrium>,
+    /// One for each method that balances some state.
+    #[serde(default)]
+    pub governing: Vec<SheetWallGoverning>,
+    /// In their order.
+    #[serde(default)]
+    pub stages: Vec<SheetWallStage>,
+    /// Largest values among the stages.
+    #[serde(default)]
+    pub peaks: Option<SheetWallPeaks>,
+    /// Why the stages cannot be held.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Net pressure on a wall between two depths, linear, positive toward the excavation.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WallPressure {
+    /// Upper depth.
+    pub top: f64,
+    /// Lower depth.
+    pub bottom: f64,
+    /// Pressure there.
+    pub at_top: f64,
+    /// Pressure there.
+    pub at_bottom: f64,
+}
+
+/// Least wall that balances in a state, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SheetWallEquilibrium {
+    /// State.
+    pub state: String,
+    /// `cantilever`, `cantilever_blum`, `free_earth`, or `fixed_earth`.
+    pub method: String,
+    /// Its depth from the top of the wall.
+    #[serde(default)]
+    pub toe: Option<f64>,
+    /// Under the bottom of the excavation.
+    #[serde(default)]
+    pub embedment: Option<f64>,
+    /// Horizontal, toward the retained ground.
+    #[serde(default)]
+    pub support_force: Option<f64>,
+    /// That stands for the ground under the toe.
+    #[serde(default)]
+    pub toe_force: Option<f64>,
+    /// Section with the largest moment.
+    #[serde(default)]
+    pub largest_moment: Option<WallSection>,
+    /// Section with the largest shear.
+    #[serde(default)]
+    pub largest_shear: Option<WallSection>,
+    /// At equal parts of the wall.
+    #[serde(default)]
+    pub stations: Vec<WallSection>,
+    /// Net one.
+    #[serde(default)]
+    pub pressure: Vec<WallPressure>,
+    /// Why nothing balances it.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Forces of an embedded wall at a depth, per length, just below a support.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WallSection {
+    /// Depth.
+    pub depth: f64,
+    /// Sum of the forces above, positive toward the excavation.
+    pub shear: f64,
+    /// Positive with tension on the retained side.
+    pub moment: f64,
+}
+
+/// Largest values of a method among the states of a [`SheetWall`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SheetWallGoverning {
+    /// Method.
+    pub method: String,
+    /// Embedment.
+    pub embedment: f64,
+    /// Its state.
+    pub embedment_state: String,
+    /// Per length.
+    pub moment: f64,
+    /// Its state.
+    pub moment_state: String,
+    /// Per length.
+    pub shear: f64,
+    /// Its state.
+    pub shear_state: String,
+    /// Per length.
+    #[serde(default)]
+    pub support_force: Option<f64>,
+    /// Its state.
+    #[serde(default)]
+    pub support_state: Option<String>,
+}
+
+/// Force of a support, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SupportForce {
+    /// Support ID.
+    pub support: String,
+    /// Horizontal.
+    pub force: f64,
+}
+
+/// Pressures of the soil on a wall, effective where it drains.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SoilPressures {
+    /// Depth.
+    pub depth: f64,
+    /// On the retained side.
+    pub behind: f64,
+    /// On the side of the excavation.
+    pub front: f64,
+}
+
+/// End of a stage of a [`SheetWall`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SheetWallStage {
+    /// Stage ID.
+    pub stage: String,
+    /// From the top to the toe.
+    pub points: Vec<WallPoint>,
+    /// Force of the soil in front over its passive limit.
+    pub passive_used: f64,
+    /// Those in place.
+    pub supports: Vec<SupportForce>,
+    /// With `soil_pressures`.
+    #[serde(default)]
+    pub soil: Vec<SoilPressures>,
+}
+
+/// Point of a wall by stages, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WallPoint {
+    /// Depth.
+    pub depth: f64,
+    /// Toward the excavation, from before the works.
+    pub deflection: f64,
+    /// Just below, sum of the forces above.
+    pub shear: f64,
+    /// Positive with tension on the retained side.
+    pub moment: f64,
+}
+
+/// Largest force of a support among the stages, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SupportPeak {
+    /// Support ID.
+    pub support: String,
+    /// Its stage.
+    pub stage: String,
+    /// Horizontal.
+    pub force: f64,
+    /// Over its strength, if it has one.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Largest values among the stages of a [`SheetWall`], per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SheetWallPeaks {
+    /// Deflection.
+    pub deflection: f64,
+    /// Its stage.
+    pub deflection_stage: String,
+    /// Its depth.
+    pub deflection_depth: f64,
+    /// Moment.
+    pub moment: f64,
+    /// Its stage.
+    pub moment_stage: String,
+    /// Its depth.
+    pub moment_depth: f64,
+    /// Shear.
+    pub shear: f64,
+    /// Its stage.
+    pub shear_stage: String,
+    /// Its depth.
+    pub shear_depth: f64,
+    /// Force of the soil in front over its passive limit.
+    pub passive_used: f64,
+    /// Its stage.
+    pub passive_stage: String,
+    /// One for each support, in their order.
+    pub supports: Vec<SupportPeak>,
+}
+
+/// Bottom of an excavation in clay: factors of safety against heave.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ExcavationBottom {
+    /// Bottom ID.
+    pub bottom: String,
+    /// Of Skempton, for `bjerrum_eide`.
+    pub bearing_factor: f64,
+    /// Of Bjerrum and Eide.
+    pub bjerrum_eide: f64,
+    /// Of Terzaghi; `None` if the ground beside holds by itself.
+    #[serde(default)]
+    pub terzaghi: Option<f64>,
+}
+
+/// Factors of safety against the water that goes up into an excavation.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ExcavationPiping {
+    /// ID.
+    pub piping: String,
+    /// Critical gradient over that at the surface.
+    pub exit_factor: f64,
+    /// Weight of the prism of Terzaghi over the push of the water.
+    pub prism_factor: f64,
+}
+
+/// Anchor whose bond starts behind the wedge.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AnchorLength {
+    /// Anchor ID.
+    pub anchor: String,
+    /// Without margin.
+    pub free_length: f64,
+}
+
+/// Record that shakes the surface most.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SiteLargest {
+    /// Record.
+    pub record: String,
+    /// Length per s².
+    pub surface_acceleration: f64,
+}
+
+/// A column of `siteResponse`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SiteColumn {
+    /// Column ID.
+    pub column: String,
+    /// In the order given.
+    pub records: Vec<SiteMotion>,
+    /// `None` without any response.
+    #[serde(default)]
+    pub largest: Option<SiteLargest>,
+}
+
+/// A [`SiteColumn`] under a record.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SiteMotion {
+    /// Record.
+    pub record: String,
+    /// Largest, length per s².
+    #[serde(default)]
+    pub surface_acceleration: Option<f64>,
+    /// Largest at the top of the rock under the soil, length per s².
+    #[serde(default)]
+    pub rock_acceleration: Option<f64>,
+    /// Times that the waves were solved.
+    #[serde(default)]
+    pub iterations: Option<usize>,
+    /// From the surface down.
+    #[serde(default)]
+    pub layers: Vec<SiteLayer>,
+    /// Of the surface over the record, one for each frequency.
+    #[serde(default)]
+    pub amplification: Vec<f64>,
+    /// Of the surface, with `histories`, length per s².
+    #[serde(default)]
+    pub accelerations: Vec<f64>,
+    /// Why there is no response.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Layer of a [`SiteColumn`] under a record.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SiteLayer {
+    /// Layer ID.
+    pub layer: String,
+    /// Largest shear strain in its middle.
+    pub strain: f64,
+    /// Largest shear stress in its middle.
+    pub stress: f64,
+    /// Shear modulus that goes with the strain.
+    pub modulus: f64,
+    /// That goes with the strain, as a fraction.
+    pub damping: f64,
+    /// Largest at its top, length per s².
+    pub acceleration: f64,
+}
+
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
 /// most, or with a demand of `concreteSections`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -2713,6 +3274,133 @@ impl Scale {
         }
     }
 
+    fn slope_displacements(&self, all: &mut [SlopeDisplacement]) {
+        for d in all {
+            for v in [&mut d.displacement, &mut d.peak_velocity] {
+                *v = self.length.from_si(*v);
+            }
+        }
+    }
+
+    fn slope(&self, slope: &mut Slope) {
+        let length = |v: f64| self.length.from_si(v);
+        for s in &mut slope.solutions {
+            s.ends = s.ends.map(|ends| ends.map(|p| p.map(length)));
+            s.depth = s.depth.map(length);
+            s.center = s.center.map(|p| p.map(length));
+            s.radius = s.radius.map(length);
+            for p in &mut s.points {
+                *p = p.map(length);
+            }
+            for d in &mut s.doubts {
+                d.range = d.range.map(length);
+            }
+            self.slope_displacements(&mut s.displacements);
+            for slice in &mut s.slices {
+                slice.ends = slice.ends.map(length);
+                slice.length = length(slice.length);
+                slice.thrust = slice.thrust.map(length);
+                for v in [&mut slice.normal, &mut slice.pore, &mut slice.shear] {
+                    *v = self.per_length.from_si(*v);
+                }
+                for v in [&mut slice.side_normal, &mut slice.side_shear] {
+                    *v = v.map(|v| self.per_length.from_si(v));
+                }
+            }
+        }
+    }
+
+    fn liquefaction(&self, profile: &mut LiquefactionProfile) {
+        for result in &mut profile.results {
+            result.settlement = self.length.from_si(result.settlement);
+            for layer in &mut result.layers {
+                layer.depth = layer.depth.map(|v| self.length.from_si(v));
+                for v in [&mut layer.total_stress, &mut layer.effective_stress] {
+                    *v = v.map(|v| self.stress.from_si(v));
+                }
+            }
+        }
+    }
+
+    fn sheet_wall(&self, wall: &mut SheetWall) {
+        // A moment per length is a force.
+        let (length, line) = (
+            |v: &mut f64| *v = self.length.from_si(*v),
+            |v: &mut f64| *v = self.per_length.from_si(*v),
+        );
+        let (moment, stress) = (
+            |v: &mut f64| *v = self.force.from_si(*v),
+            |v: &mut f64| *v = self.stress.from_si(*v),
+        );
+        for e in &mut wall.equilibrium {
+            e.toe.iter_mut().chain(&mut e.embedment).for_each(length);
+            let forces = e.support_force.iter_mut().chain(&mut e.toe_force);
+            forces.for_each(line);
+            let sections = e.largest_moment.iter_mut().chain(&mut e.largest_shear);
+            for s in sections.chain(&mut e.stations) {
+                length(&mut s.depth);
+                line(&mut s.shear);
+                moment(&mut s.moment);
+            }
+            for p in &mut e.pressure {
+                [&mut p.top, &mut p.bottom].into_iter().for_each(length);
+                let ends = [&mut p.at_top, &mut p.at_bottom];
+                ends.into_iter().for_each(stress);
+            }
+        }
+        for g in &mut wall.governing {
+            length(&mut g.embedment);
+            moment(&mut g.moment);
+            line(&mut g.shear);
+            g.support_force.iter_mut().for_each(line);
+        }
+        for stage in &mut wall.stages {
+            for p in &mut stage.points {
+                [&mut p.depth, &mut p.deflection]
+                    .into_iter()
+                    .for_each(length);
+                line(&mut p.shear);
+                moment(&mut p.moment);
+            }
+            stage.supports.iter_mut().for_each(|s| line(&mut s.force));
+            for s in &mut stage.soil {
+                length(&mut s.depth);
+                [&mut s.behind, &mut s.front].into_iter().for_each(stress);
+            }
+        }
+        if let Some(p) = &mut wall.peaks {
+            let lengths = [
+                &mut p.deflection,
+                &mut p.deflection_depth,
+                &mut p.moment_depth,
+                &mut p.shear_depth,
+            ];
+            lengths.into_iter().for_each(length);
+            moment(&mut p.moment);
+            line(&mut p.shear);
+            p.supports.iter_mut().for_each(|s| line(&mut s.force));
+        }
+    }
+
+    /// Seconds in every system: an acceleration scales as a length.
+    fn site_column(&self, column: &mut SiteColumn) {
+        let length = |v: &mut f64| *v = self.length.from_si(*v);
+        for motion in &mut column.records {
+            let peaks = motion.surface_acceleration.iter_mut();
+            peaks.chain(&mut motion.rock_acceleration).for_each(length);
+            motion.accelerations.iter_mut().for_each(length);
+            for layer in &mut motion.layers {
+                length(&mut layer.acceleration);
+                for v in [&mut layer.stress, &mut layer.modulus] {
+                    *v = self.stress.from_si(*v);
+                }
+            }
+        }
+        if let Some(largest) = &mut column.largest {
+            length(&mut largest.surface_acceleration);
+        }
+    }
+
     fn slab(&self, at: &mut SlabService) {
         // A moment per length is a force.
         at.moment = self.force.from_si(at.moment);
@@ -3085,6 +3773,24 @@ impl Results {
         }
         for member in &mut self.steel_members {
             scale.steel_member(member);
+        }
+        for slope in &mut self.slopes {
+            scale.slope(slope);
+        }
+        for slope in &mut self.infinite_slopes {
+            scale.slope_displacements(&mut slope.displacements);
+        }
+        for profile in &mut self.liquefaction {
+            scale.liquefaction(profile);
+        }
+        for wall in &mut self.sheet_walls {
+            scale.sheet_wall(wall);
+        }
+        for anchor in &mut self.anchor_lengths {
+            anchor.free_length = scale.length.from_si(anchor.free_length);
+        }
+        for column in &mut self.site_response {
+            scale.site_column(column);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

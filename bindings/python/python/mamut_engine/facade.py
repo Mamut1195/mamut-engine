@@ -16,6 +16,8 @@ from .views import (
     CableNetwork, PowerLine,
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, PushoverCurve, RetainingWall, Scale,
     ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall, SteelMember, SteelProfile,
+    AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
+    SiteColumn, Slope,
     SeismicCombination,
     SeismicForces, Story, TimeHistory,
 )
@@ -488,6 +490,63 @@ class Results:
         self.assert_current()
         items = self._data.get("steel_members", [])
         return [SteelMember(item, self._scale) for item in items]
+
+    @property
+    def slopes(self) -> list[Slope]:
+        """Taludes de slopes, en el orden pedido."""
+        self.assert_current()
+        return [Slope(item, self._scale) for item in self._data.get("slopes", [])]
+
+    @property
+    def infinite_slopes(self) -> list[InfiniteSlope]:
+        """Taludes largos de slopes, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("infinite_slopes", [])
+        return [InfiniteSlope(item, self._scale) for item in items]
+
+    @property
+    def liquefaction(self) -> list[LiquefactionProfile]:
+        """Perfiles de liquefaction, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("liquefaction", [])
+        return [LiquefactionProfile(item, self._scale) for item in items]
+
+    @property
+    def sheet_walls(self) -> list[SheetWall]:
+        """Pantallas de sheetWalls, en el orden pedido."""
+        self.assert_current()
+        return [SheetWall(item, self._scale) for item in self._data.get("sheet_walls", [])]
+
+    @property
+    def excavation_bottoms(self) -> list[ExcavationBottom]:
+        """Fondos de excavación de sheetWalls, en el orden pedido."""
+        self.assert_current()
+        return [ExcavationBottom(b["bottom"], b["bearing_factor"], b["bjerrum_eide"],
+                                 b.get("terzaghi"))
+                for b in self._data.get("excavation_bottoms", [])]
+
+    @property
+    def excavation_piping(self) -> list[ExcavationPiping]:
+        """Sifonamientos de sheetWalls, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("excavation_piping", [])
+        return [ExcavationPiping(p["piping"], p["exit_factor"], p["prism_factor"]) for p in items]
+
+    @property
+    def anchor_lengths(self) -> list[AnchorLength]:
+        """Anclajes de sheetWalls, en el orden pedido."""
+        self.assert_current()
+        scale = self._scale
+        return [AnchorLength(a["anchor"], a["free_length"] if scale is None
+                             else scale.units.from_si(a["free_length"], "length"))
+                for a in self._data.get("anchor_lengths", [])]
+
+    @property
+    def site_response(self) -> list[SiteColumn]:
+        """Columnas de siteResponse, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("site_response", [])
+        return [SiteColumn(item, self._scale) for item in items]
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

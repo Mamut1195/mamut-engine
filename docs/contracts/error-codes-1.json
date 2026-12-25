@@ -66,6 +66,15 @@
       "messageKey": "errors.API-W-DIAPHRAGM-RECOVERY"
     },
     {
+      "id": "API-W-GROUND-SOLUTION",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "Some geotechnical results are missing or should not be trusted.",
+      "status": "active",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-GROUND-SOLUTION"
+    },
+    {
       "id": "API-W-INPUT-SCALE",
       "exitCode": 1,
       "outcome": "warning",

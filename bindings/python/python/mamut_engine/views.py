@@ -10,6 +10,7 @@ from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 from .types import (
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
+    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
@@ -3246,6 +3247,661 @@ class SteelMember(_View[ResultSteel_member]):
             self._some(s["shear"], "force"), self._maybe(s.get("torsion"), "moment"),
             self._some(s["critical_forces"], "force"),
             self._some(s["critical_moments"], "moment")) for s in self.data["spans"]]
+
+
+@dataclass(frozen=True)
+class SlopeDisplacement:
+    """Desplazamiento de Newmark con un registro, en su peor sentido. peak_velocity: longitud por
+    segundo. reversed: el peor sentido es el contrario al del registro."""
+
+    record: str
+    displacement: float
+    peak_velocity: float
+    reversed: bool
+
+
+@dataclass(frozen=True)
+class SlopeDoubt:
+    """Motivo para no fiarse de un factor, entre dos x. lowest: menor valor de small_m_alpha."""
+
+    kind: Literal["base_tension", "small_m_alpha", "side_tension", "thrust_outside"]
+    range: tuple[float, float]
+    lowest: float | None = None
+
+
+@dataclass(frozen=True)
+class SlopeLowest:
+    """Menor factor de un método. Puede llevar dudas."""
+
+    method: str
+    state: str
+    kind: Literal["given", "critical", "refined"]
+    factor: float
+    surface: str | None = None
+
+
+@dataclass(frozen=True)
+class SlopeSlice:
+    """Fuerzas de una rebanada por metro de talud, desde el extremo de arriba hasta el pie.
+
+    ends: x de su base. inclination: rad, positiva hacia abajo hacia el pie. side_normal,
+    side_shear y thrust: a su lado de abajo, en los métodos que los hallan."""
+
+    ends: tuple[float, float]
+    inclination: float
+    length: float
+    normal: float
+    pore: float
+    shear: float
+    side_normal: float | None = None
+    side_shear: float | None = None
+    thrust: float | None = None
+
+
+class SlopeSolution(_View[ResultSlope_solution]):
+    """Factor de seguridad de una superficie por un método, en un estado."""
+
+    __slots__ = ()
+
+    @property
+    def state(self) -> str:
+        return self.data["state"]
+
+    @property
+    def method(self) -> str:
+        return self.data["method"]
+
+    @property
+    def kind(self) -> Literal["given", "critical", "refined"]:
+        """Dada, círculo crítico de la búsqueda, o poligonal refinada."""
+        return self.data["kind"]
+
+    @property
+    def surface(self) -> str | None:
+        return self.data.get("surface")
+
+    @property
+    def factor(self) -> float | None:
+        """Sin la corrección de Janbu; None si no hay solución, y reason dice por qué."""
+        return self.data.get("factor")
+
+    @property
+    def reason(self) -> str | None:
+        return self.data.get("reason")
+
+    @property
+    def side_ratio(self) -> float | None:
+        """Escala de las fuerzas entre rebanadas, en spencer y morgenstern_price."""
+        return self.data.get("side_ratio")
+
+    @property
+    def correction(self) -> float | None:
+        """Factor por el que Janbu multiplicaba el suyo."""
+        return self.data.get("correction")
+
+    def _point(self, point: Sequence[float]) -> tuple[float, float]:
+        return self._value(point[0], "length"), self._value(point[1], "length")
+
+    @property
+    def ends(self) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        """Extremo de arriba y pie de la superficie."""
+        found = self.data.get("ends")
+        return None if found is None else (self._point(found[0]), self._point(found[1]))
+
+    @property
+    def depth(self) -> float | None:
+        """Mayor profundidad vertical."""
+        found = self.data.get("depth")
+        return None if found is None else self._value(found, "length")
+
+    @property
+    def center(self) -> tuple[float, float] | None:
+        found = self.data.get("center")
+        return None if found is None else self._point(found)
+
+    @property
+    def radius(self) -> float | None:
+        found = self.data.get("radius")
+        return None if found is None else self._value(found, "length")
+
+    @property
+    def points(self) -> list[tuple[float, float]]:
+        """Vértices de una poligonal refinada."""
+        return [self._point(p) for p in self.data.get("points", [])]
+
+    @property
+    def at_limit(self) -> tuple[bool, bool] | None:
+        """Si el pie o la coronación acabaron en un límite de su rango, que hay que ampliar."""
+        found = self.data.get("at_limit")
+        return None if found is None else (found[0], found[1])
+
+    @property
+    def doubts(self) -> list[SlopeDoubt]:
+        """Fuerzas que el terreno no puede dar."""
+        return [SlopeDoubt(d["kind"], self._point(d["range"]), d.get("lowest"))
+                for d in self.data.get("doubts", [])]
+
+    @property
+    def critical_coefficient(self) -> float | None:
+        """Coeficiente sísmico horizontal que lleva el factor a 1."""
+        return self.data.get("critical_coefficient")
+
+    @property
+    def displacements(self) -> list[SlopeDisplacement]:
+        return _displacements(self, self.data.get("displacements", []))
+
+    @property
+    def slices(self) -> list[SlopeSlice]:
+        """Solo con forces."""
+        def line(value: float | None) -> float | None:
+            return None if value is None else self._value(value, "force_per_length")
+
+        found = []
+        for s in self.data.get("slices", []):
+            level = s.get("thrust")
+            found.append(SlopeSlice(
+                self._point(s["ends"]), s["inclination"], self._value(s["length"], "length"),
+                self._value(s["normal"], "force_per_length"),
+                self._value(s["pore"], "force_per_length"),
+                self._value(s["shear"], "force_per_length"),
+                line(s.get("side_normal")), line(s.get("side_shear")),
+                None if level is None else self._value(level, "length")))
+        return found
+
+
+def _displacements(view: _View[Any],
+                   found: Sequence[ResultSlope_displacement]) -> list[SlopeDisplacement]:
+    return [SlopeDisplacement(d["record"], view._value(d["displacement"], "length"),
+                              view._value(d["peak_velocity"], "length"), d["reversed"])
+            for d in found]
+
+
+class Slope(_View[ResultSlope]):
+    """Talud de slopes."""
+
+    __slots__ = ()
+
+    @property
+    def slope(self) -> str:
+        return self.data["slope"]
+
+    @property
+    def solutions(self) -> list[SlopeSolution]:
+        """Por estados, luego superficies, luego métodos."""
+        return [SlopeSolution(s, self._scale) for s in self.data["solutions"]]
+
+    @property
+    def lowest(self) -> list[SlopeLowest]:
+        """Menor factor de cada método que tiene alguno."""
+        return [SlopeLowest(f["method"], f["state"], f["kind"], f["factor"], f.get("surface"))
+                for f in self.data["lowest"]]
+
+
+class InfiniteSlope(_View[ResultInfinite_slope]):
+    """Talud largo que desliza sobre un plano paralelo a su cara."""
+
+    __slots__ = ()
+
+    @property
+    def slope(self) -> str:
+        return self.data["slope"]
+
+    @property
+    def factor(self) -> float:
+        return self.data["factor"]
+
+    @property
+    def critical_coefficient(self) -> float:
+        """Negativo si falla sin sismo."""
+        return self.data["critical_coefficient"]
+
+    @property
+    def displacements(self) -> list[SlopeDisplacement]:
+        return _displacements(self, self.data.get("displacements", []))
+
+
+@dataclass(frozen=True)
+class LiquefactionLayer:
+    """Capa en un sismo con una correlación. Solo state sand tiene resistance y factor.
+
+    normalized y clean_sand conservan las unidades de la correlación: golpes, punta sobre
+    100 kPa o m/s. shear_strain: None si la relación no da límite."""
+
+    layer: str
+    state: Literal["sand", "too_dense", "clay", "above_water", "excluded"]
+    depth: float | None = None
+    total_stress: float | None = None
+    effective_stress: float | None = None
+    reduction: float | None = None
+    stress_ratio: float | None = None
+    normalized: float | None = None
+    clean_sand: float | None = None
+    magnitude_factor: float | None = None
+    overburden_factor: float | None = None
+    resistance: float | None = None
+    factor: float | None = None
+    shear_strain: float | None = None
+    volume_strain: float | None = None
+
+
+@dataclass(frozen=True)
+class LiquefactionLowest:
+    """Menor factor de una correlación."""
+
+    correlation: str
+    earthquake: str
+    layer: str
+    factor: float
+
+
+class LiquefactionResult(_View[ResultLiquefaction_result]):
+    """Perfil en un sismo con una correlación."""
+
+    __slots__ = ()
+
+    @property
+    def earthquake(self) -> str:
+        return self.data["earthquake"]
+
+    @property
+    def correlation(self) -> str:
+        return self.data["correlation"]
+
+    @property
+    def layers(self) -> list[LiquefactionLayer]:
+        found = []
+        for layer in self.data["layers"]:
+            values: dict[str, Any] = dict(layer)
+            for key, unit in _LIQUEFACTION_UNITS:
+                if key in values:
+                    values[key] = self._value(values[key], unit)
+            found.append(LiquefactionLayer(**values))
+        return found
+
+    @property
+    def potential_index(self) -> float:
+        """Índice de Iwasaki, de 0 a 100."""
+        return self.data["potential_index"]
+
+    @property
+    def settlement(self) -> float:
+        """Asiento al drenar la presión de poros."""
+        return self._value(self.data["settlement"], "length")
+
+
+_LIQUEFACTION_UNITS: tuple[tuple[str, Quantity], ...] = (
+    ("depth", "length"), ("total_stress", "stress"), ("effective_stress", "stress"))
+
+
+class LiquefactionProfile(_View[ResultLiquefaction_profile]):
+    """Perfil de liquefaction."""
+
+    __slots__ = ()
+
+    @property
+    def profile(self) -> str:
+        return self.data["profile"]
+
+    @property
+    def results(self) -> list[LiquefactionResult]:
+        """Por sismos y luego por correlaciones."""
+        return [LiquefactionResult(r, self._scale) for r in self.data["results"]]
+
+    @property
+    def lowest(self) -> list[LiquefactionLowest]:
+        return [LiquefactionLowest(f["correlation"], f["earthquake"], f["layer"], f["factor"])
+                for f in self.data["lowest"]]
+
+
+@dataclass(frozen=True)
+class WallSection:
+    """Fuerzas de una pantalla por metro, justo debajo de un apoyo. shear: positivo hacia la
+    excavación. moment: positivo con tracción en el lado del terreno."""
+
+    depth: float
+    shear: float
+    moment: float
+
+
+@dataclass(frozen=True)
+class WallPressure:
+    """Presión neta entre dos profundidades, lineal, positiva hacia la excavación."""
+
+    top: float
+    bottom: float
+    at_top: float
+    at_bottom: float
+
+
+@dataclass(frozen=True)
+class WallPoint:
+    """Punto de una pantalla por fases, por metro. deflection: hacia la excavación."""
+
+    depth: float
+    deflection: float
+    shear: float
+    moment: float
+
+
+@dataclass(frozen=True)
+class SoilPressures:
+    """Presión del suelo a los dos lados, efectiva donde drena."""
+
+    depth: float
+    behind: float
+    front: float
+
+
+@dataclass(frozen=True)
+class SheetWallGoverning:
+    """Mayores valores de un método entre los estados, cada uno con el suyo."""
+
+    method: str
+    embedment: float
+    embedment_state: str
+    moment: float
+    moment_state: str
+    shear: float
+    shear_state: str
+    support_force: float | None = None
+    support_state: str | None = None
+
+
+@dataclass(frozen=True)
+class SupportPeak:
+    """Mayor fuerza de un puntal o anclaje entre las fases. utilization: None sin strength."""
+
+    support: str
+    stage: str
+    force: float
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class SheetWallPeaks:
+    """Mayores valores entre las fases, cada uno con su fase y su profundidad.
+
+    passive_used: fuerza del suelo de delante sobre su límite pasivo; sin margen vale casi 1."""
+
+    deflection: float
+    deflection_stage: str
+    deflection_depth: float
+    moment: float
+    moment_stage: str
+    moment_depth: float
+    shear: float
+    shear_stage: str
+    shear_depth: float
+    passive_used: float
+    passive_stage: str
+    supports: tuple[SupportPeak, ...]
+
+
+class _WallView(_View[_D]):
+    __slots__ = ()
+
+    def _length(self, value: float) -> float:
+        return self._value(value, "length")
+
+    def _line(self, value: float) -> float:
+        return self._value(value, "force_per_length")
+
+    def _section(self, s: ResultWall_section) -> WallSection:
+        # Un momento por metro es una fuerza.
+        return WallSection(self._length(s["depth"]), self._line(s["shear"]),
+                           self._value(s["moment"], "force"))
+
+
+class SheetWallEquilibrium(_WallView[ResultSheet_wall_equilibrium]):
+    """La pantalla más corta que equilibra un estado, por metro. Sin equilibrio, todo es None y
+    reason dice por qué."""
+
+    __slots__ = ()
+
+    @property
+    def state(self) -> str:
+        return self.data["state"]
+
+    @property
+    def method(self) -> str:
+        return self.data["method"]
+
+    @property
+    def reason(self) -> str | None:
+        return self.data.get("reason")
+
+    @property
+    def toe(self) -> float | None:
+        """Profundidad de la punta desde la cabeza."""
+        found = self.data.get("toe")
+        return None if found is None else self._length(found)
+
+    @property
+    def embedment(self) -> float | None:
+        """Bajo el fondo de la excavación."""
+        found = self.data.get("embedment")
+        return None if found is None else self._length(found)
+
+    @property
+    def support_force(self) -> float | None:
+        found = self.data.get("support_force")
+        return None if found is None else self._line(found)
+
+    @property
+    def toe_force(self) -> float | None:
+        """La que representa al terreno bajo la punta."""
+        found = self.data.get("toe_force")
+        return None if found is None else self._line(found)
+
+    @property
+    def largest_moment(self) -> WallSection | None:
+        found = self.data.get("largest_moment")
+        return None if found is None else self._section(found)
+
+    @property
+    def largest_shear(self) -> WallSection | None:
+        found = self.data.get("largest_shear")
+        return None if found is None else self._section(found)
+
+    @property
+    def stations(self) -> list[WallSection]:
+        return [self._section(s) for s in self.data.get("stations", [])]
+
+    @property
+    def pressure(self) -> list[WallPressure]:
+        return [WallPressure(self._length(p["top"]), self._length(p["bottom"]),
+                             self._value(p["at_top"], "stress"),
+                             self._value(p["at_bottom"], "stress"))
+                for p in self.data.get("pressure", [])]
+
+
+class SheetWallStage(_WallView[ResultSheet_wall_stage]):
+    """Final de una fase de excavación."""
+
+    __slots__ = ()
+
+    @property
+    def stage(self) -> str:
+        return self.data["stage"]
+
+    @property
+    def points(self) -> list[WallPoint]:
+        """De la cabeza a la punta."""
+        return [WallPoint(self._length(p["depth"]), self._length(p["deflection"]),
+                          self._line(p["shear"]), self._value(p["moment"], "force"))
+                for p in self.data["points"]]
+
+    @property
+    def supports(self) -> dict[str, float]:
+        """Fuerza de cada puntal o anclaje colocado, por metro."""
+        return {s["support"]: self._line(s["force"]) for s in self.data["supports"]}
+
+    @property
+    def passive_used(self) -> float:
+        return self.data["passive_used"]
+
+    @property
+    def soil(self) -> list[SoilPressures]:
+        """Solo con soil_pressures."""
+        return [SoilPressures(self._length(s["depth"]), self._value(s["behind"], "stress"),
+                              self._value(s["front"], "stress"))
+                for s in self.data.get("soil", [])]
+
+
+class SheetWall(_WallView[ResultSheet_wall]):
+    """Pantalla de sheetWalls, por metro. reason: por qué el terreno no sostiene las fases."""
+
+    __slots__ = ()
+
+    @property
+    def wall(self) -> str:
+        return self.data["wall"]
+
+    @property
+    def equilibrium(self) -> list[SheetWallEquilibrium]:
+        """Por estados y luego por métodos."""
+        return [SheetWallEquilibrium(e, self._scale) for e in self.data.get("equilibrium", [])]
+
+    @property
+    def governing(self) -> list[SheetWallGoverning]:
+        found = []
+        for g in self.data.get("governing", []):
+            force = g.get("support_force")
+            found.append(SheetWallGoverning(
+                g["method"], self._length(g["embedment"]), g["embedment_state"],
+                self._value(g["moment"], "force"), g["moment_state"], self._line(g["shear"]),
+                g["shear_state"], None if force is None else self._line(force),
+                g.get("support_state")))
+        return found
+
+    @property
+    def stages(self) -> list[SheetWallStage]:
+        return [SheetWallStage(s, self._scale) for s in self.data.get("stages", [])]
+
+    @property
+    def peaks(self) -> SheetWallPeaks | None:
+        """Mayores valores entre las fases."""
+        p = self.data.get("peaks")
+        if p is None:
+            return None
+        return SheetWallPeaks(
+            self._length(p["deflection"]), p["deflection_stage"],
+            self._length(p["deflection_depth"]), self._value(p["moment"], "force"),
+            p["moment_stage"], self._length(p["moment_depth"]), self._line(p["shear"]),
+            p["shear_stage"], self._length(p["shear_depth"]), p["passive_used"],
+            p["passive_stage"],
+            tuple(SupportPeak(s["support"], s["stage"], self._line(s["force"]),
+                              s.get("utilization")) for s in p["supports"]))
+
+    @property
+    def reason(self) -> str | None:
+        return self.data.get("reason")
+
+
+@dataclass(frozen=True)
+class ExcavationBottom:
+    """Factores del fondo de una excavación en arcilla. terzaghi: None si el terreno de al lado se
+    sostiene solo."""
+
+    bottom: str
+    bearing_factor: float
+    bjerrum_eide: float
+    terzaghi: float | None = None
+
+
+@dataclass(frozen=True)
+class ExcavationPiping:
+    """Factores frente al agua que sube: gradiente de salida y prisma de Terzaghi."""
+
+    piping: str
+    exit_factor: float
+    prism_factor: float
+
+
+@dataclass(frozen=True)
+class AnchorLength:
+    """Longitud libre mínima de un anclaje, sin margen."""
+
+    anchor: str
+    free_length: float
+
+
+@dataclass(frozen=True)
+class SiteLayer:
+    """Máximos de una capa: deformación y tensión en su centro y aceleración arriba, con el módulo
+    y el amortiguamiento que les corresponden."""
+
+    layer: str
+    strain: float
+    stress: float
+    modulus: float
+    damping: float
+    acceleration: float
+
+
+class SiteMotion(_View[ResultSite_motion]):
+    """Columna con un registro. Sin respuesta, todo es None y reason dice por qué."""
+
+    __slots__ = ()
+
+    @property
+    def record(self) -> str:
+        return self.data["record"]
+
+    @property
+    def reason(self) -> str | None:
+        return self.data.get("reason")
+
+    @property
+    def surface_acceleration(self) -> float | None:
+        """Mayor aceleración de la superficie."""
+        found = self.data.get("surface_acceleration")
+        return None if found is None else self._value(found, "acceleration")
+
+    @property
+    def rock_acceleration(self) -> float | None:
+        """La mayor en lo alto de la roca, bajo el suelo."""
+        found = self.data.get("rock_acceleration")
+        return None if found is None else self._value(found, "acceleration")
+
+    @property
+    def layers(self) -> list[SiteLayer]:
+        return [SiteLayer(s["layer"], s["strain"], self._value(s["stress"], "stress"),
+                          self._value(s["modulus"], "stress"), s["damping"],
+                          self._value(s["acceleration"], "acceleration"))
+                for s in self.data.get("layers", [])]
+
+    @property
+    def amplification(self) -> list[float]:
+        """De la superficie sobre el registro, una por frecuencia pedida."""
+        return list(self.data.get("amplification", []))
+
+    @property
+    def accelerations(self) -> list[float]:
+        """De la superficie, con el paso del registro; solo con histories."""
+        return [self._value(a, "acceleration") for a in self.data.get("accelerations", [])]
+
+
+class SiteColumn(_View[ResultSite_column]):
+    """Columna de siteResponse."""
+
+    __slots__ = ()
+
+    @property
+    def column(self) -> str:
+        return self.data["column"]
+
+    @property
+    def records(self) -> list[SiteMotion]:
+        return [SiteMotion(r, self._scale) for r in self.data["records"]]
+
+    @property
+    def largest(self) -> tuple[str, float] | None:
+        """Registro que más sacude la superficie, y su aceleración."""
+        found = self.data.get("largest")
+        if found is None:
+            return None
+        return found["record"], self._value(found["surface_acceleration"], "acceleration")
 
 
 class ConcreteTruss(_View[ResultConcrete_truss]):

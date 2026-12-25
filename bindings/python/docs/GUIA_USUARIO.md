@@ -127,6 +127,10 @@ La consulta local durante esta tarea informa:
 | `gravityDams` | **Experimental** |
 | `masonry` | **Experimental** |
 | `steelMembers` | **Experimental** |
+| `slopes` | **Experimental** |
+| `liquefaction` | **Experimental** |
+| `sheetWalls` | **Experimental** |
+| `siteResponse` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

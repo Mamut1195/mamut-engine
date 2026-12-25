@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 22] = [
+    let factories: [MethodFactory<EngineMethod>; 26] = [
         linear_static,
         combinations,
         pdelta,
@@ -89,6 +89,10 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         gravity_dams,
         masonry,
         steel_members,
+        slopes,
+        liquefaction,
+        sheet_walls,
+        site_response,
         buckling,
     ];
     for factory in factories {
@@ -494,6 +498,54 @@ fn steel_members(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/steel-members.json",
         "provenance/ENG-STL-001.md · Pandeo de barras, plastificación y curvas de resistencia",
         "provenance/ENG-STL-001.md",
+    )
+}
+fn slopes(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "slopes",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::slopes::execute),
+        run::slopes::budget,
+        "crates/engine-api/fixtures/input/valid/slopes.json",
+        "provenance/ENG-GEO-018.md · Apartado 1, equilibrio límite de taludes",
+        "provenance/ENG-GEO-018.md",
+    )
+}
+fn liquefaction(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "liquefaction",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::liquefaction::execute),
+        run::liquefaction::budget,
+        "crates/engine-api/fixtures/input/valid/liquefaction.json",
+        "provenance/ENG-GEO-018.md · Apartado 2, procedimiento simplificado de licuefacción",
+        "provenance/ENG-GEO-018.md",
+    )
+}
+fn sheet_walls(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "sheetWalls",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::sheet_walls::execute),
+        run::sheet_walls::budget,
+        "crates/engine-api/fixtures/input/valid/sheet-walls.json",
+        "provenance/ENG-GEO-018.md · Apartado 3, pantallas por equilibrio límite y sobre muelles",
+        "provenance/ENG-GEO-018.md",
+    )
+}
+fn site_response(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "siteResponse",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::site_response::execute),
+        run::site_response::budget,
+        "crates/engine-api/fixtures/input/valid/site-response.json",
+        "provenance/ENG-GEO-018.md · Apartado 4, método lineal equivalente",
+        "provenance/ENG-GEO-018.md",
     )
 }
 fn buckling(_: &NumericParameters) -> Result<EngineMethod, String> {

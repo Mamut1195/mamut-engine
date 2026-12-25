@@ -1,0 +1,148 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "liquefaction",
+      "options": {
+        "earthquakes": [
+          {
+            "id": "design",
+            "acceleration": 0.25,
+            "magnitude": 7
+          },
+          {
+            "id": "frequent",
+            "acceleration": 0.1,
+            "magnitude": 6
+          }
+        ],
+        "profiles": [
+          {
+            "id": "borehole",
+            "correlations": [
+              "youd_spt",
+              "boulanger_idriss_spt",
+              "andrus_stokoe"
+            ],
+            "overburden_exponent": 0.75,
+            "ground": {
+              "water_depth": 1.5,
+              "water_unit_weight": 9810,
+              "layers": [
+                {
+                  "thickness": 3,
+                  "unit_weight": 17000,
+                  "saturated_unit_weight": 18500
+                },
+                {
+                  "thickness": 12,
+                  "unit_weight": 18000,
+                  "saturated_unit_weight": 19500
+                }
+              ]
+            },
+            "layers": [
+              {
+                "id": "crust",
+                "top": 0,
+                "bottom": 1.5
+              },
+              {
+                "id": "loose",
+                "top": 1.5,
+                "bottom": 5,
+                "blows": 7,
+                "fines": 0.08,
+                "velocity": 135,
+                "cementation": 1
+              },
+              {
+                "id": "silt",
+                "top": 5,
+                "bottom": 6.5,
+                "excluded": true
+              },
+              {
+                "id": "medium",
+                "top": 6.5,
+                "bottom": 10,
+                "depth": 8,
+                "blows": 15,
+                "fines": 0.2,
+                "velocity": 180,
+                "cementation": 1,
+                "overburden_exponent": 0.7
+              },
+              {
+                "id": "dense",
+                "top": 10,
+                "bottom": 15,
+                "blows": 42,
+                "fines": 0.05,
+                "velocity": 290,
+                "cementation": 1,
+                "reduction": 0.75
+              }
+            ]
+          },
+          {
+            "id": "sounding",
+            "correlations": [
+              "youd_cpt",
+              "boulanger_idriss_cpt"
+            ],
+            "overburden_exponent": 0.8,
+            "magnitude_scaling": "andrus_stokoe",
+            "layers": [
+              {
+                "id": "a",
+                "top": 2,
+                "bottom": 4,
+                "total_stress": 54000,
+                "effective_stress": 39000,
+                "tip": 4200000,
+                "sleeve": 21000,
+                "fines": 0.05
+              },
+              {
+                "id": "b",
+                "top": 4,
+                "bottom": 7,
+                "total_stress": 100000,
+                "effective_stress": 60000,
+                "tip": 7500000,
+                "sleeve": 45000,
+                "fines": 0.1
+              },
+              {
+                "id": "c",
+                "top": 7,
+                "bottom": 8,
+                "total_stress": 138000,
+                "effective_stress": 78000,
+                "tip": 800000,
+                "sleeve": 40000,
+                "fines": 0.9
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

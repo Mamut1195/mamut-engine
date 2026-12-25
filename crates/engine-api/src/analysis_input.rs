@@ -61,6 +61,22 @@ pub(crate) enum Analysis {
     SteelMembers {
         options: Object<crate::steel_members::Options>,
     },
+    #[serde(rename = "slopes")]
+    Slopes {
+        options: Object<crate::slopes::Options>,
+    },
+    #[serde(rename = "liquefaction")]
+    Liquefaction {
+        options: Object<crate::liquefaction::Options>,
+    },
+    #[serde(rename = "sheetWalls")]
+    SheetWalls {
+        options: Object<crate::sheet_walls::Options>,
+    },
+    #[serde(rename = "siteResponse")]
+    SiteResponse {
+        options: Object<crate::site_response::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -92,6 +108,10 @@ impl Analysis {
             Self::GravityDams { .. } => "gravityDams",
             Self::Masonry { .. } => "masonry",
             Self::SteelMembers { .. } => "steelMembers",
+            Self::Slopes { .. } => "slopes",
+            Self::Liquefaction { .. } => "liquefaction",
+            Self::SheetWalls { .. } => "sheetWalls",
+            Self::SiteResponse { .. } => "siteResponse",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

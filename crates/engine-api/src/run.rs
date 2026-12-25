@@ -10,6 +10,7 @@ mod divide;
 mod foundations;
 pub(crate) mod geo;
 pub(crate) mod gravity_dams;
+pub(crate) mod liquefaction;
 pub(crate) mod masonry;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
@@ -19,7 +20,10 @@ pub(crate) mod pushover;
 pub(crate) mod retaining_walls;
 mod scale;
 pub(crate) mod seismic;
+pub(crate) mod sheet_walls;
 pub(crate) mod silos;
+pub(crate) mod site_response;
+pub(crate) mod slopes;
 mod spectrum_combinations;
 pub(crate) mod static_linear;
 mod static_state;
@@ -256,6 +260,14 @@ pub fn run_parsed(
                 object.remove("masonry");
                 object.remove("steel_profiles");
                 object.remove("steel_members");
+                object.remove("slopes");
+                object.remove("infinite_slopes");
+                object.remove("liquefaction");
+                object.remove("sheet_walls");
+                object.remove("excavation_bottoms");
+                object.remove("excavation_piping");
+                object.remove("anchor_lengths");
+                object.remove("site_response");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -887,6 +899,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-PATH-STOPPED" => Some("A case of cableNetwork ends before the last factor, displacement, or step asked for, because no equilibrium was found with smaller steps. The points up to there are valid, and stopped says why. Near a limit point, use the control by arc_length, which passes it; with it, use a smaller step."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
         "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, or a truss has forces out of its plane or torsion without a section, so the engine does not compare them. unresisted of concrete_members, outside of concrete_trusses, and shear of concrete_slabs and concrete_footings have the values. Give the web, or in shear.plain what the section resists without stirrups, or the section of the truss."),
+        "API-W-GROUND-SOLUTION" => Some("A method of the ground has a result that is missing or that should not be trusted. In slopes, doubts lists the forces that the ground cannot give: tension at the base or between slices, a line of thrust outside the mass, or a base too steep at the toe; add a crack at the upper end, or change the surface or the method. reason says why a slope has no factor, a wall no equilibrium, or a column no response."),
         "API-W-UNCHECKED-WALL" => Some("A wall of retainingWalls has something that the engine does not compare, because its input does not ask for it or lacks what resists it: sliding or bearing in its soil, a part of its concrete, a section, or shear along z in a section. The message lists what is left out. Give the data, or check it apart."),
         "API-W-PASSIVE-FRICTION" => Some("The passive pressure in front of a wall comes from coulomb with a wall_friction above a third of the friction angle. Its flat wedge then resists more than the ground does, on the unsafe side. Lower wall_friction, or give in coefficients the value of a method with curved surfaces."),
         _ => None,
@@ -1100,6 +1113,17 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     if let Err(error) = crate::steel_members::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
+    }
+    for validate in [
+        crate::slopes::validate,
+        crate::liquefaction::validate,
+        crate::sheet_walls::validate,
+        crate::site_response::validate,
+    ] {
+        if let Err(error) = validate(e) {
+            append_extension_error(&mut diagnostics, error);
+            return diagnostics;
+        }
     }
     if let Err(error) = crate::foundations::validate(e) {
         append_extension_error(&mut diagnostics, error);

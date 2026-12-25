@@ -449,6 +449,17 @@ impl Execution {
             && self.shells.is_empty())
     }
 
+    /// Error of a method that needs no structure when there is one.
+    pub fn without_structure(&self, method: &str) -> engine_core::EResult<()> {
+        if self.has_structure() {
+            return Err(engine_core::EngineError::new(
+                "ENG-E-0010",
+                format!("{method} requires an empty structural model, cases, and combinations."),
+            ));
+        }
+        Ok(())
+    }
+
     /// Parts of every frame member in the system that the analysis solves.
     pub fn member_parts(&self) -> usize {
         self.analyses.first().map_or(1, Analysis::member_parts)

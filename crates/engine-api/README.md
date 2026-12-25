@@ -108,6 +108,11 @@ desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, s
 con fuerzas dadas, sin modelo. Escribe `steel_profiles` y `steel_members`. `steel_design`, en la raíz,
 lo hace con las barras y las fuerzas de una estructura; véase
 [ENG-STL-001](../../provenance/ENG-STL-001.md).
+`slopes`, `liquefaction`, `sheetWalls` y `siteResponse` son `Experimental` y tampoco llevan modelo.
+Cada uno compara varios métodos o correlaciones en varios estados, sismos o registros. Escriben
+`slopes` e `infinite_slopes`; `liquefaction`; `sheet_walls`, `excavation_bottoms`,
+`excavation_piping` y `anchor_lengths`; y `site_response`. Un método sin solución no detiene a los
+demás: su resultado lleva `reason`. Véase [ENG-GEO-018](../../provenance/ENG-GEO-018.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga
@@ -405,6 +410,8 @@ warning y salida 1, y no cambian los resultados:
 - `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión
   sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor, y en las
   losas, `shear`.
+- `API-W-GROUND-SOLUTION`: en `slopes`, `sheetWalls` o `siteResponse`, algún resultado falta, y
+  `reason` dice por qué, o no es de fiar, y `doubts` dice qué fuerzas no puede dar el terreno.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un

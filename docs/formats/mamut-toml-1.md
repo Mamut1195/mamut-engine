@@ -192,6 +192,10 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | gravity_dams | [analysis], gravityDams | R | Se aplana options; dams obligatorio. Los campos de gravity_dams, con los nombres y el anidamiento de JSON: [[analysis.dams]] con [[analysis.dams.sections]], [[analysis.dams.loadings]] y [[analysis.dams.combinations]]. |
 | masonry_options | [analysis], masonry | R | Se aplana options; al menos una lista de muros o edificios. Los campos de masonry_options, con los nombres y el anidamiento de JSON: [[analysis.masonries]], [[analysis.buildings]] con [[analysis.buildings.stories]] y [[analysis.buildings.cases]], las demás listas igual, y [analysis.concrete_design]. |
 | steel_members | [analysis], steelMembers | R | Se aplana options; profiles obligatorio. Los campos de steel_members, con los nombres y el anidamiento de JSON: [[analysis.profiles]] y, opcionales, [[analysis.steels]], [[analysis.rules]] y [[analysis.members]] con [[analysis.members.loads]]. |
+| slopes_options | [analysis], slopes | R | Se aplana options; slopes, infinite_slopes o las dos, con los nombres y el anidamiento de JSON: [[analysis.soils]], [[analysis.slopes]] con [[analysis.slopes.regions]] y [[analysis.slopes.states]], [[analysis.infinite_slopes]] y [[analysis.records]]. |
+| liquefaction_options | [analysis], liquefaction | R | Se aplana options; earthquakes y profiles obligatorios: [[analysis.earthquakes]] y [[analysis.profiles]] con [[analysis.profiles.layers]]. |
+| sheet_walls_options | [analysis], sheetWalls | R | Se aplana options; al menos una de [[analysis.walls]], [[analysis.bottoms]], [[analysis.piping]] y [[analysis.anchors]]. Las fases van en [[analysis.walls.staged.stages]]. |
+| site_response_options | [analysis], siteResponse | R | Se aplana options; [[analysis.columns]] con [[analysis.columns.layers]] y [[analysis.records]] obligatorios; [[analysis.curves]], opcional. |
 | foundations | [foundations] | R | Tabla de la raíz, opcional, junto a un análisis de estructura en el espacio. Los campos de foundations, con los nombres y el anidamiento de JSON: [[foundations.footings]] y, opcionales, [[foundations.soils]], [[foundations.straps]], [[foundations.weight_factors]], resistance_factors y [foundations.settlement] con [[foundations.settlement.layers]]. |
 | concrete_design | [concrete_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de concrete_sections_options y al menos uno de members, walls, trusses, slabs, footings o straps; sin members ni walls, concretes y sections son opcionales; con los nombres y el anidamiento de JSON: [[concrete_design.members]], [[concrete_design.walls]], [[concrete_design.trusses]], [[concrete_design.slabs]], [[concrete_design.footings]], [[concrete_design.straps]] y, opcionales, [[concrete_design.deflections]], [[concrete_design.capacity_shears]] y [[concrete_design.joints]]. |
 | steel_design | [steel_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de steel_design, con los nombres y el anidamiento de JSON: [[steel_design.profiles]], [[steel_design.steels]], [[steel_design.rules]] y [[steel_design.members]], los cuatro obligatorios. |
@@ -299,10 +303,14 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | gravityDams | method, dams | dams*. |
 | masonry | method, masonries, piers, perforated_walls, buildings, infills, arches, panels, slender_walls, facades, concrete_design | Una lista, sin contar masonries. |
 | steelMembers | method, profiles, steels, rules, members | profiles*. |
+| slopes | method, soils, slopes, infinite_slopes, records, gravity | slopes o infinite_slopes. |
+| liquefaction | method, earthquakes, profiles | earthquakes*, profiles*. |
+| sheetWalls | method, walls, bottoms, piping, anchors | una de las cuatro listas. |
+| siteResponse | method, curves, columns, records, tolerance, max_iterations, frequencies, histories | columns*, records*. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -364,10 +372,10 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry y steelMembers, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls y siteResponse, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry y steelMembers, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls y siteResponse, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

@@ -1212,6 +1212,29 @@ fn analysis_branch_rules_stay_closed() {
         cause("[options]\nallow_experimental = true\n[[nodes]]\nid = 1\nx = 0\ny = 0\nz = 0\ndim = \"D2\"\ndofs = [\"Ux\"]\n[analysis]\nmethod = \"connections\"\n"),
         "An analysis of connections requires an empty structural model."
     );
+    for (method, fields) in [
+        ("slopes", ""),
+        ("liquefaction", "earthquakes = []\nprofiles = []\n"),
+        ("sheetWalls", ""),
+        ("siteResponse", "columns = []\nrecords = []\n"),
+    ] {
+        let ground = |more: &str, own: &str| {
+            cause(&format!(
+                "[options]\nallow_experimental = true\n{more}[analysis]\nmethod = \"{method}\"\n{fields}{own}"
+            ))
+        };
+        assert_eq!(
+            ground(
+                "[[nodes]]\nid = 1\nx = 0\ny = 0\nz = 0\ndim = \"D2\"\ndofs = [\"Ux\"]\n",
+                ""
+            ),
+            "A geotechnical analysis requires an empty structural model."
+        );
+        assert_eq!(
+            ground("", "walks = []\n"),
+            "The document contains an unknown key."
+        );
+    }
     let two = r#"{"schema":"engine-input/1","units":"SI","options":{},"model":{"axes":"Z-up","nodes":[],"members":[],"sections":[],"laws":[],"supports":[],"masses":[]},"cases":[],"combinations":[],"analyses":[{"method":"linearStatic"},{"method":"linearStatic"}]}"#;
     assert_eq!(
         json_to_toml(two).unwrap_err().cause,
@@ -1250,6 +1273,10 @@ fn published_analysis_fixtures_keep_their_branch() {
         "masonry.json",
         "steel-members.json",
         "steel-design.json",
+        "slopes.json",
+        "liquefaction.json",
+        "sheet-walls.json",
+        "site-response.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

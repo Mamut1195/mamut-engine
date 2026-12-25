@@ -188,6 +188,14 @@ The curves, limits, and factors are those of your rules
 does it for the members of a structure, in every station and combination that you name
 ([example](crates/engine-api/fixtures/input/valid/steel-design.json)).
 
+**Ground without a structure.** Each of these methods compares several procedures in one run:
+`slopes`, the stability of slopes by limit equilibrium, with the search of the critical circle
+([example](crates/engine-api/fixtures/input/valid/slopes.json)); `liquefaction`, from SPT, CPT, or
+shear wave velocity ([example](crates/engine-api/fixtures/input/valid/liquefaction.json));
+`sheetWalls`, embedded walls by limit equilibrium and on springs by stages
+([example](crates/engine-api/fixtures/input/valid/sheet-walls.json)); and `siteResponse`, layers of
+soil shaken from the rock ([example](crates/engine-api/fixtures/input/valid/site-response.json)).
+
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
 one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars

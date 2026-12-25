@@ -51,6 +51,7 @@ for (const required of [
   'tanks', 'silos', 'gravity-dams',
   'masonry',
   'steel-members', 'steel-design',
+  'slopes', 'liquefaction', 'sheet-walls', 'site-response',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

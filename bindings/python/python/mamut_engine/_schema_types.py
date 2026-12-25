@@ -368,6 +368,22 @@ class SteelMembersAnalysis(TypedDict):
     method: Literal['steelMembers']
     options: InputSteel_members
 
+class SlopesAnalysis(TypedDict):
+    method: Literal['slopes']
+    options: InputSlopes_options
+
+class LiquefactionAnalysis(TypedDict):
+    method: Literal['liquefaction']
+    options: InputLiquefaction_options
+
+class SheetWallsAnalysis(TypedDict):
+    method: Literal['sheetWalls']
+    options: InputSheet_walls_options
+
+class SiteResponseAnalysis(TypedDict):
+    method: Literal['siteResponse']
+    options: InputSite_response_options
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -3553,6 +3569,461 @@ class InputSteel_design(TypedDict):
     rules: list[InputSteel_rules]
     members: list[InputSteel_group]
 
+class InputMotion_record(TypedDict):
+    """Accelerations at equal steps, m/s² and s."""
+    id: str
+    step: float
+    accelerations: list[float]
+
+class InputSlope_soilRequired(TypedDict):
+    id: str
+    unit_weight: float
+
+class InputSlope_soil(InputSlope_soilRequired, total=False):
+    """Soil of slopes, SI and rad. It takes friction_angle, with cohesion 0 unless given, in
+    effective stresses; or undrained_strength in total stresses, which strength_gradient, Pa/m,
+    increases with the depth below the surface, the top of the region, or the level
+    strength_level. saturated_unit_weight, with the water, is needed when a state has water. The
+    pore pressure is that of the water of each state, unless pore_pressure_ratio gives it as a
+    part of the weight above, or dry leaves it out."""
+    saturated_unit_weight: float
+    cohesion: float
+    friction_angle: float
+    undrained_strength: float
+    strength_gradient: float
+    strength_from: Literal['surface', 'region_top', 'level']
+    strength_level: float
+    pore_pressure_ratio: float
+    dry: bool
+
+class InputSlope_anchor_bond(TypedDict):
+    length: float
+    resistance: float
+
+class InputSlope_anchorRequired(TypedDict):
+    id: str
+    head: list[float]
+    end: list[float]
+    force: float
+    action: Literal['active', 'passive']
+
+class InputSlope_anchor(InputSlope_anchorRequired, total=False):
+    """Anchor or nail from head to end, m. force is that of one over their spacing, N/m. active
+    applies all of it, and passive divides it by the factor of safety, like the soil. bond limits
+    it to resistance, N/m per metre of slope, along what lies beyond the slip surface of its last
+    length."""
+    bond: InputSlope_anchor_bond
+
+class InputSlope_state_waterRequired(TypedDict):
+    line: list[list[float]]
+    unit_weight: float
+
+class InputSlope_state_water(InputSlope_state_waterRequired, total=False):
+    pressure: Literal['piezometric', 'parallel_flow']
+
+InputSlope_state_surcharges = TypedDict("InputSlope_state_surcharges", {
+    "from": "float",
+    "to": "float",
+    "pressure": "float",
+})
+
+class InputSlope_state_crackRequired(TypedDict):
+    depth: float
+
+class InputSlope_state_crack(InputSlope_state_crackRequired, total=False):
+    water_height: float
+    water_unit_weight: float
+
+class InputSlope_state_seismicRequired(TypedDict):
+    horizontal: float
+
+class InputSlope_state_seismic(InputSlope_state_seismicRequired, total=False):
+    vertical: float
+
+class InputSlope_stateRequired(TypedDict):
+    id: str
+
+class InputSlope_state(InputSlope_stateRequired, total=False):
+    """What acts on a slope besides its weight. The water line goes from side to side of the ground,
+    above it where water stands; piezometric, unless given, takes the vertical depth below it.
+    surcharges are vertical, Pa, between two x. The crack ends the slip surface uphill, where the
+    ground is as deep as it. seismic has the coefficients of the weight; vertical is positive when
+    it lightens the soil."""
+    water: InputSlope_state_water
+    surcharges: list[InputSlope_state_surcharges]
+    crack: InputSlope_state_crack
+    seismic: InputSlope_state_seismic
+
+class InputSlope_surfaceRequired(TypedDict):
+    id: str
+
+class InputSlope_surface(InputSlope_surfaceRequired, total=False):
+    """Slip surface: center and radius of a circle, or the points of a polyline from ground to ground
+    by increasing or decreasing x. With points, fellenius and bishop need the axis of their
+    moments. refine also moves a polyline to a lower factor, with the other methods."""
+    center: list[float]
+    radius: float
+    points: list[list[float]]
+    axis: list[float]
+    refine: bool
+
+class InputSlope_searchRequired(TypedDict):
+    toe: list[float]
+    crest: list[float]
+
+class InputSlope_search(InputSlope_searchRequired, total=False):
+    """Search of the critical circle among those that leave the ground in these two ranges of x, m.
+    minimum_depth, vertical, leaves out the shallow slides. divisions, 12 unless given, is the
+    finesse of the first grid. refine_vertices also turns the circle into a polyline and moves it
+    to a lower factor, except in fellenius and bishop."""
+    minimum_depth: float
+    divisions: int
+    refine_vertices: int
+
+class InputSlope_regions(TypedDict):
+    soil: str
+    outline: list[list[float]]
+
+class InputSlopeRequired(TypedDict):
+    id: str
+    regions: list[InputSlope_regions]
+    states: list[InputSlope_state]
+    methods: list[Literal['fellenius', 'bishop', 'janbu', 'spencer', 'morgenstern_price']]
+
+class InputSlope(InputSlopeRequired, total=False):
+    """Slope per metre, [x, y] in m with y upward. The regions fill the section without holes or
+    overlaps, down to where no slide goes. Every method solves every state on each of surfaces, on
+    the critical circle of search, or both. side_force is the function of morgenstern_price, [t,
+    f] from t = 0 at the upper end to 1 at the toe; without it, half a sine. slices is 40 unless
+    given. critical_acceleration adds the horizontal coefficient that brings each factor to 1 and,
+    with records, the displacement of Newmark. forces adds those of every slice."""
+    side_force: list[list[float]]
+    anchors: list[InputSlope_anchor]
+    surfaces: list[InputSlope_surface]
+    search: InputSlope_search
+    slices: int
+    critical_acceleration: bool
+    forces: bool
+
+class InputInfinite_slope_seepageRequired(TypedDict):
+    height: float
+    unit_weight: float
+
+class InputInfinite_slope_seepage(InputInfinite_slope_seepageRequired, total=False):
+    flow: float
+
+class InputInfinite_slope_seismicRequired(TypedDict):
+    horizontal: float
+
+class InputInfinite_slope_seismic(InputInfinite_slope_seismicRequired, total=False):
+    vertical: float
+
+class InputInfinite_slopeRequired(TypedDict):
+    id: str
+    inclination: float
+    depth: float
+    unit_weight: float
+    friction_angle: float
+
+class InputInfinite_slope(InputInfinite_slopeRequired, total=False):
+    """Long slope that slides on a plane parallel to its face at a vertical depth, m, rad, Pa, and
+    N/m³. The pore pressure there is pore_pressure, or that of a steady flow whose surface is
+    height above the plane, with flow the angle that it leaves the face with, rad, 0 for a flow
+    parallel to it."""
+    cohesion: float
+    pore_pressure: float
+    seepage: InputInfinite_slope_seepage
+    seismic: InputInfinite_slope_seismic
+
+class InputSlopes_options(TypedDict, total=False):
+    """Experimental. Stability of slopes by limit equilibrium, with every method asked for. The
+    structural model, cases, and combinations must be empty. It needs slopes, infinite_slopes, or
+    both. records give the displacement of Newmark and need gravity, m/s². Nothing is factored."""
+    soils: list[InputSlope_soil]
+    slopes: list[InputSlope]
+    infinite_slopes: list[InputInfinite_slope]
+    records: list[InputMotion_record]
+    gravity: float
+
+class InputLiquefaction_ground_layersRequired(TypedDict):
+    thickness: float
+    unit_weight: float
+
+class InputLiquefaction_ground_layers(InputLiquefaction_ground_layersRequired, total=False):
+    saturated_unit_weight: float
+
+class InputLiquefaction_ground(TypedDict):
+    """Weights that give the vertical stresses, N/m³ and m, from the surface down."""
+    water_depth: float
+    water_unit_weight: float
+    layers: list[InputLiquefaction_ground_layers]
+
+class InputLiquefaction_layerRequired(TypedDict):
+    id: str
+    top: float
+    bottom: float
+
+class InputLiquefaction_layer(InputLiquefaction_layerRequired, total=False):
+    """Layer with one field measurement, at depth, its middle unless given, m. The vertical stresses
+    there, Pa, come from the ground of the profile unless given. blows is N60, without overburden
+    correction; tip and sleeve are the resistances of the cone, Pa; velocity, that of the shear
+    waves, m/s, with cementation, its factor for age, 1 for uncemented soils of the Holocene.
+    fines is a fraction, 0 unless given, which is safe. reduction replaces the stress reduction of
+    the correlation. excluded marks a soil that cannot liquefy, such as a clay."""
+    depth: float
+    total_stress: float
+    effective_stress: float
+    blows: float
+    tip: float
+    sleeve: float
+    velocity: float
+    cementation: float
+    fines: float
+    reduction: float
+    overburden_exponent: float
+    excluded: bool
+
+class InputLiquefaction_profileRequired(TypedDict):
+    id: str
+    layers: list[InputLiquefaction_layer]
+    correlations: list[Literal['youd_spt', 'youd_cpt', 'andrus_stokoe', 'boulanger_idriss_spt', 'boulanger_idriss_cpt']]
+
+class InputLiquefaction_profile(InputLiquefaction_profileRequired, total=False):
+    """Layers from the surface down. Every correlation assesses all of them that are not excluded or
+    above the water of ground, so each one needs its measurement. overburden_exponent, for
+    youd_spt and youd_cpt, is 0.7 to 0.8 for loose sands and 0.6 to 0.7 for dense ones; a layer
+    may have its own. magnitude_scaling is that of Youd and of Andrus and Stokoe under a magnitude
+    of 7.5; idriss, unless given, is the safe end."""
+    ground: InputLiquefaction_ground
+    overburden_exponent: float
+    magnitude_scaling: Literal['idriss', 'andrus_stokoe']
+
+class InputLiquefaction_options_earthquakes(TypedDict):
+    id: str
+    acceleration: float
+    magnitude: float
+
+class InputLiquefaction_options(TypedDict):
+    """Experimental. Liquefaction of level ground by the simplified procedure of Seed and Idriss, for
+    every earthquake and correlation. acceleration is the peak one at the surface over gravity.
+    The structural model, cases, and combinations must be empty."""
+    earthquakes: list[InputLiquefaction_options_earthquakes]
+    profiles: list[InputLiquefaction_profile]
+
+class InputWall_lawRequired(TypedDict):
+    coefficient: float
+
+class InputWall_law(InputWall_lawRequired, total=False):
+    """Horizontal pressure: coefficient times the vertical stress plus constant, Pa, which is
+    negative for the active pressure of a cohesion."""
+    constant: float
+
+class InputSheet_wall_layerRequired(TypedDict):
+    thickness: float
+    unit_weight: float
+
+class InputSheet_wall_layer(InputSheet_wall_layerRequired, total=False):
+    """Layer of soil from the top of the wall down, SI and rad, the same on both sides.
+    friction_angle and cohesion, or undrained_strength in total stresses, give the pressures of
+    Rankine; active and passive replace them, for example with wall friction.
+    saturated_unit_weight, with the water, is needed when there is water. at_rest, the coefficient
+    before the wall moves, and subgrade, the modulus of subgrade reaction, Pa/m, are for staged."""
+    saturated_unit_weight: float
+    friction_angle: float
+    cohesion: float
+    undrained_strength: float
+    active: InputWall_law
+    passive: InputWall_law
+    at_rest: float
+    subgrade: float
+
+class InputSheet_wall_conditions_pressures(TypedDict):
+    top: float
+    bottom: float
+    at_top: float
+    at_bottom: float
+
+class InputSheet_wall_conditionsRequired(TypedDict):
+    excavation: float
+
+class InputSheet_wall_conditions(InputSheet_wall_conditionsRequired, total=False):
+    """Depths from the top of the wall, m, and uniform loads on the ground behind and in the
+    excavation, Pa. Without its depth there is no water at that side. seepage makes it flow around
+    the toe instead of standing still. pressures are any others toward the excavation, Pa, linear
+    between two depths."""
+    surcharge: float
+    excavation_surcharge: float
+    water_behind: float
+    water_front: float
+    seepage: bool
+    pressures: list[InputSheet_wall_conditions_pressures]
+
+class InputSheet_wall_stateRequired(TypedDict):
+    id: str
+    conditions: InputSheet_wall_conditions
+    passive_factor: float
+
+class InputSheet_wall_state(InputSheet_wall_stateRequired, total=False):
+    """Excavation for limit equilibrium. passive_factor multiplies the passive pressure: 1 gives the
+    wall that is about to fail. support_depth, m, is for free_earth and fixed_earth."""
+    support_depth: float
+
+class InputSheet_wall_supportRequired(TypedDict):
+    id: str
+    depth: float
+    stiffness: float
+
+class InputSheet_wall_support(InputSheet_wall_supportRequired, total=False):
+    """Strut or anchor, horizontal, per metre of wall: N/m² and N/m. Without strength it never
+    yields."""
+    preload: float
+    strength: float
+
+class InputSheet_wall_stageRequired(TypedDict):
+    id: str
+    conditions: InputSheet_wall_conditions
+
+class InputSheet_wall_stage(InputSheet_wall_stageRequired, total=False):
+    """Stage of the work. remove takes away supports of previous stages, and place adds others once
+    it is excavated: during it they only have their preload."""
+    place: list[InputSheet_wall_support]
+    remove: list[str]
+
+class InputSheet_wall_stagedRequired(TypedDict):
+    length: float
+    stiffness: float
+    mesh: float
+    stages: list[InputSheet_wall_stage]
+
+class InputSheet_wall_staged(InputSheet_wall_stagedRequired, total=False):
+    """Elastic wall on springs that yield at the active and passive pressures, stage by stage with
+    memory. stiffness is E·I, N·m²/m, mesh the longest piece of the wall, m, and initial_water the
+    depth of the water before the works, m. soil_pressures adds those of both sides."""
+    initial_water: float
+    soil_pressures: bool
+
+class InputSheet_wallRequired(TypedDict):
+    id: str
+    layers: list[InputSheet_wall_layer]
+
+class InputSheet_wall(InputSheet_wallRequired, total=False):
+    """Embedded wall per metre. methods find by limit equilibrium the least depth of the toe in each
+    of states, and stations is the number of equal parts of the wall where they give the shear and
+    the moment, 20 unless given. staged is the elastic wall by stages. It takes one of them or
+    both."""
+    water_unit_weight: float
+    methods: list[Literal['cantilever', 'cantilever_blum', 'free_earth', 'fixed_earth']]
+    states: list[InputSheet_wall_state]
+    stations: int
+    staged: InputSheet_wall_staged
+
+class InputExcavation_bottomRequired(TypedDict):
+    id: str
+    excavation: float
+    width: float
+    unit_weight: float
+    strength: float
+
+class InputExcavation_bottom(InputExcavation_bottomRequired, total=False):
+    """Bottom of a braced excavation in clay, in total stresses. strength is the undrained one under
+    the bottom, Pa, and side_strength that of the ground beside the excavation, 0 unless given.
+    Without length it is endless. firm_depth is that of a firm layer under the bottom, m."""
+    length: float
+    surcharge: float
+    side_strength: float
+    firm_depth: float
+
+class InputExcavation_piping(TypedDict):
+    """Water that goes up into a wide excavation: head between both sides and depth of the wall under
+    the bottom, m."""
+    id: str
+    head: float
+    embedment: float
+    saturated_unit_weight: float
+    water_unit_weight: float
+
+class InputAnchor_lengthRequired(TypedDict):
+    id: str
+    depth: float
+    wedge_depth: float
+    friction_angle: float
+
+class InputAnchor_length(InputAnchor_lengthRequired, total=False):
+    """Head of an anchor and foot of the wedge that it must cross, depths in m, with the angle of the
+    anchor under the horizontal and that of the soil, rad."""
+    inclination: float
+
+class InputSheet_walls_options(TypedDict, total=False):
+    """Experimental. Embedded walls, cantilever, anchored, or strutted, and the bottom of their
+    excavation. The structural model, cases, and combinations must be empty. It needs at least one
+    of the lists."""
+    walls: list[InputSheet_wall]
+    bottoms: list[InputExcavation_bottom]
+    piping: list[InputExcavation_piping]
+    anchors: list[InputAnchor_length]
+
+class InputSoil_curve(TypedDict):
+    """Points [strain, modulus, damping] by increasing shear strain: the modulus over that of small
+    strain, and all of them as fractions, not percentages."""
+    id: str
+    points: list[list[float]]
+
+class InputSite_layerRequired(TypedDict):
+    id: str
+    thickness: float
+    density: float
+    velocity: float
+
+class InputSite_layer(InputSite_layerRequired, total=False):
+    """Layer of soil with its shear wave velocity at small strain, SI. curve, one of curves, gives
+    its modulus and damping; or damping, as a fraction, one that does not change."""
+    curve: str
+    damping: float
+
+class InputSite_column_rockRequired(TypedDict):
+    kind: Literal['elastic', 'rigid']
+
+class InputSite_column_rock(InputSite_column_rockRequired, total=False):
+    density: float
+    velocity: float
+    damping: float
+
+class InputSite_column(TypedDict):
+    """Layers from the surface down over the rock. An elastic rock needs density and velocity, and
+    its damping is 0 unless given; a rigid one takes none of them."""
+    id: str
+    layers: list[InputSite_layer]
+    rock: InputSite_column_rock
+
+class InputSite_recordRequired(TypedDict):
+    id: str
+    step: float
+    accelerations: list[float]
+    place: Literal['outcrop', 'within']
+    strain_ratio: float
+
+class InputSite_record(InputSite_recordRequired, total=False):
+    """Accelerations of the rock at equal steps, m/s² and s, times factor, 1 unless given. outcrop is
+    on rock at the surface and within at the top of the rock under the soil. strain_ratio is the
+    strain that enters the curves over the largest one, often 0.65 or (M - 1)/10."""
+    factor: float
+
+class InputSite_response_optionsRequired(TypedDict):
+    columns: list[InputSite_column]
+    records: list[InputSite_record]
+
+class InputSite_response_options(InputSite_response_optionsRequired, total=False):
+    """Experimental. Response of level layers of soil to every record by the equivalent linear
+    method. The structural model, cases, and combinations must be empty. tolerance is the relative
+    change of modulus and damping that ends the iteration, 0.001 unless given, and max_iterations
+    100. frequencies, Hz, ask for the amplification of the surface over the record, and histories
+    for the accelerations of the surface."""
+    curves: list[InputSoil_curve]
+    tolerance: float
+    max_iterations: int
+    frequencies: list[float]
+    histories: bool
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -3579,10 +4050,12 @@ class ModelDocument(ModelDocumentRequired, total=False):
     masonry, which checks masonry without one, and tanks, silos, and gravityDams, also without
     one, and connections, which checks pieces of steel connections without one, and cableNetwork
     and powerLines, which have their own nodes and towers, and steelMembers, which checks steel
-    members under given forces. One analysis per run; explicit dynamic options. Nodal masses or a
-    mass source from loads, without implicit summation; no suction tolerance (#86). Optional
-    extensions: Winkler, releases, springs, uniaxial laws, nonlinearStatic, soilProfile and
-    consolidation1d. Geotechnics: units with explicit prefixes kPa and kN/m³."""
+    members under given forces; slopes, liquefaction, sheetWalls, and siteResponse are
+    geotechnical, in SI, without a structure either. One analysis per run; explicit dynamic
+    options. Nodal masses or a mass source from loads, without implicit summation; no suction
+    tolerance (#86). Optional extensions: Winkler, releases, springs, uniaxial laws,
+    nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with explicit prefixes
+    kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
@@ -3593,9 +4066,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -6102,11 +6575,318 @@ class ResultSteel_member(ResultSteel_memberRequired, total=False):
     utilization: float
     cause: Literal['tension', 'compression', 'bending_strong', 'bending_weak', 'shear_y', 'shear_z', 'torsion', 'interaction', 'section']
 
+class ResultSlope_displacement(TypedDict):
+    """Displacement of Newmark, m, and largest velocity, m/s, in the worse sense of a record.
+    reversed when that is the opposite one to the record."""
+    record: str
+    displacement: float
+    peak_velocity: float
+    reversed: bool
+
+class ResultSlope_doubtRequired(TypedDict):
+    kind: Literal['base_tension', 'small_m_alpha', 'side_tension', 'thrust_outside']
+    range: list[float]
+
+class ResultSlope_doubt(ResultSlope_doubtRequired, total=False):
+    """Reason not to trust a factor, between two x, m: the ground would have to pull at the base or
+    between slices, m_alpha is under 0.2, with its lowest value, or the line of thrust leaves the
+    mass."""
+    lowest: float
+
+class ResultSlope_sliceRequired(TypedDict):
+    ends: list[float]
+    inclination: float
+    length: float
+    normal: float
+    pore: float
+    shear: float
+
+class ResultSlope_slice(ResultSlope_sliceRequired, total=False):
+    """Slice from the upper end to the toe: x of its base, m, its inclination, rad, positive down
+    toward the toe, and its total normal force, that of the pore water, and the mobilized shear,
+    N/m. side_normal, side_shear, N/m, and the level of thrust, m, are those at its downhill side,
+    in the methods that find them."""
+    side_normal: float
+    side_shear: float
+    thrust: float
+
+class ResultSlope_solutionRequired(TypedDict):
+    state: str
+    method: Literal['fellenius', 'bishop', 'janbu', 'spencer', 'morgenstern_price']
+    kind: Literal['given', 'critical', 'refined']
+
+class ResultSlope_solution(ResultSlope_solutionRequired, total=False):
+    """Factor of safety by a method in a state. kind tells a surface of the input from the critical
+    circle of the search and from a refined polyline; surface is the ID of the first, or of that
+    which was refined. Without factor, reason says why. side_ratio scales the side forces, and
+    correction is the factor of Janbu, which factor does not have. ends are the upper end and the
+    toe, and depth the greatest vertical one, m. evaluated counts the surfaces tried. at_limit
+    says that the toe or the crest ended at a limit of its range: widen it. critical_coefficient
+    is the horizontal seismic one that brings the factor to 1."""
+    surface: str
+    factor: float
+    reason: str
+    side_ratio: float
+    correction: float
+    ends: list[list[float]]
+    depth: float
+    center: list[float]
+    radius: float
+    points: list[list[float]]
+    evaluated: int
+    at_limit: list[bool]
+    doubts: list[ResultSlope_doubt]
+    critical_coefficient: float
+    displacements: list[ResultSlope_displacement]
+    slices: list[ResultSlope_slice]
+
+class ResultSlope_lowestRequired(TypedDict):
+    method: Literal['fellenius', 'bishop', 'janbu', 'spencer', 'morgenstern_price']
+    state: str
+    kind: Literal['given', 'critical', 'refined']
+    factor: float
+
+class ResultSlope_lowest(ResultSlope_lowestRequired, total=False):
+    """Lowest factor of a method, and where. It may have doubts."""
+    surface: str
+
+class ResultSlope(TypedDict):
+    """Slope of slopes, by states, then surfaces, then methods."""
+    slope: str
+    solutions: list[ResultSlope_solution]
+    lowest: list[ResultSlope_lowest]
+
+class ResultInfinite_slopeRequired(TypedDict):
+    slope: str
+    factor: float
+    critical_coefficient: float
+
+class ResultInfinite_slope(ResultInfinite_slopeRequired, total=False):
+    """Long slope: factor of safety, and horizontal seismic coefficient that brings it to 1, negative
+    if it fails without earthquake."""
+    displacements: list[ResultSlope_displacement]
+
+class ResultLiquefaction_layerRequired(TypedDict):
+    layer: str
+    state: Literal['sand', 'too_dense', 'clay', 'above_water', 'excluded']
+
+class ResultLiquefaction_layer(ResultLiquefaction_layerRequired, total=False):
+    """Only a sand has resistance, the cyclic resistance ratio with both factors in it, and factor,
+    its ratio to stress_ratio. too_dense lies beyond the end of the curve. clay is what the cone
+    finds; it may soften, which is not checked. normalized is the measurement at 100 kPa and
+    clean_sand that of the equivalent clean sand: blows, tip over 100 kPa, or m/s, in every system
+    of units. shear_strain is absent where the relation gives no bound."""
+    depth: float
+    total_stress: float
+    effective_stress: float
+    reduction: float
+    stress_ratio: float
+    normalized: float
+    clean_sand: float
+    magnitude_factor: float
+    overburden_factor: float
+    resistance: float
+    factor: float
+    shear_strain: float
+    volume_strain: float
+
+class ResultLiquefaction_result(TypedDict):
+    """Index of Iwasaki, from 0 to 100, and settlement as the pore water drains, m."""
+    earthquake: str
+    correlation: Literal['youd_spt', 'youd_cpt', 'andrus_stokoe', 'boulanger_idriss_spt', 'boulanger_idriss_cpt']
+    layers: list[ResultLiquefaction_layer]
+    potential_index: float
+    settlement: float
+
+class ResultLiquefaction_profile_lowest(TypedDict):
+    correlation: Literal['youd_spt', 'youd_cpt', 'andrus_stokoe', 'boulanger_idriss_spt', 'boulanger_idriss_cpt']
+    earthquake: str
+    layer: str
+    factor: float
+
+class ResultLiquefaction_profile(TypedDict):
+    """Profile of liquefaction, by earthquakes and then correlations. lowest has the lowest factor of
+    each correlation, if some layer has one."""
+    profile: str
+    results: list[ResultLiquefaction_result]
+    lowest: list[ResultLiquefaction_profile_lowest]
+
+class ResultWall_section(TypedDict):
+    """Forces of an embedded wall at a depth, m, N/m and N·m/m, just below a support: shear is the
+    sum of the forces above, positive toward the excavation, and moment is positive with tension
+    on the retained side."""
+    depth: float
+    shear: float
+    moment: float
+
+class ResultSheet_wall_equilibrium_pressure(TypedDict):
+    top: float
+    bottom: float
+    at_top: float
+    at_bottom: float
+
+class ResultSheet_wall_equilibriumRequired(TypedDict):
+    state: str
+    method: Literal['cantilever', 'cantilever_blum', 'free_earth', 'fixed_earth']
+
+class ResultSheet_wall_equilibrium(ResultSheet_wall_equilibriumRequired, total=False):
+    """Least wall that balances: depth of its toe and embedment under the excavation, m, force of the
+    support, N/m, toward the retained ground, and toe_force, that of the ground under the toe in
+    cantilever_blum and fixed_earth. pressure is the net one, Pa, linear between two depths.
+    Without them, reason says why."""
+    toe: float
+    embedment: float
+    support_force: float
+    toe_force: float
+    largest_moment: ResultWall_section
+    largest_shear: ResultWall_section
+    stations: list[ResultWall_section]
+    pressure: list[ResultSheet_wall_equilibrium_pressure]
+    reason: str
+
+class ResultSheet_wall_governingRequired(TypedDict):
+    method: Literal['cantilever', 'cantilever_blum', 'free_earth', 'fixed_earth']
+    embedment: float
+    embedment_state: str
+    moment: float
+    moment_state: str
+    shear: float
+    shear_state: str
+
+class ResultSheet_wall_governing(ResultSheet_wall_governingRequired, total=False):
+    """Largest values of a method among the states, each with its state."""
+    support_force: float
+    support_state: str
+
+class ResultWall_point(TypedDict):
+    """Point of a staged wall: deflection toward the excavation, m, and forces as in wall_section."""
+    depth: float
+    deflection: float
+    shear: float
+    moment: float
+
+class ResultSheet_wall_stage_supports(TypedDict):
+    support: str
+    force: float
+
+class ResultSheet_wall_stage_soil(TypedDict):
+    depth: float
+    behind: float
+    front: float
+
+class ResultSheet_wall_stageRequired(TypedDict):
+    stage: str
+    points: list[ResultWall_point]
+    passive_used: float
+    supports: list[ResultSheet_wall_stage_supports]
+
+class ResultSheet_wall_stage(ResultSheet_wall_stageRequired, total=False):
+    """End of a stage: the wall from top to toe, the force of each support in place, N/m, and the
+    force of the soil in front over its passive limit, near 1 without margin. soil is the pressure
+    of the soil at both sides, Pa, effective where it drains."""
+    soil: list[ResultSheet_wall_stage_soil]
+
+class ResultSheet_wall_peaks_supportsRequired(TypedDict):
+    support: str
+    stage: str
+    force: float
+
+class ResultSheet_wall_peaks_supports(ResultSheet_wall_peaks_supportsRequired, total=False):
+    utilization: float
+
+class ResultSheet_wall_peaks(TypedDict):
+    """Largest values among the stages, each with its stage and depth. utilization is over the
+    strength of the support, if it has one."""
+    deflection: float
+    deflection_stage: str
+    deflection_depth: float
+    moment: float
+    moment_stage: str
+    moment_depth: float
+    shear: float
+    shear_stage: str
+    shear_depth: float
+    passive_used: float
+    passive_stage: str
+    supports: list[ResultSheet_wall_peaks_supports]
+
+class ResultSheet_wallRequired(TypedDict):
+    wall: str
+
+class ResultSheet_wall(ResultSheet_wallRequired, total=False):
+    """Wall of sheetWalls, per metre. reason says why staged has no stages: the ground or the
+    supports do not hold it."""
+    equilibrium: list[ResultSheet_wall_equilibrium]
+    governing: list[ResultSheet_wall_governing]
+    stages: list[ResultSheet_wall_stage]
+    peaks: ResultSheet_wall_peaks
+    reason: str
+
+class ResultExcavation_bottomRequired(TypedDict):
+    bottom: str
+    bearing_factor: float
+    bjerrum_eide: float
+
+class ResultExcavation_bottom(ResultExcavation_bottomRequired, total=False):
+    """Factors of safety of the bottom against heave, with the bearing factor of Skempton in that of
+    Bjerrum and Eide and 5.7 in that of Terzaghi, which is absent if the ground beside holds by
+    itself."""
+    terzaghi: float
+
+class ResultExcavation_piping(TypedDict):
+    """Critical gradient over that at the surface next to the wall, and weight of the prism of
+    Terzaghi over the push of the water under it."""
+    piping: str
+    exit_factor: float
+    prism_factor: float
+
+class ResultAnchor_length(TypedDict):
+    """Least free length for the bond to start behind the wedge, m, without margin."""
+    anchor: str
+    free_length: float
+
+class ResultSite_layer(TypedDict):
+    """Largest shear strain and stress in the middle of a layer, Pa, the modulus, Pa, and the damping
+    that go with it, and the largest acceleration at its top, m/s²."""
+    layer: str
+    strain: float
+    stress: float
+    modulus: float
+    damping: float
+    acceleration: float
+
+class ResultSite_motionRequired(TypedDict):
+    record: str
+
+class ResultSite_motion(ResultSite_motionRequired, total=False):
+    """Column under a record: largest acceleration of the surface and of the top of the rock under
+    the soil, m/s², one amplification per frequency, and the history of the surface, with the step
+    of the record. Without them, reason says why."""
+    surface_acceleration: float
+    rock_acceleration: float
+    iterations: int
+    layers: list[ResultSite_layer]
+    amplification: list[float]
+    accelerations: list[float]
+    reason: str
+
+class ResultSite_column_largest(TypedDict):
+    record: str
+    surface_acceleration: float
+
+class ResultSite_columnRequired(TypedDict):
+    column: str
+    records: list[ResultSite_motion]
+
+class ResultSite_column(ResultSite_columnRequired, total=False):
+    """Column of siteResponse. largest is the record that shakes the surface most."""
+    largest: ResultSite_column_largest
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -6175,6 +6955,14 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     masonry: ResultMasonry_results
     steel_profiles: list[ResultSteel_profile]
     steel_members: list[ResultSteel_member]
+    slopes: list[ResultSlope]
+    infinite_slopes: list[ResultInfinite_slope]
+    liquefaction: list[ResultLiquefaction_profile]
+    sheet_walls: list[ResultSheet_wall]
+    excavation_bottoms: list[ResultExcavation_bottom]
+    excavation_piping: list[ResultExcavation_piping]
+    anchor_lengths: list[ResultAnchor_length]
+    site_response: list[ResultSite_column]
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
