@@ -163,7 +163,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | shell | [[shells]] | D | id, nodes, thickness y law obligatorios; axis opcional. Cuatro nudos distintos y espesor > 0. |
 | winkler | winkler en [[members]] | D | Exactamente {k} para D2 o {ky,kz} para D3, valores ≥ 0. Sin mezclar ramas; conserva restricciones del motor sobre liberaciones. |
 | analysis | [analysis] | R | analyses, de longitud uno, se representa por una tabla. method selecciona rama; options se aplana. Opciones de otra rama: error. |
-| massSource | [analysis.mass_source] | D | method, case, factor, direction, gravity obligatorios; additional_cases opcional, en [[analysis.mass_source.additional_cases]] con case y factor. Opcional solo en modal, responseSpectrum y timeHistory. Sin suma implícita con masas nodales. |
+| massSource | [analysis.mass_source] | D | method, case, factor, direction, gravity obligatorios; additional_cases opcional, en [[analysis.mass_source.additional_cases]] con case y factor. Opcional solo en modal, responseSpectrum, timeHistory, harmonic, randomVibration, movingLoads y footfall. Sin suma implícita con masas nodales. |
 | pDeltaOptions | [analysis] y tablas gravity/lateral | R | Se aplana options; seis campos obligatorios, sin tolerancias ni escalas por defecto; member_parts opcional: 1, 2, 4 u 8. |
 | modalOptions | [analysis] | R | Se aplana options; mode_count, mass_kind, directions obligatorios. directions es array de vectores, no de tablas espectrales. |
 | spectrumTable | [[analysis.directions.spectra]] | D | pairs, units, damping, interpolation, extrapolation obligatorios. Espectros bajo su dirección; no existe analysis.spectra global. |
@@ -175,7 +175,11 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | fibers | [[sections.<nombre>.patches]] y [[sections.<nombre>.bars]] | R | Las dos listas forman fibers, con crushing_length y density opcionales en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" y law = "". |
 | pushover_options | [analysis], pushover | R | Se aplana options; ocho campos obligatorios. gravity, [[analysis.gravity]], puede omitirse y produce []. Sin combinaciones ni diafragmas. |
 | p_delta_combinations_options | [analysis], pDeltaCombinations | R | Se aplana options; tolerance y max_iterations obligatorios y member_parts opcional. |
-| time_history_options | [analysis], timeHistory | R | Se aplana options; motions en [[analysis.motions]] y static_loads en [[analysis.static_loads]]. |
+| time_history_options | [analysis], timeHistory | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.motions]], [[analysis.functions]], [[analysis.forces]], [analysis.initial], [analysis.direct] y [[analysis.static_loads]]. |
+| harmonic_options | [analysis], harmonic | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.loads]] y, opcionales, [analysis.direct] y [[analysis.static_loads]]. |
+| random_vibration_options | [analysis], randomVibration | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.sources]] y [[analysis.correlations]], o [analysis.gusts] con [[analysis.gusts.points]]. |
+| moving_loads_options | [analysis], movingLoads | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.trains]], [[analysis.crossings]] y, opcionales, [[analysis.controls]] y dynamic. |
+| footfall_options | [analysis], footfall | R | Se aplana options, con los nombres y el anidamiento de JSON: weight, [[analysis.harmonics]] y, opcionales, walk e impulse. |
 | geo_parameter | Tabla en línea {value, provenance} | D | Ambos obligatorios; provenance solo measured o assumed. No se sustituye por número desnudo. |
 | soil_layer | [[analysis.layers]], soilProfile | D | thickness_m obligatorio; gamma_kn_m3 y gamma_sat_kn_m3 son geo_parameter, con requisitos físicos adicionales del motor. |
 | soil_options | [analysis], soilProfile | R | Se aplana options; layers y depths_m obligatorios. Sin valores geotécnicos implícitos; requisitos adicionales en sección 4. |
@@ -291,7 +295,11 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, secondary_factor, combinations, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
 | nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
 | pushover | method, gravity, lateral, control, targets, step, second_order, tolerance, max_iterations | lateral*, control*, targets*, step*, second_order*, tolerance*, max_iterations*. |
-| timeHistory | method, mode_count, mass_kind, damping, time_step, motions, history_nodes, history_members, static_loads, mass_source | mode_count*, mass_kind*, damping*, time_step*, motions*, history_nodes*. |
+| timeHistory | method, mode_count, mass_kind, damping, mode_damping, rayleigh, time_step, steps, motions, functions, forces, initial, direct, history_nodes, history_members, static_loads, mass_source | mass_kind*, time_step*, history_nodes*. |
+| harmonic | method, mode_count, mass_kind, damping, mode_damping, rayleigh, loss_factor, frequencies, loads, direct, history_nodes, history_members, static_loads, mass_source | mass_kind*, frequencies*, loads*. |
+| randomVibration | method, mode_count, mass_kind, damping, mode_damping, rayleigh, duration, sources, correlations, gusts, acceleration_weight, history_nodes, static_loads, mass_source | mode_count*, mass_kind*, duration*. |
+| movingLoads | method, line, direction, spacing, trains, crossings, controls, dynamic, history_nodes, static_loads, mass_source | line*, direction*, spacing*, trains*, crossings*. |
+| footfall | method, mode_count, mass_kind, damping, mode_damping, rayleigh, weight, harmonics, paces, walk, impulse, history_nodes, mass_source | mode_count*, mass_kind*, weight*, harmonics*, paces*, history_nodes*. |
 | soilProfile | method, layers, depths_m, groundwater_depth_m, water_unit_weight_kn_m3 | layers*, depths_m*. |
 | consolidation1d | method, layers, drainage, history, output_times_s, theta, max_step_s, water_unit_weight_kn_m3 | layers*, drainage*, history*, output_times_s*, theta*, max_step_s*. |
 | concreteSections | method, concretes, steels, sections, trusses | sections o trusses. |
@@ -312,7 +320,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -325,7 +333,7 @@ siga desconocida y ENG-ANL-006 no tenga firma de J4.
 | [[analysis.gravity]], pushover | case, factor | Ambas. lateral es el nombre de un caso, sin factor. |
 | analysis.control, pushover | node, dof | Ambas. |
 | [analysis.reference], buckling.linear | case, factor | Ambas. case referencia un caso existente. factor es un número finito; no se inventa. |
-| [analysis.mass_source], modal, responseSpectrum o timeHistory | method, case, factor, direction, gravity, additional_cases | Todas menos additional_cases. method: masses_from_case, system_case o masses_from_system_case; case existente; factor ≥ 0; direction de tres números; gravity > 0. |
+| [analysis.mass_source], modal, responseSpectrum, timeHistory, harmonic, randomVibration, movingLoads o footfall | method, case, factor, direction, gravity, additional_cases | Todas menos additional_cases. method: masses_from_case, system_case o masses_from_system_case; case existente; factor ≥ 0; direction de tres números; gravity > 0. |
 | [[analysis.directions]], responseSpectrum | direction, spectra, residual_acceleration, minimum_base_shear, eccentricity, torsion_amplification | direction y spectra. direction de tres números; spectra con al menos un espectro. |
 | [[analysis.combinations]], responseSpectrum | id, spectrum_factor, static_loads | Todas. spectrum_factor ≥ 0; static_loads con al menos un caso existente y su factor. |
 | [[analysis.directions.spectra]] | pairs, units, damping, interpolation, extrapolation | Todas. pairs: al menos dos pares numéricos. 0 ≤ damping < 1; interpolation: linear o logLog; extrapolation: error o plateau. |
@@ -374,7 +382,7 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse y piles, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
 Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse y piles, modelo estructural, casos y

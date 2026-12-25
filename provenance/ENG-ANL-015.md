@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, viento dinámico, vibraciones y máquinas. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulo `dynamics` de `engine-analysis`, con `superposition` y `oscillator`, extraídos de `time_history`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulo `dynamics` de `engine-analysis`, con `superposition` y `oscillator`, extraídos de `time_history`, y su conexión con JSON, TOML, Rust y Python (sección 9).
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de las secciones 2 a 6.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
-- Validación: analítica, por métodos independientes y con una serie publicada, en `crates/engine-analysis/tests/dynamics/`.
+- Validación: analítica, por métodos independientes y con una serie publicada, en `crates/engine-analysis/tests/dynamics/` y `crates/engine-api/tests/vibration.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -59,8 +59,8 @@ La frecuencia media sale de la varianza de la derivada, y el pico de `g = √(2 
 
 ## 6. Cargas móviles, pisadas y registros
 
-- Móviles: una fuerza unitaria en muchas posiciones da las líneas de influencia. El tren reparte cada fuerza entre dos posiciones; en dinámico, cada posición es un caso con su función del tiempo.
-- Pisadas: suma de armónicos dados por quien llama. Régimen permanente, y arranque desde el reposo como permanente más vibración libre. El impulso por paso también lo da quien llama.
+- Móviles: una fuerza unitaria en muchas posiciones da las líneas de influencia. El tren reparte cada fuerza entre dos posiciones; en dinámico, cada posición es un caso con su función del tiempo. Los modos y las líneas de influencia se resuelven una vez para todos los trenes. La envolvente estática incluye la línea vacía, cuando el tren ya ha salido.
+- Pisadas: suma de armónicos dados por quien llama. Régimen permanente, y arranque desde el reposo como permanente más vibración libre. El impulso por paso también lo da quien llama: actúa donde el peso y en su dirección, dividido por la resultante del caso, así que no depende de su tamaño.
 - Espectro de un registro: oscilador exacto, picos con un cúbico entre puntos y un ciclo libre al final. El de piso es el de la aceleración absoluta de un nudo.
 - Fatiga: rainflow con ciclos y medios ciclos. La curva S-N es de quien llama.
 
@@ -115,3 +115,27 @@ En los análisis por modos casi todo es el cálculo de los modos. El tren estát
 - El factor de pico es para muchos ciclos, y da de más con banda estrecha.
 - Las cargas móviles no llevan masa ni suspensión del vehículo, porque la matriz de masa cambiaría en cada paso.
 - Miner no cuenta el orden de los ciclos ni la tensión media.
+
+## 9. Conexión con los formatos de entrada
+
+- `timeHistory` se amplía. Un documento sin campos nuevos sigue el camino de antes; con alguno, usa `dynamics`. Métodos nuevos, todos `Experimental`: `harmonic`, `randomVibration`, `movingLoads` y `footfall`. Los datos y su validación están en `engine-api/src/vibration/`, y el cálculo, en `run/vibration/`.
+- El estado de cada caso se resuelve con factor 1 y se lee en las mismas secciones que `static_loads`. En las cargas móviles, el estado constante se lee además en las posiciones de la fuerza.
+- Los casos `peakN` dan los valores del instante con mayor fuerza sobre el suelo según cada acelerograma y cada eje global con fuerza; `oppositeN`, en el armónico, medio ciclo después.
+- `concrete_design` y `foundations` solo aceptan casos cuyos valores actúan juntos. La vibración aleatoria no tiene ninguno, y las pisadas no dan casos.
+- En las ráfagas, el caso de cada punto es su viento medio, y entra una vez en los resultados. Repetirlo en `static_loads` es un error.
+- Los espectros de un registro, el confort y la fatiga no necesitan modelo: en Python son `mamut_engine.vibration`.
+
+La integración directa proyecta sus desplazamientos sobre la base de ocho en ocho, y solo repite la pasada con un vector nuevo: la proyección era más de la mitad del tiempo y ahora es menos de la cuarta parte. Lo que más cuesta es ya la sustitución triangular de cada paso.
+
+Documentos completos por el CLI en modo optimizado, con 10 044 grados de libertad, 4557 barras y 30 modos. Máquina compartida y cargada: el tiempo de CPU es más fiable que el transcurrido, y los dos son orientativos.
+
+| Documento | CPU | Transcurrido | Memoria |
+| --- | --- | --- | --- |
+| `timeHistory`, dos fuerzas y 2000 pasos | 12 s | 39 s | 0,7 GB |
+| `timeHistory` directo, 2000 pasos y un amortiguador | 128 s | 247 s | 1,6 GB |
+| `harmonic`, 200 frecuencias | 7 s | 18 s | 0,9 GB |
+| `randomVibration`, ráfagas en 31 pisos | 8 s | 13 s | 0,7 GB |
+| `movingLoads`, 20 ejes, un cruce estático y tres dinámicos, 16 casos | 32 s | 58 s | 3,4 GB |
+| `footfall`, 20 ritmos, 4 armónicos y dos nudos | 2 s | 4 s | 0,2 GB |
+
+Las pruebas de `engine-api/tests/vibration.rs` comparan con soluciones cerradas, en SI y en kN-m: un oscilador con fuerza súbita y suelta, con amortiguador, en régimen permanente, con ruido blanco sobre un caso y sobre el suelo, con ráfagas y con pisadas; y una viga con una masa central, con un tren estático y con un cruce tan rápido que es un golpe, `v₀ = 5FL/(8vm)`.

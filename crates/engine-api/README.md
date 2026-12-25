@@ -55,7 +55,8 @@ API pública:
   ejecutar análisis. Permite comprobar procedencia desde los adaptadores.
 
 - `Structure`: el mismo documento escrito con funciones. `document()` lo devuelve;
-  `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `p_delta()`, `buckling()`, `pushover()` y
+  `static_linear()`, `modal()`, `response_spectrum()`, `time_history()`, `harmonic()`,
+  `random_vibration()`, `moving_loads()`, `footfall()`, `p_delta()`, `buckling()`, `pushover()` y
   `run()` lo pasan al mismo cálculo que `run` y devuelven `Results`, con lectura por
   caso, nudo y elemento, o `AnalysisFault` con los diagnósticos.
   `with_units(UnitSystem)` elige las unidades de los números y de `Results`; el
@@ -115,6 +116,10 @@ Cada uno compara varios métodos o correlaciones en varios estados, sismos o reg
 demás: su resultado lleva `reason`. Véase [ENG-GEO-018](../../provenance/ENG-GEO-018.md).
 `piles` es `Experimental`: calcula pilotes solos y grupos con encepado rígido, sin modelo, y escribe
 `piles` y `pile_groups`; véase [ENG-GEO-017](../../provenance/ENG-GEO-017.md).
+`harmonic`, `randomVibration`, `movingLoads` y `footfall` son `Experimental`: vibración por
+máquinas, por viento o ruido, por trenes de fuerzas y por pisadas, en los bloques `harmonic`,
+`random_vibration`, `moving_loads` y `footfall`; véase
+[ENG-ANL-015](../../provenance/ENG-ANL-015.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga
@@ -420,7 +425,7 @@ warning y salida 1, y no cambian los resultados:
   tercio del ángulo de rozamiento, y resiste más que el terreno.
 - `API-W-PATH-STOPPED`: un caso de `cableNetwork` acaba antes de lo pedido, porque no hubo equilibrio
   con pasos menores. Lo calculado hasta ahí es válido, y `stopped` dice por qué.
-- `API-W-MODES-ADDED`: `modal`, `responseSpectrum` y `timeHistory` dan más modos que los
+- `API-W-MODES-ADDED`: `modal`, `responseSpectrum`, `timeHistory` y los demás métodos de vibración dan más modos que los
   pedidos, porque el último tiene otros con la misma frecuencia. Con una tabla por modo,
   los añadidos usan la última.
 
@@ -679,7 +684,9 @@ Acelerogramas, con `options.allow_experimental = true`:
 
 `cases` trae `maximum` y `minimum`, los extremos en el tiempo de nudos, barras y
 láminas, no simultáneos. `time_history` trae periodos, masa representada, cortante
-basal e historia de `history_nodes`. Véase `provenance/ENG-ANL-009.md`.
+basal e historia de `history_nodes`. Véase `provenance/ENG-ANL-009.md`. También acepta casos
+multiplicados por funciones del tiempo (`functions` y `forces`), un estado inicial (`initial`) y la
+integración directa (`direct`); véase `provenance/ENG-ANL-015.md`.
 
 Empuje lateral con control de desplazamiento, también con `allow_experimental = true`:
 

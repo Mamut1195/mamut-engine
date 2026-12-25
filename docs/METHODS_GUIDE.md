@@ -815,7 +815,8 @@ the length, x/L, for beams whose bars or stirrups change; without it every stati
 - With a response spectrum, name entries of its `combinations`. Bending uses the forces that act
   together (`concurrent`). Shear and torsion use their separate maxima, which is on the safe side,
   and `shear_tension` takes the larger shear of `maximum` and `minimum`.
-- In `timeHistory`, use `peak1`, `peak2`…: `maximum` and `minimum` do not act together.
+- In `timeHistory` and `harmonic`, use `peak1`, `peak2`…: `maximum` and `minimum` do not act together.
+  In `movingLoads`, use the cases of the controls.
 - `modal` and `buckling.linear` give no forces and reject it.
 - Outline points are `[y, z]` on the local axes, so a `rectangle` has its `height` along y. In
   space, local z of a horizontal member points up unless `orientation` changes it: the depth of
@@ -912,7 +913,7 @@ included, and compares it at both levels of each story:
 - `stories` limits the entry to some of them, for walls whose thickness or bars change.
 - `shear_factor` multiplies the shear of `strength`, for codes that ask more shear than bending.
 - `slenderness` bends the wall out of its plane between floors that hold it, as in a column. It
-  needs `linearStatic`, `timeHistory`, or `responseSpectrum`. A spectrum does not give the diagram
+  needs `linearStatic`, `timeHistory`, `harmonic`, `movingLoads`, or `responseSpectrum`. A spectrum does not give the diagram
   between floors, so all the states of both levels count there, which is on the safe side.
 - For an opening, make one group per pier. The beam that joins the piers goes in `members`: as a
   member, or as a strip if it is made of shells.
@@ -1958,6 +1959,83 @@ as that of a positive lateral force above its head.
 
 [Example](../crates/engine-api/fixtures/input/valid/piles.json). Derivation, sources, and limits:
 [ENG-GEO-017](../provenance/ENG-GEO-017.md).
+
+### Vibration, wind, moving loads, and steps
+
+Five methods make a linear structure vibrate. All are `Experimental`: they need
+`allow_experimental`. The damping is `damping`, one ratio for every mode, `mode_damping`, one per
+mode, or `rayleigh`. The modes that are not requested follow the loads statically, except in
+`footfall`. `static_loads` are cases, such as gravity, that act at the same time.
+
+| Method | What acts | Cases in the results |
+| --- | --- | --- |
+| `timeHistory` | Ground motions, cases times functions of time, and an initial motion | `maximum`, `minimum`, `peak1`… |
+| `harmonic` | Cases or the ground following a cosine, at many frequencies | `maximum`, `minimum`, `peak1`, `opposite1`… |
+| `randomVibration` | Spectral densities, or gusts of wind | `rms`, `maximum`, `minimum` |
+| `movingLoads` | Trains of forces along a line of members | `ID:maximum`, `ID:minimum`, `ID:CONTROL:maximum`… |
+| `footfall` | Harmonics of walking | None |
+
+**What acts together.** `maximum`, `minimum`, and `rms` have the extreme of each value, at different
+instants: use them for drifts and envelopes. The values of `peakN`, `oppositeN`, and the cases of a
+control act together, and those are the ones for `concrete_design` and `foundations`.
+`randomVibration` and `footfall` have none, so they accept neither block.
+
+**Forces in time.** A blast on the case `push`, let go from a deformed position:
+
+```toml
+[analysis]
+method = "timeHistory"
+mode_count = 6
+mass_kind = "lumped"
+damping = 0.02
+time_step = 0.01
+steps = 500
+history_nodes = [15]
+functions = [{ id = "blast", points = [[0, 1], [0.05, 0]] }]
+forces = [{ case = "push", function = "blast", factor = 3, delay = 0.2 }]
+initial = { released = [{ case = "push", factor = 0.5 }] }
+```
+
+The functions are straight between their points and are integrated exactly, also when their points do
+not fall on a step. `initial_energy` says which part of the initial motion the modes have: if it is
+far from 1, request more. With `direct` there are no modes: the whole matrices are integrated, with
+`dampers` between nodes and `part_damping` in some members. `substeps` divides the step; about 20 in
+the period of a mode give 1 % of error in it. `energy` shows the balance.
+
+**Machines.** `harmonic` gives amplitude and phase at each of `frequencies`. For a rotor, put a unit
+force in a case and give `unbalance`, its mass by eccentricity; a force that turns is two loads with
+phases a quarter of a cycle apart. Near a resonance, the frequencies must be closer than the damping
+ratio times its frequency, or the peak is lost. `loss_factor` is hysteretic damping.
+
+**Wind and noise.** `randomVibration` takes `sources`, each with the points of its one-sided spectral
+density, or `gusts`: for each part of the building, the case of its mean wind, its position, its mean
+speed, and the spectrum of its turbulence. `decay` has the coefficients of the exponential coherence.
+The spectra and coefficients come from the caller. The mean wind is already in the results. Each
+value has its own peak factor of Davenport for `duration`. `acceleration_weight` weighs the
+accelerations for comfort. There is no vortex shedding or aerodynamic damping.
+
+**Trains.** `movingLoads` places a unit force at positions of `line` at most `spacing` apart. A
+twentieth of the span gives an error of about 0.4 % in the deflection between them. A crossing
+without `speed` is static; one with it needs `dynamic`. Each of `controls`, a force of a member or a
+displacement, gets its influence line and two complete cases per crossing. The forces do not depend
+on the vibration: the vehicle has no mass or suspension.
+
+**Steps.** `footfall` needs a case with the weight of the person where they walk, the `harmonics` of
+the guide that applies, and `paces`, in steps per second. It gives the steady acceleration at
+`history_nodes`, and with `walk`, the one from rest with its greatest running RMS. The walk starts at
+once, so give the harmonics as sines, with a phase of −π/2, or it starts with a blow. `impulse` is for
+floors of high frequency: the effective impulse of one step for the frequency of each mode, which does
+not depend on the size of the weight. `worst` is the greatest RMS. Only the modes requested move.
+
+Without a model, `mamut_engine.vibration` in Python and `engine_analysis::dynamics` in Rust have the
+response spectrum of a record, floor spectra, measures of comfort, rainflow counting, and Miner's sum.
+
+Examples: [forces in time](../crates/engine-api/fixtures/input/valid/time-forces.json),
+[harmonic](../crates/engine-api/fixtures/input/valid/harmonic.json),
+[gusts](../crates/engine-api/fixtures/input/valid/random-vibration.json),
+[trains](../crates/engine-api/fixtures/input/valid/moving-loads.json), and
+[steps](../crates/engine-api/fixtures/input/valid/footfall.json). Derivation and limits:
+[ENG-ANL-015](../provenance/ENG-ANL-015.md).
 
 ### 7.7. Layered profile and consolidation
 

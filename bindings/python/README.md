@@ -34,7 +34,8 @@ results.combination("U").member(1).range("Mz")  # mínimo y máximo, N·m
 ```
 
 `Structure` arma `engine-input/1` y llama a `run`; `s.model(analysis)` devuelve ese
-documento. `modal`, `response_spectrum`, `time_history`, `p_delta`, `buckling` y `pushover` son atajos de
+documento. `modal`, `response_spectrum`, `time_history`, `harmonic`, `random_vibration`,
+`moving_loads`, `footfall`, `p_delta`, `buckling` y `pushover` son atajos de
 `s.run(analysis)`, que admite cualquier entrada del esquema. Los resortes no lineales
 y Winkler se escriben hoy en el documento. En Rust, `engine_api::Structure` usa los
 mismos nombres, y las pruebas exigen que los dos den la misma huella.
@@ -203,6 +204,7 @@ carga en kN en lugar de N no se puede detectar: es una carga pequeña válida.
 | `mamut_engine.elements` | Rigidez, masa, rigidez geométrica, fuerzas y cargas de `truss`, `frame2d`, `frame3d` y `shell` |
 | `mamut_engine.materials` | Leyes uniaxiales con historia y momento-curvatura de secciones de hormigón armado |
 | `mamut_engine.sections` | Secciones de hormigón armado de cualquier forma, con varios hormigones y aceros: resistencia a N, My y Mz, tensiones y fisuras en servicio. Las curvas, límites y factores los da quien llama |
+| `mamut_engine.vibration` | Registros y tensiones en el tiempo: espectro de respuesta y de piso, medias cuadráticas y dosis para el confort, conteo rainflow y daño de Miner con la curva S-N de quien llama |
 | `mamut_engine.shear` | Resistencia a cortante, en una o dos direcciones, y torsión con estribos, todo a la vez |
 | `mamut_engine.slabs` | Momentos que piden las barras de una losa en dos direcciones, con la torsión, y uso de unas barras dadas |
 | `mamut_engine.struts` | Bielas y tirantes: mayor carga de una celosía plana, dada o propuesta, con sus nudos, para muros bajos, vigas de acople cortas y de gran canto |
@@ -366,7 +368,8 @@ cuando el análisis falla.
 Cada `ResultBlock.path` localiza el origen dentro de document: `("cases", i)`,
 `("combinations", i, "results")`, `("modes", i, "shape")`,
 `("modes", i, "spectrum_responses", j)`, `("envelopes", i)`, `("time_history",)` o `("pushover",)`.
-En los dos últimos, `row_indices` es el paso.
+En los dos últimos, `row_indices` es el paso. `harmonic`, `random_vibration`, `moving_loads` y
+`footfall` no tienen matrices: se leen en `Results` o en el documento.
 Los índices son posiciones originales, no IDs. No se mezclan bloques.
 
 | Matriz en `block.matrices` | Shape | GDL/columnas | Unidades por columna | Ejes |

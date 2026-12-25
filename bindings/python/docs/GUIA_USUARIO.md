@@ -133,6 +133,10 @@ La consulta local durante esta tarea informa:
 | `siteResponse` | **Experimental** |
 | `piles` | **Experimental** |
 | `timeHistory` | **Experimental** |
+| `harmonic` | **Experimental** |
+| `randomVibration` | **Experimental** |
+| `movingLoads` | **Experimental** |
+| `footfall` | **Experimental** |
 | `pushover` | **Experimental** |
 
 **Fuente del criterio:** la descripción de `schemas/engine-input/1.json` (línea 5)
