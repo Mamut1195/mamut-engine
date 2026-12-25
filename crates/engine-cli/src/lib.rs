@@ -197,6 +197,30 @@ impl EngineCli {
                 Ok(input) => input,
                 Err(kind) => return report_failure(kind, operation, None, stderr),
             };
+            let source = prepared.input.as_deref().unwrap_or("-");
+            let input = match toml::engine_input(source, input) {
+                Ok(input) => input,
+                Err(failure) => {
+                    let (code, report) = validation_report(&engine_api::localize_diagnostics(
+                        vec![Diagnostic {
+                            // As in JSON: validate reports a number that is not finite as input.
+                            code: match failure.code {
+                                "ENG-E-0008" => "ENG-E-0009",
+                                code => code,
+                            },
+                            severity: "error",
+                            entities: Vec::new(),
+                            cause: failure.cause.to_owned(),
+                            hint: failure.hint.or(failure.pointer),
+                        }],
+                        lang,
+                    ));
+                    if writeln!(stdout, "{report}").is_err() {
+                        return report_failure(FailureKind::Internal, operation, None, stderr);
+                    }
+                    return code;
+                }
+            };
             return self.validate_input(&input, lang, stdout, stderr);
         }
         let command = match parse_args(&prepared.args) {
@@ -240,15 +264,25 @@ impl EngineCli {
                 } else {
                     read_engine_path(Some(Path::new(source)))
                 };
+                let document = match document {
+                    Ok(document) => toml::engine_input(source, document),
+                    Err(kind) => return report_failure(kind, operation, None, stderr),
+                };
                 match document {
                     Ok(document) => EngineInput::Document(Ok(Rc::from(document))),
-                    Err(kind) => return report_failure(kind, operation, None, stderr),
+                    Err(failure) => {
+                        return toml::report(failure, operation, lang, &mut EventWriter(stderr))
+                    }
                 }
             }
             // Preserve the failure classification and timing of the legacy path:
             // report it only when running the method, after cancellation.
             None if is_run => {
-                EngineInput::Document(read_engine_path(self.input.as_deref()).map(Rc::from))
+                let document = read_engine_path(self.input.as_deref()).and_then(|text| {
+                    let source = self.input.as_deref().and_then(Path::to_str).unwrap_or("-");
+                    toml::engine_input(source, text).map_err(|failure| toml::kind(&failure))
+                });
+                EngineInput::Document(document.map(Rc::from))
             }
             None => EngineInput::Path(self.input.clone()),
         };

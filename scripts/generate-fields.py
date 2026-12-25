@@ -4,7 +4,7 @@
 schemas/engine-input/1.json and schemas/results/1.json say each field once. From them come:
 
 - bindings/python/python/mamut_engine/_schema_types.py, the types of the documents, and
-- crates/engine-cli/src/toml/core/analysis/schema_fields.rs, the fields of the TOML blocks that
+- crates/engine-toml/src/convert/analysis/schema_fields.rs, the fields of the TOML blocks that
   match JSON.
 
 After changing a schema, run it with --write. --check says whether a file is out of date.
@@ -17,7 +17,7 @@ import textwrap
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = "bindings/python/python/mamut_engine/_schema_types.py"
-RUST = "crates/engine-cli/src/toml/core/analysis/schema_fields.rs"
+RUST = "crates/engine-toml/src/convert/analysis/schema_fields.rs"
 
 # Python names of the objects that a schema writes in place, without a name in $defs. A new one
 # without an entry here takes the name of its parent and its field.

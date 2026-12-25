@@ -22,6 +22,7 @@ engine-elements-frame = { path = "../../crates/engine-elements-frame" }
 engine-elements-frame3d = { path = "../../crates/engine-elements-frame3d" }
 engine-elements-shell = { path = "../../crates/engine-elements-shell" }
 engine-elements-truss = { path = "../../crates/engine-elements-truss" }
+engine-toml = { path = "../../crates/engine-toml" }
 engine-laws = { path = "../../crates/engine-laws" }
 engine-linalg = { path = "../../crates/engine-linalg" }
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }

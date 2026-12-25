@@ -16,7 +16,7 @@ para MAM-939 prevalecen sobre el plan de entrada TOML, revisiones v4, v4.1,
 v4.2 y v4.3. El resumen de tickets se considera desactualizado en alias,
 salidas y tratamiento de identificadores equivalentes.
 
-La conversión pertenece exclusivamente a engine-cli y ocurre antes de
+La conversión está en `engine-toml`, que usan la CLI y Python, y ocurre antes de
 engine-api. El alcance de MAM-939 NO DEBE modificar engine-api, engine-wasm,
 engine-input/1 ni results/1. La Opción 0 conserva cli-error/1 y
 cli-describe/1: en este último, inputs.format sigue siendo const "json".
@@ -27,7 +27,7 @@ cambia. Esta especificación no declara que el CLI actual implemente TOML.
 
 La dependencia prevista es toml =1.1.8+spec-1.1.0, con
 default-features=false y std, serde, parse, display; sin unbounded.
-Solo se incorpora en engine-cli, mediante MAM-938. Jonathan edita Cargo;
+Se incorporó en engine-cli con MAM-938 y ahora está solo en engine-toml. Jonathan edita Cargo;
 esta entrega documental no cambia dependencias.
 
 El versionado de mamut-toml se rige por MAM-990. Los asuntos de la sección 10

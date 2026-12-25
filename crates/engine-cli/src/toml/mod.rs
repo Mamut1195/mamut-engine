@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! `mamut-engine convert` for mamut-toml/1.
+//! mamut-toml/1 in the CLI: `convert`, and models in TOML for `run` and `validate`.
+//!
+//! The conversion itself is in the `engine-toml` crate.
 //!
 //! The mapped subset is the structural core, the load collections, and the
 //! analysis branches written in mamut-toml/1. Optional names follow U5 and
@@ -10,9 +12,6 @@
 //! a 1-based line and column. U7 and U10 stay open.
 //! `spring.nonlinear` is accepted only with `nonlinearStatic`.
 
-mod core;
-mod order;
-
 use std::{
     fs::File,
     io::{Read, Write},
@@ -20,90 +19,11 @@ use std::{
 };
 
 use engine_api::MAX_INPUT_BYTES;
+use engine_toml::{json_to_toml, json_to_toml_with_idmap, toml_to_json, Failure};
 use mamut_workflow_cli::{ExitCodes, FailureKind};
 use serde_json::{json, Value};
 
 use crate::error;
-
-/// Convert failure. `cause` is a fixed sentence and never repeats input text.
-#[derive(Debug)]
-pub(crate) struct Failure {
-    /// Process classification. The diagnostic code may be more specific.
-    pub kind: FailureKind,
-    /// Registered code.
-    pub code: &'static str,
-    /// JSON pointer, or `None` when the reader did not produce a safe location.
-    pub pointer: Option<String>,
-    /// Fixed diagnostic cause.
-    pub cause: &'static str,
-    /// 1-based line and column for a document error that has a parser span.
-    /// `None` does not invent a line.
-    pub hint: Option<String>,
-}
-
-impl Failure {
-    /// Format or subset violation. Exit 2, `CLI-E-VALIDATION`.
-    pub(crate) fn validation(pointer: Option<String>, cause: &'static str) -> Self {
-        Self {
-            kind: FailureKind::Validation,
-            code: "CLI-E-VALIDATION",
-            pointer,
-            cause,
-            hint: None,
-        }
-    }
-
-    /// Unreadable or syntactically invalid document. Exit 2, `CLI-E-DOCUMENT`.
-    pub(crate) fn document(cause: &'static str) -> Self {
-        Self {
-            kind: FailureKind::Document,
-            code: "CLI-E-DOCUMENT",
-            pointer: None,
-            cause,
-            hint: None,
-        }
-    }
-
-    /// Attach a 1-based position. The diagnostic code stays unchanged.
-    /// `None` leaves the hint empty instead of inventing a line.
-    pub(crate) fn with_position(mut self, hint: Option<String>) -> Self {
-        self.hint = hint;
-        self
-    }
-
-    /// Unsupported format version. Exit 3, `CLI-E-UNSUPPORTED`.
-    pub(crate) fn unsupported(cause: &'static str) -> Self {
-        Self {
-            kind: FailureKind::Unsupported,
-            code: "CLI-E-UNSUPPORTED",
-            pointer: Some(String::new()),
-            cause,
-            hint: None,
-        }
-    }
-
-    /// Non-finite number on convert or export. Exit 2, `ENG-E-0008`.
-    pub(crate) fn nonfinite() -> Self {
-        Self {
-            kind: FailureKind::Validation,
-            code: "ENG-E-0008",
-            pointer: None,
-            cause: "A number is not finite.",
-            hint: None,
-        }
-    }
-
-    /// Output or internal failure. Exit 70, `CLI-E-INTERNAL`.
-    pub(crate) fn internal(cause: &'static str) -> Self {
-        Self {
-            kind: FailureKind::Internal,
-            code: "CLI-E-INTERNAL",
-            pointer: None,
-            cause,
-            hint: None,
-        }
-    }
-}
 
 /// Reads at most 8 MiB and requires UTF-8. The extra byte is the overflow check.
 pub(crate) fn read_limited(mut reader: impl Read) -> Result<String, Failure> {
@@ -117,6 +37,27 @@ pub(crate) fn read_limited(mut reader: impl Read) -> Result<String, Failure> {
         return Err(Failure::document("The document exceeds the size limit."));
     }
     String::from_utf8(bytes).map_err(|_| Failure::document("The document is not valid UTF-8."))
+}
+
+/// The engine input in a document that may be TOML. `source` is its path or `-`.
+pub(crate) fn engine_input(source: &str, text: String) -> Result<String, Failure> {
+    let named = Path::new(source)
+        .extension()
+        .is_some_and(|end| end.eq_ignore_ascii_case("toml"));
+    if named || engine_toml::is_toml(&text) {
+        toml_to_json(&text)
+    } else {
+        Ok(text)
+    }
+}
+
+/// Process classification of a failed conversion.
+pub(crate) fn kind(failure: &Failure) -> FailureKind {
+    match failure.kind {
+        engine_toml::FailureKind::Document => FailureKind::Document,
+        engine_toml::FailureKind::Validation => FailureKind::Validation,
+        engine_toml::FailureKind::Unsupported => FailureKind::Unsupported,
+    }
 }
 
 /// Handles `convert`. Returns `None` for every other command.
@@ -168,20 +109,25 @@ fn convert<R: Read, O: Write, E: Write>(
     };
     let body = if to_toml {
         match idmap.as_deref() {
-            None => core::json_to_toml(&text),
-            Some(document) => core::json_to_toml_with_idmap(&text, Some(document)),
+            None => json_to_toml(&text),
+            Some(document) => json_to_toml_with_idmap(&text, Some(document)),
         }
     } else {
-        core::toml_to_json(&text)
+        toml_to_json(&text)
     };
     let body = match body {
         Ok(body) => body,
         Err(failure) => return report(failure, operation, lang, stderr),
     };
     if stdout.write_all(body.as_bytes()).is_err() {
-        return report(
-            Failure::internal("The output could not be written."),
+        let cause = "The output could not be written.";
+        let document = diagnostic("CLI-E-INTERNAL", cause, None);
+        return error::report_located(
+            FailureKind::Internal,
             operation,
+            Some(&document),
+            None,
+            false,
             lang,
             stderr,
         );
@@ -277,27 +223,23 @@ fn detect_json(text: &str) -> bool {
         .starts_with('{')
 }
 
-fn report(
+fn diagnostic(code: &str, cause: &str, hint: Option<&str>) -> Value {
+    json!({
+        "diagnostics": [{
+            "code": code, "severity": "error", "entities": [], "cause": cause, "hint": hint,
+        }]
+    })
+}
+
+pub(crate) fn report(
     failure: Failure,
     operation: &str,
     lang: engine_api::Lang,
     stderr: &mut impl Write,
 ) -> u8 {
-    let hint = failure
-        .hint
-        .as_deref()
-        .map_or(Value::Null, |text| Value::String(text.to_owned()));
-    let document = json!({
-        "diagnostics": [{
-            "code": failure.code,
-            "severity": "error",
-            "entities": [],
-            "cause": failure.cause,
-            "hint": hint,
-        }]
-    });
+    let document = diagnostic(failure.code, failure.cause, failure.hint.as_deref());
     error::report_located(
-        failure.kind,
+        kind(&failure),
         operation,
         Some(&document),
         failure.pointer.as_deref(),

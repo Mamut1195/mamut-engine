@@ -129,6 +129,16 @@ Atribución: **decisión de Jonathan del 2026-10-31, relayada por J0, opción A*
 U8 sale del registro de puntos abiertos. No hay cambio de código: la regla
 coincide con el comportamiento actual de main para JSON.
 
+### El conversor en su propio paquete
+
+Atribución: **petición de Jonathan del 2026-12-25**: el motor se usa como biblioteca de Rust, biblioteca
+de Python, CLI, JSON y TOML.
+
+La conversión pasa de `engine-cli` a `engine-toml`, que la CLI y el paquete de Python comparten y que
+también se puede importar desde Rust. Sustituye «exclusivamente por engine-cli» y «solo en engine-cli»
+de los puntos 1 y 10. Lo demás sigue igual: ocurre antes de `engine-api`, y ni `engine-api` ni
+`engine-wasm` dependen de `toml`. `run` y `validate` de la CLI aceptan TOML sin pasar por `convert`.
+
 ## Alternativas consideradas
 
 | Alternativa | Evaluación |

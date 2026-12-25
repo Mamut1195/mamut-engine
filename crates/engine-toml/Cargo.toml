@@ -1,0 +1,13 @@
+[package]
+name = "engine-toml"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "mamut-toml/1: models written in TOML, read from Rust, Python, and the CLI"
+
+[dependencies]
+engine-api = { path = "../engine-api" }
+serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+toml = { version = "=1.1.8+spec-1.1.0", default-features = false, features = ["std", "serde", "parse", "display"] }

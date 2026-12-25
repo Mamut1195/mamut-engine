@@ -367,3 +367,84 @@ method = \"linearStatic\"
     assert_eq!(envelope["code"], "CLI-E-DOCUMENT");
     assert!(!text.contains("SENTINEL_IDMAP_9f3a"));
 }
+
+#[test]
+fn run_and_validate_take_toml_and_give_the_same_result() {
+    let (_, json, _) = invoke(&["convert", "--input", "-"], CANTILEVER.as_bytes());
+    let from_json = invoke(&["run", "--input", "-"], &json);
+    assert_eq!(from_json.0, 0, "{}", String::from_utf8_lossy(&from_json.2));
+    assert_eq!(
+        invoke(&["run", "--input", "-"], CANTILEVER.as_bytes()),
+        from_json
+    );
+    // By its name, although it has no `format` yet: the message is about TOML.
+    let path = std::env::temp_dir().join(format!("mamut-{}.toml", std::process::id()));
+    std::fs::write(&path, CANTILEVER).unwrap();
+    let source = path.to_str().unwrap();
+    assert_eq!(invoke(&["run", "--input", source], b""), from_json);
+    std::fs::write(&path, CANTILEVER.replacen("format", "formt", 1)).unwrap();
+    let (code, envelope, ..) = error_of(&["run", "--input", source], b"");
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(code, 2);
+    assert_eq!(envelope["code"], "CLI-E-VALIDATION");
+
+    assert_eq!(
+        invoke(&["validate", "--input", "-"], CANTILEVER.as_bytes()).0,
+        0
+    );
+    let broken = CANTILEVER.replace("y = 0\n", "y = = 0\n");
+    let (code, report, stderr) = invoke(&["validate", "--input", "-"], broken.as_bytes());
+    assert_eq!((code, stderr.is_empty()), (2, true));
+    let report: Value = serde_json::from_slice(&report).unwrap();
+    assert_eq!(report["status"], "invalid");
+    assert_eq!(report["diagnostics"][0]["code"], "CLI-E-DOCUMENT");
+    assert!(report["diagnostics"][0]["hint"].is_string(), "{report}");
+}
+
+const CANTILEVER: &str = r#"format = "mamut-toml/1"
+units = "SI"
+
+[[nodes]]
+id = 1
+x = 0
+y = 0
+z = 0
+dim = "D2"
+dofs = ["Ux", "Uy", "Rz"]
+
+[[nodes]]
+id = 2
+x = 4
+y = 0
+z = 0
+dim = "D2"
+dofs = ["Ux", "Uy", "Rz"]
+
+[sections.beam]
+A = 0.01
+I = 8e-5
+
+[laws.steel]
+E = 200e9
+rho = 0
+
+[[members]]
+id = 1
+from = 1
+to = 2
+section = "beam"
+law = "steel"
+
+[[supports]]
+node = 1
+restrained = ["Ux", "Uy", "Rz"]
+
+[[cases]]
+name = "Q"
+[[cases.loads]]
+node = 2
+Fy = -12e3
+
+[analysis]
+method = "linearStatic"
+"#;

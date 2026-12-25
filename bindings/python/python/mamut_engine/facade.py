@@ -128,6 +128,16 @@ class Model:
         return cls(cast(ModelDocument, checks.parse(source)))
 
     @classmethod
+    def from_toml(cls, source: str) -> Model:
+        """Lee el texto de un modelo en TOML; un error dice la línea y la columna.
+
+            engine.run(engine.Model.from_toml(Path("portico.toml").read_text()))
+        """
+        if not isinstance(source, str):
+            raise checks.invalid("from_toml requiere el texto del documento")
+        return cls.from_json(_call(_native.toml_to_json, source))
+
+    @classmethod
     def from_dict(cls, document: ModelDocument) -> Model:
         """Conserva la referencia mutable para detectar cambios después de run."""
         return cls(document)
@@ -136,6 +146,10 @@ class Model:
         """Copia independiente sin perder campos opcionales u orden."""
         _input(self)
         return deepcopy(self.data)
+
+    def to_toml(self) -> str:
+        """El modelo en TOML, con las listas ordenadas por id. from_toml lo lee."""
+        return _call(_native.json_to_toml, _input(self))
 
     def to_json(self) -> str:
         """JSON canónico del motor: -0.0 → 0.0, f64, orden de arrays intacto."""

@@ -17,7 +17,7 @@ import sys
 import tempfile
 import tomllib
 
-COPIES = ("Cargo.lock", "crates/engine-cli/Cargo.toml", ".cargo/config.toml",
+COPIES = ("Cargo.lock", "crates/engine-toml/Cargo.toml", ".cargo/config.toml",
           "provenance/MAM-938-vendor-inventory.json", "scripts/check-vendor-crates.py")
 
 

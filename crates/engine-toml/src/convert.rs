@@ -117,7 +117,7 @@ const ROOT_KEYS: [&str; 26] = [
 ];
 
 /// Convert mamut-toml/1 text into engine-input/1 JSON, including a trailing newline.
-pub(crate) fn toml_to_json(text: &str) -> Result<String, Failure> {
+pub fn toml_to_json(text: &str) -> Result<String, Failure> {
     ensure_len(text.len())?;
     let table = parse_table(text)?;
     let value = root_from_toml(&table)?;
@@ -126,12 +126,12 @@ pub(crate) fn toml_to_json(text: &str) -> Result<String, Failure> {
 
 /// Export an engine-input/1 JSON subset to mamut-toml/1, including a trailing newline.
 /// Names are omitted. Pass idmap/1 to [`json_to_toml_with_idmap`] to restore them.
-pub(crate) fn json_to_toml(text: &str) -> Result<String, Failure> {
+pub fn json_to_toml(text: &str) -> Result<String, Failure> {
     json_to_toml_with_idmap(text, None)
 }
 
 /// Export engine JSON to mamut-toml/1. `idmap` restores names when it is idmap/1.
-pub(crate) fn json_to_toml_with_idmap(text: &str, idmap: Option<&str>) -> Result<String, Failure> {
+pub fn json_to_toml_with_idmap(text: &str, idmap: Option<&str>) -> Result<String, Failure> {
     ensure_len(text.len())?;
     let value = parse_json(text)?;
     reject_null(&value)?;

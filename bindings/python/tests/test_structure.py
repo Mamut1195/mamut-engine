@@ -940,6 +940,24 @@ class ConcreteDesign(unittest.TestCase):
         self.close(curve.damage(cycles), 1e-6, 1e-9)
         self.close(vibration.equivalent_range(cycles, slope=3), 100.0, 1e-9)
 
+    def test_toml(self):
+        s = engine.Structure(dim=2)
+        s.node(1, (0, 0))
+        s.node(2, (4, 0))
+        s.material("steel", E=200e9)
+        s.section("beam", A=0.01, I=8e-5)
+        s.member(1, (1, 2), "beam", "steel")
+        s.fixed(1)
+        s.node_load("Q", 2, fy=-12e3)
+        text = s.model({"method": "linearStatic"}).to_toml()
+        self.assertIn("[[nodes]]", text)
+        found = engine.run(engine.Model.from_toml(text))
+        self.assertEqual(found.case("Q").node(2).uy, s.static_linear().case("Q").node(2).uy)
+        with self.assertRaises(engine.InvalidInputError) as caught:
+            engine.Model.from_toml(text.replace("[[nodes]]", "[[nodes", 1))
+        self.assertEqual(caught.exception.code, "CLI-E-DOCUMENT")
+        self.assertIn("line", str(caught.exception))
+
     def test_retaining_walls(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "retaining-walls.json").read_text())

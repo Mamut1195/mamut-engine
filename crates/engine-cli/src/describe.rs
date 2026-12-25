@@ -138,7 +138,7 @@ fn description() -> Result<Value, FailureKind> {
             {"name":"MAMUT_ENGINE_CANCEL_FILE","value":"path","commands":["run","validate","mcp"],"description":"La presencia del marcador solicita cancelación cooperativa. No se crea ni elimina."}
         ],
         "inputs":[
-            {"id":"engine-input/1","format":"json","transport":"--input path|-; MAMUT_ENGINE_INPUT=path","maxBytes":engine_api::MAX_INPUT_BYTES,"description":"UTF-8, lectura acotada; stdin hasta EOF. No se admite más de un documento desde stdin."},
+            {"id":"engine-input/1","format":"json","transport":"--input path|-; MAMUT_ENGINE_INPUT=path","maxBytes":engine_api::MAX_INPUT_BYTES,"description":"UTF-8, lectura acotada; stdin hasta EOF. También mamut-toml/1, si el archivo acaba en .toml o tiene la clave format. No se admite más de un documento desde stdin."},
             {"id":"catalog","format":"json","transport":"--catalog path|-","maxBytes":MAX_DOCUMENT_BYTES,"description":"Catálogo de la base."},
             {"id":"workflow","format":"json","transport":"--workflow path|-","maxBytes":MAX_DOCUMENT_BYTES,"description":"Workflow de la base."}
         ],

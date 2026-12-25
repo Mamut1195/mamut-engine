@@ -58,6 +58,14 @@ def canonical_json(input_json: str) -> str:
     """Transporte privado de la canonización engine-api, sin física en Python."""
     ...
 
+def toml_to_json(text: str) -> str:
+    """Convierte mamut-toml/1 en engine-input/1."""
+    ...
+
+def json_to_toml(input_json: str) -> str:
+    """Convierte engine-input/1 en mamut-toml/1."""
+    ...
+
 def input_sha256(input_json: str) -> str:
     """Huella RFC 8785 calculada por engine-api sin ejecutar análisis."""
     ...

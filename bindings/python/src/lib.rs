@@ -228,6 +228,34 @@ mod python {
         })
     }
 
+    /// mamut-toml/1 to engine-input/1.
+    #[pyfunction]
+    fn toml_to_json(py: Python<'_>, text: &str) -> PyResult<String> {
+        guarded(py, || {
+            let done = py.detach(|| engine_toml::toml_to_json(text));
+            done.or_else(|failure| Err(toml_error(py, &failure)?))
+        })
+    }
+
+    /// engine-input/1 to mamut-toml/1.
+    #[pyfunction]
+    fn json_to_toml(py: Python<'_>, input_json: &str) -> PyResult<String> {
+        guarded(py, || {
+            let done = py.detach(|| engine_toml::json_to_toml(input_json));
+            done.or_else(|failure| Err(toml_error(py, &failure)?))
+        })
+    }
+
+    fn toml_error(py: Python<'_>, failure: &engine_toml::Failure) -> PyResult<PyErr> {
+        let places = [&failure.pointer, &failure.hint];
+        let mut cause = failure.cause.to_owned();
+        for place in places.into_iter().flatten().filter(|p| !p.is_empty()) {
+            cause = format!("{cause} ({place})");
+        }
+        let error = InvalidInputError::new_err(cause.clone());
+        engine_error(py, error, failure.code, &json!([]), &cause)
+    }
+
     #[pyfunction]
     fn input_sha256(py: Python<'_>, input_json: &str) -> PyResult<String> {
         guarded(py, || {
@@ -416,6 +444,8 @@ mod python {
         module.add_function(wrap_pyfunction!(explain, module)?)?;
         module.add_function(wrap_pyfunction!(canonical_json, module)?)?;
         module.add_function(wrap_pyfunction!(input_sha256, module)?)?;
+        module.add_function(wrap_pyfunction!(toml_to_json, module)?)?;
+        module.add_function(wrap_pyfunction!(json_to_toml, module)?)?;
         module.add_function(wrap_pyfunction!(validate, module)?)?;
         module.add_function(wrap_pyfunction!(run, module)?)?;
         module.add_function(wrap_pyfunction!(prepare, module)?)?;

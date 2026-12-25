@@ -100,12 +100,12 @@ def scan(base):
 
 def recompute(root):
     node(root, True)
-    for name in (".cargo", "crates", "crates/engine-cli", "provenance",
+    for name in (".cargo", "crates", "crates/engine-toml", "provenance",
                  "vendor-crates"):
         node(root / name, True)
-    manifest = toml_file(root / "crates/engine-cli/Cargo.toml")
+    manifest = toml_file(root / "crates/engine-toml/Cargo.toml")
     require(manifest.get("dependencies", {}).get("toml") == PIN,
-            "engine-cli toml pin/default-features/explicit features mismatch")
+            "engine-toml toml pin/default-features/explicit features mismatch")
     require(toml_file(root / ".cargo/config.toml") == CONFIG,
             "vendored source configuration mismatch")
     lock = toml_file(root / "Cargo.lock")

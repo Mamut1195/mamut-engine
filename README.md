@@ -53,6 +53,7 @@ engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev
 | Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
 | Static, modal, spectrum, time history, P-Delta, buckling, pushover, wind and machine vibration | `engine-analysis` |
 | Everything: models written with functions, or JSON input and output | `engine-api` |
+| Models written in TOML | `engine-toml` |
 
 `engine-api` builds and runs a model with functions:
 
@@ -90,6 +91,22 @@ s.member(1, (1, 2), "beam", "steel")
 s.fixed(1)
 s.node_load("Q", 2, fy=-12e3)
 deflection = s.static_linear().case("Q").node(2).uy
+```
+
+**Files, from the command line, Rust, or Python.** A model can also be a JSON or a TOML file. The three
+give the same result:
+
+```bash
+mamut-engine run --input frame.toml        # or frame.json, or - for standard input
+```
+
+```rust
+let json = engine_toml::toml_to_json(&std::fs::read_to_string("frame.toml")?)?;
+let results = engine_api::run(&json, &engine_api::CancelToken::new(), |_| {});
+```
+
+```python
+results = me.run(me.Model.from_toml(Path("frame.toml").read_text()))
 ```
 
 **Units.** `Structure` uses SI unless you choose another system. Inputs and results are
