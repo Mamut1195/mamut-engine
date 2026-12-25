@@ -6,9 +6,12 @@
 //! - [`neutral_plane`]: drag force of ground that settles around the pile, from forces alone.
 //! - [`axial`]: load against settlement with t-z and q-z curves, and downdrag with the
 //!   settlement of the ground.
+//! - [`bending`]: lateral load on nonlinear p-y curves, with any condition at the head.
+//! - [`broms`]: ultimate lateral load of short and long piles, as a hand check.
 //! - [`lateral`]: closed form of a very long pile on a uniform linear ground.
 //!
 //! Several piles:
+//! - [`group`]: forces of each pile under a rigid cap with six degrees of freedom.
 //! - [`block`]: the group as a single block: capacity, uplift, and settlement.
 //!
 //! [`uplift`] covers the spread foundations of towers. Units are unprefixed SI: m, N, Pa, rad.
@@ -20,8 +23,11 @@
 use engine_core::{EResult, EngineError, Real};
 
 pub mod axial;
+pub mod bending;
 pub mod block;
+pub mod broms;
 pub mod capacity;
+pub mod group;
 pub mod neutral_plane;
 pub mod uplift;
 
