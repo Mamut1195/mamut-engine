@@ -11,7 +11,7 @@ use engine_assembly::GeometricProducer;
 use engine_contracts::{MassKind, MemberLoad};
 use engine_core::{DofIndex, MemberId, NodeId};
 use engine_elements_truss::LinearTruss;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn invalid(message: impl Into<String>) -> Failure {
     ApiError::InvalidInput(message.into()).into()
@@ -468,7 +468,10 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
             | Analysis::Modal { .. }
             | Analysis::Spectrum { .. }
             | Analysis::TimeHistory { .. }
-            | Analysis::Harmonic { .. },
+            | Analysis::Harmonic { .. }
+            | Analysis::RandomVibration { .. }
+            | Analysis::MovingLoads { .. }
+            | Analysis::Footfall { .. },
         )
         | None => return Ok(()),
     }
@@ -815,7 +818,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     let states = super::static_state::solve(
         &super::spectrum_combinations::terms(execution, o)?,
         system,
-        members,
+        (members, &BTreeMap::new()),
         (shells, cuts),
         execution,
         cancel,
@@ -966,8 +969,14 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     let source = o.mass_source.as_ref().map(|s| &s.0);
     prepare_mass(execution, members, contributions, system, source, document)?;
     cancel.check()?;
-    let states =
-        super::static_state::solve(&[terms], system, members, (shells, cuts), execution, cancel)?;
+    let states = super::static_state::solve(
+        &[terms],
+        system,
+        (members, &BTreeMap::new()),
+        (shells, cuts),
+        execution,
+        cancel,
+    )?;
     let mut check = || check_cancel(cancel);
     let result = TimeHistory::run_with_check(system, &motions, &options, &mut check);
     cancel.check()?;

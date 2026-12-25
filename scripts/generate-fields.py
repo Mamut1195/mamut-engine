@@ -53,6 +53,9 @@ NAMES = {
         "analysis/siteResponse": "SiteResponseAnalysis",
         "analysis/piles": "PilesAnalysis",
         "analysis/harmonic": "HarmonicAnalysis",
+        "analysis/randomVibration": "RandomVibrationAnalysis",
+        "analysis/movingLoads": "MovingLoadsAnalysis",
+        "analysis/footfall": "FootfallAnalysis",
         "pushover_options/control": "InputPushoverControl",
         "slab_punching/perimeters": "InputSlab_perimeter",
         "slab_punching/perimeters/reinforcement": "InputSlab_reinforcement",
@@ -92,7 +95,8 @@ NAMES = {
 # TOML blocks that match JSON, by the definition that has their fields.
 BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
-          "site_response_options", "piles", "time_history_options", "harmonic_options")
+          "site_response_options", "piles", "time_history_options", "harmonic_options",
+          "random_vibration_options", "moving_loads_options", "footfall_options")
 
 SCALARS = {"number": "float", "string": "str", "boolean": "bool", "integer": "int",
            "null": "None"}

@@ -123,3 +123,276 @@ impl Scale {
         }
     }
 }
+
+/// Some random values.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RandomValues<T> {
+    /// Root of the mean square.
+    pub rms: T,
+    /// Mean frequency, Hz.
+    pub frequency: T,
+    /// Greatest value expected in the duration.
+    pub peak: T,
+}
+
+/// Stationary random vibration, without the mean.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RandomVibration {
+    /// Frequencies of the modes, Hz.
+    pub natural_frequencies: Vec<f64>,
+    /// Damping ratio of each mode.
+    pub damping_ratios: Vec<f64>,
+    /// Time of the expected extremes, s.
+    pub duration: f64,
+    /// Elastic force on the ground, global `[X, Y, Z]`.
+    pub base_force: RandomValues<[f64; 3]>,
+    /// The requested nodes.
+    pub nodes: Vec<RandomNode>,
+}
+
+/// Random vibration of a node.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RandomNode {
+    /// Node identifier.
+    pub id: u32,
+    /// Absolute, with the weight of the options: length per s² and rad/s².
+    pub accelerations: RandomValues<[f64; 6]>,
+}
+
+/// Trains of forces along a line of members.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MovingLoads {
+    /// Positions of the unit force, from the start of the line.
+    pub positions: Vec<f64>,
+    /// Periods of the modes, s; none without crossings with a speed.
+    pub periods: Vec<f64>,
+    /// Influence line of each control.
+    pub influence: Vec<InfluenceLine>,
+    /// Crossings.
+    pub crossings: Vec<TrainCrossing>,
+}
+
+/// Value of a control for a unit force at each position, without the static loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct InfluenceLine {
+    /// Control.
+    pub control: String,
+    /// Name of the value: `N`, `Vy`…, or `Ux`, `Uy`….
+    pub component: String,
+    /// Values.
+    pub values: Vec<f64>,
+}
+
+/// A train that went along the line, with the static loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TrainCrossing {
+    /// Identifier.
+    pub id: String,
+    /// Speed, length/s; `None` in a static crossing.
+    #[serde(default)]
+    pub speed: Option<f64>,
+    /// Time between steps, s; `None` in a static crossing.
+    #[serde(default)]
+    pub time_step: Option<f64>,
+    /// Place of the first force in each step, from the start of the line.
+    pub fronts: Vec<f64>,
+    /// Extremes of the controls.
+    pub controls: Vec<ControlExtremes>,
+    /// Motion of the requested nodes. A static crossing has only their displacements.
+    pub nodes: Vec<NodeHistory>,
+}
+
+/// Both extremes of a control.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ControlExtremes {
+    /// Control.
+    pub control: String,
+    /// Greatest value.
+    pub maximum: ControlExtreme,
+    /// Least value.
+    pub minimum: ControlExtreme,
+}
+
+/// Extreme of a control.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ControlExtreme {
+    /// Case with everything that acts with it.
+    pub case: String,
+    /// Value.
+    pub value: f64,
+    /// Place of the first force, from the start of the line.
+    pub front: f64,
+}
+
+/// Vibration by people.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Footfall {
+    /// Frequencies of the modes, Hz.
+    pub natural_frequencies: Vec<f64>,
+    /// Greatest RMS of a translation, if something moves: that from rest if there is a walk.
+    pub worst: Option<FootfallWorst>,
+    /// The requested nodes.
+    pub nodes: Vec<FootfallNode>,
+}
+
+/// Greatest RMS acceleration.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootfallWorst {
+    /// Node.
+    pub node: u32,
+    /// Component.
+    pub dof: String,
+    /// Steps per second.
+    pub pace: f64,
+    /// Length per s².
+    pub rms: f64,
+}
+
+/// Vibration of a node by people.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootfallNode {
+    /// Node identifier.
+    pub id: u32,
+    /// Accelerations at each pace.
+    pub paces: Vec<FootfallPace>,
+    /// Velocity after one step, length/s and rad/s.
+    #[serde(default)]
+    pub impulse: Option<FootfallMotion>,
+}
+
+/// Accelerations of a node at a pace: length per s² and rad/s².
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootfallPace {
+    /// Steps per second.
+    pub pace: f64,
+    /// RMS of the steady vibration.
+    pub rms: [f64; 6],
+    /// Peak of the steady vibration.
+    pub peak: [f64; 6],
+    /// Steady vibration, one row per harmonic.
+    pub harmonics: Waves<[f64; 6]>,
+    /// During a walk from rest; its RMS is the greatest running one.
+    #[serde(default)]
+    pub from_rest: Option<FootfallMotion>,
+}
+
+/// Peak and RMS, by component.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct FootfallMotion {
+    /// Greatest value.
+    pub peak: [f64; 6],
+    /// RMS.
+    pub rms: [f64; 6],
+}
+
+impl RandomVibration {
+    /// Finds a requested node.
+    pub fn node(&self, id: u32) -> Option<&RandomNode> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+}
+
+impl MovingLoads {
+    /// Finds a crossing.
+    pub fn crossing(&self, id: &str) -> Option<&TrainCrossing> {
+        self.crossings.iter().find(|c| c.id == id)
+    }
+}
+
+impl TrainCrossing {
+    /// Finds the extremes of a control.
+    pub fn control(&self, id: &str) -> Option<&ControlExtremes> {
+        self.controls.iter().find(|c| c.control == id)
+    }
+    /// Finds a requested node.
+    pub fn node(&self, id: u32) -> Option<&NodeHistory> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+}
+
+impl Footfall {
+    /// Finds a requested node.
+    pub fn node(&self, id: u32) -> Option<&FootfallNode> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+}
+
+impl Scale {
+    pub(super) fn random_vibration(&self, found: &mut RandomVibration) {
+        let radian = UnitSystem::Si.unit(Dimension::ANGLE);
+        let base = &mut found.base_force;
+        for value in base.rms.iter_mut().chain(&mut base.peak) {
+            *value = self.force.from_si(*value);
+        }
+        for node in &mut found.nodes {
+            six(&mut node.accelerations.rms, self.length, radian);
+            six(&mut node.accelerations.peak, self.length, radian);
+        }
+    }
+
+    pub(super) fn node_history(&self, node: &mut NodeHistory) {
+        let radian = UnitSystem::Si.unit(Dimension::ANGLE);
+        // Seconds in every system: an acceleration scales as a length.
+        let rows = node.displacements.iter_mut().chain(&mut node.velocities);
+        for row in rows.chain(&mut node.accelerations) {
+            six(row, self.length, radian);
+        }
+    }
+
+    pub(super) fn moving_loads(&self, found: &mut MovingLoads) {
+        let unit = |component: &str| match component {
+            "N" | "Vy" | "Vz" => self.force,
+            "T" | "My" | "Mz" => self.moment,
+            "Ux" | "Uy" | "Uz" => self.length,
+            _ => UnitSystem::Si.unit(Dimension::ANGLE),
+        };
+        let mut units = std::collections::BTreeMap::new();
+        for line in &mut found.influence {
+            let unit = unit(&line.component);
+            for value in &mut line.values {
+                // For a unit force of the structure.
+                *value = unit.from_si(*value * self.force.to_si(1.0));
+            }
+            units.insert(line.control.clone(), unit);
+        }
+        let length = |value: &mut f64| *value = self.length.from_si(*value);
+        found.positions.iter_mut().for_each(length);
+        for crossing in &mut found.crossings {
+            crossing.speed.iter_mut().for_each(length);
+            crossing.fronts.iter_mut().for_each(length);
+            for control in &mut crossing.controls {
+                let unit = units.get(&control.control);
+                for extreme in [&mut control.maximum, &mut control.minimum] {
+                    length(&mut extreme.front);
+                    if let Some(unit) = unit {
+                        extreme.value = unit.from_si(extreme.value);
+                    }
+                }
+            }
+            for node in &mut crossing.nodes {
+                self.node_history(node);
+            }
+        }
+    }
+
+    pub(super) fn footfall(&self, found: &mut Footfall) {
+        let radian = UnitSystem::Si.unit(Dimension::ANGLE);
+        let motion = |motion: &mut FootfallMotion| {
+            six(&mut motion.peak, self.length, radian);
+            six(&mut motion.rms, self.length, radian);
+        };
+        if let Some(worst) = &mut found.worst {
+            worst.rms = self.length.from_si(worst.rms);
+        }
+        for node in &mut found.nodes {
+            node.impulse.iter_mut().for_each(motion);
+            for pace in &mut node.paces {
+                pace.from_rest.iter_mut().for_each(motion);
+                let rows = pace.harmonics.amplitude.iter_mut();
+                for row in rows.chain([&mut pace.rms, &mut pace.peak]) {
+                    six(row, self.length, radian);
+                }
+            }
+        }
+    }
+}

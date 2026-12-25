@@ -97,6 +97,18 @@ pub(crate) enum Analysis {
     Harmonic {
         options: Object<crate::vibration::harmonic::Options>,
     },
+    #[serde(rename = "randomVibration")]
+    RandomVibration {
+        options: Object<crate::vibration::random_vibration::Options>,
+    },
+    #[serde(rename = "movingLoads")]
+    MovingLoads {
+        options: Object<crate::vibration::moving_loads::Options>,
+    },
+    #[serde(rename = "footfall")]
+    Footfall {
+        options: Object<crate::vibration::footfall::Options>,
+    },
 }
 impl Analysis {
     pub fn method(&self) -> &'static str {
@@ -128,6 +140,9 @@ impl Analysis {
             Self::TimeHistory { .. } => "timeHistory",
             Self::Buckling { .. } => "buckling.linear",
             Self::Harmonic { .. } => "harmonic",
+            Self::RandomVibration { .. } => "randomVibration",
+            Self::MovingLoads { .. } => "movingLoads",
+            Self::Footfall { .. } => "footfall",
         }
     }
     /// Equal parts in which the method divides every frame member; 1 leaves them whole.

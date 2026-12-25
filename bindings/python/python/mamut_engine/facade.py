@@ -19,7 +19,7 @@ from .views import (
     AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
     SiteColumn, Slope,
     SeismicCombination,
-    SeismicForces, Story, TimeHistory, Harmonic,
+    SeismicForces, Story, TimeHistory, Harmonic, Footfall, MovingLoads, RandomVibration,
 )
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
@@ -194,8 +194,8 @@ class Results:
     Los documentos incompletos pueden inspeccionarse desde EngineError.results,
     con partial=True, pero run nunca los devuelve como éxito.
 
-    case, combination, modes, buckling_modes, envelopes, time_history, harmonic y pushover usan las
-    unidades de units;
+    case, combination, modes, buckling_modes, envelopes, time_history, harmonic,
+    random_vibration, moving_loads, footfall y pushover usan las unidades de units;
     data, to_json, to_dict, to_arrays y to_numpy dan el documento, siempre en SI.
     """
 
@@ -609,6 +609,27 @@ class Results:
         self.assert_current()
         found = self._data.get("harmonic")
         return None if found is None else Harmonic(found, self._scale)
+
+    @property
+    def random_vibration(self) -> RandomVibration | None:
+        """Vibración aleatoria; None si el análisis no fue Structure.random_vibration."""
+        self.assert_current()
+        found = self._data.get("random_vibration")
+        return None if found is None else RandomVibration(found, self._scale)
+
+    @property
+    def moving_loads(self) -> MovingLoads | None:
+        """Líneas de influencia y cruces; None si el análisis no fue Structure.moving_loads."""
+        self.assert_current()
+        found = self._data.get("moving_loads")
+        return None if found is None else MovingLoads(found, self._scale)
+
+    @property
+    def footfall(self) -> Footfall | None:
+        """Vibración por pisadas; None si el análisis no fue Structure.footfall."""
+        self.assert_current()
+        found = self._data.get("footfall")
+        return None if found is None else Footfall(found, self._scale)
 
     @property
     def pushover(self) -> PushoverCurve | None:

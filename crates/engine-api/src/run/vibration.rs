@@ -10,8 +10,12 @@ use engine_analysis::static_state::StaticState;
 use engine_analysis::superposition::ModelParts;
 use engine_core::{EResult, MemberId, NodeId};
 use engine_linalg::DMat;
+use std::collections::BTreeMap;
 
+pub(crate) mod footfall;
 pub(crate) mod harmonic;
+pub(crate) mod moving_loads;
+pub(crate) mod random_vibration;
 pub(crate) mod time_history;
 
 pub(crate) fn budget(_: &input::Execution) -> usize {
@@ -52,13 +56,34 @@ impl Site<'_> {
         let mut states = super::static_state::solve(
             &groups,
             system,
-            self.members,
+            (self.members, &BTreeMap::new()),
             (self.shells, self.cuts),
             self.execution,
             self.cancel,
         )?;
         let constant = if is_constant { states.pop() } else { None };
         Ok((states, constant))
+    }
+
+    /// One state read also at these sections of some members.
+    fn state_at(
+        &self,
+        system: &mut LinearSystem<Backend>,
+        terms: Vec<(&str, f64)>,
+        stations: &BTreeMap<MemberId, Vec<f64>>,
+    ) -> Result<Option<StaticState>, Failure> {
+        if terms.is_empty() {
+            return Ok(None);
+        }
+        let states = super::static_state::solve(
+            &[terms],
+            system,
+            (self.members, stations),
+            (self.shells, self.cuts),
+            self.execution,
+            self.cancel,
+        );
+        Ok(states?.pop())
     }
 
     /// Runs `read` with the model without loads: those of each case are in its state.

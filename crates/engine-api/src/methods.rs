@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 28] = [
+    let factories: [MethodFactory<EngineMethod>; 31] = [
         linear_static,
         combinations,
         pdelta,
@@ -96,6 +96,9 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         piles,
         buckling,
         harmonic,
+        random_vibration,
+        moving_loads,
+        footfall,
     ];
     for factory in factories {
         let method = factory(&NumericParameters::new()).map_err(ApiError::InvalidInput)?;
@@ -341,6 +344,45 @@ fn harmonic(_: &NumericParameters) -> Result<EngineMethod, String> {
         run::vibration::budget,
         "crates/engine-api/fixtures/input/valid/harmonic.json",
         "provenance/ENG-ANL-015.md · Oscilador con fuerza armónica: amplitud y fase exactas",
+        "provenance/ENG-ANL-015.md",
+    )
+}
+
+fn random_vibration(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "randomVibration",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::vibration::random_vibration::execute),
+        run::vibration::budget,
+        "crates/engine-api/fixtures/input/valid/random-vibration.json",
+        "provenance/ENG-ANL-015.md · Oscilador con ruido blanco: varianza exacta",
+        "provenance/ENG-ANL-015.md",
+    )
+}
+
+fn moving_loads(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "movingLoads",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::vibration::moving_loads::execute),
+        run::vibration::budget,
+        "crates/engine-api/fixtures/input/valid/moving-loads.json",
+        "provenance/ENG-ANL-015.md · Fuerza que recorre una viga simple: serie exacta",
+        "provenance/ENG-ANL-015.md",
+    )
+}
+
+fn footfall(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "footfall",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::vibration::footfall::execute),
+        run::vibration::budget,
+        "crates/engine-api/fixtures/input/valid/footfall.json",
+        "provenance/ENG-ANL-015.md · Oscilador con armónicos desde el reposo: solución exacta",
         "provenance/ENG-ANL-015.md",
     )
 }

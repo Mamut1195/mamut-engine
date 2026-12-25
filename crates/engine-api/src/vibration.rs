@@ -9,7 +9,10 @@ use engine_analysis::dynamics::damping::{ModalDamping, Rayleigh};
 use engine_core::{EResult, EngineError, EntityRef, MemberId, NodeId};
 use serde::Deserialize;
 
+pub(crate) mod footfall;
 pub(crate) mod harmonic;
+pub(crate) mod moving_loads;
+pub(crate) mod random_vibration;
 pub(crate) mod time_history;
 
 pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
@@ -228,6 +231,9 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     match e.analyses.first() {
         Some(Analysis::TimeHistory { options }) => time_history::validate(e, &options.0),
         Some(Analysis::Harmonic { options }) => harmonic::validate(e, &options.0),
+        Some(Analysis::RandomVibration { options }) => random_vibration::validate(e, &options.0),
+        Some(Analysis::MovingLoads { options }) => moving_loads::validate(e, &options.0),
+        Some(Analysis::Footfall { options }) => footfall::validate(e, &options.0),
         _ => Ok(()),
     }
 }

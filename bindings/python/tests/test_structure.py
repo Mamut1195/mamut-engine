@@ -7,6 +7,7 @@ import unittest
 import warnings
 
 import mamut_engine as engine
+from mamut_engine import vibration
 
 
 def building() -> engine.Structure:
@@ -804,6 +805,77 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual((strap.strap, strap.section, strap.unstable), ("tie", "strap", []))
         self.assertLess(strap.strength.value, 1.0)
         self.assertEqual(strap.strength.source, "dead+quake")
+
+    def test_vibration(self):
+        """Un oscilador: masa en la punta de un voladizo, con k = 3EI/L³."""
+        k, mass, force = 3 * 2e6 / 4**3, 500.0, 1500.0
+        w = math.sqrt(k / mass)
+        natural, ratio = w / (2 * math.pi), 0.05
+        for units, newton in (("SI", 1.0), ("kN-m", 1e-3)):
+            s = engine.Structure(dim=2, units=units)
+            s.node(1, (0, 0))
+            s.node(2, (0, 4))
+            s.fixed(1)
+            s.material("m", E=2e10 * newton)
+            s.section("s", A=1.0, I=1e-4)
+            s.member(1, (1, 2), "s", "m")
+            s.mass(2, ux=mass * newton)
+            s.node_load("P", 2, fx=force * newton)
+            s.allow_experimental()
+
+            sudden = s.time_history(1, time_step=0.02, steps=51, damping=0.0, nodes=[2],
+                                    forces=[("P", [(0, 1), (9, 1)])], released=[("P", 0.5)])
+            history = sudden.time_history
+            assert history and history.initial_energy
+            self.assertAlmostEqual(history.initial_energy[0] or 0, 1.0)
+            for i, row in enumerate(history.node(2).displacements):
+                self.close(row[0], force / k * (1 - 0.5 * math.cos(w * 0.02 * i)), 1e-8)
+            direct = s.time_history(time_step=0.02, steps=51, nodes=[2], direct={"substeps": 20},
+                                    forces=[("P", [(0, 1), (9, 1)])],
+                                    dampers=[("d", (2,), (1, 0), 100.0 * newton)]).time_history
+            assert direct
+            self.assertEqual((len(direct.dampers["d"]), len(direct.energy)), (51, 51))
+            self.assertRaises(ValueError, s.time_history, 1, time_step=0.02, steps=9,
+                              damping=0.0, dampers=[("d", (2,), (1, 0), 1.0)])
+
+            steady = s.harmonic(1, [natural], [{"case": "P", "factor": 1}], damping=ratio,
+                                nodes=[2], members=[1]).harmonic
+            assert steady
+            self.close(steady.node(2).displacements.amplitude[0][0], force / k / (2 * ratio), 1e-6)
+            self.close(steady.base_force.amplitude[0][0], force * newton / (2 * ratio), 1e-6)
+            self.assertAlmostEqual(steady.node(2).displacements.phase[0][0], -math.pi / 2)
+
+            density = [(0, 0.02), (50 * natural, 0.02)]
+            noise = s.random_vibration(1, damping=ratio, duration=600, nodes=[2],
+                                       sources=[("s", "P", density)])
+            spread = force / k * math.sqrt(0.02 * math.pi * natural / (4 * ratio))
+            self.close(noise.case("rms").node(2).ux, spread, 1e-5)
+            assert noise.random_vibration
+            self.close(noise.random_vibration.base_force.rms[0], k * spread * newton, 1e-5)
+            self.assertRaises(ValueError, s.random_vibration, 1, damping=ratio, duration=600,
+                              gusts=[("P", (0, 4), 20, density)])
+
+            crossed = s.moving_loads([1], (1, 0), spacing=0.5, trains={"t": [(0, force * newton)]},
+                                     crossings={"a": "t"}, controls={"tip": (2, "Ux")})
+            assert crossed.moving_loads
+            top, _ = crossed.moving_loads.crossing("a").control("tip")
+            self.close(top.value, force / k, 1e-9)
+            self.close(top.front, 4.0)
+            self.close(crossed.case(top.case).node(2).ux, top.value)
+            self.close(crossed.moving_loads.influence("tip")[-1], 1 / (k * newton), 1e-9)
+
+            steps = s.footfall(1, "P", [(1, 0.4)], [natural], damping=ratio, nodes=[2]).footfall
+            assert steps and steps.worst
+            self.close(steps.worst["rms"], 0.4 * force / mass / (2 * ratio) / math.sqrt(2), 1e-6)
+
+        # Sin modelo.
+        found, = vibration.response_spectrum([1.0, 1.0], time_step=1e-3, periods=[0.0], damping=0)
+        self.close(found.acceleration, 1.0)
+        cycles = vibration.rainflow([0, 100, 0])
+        self.assertEqual(sum(c.count for c in cycles), 1.0)
+        curve = vibration.SnCurve.power(range=100, cycles=1e6, slope=3)
+        self.close(curve.damage(cycles), 1e-6, 1e-9)
+        self.close(vibration.equivalent_range(cycles, slope=3), 100.0, 1e-9)
 
     def test_retaining_walls(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

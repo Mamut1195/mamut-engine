@@ -24,6 +24,7 @@ use super::modes::{ModeOptions, Modes};
 use super::random::FrequencyTable;
 use crate::finite;
 use crate::oscillator::Propagator;
+use crate::patterns::resultant;
 use crate::superposition::accumulate;
 use engine_assembly::LinearSystem;
 use engine_contracts::CaseRef;
@@ -48,7 +49,8 @@ pub struct StepHarmonic {
     pub phase: Real,
 }
 
-/// Walk from rest.
+/// Walk from rest. The harmonics start at once: a phase of −π/2, which makes each one a sine,
+/// avoids a blow at t = 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Walk {
     /// Time that it lasts, s.
@@ -107,6 +109,8 @@ pub struct Footfall {
     shapes: Vec<Vec<Real>>,
     /// `φᵀ W`, with the scale.
     weights: Vec<Real>,
+    /// `φᵀ W/|W|`, for a unit force where the weight is.
+    unit: Option<Vec<Real>>,
     harmonics: Vec<StepHarmonic>,
     walk: Option<Walk>,
 }
@@ -151,8 +155,13 @@ impl Footfall {
             return Err(invalid("the steady vibration needs damping in every mode."));
         }
         let projections = modes.project(&force)?;
+        let [x, y, z] = resultant(system, &force[0].global)?;
+        let size = math::hypot(math::hypot(x, y), z);
+        finite(&[size])?;
+        let unit = projections.iter().map(|p| p[0] / size);
         Ok(Self {
             ratios,
+            unit: (size > 0.0).then(|| unit.collect()),
             weights: projections.iter().map(|p| p[0] * options.scale).collect(),
             eigenvalues: modes.eigenvalues,
             shapes: modes.shapes,
@@ -355,9 +364,9 @@ impl Footfall {
     /// Velocity of a node after one step taken as a blow.
     ///
     /// `impulses` gives the effective impulse, N·s, for the natural frequency of each mode;
-    /// guides give it for a pace. The blow acts where the weight is, along it, so the case
-    /// must have a unit resultant and the scale is not used twice. Modes outside the table do
-    /// not move. `duration` is the time between steps, s.
+    /// guides give it for a pace. The blow acts where the weight is, along it, and does not
+    /// depend on its size or its scale. Modes outside the table do not move. `duration` is the
+    /// time between steps, s.
     ///
     /// # Errors
     ///
@@ -374,6 +383,9 @@ impl Footfall {
         if duration <= 0.0 {
             return Err(invalid("the time between steps must be positive."));
         }
+        let Some(unit) = &self.unit else {
+            return Err(invalid("a blow needs a weight with a resultant force."));
+        };
         let own: Vec<_> = self.frequencies();
         let active = (0..own.len()).filter(|&j| impulses.at(own[j]) != 0.0);
         let active: Vec<_> = active.collect();
@@ -387,7 +399,7 @@ impl Footfall {
             .iter()
             .map(|&j| {
                 let across = Propagator::new(self.eigenvalues[j], self.ratios[j], step);
-                let mut state = [0.0, self.weights[j] * impulses.at(own[j])];
+                let mut state = [0.0, unit[j] * impulses.at(own[j])];
                 let mut velocities = Vec::with_capacity(count);
                 for _ in 0..count {
                     velocities.push(state[1]);

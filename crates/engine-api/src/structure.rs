@@ -11,8 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod vibration;
 pub use vibration::{
-    Damper, DirectIntegration, Excitation, HarmonicFactor, HarmonicLoad, HarmonicOptions,
-    InitialMotion, LocalDamping, PartDamping, Rayleigh, StepRule, TimeForce,
+    Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration, Excitation,
+    FootfallOptions, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion,
+    LocalDamping, MovingLoadsOptions, PartDamping, RandomCorrelation, RandomSource,
+    RandomVibrationOptions, Rayleigh, StepHarmonic, StepImpulse, StepRule, TimeForce, Train, Walk,
 };
 
 const TRANSLATIONS: [Dof; 3] = [Dof::Ux, Dof::Uy, Dof::Uz];
@@ -1089,7 +1091,7 @@ impl Structure {
         }
         let bare = matches!(
             analysis["method"].as_str(),
-            Some("modal" | "buckling.linear")
+            Some("modal" | "buckling.linear" | "randomVibration" | "footfall")
         );
         let mut document = json!({"schema": "engine-input/1", "units": "SI", "model": model,
             "cases": cases, "combinations": combinations, "analyses": [analysis],
@@ -1110,7 +1112,8 @@ impl Structure {
     /// the members that have them: the `concrete_design` of the `engine-input/1` schema, in
     /// SI. It replaces the one before. [`Results::concrete_members`] has the worst place of
     /// each member, and the other lists `concrete_*` those of walls, strips, and
-    /// trusses. `modal` and `buckling`, which give no forces, leave it out.
+    /// trusses. `modal`, `buckling`, `random_vibration`, and `footfall`, which give no
+    /// forces that act together, leave it out.
     /// Needs [`Self::allow_experimental`].
     pub fn concrete_design(&mut self, design: Value) -> &mut Self {
         self.concrete_design = Some(design);
@@ -1129,8 +1132,8 @@ impl Structure {
     /// Rigid footings under supports, compared with their ground in the analyses that follow:
     /// the `foundations` of the `engine-input/1` schema, in SI. It replaces the one before.
     /// [`Results::footings`] has the worst case of each check. `footings` of
-    /// [`Self::concrete_design`] gives them their bars. `modal` and `buckling`, which give no
-    /// reactions, leave it out. Needs [`Self::allow_experimental`].
+    /// [`Self::concrete_design`] gives them their bars. The analyses that leave out the
+    /// concrete design leave them out too. Needs [`Self::allow_experimental`].
     pub fn foundations(&mut self, foundations: Value) -> &mut Self {
         self.foundations = Some(foundations);
         self

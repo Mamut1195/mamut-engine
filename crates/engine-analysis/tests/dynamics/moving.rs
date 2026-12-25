@@ -33,7 +33,8 @@ fn influence_lines_and_trains_of_a_simple_beam() {
     ];
     let responses = built.view(|system, model| {
         let path = LoadPath::new(system, model.members, &line(4), [0.0, -1.0, 0.0], 0.5);
-        let path = path.unwrap();
+        let mut path = path.unwrap();
+        path.read_at(MemberId(4), 0.37);
         path.influence(system, model, None, None, &mut go).unwrap()
     });
     // Section at 4.5 m, in the middle of the second bar.
@@ -55,6 +56,10 @@ fn influence_lines_and_trains_of_a_simple_beam() {
         // Just before the force: it has not passed the section yet.
         close(m[1].abs(), if s < x { s / L } else { 1.0 - s / L }, 1e-10);
     }
+    // A section between two positions is read there, and not in the nearest one.
+    let own = responses.section_lines(MemberId(4), 0.37).unwrap();
+    close(own[0][5], 0.0, 1e-9);
+    close(own[6][5], 3.0 * (L - 10.11) / L, 1e-9);
     let train = responses.train(&axles).unwrap();
     let [most, least] = train.responses().extremes(&mut go).unwrap();
     // By brute force over the places of the first force.

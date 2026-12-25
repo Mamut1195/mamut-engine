@@ -236,6 +236,9 @@ pub fn run_parsed(
                 object.remove("seismic_combinations");
                 object.remove("time_history");
                 object.remove("harmonic");
+                object.remove("random_vibration");
+                object.remove("moving_loads");
+                object.remove("footfall");
                 object.remove("pushover");
                 object.remove("concrete_sections");
                 object.remove("concrete_members");

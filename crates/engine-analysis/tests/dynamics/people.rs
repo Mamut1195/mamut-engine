@@ -102,10 +102,10 @@ fn walking_agrees_with_the_closed_resonance_and_with_a_history() {
     // Resonance from rest: a (1 − e^(−ζωt)).
     assert!(found[0].from_rest.unwrap()[0][0] < found[0].peak[0]);
 
-    // A blow of 2 N·s on a unit case has a velocity of I/m.
+    // A blow of 2 N·s has a velocity of I/m, whatever the weight.
     let impulses = FrequencyTable::new(vec![[1.0, 2.0], [10.0, 2.0]]).unwrap();
     let blow = floor.impulse(&built.system, node, &impulses, 0.5).unwrap();
-    close(blow.peak[0], 1.8 * weight * 2.0 / m, 1e-12);
+    close(blow.peak[0], 2.0 / m, 1e-12);
     let none = FrequencyTable::new(vec![[8.0, 2.0], [10.0, 2.0]]).unwrap();
     assert_eq!(
         floor.impulse(&built.system, node, &none, 0.5).unwrap().peak,

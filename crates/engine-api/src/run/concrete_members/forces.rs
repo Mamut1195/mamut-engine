@@ -93,6 +93,24 @@ pub(super) fn pair_extremes(found: &mut [Forces<'_>]) {
 /// Results of a case or combination: one alone, or both extremes of one with a spectrum.
 pub(in crate::run) type Extremes<'d> = Vec<(&'d Value, Option<&'static str>)>;
 
+/// Why the values of a case do not act together, if they do not.
+fn apart(document: &Value, name: &str) -> Option<&'static str> {
+    let extreme = matches!(name, "maximum" | "minimum");
+    match document["methods"][0].as_str()? {
+        "timeHistory" | "harmonic" if extreme => {
+            Some("has extremes that do not act together; use peak1, peak2…")
+        }
+        "movingLoads" => {
+            let crossings = document["moving_loads"]["crossings"].as_array()?;
+            let ids = crossings.iter().filter_map(|c| c["id"].as_str());
+            ids.flat_map(|id| crate::vibration::moving_loads::cases(id, None))
+                .any(|case| case == name)
+                .then_some("has extremes that do not act together; use those of its controls")
+        }
+        _ => None,
+    }
+}
+
 /// Results of the case or combination called `name`.
 pub(in crate::run) fn results<'d>(
     document: &'d Value,
@@ -112,12 +130,10 @@ pub(in crate::run) fn results<'d>(
         results.push((&c["maximum"], Some("maximum")));
         results.push((&c["minimum"], Some("minimum")));
     }
-    let method = document["methods"][0].as_str();
-    let apart =
-        matches!(method, Some("timeHistory" | "harmonic")) && matches!(name, "maximum" | "minimum");
-    if sources != 1 || apart {
-        let why = if apart {
-            "has extremes that do not act together; use peak1, peak2…"
+    let apart = apart(document, name);
+    if sources != 1 || apart.is_some() {
+        let why = if let Some(why) = apart {
+            why
         } else if sources == 0 {
             "is not in the results"
         } else {

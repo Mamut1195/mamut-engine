@@ -424,6 +424,13 @@ fn result_rows(e: &Execution) -> usize {
                 .max(8 * case)
                 .max(o.frequencies.len().saturating_mul(histories))
         }
+        Some(Analysis::RandomVibration { options }) => modes(options.0.mode_count).max(3 * case),
+        Some(Analysis::MovingLoads { options }) => options.0.rows(e, case),
+        Some(Analysis::Footfall { options }) => {
+            let o = &options.0;
+            let harmonics = o.paces.len().saturating_mul(o.harmonics.len());
+            modes(o.mode_count).max(o.history_nodes.len().saturating_mul(harmonics))
+        }
         _ => 0,
     }
 }

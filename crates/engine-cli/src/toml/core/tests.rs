@@ -1288,6 +1288,9 @@ fn published_analysis_fixtures_keep_their_branch() {
         "piles.json",
         "time-forces.json",
         "harmonic.json",
+        "random-vibration.json",
+        "moving-loads.json",
+        "footfall.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

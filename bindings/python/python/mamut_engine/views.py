@@ -17,6 +17,9 @@ from .types import (
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
     ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
+    ResultCrossing_extreme, ResultFootfall_motion, ResultFootfall_node, ResultFootfall_result,
+    ResultFootfall_worst, ResultMoving_crossing_result, ResultMoving_loads_result,
+    ResultRandom_axes, ResultRandom_motion, ResultRandom_node, ResultRandom_vibration_result,
 )
 from .units import Quantity, Units
 
@@ -1012,6 +1015,271 @@ class Harmonic(_View[ResultHarmonic_result]):
         """Amplitud y fase de la fuerza de cada amortiguador, positiva en tracción."""
         return {damper["id"]: ([self._value(force, "force") for force in damper["amplitude"]],
                                damper["phase"]) for damper in self.data["dampers"]}
+
+
+@dataclass(frozen=True)
+class RandomValues:
+    """Valores aleatorios de media nula."""
+
+    rms: tuple[float, ...]
+    """Media cuadrática."""
+    frequency: tuple[float, ...]
+    """Frecuencia media, Hz."""
+    peak: tuple[float, ...]
+    """Mayor valor esperado en la duración."""
+
+
+def _random(scale: Scale | None, found: ResultRandom_axes | ResultRandom_motion,
+            quantities: Sequence[Quantity]) -> RandomValues:
+    return RandomValues(_values(scale, found["rms"], quantities), tuple(found["frequency"]),
+                        _values(scale, found["peak"], quantities))
+
+
+class RandomNode(_View[ResultRandom_node]):
+    """Vibración aleatoria de un nudo: (Ux, Uy, Uz, Rx, Ry, Rz) en ejes globales."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    @property
+    def accelerations(self) -> RandomValues:
+        """Absolutas, con acceleration_weight (longitud/s², rad/s²)."""
+        return _random(self._scale, self.data["accelerations"], _ACCELERATION)
+
+
+class RandomVibration(_View[ResultRandom_vibration_result]):
+    """Vibración aleatoria estacionaria, sin la parte media."""
+
+    __slots__ = ()
+
+    @property
+    def natural_frequencies(self) -> list[float]:
+        """Frecuencias de los modos, Hz."""
+        return self.data["natural_frequencies"]
+
+    @property
+    def damping_ratios(self) -> list[float]:
+        """Amortiguamiento de cada modo."""
+        return self.data["damping_ratios"]
+
+    @property
+    def base_force(self) -> RandomValues:
+        """Fuerza elástica sobre el suelo, (X, Y, Z) globales."""
+        return _random(self._scale, self.data["base_force"], ("force",) * 3)
+
+    @property
+    def nodes(self) -> list[RandomNode]:
+        """Los nudos pedidos."""
+        return [RandomNode(node, self._scale) for node in self.data["nodes"]]
+
+    def node(self, id: int) -> RandomNode:
+        """Vibración de un nudo; KeyError si no se pidió."""
+        for node in self.data["nodes"]:
+            if node["id"] == id:
+                return RandomNode(node, self._scale)
+        raise KeyError(f"no hay respuesta del nudo {id!r}; pídala en nodes")
+
+
+@dataclass(frozen=True)
+class ControlExtreme:
+    """Extremo de un control en un cruce."""
+
+    case: str
+    """Caso con todo lo que actúa junto con él."""
+    value: float
+    front: float
+    """Posición de la primera fuerza desde el inicio de la línea."""
+
+
+def _quantity(component: str) -> Quantity:
+    if component in ("N", "Vy", "Vz"):
+        return "force"
+    if component in ("T", "My", "Mz"):
+        return "moment"
+    return "length" if component[0] == "U" else "angle"
+
+
+class TrainCrossing(_View[ResultMoving_crossing_result]):
+    """Un tren que recorrió la línea, con static_loads."""
+
+    __slots__ = ("_components",)
+
+    def __init__(self, data: ResultMoving_crossing_result, scale: Scale | None,
+                 components: dict[str, str]) -> None:
+        super().__init__(data, scale)
+        self._components = components
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def speed(self) -> float | None:
+        """Velocidad (longitud/s); None si es estático."""
+        speed = self.data.get("speed")
+        return None if speed is None else self._value(speed, "length")
+
+    @property
+    def time_step(self) -> float | None:
+        """Segundos entre pasos; None si es estático."""
+        return self.data.get("time_step")
+
+    @property
+    def fronts(self) -> list[float]:
+        """Posición de la primera fuerza en cada paso, desde el inicio de la línea."""
+        return [self._value(front, "length") for front in self.data["fronts"]]
+
+    def _extreme(self, found: ResultCrossing_extreme, component: str) -> ControlExtreme:
+        return ControlExtreme(found["case"], self._value(found["value"], _quantity(component)),
+                              self._value(found["front"], "length"))
+
+    def control(self, id: str) -> tuple[ControlExtreme, ControlExtreme]:
+        """Máximo y mínimo de un control; KeyError si no existe."""
+        for found in self.data["controls"]:
+            if found["control"] == id:
+                component = self._components[id]
+                return (self._extreme(found["maximum"], component),
+                        self._extreme(found["minimum"], component))
+        raise KeyError(f"no hay control {id!r}")
+
+    def node(self, id: int) -> NodeHistory:
+        """Historia de un nudo; en un cruce estático solo tiene desplazamientos. KeyError si no
+        se pidió."""
+        for node in self.data["nodes"]:
+            if node["id"] == id:
+                return NodeHistory(node, self._scale)
+        raise KeyError(f"no hay historia del nudo {id!r}; pídala en nodes")
+
+
+class MovingLoads(_View[ResultMoving_loads_result]):
+    """Trenes de fuerzas a lo largo de una línea de barras."""
+
+    __slots__ = ()
+
+    @property
+    def positions(self) -> list[float]:
+        """Posiciones de la fuerza unidad, desde el inicio de la línea."""
+        return [self._value(position, "length") for position in self.data["positions"]]
+
+    @property
+    def periods(self) -> list[float]:
+        """Periodos de los modos, en s; vacía si ningún cruce tiene velocidad."""
+        return self.data["periods"]
+
+    def influence(self, control: str) -> list[float]:
+        """Línea de influencia de un control: su valor con una fuerza unidad en cada posición,
+        sin static_loads. KeyError si no existe."""
+        for line in self.data["influence"]:
+            if line["control"] == control:
+                unit = 1.0 if self._scale is None else self._scale.units.to_si(1.0, "force")
+                quantity = _quantity(line["component"])
+                return [self._value(value * unit, quantity) for value in line["values"]]
+        raise KeyError(f"no hay control {control!r}")
+
+    @property
+    def crossings(self) -> list[TrainCrossing]:
+        """Los cruces, en su orden."""
+        components: dict[str, str] = {
+            line["control"]: line["component"] for line in self.data["influence"]}
+        return [TrainCrossing(found, self._scale, components) for found in self.data["crossings"]]
+
+    def crossing(self, id: str) -> TrainCrossing:
+        """Un cruce; KeyError si no existe."""
+        for found in self.crossings:
+            if found.id == id:
+                return found
+        raise KeyError(f"no hay cruce {id!r}")
+
+
+@dataclass(frozen=True)
+class FootfallMotion:
+    """Máximo y media cuadrática de cada componente, (Ux, Uy, Uz, Rx, Ry, Rz)."""
+
+    peak: tuple[float, ...]
+    rms: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class FootfallPace:
+    """Aceleraciones de un nudo a un paso (longitud/s², rad/s²)."""
+
+    pace: float
+    """Pasos por segundo."""
+    steady: FootfallMotion
+    """Vibración permanente."""
+    harmonics: Waves
+    """La permanente, con una fila por armónico."""
+    from_rest: FootfallMotion | None
+    """Desde el reposo, con su mayor media cuadrática en la ventana; None sin walk."""
+
+
+class FootfallNode(_View[ResultFootfall_node]):
+    """Vibración de un nudo por pisadas."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    def _motion(self, found: ResultFootfall_motion) -> FootfallMotion:
+        return FootfallMotion(_values(self._scale, found["peak"], _ACCELERATION),
+                              _values(self._scale, found["rms"], _ACCELERATION))
+
+    @property
+    def paces(self) -> list[FootfallPace]:
+        """Una por paso pedido."""
+        found = []
+        for pace in self.data["paces"]:
+            rest = pace.get("from_rest")
+            found.append(FootfallPace(
+                pace["pace"], self._motion({"peak": pace["peak"], "rms": pace["rms"]}),
+                _waves(self._scale, pace["harmonics"], _ACCELERATION),
+                None if rest is None else self._motion(rest)))
+        return found
+
+    @property
+    def impulse(self) -> FootfallMotion | None:
+        """Velocidad tras un paso (longitud/s, rad/s); None sin impulse."""
+        found = self.data.get("impulse")
+        return None if found is None else FootfallMotion(
+            _values(self._scale, found["peak"], _MOTION),
+            _values(self._scale, found["rms"], _MOTION))
+
+
+class Footfall(_View[ResultFootfall_result]):
+    """Vibración por personas en los nudos pedidos."""
+
+    __slots__ = ()
+
+    @property
+    def natural_frequencies(self) -> list[float]:
+        """Frecuencias de los modos, Hz."""
+        return self.data["natural_frequencies"]
+
+    @property
+    def worst(self) -> ResultFootfall_worst | None:
+        """Mayor media cuadrática de una traslación, con su nudo, componente y paso: la que
+        parte del reposo si hay walk, y la permanente si no. None si nada se mueve."""
+        found = self.data["worst"]
+        if found is None:
+            return None
+        return {**found, "rms": self._value(found["rms"], "acceleration")}
+
+    @property
+    def nodes(self) -> list[FootfallNode]:
+        """Los nudos pedidos."""
+        return [FootfallNode(node, self._scale) for node in self.data["nodes"]]
+
+    def node(self, id: int) -> FootfallNode:
+        """Vibración de un nudo; KeyError si no se pidió."""
+        for node in self.data["nodes"]:
+            if node["id"] == id:
+                return FootfallNode(node, self._scale)
+        raise KeyError(f"no hay respuesta del nudo {id!r}; pídala en nodes")
 
 
 @dataclass(frozen=True)

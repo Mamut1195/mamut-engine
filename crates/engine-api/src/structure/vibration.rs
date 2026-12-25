@@ -1,5 +1,6 @@
 //! Vibration: what the analyses in time share with the steady ones.
 use super::*;
+use crate::Force;
 
 /// Damping proportional to mass and stiffness. A mode between two frequencies with the same
 /// ratio has less, and one outside has more.
@@ -163,6 +164,226 @@ pub struct HarmonicOptions {
     pub nodes: Vec<u32>,
     /// Members and springs whose end forces are given at each frequency.
     pub members: Vec<u32>,
+}
+
+/// Stationary random factor of an [`Excitation`], of zero mean.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RandomSource {
+    /// Identifier, for the correlations.
+    pub id: String,
+    /// What acts.
+    pub source: Excitation,
+    /// Points `[f in Hz, S]` of its one-sided spectral density, straight between them and zero
+    /// outside: 1/Hz for a case, and acceleration²/Hz for the ground.
+    pub density: Vec<[f64; 2]>,
+}
+
+/// Co-spectrum of two [`RandomSource`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RandomCorrelation {
+    /// Identifiers of both.
+    pub sources: [String; 2],
+    /// Points `[f in Hz, S]`, in the product of the units of both. `S` can be negative.
+    pub density: Vec<[f64; 2]>,
+}
+
+/// Wind on a part of the structure, such as a story.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Gust {
+    /// Case with the loads of its mean wind.
+    pub case: String,
+    /// Center of the part.
+    pub position: [f64; 3],
+    /// Mean speed, length/s.
+    pub mean_speed: f64,
+    /// Points `[f in Hz, S]` of the one-sided spectrum of the speed along the wind,
+    /// (length/s)²/Hz.
+    pub turbulence: Vec<[f64; 2]>,
+}
+
+/// Gusts of wind, small against its mean speed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Gusts {
+    /// Parts of the structure.
+    pub points: Vec<Gust>,
+    /// Coefficients of the exponential coherence of Davenport along X, Y, and Z.
+    pub decay: [f64; 3],
+}
+
+/// Options of [`Structure::random_vibration`]; `..Default::default()` leaves the rest empty.
+/// It needs either `sources` or `gusts`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RandomVibrationOptions {
+    /// Modes that respond dynamically; the rest respond statically.
+    pub modes: usize,
+    /// Damping ratio of every mode, unless `mode_damping` or `rayleigh` gives it.
+    pub damping: f64,
+    /// Damping ratio of each mode.
+    pub mode_damping: Vec<f64>,
+    /// Damping of Rayleigh.
+    pub rayleigh: Option<Rayleigh>,
+    /// Time of the expected extremes, s.
+    pub duration: f64,
+    /// Random factors of cases or of the ground.
+    pub sources: Vec<RandomSource>,
+    /// Relations between them; without any they are independent.
+    pub correlations: Vec<RandomCorrelation>,
+    /// Gusts of wind. The mean wind, each case once, is in the results.
+    pub gusts: Option<Gusts>,
+    /// Points `[f in Hz, factor]` that multiply the accelerations, such as the sensitivity of
+    /// people.
+    pub acceleration_weight: Vec<[f64; 2]>,
+    /// Cases, such as gravity, and factors around which the structure vibrates.
+    pub static_loads: Vec<(String, f64)>,
+    /// Nodes whose accelerations are given.
+    pub nodes: Vec<u32>,
+}
+
+/// Forces that travel together.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Train {
+    /// Identifier.
+    pub id: String,
+    /// `[offset, force]`: distance behind the first one, and force along the direction.
+    pub axles: Vec<[f64; 2]>,
+}
+
+/// A [`Train`] that goes along the whole line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Crossing {
+    /// Identifier.
+    pub id: String,
+    /// Identifier of the train.
+    pub train: String,
+    /// Speed, length/s; `None` is a static crossing.
+    pub speed: Option<f64>,
+}
+
+/// Value of a [`Control`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ControlValue {
+    /// Force of a member or spring at a section.
+    Section {
+        /// Member.
+        member: u32,
+        /// Position, x/L.
+        position: f64,
+        /// Force.
+        force: Force,
+    },
+    /// Displacement of a node.
+    Node {
+        /// Node.
+        node: u32,
+        /// Component.
+        dof: Dof,
+    },
+}
+
+/// Value whose extremes give cases with everything that acts with it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Control {
+    /// Identifier.
+    pub id: String,
+    /// Value.
+    pub value: ControlValue,
+}
+
+/// Inertia of the structure while a train crosses.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CrossingVibration {
+    /// Modes that respond dynamically; the rest respond statically.
+    pub modes: usize,
+    /// Damping ratio of every mode, unless `mode_damping` or `rayleigh` gives it.
+    pub damping: f64,
+    /// Damping ratio of each mode.
+    pub mode_damping: Vec<f64>,
+    /// Damping of Rayleigh.
+    pub rayleigh: Option<Rayleigh>,
+    /// Time between steps, s.
+    pub time_step: f64,
+    /// Time after the last force leaves, s.
+    pub tail: f64,
+}
+
+/// Options of [`Structure::moving_loads`]; `..Default::default()` leaves the rest empty.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MovingLoadsOptions {
+    /// Members, each one joined to the next.
+    pub line: Vec<u32>,
+    /// Global direction of the forces.
+    pub direction: [f64; 3],
+    /// Greatest distance between the positions of a force; a twentieth of the span gives an
+    /// error of about 0.4 % in the deflection between them.
+    pub spacing: f64,
+    /// Trains.
+    pub trains: Vec<Train>,
+    /// Crossings.
+    pub crossings: Vec<Crossing>,
+    /// Values with their own cases and influence line.
+    pub controls: Vec<Control>,
+    /// Needed by the crossings with a speed.
+    pub vibration: Option<CrossingVibration>,
+    /// Cases, such as gravity, and factors that add to every step.
+    pub static_loads: Vec<(String, f64)>,
+    /// Nodes whose motion is given in each step.
+    pub nodes: Vec<u32>,
+}
+
+/// Harmonic of the force of a step.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StepHarmonic {
+    /// Cycles per step.
+    pub multiple: f64,
+    /// Amplitude over the weight.
+    pub coefficient: f64,
+    /// Angle ahead of the cosine, rad.
+    pub phase: f64,
+}
+
+/// Walk from rest. The harmonics start at once: a phase of −π/2, which makes each one a sine,
+/// avoids a blow at t = 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Walk {
+    /// Time that it lasts, s.
+    pub duration: f64,
+    /// Time of the running RMS, s.
+    pub window: f64,
+}
+
+/// One step as a blow, for floors of high frequency.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StepImpulse {
+    /// Points `[f in Hz, impulse]`: effective impulse, force by s, for the natural frequency
+    /// of each mode; zero outside them.
+    pub impulses: Vec<[f64; 2]>,
+    /// Time between steps, s.
+    pub duration: f64,
+}
+
+/// Options of [`Structure::footfall`]; `..Default::default()` leaves the rest empty.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FootfallOptions {
+    /// Modes that respond: up to well above the last harmonic.
+    pub modes: usize,
+    /// Damping ratio of every mode, unless `mode_damping` or `rayleigh` gives it.
+    pub damping: f64,
+    /// Damping ratio of each mode.
+    pub mode_damping: Vec<f64>,
+    /// Damping of Rayleigh.
+    pub rayleigh: Option<Rayleigh>,
+    /// Case with the weight of the person or group where they walk, and its factor.
+    pub weight: (String, f64),
+    /// Harmonics of the force, from the guide that applies.
+    pub harmonics: Vec<StepHarmonic>,
+    /// Steps per second.
+    pub paces: Vec<f64>,
+    /// Vibration from rest besides the steady one.
+    pub walk: Option<Walk>,
+    /// One step as a blow.
+    pub impulse: Option<StepImpulse>,
+    /// Nodes where the vibration is read.
+    pub nodes: Vec<u32>,
 }
 
 /// Writes the damping; that of the modes only if there are modes.
@@ -333,5 +554,154 @@ impl Structure {
             fields["direct"] = direct;
         }
         self.dynamic(json!({"method": "harmonic", "options": fields}))
+    }
+
+    /// Stationary random vibration under forces known by their spectral density, or gusts of
+    /// wind.
+    ///
+    /// The case `rms` has the RMS of every value, without sign, and `maximum` and `minimum`,
+    /// the extremes expected in the duration around the static loads and the mean wind, with
+    /// the peak factor of Davenport. The values of a case do not act together.
+    /// [`Results::random_vibration`] has the accelerations and the force on the ground. Every
+    /// mode needs damping. Needs [`Self::allow_experimental`].
+    pub fn random_vibration(
+        &self,
+        options: &RandomVibrationOptions,
+    ) -> Result<Results, AnalysisFault> {
+        let acceleration = self.units.unit(Dimension::ACCELERATION);
+        let length = self.units.unit(Dimension::LENGTH);
+        let unit = |id: &str| match options.sources.iter().find(|s| s.id == id) {
+            Some(s) if matches!(s.source, Excitation::Ground(_)) => acceleration.to_si(1.0),
+            _ => 1.0,
+        };
+        let scaled = |points: &[[f64; 2]], factor: f64| -> Value {
+            let points = points.iter().map(|[f, s]| json!([f, s * factor]));
+            points.collect()
+        };
+        let sources = options.sources.iter().map(|s| {
+            let unit = unit(&s.id);
+            let mut value = json!({"id": s.id, "density": scaled(&s.density, unit * unit)});
+            match &s.source {
+                Excitation::Case(case) => value["case"] = json!(case),
+                Excitation::Ground(direction) => value["direction"] = json!(direction),
+            }
+            value
+        });
+        let correlations = options.correlations.iter().map(|c| {
+            let factor = unit(&c.sources[0]) * unit(&c.sources[1]);
+            json!({"sources": c.sources, "density": scaled(&c.density, factor)})
+        });
+        let mut fields = json!({"mass_kind": "lumped", "duration": options.duration,
+            "sources": sources.collect::<Vec<_>>(),
+            "correlations": correlations.collect::<Vec<_>>(),
+            "static_loads": terms_json(&options.static_loads),
+            "history_nodes": options.nodes});
+        damping(
+            &mut fields,
+            Some(options.modes),
+            options.damping,
+            &options.mode_damping,
+            options.rayleigh,
+        );
+        if !options.acceleration_weight.is_empty() {
+            fields["acceleration_weight"] = json!(options.acceleration_weight);
+        }
+        if let Some(gusts) = &options.gusts {
+            let square = length.to_si(1.0) * length.to_si(1.0);
+            let points = gusts.points.iter().map(|p| {
+                json!({"case": p.case, "position": p.position.map(|v| length.to_si(v)),
+                    "mean_speed": length.to_si(p.mean_speed),
+                    "turbulence": scaled(&p.turbulence, square)})
+            });
+            fields["gusts"] = json!({"points": points.collect::<Vec<_>>(), "decay": gusts.decay});
+        }
+        self.dynamic(json!({"method": "randomVibration", "options": fields}))
+    }
+
+    /// Trains of forces along a line of members, static and with the inertia of the structure.
+    ///
+    /// For each crossing, the cases `ID:maximum` and `ID:minimum` have the extremes of every
+    /// value, which do not act together, and `ID:CONTROL:maximum` and `ID:CONTROL:minimum`,
+    /// the values that act with the extremes of a control. [`Results::moving_loads`] has the
+    /// influence lines and the histories. The vehicle has no mass or suspension. Needs
+    /// [`Self::allow_experimental`].
+    pub fn moving_loads(&self, options: &MovingLoadsOptions) -> Result<Results, AnalysisFault> {
+        let length = self.units.unit(Dimension::LENGTH);
+        let force = self.units.unit(Dimension::FORCE);
+        let trains = options.trains.iter().map(|t| {
+            let axles = t.axles.iter();
+            let axles = axles.map(|[offset, load]| [length.to_si(*offset), force.to_si(*load)]);
+            json!({"id": t.id, "axles": axles.collect::<Vec<_>>()})
+        });
+        let crossings = options.crossings.iter().map(|c| {
+            let mut value = json!({"id": c.id, "train": c.train});
+            if let Some(speed) = c.speed {
+                value["speed"] = json!(length.to_si(speed));
+            }
+            value
+        });
+        let controls = options.controls.iter().map(|c| match c.value {
+            ControlValue::Section {
+                member,
+                position,
+                force,
+            } => json!({"id": c.id, "member": member, "position": position,
+                "force": format!("{force:?}")}),
+            ControlValue::Node { node, dof } => {
+                json!({"id": c.id, "node": node, "dof": format!("{dof:?}")})
+            }
+        });
+        let mut fields = json!({"line": options.line, "direction": options.direction,
+            "spacing": length.to_si(options.spacing), "trains": trains.collect::<Vec<_>>(),
+            "crossings": crossings.collect::<Vec<_>>(),
+            "controls": controls.collect::<Vec<_>>(),
+            "static_loads": terms_json(&options.static_loads),
+            "history_nodes": options.nodes});
+        if let Some(v) = &options.vibration {
+            let mut dynamic =
+                json!({"mass_kind": "lumped", "time_step": v.time_step, "tail": v.tail});
+            damping(
+                &mut dynamic,
+                Some(v.modes),
+                v.damping,
+                &v.mode_damping,
+                v.rayleigh,
+            );
+            fields["dynamic"] = dynamic;
+        }
+        self.dynamic(json!({"method": "movingLoads", "options": fields}))
+    }
+
+    /// Vibration of floors, footbridges, and stairs by a person or a group.
+    ///
+    /// [`Results::footfall`] has the accelerations of the requested nodes at each pace, and
+    /// the worst of all; there are no cases, and concrete design is not done. Every mode needs
+    /// damping. Needs [`Self::allow_experimental`].
+    pub fn footfall(&self, options: &FootfallOptions) -> Result<Results, AnalysisFault> {
+        let force = self.units.unit(Dimension::FORCE);
+        let harmonics = options.harmonics.iter().map(
+            |h| json!({"multiple": h.multiple, "coefficient": h.coefficient, "phase": h.phase}),
+        );
+        let (case, factor) = &options.weight;
+        let mut fields = json!({"mass_kind": "lumped",
+            "weight": {"case": case, "factor": factor},
+            "harmonics": harmonics.collect::<Vec<_>>(), "paces": options.paces,
+            "history_nodes": options.nodes});
+        damping(
+            &mut fields,
+            Some(options.modes),
+            options.damping,
+            &options.mode_damping,
+            options.rayleigh,
+        );
+        if let Some(walk) = options.walk {
+            fields["walk"] = json!({"duration": walk.duration, "window": walk.window});
+        }
+        if let Some(step) = &options.impulse {
+            let impulses = step.impulses.iter().map(|[f, i]| [*f, force.to_si(*i)]);
+            fields["impulse"] = json!({"impulses": impulses.collect::<Vec<_>>(),
+                "duration": step.duration});
+        }
+        self.dynamic(json!({"method": "footfall", "options": fields}))
     }
 }

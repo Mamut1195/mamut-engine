@@ -21,10 +21,10 @@ use toml::Value as Toml;
 
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
-    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, GRAVITY_DAMS, HARMONIC_OPTIONS,
-    LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, PILES, POWER_LINES, RETAINING_WALLS,
-    SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS,
-    TIME_HISTORY_OPTIONS,
+    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS, GRAVITY_DAMS,
+    HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS, PILES,
+    POWER_LINES, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
+    SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -176,8 +176,8 @@ pub(super) fn from_toml(
             time_history_values(&body["options"], cases, "/analysis")?;
             body
         }
-        "harmonic" => {
-            let body = read_options(table, method, HARMONIC_OPTIONS)?;
+        "harmonic" | "randomVibration" | "movingLoads" | "footfall" => {
+            let body = read_options(table, method, vibration_fields(method))?;
             known_cases(&body, cases, "/analysis")?;
             body
         }
@@ -245,8 +245,8 @@ pub(super) fn from_json(
             check_options(analysis, TIME_HISTORY_OPTIONS)?;
             time_history_values(&items[0]["options"], cases, "/analyses/0/options")?;
         }
-        "harmonic" => {
-            check_options(analysis, HARMONIC_OPTIONS)?;
+        "harmonic" | "randomVibration" | "movingLoads" | "footfall" => {
+            check_options(analysis, vibration_fields(method))?;
             known_cases(&items[0], cases, "/analyses/0/options")?;
         }
         "pushover" => pushover_json(analysis, cases)?,
@@ -295,7 +295,9 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "modal" => write_modal(out, analysis),
         "responseSpectrum" => write_spectrum(out, analysis),
         "timeHistory" => write_options(out, analysis, TIME_HISTORY_OPTIONS),
-        "harmonic" => write_options(out, analysis, HARMONIC_OPTIONS),
+        "harmonic" | "randomVibration" | "movingLoads" | "footfall" => {
+            write_options(out, analysis, vibration_fields(method))
+        }
         "pushover" => write_pushover(out, analysis),
         "nonlinearStatic" => write_newton(out, analysis),
         "soilProfile" => write_soil(out, analysis),
@@ -352,6 +354,9 @@ fn finish(
             | "buckling.linear"
             | "timeHistory"
             | "harmonic"
+            | "randomVibration"
+            | "movingLoads"
+            | "footfall"
             | "pushover"
             | "pDeltaCombinations"
     );
@@ -582,6 +587,16 @@ fn spectrum_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, 
         options.insert("mass_source".to_string(), source);
     }
     Ok(json!({"method": "responseSpectrum", "options": options}))
+}
+
+/// Fields of the methods of vibration that only need their cases to exist.
+fn vibration_fields(method: &str) -> &'static [fields::Field] {
+    match method {
+        "randomVibration" => RANDOM_VIBRATION_OPTIONS,
+        "movingLoads" => MOVING_LOADS_OPTIONS,
+        "footfall" => FOOTFALL_OPTIONS,
+        _ => HARMONIC_OPTIONS,
+    }
 }
 
 /// What the types of the fields do not say.

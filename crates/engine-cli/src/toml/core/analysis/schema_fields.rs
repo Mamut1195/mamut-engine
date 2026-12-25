@@ -2699,3 +2699,117 @@ pub(super) const HARMONIC_OPTIONS: &[Field] = &[
     may("static_loads", Tables(TERM)),
     may("mass_source", Table(MASSSOURCE)),
 ];
+
+const RANDOM_SOURCE: &[Field] = &[
+    need("id", Text),
+    may("case", Text),
+    may("direction", Numbers),
+    need("density", Pairs),
+];
+
+const RANDOM_CORRELATION: &[Field] = &[
+    need("sources", Texts),
+    need("density", Pairs),
+];
+
+const GUST_POINT: &[Field] = &[
+    need("case", Text),
+    need("position", Numbers),
+    need("mean_speed", Number),
+    need("turbulence", Pairs),
+];
+
+const GUSTS: &[Field] = &[
+    need("points", Tables(GUST_POINT)),
+    need("decay", Numbers),
+];
+
+pub(super) const RANDOM_VIBRATION_OPTIONS: &[Field] = &[
+    need("mode_count", Integer),
+    need("mass_kind", Text),
+    may("damping", Number),
+    may("mode_damping", Numbers),
+    may("rayleigh", Table(RAYLEIGH)),
+    need("duration", Number),
+    may("sources", Tables(RANDOM_SOURCE)),
+    may("correlations", Tables(RANDOM_CORRELATION)),
+    may("gusts", Table(GUSTS)),
+    may("acceleration_weight", Pairs),
+    may("history_nodes", Integers),
+    may("static_loads", Tables(TERM)),
+    may("mass_source", Table(MASSSOURCE)),
+];
+
+const MOVING_TRAIN: &[Field] = &[
+    need("id", Text),
+    need("axles", Pairs),
+];
+
+const MOVING_CROSSING: &[Field] = &[
+    need("id", Text),
+    need("train", Text),
+    may("speed", Number),
+];
+
+const MOVING_CONTROL: &[Field] = &[
+    need("id", Text),
+    may("member", Integer),
+    may("position", Number),
+    may("force", Text),
+    may("node", Integer),
+    may("dof", Text),
+];
+
+const MOVING_DYNAMIC: &[Field] = &[
+    need("mode_count", Integer),
+    need("mass_kind", Text),
+    may("damping", Number),
+    may("mode_damping", Numbers),
+    may("rayleigh", Table(RAYLEIGH)),
+    need("time_step", Number),
+    need("tail", Number),
+];
+
+pub(super) const MOVING_LOADS_OPTIONS: &[Field] = &[
+    need("line", Integers),
+    need("direction", Numbers),
+    need("spacing", Number),
+    need("trains", Tables(MOVING_TRAIN)),
+    need("crossings", Tables(MOVING_CROSSING)),
+    may("controls", Tables(MOVING_CONTROL)),
+    may("dynamic", Table(MOVING_DYNAMIC)),
+    may("history_nodes", Integers),
+    may("static_loads", Tables(TERM)),
+    may("mass_source", Table(MASSSOURCE)),
+];
+
+const STEP_HARMONIC: &[Field] = &[
+    need("multiple", Number),
+    need("coefficient", Number),
+    may("phase", Number),
+];
+
+const FOOTFALL_WALK: &[Field] = &[
+    need("duration", Number),
+    need("window", Number),
+];
+
+const FOOTFALL_IMPULSE: &[Field] = &[
+    need("impulses", Pairs),
+    need("duration", Number),
+];
+
+pub(super) const FOOTFALL_OPTIONS: &[Field] = &[
+    need("mode_count", Integer),
+    need("mass_kind", Text),
+    may("damping", Number),
+    may("mode_damping", Numbers),
+    may("rayleigh", Table(RAYLEIGH)),
+    need("weight", Table(TERM)),
+    need("harmonics", Tables(STEP_HARMONIC)),
+    need("paces", Numbers),
+    may("walk", Table(FOOTFALL_WALK)),
+    may("impulse", Table(FOOTFALL_IMPULSE)),
+    need("history_nodes", Integers),
+    may("mass_source", Table(MASSSOURCE)),
+];

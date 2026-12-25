@@ -20,7 +20,10 @@ pub use masonry::*;
 
 mod vibration;
 pub use vibration::{
-    DamperHistory, DamperWave, Harmonic, HarmonicMember, HarmonicNode, HarmonicPeak, Waves,
+    ControlExtreme, ControlExtremes, DamperHistory, DamperWave, Footfall, FootfallMotion,
+    FootfallNode, FootfallPace, FootfallWorst, Harmonic, HarmonicMember, HarmonicNode,
+    HarmonicPeak, InfluenceLine, MovingLoads, RandomNode, RandomValues, RandomVibration,
+    TrainCrossing, Waves,
 };
 
 /// Complete results of an analysis, in the units of the structure. Lists that the method
@@ -179,6 +182,12 @@ pub struct Results {
     time_history: Option<TimeHistory>,
     #[serde(default)]
     harmonic: Option<Harmonic>,
+    #[serde(default)]
+    random_vibration: Option<RandomVibration>,
+    #[serde(default)]
+    moving_loads: Option<MovingLoads>,
+    #[serde(default)]
+    footfall: Option<Footfall>,
     #[serde(default)]
     pushover: Option<PushoverCurve>,
     /// Causes of the warnings.
@@ -4548,13 +4557,8 @@ impl Results {
             for value in history.energy.iter_mut().flatten() {
                 *value = scale.moment.from_si(*value);
             }
-            let radian = UnitSystem::Si.unit(Dimension::ANGLE);
             for node in &mut history.nodes {
-                // Seconds in every system: an acceleration scales as a length.
-                let rows = node.displacements.iter_mut().chain(&mut node.velocities);
-                for row in rows.chain(&mut node.accelerations) {
-                    six(row, scale.length, radian);
-                }
+                scale.node_history(node);
             }
             for member in &mut history.members {
                 for row in &mut member.end_forces {
@@ -4564,6 +4568,15 @@ impl Results {
         }
         if let Some(found) = &mut self.harmonic {
             scale.harmonic(found, &self.identities);
+        }
+        if let Some(found) = &mut self.random_vibration {
+            scale.random_vibration(found);
+        }
+        if let Some(found) = &mut self.moving_loads {
+            scale.moving_loads(found);
+        }
+        if let Some(found) = &mut self.footfall {
+            scale.footfall(found);
         }
         if let Some(curve) = &mut self.pushover {
             let turns = curve.control.dof.starts_with('R');
@@ -4633,6 +4646,21 @@ impl Results {
     /// Steady vibration, only after a harmonic analysis.
     pub fn harmonic(&self) -> Option<&Harmonic> {
         self.harmonic.as_ref()
+    }
+
+    /// Random vibration, only after its analysis.
+    pub fn random_vibration(&self) -> Option<&RandomVibration> {
+        self.random_vibration.as_ref()
+    }
+
+    /// Influence lines and crossings, only after an analysis of moving loads.
+    pub fn moving_loads(&self) -> Option<&MovingLoads> {
+        self.moving_loads.as_ref()
+    }
+
+    /// Vibration by people, only after its analysis.
+    pub fn footfall(&self) -> Option<&Footfall> {
+        self.footfall.as_ref()
     }
 
     /// Resistance curve, only after a pushover analysis.

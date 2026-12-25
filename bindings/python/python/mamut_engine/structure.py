@@ -23,6 +23,9 @@ _SCALE_WARNINGS = ("API-W-INPUT-SCALE", "API-W-LARGE-DISPLACEMENT")
 
 Vector = Sequence[float]
 Values = Sequence[Value]
+Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
+# Puntos (f, valor), con f en Hz.
+Curve = Iterable[Sequence[float]]
 # Un valor, uno por modo, o los campos de Rayleigh.
 Damping = Union[float, Sequence[float], Mapping[str, Any]]
 # (id, nudos, dirección, coeficiente)
@@ -52,6 +55,10 @@ def _term(case: str | tuple[str, float]) -> dict[str, Any]:
 def _amplification(rule: tuple[float, float]) -> dict[str, float]:
     limit, maximum = rule
     return {"limit": float(limit), "maximum": float(maximum)}
+
+
+def _points(points: Iterable[Sequence[float]], factor: float = 1.0) -> list[list[float]]:
+    return [[float(x), float(y) * factor] for x, y in points]
 
 
 class Structure:
@@ -546,7 +553,8 @@ class Structure:
                     "combinations": self._combinations if combined else [],
                     "analyses": [dict(analysis)],
                     "options": {"allow_experimental": True} if self._allow_experimental else {}}
-        bare = analysis.get("method") in ("modal", "buckling.linear")
+        bare = analysis.get("method") in ("modal", "buckling.linear", "randomVibration",
+                                         "footfall")
         if self._concrete_design is not None and not bare:
             document["concrete_design"] = self._concrete_design
         if self._steel_design is not None and not bare:
@@ -562,8 +570,9 @@ class Structure:
         las barras que las llevan, con los casos y combinaciones que las cargan. Reemplaza al
         anterior. Results.concrete_members da el peor punto de cada barra;
         concrete_walls, concrete_strips, concrete_trusses, concrete_slabs, concrete_footings y
-        concrete_straps, el de muros, bandas, celosías, losas, zapatas y vigas de enlace. modal y
-        buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
+        concrete_straps, el de muros, bandas, celosías, losas, zapatas y vigas de enlace. modal,
+        buckling, random_vibration y footfall no dan fuerzas que actúen juntas y lo omiten.
+        Requiere allow_experimental."""
         self._concrete_design = deepcopy(cast("dict[str, Any]", design))
 
     def steel_design(self, design: InputSteel_design) -> None:
@@ -819,6 +828,148 @@ class Structure:
         elif any(local.values()):
             raise ValueError("dampers y part_damping exigen modes=None")
         return self._dynamic("harmonic", options)
+
+    def random_vibration(self, modes: int, *, damping: Damping, duration: float,
+                         sources: Iterable[tuple[str, str | Vector, Curve]] = (),
+                         correlations: Iterable[tuple[str, str, Curve]] = (),
+                         gusts: Iterable[tuple[str, Values, Value, Curve]] = (),
+                         decay: Vector | None = None, acceleration_weight: Curve = (),
+                         static_loads: Iterable[str | tuple[str, float]] = (),
+                         nodes: Iterable[int] = ()) -> Results:
+        """Vibración aleatoria estacionaria por modos; exige allow_experimental() y necesita
+        sources o gusts.
+
+        sources: (id, caso o dirección del suelo, puntos (f, S)) de su densidad espectral
+        unilateral, con f en Hz: en 1/Hz para un caso y en aceleración²/Hz para el suelo.
+        correlations: (id, id, puntos (f, S)) del coespectro de dos de ellas; sin él son
+        independientes. gusts: (caso, posición, velocidad media, puntos (f, S)) de cada parte
+        del edificio, con las cargas de su viento medio y el espectro de la turbulencia en
+        velocidad²/Hz; decay son los coeficientes de la coherencia exponencial de Davenport
+        según X, Y y Z. El viento medio entra una vez en los resultados, sin pedirlo en
+        static_loads.
+
+        case("rms") tiene la media cuadrática de cada valor, sin signo; case("maximum") y
+        case("minimum"), los extremos esperados en duration segundos con el factor de pico de
+        Davenport. Los valores de un caso no actúan juntos. random_vibration tiene las
+        aceleraciones de nodes, multiplicadas por los puntos (f, factor) de
+        acceleration_weight."""
+        units: dict[str, float] = {}
+        found = []
+        for id, source, density in sources:
+            entry: dict[str, Any] = {"id": id}
+            if isinstance(source, str):
+                units[id], entry["case"] = 1.0, source
+            else:
+                units[id] = self._si(1.0, "acceleration")
+                entry["direction"] = _vector(source)
+            entry["density"] = _points(density, units[id] ** 2)
+            found.append(entry)
+        options = self._vibration(modes, damping, static_loads)
+        options.update({"duration": float(duration), "sources": found, "correlations": [
+            {"sources": [a, b], "density": _points(
+                density, units.get(a, 1.0) * units.get(b, 1.0))}
+            for a, b, density in correlations], "history_nodes": _ids(nodes)})
+        weight = _points(acceleration_weight)
+        if weight:
+            options["acceleration_weight"] = weight
+        square = self._si(1.0, "length") ** 2
+        points = [{"case": case, "position": [self._si(x, "length") for x in position],
+                   "mean_speed": self._si(speed, "length"),
+                   "turbulence": _points(turbulence, square)}
+                  for case, position, speed, turbulence in gusts]
+        if points:
+            if decay is None:
+                raise ValueError("gusts exige decay, los coeficientes de la coherencia")
+            options["gusts"] = {"points": points, "decay": _vector(decay)}
+        return self._dynamic("randomVibration", options)
+
+    def moving_loads(self, line: Iterable[int], direction: Vector, *, spacing: Value,
+                     trains: Mapping[str, Iterable[tuple[Value, Value]]],
+                     crossings: Mapping[str, str | tuple[str, Value]],
+                     controls: Mapping[str, tuple[int, float, Force] | tuple[int, InputDof]]
+                     | None = None,
+                     modes: int | None = None, damping: Damping | None = None,
+                     time_step: float | None = None, tail: float = 0.0,
+                     static_loads: Iterable[str | tuple[str, float]] = (),
+                     nodes: Iterable[int] = ()) -> Results:
+        """Trenes de fuerzas que recorren line, barras unidas una tras otra; exige
+        allow_experimental().
+
+        trains: {id: [(distancia detrás de la primera, fuerza según direction)]}. crossings:
+        {id: tren}, estático, o {id: (tren, velocidad)}, con la inercia de la estructura, que
+        necesita modes, damping y time_step; tail son los segundos que se siguen tras salir.
+        controls: {id: (barra, x/L, fuerza)} o {id: (nudo, gdl)}. spacing separa las posiciones
+        de la fuerza unidad: la vigésima parte del vano da un error de un 0,4 % en la flecha
+        entre ellas. Las fuerzas no dependen de la vibración: el vehículo no tiene masa ni
+        suspensión.
+
+        case("cruce:maximum") y case("cruce:minimum") tienen los extremos de cada valor, que no
+        son simultáneos; case("cruce:control:maximum") y case("cruce:control:minimum"), lo que
+        actúa junto con los de ese control. moving_loads tiene las líneas de influencia y las
+        historias de nodes."""
+        found = []
+        for id, train in crossings.items():
+            name, *speed = (train,) if isinstance(train, str) else train
+            crossing: dict[str, Any] = {"id": id, "train": name}
+            if speed:
+                crossing["speed"] = self._si(speed[0], "length")
+            found.append(crossing)
+        values = []
+        for id, place in (controls or {}).items():
+            if len(place) == 3:
+                values.append({"id": id, "member": index(place[0]), "position": float(place[1]),
+                               "force": place[2]})
+            else:
+                values.append({"id": id, "node": index(place[0]), "dof": place[1]})
+        options: dict[str, Any] = {
+            "line": _ids(line), "direction": _vector(direction),
+            "spacing": self._si(spacing, "length"), "trains": [
+                {"id": id, "axles": [[self._si(offset, "length"), self._si(force, "force")]
+                                     for offset, force in axles]}
+                for id, axles in trains.items()],
+            "crossings": found, "controls": values, "history_nodes": _ids(nodes),
+            "static_loads": [_term(case) for case in static_loads]}
+        if modes is not None:
+            if time_step is None:
+                raise ValueError("modes exige time_step, los segundos entre pasos")
+            dynamic = self._vibration(modes, damping, ())
+            del dynamic["static_loads"]
+            options["dynamic"] = {**dynamic, "time_step": float(time_step), "tail": float(tail)}
+        return self._dynamic("movingLoads", options)
+
+    def footfall(self, modes: int, weight: str | tuple[str, float],
+                 harmonics: Iterable[Sequence[float]], paces: Iterable[float], *,
+                 damping: Damping, nodes: Iterable[int],
+                 walk: tuple[float, float] | None = None,
+                 impulse: tuple[Curve, float] | None = None) -> Results:
+        """Vibración de pisos, pasarelas y escaleras por una persona o un grupo; exige
+        allow_experimental().
+
+        weight es el caso con su peso donde camina, y si acaso un factor, como el del grupo.
+        harmonics: (múltiplo, coeficiente) y si acaso la fase en rad, de la guía que se aplica;
+        el múltiplo 1 es un ciclo por paso. paces son pasos por segundo. walk es (duración,
+        ventana), en s: la vibración desde el reposo con su mayor media cuadrática en esa
+        ventana; con fase −π/2, un seno, no arranca con un golpe. impulse es (puntos (f, impulso), segundos entre pasos): un paso como un golpe,
+        para pisos de alta frecuencia, con el impulso eficaz para la frecuencia de cada modo.
+
+        Solo se mueven los modos pedidos, que deben pasar bien del último armónico. No hay
+        casos: footfall tiene las aceleraciones de nodes en cada paso y la peor de todas."""
+        found = []
+        for multiple, coefficient, *phase in harmonics:
+            harmonic = {"multiple": float(multiple), "coefficient": float(coefficient)}
+            if phase:
+                harmonic["phase"], = map(float, phase)
+            found.append(harmonic)
+        options = self._vibration(modes, damping, ())
+        del options["static_loads"]
+        options.update({"weight": _term(weight), "harmonics": found,
+                        "paces": [float(pace) for pace in paces], "history_nodes": _ids(nodes)})
+        if walk is not None:
+            options["walk"] = {"duration": float(walk[0]), "window": float(walk[1])}
+        if impulse is not None:
+            options["impulse"] = {"impulses": _points(impulse[0], self._si(1.0, "force")),
+                                  "duration": float(impulse[1])}
+        return self._dynamic("footfall", options)
 
     def pushover(self, lateral: str, control: tuple[int, InputDof], targets: Iterable[Value], *,
                  step: Value, gravity: Iterable[str | tuple[str, float]] = (),

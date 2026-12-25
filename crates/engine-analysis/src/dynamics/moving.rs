@@ -63,6 +63,8 @@ pub struct LoadPath {
     places: Vec<Place>,
     /// Global force of each position.
     forces: Vec<Vec<Real>>,
+    /// More sections where the response is read, with their x/L.
+    read: Vec<(MemberId, Real)>,
 }
 
 /// Modes that move when a train crosses with a speed.
@@ -150,6 +152,7 @@ impl LoadPath {
             positions: vec![0.0],
             places: vec![Place::Node(at)],
             forces: Vec::new(),
+            read: Vec::new(),
         };
         let mut done: Real = 0.0;
         for (index, member) in line_members.iter().enumerate() {
@@ -231,8 +234,13 @@ impl LoadPath {
         &self.positions
     }
 
-    /// Sections of the members of the line where the response is read: the positions, just
-    /// before and just after the force.
+    /// Reads the response also at the section `position`, x/L, of any member.
+    pub fn read_at(&mut self, member: MemberId, position: Real) {
+        self.read.push((member, position));
+    }
+
+    /// Sections of some members where the response is read: those of [`Self::read_at`], and in
+    /// the line, the positions, just before and just after the force.
     ///
     /// A constant state for [`Self::influence`] needs them as the `stations` of its members.
     pub fn stations(&self) -> BTreeMap<MemberId, Vec<Real>> {
@@ -245,6 +253,11 @@ impl LoadPath {
                 let own = sections.entry(self.members[index]).or_default();
                 own.extend([position, Real::from_bits(position.to_bits() + 1)]);
             }
+        }
+        for (id, position) in &self.read {
+            let own = sections.entry(*id);
+            own.or_insert_with(|| DEFAULT_STATIONS.to_vec())
+                .push(*position);
         }
         for own in sections.values_mut() {
             own.sort_by(Real::total_cmp);
@@ -435,7 +448,7 @@ impl PathResponses {
     }
 
     /// Static response to a train, at every place where one of its forces is on a position of
-    /// the path.
+    /// the path. In the last one the train has left the line.
     ///
     /// # Errors
     ///
@@ -449,6 +462,9 @@ impl PathResponses {
             .collect();
         fronts.sort_by(Real::total_cmp);
         fronts.dedup_by(|b, a| *b - *a <= 1e-9 * length);
+        let end = self.positions.len() - 1;
+        let left = fronts[fronts.len() - 1] + length - self.positions[end - 1];
+        fronts.push(left);
         let mut weights = vec![vec![0.0; fronts.len()]; self.positions.len()];
         for (step, front) in fronts.iter().enumerate() {
             for axle in axles {

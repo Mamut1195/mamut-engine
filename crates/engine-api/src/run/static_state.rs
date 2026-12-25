@@ -5,6 +5,8 @@ use super::*;
 use crate::analysis_input::CaseFactor;
 use crate::input::Object;
 use engine_analysis::static_state::{StaticLoads, StaticState};
+use engine_core::MemberId;
+use std::collections::BTreeMap;
 
 /// The terms of `static_loads`, which must be cases of the model without repeating any.
 pub(super) fn terms<'a>(
@@ -29,11 +31,12 @@ pub(super) fn terms<'a>(
     Ok(terms)
 }
 
-/// One state per group of terms, all of them read at the same sections.
+/// One state per group of terms, all of them read at the same sections. `stations` are more
+/// sections of some members.
 pub(super) fn solve(
     groups: &[Vec<(&str, f64)>],
     system: &mut LinearSystem<Backend>,
-    members: &[Member],
+    (members, stations): (&[Member], &BTreeMap<MemberId, Vec<f64>>),
     (shells, cuts): (&[crate::shells::Built], &Cuts),
     execution: &input::Execution,
     cancel: &CancelToken,
@@ -57,7 +60,10 @@ pub(super) fn solve(
             members: members
                 .iter()
                 .zip(loads)
-                .map(|(m, loads)| loaded_view(m, loads))
+                .map(|(m, loads)| MemberRecovery {
+                    stations: stations.get(&m.id).map(Vec::as_slice),
+                    ..loaded_view(m, loads)
+                })
                 .collect(),
             surfaces: crate::shells::views_with(shells, surfaces.iter().map(Vec::as_slice)),
         })

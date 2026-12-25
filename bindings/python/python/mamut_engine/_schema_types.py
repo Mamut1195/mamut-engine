@@ -392,6 +392,18 @@ class HarmonicAnalysis(TypedDict):
     method: Literal['harmonic']
     options: InputHarmonic_options
 
+class RandomVibrationAnalysis(TypedDict):
+    method: Literal['randomVibration']
+    options: InputRandom_vibration_options
+
+class MovingLoadsAnalysis(TypedDict):
+    method: Literal['movingLoads']
+    options: InputMoving_loads_options
+
+class FootfallAnalysis(TypedDict):
+    method: Literal['footfall']
+    options: InputFootfall_options
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -4598,6 +4610,172 @@ class InputHarmonic_options(InputHarmonic_optionsRequired, total=False):
     static_loads: list[InputTerm]
     mass_source: InputMassSource
 
+class InputRandom_sourceRequired(TypedDict):
+    id: str
+    density: list[list[float]]
+
+class InputRandom_source(InputRandom_sourceRequired, total=False):
+    """Loads of a case, or acceleration of the ground along direction, times a Gaussian factor of
+    zero mean. density has points [f, S], f in Hz, of its one-sided spectral density, 1/Hz or
+    (m/s²)²/Hz, straight between them and zero outside: its integral is the variance."""
+    case: str
+    direction: list[float]
+
+class InputRandom_correlation(TypedDict):
+    """Co-spectrum of two sources, points [f, S] like those of each source and with any sign. Two
+    that move as one have the root of the product of their densities."""
+    sources: list[str]
+    density: list[list[float]]
+
+class InputGust_point(TypedDict):
+    """Part of the structure, such as a story. case has the loads of its mean wind, position its
+    center, m, mean_speed is in m/s, and turbulence has points [f, S] of the one-sided spectrum of
+    the speed along the wind, (m/s)²/Hz."""
+    case: str
+    position: list[float]
+    mean_speed: float
+    turbulence: list[list[float]]
+
+class InputGusts(TypedDict):
+    """Gusts of wind that are small against its mean speed: they change each load by twice the speed
+    of the gust over the mean one. decay has the coefficients of the exponential coherence of
+    Davenport for distances along X, Y, and Z. It has no vortex shedding or aerodynamic damping,
+    which can be added to that of the modes. The mean wind, each case once, is in the results
+    without asking for it in static_loads."""
+    points: list[InputGust_point]
+    decay: list[float]
+
+class InputRandom_vibration_optionsRequired(TypedDict):
+    mode_count: int
+    mass_kind: Literal['lumped', 'consistent']
+    duration: float
+
+class InputRandom_vibration_options(InputRandom_vibration_optionsRequired, total=False):
+    """Experimental. Stationary random vibration by modes under sources, independent unless
+    correlations relates them, or gusts of wind. duration, s, is the time of the expected
+    extremes, with the peak factor of Davenport. Every mode needs damping. acceleration_weight has
+    points [f, factor] that multiply the accelerations of history_nodes, such as the sensitivity
+    of people. static_loads are cases, such as gravity, around which the structure vibrates."""
+    # Ratio of every mode.
+    damping: float
+    # One ratio per requested mode.
+    mode_damping: list[float]
+    rayleigh: InputRayleigh
+    sources: list[InputRandom_source]
+    correlations: list[InputRandom_correlation]
+    gusts: InputGusts
+    acceleration_weight: list[list[float]]
+    history_nodes: list[InputId]
+    static_loads: list[InputTerm]
+    mass_source: InputMassSource
+
+class InputMoving_train(TypedDict):
+    """Forces [offset, force]: distance behind the first one, m, and force along direction, N."""
+    id: str
+    axles: list[list[float]]
+
+class InputMoving_crossingRequired(TypedDict):
+    id: str
+    train: str
+
+class InputMoving_crossing(InputMoving_crossingRequired, total=False):
+    """A train that goes along the whole line. speed, m/s, adds the inertia of the structure and
+    needs dynamic; without it, the crossing is static."""
+    speed: float
+
+class InputMoving_controlRequired(TypedDict):
+    id: str
+
+class InputMoving_control(InputMoving_controlRequired, total=False):
+    """Value whose extremes give complete cases: a force of a member at position, x/L, or the
+    displacement of a node."""
+    member: InputId
+    position: float
+    force: Literal['N', 'Vy', 'Vz', 'T', 'My', 'Mz']
+    node: InputId
+    dof: InputDof
+
+class InputMoving_dynamicRequired(TypedDict):
+    mode_count: int
+    mass_kind: Literal['lumped', 'consistent']
+    time_step: float
+    tail: float
+
+class InputMoving_dynamic(InputMoving_dynamicRequired, total=False):
+    """For the crossings with speed: modes that respond, one of damping, mode_damping, and rayleigh,
+    time between steps, s, and time after the last force leaves, s."""
+    # Ratio of every mode.
+    damping: float
+    # One ratio per requested mode.
+    mode_damping: list[float]
+    rayleigh: InputRayleigh
+
+class InputMoving_loads_optionsRequired(TypedDict):
+    line: list[InputId]
+    direction: list[float]
+    spacing: float
+    trains: list[InputMoving_train]
+    crossings: list[InputMoving_crossing]
+
+class InputMoving_loads_options(InputMoving_loads_optionsRequired, total=False):
+    """Experimental. Trains of forces along line, members each one joined to the next, from its first
+    node. A unit force stands at positions at most spacing apart, m, and between them it is
+    shared: a twentieth of the span gives an error of about 0.4 % in the deflection between them.
+    The forces do not depend on the vibration: the vehicle has no mass or suspension.
+    history_nodes get their motion at every step. static_loads are cases, such as gravity, that
+    add to every step."""
+    controls: list[InputMoving_control]
+    dynamic: InputMoving_dynamic
+    history_nodes: list[InputId]
+    static_loads: list[InputTerm]
+    mass_source: InputMassSource
+
+class InputStep_harmonicRequired(TypedDict):
+    multiple: float
+    coefficient: float
+
+class InputStep_harmonic(InputStep_harmonicRequired, total=False):
+    """Part of the force of a pace: coefficient times the weight times cos(2π multiple pace t +
+    phase), phase in rad and 0 unless given. multiple is 1 for one cycle per step."""
+    phase: float
+
+class InputFootfall_walk(TypedDict):
+    """Vibration from rest during duration, s, and its greatest running RMS over window, s. The
+    harmonics start at once at t = 0: with phase 0 they do it with a blow, and with -1.5708, a
+    sine, from zero."""
+    duration: float
+    window: float
+
+class InputFootfall_impulse(TypedDict):
+    """One step as a blow, for floors of high frequency: points [f, I] with the effective impulse,
+    N·s, for the natural frequency of each mode, zero outside them, and the time between steps, s.
+    The blow acts where weight does and along it, whatever its size."""
+    impulses: list[list[float]]
+    duration: float
+
+class InputFootfall_optionsRequired(TypedDict):
+    mode_count: int
+    mass_kind: Literal['lumped', 'consistent']
+    weight: InputTerm
+    harmonics: list[InputStep_harmonic]
+    paces: list[float]
+    history_nodes: list[InputId]
+
+class InputFootfall_options(InputFootfall_optionsRequired, total=False):
+    """Experimental. Vibration of floors, footbridges, and stairs by a person or a group. weight is
+    the case with their weight where they walk, times a factor that also has that of a group.
+    harmonics come from the guide that applies, and paces are steps per second. history_nodes are
+    where the vibration is read. Every mode needs damping, and only the modes requested move: they
+    must go well above the last harmonic."""
+    # Ratio of every mode.
+    damping: float
+    # One ratio per requested mode.
+    mode_damping: list[float]
+    rayleigh: InputRayleigh
+    walk: InputFootfall_walk
+    impulse: InputFootfall_impulse
+    mass_source: InputMassSource
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -4613,19 +4791,20 @@ class ModelDocumentRequired(TypedDict):
 
 class ModelDocument(ModelDocumentRequired, total=False):
     """SI: m, kg, s, N, Pa, rad; moments N·m. D2 in XY, Z=0; D3 with Z up. run: linearStatic, pDelta,
-    pDeltaCombinations, modal, responseSpectrum, timeHistory, harmonic, pushover, buckling.linear
-    and combinations. pDelta is Stable and enabled by default (ENG-BENCH-002 (PR #132),
-    provenance/ENG-BENCH-002.md). nonlinearStatic, soilProfile and consolidation1d are
-    Experimental pending ENG-VAL-006 and require options.allow_experimental=true at the job root
-    (Jonathan's decision via J0 2026-10-20). buckling.linear is Experimental while provenance/ENG-
-    ANL-006.md stays unsigned and the Timoshenko-Gere page stays unknown; it requires the same
-    opt-in, and so do timeHistory, harmonic, pDeltaCombinations concreteSections, which checks
-    sections without a structure, retainingWalls, which checks walls and their ground without one,
-    and masonry, which checks masonry without one, and tanks, silos, and gravityDams, also without
-    one, and connections, which checks pieces of steel connections without one, and cableNetwork
-    and powerLines, which have their own nodes and towers, and steelMembers, which checks steel
-    members under given forces; slopes, liquefaction, sheetWalls, and siteResponse are
-    geotechnical, in SI, without a structure either, and piles, for piles and their groups,
+    pDeltaCombinations, modal, responseSpectrum, timeHistory, harmonic, randomVibration,
+    movingLoads, footfall, pushover, buckling.linear and combinations. pDelta is Stable and
+    enabled by default (ENG-BENCH-002 (PR #132), provenance/ENG-BENCH-002.md). nonlinearStatic,
+    soilProfile and consolidation1d are Experimental pending ENG-VAL-006 and require
+    options.allow_experimental=true at the job root (Jonathan's decision via J0 2026-10-20).
+    buckling.linear is Experimental while provenance/ENG-ANL-006.md stays unsigned and the
+    Timoshenko-Gere page stays unknown; it requires the same opt-in, and so do timeHistory,
+    harmonic, randomVibration, movingLoads, footfall, pDeltaCombinations concreteSections, which
+    checks sections without a structure, retainingWalls, which checks walls and their ground
+    without one, and masonry, which checks masonry without one, and tanks, silos, and gravityDams,
+    also without one, and connections, which checks pieces of steel connections without one, and
+    cableNetwork and powerLines, which have their own nodes and towers, and steelMembers, which
+    checks steel members under given forces; slopes, liquefaction, sheetWalls, and siteResponse
+    are geotechnical, in SI, without a structure either, and piles, for piles and their groups,
     without one too. One analysis per run; explicit dynamic options. Nodal masses or a mass source
     from loads, without implicit summation; no suction tolerance (#86). Optional extensions:
     Winkler, releases, springs, uniaxial laws, nonlinearStatic, soilProfile and consolidation1d.
@@ -4640,9 +4819,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -7786,11 +7965,118 @@ class ResultDamper_history(TypedDict):
     id: str
     forces: list[float]
 
+class ResultRandom_axes(TypedDict):
+    """RMS, mean frequency, Hz, and greatest value expected in the duration, along X, Y, and Z, N."""
+    rms: list[float]
+    frequency: list[float]
+    peak: list[float]
+
+class ResultRandom_motion(TypedDict):
+    """RMS, mean frequency, Hz, and greatest value expected in the duration, m/s² and rad/s²."""
+    rms: list[float]
+    frequency: list[float]
+    peak: list[float]
+
+class ResultRandom_node(TypedDict):
+    """Absolute accelerations, with acceleration_weight."""
+    id: ResultId
+    accelerations: ResultRandom_motion
+
+class ResultRandom_vibration_result(TypedDict):
+    """Random vibration. base_force is the elastic force on the ground without the mean one. cases
+    has rms, the RMS of every value without sign, and maximum and minimum, the extremes expected
+    in duration, s, around static_loads and the mean wind, each one with its own peak factor. The
+    values of a case do not act together."""
+    natural_frequencies: list[float]
+    damping_ratios: list[float]
+    duration: float
+    base_force: ResultRandom_axes
+    nodes: list[ResultRandom_node]
+
+class ResultInfluence_line(TypedDict):
+    """Value of a control, named by component, for a force of 1 N at each position."""
+    control: str
+    component: Literal['N', 'Vy', 'Vz', 'T', 'My', 'Mz', 'Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
+    values: list[float]
+
+class ResultCrossing_extreme(TypedDict):
+    """Extreme of a control, N, N·m, m, or rad, with the place of the first force, m from the start
+    of the line. case has every value at that step; they act together."""
+    case: str
+    value: float
+    front: float
+
+class ResultCrossing_control(TypedDict):
+    control: str
+    maximum: ResultCrossing_extreme
+    minimum: ResultCrossing_extreme
+
+class ResultMoving_crossing_resultRequired(TypedDict):
+    id: str
+    fronts: list[float]
+    controls: list[ResultCrossing_control]
+    nodes: list[ResultNode_history]
+
+class ResultMoving_crossing_result(ResultMoving_crossing_resultRequired, total=False):
+    """fronts are the places of the first force at each step, m from the start of the line, and in
+    the last one of a static crossing the train has left; with a speed, m/s, the steps are
+    time_step apart, s. nodes have their motion at each step, without velocities and accelerations
+    in a static crossing."""
+    speed: float
+    time_step: float
+
+class ResultMoving_loads_result(TypedDict):
+    """Trains along a line. positions of the unit force, m from the start of the line, and periods,
+    s, of the modes, none without dynamic. influence lines leave static_loads out, and everything
+    else includes them. cases has ID:maximum and ID:minimum for each crossing, the extremes of
+    each value, which do not act together, and those of its controls."""
+    positions: list[float]
+    periods: list[float]
+    influence: list[ResultInfluence_line]
+    crossings: list[ResultMoving_crossing_result]
+
+class ResultFootfall_motion(TypedDict):
+    peak: ResultVector6
+    rms: ResultVector6
+
+class ResultFootfall_paceRequired(TypedDict):
+    pace: float
+    rms: ResultVector6
+    peak: ResultVector6
+    harmonics: ResultWave_rows
+
+class ResultFootfall_pace(ResultFootfall_paceRequired, total=False):
+    """Accelerations of a node at a pace, steps per second: steady ones, with one row per harmonic,
+    and those from rest, with their greatest running RMS, m/s² and rad/s²."""
+    from_rest: ResultFootfall_motion
+
+class ResultFootfall_nodeRequired(TypedDict):
+    id: ResultId
+    paces: list[ResultFootfall_pace]
+
+class ResultFootfall_node(ResultFootfall_nodeRequired, total=False):
+    # Velocity after one step, m/s and rad/s.
+    impulse: ResultFootfall_motion
+
+class ResultFootfall_worst(TypedDict):
+    """Greatest RMS of the translations, m/s²: that from rest if there is a walk, and the steady one
+    without it."""
+    node: ResultId
+    dof: ResultDof
+    pace: float
+    rms: float
+
+class ResultFootfall_result(TypedDict):
+    """Vibration by people at the nodes requested, and the worst of all. It has no cases."""
+    natural_frequencies: list[float]
+    worst: ResultFootfall_worst | None
+    nodes: list[ResultFootfall_node]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -7870,6 +8156,9 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     piles: list[ResultPile]
     pile_groups: list[ResultPile_group]
     harmonic: ResultHarmonic_result
+    random_vibration: ResultRandom_vibration_result
+    moving_loads: ResultMoving_loads_result
+    footfall: ResultFootfall_result
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
