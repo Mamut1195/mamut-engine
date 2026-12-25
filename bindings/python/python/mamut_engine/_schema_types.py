@@ -877,13 +877,13 @@ class InputBuckling_options(InputBuckling_optionsRequired, total=False):
 class InputConcrete_block(TypedDict):
     """Constant stress over depth_ratio times the depth of the neutral axis. It gives strength only."""
     kind: Literal['block']
-    stress: float
+    stress: float  # Pa
     depth_ratio: float
 
 class InputConcrete_parabola(TypedDict):
     """strength (1 - (1 - strain/peak_strain)^exponent) up to peak_strain, then constant."""
     kind: Literal['parabola']
-    strength: float
+    strength: float  # Pa
     peak_strain: float
     exponent: float
 
@@ -891,7 +891,7 @@ class InputCurve_points(TypedDict):
     """Straight lines through [strain, stress] from the origin, both positive, constant after the
     last one."""
     kind: Literal['points']
-    points: list[list[float]]
+    points: list[list[float]]  # [1, Pa]
 
 class InputDesign_concreteRequired(TypedDict):
     id: str
@@ -901,12 +901,12 @@ class InputDesign_concrete(InputDesign_concreteRequired, total=False):
     gives the cracked state."""
     curve: InputConcrete_block | InputConcrete_parabola | InputCurve_points | InputConcrete_mander
     hinge_curve: InputConcrete_block | InputConcrete_parabola | InputCurve_points | InputConcrete_mander
-    service_modulus: float
+    service_modulus: float  # Pa
 
 class InputSteel_elastic_plastic(TypedDict):
     kind: Literal['elastic_plastic']
-    modulus: float
-    yield_stress: float
+    modulus: float  # Pa
+    yield_stress: float  # Pa
 
 class InputDesign_steelRequired(TypedDict):
     id: str
@@ -914,31 +914,31 @@ class InputDesign_steelRequired(TypedDict):
 class InputDesign_steel(InputDesign_steelRequired, total=False):
     curve: InputSteel_elastic_plastic | InputCurve_points
     hinge_curve: InputSteel_elastic_plastic | InputCurve_points
-    service_modulus: float
+    service_modulus: float  # Pa
 
 class InputOutline_rectangleRequired(TypedDict):
     kind: Literal['rectangle']
-    width: float
-    height: float
+    width: float  # m
+    height: float  # m
 
 class InputOutline_rectangle(InputOutline_rectangleRequired, total=False):
     """Centered at the origin: width along z and height along y."""
-    holes: list[list[list[float]]]
+    holes: list[list[list[float]]]  # m
 
 class InputOutline_circleRequired(TypedDict):
     kind: Literal['circle']
-    diameter: float
+    diameter: float  # m
 
 class InputOutline_circle(InputOutline_circleRequired, total=False):
-    holes: list[list[list[float]]]
+    holes: list[list[list[float]]]  # m
 
 class InputOutline_polygonRequired(TypedDict):
     kind: Literal['polygon']
-    points: list[list[float]]
+    points: list[list[float]]  # m
 
 class InputOutline_polygon(InputOutline_polygonRequired, total=False):
     """Vertices [y, z] in either sense, without repeating the first one."""
-    holes: list[list[list[float]]]
+    holes: list[list[list[float]]]  # m
 
 class InputSection_region(TypedDict):
     """Another concrete inside the outline, such as a confined core. Regions cannot overlap."""
@@ -947,21 +947,21 @@ class InputSection_region(TypedDict):
 
 class InputBars_points(TypedDict):
     kind: Literal['points']
-    points: list[list[float]]
+    points: list[list[float]]  # m
 
 class InputBars_rectangle(TypedDict):
     """Bars next to the four faces of a centered rectangle. cover goes to the center of the bar; the
     counts include the corners."""
     kind: Literal['rectangle']
-    width: float
-    height: float
-    cover: float
+    width: float  # m
+    height: float  # m
+    cover: float  # m
     along_width: int
     along_height: int
 
 class InputBars_circle(TypedDict):
     kind: Literal['circle']
-    radius: float
+    radius: float  # m
     count: int
 
 class InputSection_barsRequired(TypedDict):
@@ -970,18 +970,18 @@ class InputSection_barsRequired(TypedDict):
 class InputSection_bars(InputSection_barsRequired, total=False):
     """Equal bars of one steel; area is that of each one, m². With options instead of area and
     layout, the engine takes the one with least steel that resists."""
-    area: float
+    area: float  # m²
     layout: InputBars_points | InputBars_rectangle | InputBars_circle
     options: list[InputBar_option]
 
 class InputSection_demand(TypedDict):
     """[axial, My, Mz], N and N·m, tension positive, on the axes of concurrent in the results."""
     id: str
-    force: list[float]
+    force: list[float]  # [N, N·m, N·m]
 
 class InputSection_diagram(TypedDict):
     """Interaction curve with the compressed face at angle, rad, from +y toward +z."""
-    angle: float
+    angle: float  # rad
     points: int
 
 class InputStrength_optionsRequired(TypedDict):
@@ -1000,7 +1000,7 @@ class InputStrength_options(InputStrength_optionsRequired, total=False):
 
 class InputSection_cracks(TypedDict):
     """Crack spacing, m, and mean strain that the concrete between cracks takes away."""
-    spacing: float
+    spacing: float  # m
     stiffening: float
 
 class InputService_options(TypedDict, total=False):
@@ -1008,38 +1008,38 @@ class InputService_options(TypedDict, total=False):
     mean strains, for deflections. widest_crack, m, limits the options of the bars."""
     cracks: InputSection_cracks
     bond: InputBond_options
-    widest_crack: float
+    widest_crack: float  # m
     curvature: InputCurvature_options
     demands: list[InputSection_demand]
 
 class InputWeb_stirrups(TypedDict):
     """area is that of all the legs that cross a shear crack, m²; torsion loads only the outer ones,
     one per wall."""
-    area: float
+    area: float  # m²
     legs: int
-    spacing: float
-    strength: float
+    spacing: float  # m
+    strength: float  # Pa
 
 class InputWeb_torsion_options(TypedDict):
     """Wall of the tube just inside the outline, m, and all the bars around it. Holes do not count."""
-    thickness: float
-    longitudinal_area: float
-    longitudinal_strength: float
+    thickness: float  # m
+    longitudinal_area: float  # m²
+    longitudinal_strength: float  # Pa
 
 class InputWeb_demandRequired(TypedDict):
     id: str
-    shear: float
+    shear: float  # N
 
 class InputWeb_demand(InputWeb_demandRequired, total=False):
     """Magnitudes, N and N·m."""
-    torsion: float
+    torsion: float  # N·m
 
 class InputDesign_webRequired(TypedDict):
     id: str
-    width: float
-    lever_arm: float
-    concrete: float
-    strut_stress: float
+    width: float  # m
+    lever_arm: float  # m
+    concrete: float  # N
+    strut_stress: float  # Pa
 
 class InputDesign_web(InputDesign_webRequired, total=False):
     """Truss for one direction of shear. concrete is the shear that it takes without stirrups, N. It
@@ -1080,10 +1080,10 @@ class InputConcrete_sections_options(TypedDict, total=False):
     trusses: list[InputTruss_design]
 
 class InputBond_optionsRequired(TypedDict):
-    depth: float
+    depth: float  # m
     cover_factor: float
     bond_factor: float
-    tensile_strength: float
+    tensile_strength: float  # Pa
     modular_ratio: float
     mean_tension: float
 
@@ -1096,11 +1096,11 @@ class InputBond_options(InputBond_optionsRequired, total=False):
 
 class InputShear_demandRequired(TypedDict):
     id: str
-    shear: list[float]
+    shear: list[float]  # N
 
 class InputShear_demand(InputShear_demandRequired, total=False):
     """[Vy, Vz], N, and torsion, N·m, with any sign."""
-    torsion: float
+    torsion: float  # N·m
 
 class InputShear_options(TypedDict, total=False):
     """Webs that resist the shear along local y and z at once. exponent joins their shares a and b as
@@ -1154,40 +1154,40 @@ class InputConcrete_design(TypedDict, total=False):
 class InputHoops_circle(TypedDict):
     """Round hoops: diameter between center lines, m, and area of the bar, m²."""
     kind: Literal['circle']
-    diameter: float
-    area: float
+    diameter: float  # m
+    area: float  # m²
 
 class InputHoops_spiral(TypedDict):
     """Spiral, with the fields of round hoops."""
     kind: Literal['spiral']
-    diameter: float
-    area: float
+    diameter: float  # m
+    area: float  # m²
 
 class InputHoops_rectangle(TypedDict):
     """Rectangular hoops and ties: width along z and height along y, between center lines, m; area of
     all the legs that run along each one, m²; and clear distances between neighboring longitudinal
     bars held by a corner or a tie, all around the core, m."""
     kind: Literal['rectangle']
-    width: float
-    height: float
-    area_along_width: float
-    area_along_height: float
-    gaps: list[float]
+    width: float  # m
+    height: float  # m
+    area_along_width: float  # m²
+    area_along_height: float  # m²
+    gaps: list[float]  # m
 
 class InputConcrete_hoops(TypedDict):
     """Hoops around a core: spacing along the member between centers and clear, m, yield stress, Pa,
     and area of the longitudinal bars, m²."""
     core: InputHoops_circle | InputHoops_spiral | InputHoops_rectangle
-    spacing: float
-    clear_spacing: float
-    strength: float
-    longitudinal_area: float
+    spacing: float  # m
+    clear_spacing: float  # m
+    strength: float  # Pa
+    longitudinal_area: float  # m²
 
 class InputConcrete_manderRequired(TypedDict):
     kind: Literal['mander']
-    strength: float
+    strength: float  # Pa
     peak_strain: float
-    modulus: float
+    modulus: float  # Pa
     last_strain: float
 
 class InputConcrete_mander(InputConcrete_manderRequired, total=False):
@@ -1197,11 +1197,11 @@ class InputConcrete_mander(InputConcrete_manderRequired, total=False):
 
 class InputBar_option(TypedDict):
     """Bars that a group can have; area is that of each one, m²."""
-    area: float
+    area: float  # m²
     layout: InputBars_points | InputBars_rectangle | InputBars_circle
 
 class InputCurvature_optionsRequired(TypedDict):
-    tensile_strength: float
+    tensile_strength: float  # Pa
     persistence: float
 
 class InputCurvature_options(InputCurvature_optionsRequired, total=False):
@@ -1213,9 +1213,9 @@ class InputCurvature_options(InputCurvature_optionsRequired, total=False):
 class InputPlain_strength(TypedDict, total=False):
     """Shear along local y and z, N, and torsion, N·m, that the section resists without stirrups,
     where it has no web or tube. The shares of the three add up."""
-    y: float
-    z: float
-    torsion: float
+    y: float  # N
+    z: float  # N
+    torsion: float  # N·m
 
 class InputSlenderness_optionsRequired(TypedDict):
     stiffness: list[float]
@@ -1319,14 +1319,14 @@ class InputStrip(InputStripRequired, total=False):
 
 class InputTruss_nodeRequired(TypedDict):
     id: str
-    at: list[float]
+    at: list[float]  # m
 
 class InputTruss_node(InputTruss_nodeRequired, total=False):
     """Node of a truss: distance from the start of the strip along its axis, and from the axis along
     the local axis `across`, m. With concrete, size gives its sides along and across the strip, m,
     and stress what its faces resist, Pa, when it is not node_stress."""
-    size: list[float]
-    stress: float
+    size: list[float]  # m
+    stress: float  # Pa
 
 class InputTruss_barRequired(TypedDict):
     id: str
@@ -1336,8 +1336,8 @@ class InputTruss_bar(InputTruss_barRequired, total=False):
     """Strut, tie, or both: strength in compression and in tension, N, with the reductions of the
     code. Without one of them, 0. strut takes the compression from concrete, and tie the tension
     from the entry of ties with that id."""
-    compression: float
-    tension: float
+    compression: float  # N
+    tension: float  # N
     strut: bool
     tie: str
 
@@ -1351,15 +1351,15 @@ class InputTruss_load(InputTruss_loadRequired, total=False):
     shear: list[str]
 
 class InputSlab_reinforcement(TypedDict):
-    area: float
-    spacing: float
-    strength: float
+    area: float  # m²
+    spacing: float  # m
+    strength: float  # Pa
     strut_cot: float
 
 class InputSlab_perimeterRequired(TypedDict):
-    distance: float
-    depth: float
-    strength: float
+    distance: float  # m
+    depth: float  # m
+    strength: float  # Pa
 
 class InputSlab_perimeter(InputSlab_perimeterRequired, total=False):
     reinforcement: InputSlab_reinforcement
@@ -1379,8 +1379,8 @@ class InputSlab_punching(InputSlab_punchingRequired, total=False):
     outline and the openings come from the shells: overhang is what the slab goes beyond them at
     its free edges, and opening_distance leaves out the openings farther from the faces. The load
     inside a perimeter is not taken off, which is on the safe side."""
-    overhang: float
-    opening_distance: float
+    overhang: float  # m
+    opening_distance: float  # m
 
 class InputSlab_columnRequired(TypedDict):
     id: str
@@ -1428,10 +1428,10 @@ class InputFoundation_slidingRequired(TypedDict):
     friction: float
 
 class InputFoundation_sliding(InputFoundation_slidingRequired, total=False):
-    adhesion: float
+    adhesion: float  # Pa
 
 class InputFoundation_rigidityRequired(TypedDict):
-    shear_modulus: float
+    shear_modulus: float  # Pa
 
 class InputFoundation_rigidity(InputFoundation_rigidityRequired, total=False):
     """The same effect by the rigidity index of Vesic. shear_modulus, Pa, is that of the ground at
@@ -1452,13 +1452,13 @@ class InputFoundation_seismic(InputFoundation_seismicRequired, total=False):
 
 class InputFoundation_soil_bearing_lower_punching(TypedDict):
     coefficient: float
-    adhesion: float
+    adhesion: float  # Pa
 
 class InputFoundation_soil_bearing_lowerRequired(TypedDict):
-    thickness: float
-    cohesion: float
-    friction_angle: float
-    unit_weight: float
+    thickness: float  # m
+    cohesion: float  # Pa
+    friction_angle: float  # rad
+    unit_weight: float  # N/m³
 
 class InputFoundation_soil_bearing_lower(InputFoundation_soil_bearing_lowerRequired, total=False):
     """Ground under that of bearing, which has this thickness below the base, m. It needs one of
@@ -1469,16 +1469,16 @@ class InputFoundation_soil_bearing_lower(InputFoundation_soil_bearing_lowerRequi
     with local_shear, rigidity, or seismic."""
     punching: InputFoundation_soil_bearing_lower_punching
     projected_area: bool
-    failure_depth: float
+    failure_depth: float  # m
 
 class InputFoundation_bearingRequired(TypedDict):
     methods: list[Literal['terzaghi', 'meyerhof', 'hansen', 'vesic']]
-    cohesion: float
-    friction_angle: float
-    unit_weight: float
+    cohesion: float  # Pa
+    friction_angle: float  # rad
+    unit_weight: float  # N/m³
 
 class InputFoundation_bearing(InputFoundation_bearingRequired, total=False):
-    base_adhesion: float
+    base_adhesion: float  # Pa
     # Two thirds of the cohesion, the adhesion, and the tangent of friction_angle, by Terzaghi, for
     # loose or soft ground.
     local_shear: bool
@@ -1506,7 +1506,7 @@ class InputFoundation_soil(InputFoundation_soilRequired, total=False):
     coefficient of friction and the adhesion of the area in contact, Pa. bearing gives the bearing
     capacity by each of its methods, with friction_angle in rad and the effective unit_weight in
     N/m³."""
-    pressure: float
+    pressure: float  # Pa
     sliding: InputFoundation_sliding
     bearing: InputFoundation_bearing
 
@@ -1747,7 +1747,7 @@ class InputTruss_design(InputTruss_designRequired, total=False):
     demands: list[InputTruss_demand]
 
 class InputTruss_slendernessRequired(TypedDict):
-    stiffness: float
+    stiffness: float  # N·m²
 
 class InputTruss_slenderness(InputTruss_slendernessRequired, total=False):
     """Moments out of the plane of a truss that the axial force of its strip adds when it bends
@@ -1755,7 +1755,7 @@ class InputTruss_slenderness(InputTruss_slendernessRequired, total=False):
     effective length over that of the strip, 1 without it; and initial bow, m. It needs a strip
     with positions 0 and 1, a place near the middle, and section with strength."""
     length_factor: float
-    bow: float
+    bow: float  # m
 
 class InputTruss_gridRequired(TypedDict):
     edge: str
@@ -1772,9 +1772,9 @@ class InputTruss_grid(InputTruss_gridRequired, total=False):
     steel_ratio is the largest area of a tie over that of the concrete around it, the side of the
     node that it crosses by the thickness. edge, floor, and web name the entries of ties of the
     bars at the faces, at each plane, and between the faces."""
-    planes: list[float]
+    planes: list[float]  # m
     columns: int
-    size: list[float]
+    size: list[float]  # m
     steel_ratio: float
     web: str
 
@@ -1783,22 +1783,22 @@ class InputTruss_concrete(TypedDict):
     the strip, m, and stresses that struts and faces of nodes resist, Pa, with the reductions of
     the code. Nodes cannot overlap or leave the part, the push on each face of a node is limited,
     and struts that cross share their concrete."""
-    thickness: float
-    faces: list[float]
-    strut_stress: float
-    node_stress: float
+    thickness: float  # m
+    faces: list[float]  # m
+    strut_stress: float  # Pa
+    node_stress: float  # Pa
 
 class InputTruss_tie(TypedDict):
     """Steel of one or several bars: stress, Pa, with the reduction of the code, and area, m². With
     several areas, the engine takes those with least steel that resist."""
     id: str
-    stress: float
-    areas: list[float]
+    stress: float  # Pa
+    areas: list[float]  # m²
 
 class InputTruss_force(TypedDict):
     """Force on a node along and across the truss, N."""
     node: str
-    force: list[float]
+    force: list[float]  # N
 
 class InputTruss_demand(TypedDict):
     """Forces that act together on a truss without a structure."""
@@ -1806,16 +1806,16 @@ class InputTruss_demand(TypedDict):
     forces: list[InputTruss_force]
 
 class InputRetaining_layerRequired(TypedDict):
-    thickness: float
-    unit_weight: float
+    thickness: float  # m
+    unit_weight: float  # N/m³
 
 class InputRetaining_layer(InputRetaining_layerRequired, total=False):
     """Layer of soil from the surface down, SI and rad. saturated_unit_weight, with the water, is
     needed under the water table, and friction_angle by every method except coefficients.
     overconsolidation_ratio is for at_rest, 1 unless given."""
-    saturated_unit_weight: float
-    friction_angle: float
-    cohesion: float
+    saturated_unit_weight: float  # N/m³
+    friction_angle: float  # rad
+    cohesion: float  # Pa
     overconsolidation_ratio: float
 
 class InputRetaining_pressureRequired(TypedDict):
@@ -1827,13 +1827,13 @@ class InputRetaining_pressure(InputRetaining_pressureRequired, total=False):
     horizontal, rad, positive when it pushes the wall down. seismic_increments is what the
     earthquake adds to the coefficient of each layer; without it, Mononobe-Okabe gives it to
     rankine and coulomb. Only rankine on level ground takes cohesion."""
-    wall_friction: float
+    wall_friction: float  # rad
     coefficients: list[float]
-    inclination: float
+    inclination: float  # rad
     seismic_increments: list[float]
 
 class InputRetaining_backfillRequired(TypedDict):
-    height: float
+    height: float  # m
     layers: list[InputRetaining_layer]
 
 class InputRetaining_backfill(InputRetaining_backfillRequired, total=False):
@@ -1841,9 +1841,9 @@ class InputRetaining_backfill(InputRetaining_backfillRequired, total=False):
     slope, rad, its rise away from the wall, and water_depth the depth of the level water table
     there. The layers are parallel to the surface. surcharge is a uniform load on it, Pa.
     crack_water fills with water the crack that cohesion opens."""
-    slope: float
-    water_depth: float
-    surcharge: float
+    slope: float  # rad
+    water_depth: float  # m
+    surcharge: float  # Pa
     crack_water: bool
 
 class InputRetaining_passiveRequired(TypedDict):
@@ -1853,17 +1853,17 @@ class InputRetaining_passive(InputRetaining_passiveRequired, total=False):
     """Resistance of this soil in front of the base and of the key, for the sliding. ignored_depth,
     from its surface, does not count. factor is the part that counts, 1 unless given: full passive
     pressure needs a large movement."""
-    ignored_depth: float
+    ignored_depth: float  # m
     factor: float
 
 class InputRetaining_frontRequired(TypedDict):
-    height: float
+    height: float  # m
     layers: list[InputRetaining_layer]
 
 class InputRetaining_front(InputRetaining_frontRequired, total=False):
     """Level soil in front of the wall. height is that of its surface above the base. The layers go
     down to the underside of the base, or of the key, if passive is given."""
-    water_depth: float
+    water_depth: float  # m
     # Resistance of this soil in front of the base and of the key, for the sliding. ignored_depth,
     # from its surface, does not count. factor is the part that counts, 1 unless given: full passive
     # pressure needs a large movement.
@@ -1881,36 +1881,36 @@ class InputRetaining_seismic(InputRetaining_seismicRequired, total=False):
     surcharge is the one that acts with the earthquake, Pa, that of the backfill unless given."""
     vertical: float
     inertia: float
-    surcharge: float
+    surcharge: float  # Pa
 
 class InputRetaining_cut(TypedDict, total=False):
     """Section of the toe or the heel at the face of the stem, or of the key at the base. section is
     one of concrete_design, 1 m wide or any other width along its y, with the thickness of the
     wall along z. shear_distance is from there to where the shear is compared, m."""
     section: str
-    shear_distance: float
+    shear_distance: float  # m
 
 class InputRetaining_stem_cut(TypedDict, total=False):
     """Section of the stem at a height above the base, 0 unless given. shear_distance is only for the
     foot."""
-    height: float
+    height: float  # m
     section: str
-    shear_distance: float
+    shear_distance: float  # m
 
 class InputRetaining_stemRequired(TypedDict):
-    height: float
-    top: float
+    height: float  # m
+    top: float  # m
 
 class InputRetaining_stem(InputRetaining_stemRequired, total=False):
     """top is the thickness at the top, and front_batter and back_batter what each face adds to it at
     the foot, m."""
-    front_batter: float
-    back_batter: float
+    front_batter: float  # m
+    back_batter: float  # m
 
 class InputRetaining_key(TypedDict):
-    from_toe: float
-    width: float
-    depth: float
+    from_toe: float  # m
+    width: float  # m
+    depth: float  # m
 
 class InputRetaining_concreteRequired(TypedDict):
     strength: list[str]
@@ -1927,13 +1927,13 @@ class InputRetaining_concrete(InputRetaining_concreteRequired, total=False):
 
 class InputRetaining_wallRequired(TypedDict):
     id: str
-    toe: float
-    heel: float
-    base_thickness: float
+    toe: float  # m
+    heel: float  # m
+    base_thickness: float  # m
     # top is the thickness at the top, and front_batter and back_batter what each face adds to it at
     # the foot, m.
     stem: InputRetaining_stem
-    unit_weight: float
+    unit_weight: float  # N/m³
     backfill: InputRetaining_backfill
     plane_pressure: InputRetaining_pressure
 
@@ -1947,13 +1947,13 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     the effective vertical stress there, Pa, both for bearing."""
     key: InputRetaining_key
     front: InputRetaining_front
-    water_unit_weight: float
-    uplift: list[float]
+    water_unit_weight: float  # N/m³
+    uplift: list[float]  # Pa
     stem_pressure: InputRetaining_pressure
     seismic: InputRetaining_seismic
     soil: str
-    depth: float
-    overburden: float
+    depth: float  # m
+    overburden: float  # Pa
     strength: list[str]
     # Where the concrete is compared. strength and service name cases. shear_tension adds to the
     # bars the tension that the struts of shear give them, there where the shear is compared.
@@ -2011,24 +2011,24 @@ class InputConnection_action(InputConnection_actionRequired, total=False):
     """Force, N, and moment, N·m, that act at the same time at a point of the plane, m; what is
     missing is 0. x and y are in the plane of the connection, and z comes out of it: a positive z
     force separates the parts. Moments follow the right-hand rule, about axes through that point."""
-    force: list[float]
-    moment: list[float]
-    at: list[float]
+    force: list[float]  # N
+    moment: list[float]  # N·m
+    at: list[float]  # m
 
 class InputConnection_pull(TypedDict):
     """Size of the force in the direction that the piece resists, N."""
     id: str
-    force: float
+    force: float  # N
 
 class InputConnection_gridRequired(TypedDict):
     count: list[int]
-    spacing: list[float]
+    spacing: list[float]  # m
 
 class InputConnection_grid(InputConnection_gridRequired, total=False):
     """Bolts in columns and rows, spacing apart along x and y, m, around center, the origin unless
     given. They go along x first, from the lowest row. angle turns the grid, rad."""
-    center: list[float]
-    angle: float
+    center: list[float]  # m
+    angle: float  # rad
 
 class InputConnection_stiffness(TypedDict):
     """In the plane and along z: N/m for a bolt, and N/m³, over the area of the throat, for a weld."""
@@ -2037,7 +2037,7 @@ class InputConnection_stiffness(TypedDict):
 
 class InputConnection_curve_angle(TypedDict):
     """Curve of a weld whose axis and load make this angle, rad."""
-    angle: float
+    angle: float  # rad
     points: list[list[float]]
 
 class InputConnection_curve(TypedDict, total=False):
@@ -2046,9 +2046,9 @@ class InputConnection_curve(TypedDict, total=False):
     in 1/m; points [deformation, load] from the origin, whose last one is the limit; or, for
     welds, angles, from 0 to π/2."""
     ultimate: float
-    rate: float
+    rate: float  # 1/m
     exponent: float
-    limit: float
+    limit: float  # m
     points: list[list[float]]
     angles: list[InputConnection_curve_angle]
 
@@ -2056,19 +2056,19 @@ class InputConnection_bolts_strength(TypedDict, total=False):
     """Of one bolt, N, over all its shear planes. With both forces, (shearᵉ + tensionᵉ)^(1/e) of
     their parts is the utilization, where e is interaction, 1 unless given. A push along z does
     not count."""
-    shear: float
-    tension: float
+    shear: float  # N
+    tension: float  # N
     interaction: float
 
 class InputConnection_boltsRequired(TypedDict):
-    diameter: float
+    diameter: float  # m
 
 class InputConnection_bolts(InputConnection_boltsRequired, total=False):
     """Equal bolts, m: those of grid and then the loose points. hole is needed by the plates of the
     group."""
     grid: InputConnection_grid
-    points: list[list[float]]
-    hole: float
+    points: list[list[float]]  # m
+    hole: float  # m
     stiffness: InputConnection_stiffness
     # Of one bolt, N, over all its shear planes. With both forces, (shearᵉ + tensionᵉ)^(1/e) of
     # their parts is the utilization, where e is interaction, 1 unless given. A push along z does
@@ -2077,21 +2077,21 @@ class InputConnection_bolts(InputConnection_boltsRequired, total=False):
     curve: InputConnection_curve
 
 class InputConnection_weldsRequired(TypedDict):
-    path: list[list[float]]
-    throat: float
+    path: list[list[float]]  # m
+    throat: float  # m
 
 class InputConnection_welds(InputConnection_weldsRequired, total=False):
     """Welds along a line of points, m. strength is the stress that the throat resists in any
     direction, Pa. pieces cuts each weld for the instantaneous center, 20 unless given."""
     stiffness: InputConnection_stiffness
-    strength: float
+    strength: float  # Pa
     curve: InputConnection_curve
     pieces: int
 
 class InputConnection_group_plateRequired(TypedDict):
-    thickness: float
-    crushing: float
-    tearing: float
+    thickness: float  # m
+    crushing: float  # Pa
+    tearing: float  # Pa
     loaded: bool
 
 class InputConnection_group_plate(InputConnection_group_plateRequired, total=False):
@@ -2100,8 +2100,8 @@ class InputConnection_group_plate(InputConnection_group_plateRequired, total=Fal
     hole; the least governs. tearing covers both sides of the strip: twice the shear stress.
     loaded says whether the actions act on this plate, or it is the one that holds the group: it
     changes the direction of the push."""
-    size: list[float]
-    outline: list[list[float]]
+    size: list[float]  # m
+    outline: list[list[float]]  # m
 
 class InputConnection_groupRequired(TypedDict):
     id: str
@@ -2118,38 +2118,38 @@ class InputConnection_group(InputConnection_groupRequired, total=False):
     actions: list[InputConnection_action]
 
 class InputConnection_plateRequired(TypedDict):
-    thickness: float
+    thickness: float  # m
 
 class InputConnection_plate(InputConnection_plateRequired, total=False):
     """Flat plate by its size [x, y] around the origin, or by the corners of its outline in order, m."""
-    size: list[float]
-    outline: list[list[float]]
+    size: list[float]  # m
+    outline: list[list[float]]  # m
 
 class InputConnection_anchorsRequired(TypedDict):
-    stiffness: float
+    stiffness: float  # N/m
 
 class InputConnection_anchors(InputConnection_anchorsRequired, total=False):
     """Equal anchors, which only pull: stiffness, N/m, as E A / L, and the tension that each one
     resists, N."""
     grid: InputConnection_grid
-    points: list[list[float]]
-    strength: float
+    points: list[list[float]]  # m
+    strength: float  # N
 
 class InputConnection_base_plate_bendingRequired(TypedDict):
-    column: list[float]
+    column: list[float]  # m
 
 class InputConnection_base_plate_bending(InputConnection_base_plate_bendingRequired, total=False):
     """Bending of the plate at the four sides of a rectangle column, [x, y], m, around the origin.
     stress, Pa, compares it with the plastic moment of the plate. anchor_width is the width of
     plate that the anchors beyond a side bend, m; with stress and anchors it is needed."""
-    stress: float
-    anchor_width: float
+    stress: float  # Pa
+    anchor_width: float  # m
 
 class InputConnection_base_plateRequired(TypedDict):
     id: str
     method: Literal['elastic', 'plastic']
     plate: InputConnection_plate
-    modulus: float
+    modulus: float  # Pa/m
     actions: list[InputConnection_action]
 
 class InputConnection_base_plate(InputConnection_base_plateRequired, total=False):
@@ -2159,7 +2159,7 @@ class InputConnection_base_plate(InputConnection_base_plateRequired, total=False
     strengths; plastic, the action with the load at which support and anchors yield, and needs all
     the strengths. Its actions have only the z force and the x and y moments; compression is
     negative."""
-    strength: float
+    strength: float  # Pa
     anchors: list[InputConnection_anchors]
     # Bending of the plate at the four sides of a rectangle column, [x, y], m, around the origin.
     # stress, Pa, compares it with the plastic moment of the plate. anchor_width is the width of
@@ -2168,17 +2168,17 @@ class InputConnection_base_plate(InputConnection_base_plateRequired, total=False
 
 class InputConnection_tee_stiffness(TypedDict):
     """Modulus of the flange, Pa, and axial stiffness of the bolt, N/m. It adds the elastic prying."""
-    modulus: float
-    bolt: float
+    modulus: float  # Pa
+    bolt: float  # N/m
 
 class InputConnection_teeRequired(TypedDict):
     id: str
-    arm: float
-    overhang: float
-    lengths: list[float]
-    thickness: float
-    stress: float
-    bolt: float
+    arm: float  # m
+    overhang: float  # m
+    lengths: list[float]  # m
+    thickness: float  # m
+    stress: float  # Pa
+    bolt: float  # N
     actions: list[InputConnection_pull]
 
 class InputConnection_tee(InputConnection_teeRequired, total=False):
@@ -2193,26 +2193,26 @@ class InputConnection_held_bolt(TypedDict):
     """Plate that a bolt pulls between a line that holds it, at a distance arm, and a free edge, m,
     by yield lines. backed says whether a support behind the plate stops its edge."""
     id: str
-    arm: float
-    edge: float
+    arm: float  # m
+    edge: float  # m
     backed: bool
-    thickness: float
-    stress: float
+    thickness: float  # m
+    stress: float  # Pa
     actions: list[InputConnection_pull]
 
 class InputConnection_turn(TypedDict):
     """Moment, N·m."""
     id: str
-    moment: float
+    moment: float  # N·m
 
 class InputConnection_end_plateRequired(TypedDict):
     id: str
-    width: float
-    gage: float
-    flange: list[float]
-    inner: list[float]
-    thickness: float
-    stress: float
+    width: float  # m
+    gage: float  # m
+    flange: list[float]  # m
+    inner: list[float]  # m
+    thickness: float  # m
+    stress: float  # Pa
     actions: list[InputConnection_turn]
 
 class InputConnection_end_plate(InputConnection_end_plateRequired, total=False):
@@ -2220,22 +2220,22 @@ class InputConnection_end_plate(InputConnection_end_plateRequired, total=False):
     center of the compression flange, m: flange, the inner and outer faces of the tension flange;
     outer, a row outside it; and inner, the rows inside from the flange down. Only the plate is
     compared: its bolts go in tees or joints."""
-    outer: float
+    outer: float  # m
 
 class InputConnection_face_loadRequired(TypedDict):
     id: str
 
 class InputConnection_face_load(InputConnection_face_loadRequired, total=False):
     """Force normal to the face, N, and moments along and across the tube, N·m."""
-    force: float
-    moments: list[float]
+    force: float  # N
+    moments: list[float]  # N·m
 
 class InputConnection_tube_faceRequired(TypedDict):
     id: str
-    width: float
-    patch: list[float]
-    thickness: float
-    stress: float
+    width: float  # m
+    patch: list[float]  # m
+    thickness: float  # m
+    stress: float  # Pa
     actions: list[InputConnection_face_load]
 
 class InputConnection_tube_face(InputConnection_tube_faceRequired, total=False):
@@ -2243,7 +2243,7 @@ class InputConnection_tube_face(InputConnection_tube_faceRequired, total=False):
     patch the size of what is welded to it across and along the tube, 0 for the thickness of a
     plate, and offset the distance between their middles, m. The parts of the three strengths add
     up, which is safe. It does not cover punching nor the walls, which govern near the full width."""
-    offset: float
+    offset: float  # m
 
 class InputConnection_corners(TypedDict):
     """Places of its nodes, from 0, in order."""
@@ -2255,10 +2255,10 @@ class InputConnection_side(TypedDict):
 
 class InputConnection_yield_lineRequired(TypedDict):
     id: str
-    nodes: list[list[float]]
+    nodes: list[list[float]]  # [m, m, 1]
     pieces: list[InputConnection_corners]
-    thickness: float
-    stress: float
+    thickness: float  # m
+    stress: float  # Pa
     actions: list[InputConnection_pull]
 
 class InputConnection_yield_line(InputConnection_yield_lineRequired, total=False):
@@ -2269,21 +2269,21 @@ class InputConnection_yield_line(InputConnection_yield_lineRequired, total=False
     fixed: list[InputConnection_side]
 
 class InputConnection_holesRequired(TypedDict):
-    hole: float
+    hole: float  # m
 
 class InputConnection_holes(InputConnection_holesRequired, total=False):
     """Equal holes, with any allowance in their diameter, m."""
     grid: InputConnection_grid
-    points: list[list[float]]
+    points: list[list[float]]  # m
 
 class InputConnection_block_shearRequired(TypedDict):
     id: str
     plate: InputConnection_plate
     holes: list[InputConnection_holes]
     direction: list[float]
-    tension: float
-    shear_net: float
-    shear_gross: float
+    tension: float  # Pa
+    shear_net: float  # Pa
+    shear_gross: float  # Pa
     actions: list[InputConnection_pull]
 
 class InputConnection_block_shear(InputConnection_block_shearRequired, total=False):
@@ -2297,33 +2297,33 @@ class InputConnection_block_shear(InputConnection_block_shearRequired, total=Fal
 class InputConnection_whitmore_sectionRequired(TypedDict):
     id: str
     plate: InputConnection_plate
-    points: list[list[float]]
+    points: list[list[float]]  # m
     direction: list[float]
-    angle: float
+    angle: float  # rad
 
 class InputConnection_whitmore_section(InputConnection_whitmore_sectionRequired, total=False):
     """Width of plate that works at the end of a joint. points are bolts or ends of welds, direction
     goes from the first row to the last, and angle is the spread at each side, rad. stress is what
     the plate resists there, Pa."""
-    stress: float
+    stress: float  # Pa
     actions: list[InputConnection_pull]
 
 class InputConnection_brace_forceRequired(TypedDict):
     id: str
-    force: float
+    force: float  # N
 
 class InputConnection_brace_force(InputConnection_brace_forceRequired, total=False):
     """Force of the brace, N, tension positive. shift is a vertical force moved from the joint with
     the beam to that with the column, N; it leaves a moment in the first one."""
-    shift: float
+    shift: float  # N
 
 class InputConnection_gussetRequired(TypedDict):
     id: str
-    beam: float
-    column: float
-    along_beam: float
-    along_column: float
-    angle: float
+    beam: float  # m
+    column: float  # m
+    along_beam: float  # m
+    along_column: float  # m
+    angle: float  # rad
     actions: list[InputConnection_brace_force]
 
 class InputConnection_gusset(InputConnection_gussetRequired, total=False):
@@ -2341,17 +2341,17 @@ class InputConnection_member_endRequired(TypedDict):
 class InputConnection_member_end(InputConnection_member_endRequired, total=False):
     """Forces of the member at the joint, about its centroid: tension positive, N, and a moment that
     pulls the top flange positive, N·m."""
-    axial: float
-    shear: float
-    moment: float
+    axial: float  # N
+    shear: float  # N
+    moment: float  # N·m
 
 class InputConnection_splice_section(TypedDict):
     """Total depth, widths and thicknesses of the top and the bottom flange, and thickness of the
     web, m."""
-    depth: float
-    widths: list[float]
-    flanges: list[float]
-    web: float
+    depth: float  # m
+    widths: list[float]  # m
+    flanges: list[float]  # m
+    web: float  # m
 
 class InputConnection_spliceRequired(TypedDict):
     id: str
@@ -2366,31 +2366,31 @@ class InputConnection_splice(InputConnection_spliceRequired, total=False):
     and inertia; flanges, only between them. flange_strengths are what the plates of the top and
     the bottom flange resist, N. web_group is the group of the web at one side; its origin is the
     joint at the center of the web, with x away from the joint and y up."""
-    flange_strengths: list[float]
+    flange_strengths: list[float]  # N
     web_group: str
 
 class InputConnection_plate_sectionRequired(TypedDict):
-    at: list[float]
-    height: float
-    thickness: float
+    at: list[float]  # m
+    height: float  # m
+    thickness: float  # m
 
 class InputConnection_plate_section(InputConnection_plate_sectionRequired, total=False):
     """Section of the plate across x, with its center, m. normal_stress and shear_stress, Pa, are
     what it resists, compared with the elastic stress at its edges and the mean shear. interaction
     is the exponent of both parts, 1 unless given, which adds them."""
-    normal_stress: float
-    shear_stress: float
+    normal_stress: float  # Pa
+    shear_stress: float  # Pa
     interaction: float
 
 class InputConnection_beam_force(TypedDict):
     """Force of the beam on its connection, N: x goes from the support into the beam and y up, so
     gravity gives a negative y."""
     id: str
-    force: list[float]
+    force: list[float]  # N
 
 class InputConnection_shear_plateRequired(TypedDict):
     id: str
-    hinge: list[float]
+    hinge: list[float]  # m
     actions: list[InputConnection_beam_force]
 
 class InputConnection_shear_plate(InputConnection_shear_plateRequired, total=False):
@@ -2410,29 +2410,29 @@ class InputConnection_double_angle(InputConnection_double_angleRequired, total=F
     """Shear connection with two angles and its hinge at the support. web_group joins both to the web
     of the beam, with x from the face of the support; support_group is that of one leg, with x
     from the web along the support. The beam pulls at height, m, in the same y."""
-    height: float
+    height: float  # m
 
 class InputConnection_beam_momentsRequired(TypedDict):
     id: str
-    moments: list[float]
+    moments: list[float]  # N·m
 
 class InputConnection_beam_moments(InputConnection_beam_momentsRequired, total=False):
     """Moments of the beams at both sides, N·m, positive when they turn the joint the same way, and
     shear of the column, N, against that of the flanges."""
-    column_shear: float
+    column_shear: float  # N
 
 class InputConnection_panel_corner(TypedDict):
     """One of the four corners of the frame around the panel: N·m/rad and N·m."""
-    stiffness: float
-    moment: float
+    stiffness: float  # N·m/rad
+    moment: float  # N·m
 
 class InputConnection_panelRequired(TypedDict):
     id: str
-    width: float
-    height: float
-    thickness: float
-    shear_modulus: float
-    yield_stress: float
+    width: float  # m
+    height: float  # m
+    thickness: float  # m
+    shear_modulus: float  # Pa
+    yield_stress: float  # Pa
     actions: list[InputConnection_beam_moments]
 
 class InputConnection_panel(InputConnection_panelRequired, total=False):
@@ -2445,24 +2445,24 @@ class InputConnection_panel(InputConnection_panelRequired, total=False):
 class InputConnection_spring(TypedDict, total=False):
     """Force against deformation: stiffness, N/m, up to strength, N; or points [deformation, force]
     from the origin. It breaks at capacity, m; without it, it yields without end."""
-    stiffness: float
-    strength: float
-    points: list[list[float]]
-    capacity: float
+    stiffness: float  # N/m
+    strength: float  # N
+    points: list[list[float]]  # [m, N]
+    capacity: float  # m
 
 class InputConnection_component(TypedDict, total=False):
     """Component of a row, as a spring, or several of them side by side in parallel, in place of the
     other fields."""
-    stiffness: float
-    strength: float
-    points: list[list[float]]
-    capacity: float
+    stiffness: float  # N/m
+    strength: float  # N
+    points: list[list[float]]  # [m, N]
+    capacity: float  # m
     parallel: list[InputConnection_spring]
 
 class InputConnection_joint_row(TypedDict):
     """Components in series at a height from the axis of the member, m. side is the way in which the
     row works."""
-    height: float
+    height: float  # m
     side: Literal['tension', 'compression']
     components: list[InputConnection_component]
 
@@ -2470,15 +2470,15 @@ class InputConnection_row_group(TypedDict):
     """Rows, from 0, that cannot pass a strength together, N. The one farthest from the compression
     takes its part first."""
     rows: list[int]
-    strength: float
+    strength: float  # N
 
 class InputConnection_joint_loadRequired(TypedDict):
     id: str
 
 class InputConnection_joint_load(InputConnection_joint_loadRequired, total=False):
     """Moment, N·m, positive when it pulls the rows above, and axial force, N, tension positive."""
-    moment: float
-    axial: float
+    moment: float  # N·m
+    axial: float  # N
 
 class InputConnection_jointRequired(TypedDict):
     id: str
@@ -2489,7 +2489,7 @@ class InputConnection_joint(InputConnection_jointRequired, total=False):
     """Joint of a member by components: rows of springs between two rigid faces. rotations, rad, asks
     for the moment at each of them, with the axial force of each action and toward its moment."""
     row_groups: list[InputConnection_row_group]
-    rotations: list[float]
+    rotations: list[float]  # rad
 
 class InputConnections(TypedDict, total=False):
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions. The
@@ -2514,7 +2514,7 @@ class InputConnections(TypedDict, total=False):
 
 class InputCable_nodeRequired(TypedDict):
     id: str
-    position: list[float]
+    position: list[float]  # m
 
 class InputCable_node(InputCable_nodeRequired, total=False):
     """Joint of a net: its position, m, with z up, and the directions that a support holds, none
@@ -2535,26 +2535,26 @@ class InputCable_member(InputCable_memberRequired, total=False):
     the form of that name. weight is per unstressed length, N/m, toward -z. expansion is that of
     the temperature, 1/K. acts is only for bars, both unless given. The resistances, N, are
     compared with the greatest forces."""
-    ea: float
-    unstressed_length: float
-    force: float
-    force_density: float
-    weight: float
-    expansion: float
+    ea: float  # N
+    unstressed_length: float  # m
+    force: float  # N
+    force_density: float  # N/m
+    weight: float  # N/m
+    expansion: float  # 1/K
     acts: Literal['both', 'tension', 'compression']
-    tension_resistance: float
-    compression_resistance: float
+    tension_resistance: float  # N
+    compression_resistance: float  # N
 
 class InputCable_node_load(TypedDict):
     """Force on a node in global axes, N."""
     node: str
-    force: list[float]
+    force: list[float]  # N
 
 class InputCable_member_load(TypedDict):
     """Load per unstressed length of a cable or a bar, in global axes, N/m. That of a bar goes to its
     ends."""
     member: str
-    load: list[float]
+    load: list[float]  # N/m
 
 class InputCable_loadRequired(TypedDict):
     id: str
@@ -2575,9 +2575,9 @@ class InputCable_conditionRequired(TypedDict):
 class InputCable_condition(InputCable_conditionRequired, total=False):
     """What a member has in the shape sought: one of its length, m, its force, N, and its
     unstressed_length, m."""
-    length: float
-    force: float
-    unstressed_length: float
+    length: float  # m
+    force: float  # N
+    unstressed_length: float  # m
 
 class InputCable_form_force_densityRequired(TypedDict):
     method: Literal['force_density']
@@ -2600,7 +2600,7 @@ class InputCable_form_relaxation(InputCable_form_relaxationRequired, total=False
 class InputCable_settlement(TypedDict):
     """Displacement of a support from the shape of reference, m, in the directions that it holds."""
     node: str
-    displacement: list[float]
+    displacement: list[float]  # m
 
 class InputCable_control_loadRequired(TypedDict):
     method: Literal['load']
@@ -2615,7 +2615,7 @@ class InputCable_control_displacementRequired(TypedDict):
     method: Literal['displacement']
     node: str
     axis: Literal['x', 'y', 'z']
-    targets: list[float]
+    targets: list[float]  # m
 
 class InputCable_control_displacement(InputCable_control_displacementRequired, total=False):
     """The load factor that holds a node at each of targets, m, along an axis. It starts from the
@@ -2626,7 +2626,7 @@ class InputCable_control_displacement(InputCable_control_displacementRequired, t
 
 class InputCable_control_arc_lengthRequired(TypedDict):
     method: Literal['arc_length']
-    step: float
+    step: float  # m
     steps: int
 
 class InputCable_control_arc_length(InputCable_control_arc_lengthRequired, total=False):
@@ -2636,7 +2636,7 @@ class InputCable_control_arc_length(InputCable_control_arc_lengthRequired, total
     unless given, with the factor increasing, or decreasing with unloading, and ends out of
     load_range. branch_steps follows the path that crosses at the first bifurcation, to both
     sides."""
-    max_step: float
+    max_step: float  # m
     start_factor: float
     unloading: bool
     load_range: list[float]
@@ -2656,7 +2656,7 @@ class InputCable_case(InputCable_caseRequired, total=False):
     weight_factor: float
     constant: list[InputCable_factored]
     variable: list[InputCable_factored]
-    temperature_change: float
+    temperature_change: float  # K
     settlements: list[InputCable_settlement]
     control: InputCable_control
 
@@ -2679,42 +2679,42 @@ class InputCable_network(TypedDict):
 
 class InputLine_conductorRequired(TypedDict):
     id: str
-    ea: float
-    weight: float
-    diameter: float
-    expansion: float
+    ea: float  # N
+    weight: float  # N/m
+    diameter: float  # m
+    expansion: float  # 1/K
 
 class InputLine_conductor(InputLine_conductorRequired, total=False):
     """Conductor or ground wire: ea, N; weight, N/m; diameter, m; expansion, 1/K. strength, N, is
     compared with the greatest tension at a support."""
-    strength: float
+    strength: float  # N
 
 class InputLine_weatherRequired(TypedDict):
     id: str
-    temperature: float
+    temperature: float  # K
 
 class InputLine_weather(InputLine_weatherRequired, total=False):
     """Weather on a conductor: its temperature, °C or K, the same scale in all; the radial
     ice_thickness, m, and its ice_weight, N/m³; wind_pressure, Pa, across each span on the
     diameter with its ice, with the drag included, positive toward the left of who walks along the
     line; and permanent_strain since stringing, as of creep."""
-    ice_thickness: float
-    ice_weight: float
-    wind_pressure: float
+    ice_thickness: float  # m
+    ice_weight: float  # N/m³
+    wind_pressure: float  # Pa
     permanent_strain: float
 
 class InputLine_stringRequired(TypedDict):
-    length: float
-    weight: float
+    length: float  # m
+    weight: float  # N
 
 class InputLine_string(InputLine_stringRequired, total=False):
     """Suspension string, hinged at the tower above the conductor: length, m; weight, N; and
     wind_area, m², with its drag relative to that of the conductor."""
-    wind_area: float
+    wind_area: float  # m²
 
 class InputLine_towerRequired(TypedDict):
     id: str
-    position: list[float]
+    position: list[float]  # m
 
 class InputLine_tower(InputLine_towerRequired, total=False):
     """Tower: position is that of the conductor, m, with z up and its string plumb. Without string
@@ -2727,8 +2727,8 @@ class InputLine_limitRequired(TypedDict):
 class InputLine_limit(InputLine_limitRequired, total=False):
     """Greatest tension in some weather, N: the horizontal one or the one at the support where it is
     greatest."""
-    tension: float
-    support_tension: float
+    tension: float  # N
+    support_tension: float  # N
 
 class InputLine_stringingRequired(TypedDict):
     weather: str
@@ -2737,7 +2737,7 @@ class InputLine_stringing(InputLine_stringingRequired, total=False):
     """How the conductor was strung, with every string plumb: with the horizontal tension, N, or as
     tight as all the limits allow, supposing the same horizontal tension in the spans between two
     anchored towers."""
-    tension: float
+    tension: float  # N
     limits: list[InputLine_limit]
 
 class InputLine_span_stateRequired(TypedDict):
@@ -2778,23 +2778,23 @@ class InputPower_lines(TypedDict):
 
 class InputTank_segment(TypedDict):
     """Pressure along a straight line between two depths from the top of the wall, m and Pa."""
-    top: float
-    bottom: float
-    at_top: float
-    at_bottom: float
+    top: float  # m
+    bottom: float  # m
+    at_top: float  # Pa
+    at_bottom: float  # Pa
 
 class InputTank_wall_load_liquidRequired(TypedDict):
-    unit_weight: float
+    unit_weight: float  # N/m³
 
 class InputTank_wall_load_liquid(InputTank_wall_load_liquidRequired, total=False):
     """surface is its depth below the top of the wall, m, 0 unless given."""
-    surface: float
+    surface: float  # m
 
 class InputTank_wall_load_temperature(TypedDict, total=False):
     """mean is the rise at the middle of the thickness, K, and inner_minus_outer the inner face less
     the outer one."""
-    mean: float
-    inner_minus_outer: float
+    mean: float  # K
+    inner_minus_outer: float  # K
 
 class InputTank_wall_loadRequired(TypedDict):
     id: str
@@ -2821,9 +2821,9 @@ class InputTank_wall_case(TypedDict):
 
 class InputTank_wallRequired(TypedDict):
     id: str
-    radius: float
-    height: float
-    young: float
+    radius: float  # m
+    height: float  # m
+    young: float  # Pa
     poisson: float
     base: Literal['free', 'hinged', 'fixed', 'elastic']
     loads: list[InputTank_wall_load]
@@ -2836,11 +2836,11 @@ class InputTank_wall(InputTank_wallRequired, total=False):
     elastic one does not move and turns against base_stiffness, N·m per metre and rad. top is free
     unless given. expansion, 1/K, is needed with temperature. stations is the number of depths in
     the results, 21 unless given."""
-    expansion: float
-    thickness: float
-    thicknesses: list[list[float]]
+    expansion: float  # 1/K
+    thickness: float  # m
+    thicknesses: list[list[float]]  # m
     top: Literal['free', 'hinged', 'fixed']
-    base_stiffness: float
+    base_stiffness: float  # N·m/m/rad
     stations: int
 
 class InputTank_fillingRequired(TypedDict):
@@ -2852,16 +2852,16 @@ class InputTank_filling(InputTank_fillingRequired, total=False):
     and alternate_other the rest. outside says whether the pressure outside acts; it is needed if
     the tank has one."""
     arrangement: Literal['full', 'empty', 'alternate', 'alternate_other']
-    depth: float
-    depths: list[float]
+    depth: float  # m
+    depths: list[float]  # m
     outside: bool
 
 class InputTank_cellsRequired(TypedDict):
     id: str
-    along_x: list[float]
-    along_y: list[float]
-    height: float
-    unit_weight: float
+    along_x: list[float]  # m
+    along_y: list[float]  # m
+    height: float  # m
+    unit_weight: float  # N/m³
     fillings: list[InputTank_filling]
 
 class InputTank_cells(InputTank_cellsRequired, total=False):
@@ -2872,13 +2872,13 @@ class InputTank_cells(InputTank_cellsRequired, total=False):
 
 class InputTank_flotation_states(TypedDict):
     id: str
-    weight: float
-    head: float
+    weight: float  # N
+    head: float  # m
 
 class InputTank_flotationRequired(TypedDict):
     id: str
-    area: float
-    water_unit_weight: float
+    area: float  # m²
+    water_unit_weight: float  # N/m³
     states: list[InputTank_flotation_states]
 
 class InputTank_flotation(InputTank_flotationRequired, total=False):
@@ -2889,20 +2889,20 @@ class InputTank_flotation(InputTank_flotationRequired, total=False):
 
 class InputTank_motionRequired(TypedDict):
     id: str
-    impulsive: float
+    impulsive: float  # m/s²
 
 class InputTank_motion(InputTank_motionRequired, total=False):
     """Accelerations, m/s². impulsive is that of the tank. The convective masses take convective, one
     each and the slowest first, or spectrum, as [period, acceleration] with straight lines between
     its points. vertical adds its pressure to the wall and the floor, 0 unless given."""
-    convective: list[float]
-    spectrum: list[list[float]]
-    vertical: float
+    convective: list[float]  # m/s²
+    spectrum: list[list[float]]  # [s, m/s²]
+    vertical: float  # m/s²
 
 class InputTank_liquidRequired(TypedDict):
     id: str
-    depth: float
-    density: float
+    depth: float  # m
+    density: float  # kg/m³
     method: Literal['housner', 'potential']
 
 class InputTank_liquid(InputTank_liquidRequired, total=False):
@@ -2912,14 +2912,14 @@ class InputTank_liquid(InputTank_liquidRequired, total=False):
     unless given. combine says how the parts of a motion add up; motions need it. freeboard, m, is
     compared with the wave. stations is the number of points of the wall and of the floor in the
     results, 11 unless given."""
-    length: float
-    width: float
-    radius: float
-    gravity: float
+    length: float  # m
+    width: float  # m
+    radius: float  # m
+    gravity: float  # m/s²
     modes: int
     combine: Literal['srss', 'sum']
     motions: list[InputTank_motion]
-    freeboard: float
+    freeboard: float  # m
     stations: int
 
 class InputTank_shakeRequired(TypedDict):
@@ -2927,8 +2927,8 @@ class InputTank_shakeRequired(TypedDict):
 
 class InputTank_shake(InputTank_shakeRequired, total=False):
     """Acceleration of the slow and of the fast mode, m/s², or spectrum, as [period, acceleration]."""
-    accelerations: list[float]
-    spectrum: list[list[float]]
+    accelerations: list[float]  # m/s²
+    spectrum: list[list[float]]  # [s, m/s²]
 
 class InputElevated_tank(TypedDict):
     """Tank on a support, as two masses: one of liquids, whose first sloshing mode is the slow mass,
@@ -2937,10 +2937,10 @@ class InputElevated_tank(TypedDict):
     the base of the support, m. support_stiffness is horizontal, at the lower mass, N/m."""
     id: str
     liquid: str
-    structure_mass: float
-    structure_height: float
-    floor_height: float
-    support_stiffness: float
+    structure_mass: float  # kg
+    structure_height: float  # m
+    floor_height: float  # m
+    support_stiffness: float  # N/m
     combine: Literal['srss', 'sum']
     motions: list[InputTank_shake]
 
@@ -2967,12 +2967,12 @@ class InputSilo_state_hopperRequired(TypedDict):
 class InputSilo_state_hopper(InputSilo_state_hopperRequired, total=False):
     """filling and discharge take the ratio between the pressure on the wall and the vertical stress
     from Walker, discharge with internal_angle, that of the solid, rad. given takes wall_ratio."""
-    internal_angle: float
+    internal_angle: float  # rad
     wall_ratio: float
 
 class InputSilo_stateRequired(TypedDict):
     id: str
-    unit_weight: float
+    unit_weight: float  # N/m³
     wall_friction: float
     lateral_ratio: float
 
@@ -2980,7 +2980,7 @@ class InputSilo_state(InputSilo_stateRequired, total=False):
     """Properties of the solid that act together, SI: a high wall_friction loads the walls most, and
     a low one the bottom. lateral_ratio is the horizontal pressure over the vertical stress.
     surcharge is the vertical stress at the surface, Pa, 0 unless given."""
-    surcharge: float
+    surcharge: float  # Pa
     # Of the pressures of the bin in discharge; without them, those of Janssen.
     factors: InputSilo_state_factors
     # filling and discharge take the ratio between the pressure on the wall and the vertical stress
@@ -2989,8 +2989,8 @@ class InputSilo_state(InputSilo_stateRequired, total=False):
 
 class InputSilo_hopperRequired(TypedDict):
     shape: Literal['conical', 'square', 'wedge']
-    half_angle: float
-    outlet: float
+    half_angle: float  # rad
+    outlet: float  # m
 
 class InputSilo_hopper(InputSilo_hopperRequired, total=False):
     """half_angle is that of its walls from the vertical, rad, and outlet the width of its opening,
@@ -3000,17 +3000,17 @@ class InputSilo_hopper(InputSilo_hopperRequired, total=False):
 
 class InputSiloRequired(TypedDict):
     id: str
-    height: float
+    height: float  # m
     states: list[InputSilo_state]
 
 class InputSilo(InputSiloRequired, total=False):
     """Bin with vertical walls: its inner diameter, sides, or area and perimeter, m. height goes from
     the equivalent level surface of the solid to the foot of the walls. stations is the number of
     depths in the results, 21 unless given."""
-    diameter: float
-    sides: list[float]
-    area: float
-    perimeter: float
+    diameter: float  # m
+    sides: list[float]  # m
+    area: float  # m²
+    perimeter: float  # m
     # half_angle is that of its walls from the vertical, rad, and outlet the width of its opening,
     # m. The width at the top is that of the silo. The slot of a wedge goes along the second of
     # sides. stations is 11 unless given.
@@ -3026,8 +3026,8 @@ class InputSilos(TypedDict):
 class InputDam_section_drain(TypedDict):
     """Line of drains: where it crosses the section, m, the level where the water leaves, m, and the
     part of the head above it that they take away."""
-    x: float
-    outlet: float
+    x: float  # m
+    outlet: float  # m
     effectiveness: float
 
 class InputDam_sectionRequired(TypedDict):
@@ -3038,29 +3038,29 @@ class InputDam_section(InputDam_sectionRequired, total=False):
     """Straight cut of the dam, at a level or by a point and its slope, dy/dx, negative when it goes
     down downstream. friction is a coefficient. cohesion, Pa, 0 unless given, acts on the part in
     compression. passive is what the rock downstream resists along the section, N/m."""
-    level: float
-    point: list[float]
+    level: float  # m
+    point: list[float]  # m
     slope: float
     # Line of drains: where it crosses the section, m, the level where the water leaves, m, and the
     # part of the head above it that they take away.
     drain: InputDam_section_drain
-    cohesion: float
-    passive: float
+    cohesion: float  # Pa
+    passive: float  # N/m
 
 class InputDam_loading_silt(TypedDict):
     """horizontal and vertical are its pressures per metre of depth besides the water, N/m³."""
-    level: float
-    horizontal: float
-    vertical: float
+    level: float  # m
+    horizontal: float  # N/m³
+    vertical: float  # N/m³
 
 class InputDam_loading_ice(TypedDict):
     """Push downstream, N/m, and its level, m."""
-    force: float
-    level: float
+    force: float  # N/m
+    level: float  # m
 
 class InputDam_loading_earthquake_reservoirRequired(TypedDict):
     coefficient: float
-    bottom: float
+    bottom: float  # m
     method: Literal['westergaard', 'westergaard_parabola', 'zangar', 'inclined_face']
 
 class InputDam_loading_earthquake_reservoir(InputDam_loading_earthquake_reservoirRequired, total=False):
@@ -3068,10 +3068,10 @@ class InputDam_loading_earthquake_reservoir(InputDam_loading_earthquake_reservoi
     period of the motion, s, and the sound_speed in water, m/s; zangar, the peak coefficient of
     his chart; and inclined_face, the angle of the face from the vertical, rad, positive with
     water above it."""
-    period: float
-    sound_speed: float
+    period: float  # s
+    sound_speed: float  # m/s
     peak: float
-    angle: float
+    angle: float  # rad
 
 class InputDam_loading_earthquakeRequired(TypedDict):
     concrete: float
@@ -3094,8 +3094,8 @@ class InputDam_loading(InputDam_loadingRequired, total=False):
     tailwater, broken at the drains, and says what the water does in a crack: full takes the whole
     pressure of its face to the tip, and drains that the crack passes no longer count; with
     full_to_drains they do; unchanged leaves the pressure from before the crack."""
-    headwater: float
-    tailwater: float
+    headwater: float  # m
+    tailwater: float  # m
     # horizontal and vertical are its pressures per metre of depth besides the water, N/m³.
     silt: InputDam_loading_silt
     # Push downstream, N/m, and its level, m.
@@ -3120,14 +3120,14 @@ class InputDam_combination_factors(TypedDict, total=False):
 class InputDam_combination_limitsRequired(TypedDict):
     sliding: float
     overturning: float
-    compression: float
+    compression: float  # Pa
 
 class InputDam_combination_limits(InputDam_combination_limitsRequired, total=False):
     """sliding and overturning are the least resistance over demand. compression is the largest
     principal stress at a face, Pa. tension is what the section takes across it before it cracks,
     Pa, 0 unless given. compressed is the least part of the section in compression, 1 unless
     given: a crack is not allowed."""
-    tension: float
+    tension: float  # Pa
     compressed: float
 
 class InputDam_combination(TypedDict):
@@ -3145,9 +3145,9 @@ class InputDam_combination(TypedDict):
 
 class InputGravity_damRequired(TypedDict):
     id: str
-    profile: list[list[float]]
-    unit_weight: float
-    water_unit_weight: float
+    profile: list[list[float]]  # m
+    unit_weight: float  # N/m³
+    water_unit_weight: float  # N/m³
     sections: list[InputDam_section]
     loadings: list[InputDam_loading]
     combinations: list[InputDam_combination]
@@ -3155,7 +3155,7 @@ class InputGravity_damRequired(TypedDict):
 class InputGravity_dam(InputGravity_damRequired, total=False):
     """Concrete gravity dam per metre, SI, with x downstream and y up. profile and galleries are
     polygons, m. Every section is compared in every combination."""
-    galleries: list[list[list[float]]]
+    galleries: list[list[list[float]]]  # m
 
 class InputGravity_dams(TypedDict):
     """Experimental. Sections of gravity dams by rigid body and beam stresses, with uplift, drains,
@@ -3185,28 +3185,28 @@ class InputMasonry_material(InputMasonry_materialRequired, total=False):
     strength of Turnšek and Čačovič, and shape_factor the largest shear stress over the mean, 1.5
     unless given; shape_by_ratio takes the height over the length of each pier instead, from 1 to
     1.5, which can be unsafe in low walls. crushing is the uniform stress of the compressed toe."""
-    unit_weight: float
-    modulus: float
-    shear_modulus: float
-    cohesion: float
+    unit_weight: float  # N/m³
+    modulus: float  # Pa
+    shear_modulus: float  # Pa
+    cohesion: float  # Pa
     friction: float
-    shear_limit: float
+    shear_limit: float  # Pa
     interlock: float
-    tension: float
+    tension: float  # Pa
     shape_factor: float
     shape_by_ratio: bool
-    crushing: float
+    crushing: float  # Pa
     factors: InputMasonry_factors
 
 InputMasonry_openingRequired = TypedDict("InputMasonry_openingRequired", {
-    "from": "float",
-    "to": "float",
-    "head": "float",
+    "from": "float",  # m
+    "to": "float",  # m
+    "head": "float",  # m
 })
 
 class InputMasonry_opening(InputMasonry_openingRequired, total=False):
     """Hole from the start of the wall and from its base, m. sill is 0 unless given, as in a door."""
-    sill: float
+    sill: float  # m
 
 class InputMasonry_reinforcement(TypedDict, total=False):
     """What concrete ties and bars add to a wall, or to a pier, from 0 at the start, of one with
@@ -3217,34 +3217,34 @@ class InputMasonry_reinforcement(TypedDict, total=False):
     caller decides how much of each works."""
     pier: int
     section: str
-    ties: float
-    horizontal: float
-    dowels: float
-    limit: float
+    ties: float  # N
+    horizontal: float  # N
+    dowels: float  # N
+    limit: float  # N
 
 class InputMasonry_pier_demandRequired(TypedDict):
     id: str
-    compression: float
+    compression: float  # N
 
 class InputMasonry_pier_demand(InputMasonry_pier_demandRequired, total=False):
     """compression at the top and weight of the wall, N. Without shear, N, it only gives the
     strength."""
-    weight: float
-    shear: float
+    weight: float  # N
+    shear: float  # N
 
 class InputMasonry_pierRequired(TypedDict):
     id: str
     masonry: str
-    length: float
-    thickness: float
-    height: float
+    length: float  # m
+    thickness: float  # m
+    height: float  # m
     demands: list[InputMasonry_pier_demand]
 
 class InputMasonry_pier(InputMasonry_pierRequired, total=False):
     """Rectangular wall in its plane, alone. It needs fixed, if both ends keep their rotation, or
     shear_span, from the base to where the moment is zero, m: its height in a cantilever."""
     fixed: bool
-    shear_span: float
+    shear_span: float  # m
     reinforcement: InputMasonry_reinforcement
 
 class InputMasonry_wall_demandRequired(TypedDict):
@@ -3252,15 +3252,15 @@ class InputMasonry_wall_demandRequired(TypedDict):
 
 class InputMasonry_wall_demand(InputMasonry_wall_demandRequired, total=False):
     """Shear, N, and moment, N·m, at the top of the wall, both toward its far end."""
-    shear: float
-    moment: float
+    shear: float  # N
+    moment: float  # N·m
 
 class InputMasonry_perforated_wallRequired(TypedDict):
     id: str
     masonry: str
-    length: float
-    height: float
-    thickness: float
+    length: float  # m
+    height: float  # m
+    thickness: float  # m
     openings: list[InputMasonry_opening]
 
 class InputMasonry_perforated_wall(InputMasonry_perforated_wallRequired, total=False):
@@ -3271,9 +3271,9 @@ class InputMasonry_perforated_wall(InputMasonry_perforated_wallRequired, total=F
 class InputMasonry_story_wallRequired(TypedDict):
     id: str
     masonry: str
-    start: list[float]
-    end: list[float]
-    thickness: float
+    start: list[float]  # m
+    end: list[float]  # m
+    thickness: float  # m
 
 class InputMasonry_story_wall(InputMasonry_story_wallRequired, total=False):
     """Wall in plan, from start to end, m, as high as its story. stiffness, N/m, is that of a
@@ -3282,31 +3282,31 @@ class InputMasonry_story_wall(InputMasonry_story_wallRequired, total=False):
     which pass their gravity and moment: the one with the same id unless given. transferred says
     that something other than a wall takes it down."""
     openings: list[InputMasonry_opening]
-    stiffness: float
-    dead_load: float
-    live_load: float
+    stiffness: float  # N/m
+    dead_load: float  # N
+    live_load: float  # N
     carries: list[str]
     transferred: bool
     reinforcement: list[InputMasonry_reinforcement]
 
 class InputMasonry_storyRequired(TypedDict):
-    height: float
-    floor_area: float
+    height: float  # m
+    floor_area: float  # m²
     walls: list[InputMasonry_story_wall]
 
 class InputMasonry_story(InputMasonry_storyRequired, total=False):
     """Floor and the walls under it. floor_area, m², is for the density of walls. extent, two
     opposite corners, m, is where a flexible floor spreads its lateral load."""
-    extent: list[list[float]]
+    extent: list[list[float]]  # m
 
 class InputMasonry_lateralRequired(TypedDict):
-    force: list[float]
-    at: list[float]
+    force: list[float]  # N
+    at: list[float]  # m
 
 class InputMasonry_lateral(InputMasonry_lateralRequired, total=False):
     """Lateral load of one floor only, N, and where its resultant acts, m, with the eccentricity of
     the code. torque, N·m, from x toward y, is only for rigid floors."""
-    torque: float
+    torque: float  # N·m
 
 class InputMasonry_caseRequired(TypedDict):
     id: str
@@ -3334,25 +3334,25 @@ class InputMasonry_building(InputMasonry_buildingRequired, total=False):
 class InputMasonry_strut_demand(TypedDict):
     """Force along the diagonal, N."""
     id: str
-    force: float
+    force: float  # N
 
 class InputMasonry_frame(TypedDict):
     """Clear lengths of the members around an infill, m. overstrength multiplies the strength of the
     strut without factors, which is what pushes them."""
-    column_length: float
-    beam_length: float
+    column_length: float  # m
+    beam_length: float  # m
     overstrength: float
 
 class InputMasonry_infillRequired(TypedDict):
     id: str
     masonry: str
-    length: float
-    height: float
-    thickness: float
-    compression: float
-    corner: float
-    column_stiffness: float
-    beam_stiffness: float
+    length: float  # m
+    height: float  # m
+    thickness: float  # m
+    compression: float  # Pa
+    corner: float  # Pa
+    column_stiffness: float  # N·m²
+    beam_stiffness: float  # N·m²
 
 class InputMasonry_infill(InputMasonry_infillRequired, total=False):
     """Solid infill of a frame as a diagonal strut, with its clear length and height. modulus along
@@ -3361,26 +3361,26 @@ class InputMasonry_infill(InputMasonry_infillRequired, total=False):
     carries, N. It needs width, m, or width_method: mainstone, narrow, needs column_height between
     beam axes, and contact, wide, comes from the contact lengths of Stafford Smith.
     column_stiffness and beam_stiffness are EI in the plane, N·m²."""
-    modulus: float
-    weight: float
+    modulus: float  # Pa
+    weight: float  # N
     width_method: Literal['mainstone', 'contact']
-    width: float
-    column_height: float
+    width: float  # m
+    column_height: float  # m
     frame: InputMasonry_frame
     demands: list[InputMasonry_strut_demand]
 
 class InputMasonry_pressure(TypedDict):
     """Pressure out of the plane, Pa."""
     id: str
-    pressure: float
+    pressure: float  # Pa
 
 class InputMasonry_archRequired(TypedDict):
     id: str
     masonry: str
-    span: float
-    thickness: float
+    span: float  # m
+    thickness: float  # m
     centroid: float
-    gap: float
+    gap: float  # m
     factor: float
 
 class InputMasonry_arch(InputMasonry_archRequired, total=False):
@@ -3390,25 +3390,25 @@ class InputMasonry_arch(InputMasonry_archRequired, total=False):
     which is above some tests. gap is what closes before it touches its supports, m.
     support_stiffness is the thrust per length that opens them 1 m, N/m²; without it they are
     rigid. factor multiplies the pressure that it resists."""
-    contact: float
+    contact: float  # m
     best_contact: bool
-    support_stiffness: float
+    support_stiffness: float  # N/m²
     demands: list[InputMasonry_pressure]
 
 class InputMasonry_sides(TypedDict, total=False):
     """Moment that each held side resists, N·m/m, 0 where the panel only rests. One that is absent is
     free."""
-    left: float
-    right: float
-    bottom: float
-    top: float
+    left: float  # N·m/m
+    right: float  # N·m/m
+    bottom: float  # N·m/m
+    top: float  # N·m/m
 
 class InputMasonry_panelRequired(TypedDict):
     id: str
-    length: float
-    height: float
-    horizontal: float
-    vertical: float
+    length: float  # m
+    height: float  # m
+    horizontal: float  # N·m/m
+    vertical: float  # N·m/m
     sides: InputMasonry_sides
     factor: float
 
@@ -3421,12 +3421,12 @@ class InputMasonry_panel(InputMasonry_panelRequired, total=False):
 
 class InputMasonry_slender_demandRequired(TypedDict):
     id: str
-    compression: float
+    compression: float  # N/m
 
 class InputMasonry_slender_demand(InputMasonry_slender_demandRequired, total=False):
     """Compression, N/m, and pressure, Pa, toward the side of positive eccentricities, or negative
     toward the other."""
-    pressure: float
+    pressure: float  # Pa
 
 class InputMasonry_slender_wall(TypedDict):
     """Plain wall between two floors, per metre, with the effect of its own deflection. It takes the
@@ -3434,34 +3434,34 @@ class InputMasonry_slender_wall(TypedDict):
     and at the top, m. factor multiplies what it resists."""
     id: str
     masonry: str
-    height: float
-    thickness: float
-    eccentricities: list[float]
+    height: float  # m
+    thickness: float  # m
+    eccentricities: list[float]  # m
     factor: float
     demands: list[InputMasonry_slender_demand]
 
 class InputMasonry_course(TypedDict):
     """Part of a facade: heights of its lower and upper sides, inner and outer faces, m, and weight,
     N. It falls toward its outer face."""
-    between: list[float]
-    faces: list[float]
-    weight: float
+    between: list[float]  # m
+    faces: list[float]  # m
+    weight: float  # N
 
 class InputMasonry_facade_loadRequired(TypedDict):
-    at: list[float]
+    at: list[float]  # m
 
 class InputMasonry_facade_load(InputMasonry_facade_loadRequired, total=False):
     """Load on a facade at a place [across, up], m. weight goes down, N, and inertia is the part of
     it that the earthquake also pushes, all of it unless given. push goes outward, N, and is
     negative for a tie."""
-    weight: float
-    inertia: float
-    push: float
+    weight: float  # N
+    inertia: float  # N
+    push: float  # N
 
 class InputMasonry_curve(TypedDict):
     """Points of the curve from the start to where the wall falls, following the displacement of the
     place [across, up], m."""
-    follow: list[float]
+    follow: list[float]  # m
     points: int
 
 class InputMasonry_mechanismRequired(TypedDict):
@@ -3473,14 +3473,14 @@ class InputMasonry_mechanism(InputMasonry_mechanismRequired, total=False):
     head. bending breaks the wall, held at its foot and its head, at height, or where it is
     weakest unless given. demand is the share of the weights to compare with the multiplier that
     starts it."""
-    height: float
+    height: float  # m
     demand: float
     curve: InputMasonry_curve
 
 class InputMasonry_facadeRequired(TypedDict):
     id: str
     courses: list[InputMasonry_course]
-    inset: float
+    inset: float  # m
     mechanisms: list[InputMasonry_mechanism]
 
 class InputMasonry_facade(InputMasonry_facadeRequired, total=False):
@@ -3506,56 +3506,56 @@ class InputMasonry_options(TypedDict, total=False):
 
 class InputSteel_shape_0Required(TypedDict):
     kind: Literal['i_section']
-    height: float
-    flange_width: float
-    flange_thickness: float
-    web_thickness: float
+    height: float  # m
+    flange_width: float  # m
+    flange_thickness: float  # m
+    web_thickness: float  # m
 
 class InputSteel_shape_0(InputSteel_shape_0Required, total=False):
-    fillet: float
-    bottom_width: float
-    bottom_thickness: float
+    fillet: float  # m
+    bottom_width: float  # m
+    bottom_thickness: float  # m
 
 class InputSteel_shape_1Required(TypedDict):
     kind: Literal['channel']
-    height: float
-    flange_width: float
-    flange_thickness: float
-    web_thickness: float
+    height: float  # m
+    flange_width: float  # m
+    flange_thickness: float  # m
+    web_thickness: float  # m
 
 class InputSteel_shape_1(InputSteel_shape_1Required, total=False):
-    fillet: float
+    fillet: float  # m
 
 class InputSteel_shape_2Required(TypedDict):
     kind: Literal['tee']
-    height: float
-    flange_width: float
-    flange_thickness: float
-    web_thickness: float
+    height: float  # m
+    flange_width: float  # m
+    flange_thickness: float  # m
+    web_thickness: float  # m
 
 class InputSteel_shape_2(InputSteel_shape_2Required, total=False):
-    fillet: float
+    fillet: float  # m
 
 class InputSteel_shape_3Required(TypedDict):
     kind: Literal['angle']
-    height: float
-    width: float
-    thickness: float
+    height: float  # m
+    width: float  # m
+    thickness: float  # m
 
 class InputSteel_shape_3(InputSteel_shape_3Required, total=False):
-    fillet: float
+    fillet: float  # m
 
 class InputSteel_shape_4(TypedDict):
     kind: Literal['box']
-    height: float
-    width: float
-    web_thickness: float
-    flange_thickness: float
+    height: float  # m
+    width: float  # m
+    web_thickness: float  # m
+    flange_thickness: float  # m
 
 class InputSteel_shape_5(TypedDict):
     kind: Literal['tube']
-    diameter: float
-    thickness: float
+    diameter: float  # m
+    thickness: float  # m
 
 class InputSteel_shape_6(TypedDict):
     kind: Literal['plates']
@@ -3563,29 +3563,29 @@ class InputSteel_shape_6(TypedDict):
 
 class InputSteel_shape_7Required(TypedDict):
     kind: Literal['bent']
-    points: list[list[float]]
-    thickness: float
+    points: list[list[float]]  # m
+    thickness: float  # m
 
 class InputSteel_shape_7(InputSteel_shape_7Required, total=False):
-    radius: float
+    radius: float  # m
     closed: bool
 
 InputSteel_plate = TypedDict("InputSteel_plate", {
-    "from": "list[float]",
-    "to": "list[float]",
-    "thickness": "float",
+    "from": "list[float]",  # m
+    "to": "list[float]",  # m
+    "thickness": "float",  # m
 })
 
 class InputSteel_profile_properties(TypedDict, total=False):
     """Values of a table instead of those of the shape, SI. Both moduli are about the strong axis and
     about the weak one."""
-    area: float
-    iy: float
-    iz: float
-    torsion: float
-    warping: float
-    elastic_moduli: list[float]
-    plastic_moduli: list[float]
+    area: float  # m²
+    iy: float  # m⁴
+    iz: float  # m⁴
+    torsion: float  # m⁴
+    warping: float  # m^6
+    elastic_moduli: list[float]  # m³
+    plastic_moduli: list[float]  # m³
 
 class InputSteel_profileRequired(TypedDict):
     id: str
@@ -3597,18 +3597,18 @@ class InputSteel_profile(InputSteel_profileRequired, total=False):
     # Values of a table instead of those of the shape, SI. Both moduli are about the strong axis and
     # about the weak one.
     properties: InputSteel_profile_properties
-    shear_areas: list[float]
-    wall_widths: list[float]
+    shear_areas: list[float]  # m²
+    wall_widths: list[float]  # m
 
 class InputSteel_gradeRequired(TypedDict):
     id: str
-    modulus: float
-    shear_modulus: float
-    yield_stress: float
+    modulus: float  # Pa
+    shear_modulus: float  # Pa
+    yield_stress: float  # Pa
 
 class InputSteel_grade(InputSteel_gradeRequired, total=False):
     """Steel, Pa, with its nominal stresses."""
-    ultimate_stress: float
+    ultimate_stress: float  # Pa
 
 class InputSteel_curve_0Required(TypedDict):
     kind: Literal['perry']
@@ -3773,14 +3773,14 @@ class InputSteel_span(TypedDict, total=False):
     lengths: InputSteel_lengths
     length_factors: InputSteel_lengths
     moment_factor: float
-    load_height: float
+    load_height: float  # m
     height_factor: float
     monosymmetry_factor: float
     growth_factors: list[float]
 
 class InputSteel_support_springs(TypedDict):
     movement: Literal['strong', 'weak', 'twist', 'strong_slope', 'weak_slope', 'warping']
-    stiffness: float
+    stiffness: float  # unit by movement
 
 class InputSteel_supportRequired(TypedDict):
     position: float
@@ -3792,7 +3792,7 @@ class InputSteel_support(InputSteel_supportRequired, total=False):
     center unless given."""
     holds: list[Literal['strong', 'weak', 'twist', 'strong_slope', 'weak_slope', 'warping']]
     springs: list[InputSteel_support_springs]
-    point: list[float]
+    point: list[float]  # m
 
 class InputSteel_buckling(TypedDict, total=False):
     """Effective lengths of the spans, one after the other along the member, or its real supports.
@@ -3800,11 +3800,11 @@ class InputSteel_buckling(TypedDict, total=False):
     moments, and transverse loads act at load_point, [y, z], m, the shear center unless given."""
     spans: list[InputSteel_span]
     supports: list[InputSteel_support]
-    load_point: list[float]
+    load_point: list[float]  # m
     growth_factors: list[float]
 
 class InputSteel_load_pointsRequired(TypedDict):
-    force: list[float]
+    force: list[float]  # [N, N, N, N·m, N·m, N·m]
 
 class InputSteel_load_points(InputSteel_load_pointsRequired, total=False):
     """Forces [N, Vy, Vz, T, My, Mz] at x/L, N and N·m, tension positive, with the signs of
@@ -3823,7 +3823,7 @@ class InputSteel_memberRequired(TypedDict):
     steel: str
     rules: str
     buckling: InputSteel_buckling
-    length: float
+    length: float  # m
 
 class InputSteel_member(InputSteel_memberRequired, total=False):
     """Member with its loads. With several profiles, the engine takes the lightest that resists.
@@ -3869,12 +3869,12 @@ class InputSteel_design(TypedDict):
 class InputMotion_record(TypedDict):
     """Accelerations at equal steps, m/s² and s."""
     id: str
-    step: float
-    accelerations: list[float]
+    step: float  # s
+    accelerations: list[float]  # m/s²
 
 class InputSlope_soilRequired(TypedDict):
     id: str
-    unit_weight: float
+    unit_weight: float  # N/m³
 
 class InputSlope_soil(InputSlope_soilRequired, total=False):
     """Soil of slopes, SI and rad. It takes friction_angle, with cohesion 0 unless given, in
@@ -3883,25 +3883,25 @@ class InputSlope_soil(InputSlope_soilRequired, total=False):
     strength_level. saturated_unit_weight, with the water, is needed when a state has water. The
     pore pressure is that of the water of each state, unless pore_pressure_ratio gives it as a
     part of the weight above, or dry leaves it out."""
-    saturated_unit_weight: float
-    cohesion: float
-    friction_angle: float
-    undrained_strength: float
-    strength_gradient: float
+    saturated_unit_weight: float  # N/m³
+    cohesion: float  # Pa
+    friction_angle: float  # rad
+    undrained_strength: float  # Pa
+    strength_gradient: float  # Pa/m
     strength_from: Literal['surface', 'region_top', 'level']
-    strength_level: float
+    strength_level: float  # m
     pore_pressure_ratio: float
     dry: bool
 
 class InputSlope_anchor_bond(TypedDict):
-    length: float
-    resistance: float
+    length: float  # m
+    resistance: float  # N/m²
 
 class InputSlope_anchorRequired(TypedDict):
     id: str
-    head: list[float]
-    end: list[float]
-    force: float
+    head: list[float]  # m
+    end: list[float]  # m
+    force: float  # N/m
     action: Literal['active', 'passive']
 
 class InputSlope_anchor(InputSlope_anchorRequired, total=False):
@@ -3912,24 +3912,24 @@ class InputSlope_anchor(InputSlope_anchorRequired, total=False):
     bond: InputSlope_anchor_bond
 
 class InputSlope_state_waterRequired(TypedDict):
-    line: list[list[float]]
-    unit_weight: float
+    line: list[list[float]]  # m
+    unit_weight: float  # N/m³
 
 class InputSlope_state_water(InputSlope_state_waterRequired, total=False):
     pressure: Literal['piezometric', 'parallel_flow']
 
 InputSlope_state_surcharges = TypedDict("InputSlope_state_surcharges", {
-    "from": "float",
-    "to": "float",
-    "pressure": "float",
+    "from": "float",  # m
+    "to": "float",  # m
+    "pressure": "float",  # Pa
 })
 
 class InputSlope_state_crackRequired(TypedDict):
-    depth: float
+    depth: float  # m
 
 class InputSlope_state_crack(InputSlope_state_crackRequired, total=False):
-    water_height: float
-    water_unit_weight: float
+    water_height: float  # m
+    water_unit_weight: float  # N/m³
 
 class InputSlope_state_seismicRequired(TypedDict):
     horizontal: float
@@ -3958,28 +3958,28 @@ class InputSlope_surface(InputSlope_surfaceRequired, total=False):
     """Slip surface: center and radius of a circle, or the points of a polyline from ground to ground
     by increasing or decreasing x. With points, fellenius and bishop need the axis of their
     moments. refine also moves a polyline to a lower factor, with the other methods."""
-    center: list[float]
-    radius: float
-    points: list[list[float]]
-    axis: list[float]
+    center: list[float]  # m
+    radius: float  # m
+    points: list[list[float]]  # m
+    axis: list[float]  # m
     refine: bool
 
 class InputSlope_searchRequired(TypedDict):
-    toe: list[float]
-    crest: list[float]
+    toe: list[float]  # m
+    crest: list[float]  # m
 
 class InputSlope_search(InputSlope_searchRequired, total=False):
     """Search of the critical circle among those that leave the ground in these two ranges of x, m.
     minimum_depth, vertical, leaves out the shallow slides. divisions, 12 unless given, is the
     finesse of the first grid. refine_vertices also turns the circle into a polyline and moves it
     to a lower factor, except in fellenius and bishop."""
-    minimum_depth: float
+    minimum_depth: float  # m
     divisions: int
     refine_vertices: int
 
 class InputSlope_regions(TypedDict):
     soil: str
-    outline: list[list[float]]
+    outline: list[list[float]]  # m
 
 class InputSlopeRequired(TypedDict):
     id: str
@@ -4003,11 +4003,11 @@ class InputSlope(InputSlopeRequired, total=False):
     forces: bool
 
 class InputInfinite_slope_seepageRequired(TypedDict):
-    height: float
-    unit_weight: float
+    height: float  # m
+    unit_weight: float  # N/m³
 
 class InputInfinite_slope_seepage(InputInfinite_slope_seepageRequired, total=False):
-    flow: float
+    flow: float  # rad
 
 class InputInfinite_slope_seismicRequired(TypedDict):
     horizontal: float
@@ -4017,18 +4017,18 @@ class InputInfinite_slope_seismic(InputInfinite_slope_seismicRequired, total=Fal
 
 class InputInfinite_slopeRequired(TypedDict):
     id: str
-    inclination: float
-    depth: float
-    unit_weight: float
-    friction_angle: float
+    inclination: float  # rad
+    depth: float  # m
+    unit_weight: float  # N/m³
+    friction_angle: float  # rad
 
 class InputInfinite_slope(InputInfinite_slopeRequired, total=False):
     """Long slope that slides on a plane parallel to its face at a vertical depth, m, rad, Pa, and
     N/m³. The pore pressure there is pore_pressure, or that of a steady flow whose surface is
     height above the plane, with flow the angle that it leaves the face with, rad, 0 for a flow
     parallel to it."""
-    cohesion: float
-    pore_pressure: float
+    cohesion: float  # Pa
+    pore_pressure: float  # Pa
     seepage: InputInfinite_slope_seepage
     seismic: InputInfinite_slope_seismic
 
@@ -4040,25 +4040,25 @@ class InputSlopes_options(TypedDict, total=False):
     slopes: list[InputSlope]
     infinite_slopes: list[InputInfinite_slope]
     records: list[InputMotion_record]
-    gravity: float
+    gravity: float  # m/s²
 
 class InputLiquefaction_ground_layersRequired(TypedDict):
-    thickness: float
-    unit_weight: float
+    thickness: float  # m
+    unit_weight: float  # N/m³
 
 class InputLiquefaction_ground_layers(InputLiquefaction_ground_layersRequired, total=False):
-    saturated_unit_weight: float
+    saturated_unit_weight: float  # N/m³
 
 class InputLiquefaction_ground(TypedDict):
     """Weights that give the vertical stresses, N/m³ and m, from the surface down."""
-    water_depth: float
-    water_unit_weight: float
+    water_depth: float  # m
+    water_unit_weight: float  # N/m³
     layers: list[InputLiquefaction_ground_layers]
 
 class InputLiquefaction_layerRequired(TypedDict):
     id: str
-    top: float
-    bottom: float
+    top: float  # m
+    bottom: float  # m
 
 class InputLiquefaction_layer(InputLiquefaction_layerRequired, total=False):
     """Layer with one field measurement, at depth, its middle unless given, m. The vertical stresses
@@ -4067,13 +4067,13 @@ class InputLiquefaction_layer(InputLiquefaction_layerRequired, total=False):
     waves, m/s, with cementation, its factor for age, 1 for uncemented soils of the Holocene.
     fines is a fraction, 0 unless given, which is safe. reduction replaces the stress reduction of
     the correlation. excluded marks a soil that cannot liquefy, such as a clay."""
-    depth: float
-    total_stress: float
-    effective_stress: float
+    depth: float  # m
+    total_stress: float  # Pa
+    effective_stress: float  # Pa
     blows: float
-    tip: float
-    sleeve: float
-    velocity: float
+    tip: float  # Pa
+    sleeve: float  # Pa
+    velocity: float  # m/s
     cementation: float
     fines: float
     reduction: float
@@ -4113,11 +4113,11 @@ class InputWall_lawRequired(TypedDict):
 class InputWall_law(InputWall_lawRequired, total=False):
     """Horizontal pressure: coefficient times the vertical stress plus constant, Pa, which is
     negative for the active pressure of a cohesion."""
-    constant: float
+    constant: float  # Pa
 
 class InputSheet_wall_layerRequired(TypedDict):
-    thickness: float
-    unit_weight: float
+    thickness: float  # m
+    unit_weight: float  # N/m³
 
 class InputSheet_wall_layer(InputSheet_wall_layerRequired, total=False):
     """Layer of soil from the top of the wall down, SI and rad, the same on both sides.
@@ -4125,33 +4125,33 @@ class InputSheet_wall_layer(InputSheet_wall_layerRequired, total=False):
     Rankine; active and passive replace them, for example with wall friction.
     saturated_unit_weight, with the water, is needed when there is water. at_rest, the coefficient
     before the wall moves, and subgrade, the modulus of subgrade reaction, Pa/m, are for staged."""
-    saturated_unit_weight: float
-    friction_angle: float
-    cohesion: float
-    undrained_strength: float
+    saturated_unit_weight: float  # N/m³
+    friction_angle: float  # rad
+    cohesion: float  # Pa
+    undrained_strength: float  # Pa
     active: InputWall_law
     passive: InputWall_law
     at_rest: float
-    subgrade: float
+    subgrade: float  # Pa/m
 
 class InputSheet_wall_conditions_pressures(TypedDict):
-    top: float
-    bottom: float
-    at_top: float
-    at_bottom: float
+    top: float  # m
+    bottom: float  # m
+    at_top: float  # Pa
+    at_bottom: float  # Pa
 
 class InputSheet_wall_conditionsRequired(TypedDict):
-    excavation: float
+    excavation: float  # m
 
 class InputSheet_wall_conditions(InputSheet_wall_conditionsRequired, total=False):
     """Depths from the top of the wall, m, and uniform loads on the ground behind and in the
     excavation, Pa. Without its depth there is no water at that side. seepage makes it flow around
     the toe instead of standing still. pressures are any others toward the excavation, Pa, linear
     between two depths."""
-    surcharge: float
-    excavation_surcharge: float
-    water_behind: float
-    water_front: float
+    surcharge: float  # Pa
+    excavation_surcharge: float  # Pa
+    water_behind: float  # m
+    water_front: float  # m
     seepage: bool
     pressures: list[InputSheet_wall_conditions_pressures]
 
@@ -4163,18 +4163,18 @@ class InputSheet_wall_stateRequired(TypedDict):
 class InputSheet_wall_state(InputSheet_wall_stateRequired, total=False):
     """Excavation for limit equilibrium. passive_factor multiplies the passive pressure: 1 gives the
     wall that is about to fail. support_depth, m, is for free_earth and fixed_earth."""
-    support_depth: float
+    support_depth: float  # m
 
 class InputSheet_wall_supportRequired(TypedDict):
     id: str
-    depth: float
-    stiffness: float
+    depth: float  # m
+    stiffness: float  # N/m²
 
 class InputSheet_wall_support(InputSheet_wall_supportRequired, total=False):
     """Strut or anchor, horizontal, per metre of wall: N/m² and N/m. Without strength it never
     yields."""
-    preload: float
-    strength: float
+    preload: float  # N/m
+    strength: float  # N/m
 
 class InputSheet_wall_stageRequired(TypedDict):
     id: str
@@ -4187,16 +4187,16 @@ class InputSheet_wall_stage(InputSheet_wall_stageRequired, total=False):
     remove: list[str]
 
 class InputSheet_wall_stagedRequired(TypedDict):
-    length: float
-    stiffness: float
-    mesh: float
+    length: float  # m
+    stiffness: float  # N·m²/m
+    mesh: float  # m
     stages: list[InputSheet_wall_stage]
 
 class InputSheet_wall_staged(InputSheet_wall_stagedRequired, total=False):
     """Elastic wall on springs that yield at the active and passive pressures, stage by stage with
     memory. stiffness is E·I, N·m²/m, mesh the longest piece of the wall, m, and initial_water the
     depth of the water before the works, m. soil_pressures adds those of both sides."""
-    initial_water: float
+    initial_water: float  # m
     soil_pressures: bool
 
 class InputSheet_wallRequired(TypedDict):
@@ -4208,7 +4208,7 @@ class InputSheet_wall(InputSheet_wallRequired, total=False):
     of states, and stations is the number of equal parts of the wall where they give the shear and
     the moment, 20 unless given. staged is the elastic wall by stages. It takes one of them or
     both."""
-    water_unit_weight: float
+    water_unit_weight: float  # N/m³
     methods: list[Literal['cantilever', 'cantilever_blum', 'free_earth', 'fixed_earth']]
     states: list[InputSheet_wall_state]
     stations: int
@@ -4216,39 +4216,39 @@ class InputSheet_wall(InputSheet_wallRequired, total=False):
 
 class InputExcavation_bottomRequired(TypedDict):
     id: str
-    excavation: float
-    width: float
-    unit_weight: float
-    strength: float
+    excavation: float  # m
+    width: float  # m
+    unit_weight: float  # N/m³
+    strength: float  # Pa
 
 class InputExcavation_bottom(InputExcavation_bottomRequired, total=False):
     """Bottom of a braced excavation in clay, in total stresses. strength is the undrained one under
     the bottom, Pa, and side_strength that of the ground beside the excavation, 0 unless given.
     Without length it is endless. firm_depth is that of a firm layer under the bottom, m."""
-    length: float
-    surcharge: float
-    side_strength: float
-    firm_depth: float
+    length: float  # m
+    surcharge: float  # Pa
+    side_strength: float  # Pa
+    firm_depth: float  # m
 
 class InputExcavation_piping(TypedDict):
     """Water that goes up into a wide excavation: head between both sides and depth of the wall under
     the bottom, m."""
     id: str
-    head: float
-    embedment: float
-    saturated_unit_weight: float
-    water_unit_weight: float
+    head: float  # m
+    embedment: float  # m
+    saturated_unit_weight: float  # N/m³
+    water_unit_weight: float  # N/m³
 
 class InputAnchor_lengthRequired(TypedDict):
     id: str
-    depth: float
-    wedge_depth: float
-    friction_angle: float
+    depth: float  # m
+    wedge_depth: float  # m
+    friction_angle: float  # rad
 
 class InputAnchor_length(InputAnchor_lengthRequired, total=False):
     """Head of an anchor and foot of the wedge that it must cross, depths in m, with the angle of the
     anchor under the horizontal and that of the soil, rad."""
-    inclination: float
+    inclination: float  # rad
 
 class InputSheet_walls_options(TypedDict, total=False):
     """Experimental. Embedded walls, cantilever, anchored, or strutted, and the bottom of their
@@ -4267,9 +4267,9 @@ class InputSoil_curve(TypedDict):
 
 class InputSite_layerRequired(TypedDict):
     id: str
-    thickness: float
-    density: float
-    velocity: float
+    thickness: float  # m
+    density: float  # kg/m³
+    velocity: float  # m/s
 
 class InputSite_layer(InputSite_layerRequired, total=False):
     """Layer of soil with its shear wave velocity at small strain, SI. curve, one of curves, gives
@@ -4281,8 +4281,8 @@ class InputSite_column_rockRequired(TypedDict):
     kind: Literal['elastic', 'rigid']
 
 class InputSite_column_rock(InputSite_column_rockRequired, total=False):
-    density: float
-    velocity: float
+    density: float  # kg/m³
+    velocity: float  # m/s
     damping: float
 
 class InputSite_column(TypedDict):
@@ -4294,8 +4294,8 @@ class InputSite_column(TypedDict):
 
 class InputSite_recordRequired(TypedDict):
     id: str
-    step: float
-    accelerations: list[float]
+    step: float  # s
+    accelerations: list[float]  # m/s²
     place: Literal['outcrop', 'within']
     strain_ratio: float
 
@@ -4318,7 +4318,7 @@ class InputSite_response_options(InputSite_response_optionsRequired, total=False
     curves: list[InputSoil_curve]
     tolerance: float
     max_iterations: int
-    frequencies: list[float]
+    frequencies: list[float]  # 1/s
     histories: bool
 
 class InputPile_layer_alphaRequired(TypedDict):
@@ -4335,8 +4335,8 @@ class InputPile_layer_beta(TypedDict, total=False):
     Nq, for a toe in this layer."""
     beta: float
     earth_pressure: float
-    interface_angle: float
-    limit: float
+    interface_angle: float  # rad
+    limit: float  # Pa
     bearing_factor: float
 
 class InputPile_layer_meyerhofRequired(TypedDict):
@@ -4370,9 +4370,9 @@ class InputPile_layer_p_y(InputPile_layer_p_yRequired, total=False):
     and at the bottom of the layer, N/m."""
     epsilon_50: float
     j: float
-    subgrade_modulus: float
+    subgrade_modulus: float  # N/m³
     factors: list[list[float]]
-    points: list[list[float]]
+    points: list[list[float]]  # [m, N/m, N/m]
 
 class InputPile_layer_t_zRequired(TypedDict):
     kind: Literal['sand', 'clay', 'points']
@@ -4381,13 +4381,13 @@ class InputPile_layer_t_z(InputPile_layer_t_zRequired, total=False):
     """Shape of the t-z curves. sand and clay are those of API RP 2GEO with their movement at the
     peak, m, and clay with residual, the part left after it. points has rows of movement, m, and
     part of the largest friction, from 0 to 1."""
-    peak: float
+    peak: float  # m
     residual: float
-    points: list[list[float]]
+    points: list[list[float]]  # [m, 1]
 
 class InputPile_layerRequired(TypedDict):
-    thickness: float
-    unit_weight: float
+    thickness: float  # m
+    unit_weight: float  # N/m³
 
 class InputPile_layer(InputPile_layerRequired, total=False):
     """Layer from the ground surface down, SI and rad. Each method of capacity takes the data with
@@ -4396,9 +4396,9 @@ class InputPile_layer(InputPile_layerRequired, total=False):
     shaft friction in tension over that in compression, needed by a pile that pulls except with
     brown, which has its own. side_resistance, Pa, is that of the ground against itself beside a
     block, instead of undrained_strength. consolidation is for the settlement of a block."""
-    saturated_unit_weight: float
-    undrained_strength: list[float]
-    friction_angle: float
+    saturated_unit_weight: float  # N/m³
+    undrained_strength: list[float]  # Pa
+    friction_angle: float  # rad
     tension_ratio: float
     # Total stresses: the shaft holds adhesion times undrained_strength, and a toe in this layer,
     # bearing_factor, Nc, times it.
@@ -4416,7 +4416,7 @@ class InputPile_layer(InputPile_layerRequired, total=False):
     eslami_fellenius: InputPile_layer_eslami_fellenius
     # Nottingham and Schmertmann, 1975, from the CPT: shaft friction over sleeve friction.
     nottingham_schmertmann: InputPile_layer_nottingham_schmertmann
-    side_resistance: list[float]
+    side_resistance: list[float]  # Pa
     consolidation: InputFoundation_consolidation
     # p-y curves for static load. matlock, soft clay, takes undrained_strength, epsilon_50, and j.
     # reese, sand, takes friction_angle, subgrade_modulus, N/m³, and factors, rows of depth over
@@ -4429,7 +4429,7 @@ class InputPile_layer(InputPile_layerRequired, total=False):
     t_z: InputPile_layer_t_z
 
 class InputPile_soil_coneRequired(TypedDict):
-    readings: list[list[float]]
+    readings: list[list[float]]  # [m, Pa, Pa, Pa]
 
 class InputPile_soil_cone(InputPile_soil_coneRequired, total=False):
     """Cone test: rows of depth, m, cone stress, sleeve friction, and pore pressure behind the cone,
@@ -4442,8 +4442,8 @@ class InputPile_soilRequired(TypedDict):
 
 class InputPile_soil(InputPile_soilRequired, total=False):
     """Soil profile. Depths are from the ground surface."""
-    water_depth: float
-    water_unit_weight: float
+    water_depth: float  # m
+    water_unit_weight: float  # N/m³
     # Cone test: rows of depth, m, cone stress, sleeve friction, and pore pressure behind the cone,
     # Pa. area_ratio is that of the cone, for eslami_fellenius.
     cone: InputPile_soil_cone
@@ -4464,8 +4464,8 @@ class InputPile_capacity(InputPile_capacityRequired, total=False):
     and of the toe, for brown; widths_above, widths over the toe that count, for eslami_fellenius.
     resistance_factors are 1 unless given. loads are those compared, all unless given."""
     toe: Literal['alpha', 'beta', 'meyerhof', 'brown', 'eslami_fellenius', 'nottingham_schmertmann']
-    critical_depth: float
-    toe_limit: float
+    critical_depth: float  # m
+    toe_limit: float  # Pa
     displacement: Literal['large', 'small']
     installation: list[float]
     widths_above: float
@@ -4478,9 +4478,9 @@ class InputPile_loadsRequired(TypedDict):
 class InputPile_loads(InputPile_loadsRequired, total=False):
     """On the head, without the weight of the pile. axial is positive when it presses. moment is
     positive when it turns as a positive lateral force above the head."""
-    axial: float
-    lateral: float
-    moment: float
+    axial: float  # N
+    lateral: float  # N
+    moment: float  # N·m
 
 class InputPile_neutral_planeRequired(TypedDict):
     capacity: str
@@ -4501,9 +4501,9 @@ class InputPile_settlement(InputPile_settlementRequired, total=False):
     capacities without factors. toe_curve has rows of movement, m, and part of the toe resistance,
     from [0, 0]; that of API RP 2GEO unless given. ground has rows of depth and settlement of the
     ground, m. toe_settlements, m, asks for points of the curve, and profile for the stations."""
-    toe_curve: list[list[float]]
-    ground: list[list[float]]
-    toe_settlements: list[float]
+    toe_curve: list[list[float]]  # [m, 1]
+    ground: list[list[float]]  # m
+    toe_settlements: list[float]  # m
     profile: bool
     loads: list[str]
 
@@ -4511,20 +4511,20 @@ class InputPile_lateral(TypedDict, total=False):
     """Lateral load on the p-y curves of the layers, with the axial load on the deflection. spring,
     N·m/rad, holds the rotation of the head."""
     head: Literal['free', 'fixed', 'spring']
-    spring: float
+    spring: float  # N·m/rad
     profile: bool
     loads: list[str]
 
 class InputPile_bromsRequired(TypedDict):
     ground: Literal['clay', 'sand']
-    yield_moment: float
+    yield_moment: float  # N·m
     head: Literal['free', 'fixed']
 
 class InputPile_broms(InputPile_bromsRequired, total=False):
     """Ultimate lateral load by Broms, 1964, in uniform ground: clay with strength, Pa, or sand with
     its effective unit_weight, N/m³, and passive, Kp. yield_moment, N·m, is that of the section."""
-    strength: float
-    unit_weight: float
+    strength: float  # Pa
+    unit_weight: float  # N/m³
     passive: float
     resistance_factor: float
     loads: list[str]
@@ -4532,22 +4532,22 @@ class InputPile_broms(InputPile_bromsRequired, total=False):
 class InputPileRequired(TypedDict):
     id: str
     soil: str
-    length: float
-    width: float
-    perimeter: float
-    toe_area: float
+    length: float  # m
+    width: float  # m
+    perimeter: float  # m
+    toe_area: float  # m²
 
 class InputPile(InputPileRequired, total=False):
     """One pile, SI. head_depth is below the ground surface, 0 unless given and negative if it stands
     out. perimeter is that in contact with the ground, and area, modulus, and inertia are those of
     the material. Without unit_weight the weight of the pile does not count. spacing, m, is that
     of its stations, half of width unless given."""
-    head_depth: float
-    area: float
-    modulus: float
-    inertia: float
-    unit_weight: float
-    spacing: float
+    head_depth: float  # m
+    area: float  # m²
+    modulus: float  # Pa
+    inertia: float  # m⁴
+    unit_weight: float  # N/m³
+    spacing: float  # m
     loads: list[InputPile_loads]
     capacities: list[InputPile_capacity]
     # Drag force of ground that settles, with the resistances of one of capacities without factors.
@@ -4568,25 +4568,25 @@ class InputPile(InputPileRequired, total=False):
 
 class InputPile_shape(TypedDict, total=False):
     """Either diameter or size, m, turned by angle, rad."""
-    diameter: float
-    size: list[float]
-    angle: float
+    diameter: float  # m
+    size: list[float]  # m
+    angle: float  # rad
 
 class InputPile_head_lateralRequired(TypedDict):
-    displacement: float
+    displacement: float  # N/m
 
 class InputPile_head_lateral(InputPile_head_lateralRequired, total=False):
     """Shear = displacement·y + coupling·y', and moment = coupling·y + rotation·y', with y' the slope
     down the pile. A long pile in uniform ground has the three positive."""
-    coupling: float
-    rotation: float
+    coupling: float  # N/rad
+    rotation: float  # N·m/rad
 
 class InputPile_head_resistedRequired(TypedDict):
-    compression: float
+    compression: float  # N
 
 class InputPile_head_resisted(InputPile_head_resistedRequired, total=False):
     """Largest forces of a pile, N, already with their factors."""
-    tension: float
+    tension: float  # N
 
 class InputPile_headRequired(TypedDict):
     id: str
@@ -4601,9 +4601,9 @@ class InputPile_head(InputPile_headRequired, total=False):
     the same stiffness, takes none of the pull but stays in place, or separates from the cap.
     capacity is one of those of pile, or resisted has the numbers."""
     pile: str
-    axial: float
+    axial: float  # N/m
     lateral: list[InputPile_head_lateral]
-    torsion: float
+    torsion: float  # N·m/rad
     pinned: bool
     axial_factor: float
     p_multipliers: list[float]
@@ -4626,7 +4626,7 @@ class InputPile_concrete_cutsRequired(TypedDict):
 class InputPile_concrete_cuts(InputPile_concrete_cutsRequired, total=False):
     """One of sections of the cap, with a strip whose y goes along the cut, and z up. The shear is
     compared at shear_distance from it, m, toward its normal."""
-    shear_distance: float
+    shear_distance: float  # m
 
 class InputPile_concrete_punchingRequired(TypedDict):
     punching: InputSlab_punching
@@ -4639,8 +4639,8 @@ class InputPile_concrete_punching(InputPile_concrete_punchingRequired, total=Fal
 
 class InputPile_concrete_ties(TypedDict):
     """Bars of each tie of struts, m², and the stress that they resist, Pa, already with its factor."""
-    area: float
-    strength: float
+    area: float  # m²
+    strength: float  # Pa
 
 class InputPile_concreteRequired(TypedDict):
     strength: list[str]
@@ -4659,7 +4659,7 @@ class InputPile_concrete(InputPile_concreteRequired, total=False):
 
 class InputPile_group_columnsRequired(TypedDict):
     id: str
-    at: list[float]
+    at: list[float]  # m
 
 class InputPile_group_columns(InputPile_group_columnsRequired, total=False):
     """Point where loads act, m."""
@@ -4668,19 +4668,19 @@ class InputPile_group_columns(InputPile_group_columnsRequired, total=False):
 class InputPile_group_pilesRequired(TypedDict):
     id: str
     head: str
-    at: list[float]
+    at: list[float]  # m
 
 class InputPile_group_piles(InputPile_group_pilesRequired, total=False):
     """Pile of the group, with the place of its head, m. batter is its angle with the vertical, rad,
     and azimuth the direction toward which its toe leans, from x toward y. Plane 1 goes along
     azimuth, also in a vertical pile."""
-    batter: float
-    azimuth: float
+    batter: float  # rad
+    azimuth: float  # rad
 
 class InputPile_group_cap_sections(TypedDict):
     """Vertical section of the whole cap through point, seen from the side of normal."""
     id: str
-    point: list[float]
+    point: list[float]  # m
     normal: list[float]
 
 class InputPile_group_cap_punchingRequired(TypedDict):
@@ -4691,23 +4691,23 @@ class InputPile_group_cap_punching(InputPile_group_cap_punchingRequired, total=F
     if rounded, or perimeter."""
     column: str
     pile: str
-    distance: float
+    distance: float  # m
     rounded: bool
-    perimeter: list[list[float]]
+    perimeter: list[list[float]]  # m
 
 class InputPile_group_capRequired(TypedDict):
-    outline: list[list[float]]
+    outline: list[list[float]]  # m
 
 class InputPile_group_cap(InputPile_group_capRequired, total=False):
     """Convex cap. weight, Pa, is that of the cap and of the ground on it. middle is the height of
     the middle of its thickness, for sections."""
-    weight: float
-    middle: float
+    weight: float  # Pa
+    middle: float  # m
     sections: list[InputPile_group_cap_sections]
     punching: list[InputPile_group_cap_punching]
 
 class InputPile_group_strutsRequired(TypedDict):
-    height: float
+    height: float  # m
 
 class InputPile_group_struts(InputPile_group_strutsRequired, total=False):
     """Struts and ties in space of a cap with one column and two, three, or four piles. height, m, is
@@ -4717,7 +4717,7 @@ class InputPile_group_struts(InputPile_group_strutsRequired, total=False):
     ties: Literal['sides', 'all_pairs']
 
 class InputPile_group_block_capacityRequired(TypedDict):
-    strength: float
+    strength: float  # Pa
     efficiency: float
 
 class InputPile_group_block_capacity(InputPile_group_block_capacityRequired, total=False):
@@ -4726,7 +4726,7 @@ class InputPile_group_block_capacity(InputPile_group_block_capacityRequired, tot
     resistance_factor: float
 
 class InputPile_group_block_settlementRequired(TypedDict):
-    depth: float
+    depth: float  # m
     spread: float
     pressure_spread: float
 
@@ -4734,17 +4734,17 @@ class InputPile_group_block_settlement(InputPile_group_block_settlementRequired,
     """Consolidation under an equivalent footing at a depth, wider than the block by spread at each
     side per metre down to it. Below, the pressure widens by pressure_spread. bottom is where the
     ground stops settling, that of the soil unless given."""
-    bottom: float
+    bottom: float  # m
     loads: list[str]
 
 class InputPile_group_blockRequired(TypedDict):
     soil: str
-    size: list[float]
-    depth: float
+    size: list[float]  # m
+    depth: float  # m
 
 class InputPile_group_block(InputPile_group_blockRequired, total=False):
     """The piles and the ground between them as one, from top to depth."""
-    top: float
+    top: float  # m
     # Block in clay. strength, Pa, is the undrained one in the two widths under it. efficiency
     # multiplies the sum of the piles, and resistance_factor the block, 1 unless given.
     capacity: InputPile_group_block_capacity
@@ -4773,13 +4773,13 @@ class InputPile_group(InputPile_groupRequired, total=False):
     concrete: InputPile_concrete
 
 class InputPile_group_load_loads_forcesRequired(TypedDict):
-    force: list[float]
+    force: list[float]  # N
 
 class InputPile_group_load_loads_forces(InputPile_group_load_loads_forcesRequired, total=False):
     """On the cap at a column, in the axes of the group, N and N·m; a force that presses is negative
     in z. column is needed with several."""
     column: str
-    moment: list[float]
+    moment: list[float]  # N·m
 
 class InputPile_group_load_loadsRequired(TypedDict):
     id: str

@@ -1,0 +1,530 @@
+"""Methods without a structure, one function each. Written by scripts/generate-fields.py: change the
+schema. Each module of MODULES has its own as run."""
+from __future__ import annotations
+
+from ._standalone import run_alone
+from .facade import CancelToken, Results
+from .types import (
+    InputAnchor_length,
+    InputCable_net,
+    InputConnection_base_plate,
+    InputConnection_block_shear,
+    InputConnection_double_angle,
+    InputConnection_end_plate,
+    InputConnection_group,
+    InputConnection_gusset,
+    InputConnection_held_bolt,
+    InputConnection_joint,
+    InputConnection_panel,
+    InputConnection_shear_plate,
+    InputConnection_splice,
+    InputConnection_tee,
+    InputConnection_tube_face,
+    InputConnection_whitmore_section,
+    InputConnection_yield_line,
+    InputDesign_concrete,
+    InputDesign_section,
+    InputDesign_steel,
+    InputElevated_tank,
+    InputExcavation_bottom,
+    InputExcavation_piping,
+    InputFoundation_resistance_factors,
+    InputFoundation_soil,
+    InputGravity_dam,
+    InputInfinite_slope,
+    InputLine_conductor,
+    InputLine_weather,
+    InputLiquefaction_options_earthquakes,
+    InputLiquefaction_profile,
+    InputMasonry_arch,
+    InputMasonry_building,
+    InputMasonry_facade,
+    InputMasonry_infill,
+    InputMasonry_material,
+    InputMasonry_panel,
+    InputMasonry_perforated_wall,
+    InputMasonry_pier,
+    InputMasonry_slender_wall,
+    InputMotion_record,
+    InputPile,
+    InputPile_group,
+    InputPile_group_load,
+    InputPile_soil,
+    InputPiles_concrete_design,
+    InputPower_line,
+    InputRetaining_case,
+    InputRetaining_design,
+    InputRetaining_wall,
+    InputSheet_wall,
+    InputSilo,
+    InputSite_column,
+    InputSite_record,
+    InputSlope,
+    InputSlope_soil,
+    InputSoil_curve,
+    InputSteel_grade,
+    InputSteel_member,
+    InputSteel_profile,
+    InputSteel_rules,
+    InputTank_cells,
+    InputTank_flotation,
+    InputTank_liquid,
+    InputTank_wall,
+    InputTruss_design,
+)
+from .units import UnitSystem
+
+MODULES = {
+    "retainingWalls": "retaining_walls",
+    "connections": "connections",
+    "cableNetwork": "cables",
+    "powerLines": "power_lines",
+    "tanks": "tanks",
+    "silos": "silos",
+    "gravityDams": "dams",
+    "masonry": "masonry",
+    "steelMembers": "steel",
+    "slopes": "slopes",
+    "liquefaction": "liquefaction",
+    "sheetWalls": "sheet_walls",
+    "siteResponse": "site_response",
+    "piles": "piles",
+    "concreteSections": "concrete",
+}
+
+
+def retaining_walls(
+        *, walls: list[InputRetaining_wall],
+        cases: list[InputRetaining_case],
+        soils: list[InputFoundation_soil] | None = None,
+        resistance_factors: InputFoundation_resistance_factors | None = None,
+        concrete_design: InputRetaining_design | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Cantilever retaining walls with their soil: stability, and bending and shear
+    of the stem, the toe, the heel, and the key. resistance_factors multiplies what the ground
+    resists; each is 1 unless given. The input gives every factor: the engine knows no code.
+
+    walls: Cantilever retaining wall per metre, SI.
+
+    soils: What the ground resists, SI.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("retainingWalls",
+        {"walls": walls, "cases": cases, "soils": soils, "resistance_factors":
+         resistance_factors, "concrete_design": concrete_design}, units, cancel)
+
+
+def connections(
+        *, groups: list[InputConnection_group] | None = None,
+        base_plates: list[InputConnection_base_plate] | None = None,
+        tees: list[InputConnection_tee] | None = None,
+        held_bolts: list[InputConnection_held_bolt] | None = None,
+        end_plates: list[InputConnection_end_plate] | None = None,
+        tube_faces: list[InputConnection_tube_face] | None = None,
+        yield_lines: list[InputConnection_yield_line] | None = None,
+        block_shears: list[InputConnection_block_shear] | None = None,
+        whitmore_sections: list[InputConnection_whitmore_section] | None = None,
+        gussets: list[InputConnection_gusset] | None = None,
+        splices: list[InputConnection_splice] | None = None,
+        shear_plates: list[InputConnection_shear_plate] | None = None,
+        double_angles: list[InputConnection_double_angle] | None = None,
+        panels: list[InputConnection_panel] | None = None,
+        joints: list[InputConnection_joint] | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
+    An ID names one piece in all the lists. Strengths, curves, and stresses go with every
+    factor of the code: the engine knows none.
+
+    groups: Bolts and welds that join two rigid parts.
+
+    base_plates: Rigid plate that presses on a support and lifts from it, held by anchors.
+
+    tees: Half of a T-stub for one bolt, with prying: from the yield line at the stem to the
+    bolt, arm, and from it to the edge that presses, overhang, m.
+
+    held_bolts: Plate that a bolt pulls between a line that holds it, at a distance arm, and a
+    free edge, m, by yield lines.
+
+    end_plates: End plate of a beam with two columns of bolts, gage apart, by yield lines.
+
+    tube_faces: Face of a rectangular tube, by yield lines.
+
+    yield_lines: Mechanism of flat pieces, for a plate that the other lists do not have.
+
+    block_shears: Part of a plate that tears out with its bolts, which push along direction,
+    toward the loaded edge.
+
+    whitmore_sections: Width of plate that works at the end of a joint.
+
+    gussets: Gusset plate of a brace between a beam and a column, by uniform forces.
+
+    splices: Splice of a flanged member.
+
+    shear_plates: Shear connection with a plate.
+
+    double_angles: Shear connection with two angles and its hinge at the support.
+
+    panels: Web of a column between the flanges of its beams: width along the beams, height
+    between the centers of their flanges, and thickness with its doubler plates, m; shear
+    modulus and shear stress at yield, Pa.
+
+    joints: Joint of a member by components: rows of springs between two rigid faces.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("connections",
+        {"groups": groups, "base_plates": base_plates, "tees": tees, "held_bolts":
+         held_bolts, "end_plates": end_plates, "tube_faces": tube_faces, "yield_lines":
+         yield_lines, "block_shears": block_shears, "whitmore_sections":
+         whitmore_sections, "gussets": gussets, "splices": splices, "shear_plates":
+         shear_plates, "double_angles": double_angles, "panels": panels, "joints":
+         joints}, units, cancel)
+
+
+def cable_network(
+        *, networks: list[InputCable_net],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Nets of cables and bars in space with large displacements and small strains.
+
+    networks: Net of cables and bars with its own nodes.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("cableNetwork",
+        {"networks": networks}, units, cancel)
+
+
+def power_lines(
+        *, conductors: list[InputLine_conductor],
+        weathers: list[InputLine_weather],
+        lines: list[InputPower_line],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Power lines: tension and sag of the conductors in each state, with strings
+    that swing. Loads and limits come from the input, already with their factors.
+
+    conductors: Conductor or ground wire: ea, N; weight, N/m; diameter, m; expansion, 1/K.
+
+    weathers: Weather on a conductor: its temperature, °C or K, the same scale in all; the
+    radial ice_thickness, m, and its ice_weight, N/m³; wind_pressure, Pa, across each span on
+    the diameter with its ice, with the drag included, positive toward the left of who walks
+    along the line; and permanent_strain since stringing, as of creep.
+
+    lines: Conductor over its towers, in order.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("powerLines",
+        {"conductors": conductors, "weathers": weathers, "lines": lines}, units, cancel)
+
+
+def tanks(
+        *, walls: list[InputTank_wall] | None = None,
+        cells: list[InputTank_cells] | None = None,
+        flotation: list[InputTank_flotation] | None = None,
+        liquids: list[InputTank_liquid] | None = None,
+        elevated: list[InputElevated_tank] | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Cylindrical walls, pressures of rectangular tanks with cells, flotation, and
+    the liquid in an earthquake, also in an elevated tank; at least one of them.
+
+    walls: Cylindrical wall as a thin shell, per metre, SI.
+
+    cells: Rectangular tank divided by walls from side to side: sizes of the cells, m.
+
+    flotation: Weight of a tank against the ground water below it.
+
+    liquids: Liquid of a tank with rigid walls in an earthquake: length along the motion and
+    width, or radius.
+
+    elevated: Tank on a support, as two masses: one of liquids, whose first sloshing mode is
+    the slow mass, and structure_mass, kg, the container with the part of the support that
+    moves with it.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("tanks",
+        {"walls": walls, "cells": cells, "flotation": flotation, "liquids": liquids,
+         "elevated": elevated}, units, cancel)
+
+
+def silos(
+        *, silos: list[InputSilo],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Pressures of a bulk solid by Janssen on the walls of a silo and by Walker on
+    its hopper, for concentric filling and discharge. The input gives every factor.
+
+    silos: Bin with vertical walls: its inner diameter, sides, or area and perimeter, m.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("silos",
+        {"silos": silos}, units, cancel)
+
+
+def gravity_dams(
+        *, dams: list[InputGravity_dam],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Sections of gravity dams by rigid body and beam stresses, with uplift,
+    drains, cracks, and earthquake: sliding, overturning, and stresses against the limits of
+    each combination. The input gives every factor and limit: the engine knows no code.
+
+    dams: Concrete gravity dam per metre, SI, with x downstream and y up.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("gravityDams",
+        {"dams": dams}, units, cancel)
+
+
+def masonry(
+        *, masonries: list[InputMasonry_material] | None = None,
+        piers: list[InputMasonry_pier] | None = None,
+        perforated_walls: list[InputMasonry_perforated_wall] | None = None,
+        buildings: list[InputMasonry_building] | None = None,
+        infills: list[InputMasonry_infill] | None = None,
+        arches: list[InputMasonry_arch] | None = None,
+        panels: list[InputMasonry_panel] | None = None,
+        slender_walls: list[InputMasonry_slender_wall] | None = None,
+        facades: list[InputMasonry_facade] | None = None,
+        concrete_design: InputRetaining_design | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Masonry without a structure: whole buildings, walls and piers in their
+    plane, infills of frames, and walls out of their plane. It needs at least one of these
+    lists. The input gives every strength and factor: the engine knows no code.
+
+    masonries: Masonry, SI.
+
+    piers: Rectangular wall in its plane, alone.
+
+    perforated_walls: Wall of one story with openings, fixed at its base: stiffness, and
+    forces of the piers between them, joined by their lintels.
+
+    buildings: Whole building, with its stories from the lowest up.
+
+    infills: Solid infill of a frame as a diagonal strut, with its clear length and height.
+
+    arches: Wall that arches between two supports, with the modulus and crushing of its
+    masonry.
+
+    panels: Panel held on one to four sides, by yield lines.
+
+    slender_walls: Plain wall between two floors, per metre, with the effect of its own
+    deflection.
+
+    facades: Wall that overturns out of its plane as rigid blocks.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("masonry",
+        {"masonries": masonries, "piers": piers, "perforated_walls": perforated_walls,
+         "buildings": buildings, "infills": infills, "arches": arches, "panels": panels,
+         "slender_walls": slender_walls, "facades": facades, "concrete_design":
+         concrete_design}, units, cancel)
+
+
+def steel_members(
+        *, profiles: list[InputSteel_profile],
+        steels: list[InputSteel_grade] | None = None,
+        rules: list[InputSteel_rules] | None = None,
+        members: list[InputSteel_member] | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Steel profiles and members under given forces: properties, buckling, and
+    strength. The rules give every curve, limit, and factor: the engine knows no code.
+
+    profiles: Steel profile, SI.
+
+    steels: Steel, Pa, with its nominal stresses.
+
+    rules: What a code adds to the mechanics; the engine knows none.
+
+    members: Member with its loads.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("steelMembers",
+        {"profiles": profiles, "steels": steels, "rules": rules, "members": members},
+         units, cancel)
+
+
+def slopes(
+        *, soils: list[InputSlope_soil] | None = None,
+        slopes: list[InputSlope] | None = None,
+        infinite_slopes: list[InputInfinite_slope] | None = None,
+        records: list[InputMotion_record] | None = None,
+        gravity: float | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Stability of slopes by limit equilibrium, with every method asked for. It
+    needs slopes, infinite_slopes, or both. records give the displacement of Newmark and need
+    gravity, m/s². Nothing is factored.
+
+    soils: Soil of slopes, SI and rad.
+
+    slopes: Slope per metre, [x, y] in m with y upward.
+
+    infinite_slopes: Long slope that slides on a plane parallel to its face at a vertical
+    depth, m, rad, Pa, and N/m³.
+
+    records: Accelerations at equal steps, m/s² and s.
+
+    gravity: In m/s²
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("slopes",
+        {"soils": soils, "slopes": slopes, "infinite_slopes": infinite_slopes,
+         "records": records, "gravity": gravity}, units, cancel)
+
+
+def liquefaction(
+        *, earthquakes: list[InputLiquefaction_options_earthquakes],
+        profiles: list[InputLiquefaction_profile],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Liquefaction of level ground by the simplified procedure of Seed and Idriss,
+    for every earthquake and correlation. acceleration is the peak one at the surface over
+    gravity.
+
+    profiles: Layers from the surface down.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("liquefaction",
+        {"earthquakes": earthquakes, "profiles": profiles}, units, cancel)
+
+
+def sheet_walls(
+        *, walls: list[InputSheet_wall] | None = None,
+        bottoms: list[InputExcavation_bottom] | None = None,
+        piping: list[InputExcavation_piping] | None = None,
+        anchors: list[InputAnchor_length] | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Embedded walls, cantilever, anchored, or strutted, and the bottom of their
+    excavation. It needs at least one of the lists.
+
+    walls: Embedded wall per metre.
+
+    bottoms: Bottom of a braced excavation in clay, in total stresses.
+
+    piping: Water that goes up into a wide excavation: head between both sides and depth of
+    the wall under the bottom, m.
+
+    anchors: Head of an anchor and foot of the wedge that it must cross, depths in m, with the
+    angle of the anchor under the horizontal and that of the soil, rad.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("sheetWalls",
+        {"walls": walls, "bottoms": bottoms, "piping": piping, "anchors": anchors},
+         units, cancel)
+
+
+def site_response(
+        *, columns: list[InputSite_column],
+        records: list[InputSite_record],
+        curves: list[InputSoil_curve] | None = None,
+        tolerance: float | None = None,
+        max_iterations: int | None = None,
+        frequencies: list[float] | None = None,
+        histories: bool | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Response of level layers of soil to every record by the equivalent linear
+    method. tolerance is the relative change of modulus and damping that ends the iteration,
+    0.001 unless given, and max_iterations 100. frequencies, Hz, ask for the amplification of
+    the surface over the record, and histories for the accelerations of the surface.
+
+    columns: Layers from the surface down over the rock.
+
+    records: Accelerations of the rock at equal steps, m/s² and s, times factor, 1 unless
+    given.
+
+    curves: Points [strain, modulus, damping] by increasing shear strain: the modulus over
+    that of small strain, and all of them as fractions, not percentages.
+
+    frequencies: In 1/s
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("siteResponse",
+        {"columns": columns, "records": records, "curves": curves, "tolerance":
+         tolerance, "max_iterations": max_iterations, "frequencies": frequencies,
+         "histories": histories}, units, cancel)
+
+
+def piles(
+        *, soils: list[InputPile_soil] | None = None,
+        piles: list[InputPile] | None = None,
+        groups: list[InputPile_group] | None = None,
+        group_loads: list[InputPile_group_load] | None = None,
+        concrete_design: InputPiles_concrete_design | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Single piles and groups under a rigid cap: capacity, drag force, settlement,
+    lateral load, forces of each pile, and forces inside the cap. It needs piles, groups, or
+    both. The engine knows no code: every factor comes from here.
+
+    soils: Soil profile.
+
+    piles: One pile, SI.
+
+    groups: Piles under a rigid cap.
+
+    group_loads: Loads of one of groups.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("piles",
+        {"soils": soils, "piles": piles, "groups": groups, "group_loads": group_loads,
+         "concrete_design": concrete_design}, units, cancel)
+
+
+def concrete_sections(
+        *, concretes: list[InputDesign_concrete] | None = None,
+        steels: list[InputDesign_steel] | None = None,
+        sections: list[InputDesign_section] | None = None,
+        trusses: list[InputTruss_design] | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Reinforced concrete sections, and trusses of struts and ties, with given forces. It needs
+    one of either. The input gives every curve, limit, and factor: the engine knows no code.
+
+    concretes: curve gives the strength, with any reduction of the material already in it;
+    service_modulus gives the cracked state.
+
+    sections: centered moves the origin to the centroid of the outline, where the analysis
+    puts the member axis.
+
+    trusses: Struts and ties: low walls, short coupling beams, or deep beams.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("concreteSections",
+        {"concretes": concretes, "steels": steels, "sections": sections, "trusses":
+         trusses}, units, cancel)

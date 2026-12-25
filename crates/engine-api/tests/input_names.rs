@@ -38,6 +38,8 @@ const SCHEMA_KEYWORDS: &[&str] = &[
     "not",
     "default",
     "examples",
+    // Ours, an annotation: the SI unit of a number, for whoever converts it.
+    "unit",
 ];
 
 // Frozen by MAM-480 until a major contract change (results/2, engine-input/2 or
@@ -289,7 +291,7 @@ fn inspect<'a>(
                 let next = if context == Context::Schema {
                     match key.as_str() {
                         "properties" | "$defs" => Context::Names,
-                        "enum" | "const" | "default" | "examples" => Context::Data,
+                        "enum" | "const" | "default" | "examples" | "unit" => Context::Data,
                         _ => Context::Schema,
                     }
                 } else if context == Context::Names {

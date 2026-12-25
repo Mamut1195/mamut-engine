@@ -12,6 +12,7 @@ import sys
 from typing import Any, Iterable, Literal, Mapping, Sequence, Union, cast
 import warnings
 
+from ._areas import MODULES
 from .facade import CancelToken, Model, Results, _execute_own
 from .types import InputConcrete_design, InputDof, InputFoundations, InputSteel_design, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
@@ -754,7 +755,14 @@ class Structure:
             cancel: CancelToken | None = None) -> Results:
         """Ejecuta una entrada de analyses con las opciones del esquema engine-input/1, en SI.
 
-        Los demás métodos son atajos de este."""
+        Los demás métodos son atajos de este. units solo cambia los resultados: las opciones van
+        en SI con cualquier sistema. Un método sin estructura, como piles, avisa si no es SI;
+        mamut_engine.piles.run y las de las demás áreas sí convierten lo que reciben."""
+        method = analysis.get("method")
+        if self.units != "SI" and method in MODULES:
+            warnings.warn(f"{method} lee aquí sus opciones en SI, aunque la estructura use "
+                          f"{self.units}; mamut_engine.{MODULES[method]}.run las convierte",
+                          UnitsWarning, stacklevel=2)
         results = _execute_own(cast(ModelDocument, self._document(analysis)), cancel)
         for diagnostic in results._data["diagnostics"]:
             if diagnostic["code"] in _SCALE_WARNINGS:

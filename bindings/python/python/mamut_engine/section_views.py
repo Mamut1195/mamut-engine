@@ -1,0 +1,156 @@
+"""Lectura de results/1.concrete_sections, en las unidades de los resultados."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Sequence
+
+from .sections import CrackWidth, MeanState, StrengthPoint
+from .types import (
+    ResultConcrete_section, ResultService_demand, ResultStrength_point, ResultWeb_usage,
+)
+from .views import ChosenOptions, _View
+
+
+@dataclass(frozen=True)
+class SectionStrength:
+    """utilization: demanda entre resistencia con las tres fuerzas creciendo a la vez; hasta 1
+    resiste. resisted: el punto de la superficie en esa dirección; None sin demanda."""
+
+    utilization: float
+    resisted: StrengthPoint | None
+
+
+@dataclass(frozen=True)
+class SectionService:
+    """Estado fisurado de una demanda, con los campos de sections.ServiceState.
+
+    stiffness: momento entre curvatura. crack_spacing: la separación que sale de la adherencia.
+    mean: deformaciones medias entre fisuras."""
+
+    strains: tuple[float, float, float]
+    angle: float
+    face_strain: float
+    far_strain: float
+    concrete_stress: list[float]
+    bars: list[tuple[float, float]]
+    stiffness: float | None
+    crack_width: CrackWidth | None
+    crack_spacing: float | None
+    mean: MeanState | None
+
+
+@dataclass(frozen=True)
+class ShearUse:
+    """Partes de la resistencia de los estribos, de las bielas y sin estribos, hasta 1.
+
+    longitudinal: tracción que el cortante y la torsión suman a las barras."""
+
+    stirrups: float
+    struts: float
+    longitudinal: float
+    plain: float | None
+
+
+@dataclass(frozen=True)
+class SectionWeb:
+    """Resistencia de un alma: concrete, steel, crushing y total, que es la que vale.
+
+    torsion: stirrups, longitudinal, crushing y total. demands: el uso de cada una por su id."""
+
+    id: str
+    strut_cot: float
+    shear: dict[str, float]
+    torsion: dict[str, float]
+    demands: dict[str, ShearUse]
+
+
+class ConcreteSection(_View[ResultConcrete_section]):
+    """Sección de hormigón armado con sus demandas, por el id de cada una."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def pure_axial(self) -> tuple[float, float] | None:
+        """Resistencia a compresión pura y a tracción pura, ya con factor; None sin strength."""
+        found = self.data.get("strength")
+        if found is None:
+            return None
+        return (self._value(found["pure_compression"], "force"),
+                self._value(found["pure_tension"], "force"))
+
+    @property
+    def strength(self) -> dict[str, SectionStrength]:
+        found = self.data.get("strength")
+        return {} if found is None else {
+            d["id"]: SectionStrength(d["utilization"], self._point(d["resisted"])
+                                     if "resisted" in d else None) for d in found["demands"]}
+
+    @property
+    def diagrams(self) -> list[tuple[float, list[StrengthPoint]]]:
+        """Ángulo de la cara comprimida y puntos de cada curva de interacción pedida."""
+        found = self.data.get("strength")
+        return [] if found is None else [
+            (d["angle"], [self._point(p) for p in d["points"]]) for d in found["diagrams"]]
+
+    @property
+    def service(self) -> dict[str, SectionService]:
+        found = self.data.get("service")
+        return {} if found is None else {d["id"]: self._state(d) for d in found["demands"]}
+
+    @property
+    def webs(self) -> list[SectionWeb]:
+        return [SectionWeb(
+            web["id"], web["strut_cot"],
+            {key: self._value(web["shear"][key], "force")
+             for key in ("concrete", "steel", "crushing", "total")},
+            {key: self._value(web["torsion"][key], "moment")
+             for key in ("stirrups", "longitudinal", "crushing", "total")}
+            if "torsion" in web else {},
+            self._uses(web["demands"])) for web in self.data.get("webs", [])]
+
+    @property
+    def shear(self) -> dict[str, ShearUse]:
+        """Uso con las dos direcciones de cortante y la torsión a la vez."""
+        found = self.data.get("shear")
+        return {} if found is None else self._uses(found["demands"])
+
+    @property
+    def chosen(self) -> ChosenOptions | None:
+        """Barras y estribos elegidos entre las opciones; None sin opciones."""
+        found = self.data.get("chosen")
+        return None if found is None else self._options(found)
+
+    def _point(self, p: ResultStrength_point) -> StrengthPoint:
+        axial, my, mz = p["force"]
+        return StrengthPoint(
+            (self._value(axial, "force"), self._value(my, "moment"), self._value(mz, "moment")),
+            p["factor"], p["angle"], p["face_strain"], p["bar_strain"], p["capped"])
+
+    def _plane(self, strains: Sequence[float]) -> tuple[float, float, float]:
+        # Las curvaturas van en 1 entre longitud.
+        axial, about_y, about_z = strains
+        length = self._value(1.0, "length")
+        return axial, about_y / length, about_z / length
+
+    def _state(self, d: ResultService_demand) -> SectionService:
+        stiffness, width = d.get("stiffness"), d.get("crack_width")
+        cracks, mean = d.get("cracks"), d.get("mean")
+        return SectionService(
+            self._plane(d["strains"]), d["angle"], d["face_strain"], d["far_strain"],
+            [self._value(s, "stress") for s in d["concrete_stress"]],
+            [(b["strain"], self._value(b["stress"], "stress")) for b in d["bars"]],
+            None if stiffness is None
+            else self._value(self._value(stiffness, "moment"), "length"),
+            None if width is None else CrackWidth(
+                self._value(width["bar"], "length"), self._value(width["face"], "length")),
+            None if cracks is None else self._value(cracks["spacing"], "length"),
+            None if mean is None else MeanState(self._plane(mean["strains"]), mean["cracked"]))
+
+    def _uses(self, demands: Sequence[ResultWeb_usage]) -> dict[str, ShearUse]:
+        return {d["id"]: ShearUse(d["stirrups"], d["struts"],
+                                  self._value(d["longitudinal"], "force"), d.get("plain"))
+                for d in demands}

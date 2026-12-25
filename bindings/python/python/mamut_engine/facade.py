@@ -235,8 +235,7 @@ class Results:
         if digest is not None and (not isinstance(digest, str) or len(digest) != 64
                                    or any(c not in "0123456789abcdef" for c in digest)):
             raise checks.invalid("input_sha256 debe ser SHA-256 hexadecimal o null")
-        result = cls(source, cast(ResultsDocument, document), model,
-                     cast(str | None, digest))
+        result = cls(source, cast(ResultsDocument, document), model, digest)
         result.assert_current(model)
         return result
 
@@ -360,6 +359,13 @@ class Results:
         self.assert_current()
         items = self._data.get("concrete_members", [])
         return [ConcreteMember(item, self._scale) for item in items]
+
+    @property
+    def concrete_sections(self) -> list[ConcreteSection]:
+        """Secciones de concreteSections o de Structure.concrete_design, en el orden pedido."""
+        self.assert_current()
+        items = self._data.get("concrete_sections", [])
+        return [ConcreteSection(item, self._scale) for item in items]
 
     @property
     def concrete_strips(self) -> list[ConcreteStrip]:
@@ -817,3 +823,7 @@ class Engine:
     schema = staticmethod(schema)
     explain = staticmethod(explain)
     version = staticmethod(version)
+
+
+# Al final: usa sections, que toma _call de este módulo.
+from .section_views import ConcreteSection  # noqa: E402

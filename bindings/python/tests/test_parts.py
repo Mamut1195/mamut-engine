@@ -1,11 +1,17 @@
 """Partes del motor usadas sin crear un modelo, contra soluciones cerradas."""
+import dataclasses
+import importlib
+import json
 import math
+from pathlib import Path
+import re
 import typing
 import unittest
+import warnings
 
 import mamut_engine as engine
 from mamut_engine import (
-    elements, linalg, materials, member, sections, shear, slabs, soils, struts, units,
+    _areas, elements, linalg, materials, member, sections, shear, slabs, soils, struts, units,
 )
 
 
@@ -366,6 +372,150 @@ class PartsTest(unittest.TestCase):
         for call in (lambda: units.convert(1, "kN", "kPa"), lambda: units.convert(1, "x", "m"),
                      lambda: units.read("1 m", "force")):
             self.assertRaises(engine.InvalidInputError, call)
+
+
+REPOSITORY = Path(__file__).parents[3]
+
+
+def leaves(value, path=""):
+    """Los valores de una vista, por su ruta."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from leaves(item, f"{path}[{key}]")
+    elif isinstance(value, (list, tuple)):
+        for i, item in enumerate(value):
+            yield from leaves(item, f"{path}[{i}]")
+    else:
+        names = ([f.name for f in dataclasses.fields(value)] if dataclasses.is_dataclass(value)
+                 else [n for n in dir(type(value)) if isinstance(getattr(type(value), n), property)])
+        for name in names:
+            yield from leaves(getattr(value, name), f"{path}.{name}")
+
+
+class AreasTest(unittest.TestCase):
+    """Un método sin estructura desde su módulo, sin escribir el documento."""
+
+    VIEWS = {
+        "retainingWalls": ["retaining_walls"], "connections": ["connections"],
+        "cableNetwork": ["cable_networks"], "powerLines": ["power_lines"],
+        "tanks": ["tank_walls", "tank_cells", "tank_flotation", "tank_liquids", "elevated_tanks"],
+        "silos": ["silos"], "gravityDams": ["gravity_dams"], "masonry": ["masonry"],
+        "steelMembers": ["steel_profiles", "steel_members"],
+        "slopes": ["slopes", "infinite_slopes"], "liquefaction": ["liquefaction"],
+        "sheetWalls": ["sheet_walls", "excavation_bottoms", "excavation_piping", "anchor_lengths"],
+        "siteResponse": ["site_response"], "piles": ["piles", "pile_groups"],
+        "concreteSections": ["concrete_sections", "concrete_trusses"]}
+
+    def examples(self):
+        found = {}
+        for path in (REPOSITORY / "crates/engine-api/fixtures/input/valid").glob("*.json"):
+            document = json.loads(path.read_text())
+            if document["analyses"][0]["method"] in _areas.MODULES:
+                found[document["analyses"][0]["method"]] = document
+        self.assertEqual(set(found), set(_areas.MODULES))
+        self.assertEqual(set(found), set(self.VIEWS))
+        return found
+
+    def values(self, results, method):
+        return dict(leaf for name in self.VIEWS[method]
+                    for leaf in leaves(getattr(results, name), name))
+
+    def test_every_area_and_its_units(self):
+        """Los mismos números en otro sistema coherente dan los mismos números.
+
+        Es la homogeneidad dimensional: falla si una entrada o una vista tiene mal su unidad."""
+        for method, document in self.examples().items():
+            options = document["analyses"][0]["options"]
+            run = importlib.import_module(f"mamut_engine.{_areas.MODULES[method]}").run
+            with self.subTest(method=method):
+                si = run(**options)
+                self.assertEqual(si.to_dict(), engine.run(document).to_dict())
+                if method == "liquefaction":
+                    continue  # Sus correlaciones llevan dentro la presión atmosférica.
+                for liquid in options.get("liquids", []):
+                    liquid.setdefault("gravity", 9.80665)
+                expected = self.values(run(**options), method)
+                found = self.values(run(**options, units="N-mm"), method)
+                largest = {}
+                for path, value in expected.items():
+                    if isinstance(value, float):
+                        field = re.sub(r"\[[^]]*]", "", path)
+                        largest[field] = max(largest.get(field, 0), abs(value))
+                compared = 0
+                for path, value in expected.items():
+                    # piles[1] va por el SPT, que da pascales a partir de golpes. Un redondeo puede
+                    # dar un tramo menos a una malla: se compara con holgura.
+                    if (isinstance(value, float) and isinstance(found.get(path), float)
+                            and not path.startswith("piles[1]") and ".stations[" not in path
+                            and ".points[" not in path):
+                        scale = largest[re.sub(r"\[[^]]*]", "", path)]
+                        self.assertLessEqual(abs(found[path] - value), 0.03 * scale + 1e-6, path)
+                        compared += 1
+                self.assertGreater(compared, 10)
+
+    def test_values_by_hand_in_other_units(self):
+        from mamut_engine import liquefaction, piles, tanks
+        pile = {"id": "P", "soil": "clay", "length": 12, "width": 0.4, "perimeter": 1.6,
+                "toe_area": 0.16, "loads": [{"id": "dead", "axial": 300}],
+                "capacities": [{"id": "a", "shaft": ["alpha"], "toe": "alpha"}]}
+        soil = {"id": "clay", "layers": [
+            {"thickness": 20, "unit_weight": 18, "undrained_strength": [40, 80],
+             "alpha": {"adhesion": 0.6, "bearing_factor": 9}}]}
+        found = piles.run(piles=[pile], soils=[soil], units="kN-m").piles[0].capacities[0]
+        self.assertAlmostEqual(found.compression, 0.6 * 52 * 1.6 * 12 + 9 * 64 * 0.16)
+        self.assertAlmostEqual(found.in_compression.demand, 300)
+        uplift, = tanks.run(units="kip-in", flotation=[{
+            "id": "t", "area": 1000, "water_unit_weight": 62.4 / 1000 / 12**3,
+            "states": [{"id": "s", "weight": 5, "head": 100}]}]).tank_flotation
+        self.assertAlmostEqual(uplift.uplift.demand, 62.4 / 1000 / 12**3 * 1000 * 100)
+
+        def factor(stress, system):
+            return liquefaction.run(
+                units=system, earthquakes=[{"id": "e", "acceleration": 0.3, "magnitude": 7}],
+                profiles=[{"id": "p", "correlations": ["youd_spt"], "overburden_exponent": 0.7,
+                           "layers": [{"id": "sand", "top": 3, "bottom": 5, "blows": 12,
+                                       "total_stress": 72 * stress, "effective_stress": 47 * stress}],
+                           }]).liquefaction[0].results[0].layers[0].factor
+        self.close(factor(1, "kN-m"), factor(1000, "SI"))
+
+    def close(self, actual, expected):
+        self.assertLessEqual(abs(actual - expected), 1e-9 * abs(expected))
+
+    def test_mistakes(self):
+        from mamut_engine import piles
+        for call, text in (
+                (lambda: piles.run(piles=[{"id": "P", "soil": "s", "wide": 1}]), "piles[0]"),
+                (lambda: piles.run(units="kN"), "kN-m"),
+                (lambda: piles.run(units="kN-m", piles=[{"id": "P", "soil": "x", "length": 12,
+                                                         "width": 0.4, "perimeter": 1.6,
+                                                         "toe_area": 0.16, "loads": []}]),
+                 "pile P: soil x")):
+            with self.assertRaises(engine.InvalidInputError) as caught:
+                call()
+            self.assertIn(text, str(caught.exception))
+        options = self.examples()["silos"]["analyses"][0]
+        s = engine.Structure(units="kN-m")
+        s.allow_experimental()
+        with self.assertWarns(engine.UnitsWarning) as warned:
+            s.run(options)
+        self.assertIn("mamut_engine.silos.run", str(warned.warning))
+        self.assertEqual(warned.filename, __file__)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            s = engine.Structure()
+            s.allow_experimental()
+            s.run(options)
+
+    def test_examples_of_the_guide(self):
+        guide = (REPOSITORY / "bindings/python/docs/GUIA_USUARIO.md").read_text()
+        section = guide.split("## Áreas sin estructura")[1].split("\n## ")[0]
+        blocks = re.findall(r"```python\n(.*?)```", section, re.S)
+        self.assertEqual(len(blocks), len(_areas.MODULES))
+        for block in blocks:
+            with self.subTest(block=block[:60]):
+                exec(block, {"print": lambda *values: self.assertNotIn(None, values)})
 
 
 if __name__ == "__main__":

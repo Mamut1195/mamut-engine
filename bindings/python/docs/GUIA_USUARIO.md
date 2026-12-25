@@ -140,11 +140,13 @@ La consulta local durante esta tarea informa:
 | `footfall` | **Experimental** |
 | `raft` | **Experimental** |
 | `pushover` | **Experimental** |
+| `buckling.linear` | **Experimental** |
 
-**Fuente del criterio:** la descripción de `schemas/engine-input/1.json` (línea 5)
-y el registro de `crates/engine-api/src/methods.rs` declaran `Experimental` solo
-`nonlinearStatic`, `soilProfile` y `consolidation1d`, que exigen
-`options.allow_experimental=true`. `pDelta` no es experimental, pero tampoco está
+**Fuente del criterio:** el registro de `crates/engine-api/src/methods.rs`, que es lo que
+devuelve `capabilities()`. Todos los marcados `Experimental` exigen
+`options.allow_experimental=true`; también `concrete_design`, `steel_design` y `foundations`.
+`Structure.allow_experimental()` lo escribe, y los módulos de
+[áreas sin estructura](#áreas-sin-estructura) lo ponen solos. `pDelta` no es experimental, pero tampoco está
 validado: Stable; ENG-BENCH-002; Validated: PENDIENTE (sin ticket asignado). Elementos,
 leyes y otras entradas sin estado de madurez propio: validación independiente
 **DESCONOCIDO**.
@@ -163,6 +165,268 @@ siendo **experimentales**; estos notebooks no las ejecutan y no acreditan una
 validación geotécnica general. Sus campos con sufijos `_kpa`, `_kn_m3`, `_m`,
 `_s` declaran las unidades concretas del contrato; no se deben reinterpretar.
 
+## Áreas sin estructura
+
+Cada método que no necesita un modelo tiene su módulo, y todos se usan igual: `run` recibe los campos
+del método en `engine-input/1` como argumentos con nombre, monta el documento, acepta por usted que es
+experimental y devuelve `Results`.
+
+- **Tipos.** Los campos de cada lista son `TypedDict` de `mamut_engine.types`, con su unidad al lado: el
+  editor completa sus nombres dentro de `{…}` y marca los que sobran o faltan. Cada módulo reexporta
+  las clases de sus resultados.
+- **Unidades.** Con `units`, los números de entrada y los de los resultados van en ese sistema. La
+  unidad de cada campo sale del esquema (`"unit"`). Los textos de los errores, `to_dict()` y
+  `to_json()` siguen en SI.
+- **`Structure.run` no convierte la entrada**: lee las opciones en SI con cualquier `units`, y solo
+  convierte los resultados. Si le pasa uno de estos métodos con otro sistema, lanza un `UnitsWarning`.
+- **Errores.** Los da el motor, con el objeto que falla y lo que hay que cambiar.
+
+| Módulo | Método | Dónde leer los resultados |
+| --- | --- | --- |
+| `piles` | `piles` | `piles`, `pile_groups` |
+| `steel` | `steelMembers` | `steel_profiles`, `steel_members` |
+| `connections` | `connections` | `connections` |
+| `concrete` | `concreteSections` | `concrete_sections`, `concrete_trusses` |
+| `masonry` | `masonry` | `masonry` |
+| `retaining_walls` | `retainingWalls` | `retaining_walls` |
+| `sheet_walls` | `sheetWalls` | `sheet_walls`, `excavation_bottoms`, `excavation_piping`, `anchor_lengths` |
+| `slopes` | `slopes` | `slopes`, `infinite_slopes` |
+| `liquefaction` | `liquefaction` | `liquefaction` |
+| `site_response` | `siteResponse` | `site_response` |
+| `tanks` | `tanks` | `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids`, `elevated_tanks` |
+| `silos` | `silos` | `silos` |
+| `dams` | `gravityDams` | `gravity_dams` |
+| `cables` | `cableNetwork` | `cable_networks` |
+| `power_lines` | `powerLines` | `power_lines` |
+
+Los factores y resistencias de estos ejemplos son solo números: los suyos salen de su norma.
+
+**Pilotes.**
+
+```python
+from mamut_engine import piles
+
+found = piles.run(
+    units="kN-m",
+    soils=[{"id": "clay", "layers": [
+        {"thickness": 20, "unit_weight": 18, "undrained_strength": [40, 80],
+         "alpha": {"adhesion": 0.6, "bearing_factor": 9}}]}],
+    piles=[{"id": "P1", "soil": "clay", "length": 12, "width": 0.4, "perimeter": 1.6,
+            "toe_area": 0.16, "loads": [{"id": "dead", "axial": 300}],
+            "capacities": [{"id": "alpha", "shaft": ["alpha"], "toe": "alpha",
+                            "resistance_factors": {"shaft": 0.7, "toe": 0.7}}]}])
+capacity = found.piles[0].capacities[0]
+print(capacity.compression, capacity.in_compression)  # kN, y la carga que más usa
+```
+
+**Acero.** `rules` lleva las curvas y factores de la norma; sin barras, da las propiedades del perfil.
+
+```python
+from mamut_engine import steel
+
+found = steel.run(units="N-mm", profiles=[{"id": "I300", "shape": {
+    "kind": "i_section", "height": 300, "flange_width": 150, "flange_thickness": 10.7,
+    "web_thickness": 7.1, "fillet": 15}}])
+print(found.steel_profiles[0].area, found.steel_profiles[0].iz)  # mm² y mm⁴
+```
+
+**Conexiones.** Un grupo de seis pernos con cortante excéntrico.
+
+```python
+from mamut_engine import connections
+
+found = connections.run(units="N-mm", groups=[{
+    "id": "bracket", "method": "elastic",
+    "bolts": [{"grid": {"count": [2, 3], "spacing": [70, 80]}, "diameter": 22,
+               "strength": {"shear": 120e3}}],
+    "actions": [{"id": "dead", "force": [0, -150e3, 0], "at": [120, 0]}]}])
+print(found.connections.groups[0].governing)  # acción, límite, uso y perno
+```
+
+**Secciones de hormigón.**
+
+```python
+from mamut_engine import concrete
+
+found = concrete.run(
+    units="kN-m",
+    concretes=[{"id": "c", "curve": {"kind": "block", "stress": 21e3, "depth_ratio": 0.85}}],
+    steels=[{"id": "s", "curve": {"kind": "elastic_plastic", "modulus": 200e6,
+                                  "yield_stress": 420e3}}],
+    sections=[{"id": "column", "concrete": "c",
+               "shape": {"kind": "rectangle", "width": 0.4, "height": 0.6},
+               "bars": [{"steel": "s", "area": 5e-4, "layout": {
+                   "kind": "rectangle", "width": 0.4, "height": 0.6, "cover": 0.06,
+                   "along_width": 3, "along_height": 4}}],
+               "strength": {"crushing": 0.003,
+                            "demands": [{"id": "wind", "force": [-1200, 50, 250]}]}}])
+print(found.concrete_sections[0].strength["wind"].utilization)
+```
+
+**Mampostería.**
+
+```python
+from mamut_engine import masonry
+
+found = masonry.run(
+    units="kN-m",
+    masonries=[{"id": "brick", "modulus": 2e6, "shear_modulus": 0.8e6, "cohesion": 200,
+                "friction": 0.4, "tension": 150, "crushing": 2500,
+                "factors": {"sliding": 0.6, "diagonal": 0.7, "toe_crushing": 0.8,
+                            "rocking": 0.9}}],
+    piers=[{"id": "wall", "masonry": "brick", "length": 2.4, "thickness": 0.15, "height": 2.5,
+            "shear_span": 2.5, "demands": [{"id": "wind", "compression": 90, "shear": 18}]}])
+print(found.masonry.piers[0].worst)
+```
+
+**Muros de contención.**
+
+```python
+from mamut_engine import retaining_walls
+
+found = retaining_walls.run(
+    units="kN-m",
+    walls=[{"id": "road", "toe": 1.1, "heel": 2.4, "base_thickness": 0.6, "unit_weight": 24,
+            "stem": {"height": 4.6, "top": 0.3, "back_batter": 0.25},
+            "backfill": {"height": 4.6, "layers": [
+                {"thickness": 6, "unit_weight": 18, "friction_angle": 0.55}]},
+            "plane_pressure": {"method": "rankine"}, "soil": "sand", "strength": ["basic"]}],
+    cases=[{"id": "basic", "factors": {"concrete": 1, "heel_soil": 1, "earth": 1}}],
+    soils=[{"id": "sand", "sliding": {"friction": 0.6}}])
+print(found.retaining_walls[0].sliding)
+```
+
+**Pantallas.**
+
+```python
+from mamut_engine import sheet_walls
+
+found = sheet_walls.run(units="kN-m", walls=[{
+    "id": "quay", "methods": ["cantilever"],
+    "layers": [{"thickness": 20, "unit_weight": 18, "friction_angle": 0.6}],
+    "states": [{"id": "open", "conditions": {"excavation": 3, "surcharge": 10},
+                "passive_factor": 0.67}]}])
+print(found.sheet_walls[0].equilibrium[0].toe)  # profundidad del pie, m
+```
+
+**Taludes.**
+
+```python
+from mamut_engine import slopes
+
+found = slopes.run(units="kN-m", infinite_slopes=[{
+    "id": "hill", "inclination": 0.35, "depth": 2.5, "unit_weight": 19, "friction_angle": 0.55,
+    "cohesion": 4}])
+print(found.infinite_slopes[0].factor)
+```
+
+**Licuefacción.** Los golpes, `fines` y `acceleration`, en partes de g, no tienen unidad.
+
+```python
+from mamut_engine import liquefaction
+
+found = liquefaction.run(
+    units="kN-m", earthquakes=[{"id": "design", "acceleration": 0.3, "magnitude": 7}],
+    profiles=[{"id": "borehole", "correlations": ["youd_spt"],
+               "overburden_exponent": 0.7,
+               "ground": {"water_depth": 1.5, "water_unit_weight": 9.81, "layers": [
+                   {"thickness": 10, "unit_weight": 18, "saturated_unit_weight": 19.5}]},
+               "layers": [{"id": "sand", "top": 3, "bottom": 5, "blows": 12}]}])
+print(found.liquefaction[0].results[0].layers[0].factor)
+```
+
+**Respuesta del terreno.**
+
+```python
+import math
+from mamut_engine import site_response
+
+shaking = [2 * math.sin(2 * math.pi * 2 * 0.01 * i) for i in range(400)]  # m/s², a 2 Hz
+found = site_response.run(
+    units="kN-m",
+    columns=[{"id": "site", "layers": [
+        {"id": "sand", "thickness": 5, "density": 1.8, "velocity": 200, "damping": 0.05}],
+              "rock": {"kind": "rigid"}}],
+    records=[{"id": "sine", "step": 0.01, "accelerations": shaking, "place": "within",
+              "strain_ratio": 0.65}])
+print(found.site_response[0].largest)
+```
+
+**Depósitos.**
+
+```python
+from mamut_engine import tanks
+
+found = tanks.run(units="kN-m", walls=[{
+    "id": "reservoir", "radius": 10.15, "height": 6, "young": 28e6, "poisson": 0.2,
+    "thickness": 0.3, "base": "hinged",
+    "loads": [{"id": "water", "liquid": {"unit_weight": 9.81}}],
+    "cases": [{"id": "full", "factors": [{"load": "water", "factor": 1.4}]}]}])
+print(found.tank_walls[0].hoop_tension)  # kN/m, con su profundidad y su caso
+```
+
+**Silos.**
+
+```python
+from mamut_engine import silos
+
+found = silos.run(units="kN-m", silos=[{"id": "grain", "diameter": 8, "height": 24, "states": [
+    {"id": "fill", "unit_weight": 8, "wall_friction": 0.32, "lateral_ratio": 0.5}]}])
+print(found.silos[0].horizontal)
+```
+
+**Presas.**
+
+```python
+from mamut_engine import dams
+
+found = dams.run(units="kN-m", dams=[{
+    "id": "D", "profile": [[0, 0], [24, 0], [0, 30]], "unit_weight": 24, "water_unit_weight": 9.81,
+    "sections": [{"id": "base", "level": 0, "friction": 0.8, "cohesion": 100}],
+    "loadings": [{"id": "usual", "headwater": 28, "uplift": "full"}],
+    "combinations": [{"id": "usual", "loading": "usual",
+                      "factors": {"weight": 1, "headwater": 1, "uplift": 1},
+                      "limits": {"sliding": 1.5, "overturning": 1.2, "compression": 5000}}]}])
+print(found.gravity_dams[0].governs)
+```
+
+**Cables.**
+
+```python
+from mamut_engine import cables
+
+found = cables.run(units="kN-m", networks=[{
+    "id": "stay",
+    "nodes": [{"id": "a", "position": [0, 0, 0], "fixed": ["x", "y", "z"]},
+              {"id": "b", "position": [50, 0, 0]},
+              {"id": "c", "position": [100, 0, 0], "fixed": ["x", "y", "z"]}],
+    "members": [{"id": "left", "kind": "cable", "nodes": ["a", "b"], "ea": 42e3,
+                 "unstressed_length": 50.5, "weight": 0.02},
+                {"id": "right", "kind": "cable", "nodes": ["b", "c"], "ea": 42e3,
+                 "unstressed_length": 50.5, "weight": 0.02}],
+    "loads": [{"id": "P", "nodes": [{"node": "b", "force": [0, 0, -10]}]}],
+    "cases": [{"id": "dead", "weight_factor": 1, "constant": [{"load": "P", "factor": 1}]}]}])
+print(found.cable_networks[0].members[0].tension)
+```
+
+**Líneas eléctricas.**
+
+```python
+from mamut_engine import power_lines
+
+found = power_lines.run(
+    units="kN-m",
+    conductors=[{"id": "drake", "ea": 32e3, "weight": 0.01597, "diameter": 0.02814,
+                 "expansion": 1.89e-5}],
+    weathers=[{"id": "calm", "temperature": 15}, {"id": "hot", "temperature": 75}],
+    lines=[{"id": "valley", "conductor": "drake",
+            "towers": [{"id": "T1", "position": [0, 0, 20]},
+                       {"id": "T2", "position": [260, 0, 45]}],
+            "stringing": {"weather": "calm", "tension": 28},
+            "states": [{"id": "hot", "weather": "hot"}]}])
+print(found.power_lines[0].states[0].spans[0].tension)  # horizontal, kN
+```
+
 ## Ejes, unidades y signos
 
 La entrada exige `units: "SI"` y `model.axes: "Z-up"`: terna diestra, X-Y
@@ -170,7 +434,8 @@ horizontal y Z hacia arriba. D2 usa el plano XY, Z=0, y activa Ux, Uy, Rz;
 no hay transformación implícita al plano XZ. El ejemplo carga en −Y, no en −Z.
 
 En este ejemplo estructural se usan m, kg, s, N, N·m, Pa y rad: E en N/m²,
-A en m² e I en m⁴. No hay conversión automática de unidades o signos. Los
+A en m² e I en m⁴. El documento no convierte unidades ni signos; `Structure` y las
+áreas sin estructura sí convierten, con `units`. Los
 vectores nodales de resultados tienen siempre seis posiciones
 `[Ux, Uy, Uz, Rx, Ry, Rz]`; Uy ocupa 1 y Rz ocupa 5 aunque D2 solo active tres
 GDL. Traslaciones en m, rotaciones en rad, reacciones en N y N·m. Los GDL

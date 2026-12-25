@@ -118,6 +118,7 @@ Cada campo de `engine-input/1` y `results/1` se escribe una sola vez, en su esqu
 
 - `bindings/python/python/mamut_engine/_schema_types.py`, los tipos de Python con sus
   explicaciones y unidades;
+- `bindings/python/python/mamut_engine/_areas.py`, una función de Python por método sin estructura;
 - `crates/engine-toml/src/convert/analysis/schema_fields.rs`, los campos de los bloques TOML
   iguales a su JSON: `concreteSections`, `concrete_design`,
   `foundations`, `retainingWalls`, `connections`, `cableNetwork`, `powerLines`, `tanks`, `silos`, `gravityDams`, `masonry`, `steelMembers`, `steel_design`, `slopes`, `liquefaction`, `sheetWalls`, `siteResponse`, `piles`, `timeHistory`, `harmonic`, `randomVibration`, `movingLoads`,
@@ -128,6 +129,11 @@ Después de cambiar un esquema:
 ```sh
 python3 -I scripts/generate-fields.py --write
 ```
+
+Un número lleva en `"unit"` su unidad del SI, o `"1"` si no tiene; una lista da la de cada columna.
+Es una anotación: no cambia qué documentos son válidos. Python convierte con ella la entrada de los
+métodos de `AREAS`, y el script falla si a uno de sus números le falta. Para sumar un área: su línea
+en `AREAS`, las unidades de sus campos y un módulo de Python como `piles.py`.
 
 La prueba `schema_publication` falla si falta ese paso. El orden de los campos en el esquema es el
 del TOML exportado. Para que otro bloque use el mismo camino, añadir su definición a `BLOCKS`; el

@@ -12,8 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, Sequence, cast
 
-from .facade import run
-from .types import ModelDocument, ResultConsolidation_result, ResultSoil_result
+from ._standalone import run_alone
+from .types import ResultConsolidation_result, ResultSoil_result
 
 
 @dataclass(frozen=True)
@@ -63,14 +63,7 @@ def _datum(value: float) -> dict[str, Any]:
 
 
 def _run(method: str, options: dict[str, Any]) -> dict[str, Any]:
-    empty: dict[str, Any] = {key: [] for key in (
-        "nodes", "members", "sections", "laws", "supports", "masses")}
-    document = {"schema": "engine-input/1", "units": "SI", "model": {"axes": "Z-up", **empty},
-                "cases": [], "combinations": [],
-                "analyses": [{"method": method, "options": options}],
-                "options": {"allow_experimental": True}}
-    results = run(cast(ModelDocument, document))
-    return cast("dict[str, Any]", results.to_dict()["geotechnical"])
+    return cast("dict[str, Any]", run_alone(method, options).to_dict()["geotechnical"])
 
 
 def vertical_stress(layers: Sequence[Layer], depths: Sequence[float], *,

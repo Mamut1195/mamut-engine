@@ -142,6 +142,13 @@ def structure(root: dict[str, Any], *, extensions: bool = False) -> _Check:
     """
     shared: dict[str, _Check] = {}
 
+    def names(spec: dict[str, Any]) -> dict[str, Any]:
+        """Campos con un valor fijo, que dicen qué variante es, como method o kind."""
+        while "$ref" in spec:
+            spec = root["$defs"][spec["$ref"].rsplit("/", 1)[1]]
+        return {key: field["const"] for key, field in spec.get("properties", {}).items()
+                if "const" in field}
+
     def compiled(spec: dict[str, Any]) -> _Check:
         name = None
         while "$ref" in spec:
@@ -154,7 +161,8 @@ def structure(root: dict[str, Any], *, extensions: bool = False) -> _Check:
             # Registrada antes de rellenarla: una definición puede contenerse a sí misma.
             shared[name] = check
         if "oneOf" in spec:
-            check.fill({}, [_one_of([compiled(branch) for branch in spec["oneOf"]])])
+            check.fill({}, [_one_of([(compiled(branch), names(branch))
+                                     for branch in spec["oneOf"]])])
         else:
             steps = (_limits(spec), _array(spec, compiled), _object(spec, compiled, extensions))
             check.fill(spec, [step for step in steps if step is not None])
@@ -163,13 +171,18 @@ def structure(root: dict[str, Any], *, extensions: bool = False) -> _Check:
     return compiled(root)
 
 
-def _one_of(branches: list[_Check]) -> _Step:
+def _one_of(branches: list[tuple[_Check, dict[str, Any]]]) -> _Step:
     def check(value: Any, path: _Path) -> None:
-        for branch in branches:
+        for branch, _ in branches:
             try:
                 return branch(value, path)
             except InvalidInputError:
                 pass
+        for branch, names in branches:
+            if names and type(value) is dict and all(
+                    value.get(key) == name for key, name in names.items()):
+                # Es esta variante: su error dice qué campo falla.
+                return branch(value, path)
         raise invalid("ninguna variante del contrato coincide", _render(path))
     return check
 

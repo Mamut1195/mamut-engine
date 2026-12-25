@@ -138,8 +138,13 @@ suggest a unit mistake, such as E in MPa or a displacement larger than the struc
 `pushover`, this one with cracked concrete and yielded steel (`fiber_section`, `fiber_member`); its `run`
 accepts any entry of the `engine-input/1` schema. `me.run` still takes a `dict` or JSON.
 
-Parts that work without a model: `mamut_engine.elements`, `.materials`, `.sections`,
-`.shear`, `.soils`, `.vibration` (spectra of records, comfort, and fatigue), `.linalg`, and `.units`. They come in the same package.
+Parts that work without a model: `mamut_engine.elements`, `.materials`, `.sections`, `.shear`,
+`.member`, `.slabs`, `.struts`, `.soils`, `.vibration` (spectra of records, comfort, and fatigue),
+`.linalg`, and `.units`. Whole areas work without one too, each with a typed `run` that takes and
+gives any system of `units`: `.piles`, `.steel`, `.connections`, `.concrete`, `.masonry`,
+`.retaining_walls`, `.sheet_walls`, `.slopes`, `.liquefaction`, `.site_response`, `.tanks`,
+`.silos`, `.dams`, `.cables`, and `.power_lines`. They come in the same package, with
+[an example of each](bindings/python/docs/GUIA_USUARIO.md#áreas-sin-estructura).
 
 ```python
 from mamut_engine import elements, materials

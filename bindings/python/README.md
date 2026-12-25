@@ -212,6 +212,24 @@ carga en kN en lugar de N no se puede detectar: es una carga pequeña válida.
 | `mamut_engine.linalg` | Sistemas simétricos dispersos y modos de K v = w M v |
 | `mamut_engine.units` | Sistemas de unidades compatibles, conversión y lectura de valores con unidad |
 
+Las áreas completas también se usan solas, con `run` y los campos del método como argumentos con
+tipo: `piles`, `steel`, `connections`, `concrete`, `masonry`, `retaining_walls`, `sheet_walls`,
+`slopes`, `liquefaction`, `site_response`, `tanks`, `silos`, `dams`, `cables` y `power_lines`.
+
+```python
+from mamut_engine import steel
+
+found = steel.run(units="N-mm", profiles=[{"id": "I300", "shape": {
+    "kind": "i_section", "height": 300, "flange_width": 150, "flange_thickness": 10.7,
+    "web_thickness": 7.1, "fillet": 15}}])
+found.steel_profiles[0].area  # 5382.5 mm²
+```
+
+La [guía](docs/GUIA_USUARIO.md#áreas-sin-estructura) tiene un ejemplo de cada una. Con `units`
+convierten la entrada y los resultados, según la unidad que el esquema da a cada campo.
+`Structure.run`, en cambio, lee siempre sus opciones en SI, y avisa con un `UnitsWarning` si le
+pasa uno de estos métodos en otro sistema.
+
 Usan los paquetes de Rust del motor, sin física en Python. Las matrices salen como listas
 de filas; `numpy.array` las convierte.
 
@@ -234,7 +252,7 @@ except engine.EngineError as error:
     raise
 ```
 
-El paquete incluye `py.typed` y stubs. Los DTO `TypedDict` están en
+El paquete incluye `py.typed` y sus anotaciones; solo el módulo nativo lleva un stub. Los DTO `TypedDict` están en
 `mamut_engine.types`: modelo, análisis discriminados por `method`, opciones,
 resultados, diagnósticos y descriptores de capacidades. Son tipos Python;
 la API pública no devuelve objetos ni excepciones PyO3. Los campos opcionales
@@ -439,7 +457,7 @@ conserva la referencia directa de results/1; los golden del CLI añaden el sobre
 publicado y contemplan explícitamente la procedencia de compilación.
 
 Si se dispone de mypy o pyright offline se ejecuta el checker. En su ausencia,
-`test_typing.py` verifica los exports/reexports `.pyi`, firmas nativas instaladas
+`test_typing.py` verifica los nombres públicos, firmas nativas instaladas
 y campos requeridos/opcionales de los DTO frente a los schemas Rust. Además se
 resuelven las anotaciones públicas con `get_type_hints`. Esta alternativa
 comprueba consistencia contractual y no equivale a un análisis estático completo.
