@@ -117,7 +117,7 @@ fn correlated_sources_agree_with_the_sum_over_frequencies() {
         let sweep = sweep.unwrap();
         let states = &states[..sweep.cases().len()];
         let read = built.view(|system, model| {
-            let response = sweep.recover(system, model, states, &mut go).unwrap();
+            let response = sweep.recover(system, model, states, None, &mut go).unwrap();
             [2, 3].map(|n| response.displacements(NodeId(n)).unwrap())
         });
         let node = sweep.accelerations(&built.system, NodeId(3)).unwrap();

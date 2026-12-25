@@ -15,7 +15,8 @@ use super::damping::ModalDamping;
 use super::excitation::{distinct, forces, Excitation, ExcitationHistory, Force};
 use super::grid::{Grid, Sampled};
 use super::history::{DynamicHistory, InitialMotion, Motion, Shape};
-use super::modes::{dot, elastic, Elastic, ModeOptions, Modes};
+use super::invalid;
+use super::modes::{dot, elastic, ModeOptions, Modes};
 use crate::finite;
 use crate::oscillator::Propagator;
 use crate::patterns::multiply;
@@ -48,7 +49,7 @@ pub struct ModalHistoryOptions {
 /// Response in time by modes.
 #[derive(Clone, Debug)]
 pub struct ModalHistoryResults {
-    history: DynamicHistory,
+    pub(super) history: DynamicHistory,
     /// Periods of the modes, in descending order, s.
     pub periods: Vec<Real>,
     /// Damping ratio of each mode.
@@ -56,6 +57,9 @@ pub struct ModalHistoryResults {
     /// Parts of the initial strain and kinetic energy that the modes represent; `None` for
     /// one that is zero.
     pub initial_energy: [Option<Real>; 2],
+    /// For each excitation that is a motion of the ground, share of the free mass that the
+    /// modes represent.
+    pub mass_fractions: Vec<Option<Real>>,
 }
 
 impl Deref for ModalHistoryResults {
@@ -103,17 +107,34 @@ impl ModalHistory {
             points.map(|p| p[0] + e.delay)
         });
         let mut grid = Grid::new(options.steps, options.time_step, breaks)?;
-        let mut core = solve(system, &all, initial, options, &mut grid, check)?;
+        let mut core = solve(
+            system,
+            &all,
+            initial,
+            options.modes,
+            &options.damping,
+            check,
+        )?;
+        core.divide(&mut grid);
+        let represented = |k: &usize| {
+            let mass = all[*k].ground_mass.filter(|m| *m > 0.0)?;
+            let factors = core.projections.iter().map(|row| row[*k]);
+            Some(factors.map(|p| p * p).sum::<Real>() / mass)
+        };
+        let mass_fractions = position.iter().map(represented).collect();
         let mut samples = Vec::with_capacity(sources.len());
         for k in 0..sources.len() {
             samples.push(grid.sample(functions(k))?);
         }
         core.integrate(&grid, &samples, check)?;
-        core.finish(system, sources, all, samples, &grid, check)
+        let mut results = core.finish(system, sources, all, samples, &grid, check)?;
+        results.mass_fractions = mass_fractions;
+        Ok(results)
     }
 }
 
 /// Modes with their loads, before and after the integration.
+#[derive(Clone, Debug)]
 pub(super) struct Core {
     modes: Modes,
     ratios: Vec<Real>,
@@ -126,19 +147,17 @@ pub(super) struct Core {
     accelerations: Vec<Vec<Real>>,
 }
 
-/// Solves the modes, projects the loads, and divides the steps of the grid.
+/// Solves the modes and projects the loads.
 pub(super) fn solve<B: LinAlgBackend>(
     system: &mut LinearSystem<B>,
     forces: &[Force],
     initial: &InitialMotion,
-    options: &ModalHistoryOptions,
-    grid: &mut Grid,
+    options: ModeOptions,
+    damping: &ModalDamping,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<Core> {
-    let modes = Modes::solve(system, options.modes, check)?;
-    let ratios = options
-        .damping
-        .ratios(options.modes.count, &modes.eigenvalues)?;
+    let modes = Modes::solve(system, options, check)?;
+    let ratios = damping.ratios(options.count, &modes.eigenvalues)?;
     let projections = modes.project(forces)?;
     let mut start = vec![[0.0; 2]; modes.len()];
     let mut energy = [None; 2];
@@ -149,7 +168,7 @@ pub(super) fn solve<B: LinAlgBackend>(
             let matrix = if order == 0 {
                 system.stiffness()
             } else {
-                system.global_mass(options.modes.mass_kind)
+                system.global_mass(options.mass_kind)
             };
             let total = dot(&global, &multiply(matrix, &global)?);
             let mut represented = 0.0;
@@ -166,11 +185,6 @@ pub(super) fn solve<B: LinAlgBackend>(
             energy[order] = (total > 0.0).then(|| represented / total);
         }
     }
-    let shortest = modes.eigenvalues.iter().fold(0.0, |a: Real, &b| a.max(b));
-    let points = POINTS_PER_PERIOD * grid.step * math::sqrt(shortest) / TAU;
-    let columns = modes.len() + forces.len();
-    let limit = (MAX_COEFFICIENTS / columns / grid.steps).max(1);
-    grid.divide((points.min(MAX_DIVISIONS as Real).ceil() as usize).clamp(1, limit));
     Ok(Core {
         modes,
         ratios,
@@ -184,6 +198,27 @@ pub(super) fn solve<B: LinAlgBackend>(
 }
 
 impl Core {
+    /// Periods of the modes, in descending order, s.
+    pub fn periods(&self) -> Vec<Real> {
+        let eigenvalues = self.modes.eigenvalues.iter();
+        eigenvalues.map(|&v| TAU / math::sqrt(v)).collect()
+    }
+
+    /// Global inertia force `M φ` of each mode.
+    pub fn inertia(&self) -> &[Vec<Real>] {
+        &self.modes.inertia
+    }
+
+    /// Divides the steps so that the shortest mode is well read.
+    pub fn divide(&self, grid: &mut Grid) {
+        let eigenvalues = self.modes.eigenvalues.iter();
+        let shortest = eigenvalues.fold(0.0, |a: Real, &b| a.max(b));
+        let points = POINTS_PER_PERIOD * grid.step * math::sqrt(shortest) / TAU;
+        let columns = self.modes.len() + self.projections.first().map_or(0, Vec::len);
+        let limit = (MAX_COEFFICIENTS / columns / grid.steps).max(1);
+        grid.divide((points.min(MAX_DIVISIONS as Real).ceil() as usize).clamp(1, limit));
+    }
+
     /// Integrates every mode. `samples` has one item per force.
     pub fn integrate(
         &mut self,
@@ -249,7 +284,7 @@ impl Core {
 
     /// Joins the modes and the static responses of the sources.
     pub fn finish<B: LinAlgBackend>(
-        self,
+        mut self,
         system: &mut LinearSystem<B>,
         sources: Vec<Excitation>,
         forces: Vec<Force>,
@@ -257,26 +292,13 @@ impl Core {
         grid: &Grid,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<ModalHistoryResults> {
-        let periods = self.modes.eigenvalues.iter();
-        let periods = periods.map(|&v| TAU / math::sqrt(v)).collect();
-        let mut patterns = self.modes.inertia;
-        let mut series = self.dynamic;
-        let mut shapes: Vec<_> = self
-            .modes
-            .shapes
-            .into_iter()
-            .zip(self.velocities)
-            .zip(self.accelerations)
-            .map(|((global, velocities), accelerations)| Shape {
-                global,
-                velocities,
-                accelerations,
-            })
-            .collect();
-        let mut loaded = Vec::new();
-        let mut loaded_series = Vec::new();
+        let mut patterns = std::mem::take(&mut self.modes.inertia);
+        let mut results = self.join(grid);
+        let history = &mut results.history;
+        let Motion::Shapes(shapes) = &mut history.motion else {
+            return Err(invalid("the modes have no shapes."));
+        };
         for (k, (force, sample)) in forces.into_iter().zip(samples).enumerate() {
-            let is_loaded = force.ground.is_none();
             if let Some(global) = force.ground {
                 let steps = sample.recorded.iter().step_by(grid.divisions);
                 shapes.push(Shape {
@@ -284,32 +306,44 @@ impl Core {
                     velocities: Vec::new(),
                     accelerations: steps.copied().collect(),
                 });
-            }
-            if is_loaded {
-                loaded.extend(sources.get(k).cloned());
-                loaded_series.push(sample.recorded);
-            } else {
                 patterns.push(force.global);
-                series.push(sample.recorded);
+                history.elastic_series.push(sample.recorded);
+            } else {
+                history.loaded.extend(sources.get(k).cloned());
+                history.loaded_series.push(sample.recorded);
             }
         }
         check()?;
         let factor = system.factorize_free()?;
-        let elastic: Vec<Elastic> = elastic(system, factor.as_ref(), patterns, check)?;
-        Ok(ModalHistoryResults {
+        history.elastic = elastic(system, factor.as_ref(), patterns, check)?;
+        Ok(results)
+    }
+
+    /// The motion of the modes, without the static responses.
+    pub fn join(self, grid: &Grid) -> ModalHistoryResults {
+        let periods = self.periods();
+        let motion = self.modes.shapes.into_iter().zip(self.velocities);
+        let shapes = motion.zip(self.accelerations);
+        let shapes = shapes.map(|((global, velocities), accelerations)| Shape {
+            global,
+            velocities,
+            accelerations,
+        });
+        ModalHistoryResults {
             history: DynamicHistory {
                 steps: grid.steps,
                 time_step: grid.step,
                 divisions: grid.divisions,
-                elastic,
-                elastic_series: series,
-                loaded,
-                loaded_series,
-                motion: Motion::Shapes(shapes),
+                elastic: Vec::new(),
+                elastic_series: self.dynamic,
+                loaded: Vec::new(),
+                loaded_series: Vec::new(),
+                motion: Motion::Shapes(shapes.collect()),
             },
             periods,
             damping: self.ratios,
             initial_energy: self.energy,
-        })
+            mass_fractions: Vec::new(),
+        }
     }
 }

@@ -1,7 +1,7 @@
 use super::support::{close, go, simple_beam};
 use engine_analysis::dynamics::damping::ModalDamping;
 use engine_analysis::dynamics::modes::ModeOptions;
-use engine_analysis::dynamics::moving::{Axle, CrossingOptions, LoadPath};
+use engine_analysis::dynamics::moving::{Axle, CrossingOptions, LoadPath, PathVibration};
 use engine_contracts::MassKind;
 use engine_core::math;
 use engine_core::{MemberId, NodeId};
@@ -33,9 +33,9 @@ fn influence_lines_and_trains_of_a_simple_beam() {
     ];
     let responses = built.view(|system, model| {
         let path = LoadPath::new(system, model.members, &line(4), [0.0, -1.0, 0.0], 0.5);
-        path.unwrap().influence(system, model, &mut go).unwrap()
+        let path = path.unwrap();
+        path.influence(system, model, None, None, &mut go).unwrap()
     });
-    let lines = responses.lines();
     // Section at 4.5 m, in the middle of the second bar.
     let (x, bar) = (4.5, MemberId(2));
     let triangle = |s: f64| {
@@ -45,8 +45,8 @@ fn influence_lines_and_trains_of_a_simple_beam() {
             x * (L - s) / L
         }
     };
-    let moments = lines.section_forces(bar, 0.5).unwrap();
-    let left = lines.reactions(NodeId(1)).unwrap();
+    let moments = responses.section_lines(bar, 0.5).unwrap();
+    let left = responses.reaction_lines(NodeId(1)).unwrap();
     assert_eq!(moments.len(), 25);
     for (i, m) in moments.iter().enumerate() {
         let s = 0.5 * i as f64;
@@ -91,12 +91,14 @@ fn a_force_that_crosses_a_simple_beam_follows_the_series() {
     let (m, force, speed) = (rho * a, 1e5, 35.0);
     let frequency = |n: f64| (n * PI / L) * (n * PI / L) * math::sqrt(e * i / m);
     let mut built = simple_beam(L, 12, SECTION);
-    let options = CrossingOptions {
+    let vibration = PathVibration {
         modes: ModeOptions {
             count: 14,
             mass_kind: MassKind::Consistent,
         },
         damping: ModalDamping::Uniform(0.0),
+    };
+    let options = CrossingOptions {
         speed,
         time_step: 0.004,
         tail: 0.2,
@@ -105,8 +107,15 @@ fn a_force_that_crosses_a_simple_beam_follows_the_series() {
     let (u, steps) = built.view(|system, model| {
         let path = LoadPath::new(system, model.members, &line(12), [0.0, -3.0, 0.0], 0.125);
         let path = path.unwrap();
-        let history = path.cross(system, &[axle], &options, &mut go).unwrap();
-        let recovery = path.recover(&history, system, model, &mut go).unwrap();
+        let path = path.influence(system, model, None, Some(&vibration), &mut go);
+        let path = path.unwrap();
+        // The static crossing does not move the modes.
+        let still = path.train(&[axle]).unwrap();
+        let still = still.responses().displacements(NodeId(7)).unwrap();
+        let middle = still.iter().fold(0.0, |a: f64, u| a.max(-u[1]));
+        close(middle, force * L * L * L / (48.0 * e * i), 1e-9);
+        let history = path.cross(&[axle], &options, &mut go).unwrap();
+        let recovery = path.response(&history).unwrap();
         (recovery.displacements(NodeId(6)).unwrap(), recovery.steps())
     });
     assert_eq!(steps, 137);

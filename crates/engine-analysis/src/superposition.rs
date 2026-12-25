@@ -143,6 +143,11 @@ impl Responses {
         })
     }
 
+    /// Number of patterns.
+    pub fn columns(&self) -> usize {
+        self.columns
+    }
+
     /// Every response: its value for each pattern, and the constant one.
     pub fn rows(&self) -> impl Iterator<Item = (&[Real], Real)> {
         let rows = self.rows.chunks_exact(self.columns.max(1));
@@ -439,6 +444,27 @@ impl Superposition<'_> {
             }
         }
         Ok(result)
+    }
+
+    /// Step with the greatest base force along a global direction, without the constant
+    /// state, and that force, N, without sign. With a zero force, the first step.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0008 for nonfinite values.
+    pub fn peak_step(&self, direction: [Real; 3]) -> EResult<(usize, Real)> {
+        let [x, y, z] = [0, 1, 2].map(|axis| self.responses.base(axis).0);
+        let d = direction;
+        let values: Vec<_> = (0..x.len())
+            .map(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2])
+            .collect();
+        let mut peak = (0, 0.0);
+        for (step, value) in self.series(&values)?.into_iter().enumerate() {
+            if value.abs() > peak.1 {
+                peak = (step, value.abs());
+            }
+        }
+        Ok(peak)
     }
 
     /// Displacements of a node in each step relative to the ground,

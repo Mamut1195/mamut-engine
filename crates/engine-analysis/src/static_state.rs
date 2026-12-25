@@ -42,8 +42,8 @@ impl StaticState {
     /// Solves each of `loads` with one factorization.
     ///
     /// Loaded members are read at 17 sections besides the critical ones, because the ground
-    /// motion moves the section of the greatest moment. All the states have the same
-    /// sections. The system has no imposed displacements.
+    /// motion moves the section of the greatest moment, and at their `stations`. All the
+    /// states have the same sections. The system has no imposed displacements.
     ///
     /// # Errors
     ///
@@ -96,7 +96,10 @@ impl StaticState {
         for load in loads {
             for m in load.members.iter().filter(|m| !m.loads.is_empty()) {
                 let sixteenths = || (0..=16).map(|i| Real::from(i) / 16.0).collect::<Vec<_>>();
-                sections.entry(m.id).or_insert_with(sixteenths);
+                let own: &mut Vec<Real> = sections.entry(m.id).or_insert_with(sixteenths);
+                own.extend(m.stations.into_iter().flatten());
+                own.sort_by(Real::total_cmp);
+                own.dedup();
             }
         }
         let mut states = Vec::with_capacity(loads.len());
@@ -145,6 +148,11 @@ impl StaticState {
             base: resultant(system, &solved.force)?,
             sections: BTreeMap::new(),
         })
+    }
+
+    /// Sections of every member.
+    pub(crate) fn sections(&self) -> &BTreeMap<MemberId, Vec<Real>> {
+        &self.sections
     }
 
     /// The same members, read at the sections of this state.

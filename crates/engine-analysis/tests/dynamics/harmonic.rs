@@ -91,7 +91,9 @@ fn a_rotor_on_a_damped_mount_has_its_closed_response() {
     let accelerations = whole.accelerations(&built.system, TOP).unwrap();
     for sweep in [&whole, &modes] {
         built.view(|system, model| {
-            let response = sweep.recover(system, model, &states, &mut go).unwrap();
+            let response = sweep
+                .recover(system, model, &states, None, &mut go)
+                .unwrap();
             let u = response.displacements(TOP).unwrap();
             let base = response.base_force().unwrap();
             let forces = response.at(2).unwrap();
@@ -175,7 +177,9 @@ fn localized_damping_agrees_with_a_dense_solution() {
     let hard = [[h, -h, 0.0], [-h, h, 0.0], [0.0; 3]];
     let dashpot = [[c, 0.0, -c], [0.0; 3], [-c, 0.0, c]];
     built.view(|system, model| {
-        let response = sweep.recover(system, model, &states, &mut go).unwrap();
+        let response = sweep
+            .recover(system, model, &states, None, &mut go)
+            .unwrap();
         let u: Vec<_> = (2..5)
             .map(|n| response.displacements(NodeId(n)).unwrap())
             .collect();
@@ -231,8 +235,12 @@ fn modes_whole_matrices_and_a_long_history_agree() {
     let states = built.states(&whole.cases());
     let bars = [(1, 0.0), (2, 0.5), (3, 1.0), (4, 0.3)];
     let expected = built.view(|system, model| {
-        let a = by_modes.recover(system, model, &states, &mut go).unwrap();
-        let b = whole.recover(system, model, &states, &mut go).unwrap();
+        let a = by_modes
+            .recover(system, model, &states, None, &mut go)
+            .unwrap();
+        let b = whole
+            .recover(system, model, &states, None, &mut go)
+            .unwrap();
         bars.map(|(bar, x)| {
             let a = a.section_forces(MemberId(bar), x).unwrap();
             let b = b.section_forces(MemberId(bar), x).unwrap();

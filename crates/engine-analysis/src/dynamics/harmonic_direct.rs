@@ -233,6 +233,7 @@ pub(super) fn solve<B: LinAlgBackend>(
         .collect();
     let mut sweep = HarmonicSweep {
         frequencies: frequencies.to_vec(),
+        natural: Vec::new(),
         damper_forces,
         elastic: basis.patterns(system)?,
         elastic_series: coordinates.clone(),

@@ -446,20 +446,7 @@ impl Recovery<'_> {
     ///
     /// ENG-E-0008 for nonfinite values.
     pub fn peak_steps(&self) -> EResult<Vec<usize>> {
-        let mut steps = Vec::with_capacity(self.motions.len());
-        let [x, y, z] = [0, 1, 2].map(|axis| self.sum.responses.base(axis).0);
-        for d in self.motions {
-            let values: Vec<_> = (0..x.len())
-                .map(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2])
-                .collect();
-            let mut peak = (0, 0.0);
-            for (step, value) in self.sum.series(&values)?.into_iter().enumerate() {
-                if value.abs() > peak.1 {
-                    peak = (step, value.abs());
-                }
-            }
-            steps.push(peak.0);
-        }
-        Ok(steps)
+        let steps = self.motions.iter().map(|d| self.sum.peak_step(*d));
+        steps.map(|found| Ok(found?.0)).collect()
     }
 }

@@ -107,6 +107,8 @@ pub(super) struct Force {
     pub global: Vec<Real>,
     /// Rigid motion of the ground, for a ground acceleration.
     pub ground: Option<Vec<Real>>,
+    /// Mass that a ground acceleration moves along its direction, kg.
+    pub ground_mass: Option<Real>,
 }
 
 /// Position of every item in the list of different ones, in order of appearance.
@@ -142,17 +144,21 @@ pub(super) fn forces<B: LinAlgBackend>(
         Excitation::Case(case) => Ok(Force {
             global: system.global_force(case, 1.0)?,
             ground: None,
+            ground_mass: None,
         }),
         Excitation::Ground(direction) => {
             let translation = rigid_translation(system.dof_map(), *direction)?;
             let free = constraints.free_dofs().iter();
             let free: Vec<_> = free.map(|i| translation[i.0 as usize]).collect();
             // The mass at the supports does not excite the structure.
-            let mut global = multiply(system.global_mass(kind), &constraints.expand(&free)?)?;
+            let relative = constraints.expand(&free)?;
+            let mut global = multiply(system.global_mass(kind), &relative)?;
+            let mass = relative.iter().zip(&global).map(|(r, f)| r * f).sum();
             global.iter_mut().for_each(|f| *f = -*f);
             Ok(Force {
                 global,
                 ground: Some(translation),
+                ground_mass: Some(mass),
             })
         }
     };

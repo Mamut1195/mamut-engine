@@ -3,10 +3,10 @@
 //! [`LoadPath`] places a unit force at many positions of the line. Their static responses are
 //! the influence lines of every value of the model:
 //!
-//! - [`LoadPath::influence`] reads them,
-//! - [`StaticResponses::train`] finds the envelope of a train of forces, and
-//! - [`LoadPath::cross`] adds the inertia: each position is a load whose function of time says
-//!   when the forces pass, and [`super::modal_history`] integrates it.
+//! - [`LoadPath::influence`] solves them once for any number of trains,
+//! - [`PathResponses::train`] finds the envelope of a train of forces, and
+//! - [`PathResponses::cross`] adds the inertia: each position is a load whose function of time
+//!   says when the forces pass, and [`super::modal_history`] integrates it.
 //!
 //! Between two positions the load is shared by both, in proportion. The response at the
 //! positions is exact; between them the error is of the second order in the spacing. In the
@@ -17,18 +17,19 @@
 //! not in the model. That is right for vehicles much lighter than the structure, and for
 //! long light spans it is usually, but not always, on the safe side.
 
-use super::excitation::{Excitation, Force, TimeFunction};
+use super::excitation::{self, Force, TimeFunction};
 use super::grid::Grid;
 use super::history::InitialMotion;
-use super::modal_history::{self, ModalHistoryOptions, ModalHistoryResults};
-use super::modes::{elastic, Elastic, ModeOptions};
+use super::modal_history::{self, Core, ModalHistoryResults};
+use super::modes::{elastic, ModeOptions};
 use super::{damping::ModalDamping, invalid};
 use crate::finite;
 use crate::patterns::resultant;
 use crate::results::{station_extremes, CaseResults, MemberRecovery, DEFAULT_STATIONS};
+use crate::static_state::StaticState;
 use crate::superposition::{LoadedPattern, ModelParts, Responses, Superposition};
 use engine_assembly::LinearSystem;
-use engine_contracts::{CaseRef, ElementCtx, MemberLoad};
+use engine_contracts::{CaseRef, ElementCtx, MassKind, MemberLoad};
 use engine_core::math;
 use engine_core::{Dof, EResult, EntityRef, MemberId, NodeId, Real};
 use engine_linalg::LinAlgBackend;
@@ -64,13 +65,22 @@ pub struct LoadPath {
     forces: Vec<Vec<Real>>,
 }
 
-/// Static response of the whole model to the unit force at each position.
+/// Modes that move when a train crosses with a speed.
 #[derive(Clone, Debug)]
-pub struct StaticResponses {
+pub struct PathVibration {
+    /// Modes that respond dynamically.
+    pub modes: ModeOptions,
+    /// Damping of each mode.
+    pub damping: ModalDamping,
+}
+
+/// Response of the whole model to the unit force at each position, and to its modes.
+#[derive(Clone, Debug)]
+pub struct PathResponses {
     positions: Vec<Real>,
+    /// First the modes and then the positions.
     responses: Arc<Responses>,
-    /// One series per position: 1 at itself.
-    unit: Vec<Vec<Real>>,
+    core: Option<Core>,
 }
 
 /// Static envelope of a train, a sum of the responses of its forces.
@@ -79,16 +89,13 @@ pub struct TrainEnvelope {
     /// Places of the first force, m from the start of the line, ascending.
     pub fronts: Vec<Real>,
     responses: Arc<Responses>,
+    /// The modes do not move.
     weights: Vec<Vec<Real>>,
 }
 
 /// Options of a dynamic crossing.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrossingOptions {
-    /// Modes that respond dynamically.
-    pub modes: ModeOptions,
-    /// Damping of each mode.
-    pub damping: ModalDamping,
     /// Speed of the forces, m/s.
     pub speed: Real,
     /// Time between the steps where the response is read, s.
@@ -224,140 +231,11 @@ impl LoadPath {
         &self.positions
     }
 
-    fn length(&self) -> Real {
-        self.positions[self.positions.len() - 1]
-    }
-
-    /// Solves the unit force at every position: the influence lines of the whole model.
+    /// Sections of the members of the line where the response is read: the positions, just
+    /// before and just after the force.
     ///
-    /// The members of the line are read at their positions, just before and just after the
-    /// force.
-    ///
-    /// # Errors
-    ///
-    /// Those of the factorization and of [`CaseResults::recover`].
-    pub fn influence<B: LinAlgBackend>(
-        &self,
-        system: &mut LinearSystem<B>,
-        model: ModelParts<'_>,
-        check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<StaticResponses> {
-        let responses = self.responses(system, model, &[], check)?;
-        let count = self.positions.len();
-        let unit = (0..count).map(|i| {
-            let mut series = vec![0.0; count];
-            series[i] = 1.0;
-            series
-        });
-        Ok(StaticResponses {
-            positions: self.positions.clone(),
-            responses: Arc::new(responses),
-            unit: unit.collect(),
-        })
-    }
-
-    /// Dynamic response to a train that enters the line at t = 0, from rest.
-    ///
-    /// # Errors
-    ///
-    /// ENG-E-0010 for invalid axles or options; otherwise those of
-    /// [`super::modal_history::ModalHistory::run_with_check`].
-    pub fn cross<B: LinAlgBackend>(
-        &self,
-        system: &mut LinearSystem<B>,
-        axles: &[Axle],
-        options: &CrossingOptions,
-        check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<ModalHistoryResults> {
-        check()?;
-        validate(axles)?;
-        finite(&[options.speed, options.tail, options.time_step])?;
-        if options.speed <= 0.0 || options.tail < 0.0 || options.time_step <= 0.0 {
-            return Err(invalid(
-                "a crossing needs a positive speed and time step, and a tail that is not negative.",
-            ));
-        }
-        let longest = axles.iter().fold(0.0, |a: Real, b| a.max(b.offset));
-        let duration = (self.length() + longest) / options.speed + options.tail;
-        let steps = (duration / options.time_step - 1e-9).ceil() + 1.0;
-        finite(&[steps])?;
-        if steps > 1e7 {
-            return Err(invalid("the crossing has too many steps; use longer ones."));
-        }
-        let history = ModalHistoryOptions {
-            modes: options.modes,
-            damping: options.damping.clone(),
-            time_step: options.time_step,
-            steps: (steps as usize).max(2),
-        };
-        // The share of each position while a force passes near it.
-        let last = self.positions.len() - 1;
-        let time = |i: usize| self.positions[i] / options.speed;
-        let functions = (0..=last).map(|i| {
-            let mut points = Vec::with_capacity(3);
-            if i > 0 {
-                points.push([time(i - 1), 0.0]);
-            }
-            points.push([time(i), 1.0]);
-            if i < last {
-                points.push([time(i + 1), 0.0]);
-            }
-            TimeFunction::new(points)
-        });
-        let functions = functions.collect::<EResult<Vec<_>>>()?;
-        let delay = |axle: &Axle| axle.offset / options.speed;
-        let breaks = axles
-            .iter()
-            .flat_map(|axle| (0..=last).map(move |i| time(i) + delay(axle)));
-        let mut grid = Grid::new(history.steps, history.time_step, breaks)?;
-        let forces: Vec<_> = self
-            .forces
-            .iter()
-            .map(|global| Force {
-                global: global.clone(),
-                ground: None,
-            })
-            .collect();
-        let rest = InitialMotion::default();
-        // The model may have imposed displacements that a moving load does not.
-        super::excitation::forces(system, options.modes.mass_kind, &[] as &[Excitation])?;
-        let mut core = modal_history::solve(system, &forces, &rest, &history, &mut grid, check)?;
-        let mut samples = Vec::with_capacity(forces.len());
-        for function in &functions {
-            let terms = axles.iter().map(|a| (function, a.force, delay(a)));
-            samples.push(grid.sample(terms)?);
-        }
-        core.integrate(&grid, &samples, check)?;
-        core.finish(system, Vec::new(), forces, samples, &grid, check)
-    }
-
-    /// Response of the whole model to a crossing of this line.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`Self::influence`], and ENG-E-0010 for a history of another line.
-    pub fn recover<'a, B: LinAlgBackend>(
-        &self,
-        history: &'a ModalHistoryResults,
-        system: &mut LinearSystem<B>,
-        model: ModelParts<'_>,
-        check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<Superposition<'a>> {
-        if history.loaded_series.len() != self.positions.len() {
-            return Err(invalid("the history is not of this load path."));
-        }
-        let responses = self.responses(system, model, &history.elastic, check)?;
-        Ok(history.sum(responses))
-    }
-
-    fn responses<B: LinAlgBackend>(
-        &self,
-        system: &mut LinearSystem<B>,
-        model: ModelParts<'_>,
-        dynamic: &[Elastic],
-        check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<Responses> {
-        // Sections of each member of the line: its positions, and just after them.
+    /// A constant state for [`Self::influence`] needs them as the `stations` of its members.
+    pub fn stations(&self) -> BTreeMap<MemberId, Vec<Real>> {
         let mut sections: BTreeMap<MemberId, Vec<Real>> = BTreeMap::new();
         for id in &self.members {
             sections.insert(*id, DEFAULT_STATIONS.to_vec());
@@ -372,23 +250,86 @@ impl LoadPath {
             own.sort_by(Real::total_cmp);
             own.dedup();
         }
-        let factor = system.factorize_free()?;
-        let solved = elastic(system, factor.as_ref(), self.forces.clone(), check)?;
-        drop(factor);
-        let mut results = Vec::with_capacity(solved.len());
-        let none = vec![0.0; system.dof_map().len()];
-        for (place, solved) in self.places.iter().zip(&solved) {
-            let load;
-            let (nodal, loads): (_, &[MemberLoad]) = match *place {
-                Place::Node(_) => (&solved.force, &[]),
-                Place::Member(_, position) => {
-                    load = [point(position, self.direction)];
-                    (&none, &load)
+        sections
+    }
+
+    /// Solves the unit force at every position, and the modes if some train crosses with a
+    /// speed. `state` is a constant one, such as gravity, that adds to every train.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0010 for imposed displacements, or a state without the sections of
+    /// [`Self::stations`]; otherwise those of the modes, the factorization, and
+    /// [`CaseResults::recover`].
+    pub fn influence<B: LinAlgBackend>(
+        &self,
+        system: &mut LinearSystem<B>,
+        model: ModelParts<'_>,
+        state: Option<&StaticState>,
+        vibration: Option<&PathVibration>,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<PathResponses> {
+        // A moving load does not act together with a settlement.
+        excitation::forces(system, MassKind::Lumped, &[])?;
+        let core = match vibration {
+            None => None,
+            Some(v) => {
+                let forces: Vec<_> = self.forces.iter().map(|f| still(f.clone())).collect();
+                let rest = InitialMotion::default();
+                Some(modal_history::solve(
+                    system, &forces, &rest, v.modes, &v.damping, check,
+                )?)
+            }
+        };
+        let inertia = core.as_ref().map_or(&[][..], Core::inertia);
+        let responses = self.responses(system, model, state, inertia, check)?;
+        Ok(PathResponses {
+            positions: self.positions.clone(),
+            responses: Arc::new(responses),
+            core,
+        })
+    }
+
+    fn responses<B: LinAlgBackend>(
+        &self,
+        system: &mut LinearSystem<B>,
+        model: ModelParts<'_>,
+        state: Option<&StaticState>,
+        inertia: &[Vec<Real>],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Responses> {
+        let own = self.stations();
+        let sections = match state {
+            Some(state) => {
+                let known = |(id, own): (&MemberId, &Vec<Real>)| {
+                    let found = state.sections().get(id);
+                    found.is_some_and(|found| own.iter().all(|s| found.contains(s)))
+                };
+                if !own.iter().all(known) {
+                    return Err(invalid(
+                        "the constant state must be read at the stations of the load path.",
+                    ));
                 }
-            };
-            let loaded = match *place {
-                Place::Node(_) => None,
-                Place::Member(index, _) => Some(self.members[index]),
+                state.sections()
+            }
+            None => &own,
+        };
+        let factor = system.factorize_free()?;
+        let mut patterns = inertia.to_vec();
+        patterns.extend(self.forces.iter().cloned());
+        let mut solved = elastic(system, factor.as_ref(), patterns, check)?;
+        drop(factor);
+        let units = solved.split_off(inertia.len());
+        let mut results = Vec::with_capacity(units.len());
+        let none = vec![0.0; system.dof_map().len()];
+        for (place, solved) in self.places.iter().zip(&units) {
+            let load;
+            let (nodal, loaded, loads): (_, _, &[MemberLoad]) = match *place {
+                Place::Node(_) => (&solved.force, None, &[]),
+                Place::Member(index, position) => {
+                    load = [point(position, self.direction)];
+                    (&none, Some(self.members[index]), &load)
+                }
             };
             let members: Vec<_> = model
                 .members
@@ -437,20 +378,60 @@ impl LoadPath {
             members: &members,
             ..model
         };
-        let patterns = dynamic.iter().map(|p| (&p.free[..], &p.force[..]));
-        Responses::recover(system, patterns, &loaded, None, model, check)
+        let patterns = solved.iter().map(|p| (&p.free[..], &p.force[..]));
+        let state = state.map(LoadedPattern::of);
+        Responses::recover(system, patterns, &loaded, state.as_ref(), model, check)
     }
 }
 
-impl StaticResponses {
-    /// Influence lines: the steps are the positions of the unit force.
-    pub fn lines(&self) -> Superposition<'_> {
-        Superposition {
-            responses: self.responses.clone(),
-            coefficients: self.unit.iter().map(Vec::as_slice).collect(),
-            steps: self.positions.len(),
-            divisions: 1,
-        }
+impl PathResponses {
+    /// Positions of the unit force, m from the start of the line.
+    pub fn positions(&self) -> &[Real] {
+        &self.positions
+    }
+
+    /// Periods of the modes, in descending order, s; none without vibration.
+    pub fn periods(&self) -> Vec<Real> {
+        self.core.as_ref().map(Core::periods).unwrap_or_default()
+    }
+
+    fn length(&self) -> Real {
+        self.positions[self.positions.len() - 1]
+    }
+
+    /// Influence lines of `[N, Vy, Vz, T, My, Mz]` at the section of a member that was read
+    /// nearest to `position`, x/L: one row per position of the unit force.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0003 if the member does not exist.
+    pub fn section_lines(&self, member: MemberId, position: Real) -> EResult<Vec<[Real; 6]>> {
+        Ok(self.six(self.responses.station(member, position)?))
+    }
+
+    /// Influence lines of the displacements `[Ux, Uy, Uz, Rx, Ry, Rz]` of a node.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0003 if the node does not exist.
+    pub fn displacement_lines(&self, node: NodeId) -> EResult<Vec<[Real; 6]>> {
+        Ok(self.six(self.responses.node(node)?))
+    }
+
+    /// Influence lines of the reactions `[Fx, Fy, Fz, Mx, My, Mz]` of a node.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0003 if the node does not exist.
+    pub fn reaction_lines(&self, node: NodeId) -> EResult<Vec<[Real; 6]>> {
+        Ok(self.six(self.responses.node(node)? + 6))
+    }
+
+    fn six(&self, first: usize) -> Vec<[Real; 6]> {
+        let rows = [0, 1, 2, 3, 4, 5].map(|k| self.responses.row(first + k).0);
+        let modes = rows[0].len() - self.positions.len();
+        let line = |i: usize| rows.map(|row| row[modes + i]);
+        (0..self.positions.len()).map(line).collect()
     }
 
     /// Static response to a train, at every place where one of its forces is on a position of
@@ -461,7 +442,7 @@ impl StaticResponses {
     /// ENG-E-0010 without axles, or with a negative offset; ENG-E-0008 for nonfinite values.
     pub fn train(&self, axles: &[Axle]) -> EResult<TrainEnvelope> {
         validate(axles)?;
-        let length = self.positions[self.positions.len() - 1];
+        let length = self.length();
         let mut fronts: Vec<_> = axles
             .iter()
             .flat_map(|a| self.positions.iter().map(|p| p + a.offset))
@@ -483,10 +464,102 @@ impl StaticResponses {
                 weights[next][step] += axle.force * part;
             }
         }
+        let modes = self.core.as_ref().map_or(0, |c| c.inertia().len());
+        let mut all = vec![vec![0.0; fronts.len()]; modes];
+        all.append(&mut weights);
         Ok(TrainEnvelope {
             fronts,
             responses: self.responses.clone(),
-            weights,
+            weights: all,
+        })
+    }
+
+    /// Motion of the modes while a train crosses, from rest. Its first force enters the line
+    /// at t = 0. [`Self::response`] reads the whole model from it.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0010 for invalid axles or options, or if the path was solved without vibration;
+    /// ENG-E-0008 for nonfinite values.
+    pub fn cross(
+        &self,
+        axles: &[Axle],
+        options: &CrossingOptions,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<ModalHistoryResults> {
+        check()?;
+        let Some(core) = &self.core else {
+            return Err(invalid(
+                "a crossing with a speed needs the vibration of the path.",
+            ));
+        };
+        validate(axles)?;
+        finite(&[options.speed, options.tail, options.time_step])?;
+        if options.speed <= 0.0 || options.tail < 0.0 || options.time_step <= 0.0 {
+            return Err(invalid(
+                "a crossing needs a positive speed and time step, and a tail that is not negative.",
+            ));
+        }
+        let longest = axles.iter().fold(0.0, |a: Real, b| a.max(b.offset));
+        let duration = (self.length() + longest) / options.speed + options.tail;
+        let steps = (duration / options.time_step - 1e-9).ceil() + 1.0;
+        finite(&[steps])?;
+        if steps > 1e7 {
+            return Err(invalid("the crossing has too many steps; use longer ones."));
+        }
+        // The share of each position while a force passes near it.
+        let last = self.positions.len() - 1;
+        let time = |i: usize| self.positions[i] / options.speed;
+        let functions = (0..=last).map(|i| {
+            let mut points = Vec::with_capacity(3);
+            if i > 0 {
+                points.push([time(i - 1), 0.0]);
+            }
+            points.push([time(i), 1.0]);
+            if i < last {
+                points.push([time(i + 1), 0.0]);
+            }
+            TimeFunction::new(points)
+        });
+        let functions = functions.collect::<EResult<Vec<_>>>()?;
+        let delay = |axle: &Axle| axle.offset / options.speed;
+        let breaks = axles
+            .iter()
+            .flat_map(|axle| (0..=last).map(move |i| time(i) + delay(axle)));
+        let mut grid = Grid::new((steps as usize).max(2), options.time_step, breaks)?;
+        let mut core = core.clone();
+        core.divide(&mut grid);
+        let mut samples = Vec::with_capacity(functions.len());
+        for function in &functions {
+            let terms = axles.iter().map(|a| (function, a.force, delay(a)));
+            samples.push(grid.sample(terms)?);
+        }
+        core.integrate(&grid, &samples, check)?;
+        let mut results = core.join(&grid);
+        let series = samples.into_iter().map(|s| s.recorded);
+        results.history.loaded_series = series.collect();
+        Ok(results)
+    }
+
+    /// Response of the whole model to a crossing found by [`Self::cross`].
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0010 for a history of another path.
+    pub fn response<'a>(&self, history: &'a ModalHistoryResults) -> EResult<Superposition<'a>> {
+        let series = history.elastic_series.iter();
+        let coefficients: Vec<_> = series
+            .chain(&history.loaded_series)
+            .map(Vec::as_slice)
+            .collect();
+        if coefficients.len() != self.responses.columns() {
+            return Err(invalid("the history is not of this load path."));
+        }
+        Ok(Superposition {
+            responses: self.responses.clone(),
+            coefficients,
+            steps: history.steps,
+            divisions: history.divisions,
         })
     }
 }
@@ -501,6 +574,15 @@ impl TrainEnvelope {
             steps: self.fronts.len(),
             divisions: 1,
         }
+    }
+}
+
+/// A force that does not move the ground.
+fn still(global: Vec<Real>) -> Force {
+    Force {
+        global,
+        ground: None,
+        ground_mass: None,
     }
 }
 

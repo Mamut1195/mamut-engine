@@ -24,7 +24,7 @@ use super::{harmonic_direct, invalid};
 use crate::finite;
 use crate::results::CaseResults;
 use crate::static_state::StaticState;
-use crate::superposition::{accumulate, ModelParts, Responses};
+use crate::superposition::{accumulate, ModelParts, Responses, Superposition};
 use engine_assembly::LinearSystem;
 use engine_contracts::{CaseRef, MassKind};
 use engine_core::math;
@@ -95,6 +95,8 @@ pub struct HarmonicDirect;
 pub struct HarmonicSweep {
     /// Frequencies, Hz, in the order given.
     pub frequencies: Vec<Real>,
+    /// Frequencies of the modes, Hz, ascending. Empty in the direct solution.
+    pub natural: Vec<Real>,
     /// Force of each localized damper at each frequency, N, positive in tension. Empty by
     /// modes.
     pub damper_forces: Vec<Vec<Complex>>,
@@ -208,8 +210,10 @@ impl HarmonicModal {
             dynamic.push(parts);
             coordinates.push(motion);
         }
+        let natural = modes.eigenvalues.iter();
         let mut sweep = HarmonicSweep {
             frequencies: frequencies.to_vec(),
+            natural: natural.map(|v| math::sqrt(*v) / TAU).collect(),
             damper_forces: Vec::new(),
             elastic: Vec::new(),
             elastic_series: dynamic,
@@ -282,7 +286,8 @@ impl HarmonicSweep {
     }
 
     /// Response of the whole model at each frequency. `loads` has the static state of each
-    /// of [`Self::cases`] with factor 1, all solved in one call.
+    /// of [`Self::cases`] with factor 1, and `state` is a constant one around which it
+    /// vibrates, such as gravity, all solved in one call.
     ///
     /// # Errors
     ///
@@ -292,6 +297,7 @@ impl HarmonicSweep {
         system: &LinearSystem<B>,
         model: ModelParts<'_>,
         loads: &[StaticState],
+        state: Option<&StaticState>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<HarmonicResponse<'_>> {
         let responses = states(
@@ -300,7 +306,7 @@ impl HarmonicSweep {
             &self.elastic,
             &self.loaded,
             loads,
-            None,
+            state,
             check,
         )?;
         let series = self.elastic_series.iter().chain(&self.loaded_series);
@@ -369,7 +375,8 @@ impl HarmonicSweep {
     }
 }
 
-/// Responses of the whole model at each frequency.
+/// Responses of the whole model at each frequency. Amplitudes and angles are those of the
+/// vibration, without the constant state.
 #[derive(Clone, Debug)]
 pub struct HarmonicResponse<'a> {
     frequencies: &'a [Real],
@@ -409,6 +416,67 @@ impl HarmonicResponse<'_> {
     ///
     /// ENG-E-0008 for nonfinite values, and those of `check`.
     pub fn envelope(&self, check: &mut dyn FnMut() -> EResult<()>) -> EResult<[CaseResults; 2]> {
+        let found = self.greatest(check)?;
+        Ok([
+            self.responses
+                .case("amplitude", found.iter().map(|f| f.0))?,
+            self.responses
+                .case("frequency", found.iter().map(|f| f.1))?,
+        ])
+    }
+
+    /// Greatest and least value of every response over all the frequencies: the constant
+    /// state plus and minus the greatest amplitude. The values do not act together.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::envelope`].
+    pub fn extremes(&self, check: &mut dyn FnMut() -> EResult<()>) -> EResult<[CaseResults; 2]> {
+        let found = self.greatest(check)?;
+        let side = |i: usize, sign: Real| {
+            let rows = self.responses.rows().zip(&found);
+            let values = rows.map(|((_, constant), f)| constant + sign * f.0);
+            self.responses.case(Superposition::NAMES[i], values)
+        };
+        Ok([side(0, 1.0)?, side(1, -1.0)?])
+    }
+
+    /// Every response, with the constant state, at the instant of the cycle of a frequency
+    /// when `ωt = angle`, rad: values that act together.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0010 if there is no such frequency; ENG-E-0008 for nonfinite values.
+    pub fn instant(&self, name: &str, frequency: usize, angle: Real) -> EResult<CaseResults> {
+        if frequency >= self.frequencies.len() {
+            return Err(invalid("there is no such frequency."));
+        }
+        let turn = Complex::polar(1.0, angle);
+        let rows = self.responses.rows();
+        let values = rows.map(|(row, state)| state + (self.value(row, frequency) * turn).re);
+        self.responses.case(name, values)
+    }
+
+    /// Frequency, as its position, and angle `ωt` where the force on the ground along a
+    /// global direction is greatest, and that force, N.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0008 for nonfinite values.
+    pub fn peak(&self, direction: [Real; 3]) -> EResult<(usize, Real, Real)> {
+        let mut found = (0, 0.0, 0.0);
+        for (i, force) in self.base_force()?.into_iter().enumerate() {
+            let parts = force.into_iter().zip(direction);
+            let along = parts.fold(Complex::default(), |sum, (f, d)| sum + f.scaled(d));
+            if along.amplitude() > found.2 {
+                found = (i, -along.phase(), along.amplitude());
+            }
+        }
+        Ok(found)
+    }
+
+    /// Of every response, its greatest amplitude and the frequency where it is.
+    fn greatest(&self, check: &mut dyn FnMut() -> EResult<()>) -> EResult<Vec<(Real, Real)>> {
         let start = (0.0, self.frequencies[0]);
         let peak = |row: &[Real]| {
             let mut greatest = start;
@@ -420,13 +488,7 @@ impl HarmonicResponse<'_> {
             }
             (math::sqrt(greatest.0), greatest.1)
         };
-        let found = self.responses.each(start, peak, check)?;
-        Ok([
-            self.responses
-                .case("amplitude", found.iter().map(|f| f.0))?,
-            self.responses
-                .case("frequency", found.iter().map(|f| f.1))?,
-        ])
+        self.responses.each(start, peak, check)
     }
 
     /// Displacements of a node relative to the ground at each frequency,
@@ -456,6 +518,26 @@ impl HarmonicResponse<'_> {
     /// ENG-E-0003 if the member does not exist.
     pub fn section_forces(&self, member: MemberId, position: Real) -> EResult<Vec<[Complex; 6]>> {
         self.six(self.responses.station(member, position)?)
+    }
+
+    /// Local end actions of a member at each frequency, as in `MemberResult::end_forces_local`.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0003 if the member does not exist.
+    pub fn end_forces(&self, member: MemberId) -> EResult<Vec<Vec<Complex>>> {
+        let (first, count) = self.responses.member(member)?;
+        let mut result = vec![Vec::with_capacity(count); self.frequencies.len()];
+        for k in 0..count {
+            for (row, value) in result
+                .iter_mut()
+                .zip(self.along(self.responses.row(first + k).0))
+            {
+                finite(&[value.re, value.im])?;
+                row.push(value);
+            }
+        }
+        Ok(result)
     }
 
     /// Elastic force on the ground at each frequency, global `[X, Y, Z]`, N.
