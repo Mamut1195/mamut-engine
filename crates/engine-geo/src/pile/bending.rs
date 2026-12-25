@@ -27,9 +27,6 @@ use super::group::LateralStiffness;
 use crate::py::PyCurve;
 use engine_core::math;
 use engine_core::{EResult, Real};
-use engine_linalg::{
-    DMat, LinAlgBackend, ReferenceBackend, SparseMatrix, SymFactorization, SymMatrix, Triplet,
-};
 
 const MOST_ELEMENTS: usize = 4096;
 const MOST_ITERATIONS: usize = 200;
@@ -175,7 +172,12 @@ fn resistance(points: &[(Real, Real)], y: Real) -> (Real, Real, Real, bool) {
         return (p, 0.0, p / y, true);
     }
     let tangent = (p1 - p0) / (y1 - y0);
-    let p = p0 + tangent * (y - y0);
+    // From the end closest to the origin: a displacement that is only rounding keeps its digits.
+    let p = if y < 0.0 {
+        p1 + tangent * (y - y1)
+    } else {
+        p0 + tangent * (y - y0)
+    };
     let secant = if y == 0.0 { tangent } else { p / y };
     (p, tangent, secant, false)
 }
@@ -471,7 +473,8 @@ impl<'a> Pile<'a> {
                     let matrix = self.matrix(pieces, &u, kind);
                     let factor = factorize(&matrix, size, &held, spring)?;
                     // A step without end comes from a stiffness that is singular but for rounding.
-                    solve_one(factor.as_ref(), &r)
+                    factor
+                        .solve(&r)
                         .filter(|step| step.iter().step_by(2).all(|y| y.abs() <= far))
                 });
             let Some(step) = step else {
@@ -575,6 +578,46 @@ impl<'a> Pile<'a> {
         })
     }
 
+    /// The same pile with another axial compression, N.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for a value that is not finite; `ENG-E-0010` for a negative one.
+    pub fn with_compression(&self, compression: Real) -> EResult<Self> {
+        Ok(Self {
+            compression: non_negative(compression, "axial compression (N)")?,
+            ..self.clone()
+        })
+    }
+
+    /// Pile whose head has this displacement, m, and slope, with its secant stiffness for
+    /// [`group`](super::group). With a `pinned` head the slope is that which leaves no moment.
+    ///
+    /// # Errors
+    /// Those of [`Self::solve`] and [`Self::head_stiffness`].
+    pub fn moved(
+        &self,
+        displacement: Real,
+        slope: Real,
+        pinned: bool,
+    ) -> EResult<(Bending, LateralStiffness)> {
+        let turn = if pinned {
+            Turn::Moment(0.0)
+        } else {
+            Turn::Slope(slope)
+        };
+        let state = self.solve(Head {
+            push: Push::Displacement(displacement),
+            turn,
+        })?;
+        let stiffness = self.head_stiffness(&state, Linearization::Secant)?;
+        let stiffness = if pinned {
+            stiffness.pinned()?
+        } else {
+            stiffness
+        };
+        Ok((state, stiffness))
+    }
+
     /// Stiffness that the head of a pile in equilibrium offers to its cap: the force and moment of
     /// the head for its displacement and slope. The secant one gives back those of `state`, and
     /// serves to iterate with [`group`](super::group); the tangent one, for small changes.
@@ -604,8 +647,8 @@ impl<'a> Pile<'a> {
             load
         };
         let flexibility = factorize(&matrix, size, &[false; 2], 0.0).and_then(|factor| {
-            let push = solve_one(factor.as_ref(), &unit(0))?;
-            let turn = solve_one(factor.as_ref(), &unit(1))?;
+            let push = factor.solve(&unit(0))?;
+            let turn = factor.solve(&unit(1))?;
             Some([push[0], 0.5 * (push[1] + turn[0]), turn[1]])
         });
         let [a, b, c] = flexibility
@@ -632,6 +675,13 @@ fn dot(a: [Real; 4], b: [Real; 4]) -> Real {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
 }
 
+/// `LDLᵀ` of the stiffness, whose rows reach three columns before the diagonal, because each node
+/// joins only the next one. The factors of row `i` with columns `i − 1 − k` are in `lower[i][k]`.
+struct Factor {
+    pivots: Vec<Real>,
+    lower: Vec<[Real; 3]>,
+}
+
 /// Factor of the stiffness, with the held movements of the head taken out; `None` unless it is
 /// positive definite.
 fn factorize(
@@ -639,48 +689,71 @@ fn factorize(
     size: usize,
     held: &[bool; 2],
     spring: Real,
-) -> Option<Box<dyn SymFactorization>> {
-    let mut entries = Vec::with_capacity(10 * pieces.len() + 1);
-    let mut add = |row: usize, col: usize, value: Real| entries.push(Triplet { row, col, value });
+) -> Option<Factor> {
+    let mut pivots = vec![0.0; size];
+    let mut lower = vec![[0.0; 3]; size];
     let is_held = |i: usize| i < 2 && held[i];
-    // The held rows keep the size of the others.
-    let unit = pieces[0][0][0].abs();
     for (node, stiffness) in pieces.iter().enumerate() {
         for (i, line) in stiffness.iter().enumerate() {
-            for (j, &value) in line.iter().enumerate().take(i + 1) {
-                let (row, col) = (2 * node + i, 2 * node + j);
-                if !is_held(row) && !is_held(col) {
-                    add(row, col, value);
+            let row = 2 * node + i;
+            for (j, value) in line.iter().enumerate().take(i + 1) {
+                if is_held(row) || is_held(2 * node + j) {
+                    continue;
+                }
+                if i == j {
+                    pivots[row] += value;
+                } else {
+                    lower[row][i - j - 1] += value;
                 }
             }
         }
     }
-    for i in 0..2 {
-        if is_held(i) {
-            add(i, i, unit);
-        }
+    // The held rows keep the size of the others.
+    for i in (0..2).filter(|&i| is_held(i)) {
+        pivots[i] = pieces[0][0][0].abs();
     }
     if !is_held(1) {
-        add(1, 1, spring);
+        pivots[1] += spring;
     }
-    let lower = SparseMatrix::from_triplets(size, size, &entries).ok()?;
-    let factor = ReferenceBackend
-        .factorize(&SymMatrix::from_lower(lower).ok()?)
-        .ok()?;
-    match factor.info().inertia {
-        Some((positive, 0, 0)) if positive == size => Some(factor),
-        _ => None,
+    for i in 0..size {
+        // From the first column of the row to the last.
+        for k in (0..i.min(3)).rev() {
+            let column = i - 1 - k;
+            let mut value = lower[i][k];
+            for before in k + 1..i.min(3) {
+                let shared = i - 1 - before;
+                value -= lower[i][before] * pivots[shared] * lower[column][before - k - 1];
+            }
+            lower[i][k] = value / pivots[column];
+        }
+        for k in 0..i.min(3) {
+            pivots[i] -= lower[i][k] * lower[i][k] * pivots[i - 1 - k];
+        }
+        if pivots[i].is_nan() || pivots[i] <= 0.0 {
+            return None;
+        }
     }
+    Some(Factor { pivots, lower })
 }
 
-fn solve_one(factor: &dyn SymFactorization, load: &[Real]) -> Option<Vec<Real>> {
-    let load = DMat::new(load.len(), 1, load.to_vec()).ok()?;
-    let solution = factor.solve(&load).ok()?;
-    solution
-        .values()
-        .iter()
-        .all(|v| v.is_finite())
-        .then(|| solution.values().to_vec())
+impl Factor {
+    fn solve(&self, load: &[Real]) -> Option<Vec<Real>> {
+        let mut x = load.to_vec();
+        for i in 0..x.len() {
+            for k in 0..i.min(3) {
+                x[i] -= self.lower[i][k] * x[i - 1 - k];
+            }
+        }
+        for (x, pivot) in x.iter_mut().zip(&self.pivots) {
+            *x /= pivot;
+        }
+        for i in (0..x.len()).rev() {
+            for k in 0..i.min(3) {
+                x[i - 1 - k] -= self.lower[i][k] * x[i];
+            }
+        }
+        x.iter().all(|v| v.is_finite()).then_some(x)
+    }
 }
 
 /// Characteristic length of a long pile on a uniform linear ground, m: `(4EI/k)^¼`. A pile longer

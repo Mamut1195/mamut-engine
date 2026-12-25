@@ -129,6 +129,30 @@ pub struct Cap {
     patches: Vec<Patch>,
 }
 
+/// What a cut keeps of a cap, which does not depend on the loads: areas, or fractions of them, and
+/// their centroids.
+#[derive(Clone, Debug, PartialEq)]
+struct Kept {
+    plate: Option<(Real, Point)>,
+    patches: Vec<Option<(Real, Point)>>,
+}
+
+/// Vertical section of a cap, by [`Cap::cut_section`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionCut {
+    about: [Real; 3],
+    normal: Point,
+    width: Real,
+    kept: Kept,
+}
+
+/// Closed perimeter in a cap, by [`Cap::cut_perimeter`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct PerimeterCut {
+    about: [Real; 3],
+    kept: Kept,
+}
+
 /// Forces on a vertical section, from the part beyond it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Section {
@@ -229,9 +253,51 @@ impl Cap {
         })
     }
 
+    /// The same cap under other loads, one for each patch, and another weight.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` for a negative weight or another
+    /// number of loads.
+    pub fn with_loads(&self, weight: Real, loads: &[Load]) -> EResult<Self> {
+        non_negative(weight, "weight of the cap (Pa)")?;
+        if loads.len() != self.patches.len() {
+            return Err(invalid("give one load for each patch of the cap."));
+        }
+        let mut cap = self.clone();
+        cap.weight = weight;
+        for (patch, load) in cap.patches.iter_mut().zip(loads) {
+            for value in load.force.into_iter().chain(load.moment) {
+                finite(value, "load on the cap")?;
+            }
+            patch.load = *load;
+        }
+        Ok(cap)
+    }
+
+    /// Part of the cap that `cut` keeps.
+    fn keep(&self, cut: impl Fn(&[Point]) -> Vec<Point>) -> EResult<Kept> {
+        let place = |polygon: &[Point]| {
+            let [area, x, y] = moments(&cut(polygon));
+            (area > 0.0).then(|| (area, [x / area, y / area]))
+        };
+        let mut patches = Vec::with_capacity(self.patches.len());
+        for patch in &self.patches {
+            let outline = patch.shape.outline(patch.center, 0.0, false)?;
+            let [whole, _, _] = moments(&outline);
+            patches.push(place(&outline).map(|(area, at)| ((area / whole).min(1.0), at)));
+        }
+        Ok(Kept {
+            plate: place(&self.outline),
+            patches,
+        })
+    }
+
     /// Forces of a part of the cap, about a point at a level: the weight on it, and each patch by
-    /// the fraction of its area that `cut` keeps.
-    fn part(&self, about: [Real; 3], cut: impl Fn(&[Point]) -> Vec<Point>) -> EResult<Load> {
+    /// the fraction of its area that it keeps.
+    fn part(&self, about: [Real; 3], kept: &Kept) -> EResult<Load> {
+        if kept.patches.len() != self.patches.len() {
+            return Err(invalid("the cut belongs to a cap with other patches."));
+        }
         let mut total = Load {
             force: [0.0; 3],
             moment: [0.0; 3],
@@ -248,19 +314,13 @@ impl Cap {
                 total.moment[i] += turned[i] + moment[i];
             }
         };
-        let [area, x, y] = moments(&cut(&self.outline));
-        if area > 0.0 {
-            let force = [0.0, 0.0, -self.weight * area];
-            add([x / area, y / area, about[2]], force, [0.0; 3]);
+        if let Some((area, [x, y])) = kept.plate {
+            add([x, y, about[2]], [0.0, 0.0, -self.weight * area], [0.0; 3]);
         }
-        for patch in &self.patches {
-            let outline = patch.shape.outline(patch.center, 0.0, false)?;
-            let [whole, _, _] = moments(&outline);
-            let [area, x, y] = moments(&cut(&outline));
-            if area > 0.0 {
-                let fraction = (area / whole).min(1.0);
+        for (patch, kept) in self.patches.iter().zip(&kept.patches) {
+            if let Some((fraction, [x, y])) = kept {
                 add(
-                    [x / area, y / area, patch.level],
+                    [*x, *y, patch.level],
                     patch.load.force.map(|f| fraction * f),
                     patch.load.moment.map(|m| fraction * m),
                 );
@@ -281,7 +341,7 @@ impl Cap {
         for value in about {
             finite(value, "point (m)")?;
         }
-        self.part(about, <[Point]>::to_vec)
+        self.part(about, &self.keep(<[Point]>::to_vec)?)
     }
 
     /// Forces on the vertical section through `point`, from what lies on the side of `normal`.
@@ -291,6 +351,14 @@ impl Cap {
     /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` for a normal without length or a
     /// section that misses the cap.
     pub fn section(&self, point: Point, normal: Point, level: Real) -> EResult<Section> {
+        self.cut_section(point, normal, level)?.forces(self)
+    }
+
+    /// The cut of [`Self::section`], to use it with the loads of [`Self::with_loads`].
+    ///
+    /// # Errors
+    /// Those of [`Self::section`].
+    pub fn cut_section(&self, point: Point, normal: Point, level: Real) -> EResult<SectionCut> {
         for value in point.into_iter().chain(normal) {
             finite(value, "line of the section")?;
         }
@@ -316,13 +384,11 @@ impl Cap {
         if ends[1] <= ends[0] {
             return Err(invalid("the section does not cut the cap."));
         }
-        let load = self.part([point[0], point[1], level], |p| beyond(p, point, n))?;
-        Ok(Section {
-            shear: load.force[2],
-            // The moment that lifts the part beyond turns from the normal toward z.
-            moment: load.moment[0] * n[1] - load.moment[1] * n[0],
-            axial: load.force[0] * n[0] + load.force[1] * n[1],
+        Ok(SectionCut {
+            about: [point[0], point[1], level],
+            normal: n,
             width: ends[1] - ends[0],
+            kept: self.keep(|p| beyond(p, point, n))?,
         })
     }
 
@@ -336,18 +402,54 @@ impl Cap {
     /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` for a perimeter that is not
     /// convex.
     pub fn inside(&self, perimeter: Vec<Point>, about: [Real; 3]) -> EResult<Load> {
+        self.cut_perimeter(perimeter, about)?.forces(self)
+    }
+
+    /// The cut of [`Self::inside`], to use it with the loads of [`Self::with_loads`].
+    ///
+    /// # Errors
+    /// Those of [`Self::inside`].
+    pub fn cut_perimeter(&self, perimeter: Vec<Point>, about: [Real; 3]) -> EResult<PerimeterCut> {
         let perimeter = convex(perimeter, "the control perimeter (m)")?;
         for value in about {
             finite(value, "point (m)")?;
         }
-        self.part(about, |polygon| {
+        let kept = self.keep(|polygon| {
             let mut left = polygon.to_vec();
             for (i, &a) in perimeter.iter().enumerate() {
                 let b = perimeter[(i + 1) % perimeter.len()];
                 left = beyond(&left, a, [a[1] - b[1], b[0] - a[0]]);
             }
             left
+        })?;
+        Ok(PerimeterCut { about, kept })
+    }
+}
+
+impl SectionCut {
+    /// Forces on the section under the loads of a cap.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` for a cap with other patches.
+    pub fn forces(&self, cap: &Cap) -> EResult<Section> {
+        let (load, n) = (cap.part(self.about, &self.kept)?, self.normal);
+        Ok(Section {
+            shear: load.force[2],
+            // The moment that lifts the part beyond turns from the normal toward z.
+            moment: load.moment[0] * n[1] - load.moment[1] * n[0],
+            axial: load.force[0] * n[0] + load.force[1] * n[1],
+            width: self.width,
         })
+    }
+}
+
+impl PerimeterCut {
+    /// Forces inside the perimeter under the loads of a cap.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` for a cap with other patches.
+    pub fn forces(&self, cap: &Cap) -> EResult<Load> {
+        cap.part(self.about, &self.kept)
     }
 }
 

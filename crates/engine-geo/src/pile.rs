@@ -7,6 +7,7 @@
 //! - [`axial`]: load against settlement with t-z and q-z curves, and downdrag with the
 //!   settlement of the ground.
 //! - [`bending`]: lateral load on nonlinear p-y curves, with any condition at the head.
+//! - [`curves`]: p-y and t-z curves at each depth, from the properties of the layers.
 //! - [`broms`]: ultimate lateral load of short and long piles, as a hand check.
 //! - [`lateral`]: closed form of a very long pile on a uniform linear ground.
 //!
@@ -29,6 +30,7 @@ pub mod block;
 pub mod broms;
 pub mod cap;
 pub mod capacity;
+pub mod curves;
 pub mod group;
 pub mod neutral_plane;
 pub mod uplift;

@@ -2,6 +2,7 @@
 use engine_core::math;
 use engine_geo::pile::axial::{Pile, Span};
 use engine_geo::pile::capacity::{Friction, Shaft};
+use engine_geo::pile::curves;
 use engine_geo::pile::neutral_plane;
 use engine_geo::tz::{self, qz, TzCurve, UserTraction};
 
@@ -148,4 +149,52 @@ fn downdrag_against_closed_form_and_against_forces_alone() {
     let plane = neutral_plane::find(&shaft, &shaft, 20.0, 500e3, state.toe_load).unwrap();
     close(state.neutral_plane.unwrap(), plane.depth, 2e-3);
     close(state.largest_force().force, plane.largest_force, 2e-3);
+}
+
+#[test]
+fn the_head_curve_gives_the_pile_at_each_settlement() {
+    // Shaft weaker in tension, by a shape of its own, and a toe that only pushes.
+    let shape = tz::user(
+        Some(vec![(0.0, 0.0), (0.002, 0.6), (0.008, 1.0), (0.1, 1.0)]),
+        tz::UserTraction::Symmetric,
+    )
+    .unwrap();
+    let curve = |depth: f64| curves::friction(&shape, 4e3 * depth, 3e3 * depth).unwrap();
+    let (top, bottom, base) = (curve(0.0), curve(15.0), toe(4e7, 300e3));
+    let pile = Pile::new(vec![span(15.0, [&top, &bottom], [0.0; 2])], &base).unwrap();
+    let head = pile.head_curve(1.0).unwrap();
+    let softer = pile.head_curve(0.5).unwrap();
+    for settlement in [-0.05, -0.004, 1e-5, 0.0007, 0.0043, 0.02] {
+        let state = pile.at_head_settlement(settlement).unwrap();
+        close(state.head_settlement, settlement, 1e-9);
+        close(
+            head.stiffness(settlement) * settlement,
+            state.head_load,
+            1e-3,
+        );
+        close(softer.force(2.0 * settlement), state.head_load, 1e-3);
+        close(
+            pile.under_load(state.head_load).unwrap().head_load,
+            state.head_load,
+            1e-9,
+        );
+    }
+    // A movement that is only rounding has the stiffness of a small one.
+    for sign in [1.0, -1.0] {
+        close(
+            head.stiffness(sign * 1e-20),
+            head.stiffness(sign * 1e-9),
+            1e-6,
+        );
+    }
+    // All the shaft, and the toe only when it pushes.
+    let shaft = PERIMETER * 15.0 * 30e3;
+    close(head.force(1.0), shaft + 300e3, 1e-9);
+    close(head.force(-1.0), -0.75 * shaft, 1e-9);
+    let mut heavy = span(15.0, [&top, &bottom], [0.0; 2]);
+    heavy.weight = 1e3;
+    assert!(Pile::new(vec![heavy], &base)
+        .unwrap()
+        .head_curve(1.0)
+        .is_err());
 }

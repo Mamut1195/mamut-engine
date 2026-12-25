@@ -164,14 +164,84 @@ impl<'a> Pile<'a> {
     /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` when the ground cannot hold it.
     pub fn under_load(&self, load: Real) -> EResult<Transfer> {
         finite(load, "head load (N)")?;
+        self.search(|[_, force]| force - load)?.ok_or_else(|| {
+            invalid(format!(
+                "the ground does not hold a head load of {load} N; lower it, or lengthen the pile."
+            ))
+        })
+    }
+
+    /// State when the head settles this much, m; negative when it is pulled up. Past the peak of a
+    /// pile that softens it is the first state with that settlement.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite; `ENG-E-0010` for a settlement of more than a
+    /// hundred times the longest curve.
+    pub fn at_head_settlement(&self, settlement: Real) -> EResult<Transfer> {
+        finite(settlement, "settlement of the head (m)")?;
+        self.search(|[found, _]| found - settlement)?
+            .ok_or_else(|| {
+                invalid(format!(
+                    "a head settlement of {settlement} m is far beyond the curves."
+                ))
+            })
+    }
+
+    /// Load against settlement of the head from zero to past the end of every curve, both pushing
+    /// and pulling, for [`HeadCurve::stiffness`]. `factor` lowers the stiffness for the effect of
+    /// the other piles of a group, by dividing the settlement at which the pile answers: the
+    /// capacity stays. It comes from the caller, and is 1 for a pile alone.
+    ///
+    /// Each point is exact, and the toe settles 5 % more from one to the next.
+    ///
+    /// # Errors
+    /// `ENG-E-0010` for a factor that is not positive, or a pile with weight or with ground that
+    /// settles, which load it without any movement of the head; and those of
+    /// [`Self::at_toe_settlement`].
+    pub fn head_curve(&self, factor: Real) -> EResult<HeadCurve> {
+        positive(factor, "factor of the axial stiffness")?;
+        if self
+            .spans
+            .iter()
+            .any(|span| span.weight != 0.0 || span.ground_settlement != [0.0; 2])
+        {
+            return Err(invalid(
+                "the stiffness of the head takes a pile without weight and ground that does not settle.",
+            ));
+        }
+        // Twice the longest curve.
+        let most = 0.02 * self.reach();
+        let mut sides = [vec![], vec![]];
+        for (side, way) in sides.iter_mut().zip([1.0, -1.0]) {
+            let mut toe = 1e-5 * most;
+            let mut last = 0.0;
+            while toe < 1.05 * most {
+                let [settlement, force] = self.climb(way * toe, None)?.1;
+                // A pile that shortens fast after a peak goes back: the head jumps over it.
+                if way * settlement > last {
+                    last = way * settlement;
+                    side.push((settlement / factor, force));
+                }
+                toe *= 1.05;
+            }
+        }
+        let [down, mut up] = sides;
+        up.reverse();
+        up.push((0.0, 0.0));
+        up.extend(down);
+        Ok(HeadCurve { points: up })
+    }
+
+    /// First state, as the toe moves from the settlement of its ground, where `excess` of the
+    /// settlement and force of the head is zero. It grows with the movement of the toe.
+    fn search(&self, excess: impl Fn([Real; 2]) -> Real) -> EResult<Option<Transfer>> {
         let start = self.toe_ground();
         let excess =
-            |settlement: Real| -> EResult<Real> { Ok(self.climb(settlement, None)?.1[1] - load) };
+            |settlement: Real| -> EResult<Real> { Ok(excess(self.climb(settlement, None)?.1)) };
         let first = excess(start)?;
         if first == 0.0 {
-            return self.at_toe_settlement(start);
+            return self.at_toe_settlement(start).map(Some);
         }
-        // A larger settlement of the toe gives a larger load.
         let way = -first.signum();
         let (mut near, mut step) = (start, 1e-9);
         let far = loop {
@@ -180,9 +250,7 @@ impl<'a> Pile<'a> {
                 break far;
             }
             if step > self.reach() {
-                return Err(invalid(format!(
-                    "the ground does not hold a head load of {load} N; lower it, or lengthen the pile."
-                )));
+                return Ok(None);
             }
             near = far;
             step *= 1.2;
@@ -199,7 +267,7 @@ impl<'a> Pile<'a> {
                 near = middle;
             }
         }
-        self.at_toe_settlement(far)
+        self.at_toe_settlement(far).map(Some)
     }
 
     /// Movement after which every curve is past its table, m.
@@ -271,6 +339,46 @@ impl<'a> Pile<'a> {
             (a.friction < 0.0 && b.friction > 0.0)
                 .then(|| a.depth + (b.depth - a.depth) * a.friction / (a.friction - b.friction))
         })
+    }
+}
+
+/// Load against settlement of the head of a pile, by [`Pile::head_curve`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeadCurve {
+    /// Settlement, m, and force, N, in increasing order of settlement; both are zero in one.
+    points: Vec<(Real, Real)>,
+}
+
+impl HeadCurve {
+    /// Force of the head at a settlement, N; constant beyond the ends.
+    #[must_use]
+    pub fn force(&self, settlement: Real) -> Real {
+        let last = self.points.len() - 1;
+        let i = self
+            .points
+            .partition_point(|p| p.0 <= settlement)
+            .clamp(1, last);
+        let ((w0, q0), (w1, q1)) = (self.points[i - 1], self.points[i]);
+        let part = ((settlement - w0) / (w1 - w0)).clamp(0.0, 1.0);
+        q0 + part * (q1 - q0)
+    }
+
+    /// Secant stiffness, N/m, for [`group`](super::group): the force over the settlement. Without
+    /// settlement, that of a small push.
+    #[must_use]
+    pub fn stiffness(&self, settlement: Real) -> Real {
+        let zero = self.points.partition_point(|p| p.0 < 0.0);
+        let (first, force) = self.points[(zero + 1).min(self.points.len() - 1)];
+        if (0.0..=first).contains(&settlement) {
+            return force / first;
+        }
+        // The same when it is pulled up, where a rounding would lose the force.
+        if let Some(&(first, force)) = zero.checked_sub(1).and_then(|i| self.points.get(i)) {
+            if (first..0.0).contains(&settlement) {
+                return force / first;
+            }
+        }
+        self.force(settlement) / settlement
     }
 }
 

@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, pilotes, grupos, encepados y cimentaciones a tracción. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulos `capacity`, `neutral_plane`, `axial`, `bending`, `broms`, `group`, `block`, `cap` y `uplift` de `engine-geo::pile`. Sin conexión todavía con los formatos de entrada. `lateral`, `spring` y `PileDiscretization` (ENG-GEO-005 y 006) no cambian.
+- Contrato implementado: módulos `capacity`, `neutral_plane`, `axial`, `bending`, `curves`, `broms`, `group`, `block`, `cap` y `uplift` de `engine-geo::pile`, y el método `piles` de `engine-api`, por JSON, TOML, Rust y Python (sección 9). `uplift` sigue solo en Rust. `lateral`, `spring` y `PileDiscretization` (ENG-GEO-005 y 006) no cambian.
 - Fuentes permitidas usadas: las de la tabla. Son manuales públicos de USACE y FHWA, un libro que su autor publica gratis y un artículo.
 - Derivaciones propias: las de las secciones 2 a 7.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
-- Validación: analítica y con ejemplos publicados, en `crates/engine-geo/tests/pile_{axial,bending,cap,capacity,group}.rs`.
+- Validación: analítica y con ejemplos publicados, en `crates/engine-geo/tests/pile_{axial,bending,cap,capacity,group}.rs` y `crates/engine-api/tests/piles.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -112,7 +112,38 @@ Contra soluciones cerradas e independientes:
 
 Exploración borrada: 8000 cargas laterales al azar sobre curvas de forma irregular. En todas las aceptadas, la rigidez secante devuelve la carga a 1e-5, y ninguna carga rechazada quedó por debajo del cortante de un estado hallado imponiendo flechas de 0,2, 1, 5 y 20 m. Y 20 000 grupos con pilotes que se separan: en 50 existía un equilibrio, hallado probando todas las combinaciones, que `Separates` no encuentra y rechaza con error.
 
-## 9. Límites
+## 9. Método `piles`
+
+Datos y validación en `engine-api/src/piles/` (`soil`, `single` y `group`), y cálculo en `run/piles.rs` y `run/piles/groups.rs`. Las cargas de un grupo van aparte del grupo, en `group_loads`, para que las reacciones de una estructura puedan ocupar su lugar sin cambiar el grupo.
+
+Lo que se añadió al núcleo para conectarlo:
+
+- `curves`: elige los puntos de las curvas de Matlock y Reese, 24 con paso cúbico hasta la meseta, y da a una curva t-z el rozamiento de cada profundidad. Matlock queda a menos del 1 % de la fórmula entre 1 y 100 mm.
+- `Pile::head_curve`: carga-asiento de la cabeza ya resuelta, a 1e-3 entre puntos. `Pile::moved`: el pilote lateral con flecha y giro impuestos, con su rigidez secante.
+- El pilote lateral factoriza con una `LDLᵀ` de banda, de tres columnas, en vez de la de referencia, que es densa.
+- `cut_section` y `cut_perimeter` calculan una vez la geometría de cada corte del encepado, y `with_loads` cambia las cargas.
+- Un grupo con las curvas de un pilote itera la rigidez secante hasta que ninguna fuerza cambia más de 1e-6 de la mayor.
+
+Decisiones:
+
+- Reese (1974) supone terreno uniforme. Con capas se le da el peso `σ'v/z`, que devuelve la tensión efectiva real. Con el peso de la propia capa, una arena bajo arcilla blanda resistía de más.
+- Más allá del último punto de una curva de quien llama, la resistencia se queda en la última. Sin eso, `tz` prolonga el último tramo, y la punta pasaba de su resistencia.
+- `tension_ratio`, `tension`, `axial_factor` y `p_multipliers` no tienen valor por defecto: ninguno es seguro.
+- Una carga que nada sujeta lleva `failure` y no detiene las demás.
+- Las bielas usan la reacción entera de cada pilote, con el peso del encepado, como si bajara por la columna: del lado seguro.
+
+Fallo que encontró el fixture, corregido y con prueba: en el plano sin carga, el giro del encepado deja flechas de 1e-20 m. El tramo negativo de cada curva p-y se interpolaba desde su extremo lejano, y la resta dejaba más ruido que fuerza, así que Newton no acababa. Ahora se parte del extremo cercano al origen. `HeadCurve::stiffness` tenía el mismo defecto.
+
+| Prueba de `engine-api` | Referencia | Tolerancia relativa |
+| --- | --- | --- |
+| Capacidad con agua, peso y factores, plano neutro y Broms corto | a mano | 1e-9 |
+| Flecha y giro de la cabeza con fuerza y momento | Hetényi, pilote largo | 2e-4 |
+| Asiento a compresión y a tracción con curvas lineales | `EA·w'' = k·w` | 1e-7 |
+| Reparto, sección, punzonamiento, bielas y bloque, y carga que gobierna | a mano | 1e-9 |
+| Asiento del bloque | integral | 2e-3 |
+| Grupo con curvas no lineales | el pilote solo con las mismas fuerzas | 1e-4 lateral, 2e-3 axial |
+
+## 10. Límites
 
 - α, β, K, Nq, Cs y los factores de grupo los da quien llama. Los gráficos de α, los de Ks y el método de Nordlund no se programan: son figuras leídas a ojo.
 - El pilote lateral es elástico; no hay sección que se agriete ni rótulas. La compresión es constante a lo largo del pilote.
@@ -122,3 +153,6 @@ Exploración borrada: 8000 cargas laterales al azar sobre curvas de forma irregu
 - Las bielas son para una sola columna, sin pilotes a tracción y solo con cargas verticales. No se comprueban nudos, armaduras ni anclajes.
 - `inside` admite solo perímetros convexos.
 - Torres: no hay interacción entre conos vecinos, succión ni carga inclinada. Los métodos de Meyerhof y Adams y de EPRI no están porque no se pudieron leer.
+- `piles` no compara el hormigón del pilote ni del encepado: da las fuerzas. No está unido a las reacciones de una estructura.
+- En `piles` la sección del pilote es una sola, `beta` y `alpha` no eligen su coeficiente, y el efecto de un pilote inclinado en sus curvas p-y no se cuenta.
+- La capacidad del bloque es solo de arcilla y a compresión; el bloque a tracción está en `uplift`, solo en Rust.

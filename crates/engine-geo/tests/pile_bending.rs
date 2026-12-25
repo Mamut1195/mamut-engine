@@ -3,6 +3,7 @@
 use engine_core::math;
 use engine_geo::pile::bending::*;
 use engine_geo::pile::broms::{self, Broms, Failure};
+use engine_geo::pile::curves;
 use engine_geo::pile::group::LateralStiffness;
 use engine_geo::py::{self, PyCurve};
 
@@ -382,6 +383,48 @@ fn matlock_layers_beyond_their_table_and_errors() {
         "ENG-E-0008"
     );
     assert!(Pile::new(vec![span(1.0, 1, None)], 0.0, 1.0).is_err());
+}
+
+#[test]
+fn curves_by_layers_and_a_head_moved_by_its_cap() {
+    let soil = py::MatlockParams {
+        depth_m: Some(2.0),
+        diameter_m: Some(0.6),
+        undrained_strength_pa: Some(40e3),
+        effective_vertical_stress_pa: Some(16e3),
+        j: Some(0.5),
+        epsilon_50: Some(0.01),
+    };
+    let clay = curves::matlock(&soil).unwrap();
+    // p = pu/2·(y/yc)^⅓, with yc = 15 mm.
+    let ultimate = (3.0 + 0.4 + 0.5 * 2.0 / 0.6) * 40e3 * 0.6;
+    for y in [1e-3, 5e-3, 0.03, 0.1] {
+        let p = 0.5 * ultimate * math::cbrt(y / 0.015);
+        close(clay.at(y).unwrap(), p, 0.01);
+        close(clay.at(-y).unwrap(), -p, 0.01);
+    }
+    close(clay.at(0.2).unwrap(), ultimate, 1e-12);
+
+    let pile = Pile::new(vec![span(12.0, 40, Some([&clay, &clay]))], 300e3, 0.7).unwrap();
+    for (y, slope) in [(4e-3, -1e-3), (-0.02, 5e-3)] {
+        let (state, k) = pile.moved(y, slope, false).unwrap();
+        let head = state.stations[0];
+        close(head.displacement, y, 1e-12);
+        close(head.slope, slope, 1e-12);
+        close(k.displacement * y + k.coupling * slope, head.shear, 1e-7);
+        close(k.coupling * y + k.rotation * slope, head.moment, 1e-7);
+        let (state, k) = pile.moved(y, slope, true).unwrap();
+        let head = state.stations[0];
+        assert!(head.moment.abs() < 1e-3);
+        close(k.displacement * y, head.shear, 1e-7);
+        assert_eq!((k.coupling, k.rotation), (0.0, 0.0));
+    }
+    // A cap leaves movements that are only rounding across the load.
+    let (_, still) = pile.moved(0.0, 0.0, false).unwrap();
+    for (y, slope) in [(1.5e-20, -2.1e-20), (-2.8e-20, 3.9e-20)] {
+        let (_, k) = pile.moved(y, slope, false).unwrap();
+        close(k.displacement, still.displacement, 1e-9);
+    }
 }
 
 #[test]
