@@ -82,6 +82,12 @@ fn check_equations(
                 near(f.displacement, 0.0, 1e-15);
                 near(f.moment, 0.0, 1e-4);
             }
+            Edge::Elastic { rotation } => {
+                near(f.displacement, 0.0, 1e-15);
+                let turn = if depth == 0.0 { -1.0 } else { 1.0 };
+                near(f.moment, turn * rotation * f.rotation, 1e-3);
+                assert!(f.moment.abs() > 100.0);
+            }
             Edge::Fixed => {
                 near(f.displacement, 0.0, 1e-15);
                 near(f.rotation, 0.0, 1e-15);
@@ -90,7 +96,11 @@ fn check_equations(
     }
 }
 
-const EDGES: [(Edge, Edge); 4] = [
+const SPRING: Edge = Edge::Elastic { rotation: 4e7 };
+
+const EDGES: [(Edge, Edge); 6] = [
+    (Edge::Free, SPRING),
+    (SPRING, Edge::Hinged),
     (Edge::Free, Edge::Fixed),
     (Edge::Free, Edge::Hinged),
     (Edge::Hinged, Edge::Free),
@@ -376,4 +386,69 @@ fn flotation_by_hand() {
     near(f.lifting_head, 3.0, 1e-12);
     let limit = flotation(&plan, 1.2e6, f.lifting_head, 1e4).unwrap().check;
     near(limit.demand, limit.resistance, 1e-6);
+}
+
+#[test]
+fn a_spring_at_the_base_goes_from_hinged_to_fixed() {
+    let water = hydrostatic(0.0, 6.0, 1e4).unwrap();
+    let foot = |base| {
+        let w = wall(Edge::Free, base);
+        let s = w.solve_uniform(0.25, Some(&water), HEAT).unwrap();
+        s.at(6.0).unwrap()
+    };
+    let elastic = |rotation| foot(Edge::Elastic { rotation });
+    let (fixed, hinged) = (foot(Edge::Fixed), foot(Edge::Hinged));
+    near(elastic(0.0).rotation / hinged.rotation, 1.0, 1e-12);
+    near(elastic(1e25).moment / fixed.moment, 1.0, 1e-9);
+    let middle = elastic(4e7).moment;
+    assert!(middle < 0.0 && middle > fixed.moment);
+}
+
+#[test]
+fn largest_values_along_a_wall() {
+    // Two loads together, with a step in the thickness, against a finer search.
+    let points = [[0.0, 0.2], [3.0, 0.2], [3.0, 0.35], [6.0, 0.35]];
+    let w = wall(Edge::Free, Edge::Fixed);
+    let one = w
+        .solve_varying(&points, Some(&rough_pressure()), Temperature::default())
+        .unwrap();
+    let water = hydrostatic(0.5, 6.0, 1e4).unwrap();
+    let two = w
+        .solve_varying(&points, Some(&water), Temperature::default())
+        .unwrap();
+    let at = |x: f64| {
+        Ok(WallForces::combine(&[
+            (1.3, one.at(x)?),
+            (-0.9, two.at(x)?),
+        ]))
+    };
+    let peaks = w.peaks(0.2, &[2.0, 3.0, 3.5], at).unwrap();
+    let all: Vec<_> = (0..=60_000)
+        .map(|i| at(f64::from(i) * 1e-4).unwrap())
+        .collect();
+    let most = |get: fn(&WallForces) -> f64| all.iter().map(get).fold(f64::MIN, f64::max);
+    let same = |peak: Option<Peak>, value: f64| near(peak.unwrap().value / value, 1.0, 1e-6);
+    same(peaks.hoop_tension, most(|w| w.hoop));
+    same(peaks.hoop_compression, -most(|w| -w.hoop));
+    same(peaks.outer_moment, most(|w| w.moment));
+    same(peaks.inner_moment, -most(|w| -w.moment));
+    near(
+        peaks.shear.unwrap().value.abs() / most(|w| w.shear.abs()),
+        1.0,
+        1e-6,
+    );
+    // A wall that only warms evenly between free edges has none.
+    let even = Temperature {
+        mean: 10.0,
+        inner_minus_outer: 0.0,
+    };
+    let w = wall(Edge::Free, Edge::Free);
+    let s = w.solve_uniform(0.2, None, even).unwrap();
+    let peaks = w.peaks(0.2, &[], |x| s.at(x)).unwrap();
+    assert!(peaks.displacement.is_some() && peaks.hoop_tension.is_none());
+    assert!(peaks.outer_moment.is_none() && peaks.shear.is_none());
+    // Pressure just below a jump.
+    near(pressure_at(&rough_pressure(), 3.5), -8e3, 1e-9);
+    near(pressure_at(&rough_pressure(), 6.0), 20e3, 1e-9);
+    near(pressure_at(&rough_pressure(), 0.5), 0.0, 0.0);
 }

@@ -1,6 +1,6 @@
 //! Water pressure in the section, with drains and with a crack from upstream.
 use super::actions::{Action, Cause, Gather, Loading};
-use super::section::Section;
+use super::section::{Face, Section};
 use crate::numeric::GAUSS_2;
 use crate::{finite, invalid, not_negative};
 use engine_core::{EResult, Real};
@@ -28,13 +28,15 @@ pub struct Drain {
     pub effectiveness: Real,
 }
 
-/// Water pressure in a crack that opens from upstream.
+/// Water pressure in a crack that opens from upstream. In one from downstream it is that of the
+/// tailwater, and the drains count while the crack does not reach them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrackWater {
-    /// All the headwater reaches the tip. A crack that passes the drains leaves them useless.
+    /// All the water of the face reaches the tip. A crack that passes the drains leaves them
+    /// useless.
     Full,
-    /// All the headwater as far as the drains; past them, what the drains leave. Only for drains
-    /// proven to work with the crack open.
+    /// All the water of the face as far as the drains; past them, what the drains leave. Only for
+    /// drains proven to work with the crack open.
     FullToDrains,
     /// The pressure from before the crack: for a crack that lasts an instant, in an earthquake.
     Unchanged,
@@ -58,11 +60,8 @@ impl Section {
         ]
     }
 
-    /// Checks the data of the uplift, and gives the place of the drains as a fraction.
-    pub(super) fn check_uplift(&self, loading: &Loading) -> EResult<Option<Real>> {
-        for level in [loading.headwater, loading.tailwater].into_iter().flatten() {
-            finite(level, "level of the water (m)")?;
-        }
+    /// Checks the drains, and gives their place as a fraction of the section.
+    pub(super) fn drain_place(&self, loading: &Loading) -> EResult<Option<Real>> {
         let Some(drain) = loading.uplift.and_then(|u| u.drain) else {
             return Ok(None);
         };
@@ -83,30 +82,49 @@ impl Section {
         Ok(Some(s))
     }
 
-    /// Heads along the section with a crack up to the fraction `tip`.
+    /// Heads along the section with a crack up to the fraction `tip`, from `side`.
     fn stretches(
         &self,
         loading: &Loading,
         uplift: &Uplift,
         drain: Option<Real>,
         tip: Real,
+        side: Face,
     ) -> Vec<Stretch> {
-        let [up, down] = self.end_heads(loading);
+        let [headwater, tailwater] = self.end_heads(loading);
+        // From the face that opens to the other one; at the end it is turned around.
+        let turned = side == Face::Downstream;
+        let [up, down] = if turned {
+            [tailwater, headwater]
+        } else {
+            [headwater, tailwater]
+        };
+        let drain = drain.map(|at| if turned { 1.0 - at } else { at });
         let tip = if uplift.crack == CrackWater::Unchanged {
             0.0
         } else {
             tip
         };
-        let line = |from: Real, to: Real, a: Real, b: Real| Stretch {
-            from,
-            to,
-            heads: [a, b],
+        let line = |from: Real, to: Real, a: Real, b: Real| {
+            if turned {
+                Stretch {
+                    from: 1.0 - to,
+                    to: 1.0 - from,
+                    heads: [b, a],
+                }
+            } else {
+                Stretch {
+                    from,
+                    to,
+                    heads: [a, b],
+                }
+            }
         };
         let plain = vec![line(0.0, tip, up, up), line(tip, 1.0, up, down)];
         let (Some(at), Some(data)) = (drain, uplift.drain) else {
             return plain;
         };
-        let outlet = data.outlet.max(down);
+        let outlet = data.outlet.max(tailwater);
         // Head left where it would be `head` without drains; they take nothing below the outlet.
         let left = |head: Real| {
             if head > outlet {
@@ -134,16 +152,21 @@ impl Section {
         }
     }
 
-    /// Uplift with a crack as long as a fraction of the section; `None` if it does not count.
-    pub(super) fn uplift(&self, loading: &Loading, tip: Real) -> EResult<Option<Action>> {
+    /// Uplift with a crack from `side` as long as a fraction of the section; `None` if it does not count.
+    pub(super) fn uplift(
+        &self,
+        loading: &Loading,
+        tip: Real,
+        side: Face,
+    ) -> EResult<Option<Action>> {
         let Some(uplift) = &loading.uplift else {
             return Ok(None);
         };
-        let drain = self.check_uplift(loading)?;
+        let drain = self.drain_place(loading)?;
         let mut gather = Gather::new(self, Cause::Uplift);
         let [tx, ty] = self.along();
         let length = self.length();
-        for stretch in self.stretches(loading, uplift, drain, tip) {
+        for stretch in self.stretches(loading, uplift, drain, tip, side) {
             let Stretch { from, to, heads } = stretch;
             let depth = |t: Real| {
                 heads[0] + (heads[1] - heads[0]) * t - self.point(from + (to - from) * t)[1]

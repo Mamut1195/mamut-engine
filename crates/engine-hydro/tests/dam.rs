@@ -12,6 +12,10 @@ fn of(actions: &[Action], cause: Cause) -> Action {
     *actions.iter().find(|a| a.cause == cause).unwrap()
 }
 
+fn crack_of(section: &Section, loading: &Loading) -> engine_core::EResult<Cracking> {
+    section.crack(loading, &section.actions(loading)?, |_| 1.0)
+}
+
 fn open(cracking: Cracking) -> Crack {
     match cracking {
         Cracking::Open(crack) => crack,
@@ -304,7 +308,7 @@ fn crack_without_water_in_it() {
             ..Loading::new(9.81)
         };
         let base = dam.section(Cut::level(0.0)).unwrap();
-        base.crack(&loading, |_| 1.0).unwrap()
+        crack_of(&base, &loading).unwrap()
     };
     assert_eq!(crack(limit * 1.0001), Cracking::Closed);
     let small = open(crack(limit * 0.9999));
@@ -363,7 +367,7 @@ fn water_in_a_crack_that_passes_the_drains() {
         let base = dam.section(Cut::level(0.0)).unwrap();
         let at_drains = |tip: f64| left(2.0 + 28.0 * (b - x) / (b - tip));
         let loading = case(kind, x);
-        let result = base.crack(&loading, |_| 1.0).unwrap();
+        let result = crack_of(&base, &loading).unwrap();
         let c = open(result);
         let heads = match kind {
             CrackWater::Unchanged => vec![[0.0, 30.0], [x, at_drains(0.0)], [b, 2.0]],
@@ -452,7 +456,7 @@ fn example_of_ferc_with_a_sloping_base() {
     let uplift = of(&actions, Cause::Uplift);
     near(uplift.horizontal, 22.23, 0.01);
     near(uplift.vertical, -177.84, 0.01);
-    let c = open(base.crack(&loading, |_| 1.0).unwrap());
+    let c = open(crack_of(&base, &loading).unwrap());
     near(c.length, 5.265, 0.01);
     near(c.uplift.unwrap().horizontal, 24.17, 0.02);
     near(c.uplift.unwrap().vertical, -193.33, 0.1);
@@ -498,15 +502,15 @@ fn example_of_the_corps_with_drains() {
         .resultant(&combine(&actions, |_| 1.0).unwrap())
         .unwrap();
     near(37.5 - r.from_downstream.unwrap(), 13.42, 0.01);
-    let c = open(base.crack(&loading, |_| 1.0).unwrap());
+    let c = open(crack_of(&base, &loading).unwrap());
     near(c.length, 8.23, 0.01);
     near(c.uplift.unwrap().vertical, -224.91, 0.03);
     near(c.total.vertical, 375.65, 0.03);
     // The crack starts with the reservoir at 98.97 ft, and without drains it reaches 30.735 ft.
-    let at = |level| base.crack(&case(level, 0.25), |_| 1.0).unwrap();
+    let at = |level| crack_of(&base, &case(level, 0.25)).unwrap();
     assert_eq!(at(98.96), Cracking::Closed);
     assert!(matches!(at(98.98), Cracking::Open(_)));
-    let bare = open(base.crack(&case(100.0, 0.0), |_| 1.0).unwrap());
+    let bare = open(crack_of(&base, &case(100.0, 0.0)).unwrap());
     near(bare.length, 30.735, 0.01);
 }
 
@@ -681,4 +685,71 @@ fn dam_data_that_do_not_serve() {
         angle: degrees * PI / 180.0,
     };
     assert!(fails(shake(lean(86.0), Some(28.0))) && !fails(shake(lean(-84.0), Some(28.0))));
+}
+
+/// The dam seen from the other side has its crack on the other face.
+#[test]
+fn crack_from_downstream() {
+    let profile = [
+        [0.0, 0.0],
+        [20.0, 0.0],
+        [4.0, 27.0],
+        [4.0, 30.0],
+        [0.0, 30.0],
+    ];
+    let turned = profile.iter().rev().map(|p| [20.0 - p[0], p[1]]);
+    let profile = Dam::new(profile.to_vec(), vec![], 24.0).unwrap();
+    let turned = Dam::new(turned.collect(), vec![], 24.0).unwrap();
+    let cut = Cut::level(0.0);
+    let (base, other) = (profile.section(cut).unwrap(), turned.section(cut).unwrap());
+    for (crack, x) in [
+        (CrackWater::Unchanged, 1.0),
+        (CrackWater::FullToDrains, 1.0),
+        (CrackWater::Full, 1.0),
+        (CrackWater::Full, 12.0),
+    ] {
+        // Without tailwater the outlet of the drains is what holds them, on either side.
+        let case = |headwater, tailwater, x| Loading {
+            headwater,
+            tailwater,
+            uplift: Some(Uplift {
+                drain: Some(Drain {
+                    x,
+                    outlet: 4.0,
+                    effectiveness: 0.6,
+                }),
+                crack,
+            }),
+            ..Loading::new(9.81)
+        };
+        let a = open(crack_of(&base, &case(Some(30.0), None, x)).unwrap());
+        let level = case(None, Some(30.0), 20.0 - x);
+        // Drains do not work under the tailwater, so they go with it where it is the high side.
+        let bare = |l: Loading| Loading {
+            uplift: Some(Uplift { drain: None, crack }),
+            ..l
+        };
+        let b = open(crack_of(&other, &level).unwrap());
+        let c = open(crack_of(&base, &bare(case(Some(30.0), None, x))).unwrap());
+        assert_eq!((a.face, b.face), (Face::Upstream, Face::Downstream));
+        near(b.length, c.length, 1e-9);
+        near(b.max_stress, c.max_stress, 1e-7);
+        near(b.total.horizontal, -c.total.horizontal, 1e-7);
+    }
+    // An earthquake that pushes the empty dam upstream lifts its toe: by hand.
+    let shake = Loading {
+        earthquake: Some(Earthquake {
+            concrete: -0.35,
+            reservoir: None,
+        }),
+        ..Loading::new(9.81)
+    };
+    let c = open(crack_of(&base, &shake).unwrap());
+    let (stem, wedge) = (120.0, 216.0);
+    let area = stem + wedge;
+    let x = (stem * 2.0 + wedge * (4.0 + 16.0 / 3.0)) / area;
+    let y = (stem * 15.0 + wedge * 9.0) / area;
+    near(c.compressed, 3.0 * (x - 0.35 * y), 1e-9);
+    near(c.max_stress, 2.0 * 24.0 * area / c.compressed, 1e-7);
+    assert_eq!(c.face, Face::Downstream);
 }

@@ -126,7 +126,7 @@ impl Section {
         normal: [Real; 2],
         factor: impl Fn(Cause) -> Real,
     ) -> EResult<[FaceStress; 2]> {
-        self.actions(loading)?;
+        self.check(loading)?;
         let pushes = self.end_pressures(loading, &factor)?;
         let pores = self.end_uplift(loading);
         let water = finite(factor(Cause::Uplift), "factor of an action")?;

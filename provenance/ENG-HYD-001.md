@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, piscinas, depósitos, silos y presas de gravedad. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: crate `engine-hydro`, módulos `tank`, `silo` y `dam`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: crate `engine-hydro`, módulos `tank`, `silo` y `dam`, y métodos `tanks`, `silos` y `gravityDams` de `engine-api` (sección 9).
 - Fuentes permitidas usadas: las de la tabla. Todas son públicas.
 - Derivaciones propias: las de las secciones 2 a 6.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
-- Validación: analítica, con integración independiente y con ejemplos publicados, en `crates/engine-hydro/tests/`.
+- Validación: analítica, con integración independiente y con ejemplos publicados, en `crates/engine-hydro/tests/` y `crates/engine-api/tests/hydro.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -68,9 +68,9 @@ La razón de Walker en descarga sale del círculo de Mohr de un sólido que romp
 Una sección es un corte recto, horizontal o inclinado, y lo de encima es un cuerpo rígido. Los momentos van respecto al extremo de aguas abajo.
 
 - **Agua y sedimentos.** La presión se integra a lo largo de la poligonal, exacta con dos puntos por tramo.
-- **Subpresión.** Altura de agua lineal entre los extremos y quebrada en los drenes. En ellos queda `salida + (1 − E)·(H − salida)`, con `H` la altura sin drenes; la salida no baja del nivel de aguas abajo. Con la grieta hasta `c`, la altura llega entera a la punta. Si la grieta pasa los drenes, quien llama elige si dejan de contar.
+- **Subpresión.** Altura de agua lineal entre los extremos y quebrada en los drenes. En ellos queda `salida + (1 − E)·(H − salida)`, con `H` la altura sin drenes; la salida no baja del nivel de aguas abajo. Con la grieta hasta `c`, la altura de su cara llega entera a la punta. Quien llama elige: toda la altura, sin contar los drenes que la grieta pasa; toda hasta los drenes y, pasados, lo que ellos dejan; o la subpresión de antes de la grieta.
 - **Tensiones en los paramentos.** La tensión normal de la fórmula de viga y lo que empuja en la cara dan, por equilibrio de una cuña, las otras dos componentes; de ellas, las principales.
-- **Grieta.** Sin tracción, la parte comprimida es `3a`, con `a` la distancia de la resultante al extremo de aguas abajo. Se busca `c = L − 3a(c)` desde el paramento, con 4096 pasos y luego bisección, y se toma la primera solución: la grieta crece desde fuera. Si no la hay, la presa vuelca. La tensión final sale de `Plan::contact` de `engine-geo`.
+- **Grieta.** Sin tracción, la parte comprimida es `3a`, con `a` la distancia de la resultante al extremo de aguas abajo. Se busca `c = L − 3a(c)` desde el paramento con tracción, el de aguas arriba o el de aguas abajo (ahí `a` va a la otra cara), con 4096 pasos y luego bisección, y se toma la primera solución: la grieta crece desde fuera. Si no la hay, la presa vuelca. La tensión final sale de `Plan::contact` de `engine-geo`.
 - **Deslizamiento.** Usa `sliding` de `engine-geo`, con la cohesión solo en la longitud comprimida que se le dé.
 
 ## 6. Presión del embalse en un sismo
@@ -126,10 +126,29 @@ Valores de `Cm` exactos a 0, 15, 30, 45, 60 y 75°: 0,7425; 0,6103; 0,5056; 0,40
 ## 8. Límites
 
 - Las paredes rectangulares dan presiones, no flexión. La placa se resuelve con los elementos lámina del motor; las tablas de la Monografía 27 solo cubren algunas proporciones y habría que interpolar.
-- Pared cilíndrica: lámina delgada, simétrica y con apoyo que gira y se mueve del todo o nada. Sin pretensado, ni giro elástico de la base, ni desplazamiento impuesto.
-- Agua en sismo: paredes rígidas, fondo plano y olas pequeñas. Sin pared flexible, sin aceleración vertical, sin techo que la ola toque y sin suelo que ceda. La ola de Housner es solo la de su artículo.
+- Pared cilíndrica: lámina delgada, simétrica y con apoyo que gira y se mueve del todo o nada. El giro de la base sí puede ser elástico, y el pretensado entra como presión negativa. Sin desplazamiento impuesto.
+- Agua en sismo: paredes rígidas, fondo plano y olas pequeñas. La aceleración vertical es la de un depósito rígido, `ρ·a·z`. Sin pared flexible, sin techo que la ola toque y sin suelo que ceda. La ola de Housner es solo la de su artículo.
 - Con la profundidad mayor que 1,5 veces la semilongitud, la presión impulsiva de Housner en la pared tiene su centro a 3/8, y no a la altura que él da a la masa. La documentación manda a la solución exacta.
 - Silos: llenado y descarga centrados. Descarga excéntrica, cargas locales y silos muy bajos dependen de reglas empíricas de cada norma.
 - Presas: por metro, cuerpo rígido y tensiones lineales en la sección; cerca de la base mandan la roca y el pie. Un corte que atraviesa una galería da error, porque sus dos trozos no son una viga. Sin agua que vierta por encima, sin respuesta dinámica de la presa ni resistencia a tracción.
-- La grieta solo abre desde aguas arriba.
 - El paramento inclinado exacto es de una sola pendiente, hasta 85°, y con agua incompresible. Su fuerza tarda unos 7 ms por carga; las demás, menos de 0,3 ms.
+
+## 9. Conexión con los formatos
+
+Tres métodos `Experimental`, sin modelo: `tanks`, `silos` y `gravityDams`. En `engine-api`, un archivo por método lee y valida, y otro en `run/` calcula. Las fórmulas están todas en `engine-hydro`, al que se añadió:
+
+- `Edge::Elastic`, base que no se mueve y gira contra un muelle.
+- `Wall::peaks`, mayores valores de una pared con sus cargas juntas. Mira ocho puntos en cada longitud `1/β`, más los saltos de presión y espesor, y afina alrededor del mejor. Las estaciones pueden saltarse el máximo; esto no.
+- `Liquid`, que da lo mismo con Housner y con el potencial exacto, y suma las partes por raíz de cuadrados o por valores absolutos.
+- `TwoMass::base`, cortante y momento en la base de un depósito elevado.
+- `Hopper::worst_height`, altura con la mayor presión en la tolva.
+- `Section::check`, que valida una hipótesis sin calcularla, y la grieta desde los dos paramentos.
+
+Decisiones:
+
+- **Paredes.** Una carga que un caso no nombra no actúa. Una carga que ningún caso usa es un error, porque se habría olvidado.
+- **Silos.** Sin factores de descarga salen las presiones de Janssen; la guía avisa de que no bastan si el silo se vacía.
+- **Presas.** Un factor ausente es un error. `sliding`, `overturning` y `compression` son obligatorios. Sin `tension` ni `compressed` no se admite tracción ni grieta. El vuelco solo se mide en el extremo de aguas abajo.
+- **Gobierna** la mayor utilización de todas las secciones y combinaciones. Si nada equilibra una sección, gobierna ella, sin utilización.
+
+Comprobado en `crates/engine-api/tests/hydro.rs` con cuentas a mano: anillo y pie empotrado de una pared larga, celdas, flotación, masas y espectro, las dos frecuencias del depósito elevado, equilibrio de silo y tolva, triángulo con sus límites, grieta por bisección aparte, y unidades en kN-m y N-mm.

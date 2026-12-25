@@ -39,7 +39,7 @@ pub struct Wall {
 }
 
 /// How an edge of the wall is held.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Edge {
     /// Open top, or a base that slides on its foundation.
     Free,
@@ -47,6 +47,23 @@ pub enum Edge {
     Hinged,
     /// It neither turns nor moves.
     Fixed,
+    /// It does not move, and what holds it turns as a spring: between hinged and fixed.
+    Elastic {
+        /// Moment per metre that turns it 1 rad, N·m/(m·rad).
+        rotation: Real,
+    },
+}
+
+impl Edge {
+    fn check(self) -> EResult<()> {
+        if let Self::Elastic { rotation } = self {
+            not_negative(
+                rotation,
+                "stiffness of the edge against rotation (N·m/m/rad)",
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// Change of temperature, K, the same at every depth.
@@ -109,6 +126,8 @@ impl Wall {
         positive(self.height, "height of the wall (m)")?;
         positive(self.young, "Young's modulus (Pa)")?;
         not_negative(self.expansion, "coefficient of thermal expansion (1/K)")?;
+        self.top.check()?;
+        self.base.check()?;
         if not_negative(self.poisson, "Poisson's ratio")? >= 0.5 {
             return Err(invalid("Tank wall: Poisson's ratio must be below 0.5."));
         }
@@ -324,17 +343,35 @@ impl UniformWall {
             let functions = self.edge_functions(depth);
             // The moment is zero where the curvature is the thermal one.
             let curvature = self.thermal_curvature / (self.beta * self.beta);
-            let conditions = match edge {
-                Edge::Free => [(2, curvature), (3, 0.0)],
-                Edge::Hinged => [(0, 0.0), (2, curvature)],
-                Edge::Fixed => [(0, 0.0), (1, 0.0)],
+            // Each one is a sum of the four derivatives that must have a value. The spring gives
+            // M = k·w' at the base and −k·w' at the top.
+            let unit = |order: usize| {
+                let mut factors = [0.0; 4];
+                factors[order] = 1.0;
+                factors
             };
-            for (j, (order, value)) in conditions.into_iter().enumerate() {
+            let conditions = match edge {
+                Edge::Free => [(unit(2), curvature), (unit(3), 0.0)],
+                Edge::Hinged => [(unit(0), 0.0), (unit(2), curvature)],
+                Edge::Fixed => [(unit(0), 0.0), (unit(1), 0.0)],
+                Edge::Elastic { rotation } => {
+                    // Over the larger stiffness, so that a very stiff spring is a fixed edge.
+                    let own = self.bending * self.beta;
+                    let sum = own + rotation;
+                    let turn = rotation / sum * if i == 0 { -1.0 } else { 1.0 };
+                    let bend = own / sum;
+                    [(unit(0), 0.0), ([0.0, turn, bend, 0.0], bend * curvature)]
+                }
+            };
+            let sum = |factors: &[Real; 4], d: &Derivatives| -> Real {
+                factors.iter().zip(d).map(|(f, d)| f * d).sum()
+            };
+            for (j, (factors, value)) in conditions.into_iter().enumerate() {
                 let row = &mut rows[2 * i + j];
                 for (cell, function) in row.iter_mut().zip(&functions) {
-                    *cell = function[order];
+                    *cell = sum(&factors, function);
                 }
-                row[4] = value - endless[order];
+                row[4] = value - sum(&factors, &endless);
             }
         }
         self.edges = solve(rows)?;

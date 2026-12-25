@@ -20,7 +20,7 @@
 //!    caller.
 //! 3. [`Section::resultant`], [`Section::sliding`], [`tipping`] and [`Section::face_stresses`]
 //!    are the checks. What margin is enough is for the caller to say.
-//! 4. [`Section::crack`] finds how far the section opens from upstream, with the water in it.
+//! 4. [`Section::crack`] finds how far the section opens from either face, with the water in it.
 //!
 //! The beam formula of the gravity method is good for sections above about a third of the height;
 //! near the base the real stresses depend on the foundation.
@@ -36,7 +36,7 @@
 //! let r = base.resultant(&total)?;
 //! assert!((r.normal - 24e3 * 24.0 * 30.0 / 2.0).abs() < 1e-6);
 //! assert!((r.shear - 9.81e3 * 30.0 * 30.0 / 2.0).abs() < 1e-6);
-//! assert_eq!(base.crack(&loading, |_| 1.0)?, Cracking::Closed);
+//! assert_eq!(base.crack(&loading, &actions, |_| 1.0)?, Cracking::Closed);
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 mod actions;
@@ -50,5 +50,5 @@ pub use actions::{combine, Action, Cause, Earthquake, Ice, Loading, Silt, Total}
 pub use checks::{tipping, FaceStress, Resultant, Tipping};
 pub use crack::{Crack, Cracking};
 pub use hydrodynamic::{Hydrodynamic, ReservoirWave};
-pub use section::{Cut, Dam, Section};
+pub use section::{Cut, Dam, Face, Section};
 pub use uplift::{CrackWater, Drain, Uplift};

@@ -216,6 +216,52 @@ pub struct HopperPressure {
 }
 
 impl Hopper {
+    /// `m` and `n` of [`Self::at`], for a ratio and `μ/tan β`.
+    fn exponent(&self, ratio: Real, slip: Real) -> EResult<(Real, Real)> {
+        let m = match self.shape {
+            HopperShape::Conical | HopperShape::Square => 2.0,
+            HopperShape::Wedge => 1.0,
+        };
+        let n = m * (ratio * (1.0 + slip) - 1.0);
+        if n < -1e-9 {
+            let least = 1.0 / (1.0 + slip);
+            return Err(invalid(format!(
+                "Hopper: with this wall ratio the stress would grow toward the outlet; it must be at \
+                 least {least}, the value of filling."
+            )));
+        }
+        Ok((m, n))
+    }
+
+    /// Height above the apex, m, where the pressures are largest, from the outlet up.
+    ///
+    /// # Errors
+    /// Those of [`Self::at`].
+    pub fn worst_height(&self, outlet: Real) -> EResult<Real> {
+        let ends = [self.at(self.height)?.vertical, self.at(outlet)?.vertical];
+        let slip = self.wall_friction / math::tan(self.half_angle);
+        let e = self.exponent(self.wall_ratio, slip)?.1 - 1.0;
+        let load = self.top_stress / (self.unit_weight * self.height);
+        // Where the derivative of the stress is zero, if it is anywhere.
+        let log = if e == 0.0 {
+            load - 1.0
+        } else {
+            -(math::ln_1p(e) + math::ln_1p(-load * e)) / e
+        };
+        let middle = self.height * math::exp(log);
+        if middle > outlet && middle < self.height {
+            let most = self.at(middle)?.vertical;
+            if most > ends[0].max(ends[1]) {
+                return Ok(middle);
+            }
+        }
+        Ok(if ends[1] > ends[0] {
+            outlet
+        } else {
+            self.height
+        })
+    }
+
     /// Pressures of Walker at a height above the apex, m, up to the bin.
     ///
     /// The stress is `γ·H·(s − sⁿ)/(n − 1) + q·sⁿ`, with `s` the height over `H` and
@@ -242,18 +288,7 @@ impl Hopper {
             ));
         }
         let s = (x / top).min(1.0);
-        let m = match self.shape {
-            HopperShape::Conical | HopperShape::Square => 2.0,
-            HopperShape::Wedge => 1.0,
-        };
-        let n = m * (ratio * (1.0 + mu / tan) - 1.0);
-        if n < -1e-9 {
-            let least = 1.0 / (1.0 + mu / tan);
-            return Err(invalid(format!(
-                "Hopper: with this wall ratio the stress would grow toward the outlet; it must be at \
-                 least {least}, the value of filling."
-            )));
-        }
+        let (m, n) = self.exponent(ratio, mu / tan)?;
         let log = math::ln(s);
         // (s − sⁿ)/(n − 1), which tends to −s·ln s.
         let weight = if n == 1.0 {

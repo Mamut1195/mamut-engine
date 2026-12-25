@@ -189,6 +189,15 @@ impl Dam {
     }
 }
 
+/// Face of the dam.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    /// That of the reservoir.
+    Upstream,
+    /// The other one.
+    Downstream,
+}
+
 impl Section {
     /// Length from face to face, m.
     pub fn length(&self) -> Real {

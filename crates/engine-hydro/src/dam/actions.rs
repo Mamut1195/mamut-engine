@@ -1,6 +1,6 @@
 //! What acts on the dam above a section, each action apart.
 use super::hydrodynamic::ReservoirWave;
-use super::section::Section;
+use super::section::{Face, Section};
 use super::uplift::Uplift;
 use crate::numeric::{tanh_sinh_points, GAUSS_2};
 use crate::{finite, invalid, not_negative, positive};
@@ -221,6 +221,41 @@ fn push(gather: &mut Gather, face: &[Point], side: Real, level: Real, fluid: Flu
 }
 
 impl Section {
+    /// Whether the loading fits the section, without the forces: the errors of [`Self::actions`].
+    ///
+    /// # Errors
+    /// Those of [`Self::actions`].
+    pub fn check(&self, loading: &Loading) -> EResult<()> {
+        positive(loading.water_unit_weight, "unit weight of the water (N/m³)")?;
+        for level in [loading.headwater, loading.tailwater].into_iter().flatten() {
+            finite(level, "level of the water (m)")?;
+        }
+        if let Some(silt) = &loading.silt {
+            silt.check()?;
+        }
+        if let Some(ice) = &loading.ice {
+            finite(ice.force, "force of the ice (N/m)")?;
+            let crest = self.upstream_face.last().map_or(0.0, |p| p[1]);
+            if finite(ice.level, "level of the ice (m)")? > crest {
+                return Err(invalid(
+                    "Dam: the ice acts above the crest; lower its level.",
+                ));
+            }
+        }
+        if let Some(earthquake) = &loading.earthquake {
+            finite(earthquake.concrete, "seismic coefficient of the concrete")?;
+            if let Some(wave) = &earthquake.reservoir {
+                wave.check(loading.headwater.ok_or_else(|| {
+                    invalid(
+                        "Dam: give the level of the reservoir for its pressure in an earthquake.",
+                    )
+                })?)?;
+            }
+        }
+        self.drain_place(loading)?;
+        Ok(())
+    }
+
     /// Each action on the dam above the section: the weight, and then those present among
     /// headwater, tailwater, silt, ice, uplift without a crack, inertia and added pressure of the
     /// reservoir. What acts below the section is not counted.
@@ -229,13 +264,13 @@ impl Section {
     /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for unit weights that are not
     /// positive, ice above the crest, or uplift or reservoir data outside their range.
     pub fn actions(&self, loading: &Loading) -> EResult<Vec<Action>> {
-        let gamma = positive(loading.water_unit_weight, "unit weight of the water (N/m³)")?;
+        self.check(loading)?;
+        let gamma = loading.water_unit_weight;
         let mut weight = Gather::new(self, Cause::Weight);
         weight.force(self.centroid, 0.0, self.weight);
         let mut actions = vec![weight.finish()?];
         let water = |depth: Real| [gamma * depth, gamma * depth];
         if let Some(level) = loading.headwater {
-            finite(level, "level of the reservoir (m)")?;
             let mut g = Gather::new(self, Cause::Headwater);
             push(
                 &mut g,
@@ -248,7 +283,6 @@ impl Section {
             actions.push(g.finish()?);
         }
         if let Some(level) = loading.tailwater {
-            finite(level, "level of the tailwater (m)")?;
             let mut g = Gather::new(self, Cause::Tailwater);
             push(
                 &mut g,
@@ -261,7 +295,6 @@ impl Section {
             actions.push(g.finish()?);
         }
         if let Some(silt) = &loading.silt {
-            silt.check()?;
             let mut g = Gather::new(self, Cause::Silt);
             let solid = |depth: Real| [silt.horizontal * depth, silt.vertical * depth];
             push(
@@ -275,34 +308,20 @@ impl Section {
             actions.push(g.finish()?);
         }
         if let Some(ice) = &loading.ice {
-            finite(ice.force, "force of the ice (N/m)")?;
-            let crest = self.upstream_face.last().map_or(0.0, |p| p[1]);
-            if finite(ice.level, "level of the ice (m)")? > crest {
-                return Err(invalid(
-                    "Dam: the ice acts above the crest; lower its level.",
-                ));
-            }
             let mut g = Gather::new(self, Cause::Ice);
             if ice.level >= self.upstream[1] {
                 g.force([self.upstream[0], ice.level], ice.force, 0.0);
             }
             actions.push(g.finish()?);
         }
-        if let Some(uplift) = self.uplift(loading, 0.0)? {
+        if let Some(uplift) = self.uplift(loading, 0.0, Face::Upstream)? {
             actions.push(uplift);
         }
         if let Some(earthquake) = &loading.earthquake {
-            let k = finite(earthquake.concrete, "seismic coefficient of the concrete")?;
             let mut g = Gather::new(self, Cause::Inertia);
-            g.force(self.centroid, k * self.weight, 0.0);
+            g.force(self.centroid, earthquake.concrete * self.weight, 0.0);
             actions.push(g.finish()?);
-            if let Some(wave) = &earthquake.reservoir {
-                let level = loading.headwater.ok_or_else(|| {
-                    invalid(
-                        "Dam: give the level of the reservoir for its pressure in an earthquake.",
-                    )
-                })?;
-                wave.check(level)?;
+            if let (Some(wave), Some(level)) = (&earthquake.reservoir, loading.headwater) {
                 let mut g = Gather::new(self, Cause::Hydrodynamic);
                 let added = |depth: Real| [wave.pressure(gamma, level, depth); 2];
                 push(

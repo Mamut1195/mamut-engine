@@ -250,6 +250,9 @@ impl Wall {
             if edge != Edge::Free {
                 (lower[1], middle[1], over[1], load[1]) = ([0.0; 2], [1.0, 0.0], [0.0; 2], 0.0);
             }
+            if let Edge::Elastic { rotation } = edge {
+                middle[0][1] -= rotation;
+            }
             if edge == Edge::Fixed {
                 (lower[0], middle[0], over[0], load[0]) = ([0.0; 2], [0.0, 1.0], [0.0; 2], 0.0);
             }

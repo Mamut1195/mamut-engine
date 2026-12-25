@@ -9,8 +9,8 @@
 //! - [`Cells`] gives what loads each wall and floor of a rectangular tank, cell by cell.
 //! - [`flotation`] compares the weight with the water below.
 //! - [`Basin`] is the liquid of a tank fixed to the ground: [`housner`] and [`Potential`] give
-//!   its impulsive and convective masses, heights and pressures, and [`TwoMass`] the modes of an
-//!   elevated tank.
+//!   its impulsive and convective masses, heights and pressures, [`Liquid`] what they do together
+//!   under given accelerations, and [`TwoMass`] the modes of an elevated tank.
 //!
 //! ```
 //! use engine_hydro::tank::*;
@@ -40,7 +40,9 @@ mod cells;
 mod elevated;
 mod flotation;
 mod housner;
+mod peaks;
 mod potential;
+mod response;
 mod varying;
 mod wall;
 
@@ -49,6 +51,8 @@ pub use cells::{Cells, Filling, Neighbor, PanelLoad, Side};
 pub use elevated::{ElevatedMode, TwoMass};
 pub use flotation::{flotation, Flotation};
 pub use housner::{housner, housner_wave_height, Housner};
+pub use peaks::{pressure_at, Peak, WallPeaks};
 pub use potential::{Potential, SloshingMode};
+pub use response::{Liquid, LiquidForces, LiquidPressure, Motion, Rule};
 pub use varying::VaryingWall;
 pub use wall::{hydrostatic, Edge, Temperature, UniformWall, Wall, WallForces};

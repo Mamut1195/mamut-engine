@@ -186,3 +186,24 @@ fn hopper_ratios() {
     );
     assert!(mobilized_friction(limit + 0.01, 0.4, 0.5).unwrap() < 0.4);
 }
+
+#[test]
+fn worst_height_of_a_hopper() {
+    let tan = math::tan(0.45);
+    let filling = walker_filling(0.45, 0.3).unwrap();
+    let one = (1.0 + 1.0 / 2.0) / (1.0 + 0.3 / tan);
+    for ratio in [filling, 0.8, one, 2.4] {
+        for top_stress in [0.0, 20e3, 200e3] {
+            let h = Hopper {
+                top_stress,
+                ..hopper(HopperShape::Conical, ratio)
+            };
+            let found = h.at(h.worst_height(0.5).unwrap()).unwrap().vertical;
+            let search = (0..=5500)
+                .map(|i| h.at(0.5 + f64::from(i) * 1e-3).unwrap().vertical)
+                .fold(0.0, f64::max);
+            near(found / search, 1.0, 1e-6);
+            assert!(found >= search * (1.0 - 1e-12));
+        }
+    }
+}

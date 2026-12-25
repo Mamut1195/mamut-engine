@@ -1,6 +1,6 @@
-//! Crack that opens from the upstream face of a section without tensile strength.
+//! Crack that opens from a face of a section without tensile strength.
 use super::actions::{combine, Action, Cause, Loading, Total};
-use super::section::Section;
+use super::section::{Face, Section};
 use crate::finite;
 use engine_core::{EResult, Real};
 use engine_geo::footing::{Contact, Load, Plan, Pressure};
@@ -13,7 +13,9 @@ const ROUNDING: Real = 1e-12;
 /// Open part of a section.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Crack {
-    /// Length of the crack from the upstream end, m.
+    /// Face where it opens.
+    pub face: Face,
+    /// Length of the crack from that face, m.
     pub length: Real,
     /// Length in compression, m.
     pub compressed: Real,
@@ -22,7 +24,7 @@ pub struct Crack {
     pub uplift: Option<Action>,
     /// Factored sum with that uplift.
     pub total: Total,
-    /// Largest effective stress, at the downstream end, Pa.
+    /// Largest effective stress, at the other face, Pa.
     pub max_stress: Real,
 }
 
@@ -33,26 +35,34 @@ pub enum Cracking {
     Closed,
     /// The crack stops at this length.
     Open(Crack),
-    /// No length is in balance: the crack goes through and the dam turns over.
+    /// No length is in balance: the crack goes through and the dam turns over or floats.
     Through,
 }
 
 impl Section {
-    /// How far the section opens from upstream, with the effective stress in a straight line,
-    /// no tension, and the water of the crack as [`CrackWater`](super::CrackWater) says. The
-    /// crack grows from the face, so if several lengths are in balance the answer is the shortest.
+    /// How far the section opens from the face that is in tension, with the effective stress in a
+    /// straight line, no tension, and the water of the crack as
+    /// [`CrackWater`](super::CrackWater) says. The crack grows from the face, so if several
+    /// lengths are in balance the answer is the shortest.
     ///
-    /// The factors must be those of the whole check, as the crack depends on them.
+    /// `actions` are those of [`Section::actions`] with the same loading. The factors must be those
+    /// of the whole check, as the crack depends on them.
     ///
     /// # Errors
     /// Those of [`Section::actions`] and of [`combine`].
-    pub fn crack(&self, loading: &Loading, factor: impl Fn(Cause) -> Real) -> EResult<Cracking> {
-        let mut dry = self.actions(loading)?;
+    pub fn crack(
+        &self,
+        loading: &Loading,
+        actions: &[Action],
+        factor: impl Fn(Cause) -> Real,
+    ) -> EResult<Cracking> {
+        self.check(loading)?;
+        let mut dry = actions.to_vec();
         dry.retain(|a| a.cause != Cause::Uplift);
         let dry = combine(&dry, &factor)?;
         let length = self.length();
-        let state = |tip: Real| -> EResult<(Option<Action>, Total)> {
-            let uplift = self.uplift(loading, tip)?;
+        let state = |tip: Real, side: Face| -> EResult<(Option<Action>, Total)> {
+            let uplift = self.uplift(loading, tip, side)?;
             let mut total = dry;
             if let Some(u) = &uplift {
                 let water = combine(std::slice::from_ref(u), &factor)?;
@@ -63,35 +73,47 @@ impl Section {
             Ok((uplift, total))
         };
         // Crack that the forces ask for, minus the one that lets the water in, over the length.
-        let excess = |tip: Real| -> EResult<Real> {
-            let r = self.resultant(&state(tip)?.1)?;
-            let compressed = r.from_downstream.map_or(0.0, |a| 3.0 * a / length);
+        let excess = |tip: Real, side: Face| -> EResult<Real> {
+            let r = self.resultant(&state(tip, side)?.1)?;
+            let compressed = r.from_downstream.map_or(0.0, |a| {
+                let far = if side == Face::Upstream {
+                    a
+                } else {
+                    length - a
+                };
+                3.0 * far / length
+            });
             Ok(1.0 - compressed - tip)
         };
-        if excess(0.0)? <= ROUNDING {
-            return Ok(Cracking::Closed);
+        let mut side = Face::Upstream;
+        if excess(0.0, side)? <= ROUNDING {
+            side = Face::Downstream;
+            if excess(0.0, side)? <= ROUNDING {
+                return Ok(Cracking::Closed);
+            }
         }
         let mut low = 0.0;
         for i in 1..STEPS {
             let mut high = i as Real / STEPS as Real;
-            if excess(high)? > 0.0 {
+            if excess(high, side)? > 0.0 {
                 low = high;
                 continue;
             }
             // The drains can make a jump here; the bracket closes on it or on the root.
             for _ in 0..60 {
                 let middle = (low + high) / 2.0;
-                if excess(middle)? > 0.0 {
+                if excess(middle, side)? > 0.0 {
                     low = middle;
                 } else {
                     high = middle;
                 }
             }
-            let (uplift, total) = state(high)?;
+            let (uplift, total) = state(high, side)?;
             return Ok(match self.pressed(&total)? {
                 Some(pressure) => {
                     let compressed = pressure.contact_fraction * length;
                     Cracking::Open(Crack {
+                        face: side,
                         length: length - compressed,
                         compressed,
                         uplift,

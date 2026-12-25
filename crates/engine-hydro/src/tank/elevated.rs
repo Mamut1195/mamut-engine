@@ -79,4 +79,22 @@ impl TwoMass {
             force(self.convective_mass, mode.shape[1])?,
         ])
     }
+
+    /// Shear, N, and moment, N·m, at the base of the support in a mode, with the heights of the
+    /// lower and the convective mass above it, m.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite.
+    pub fn base(
+        &self,
+        mode: &ElevatedMode,
+        acceleration: Real,
+        heights: [Real; 2],
+    ) -> EResult<[Real; 2]> {
+        let [lower, slow] = self.forces(mode, acceleration)?;
+        Ok([
+            finite(lower + slow, "shear (N)")?,
+            finite(lower * heights[0] + slow * heights[1], "moment (N·m)")?,
+        ])
+    }
 }
