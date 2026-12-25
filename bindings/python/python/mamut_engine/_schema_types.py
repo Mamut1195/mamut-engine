@@ -2755,11 +2755,11 @@ class InputTank_fillingRequired(TypedDict):
     id: str
 
 class InputTank_filling(InputTank_fillingRequired, total=False):
-    """Which cells hold liquid: a pattern with the depth of the full ones, m, or depths, one per
+    """Which cells hold liquid: an arrangement with the depth of the full ones, m, or depths, one per
     cell, first along x. alternate fills them as the squares of a chessboard, the first cell too,
     and alternate_other the rest. outside says whether the pressure outside acts; it is needed if
     the tank has one."""
-    pattern: Literal['full', 'empty', 'alternate', 'alternate_other']
+    arrangement: Literal['full', 'empty', 'alternate', 'alternate_other']
     depth: float
     depths: list[float]
     outside: bool

@@ -1269,7 +1269,7 @@ const TANK_WALL: &[Field] = &[
 
 const TANK_FILLING: &[Field] = &[
     need("id", Text),
-    may("pattern", Text),
+    may("arrangement", Text),
     may("depth", Number),
     may("depths", Numbers),
     may("outside", Flag),

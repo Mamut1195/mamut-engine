@@ -147,7 +147,7 @@ pub(crate) struct Cells {
     pub fillings: Vec<Object<Filling>>,
 }
 
-string_enum!(Pattern {
+string_enum!(Arrangement {
     Full => "full", Empty => "empty", Alternate => "alternate", AlternateOther => "alternate_other",
 });
 
@@ -158,7 +158,7 @@ pub(crate) struct Filling {
     pub id: String,
     /// With `depth`, or else `depths`.
     #[serde(default, deserialize_with = "optional")]
-    pattern: Option<Pattern>,
+    arrangement: Option<Arrangement>,
     /// Of the liquid in the full cells, m.
     #[serde(default, deserialize_with = "optional")]
     depth: Option<f64>,
@@ -567,18 +567,18 @@ impl Cells {
 impl Filling {
     /// Of the liquid in each cell, m.
     pub fn depths(&self, cells: &tank::Cells) -> EResult<Vec<f64>> {
-        let pattern =
-            match (self.pattern, &self.depths[..], self.depth) {
+        let filling =
+            match (self.arrangement, &self.depths[..], self.depth) {
                 (None, [_, ..], None) => return Ok(self.depths.clone()),
-                (Some(Pattern::Empty), [], None) => tank::Filling::Empty,
-                (Some(Pattern::Full), [], Some(_)) => tank::Filling::Full,
-                (Some(Pattern::Alternate), [], Some(_)) => tank::Filling::Alternate,
-                (Some(Pattern::AlternateOther), [], Some(_)) => tank::Filling::AlternateOther,
+                (Some(Arrangement::Empty), [], None) => tank::Filling::Empty,
+                (Some(Arrangement::Full), [], Some(_)) => tank::Filling::Full,
+                (Some(Arrangement::Alternate), [], Some(_)) => tank::Filling::Alternate,
+                (Some(Arrangement::AlternateOther), [], Some(_)) => tank::Filling::AlternateOther,
                 _ => return Err(invalid(
-                    "it needs `pattern` with `depth`, only `pattern` if it is empty, or `depths`.",
+                    "it needs `arrangement` with `depth`, only `arrangement` if it is empty, or `depths`.",
                 )),
             };
-        Ok(cells.depths(pattern, self.depth.unwrap_or(0.0)))
+        Ok(cells.depths(filling, self.depth.unwrap_or(0.0)))
     }
 }
 

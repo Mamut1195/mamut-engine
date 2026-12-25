@@ -202,24 +202,24 @@
             "fillings": [
               {
                 "id": "full",
-                "pattern": "full",
+                "arrangement": "full",
                 "depth": 3.6,
                 "outside": false
               },
               {
                 "id": "empty",
-                "pattern": "empty",
+                "arrangement": "empty",
                 "outside": true
               },
               {
                 "id": "chess",
-                "pattern": "alternate",
+                "arrangement": "alternate",
                 "depth": 3.6,
                 "outside": true
               },
               {
                 "id": "other",
-                "pattern": "alternate_other",
+                "arrangement": "alternate_other",
                 "depth": 3.6,
                 "outside": true
               },

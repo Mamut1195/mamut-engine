@@ -119,8 +119,8 @@ fn cells_and_flotation() {
     let options = json!({
         "cells": [{"id": "C", "along_x": [4, 5], "along_y": [3], "height": 4, "unit_weight": WATER,
             "outside": [{"top": 0, "bottom": 4, "at_top": 0, "at_bottom": 20e3}],
-            "fillings": [{"id": "first", "pattern": "alternate", "depth": 3, "outside": false},
-                {"id": "second", "pattern": "alternate_other", "depth": 2, "outside": true}]}],
+            "fillings": [{"id": "first", "arrangement": "alternate", "depth": 3, "outside": false},
+                {"id": "second", "arrangement": "alternate_other", "depth": 2, "outside": true}]}],
         "flotation": [{"id": "F", "area": 50, "water_unit_weight": WATER, "resistance_factor": 0.9,
             "states": [{"id": "low", "weight": 1e6, "head": 1}, {"id": "high", "weight": 1.2e6, "head": 1.8}]}]});
     let found = solve("tanks", &options);
@@ -467,10 +467,10 @@ fn errors_name_the_object_and_the_field() {
             "wall reservoir: no case has the load sun",
         ),
         (
-            "/cells/0/fillings/0/pattern",
+            "/cells/0/fillings/0/arrangement",
             json!("empty"),
             shape,
-            "cells plant: filling full: it needs `pattern` with `depth`",
+            "cells plant: filling full: it needs `arrangement` with `depth`",
         ),
         (
             "/flotation/0/states/0/weight",

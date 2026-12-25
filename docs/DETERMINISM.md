@@ -476,6 +476,9 @@ MAM-1055, 2026-12-25: `combined-foundations` is added. `retaining-walls` is also
 The other 38 hashes remain identical.
 Same versions and checks as MAM-67, now with 40 cases.
 
+MAM-1055, 2026-12-25: `connections`, `cable-network`, `power-lines`, `tanks`, `silos`, `gravity-dams`, `masonry`, `steel-members`, `steel-design`, `slopes`, `liquefaction`, `sheet-walls`, `site-response`, `piles`, `time-forces`, `harmonic`, `random-vibration`, `moving-loads`, `footfall`, `shell-triangles`, `shell-raft`, `shell-sections` are added. The other 40 hashes
+remain identical. Same versions and checks as MAM-67, now with 62 cases.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -517,6 +520,28 @@ native/wasm and debug/release:
 | foundations | `99d2ac02d115588a132e8460fc69c070e62f3a38f2f258e6b2ea4cf73bbd8c3f` |
 | combined-foundations | `ee3c9267a11dbcdc315a9249f47bf18035ed1082bb427d5f03e9ab88990383a7` |
 | retaining-walls | `dfcecf0a1df77c9e04c2d5707d67b3419b723035145039e5ceb94efb4fe943ca` |
+| connections | `1e5fac867454a4fec29be85eea63d308abd770e42b169632817b0643b508877d` |
+| cable-network | `63ece8405a67d8f87fc010ae0e8741dfe836a27883cc0836743bfdc6ab5e515a` |
+| power-lines | `37eb4ba16b41e6b47e12ab93ee554c5814918d70633e239f60ebae4507a73ec6` |
+| tanks | `df4f3bd7a48161236dc60a07118c1e6a6e765475e612293957d70be6e73ebc30` |
+| silos | `226d30964a0a6c648c17bd2908beb182245e482405b1a15a93ae44e76930bb91` |
+| gravity-dams | `82a3af72d16150e3544079d0ded5833bfaa54513b88392202365e16ebefa8d12` |
+| masonry | `ccf7ace31902ec6087fd74c3e78331042943e314dc121add7762d57ce2760f8d` |
+| steel-members | `555da3100114bedf85f84f5bbcac145759ee334528eefb1060dd41cabea81a36` |
+| steel-design | `0ed0f2489bbf6b5cd4343fcad2295e484f27f624511b8a588535e993bc9ef078` |
+| slopes | `464f25cc8f0583f3c452ea2f988f7b9f9189c9f05bd0c0a82eaf9e9645035adc` |
+| liquefaction | `2f462f6f0e4a11c8768c53af93f999a5007fba966bc52b243a669bac0c2c8c68` |
+| sheet-walls | `3074195e36f7dbb20c79711dfb2c3ca87a1788ab3505961a6cd1e54997941839` |
+| site-response | `b38a5d5b807c1f45b97087488d5e2990137a2403a03e709b41d3d0b486c7f435` |
+| piles | `67e18366226545ae544de08b23fea4653e55ba21c0eda633bfd49dc7cb268a6c` |
+| time-forces | `4481a8c2b03d17195f4b7a2930d5dbf8c6fbc3a3b8fde0174910bd1b5e6ed9fe` |
+| harmonic | `3354dbc82ee33f3b3165af4c3c6396388707b80b539676e6127098956d8ac9f9` |
+| random-vibration | `bffaa50394decfcfacaba90b6982ea973aa474c4d6391f3d137869bb34c52f99` |
+| moving-loads | `af1179a280e90fad6747831ad8c1039b9cda219fbcc4d4cce01f6598077e6847` |
+| footfall | `38472b5c42202c47e4f1f1db2f975afee8c54144dab857653e4987053a550c34` |
+| shell-triangles | `0ba6a9e231515275e251c030992e45e3e9dbe311a55082bc6a9732e21d0b0d8f` |
+| shell-raft | `34f6c0fecd3140294b96c9313580411a4150542f404c8a15148c11b197f9bc0b` |
+| shell-sections | `08db72e84daca5ebe6f58ae819c43ee2aaf72d01c3143d9e26caf915f69578bd` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |
