@@ -176,9 +176,12 @@ experimental y devuelve `Results`.
   las clases de sus resultados.
 - **Unidades.** Con `units`, los números de entrada y los de los resultados van en ese sistema. La
   unidad de cada campo sale del esquema (`"unit"`). Los textos de los errores, `to_dict()` y
-  `to_json()` siguen en SI.
+  `to_json()` siguen en SI. En `solids`, los datos y resultados de calor, que llevan W o J, son
+  iguales en todos los sistemas.
 - **`Structure.run` no convierte la entrada**: lee las opciones en SI con cualquier `units`, y solo
   convierte los resultados. Si le pasa uno de estos métodos con otro sistema, lanza un `UnitsWarning`.
+  Lo mismo pasa con `Structure.concrete_design`, `steel_design` y `foundations`, y con las opciones
+  de `raft` en `Structure.run`; `Structure.raft(...)` sí convierte.
 - **Errores.** Los da el motor, con el objeto que falla y lo que hay que cambiar.
 
 | Módulo | Método | Dónde leer los resultados |

@@ -723,46 +723,62 @@ class Structure:
     def concrete_design(self, design: InputConcrete_design) -> None:
         """Compara secciones de hormigón armado con las fuerzas de los análisis que siguen.
 
-        design es el concrete_design del esquema engine-input/1, en SI: materiales, secciones y
-        las barras que las llevan, con los casos y combinaciones que las cargan. Reemplaza al
-        anterior. Results.concrete_members da el peor punto de cada barra;
+        design es el concrete_design del esquema engine-input/1, en SI aunque units sea otro, y
+        entonces avisa: materiales, secciones y las barras que las llevan, con los casos y
+        combinaciones que las cargan. Reemplaza al anterior. Results.concrete_members da el peor
+        punto de cada barra;
         concrete_walls, concrete_strips, concrete_trusses, concrete_slabs, concrete_footings y
         concrete_straps, el de muros, bandas, celosías, losas, zapatas y vigas de enlace. modal,
         buckling, random_vibration y footfall no dan fuerzas que actúen juntas y lo omiten.
         Requiere allow_experimental."""
+        self._reads_si("concrete_design")
         self._concrete_design = deepcopy(cast("dict[str, Any]", design))
 
     def steel_design(self, design: InputSteel_design) -> None:
         """Compara barras de acero con las fuerzas de los análisis que siguen.
 
-        design es el steel_design del esquema engine-input/1, en SI: perfiles, aceros, reglas y
-        las barras que los llevan, con los casos y combinaciones que las cargan. Reemplaza al
-        anterior. Results.steel_members da el peor punto de cada barra con su causa. modal y
+        design es el steel_design del esquema engine-input/1, en SI aunque units sea otro, y
+        entonces avisa: perfiles, aceros, reglas y las barras que los llevan, con los casos y
+        combinaciones que las cargan. Reemplaza al anterior. Results.steel_members da el peor punto de cada barra con su causa. modal y
         buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
+        self._reads_si("steel_design")
         self._steel_design = deepcopy(cast("dict[str, Any]", design))
 
     def foundations(self, foundations: InputFoundations) -> None:
         """Compara zapatas rígidas bajo apoyos con su suelo en los análisis que siguen.
 
-        foundations es el del esquema engine-input/1, en SI: zapatas, con una columna o
-        varias, vigas de enlace, suelos, factores, capas para el asiento, arranque y resortes de la
-        base, y grupos de pilotes en piles, que salen en Results.pile_groups. Reemplaza al anterior. Results.footings da el peor caso de cada
+        foundations es el del esquema engine-input/1, en SI aunque units sea otro, y entonces
+        avisa: zapatas, con una columna o varias, vigas de enlace, suelos, factores, capas para el
+        asiento, arranque y resortes de la base, y grupos de pilotes en piles, que salen en
+        Results.pile_groups. Reemplaza al anterior. Results.footings da el peor caso de cada
         comprobación; footings en concrete_design les da las barras. modal y buckling no dan
         reacciones y lo omiten. Requiere allow_experimental."""
+        self._reads_si("foundations")
         self._foundations = deepcopy(cast("dict[str, Any]", foundations))
+
+    def _reads_si(self, name: str, converts: str = "") -> None:
+        """Avisa en la línea de quien llama de que name no usa las unidades de la estructura."""
+        if self.units != "SI":
+            warnings.warn(f"{name} lee aquí sus números en SI, aunque la estructura use "
+                          f"{self.units}{converts}", UnitsWarning, stacklevel=3)
 
     def run(self, analysis: Mapping[str, Any], *,
             cancel: CancelToken | None = None) -> Results:
         """Ejecuta una entrada de analyses con las opciones del esquema engine-input/1, en SI.
 
         Los demás métodos son atajos de este. units solo cambia los resultados: las opciones van
-        en SI con cualquier sistema. Un método sin estructura, como piles, avisa si no es SI;
-        mamut_engine.piles.run y las de las demás áreas sí convierten lo que reciben."""
+        en SI con cualquier sistema. raft y un método sin estructura, como piles, avisan si no es
+        SI: raft(...), y mamut_engine.piles.run y las de las demás áreas sí convierten lo que
+        reciben."""
         method = analysis.get("method")
-        if self.units != "SI" and method in MODULES:
-            warnings.warn(f"{method} lee aquí sus opciones en SI, aunque la estructura use "
-                          f"{self.units}; mamut_engine.{MODULES[method]}.run las convierte",
-                          UnitsWarning, stacklevel=2)
+        if method in MODULES:
+            self._reads_si(method, f"; mamut_engine.{MODULES[method]}.run los convierte")
+        elif method == "raft":
+            self._reads_si(method, "; Structure.raft los convierte")
+        return self._run(analysis, cancel)
+
+    def _run(self, analysis: Mapping[str, Any], cancel: CancelToken | None = None) -> Results:
+        """run para un atajo que ya convirtió sus opciones a SI."""
         results = _execute_own(cast(ModelDocument, self._document(analysis)), cancel)
         for diagnostic in results._data["diagnostics"]:
             if diagnostic["code"] in _SCALE_WARNINGS:
@@ -1223,7 +1239,7 @@ class Structure:
                     if isinstance(consolidation, Mapping) else
                     {"volume_compressibility": float(consolidation) / self._si(1.0, "stress")})
             ground.append(layer)
-        return self.run({"method": "raft", "options": {
+        return self._run({"method": "raft", "options": {
             "shells": _ids(shells), "layers": ground,
             "overburden": self._si(overburden, "stress"),
             "friction": self._si(friction, "unit_weight")}})

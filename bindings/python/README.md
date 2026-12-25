@@ -229,7 +229,8 @@ found.steel_profiles[0].area  # 5382.5 mm²
 La [guía](docs/GUIA_USUARIO.md#áreas-sin-estructura) tiene un ejemplo de cada una. Con `units`
 convierten la entrada y los resultados, según la unidad que el esquema da a cada campo.
 `Structure.run`, en cambio, lee siempre sus opciones en SI, y avisa con un `UnitsWarning` si le
-pasa uno de estos métodos en otro sistema.
+pasa uno de estos métodos, o `raft`, en otro sistema. `Structure.concrete_design`, `steel_design` y
+`foundations` también leen SI y avisan.
 
 Usan los paquetes de Rust del motor, sin física en Python. Las matrices salen como listas
 de filas; `numpy.array` las convierte.

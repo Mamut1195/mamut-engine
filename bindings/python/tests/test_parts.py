@@ -520,6 +520,26 @@ class AreasTest(unittest.TestCase):
             s.allow_experimental()
             s.run(options)
 
+    def test_structure_says_what_it_reads_in_si(self):
+        calls = {
+            "concrete_design": lambda s: s.concrete_design({"concretes": [], "steels": []}),
+            "steel_design": lambda s: s.steel_design({"members": []}),
+            "foundations": lambda s: s.foundations({"footings": []}),
+            "raft": lambda s: self.assertRaises(engine.InvalidInputError, s.run,
+                                                {"method": "raft", "options": {}})}
+        for name, call in calls.items():
+            with self.subTest(name=name):
+                with self.assertWarns(engine.UnitsWarning) as warned:
+                    call(engine.Structure(units="kN-m"))
+                self.assertIn(f"{name} lee aquí sus números en SI", str(warned.warning))
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    call(engine.Structure())
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # Structure.raft sí convierte lo que recibe.
+            self.assertRaises(engine.InvalidInputError,
+                              engine.Structure(units="kN-m").raft, [1], [(1, 1e4, 0.3, 18)])
+
     def test_examples_of_the_guide(self):
         guide = (REPOSITORY / "bindings/python/docs/GUIA_USUARIO.md").read_text()
         section = guide.split("## Áreas sin estructura")[1].split("\n## ")[0]
