@@ -1335,7 +1335,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         assert_eq!(back["analyses"], source["analyses"], "{name}");
         assert_eq!(back["options"], source["options"], "{name}");
         for list in ["shells", "shell_beds", "shell_materials", "shell_sections"] {
-            let [back, source] = [&back, &source].map(|d| decimals(&d|d| with_floats(&d["model"][list]));
+            let [back, source] = [&back, &source].map(|d| with_floats(&d["model"][list]));
             assert_eq!(back, source, "{name}");
         }
         for (index, case) in source["cases"].as_array().into_iter().flatten().enumerate() {
@@ -1346,19 +1346,6 @@ fn published_analysis_fixtures_keep_their_branch() {
         assert_eq!(back["foundations"], source["foundations"], "{name}");
         assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
         assert_eq!(back["steel_design"], source["steel_design"], "{name}");
-    }
-}
-
-/// The same value with every number as `f64`: TOML writes the `1.0` of an axis as `1`.
-fn decimals(value: &Json) -> Json {
-    match value {
-        Json::Number(number) => number.as_f64().into(),
-        Json::Array(values) => values.iter().map(decimals).collect(),
-        Json::Object(fields) => fields
-            .iter()
-            .map(|(key, value)| (key.clone(), decimals(value)))
-            .collect(),
-        other => other.clone(),
     }
 }
 
