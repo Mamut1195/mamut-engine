@@ -358,6 +358,11 @@ class InputMember(InputMemberRequired, total=False):
     offset_i: InputVector3
     # Rigid arm at the second node, from the node to the end of the deformable part, m.
     offset_j: InputVector3
+    # Id in hinges: plastic hinge at the start of the deformable part. frame3d.euler_elastic and
+    # frame3d.fiber only, in nonlinearStatic and pushover, and not beside a release at the same end.
+    hinge_i: str
+    # The same at its end.
+    hinge_j: str
 
 class InputParameter(TypedDict):
     name: str
@@ -369,6 +374,30 @@ class InputSectionRequired(TypedDict):
 
 class InputSection(InputSectionRequired, total=False):
     fibers: InputFibers
+
+class InputHinge(TypedDict):
+    """Plastic hinge without length at the end of a spatial member. It does not turn until the
+    moments reach the surface (|My|/cy)^exponent + (|Mz|/cz)^exponent = 1, with the capacities of
+    its axial force; exponent exceeds 1, and 2 is an ellipse. curve_y and curve_z have [plastic
+    rotation, part of the capacity] from rotation 0, in rad, for bending about local y and z:
+    straight between points, and the last part holds beyond them. repeated is the part of the
+    rotation inside the greatest one reached that also moves along the curve: 0 follows the
+    envelope and 1 counts every cycle in full. The axial force moves the surface, but there is no
+    plastic elongation."""
+    id: str
+    capacity: list[InputHinge_capacity]
+    exponent: float
+    curve_y: list[list[float]]
+    curve_z: list[list[float]]
+    repeated: float
+
+class InputHinge_capacity(TypedDict):
+    """Moments resisted with one axial force, N, positive in tension: magnitudes of the negative and
+    the positive one about local y and z, N·m, with the signs of the stations. The points go in
+    increasing order of axial; straight between them, and constant beyond the first and the last."""
+    axial: float
+    about_y: list[float]
+    about_z: list[float]
 
 class InputFibers(TypedDict, total=False):
     """Section of frame2d.fiber or frame3d.fiber, with at least one area or bar and at most 1000
@@ -642,6 +671,7 @@ class InputModel(InputModelRequired, total=False):
     shell_beds: list[InputShell_bed]
     shell_materials: list[InputShell_material]
     shell_sections: list[InputShell_section]
+    hinges: list[InputHinge]
     stories: list[InputStory]
     groups: list[InputGroup]
     strips: list[InputStrip]
@@ -5825,6 +5855,7 @@ class ResultMemberRequired(TypedDict):
 
 class ResultMember(ResultMemberRequired, total=False):
     sections: list[ResultSection_state]
+    hinges: list[ResultHinge_state]
 
 class ResultCaseRequired(TypedDict):
     case: str
@@ -6446,6 +6477,17 @@ class ResultSection_state(ResultSection_stateRequired, total=False):
     law."""
     curvature_y: float
     moment_y: float
+
+class ResultHinge_state(TypedDict):
+    """Plastic hinge of a member at x/L 0 or 1: plastic rotation and moment about local [y, z], rad
+    and N·m, rotation consumed from its curves, axial force, N, and usage, the moments over what
+    it resists now with that axial force: 1 while it turns."""
+    position: float
+    plastic_rotation: list[float]
+    traveled: float
+    axial_force: float
+    moment: list[float]
+    usage: float
 
 class ResultPushover_step(TypedDict):
     displacement: float

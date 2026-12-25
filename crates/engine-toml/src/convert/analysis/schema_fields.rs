@@ -3359,3 +3359,18 @@ pub(super) const FIBERS: &[Field] = &[
     may("torsion", Number),
     may("density", Number),
 ];
+
+const HINGE_CAPACITY: &[Field] = &[
+    need("axial", Number),
+    need("about_y", Numbers),
+    need("about_z", Numbers),
+];
+
+pub(super) const HINGE: &[Field] = &[
+    need("id", Text),
+    need("capacity", Tables(HINGE_CAPACITY)),
+    need("exponent", Number),
+    need("curve_y", Pairs),
+    need("curve_z", Pairs),
+    need("repeated", Number),
+];

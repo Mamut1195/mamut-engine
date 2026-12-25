@@ -1,4 +1,5 @@
-//! Spatial bars that start from equilibrium: `frame3d.fiber` and `frame3d.hinged`.
+//! Spatial bars that start from equilibrium: `frame3d.fiber`, and `frame3d.euler_elastic` with
+//! second order or plastic hinges.
 //!
 //! The end actions and the span loads give N, My, and Mz at every section, and the strains of
 //! seven Lobatto sections follow from them, so one bar per beam or column is enough: no shape
@@ -256,8 +257,7 @@ impl PlasticFrame3D {
         Ok(bar)
     }
 
-    /// Same bar with a plastic hinge at each end that has one, `frame3d.hinged`. Hinges with
-    /// fibers keep the fibers between them. ENG-E-0010 at an end already released.
+    /// Same bar with a plastic hinge at each end that has one. Hinges with fibers keep the fibers between them. ENG-E-0010 at an end already released.
     pub fn with_hinges(mut self, hinges: [Option<Arc<InteractionHinge>>; 2]) -> EResult<Self> {
         for (end, hinge) in self.ends.iter_mut().zip(hinges) {
             if let Some(hinge) = hinge {
@@ -269,7 +269,6 @@ impl PlasticFrame3D {
                 *end = End::Hinge(hinge);
             }
         }
-        self.kind = "frame3d.hinged";
         self.join()?;
         Ok(self)
     }

@@ -182,6 +182,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | spectrumOptions | [analysis] | R | Se aplana options; seis campos obligatorios; combinations y mass_source opcionales. Conserva orden de direcciones y espectros. |
 | spectrum_combination | [[analysis.combinations]] | D | id, spectrum_factor y static_loads obligatorios. static_loads, en [[analysis.combinations.static_loads]] con case y factor, tiene al menos uno. No son las [[combinations]] del modelo. |
 | newton_options | [analysis], nonlinearStatic | R | Se aplana options; cinco campos obligatorios; criterios adicionales conservan sus escalas positivas. Sin combinaciones ni diafragmas. |
+| hinges[] | [[hinges]] | R | Mismos campos que en JSON; la capacidad va en [[hinges.capacity]]. La barra las nombra con hinge_i y hinge_j. |
 | fibers | [[sections.<nombre>.patches]], [[...polygons]], [[...circles]] y [[...bars]] | R | Las listas forman fibers, con crushing_length, torsion y density en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" o "frame3d.fiber" y law = "". |
 | pushover_options | [analysis], pushover | R | Se aplana options; ocho campos obligatorios. gravity, [[analysis.gravity]], puede omitirse y produce []. Sin combinaciones ni diafragmas. |
 | p_delta_combinations_options | [analysis], pDeltaCombinations | R | Se aplana options; tolerance y max_iterations obligatorios y member_parts opcional. |

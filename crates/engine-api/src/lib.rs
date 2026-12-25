@@ -24,6 +24,7 @@ mod extensions;
 mod fibers;
 mod foundations;
 mod geo_input;
+mod hinges;
 /// Embedded translations shared by all public wrappers.
 pub mod i18n;
 mod input;
@@ -87,16 +88,16 @@ pub use results::{
     Footing, FootingBearing, FootingBending, FootingCheck, FootingContact, FootingCrack,
     FootingDistortion, FootingFlexibility, FootingPressure, FootingPullout, FootingPunching,
     FootingSettlement, FootingShear, FootingSpring, FootingSprings, FootingStress, Force,
-    GroupConcrete, GroupResults, HistoryPeak, InfiniteSlope, JointShear, JointStrength, LineSag,
-    LineSection, LineSpan, LineState, LineSwing, LineTension, LineTower, LiquefactionLayer,
-    LiquefactionLowest, LiquefactionProfile, LiquefactionResult, MasonryArch, MasonryBuilding,
-    MasonryBuildingPier, MasonryBuildingWall, MasonryCurvePoint, MasonryEndForces, MasonryFacade,
-    MasonryGoverning, MasonryInfill, MasonryInfillFrame, MasonryMechanism, MasonryModes,
-    MasonryPanel, MasonryPerforatedWall, MasonryPiece, MasonryPier, MasonryPierDemand,
-    MasonryPierForces, MasonryPierSize, MasonryResults, MasonrySlenderDemand, MasonrySlenderState,
-    MasonrySlenderWall, MasonryStory, MasonryStoryCase, MasonryStrutModes, MasonryWallDemand,
-    MasonryWallForces, MasonryWorst, MemberHistory, MemberResults, MemberShape, Mode, NodeHistory,
-    NodeResults, Participation, Pile, PileAxialStation, PileBending, PileBlock,
+    GroupConcrete, GroupResults, HingeState, HistoryPeak, InfiniteSlope, JointShear, JointStrength,
+    LineSag, LineSection, LineSpan, LineState, LineSwing, LineTension, LineTower,
+    LiquefactionLayer, LiquefactionLowest, LiquefactionProfile, LiquefactionResult, MasonryArch,
+    MasonryBuilding, MasonryBuildingPier, MasonryBuildingWall, MasonryCurvePoint, MasonryEndForces,
+    MasonryFacade, MasonryGoverning, MasonryInfill, MasonryInfillFrame, MasonryMechanism,
+    MasonryModes, MasonryPanel, MasonryPerforatedWall, MasonryPiece, MasonryPier,
+    MasonryPierDemand, MasonryPierForces, MasonryPierSize, MasonryResults, MasonrySlenderDemand,
+    MasonrySlenderState, MasonrySlenderWall, MasonryStory, MasonryStoryCase, MasonryStrutModes,
+    MasonryWallDemand, MasonryWallForces, MasonryWorst, MemberHistory, MemberResults, MemberShape,
+    Mode, NodeHistory, NodeResults, Participation, Pile, PileAxialStation, PileBending, PileBlock,
     PileBlockSettlement, PileBroms, PileCapacity, PileConcrete, PileCurvePoint, PileDrag,
     PileExtremes, PileForce, PileFriction, PileGroup, PileGroupLoad, PileGroupState, PileLateral,
     PileMoment, PileNeutralPlane, PileSettlement, PileStation, PileTransfer, PileUse, PowerLine,
@@ -141,12 +142,13 @@ pub use engine_loads::seismic::TorsionAmplification;
 pub use structure::{
     Consolidation, Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration,
     Directions, Excitation, FiberArea, FiberBar, FiberPatch, FootfallOptions, GroundLayer,
-    GroundMotion, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion,
-    LocalDamping, MemberOptions, Modes, MovingLoadsOptions, PartDamping, PushoverOptions,
-    RaftOptions, RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh, RibbedSection,
-    SeismicLoad, SeismicShear, ShellBed, ShellDeck, ShellLayer, ShellMaterial, ShellRibs,
-    SpatialFiberBar, Spectrum, SpectrumCombination, SpectrumOptions, StepHarmonic, StepImpulse,
-    StepRule, StiffnessSection, Strip, Structure, TimeForce, TimeHistoryOptions, Train, Walk,
+    GroundMotion, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, Hinge, HingePoint,
+    InitialMotion, LocalDamping, MemberOptions, Modes, MovingLoadsOptions, PartDamping,
+    PushoverOptions, RaftOptions, RandomCorrelation, RandomSource, RandomVibrationOptions,
+    Rayleigh, RibbedSection, SeismicLoad, SeismicShear, ShellBed, ShellDeck, ShellLayer,
+    ShellMaterial, ShellRibs, SpatialFiberBar, Spectrum, SpectrumCombination, SpectrumOptions,
+    StepHarmonic, StepImpulse, StepRule, StiffnessSection, Strip, Structure, TimeForce,
+    TimeHistoryOptions, Train, Walk,
 };
 
 use engine_core::{EntityRef, Severity};

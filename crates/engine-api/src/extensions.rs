@@ -89,6 +89,8 @@ pub(crate) struct Beam {
     pub springs: [EndSprings; 2],
     /// Global vectors from each node to the end of the deformable part, m.
     pub offsets: [[f64; 3]; 2],
+    /// Ids of the plastic hinges at both ends.
+    pub hinges: [Option<String>; 2],
 }
 
 pub(crate) struct Law {
@@ -564,6 +566,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         })?;
     }
     crate::shells::validate(e, &mut ids)?;
+    crate::hinges::validate(e, nonlinear)?;
     crate::stories::validate(e)?;
     crate::strips::build(e)?;
     crate::run::seismic::validate(e)?;

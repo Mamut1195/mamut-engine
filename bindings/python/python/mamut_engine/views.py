@@ -17,7 +17,7 @@ from .types import (
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
-    ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
+    ResultHinge_state, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
     ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
     ResultCrossing_extreme, ResultFootfall_motion, ResultFootfall_node, ResultFootfall_result,
@@ -146,6 +146,44 @@ class NodeResults(_View[ResultNode]):
         return self.data["displacements"][5]
 
 
+class HingeState(_View[ResultHinge_state]):
+    """Estado de una rótula plástica en un extremo de una barra."""
+
+    __slots__ = ()
+
+    @property
+    def position(self) -> float:
+        """x/L desde el primer nudo: 0 o 1."""
+        return self.data["position"]
+
+    @property
+    def plastic_rotation(self) -> tuple[float, float]:
+        """Rotación plástica según (y, z) locales, rad."""
+        y, z = self.data["plastic_rotation"]
+        return y, z
+
+    @property
+    def traveled(self) -> float:
+        """Rotación gastada de sus curvas, rad."""
+        return self.data["traveled"]
+
+    @property
+    def axial_force(self) -> float:
+        """Axil, positivo en tracción."""
+        return self._value(self.data["axial_force"], "force")
+
+    @property
+    def moment(self) -> tuple[float, float]:
+        """Momento según (y, z) locales, con los signos de stations."""
+        y, z = self.data["moment"]
+        return self._value(y, "moment"), self._value(z, "moment")
+
+    @property
+    def usage(self) -> float:
+        """Momentos sobre lo que resiste ahora con su axil: 1 mientras gira."""
+        return self.data["usage"]
+
+
 class FiberState(_View[ResultSection_state]):
     """Estado de una sección calculada de una barra de fibras; tracción positiva."""
 
@@ -254,6 +292,11 @@ class MemberResults(_Bar[ResultMember]):
     def sections(self) -> list[FiberState]:
         """Las siete secciones calculadas de una barra de fibras; vacía en las demás."""
         return [FiberState(s, self._scale) for s in self.data.get("sections", [])]
+
+    @property
+    def hinges(self) -> list[HingeState]:
+        """Sus rótulas plásticas, desde el primer extremo; vacía sin ellas."""
+        return [HingeState(h, self._scale) for h in self.data.get("hinges", [])]
 
     def range(self, force: Force) -> tuple[float, float]:
         """Mínimo y máximo de "N", "Vy", "Vz", "T", "My" o "Mz" a lo largo de la barra."""

@@ -729,6 +729,28 @@ results add `curvature_y` and `moment_y`, about local y. Without `crushing_lengt
 the lesser depth of the section. Measurements are in [ENG-ELM-016](../provenance/ENG-ELM-016.md).
 Example: [column with an L section](../crates/engine-api/fixtures/input/valid/pushover-space.json).
 
+A spatial member, elastic or of fibers, can instead gather its damage in plastic hinges at its
+ends. `hinge_i` and `hinge_j` of the member name one of `model.hinges`:
+
+```json
+{"id": "column", "exponent": 2, "repeated": 0.2,
+ "capacity": [{"axial": -3e6, "about_y": [1e4, 1e4], "about_z": [5e3, 5e3]},
+              {"axial": 0, "about_y": [3.8e5, 3.8e5], "about_z": [1.8e5, 1.8e5]}],
+ "curve_y": [[0, 1], [0.02, 1.1], [0.05, 0.6]], "curve_z": [[0, 1], [0.02, 1.1], [0.05, 0.6]]}
+```
+
+`capacity` has, for each axial force, the magnitudes of the negative and the positive moment
+about local y and z. Both moments together stay inside
+`(|My|/cy)^exponent + (|Mz|/cz)^exponent = ratio^exponent`, and `curve_y` and `curve_z` give that
+ratio against the plastic rotation, in rad: hardening, softening, and what is left. The engine
+carries no values: take them from tests or from the code you use. `repeated`, from 0 to 1, is the
+part of the rotation of repeated cycles that also spends the curve. The hinge has no flexibility
+of its own before it yields. Results have `hinges` in each member, with their plastic rotation,
+moments, and `usage`, 1 while the hinge turns. The axial force moves the surface but causes no
+plastic elongation. In space, `second_order` also takes elastic members. Measurements are in
+[ENG-ELM-017](../provenance/ENG-ELM-017.md). Example:
+[portal with hinges](../crates/engine-api/fixtures/input/valid/pushover-hinges.json).
+
 ```json
 {"method": "pushover", "options": {
   "gravity": [{"case": "G", "factor": 1}], "lateral": "H",

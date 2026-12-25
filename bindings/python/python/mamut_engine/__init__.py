@@ -101,6 +101,7 @@ from .views import (
     DriftRange as DriftRange,
     Envelope as Envelope,
     FiberState as FiberState,
+    HingeState as HingeState,
     GroupResults as GroupResults,
     MemberHistory as MemberHistory,
     MemberResults as MemberResults,

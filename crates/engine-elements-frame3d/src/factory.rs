@@ -20,7 +20,8 @@ impl ElementFactory for FrameFactory {
     }
 }
 
-fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame3D> {
+/// The beam that [`FrameFactory`] builds, with its own type. Errors are the same.
+pub fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame3D> {
     if model.dim != Dim::D3 {
         return Err(invalid("Spatial beam factory: requires D3."));
     }

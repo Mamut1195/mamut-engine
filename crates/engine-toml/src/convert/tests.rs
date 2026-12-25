@@ -2312,6 +2312,23 @@ fn fibers_of_any_shape_round_trip() {
     assert_eq!(second["model"]["members"][0]["element"], "frame3d.fiber");
 }
 #[test]
+fn hinges_round_trip_with_their_members() {
+    let source = include_str!("../../../engine-api/fixtures/input/valid/pushover-hinges.json");
+    let first: Json = serde_json::from_str(source).unwrap();
+    let toml = json_to_toml(source).unwrap();
+    let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
+    let hinges = |document: &Json| document["model"]["hinges"].clone();
+    assert_eq!(
+        hinges(&second)[1]["capacity"][0]["about_y"],
+        json!([320000, 260000])
+    );
+    assert_eq!(
+        hinges(&first)[0]["curve_y"][2],
+        hinges(&second)[0]["curve_y"][2]
+    );
+    assert_eq!(second["model"]["members"][2]["hinge_j"], "viga");
+}
+#[test]
 fn uniform_temperature_round_trip_recovers_the_fixed_end_axial() {
     let json = toml_to_json(&restrained_truss()).unwrap();
     let value: Json = serde_json::from_str(json.trim()).unwrap();

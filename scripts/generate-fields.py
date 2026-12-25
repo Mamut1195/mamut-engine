@@ -107,7 +107,7 @@ BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
           "site_response_options", "piles", "time_history_options", "harmonic_options",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "shell_material", "shell_section",
-          "shell_temperature", "varying_load", "edge_load", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers")
+          "shell_temperature", "varying_load", "edge_load", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "hinge")
 
 # Methods without a structure, with the Python module whose run calls each one. A new one needs its
 # line here, the units of its numbers in the schema, and that module.

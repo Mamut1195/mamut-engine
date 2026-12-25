@@ -86,7 +86,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 29] = [
+const ROOT_KEYS: [&str; 30] = [
     "format",
     "units",
     "defaults",
@@ -101,6 +101,7 @@ const ROOT_KEYS: [&str; 29] = [
     "shell_beds",
     "shell_materials",
     "shell_sections",
+    "hinges",
     "prescribed",
     "diaphragms",
     "stories",
@@ -302,6 +303,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let shell_beds = analysis::lists::SHELL_BEDS.parse(table, "")?;
     let shell_materials = analysis::lists::SHELL_MATERIALS.parse(table, "")?;
     let shell_sections = analysis::lists::SHELL_SECTIONS.parse(table, "")?;
+    let hinges = analysis::lists::HINGES.parse(table, "")?;
     let known = stories::Known {
         members: used,
         shells: shells.iter().map(|shell| shell.id).collect(),
@@ -332,6 +334,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && shell_beds.is_empty()
                 && shell_materials.is_empty()
                 && shell_sections.is_empty()
+                && hinges.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -363,6 +366,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         shell_beds,
         shell_materials,
         shell_sections,
+        hinges,
         prescribed,
         diaphragms,
         stories,
@@ -475,6 +479,7 @@ struct ModelParts {
     shell_beds: Vec<Json>,
     shell_materials: Vec<Json>,
     shell_sections: Vec<Json>,
+    hinges: Vec<Json>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
     stories: Vec<Json>,
@@ -506,6 +511,7 @@ fn assemble(parts: ModelParts) -> Json {
         shell_beds,
         shell_materials,
         shell_sections,
+        hinges,
         prescribed,
         diaphragms,
         stories,
@@ -549,6 +555,9 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !shell_sections.is_empty() {
         model["shell_sections"] = Json::Array(shell_sections);
+    }
+    if !hinges.is_empty() {
+        model["hinges"] = Json::Array(hinges);
     }
     if !prescribed.is_empty() {
         model["prescribed"] = Json::Array(prescribed);
@@ -668,6 +677,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "shell_beds",
             "shell_materials",
             "shell_sections",
+            "hinges",
             "stories",
             "groups",
             "strips",
@@ -700,6 +710,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let shell_beds = json_items(model, "shell_beds", "/model/shell_beds")?;
     let shell_materials = json_items(model, "shell_materials", "/model/shell_materials")?;
     let shell_sections = json_items(model, "shell_sections", "/model/shell_sections")?;
+    let hinges = json_items(model, "hinges", "/model/hinges")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
     let stories = json_items(model, "stories", "/model/stories")?;
@@ -724,6 +735,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && shell_beds.is_empty()
                 && shell_materials.is_empty()
                 && shell_sections.is_empty()
+                && hinges.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -751,6 +763,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     analysis::lists::SHELL_BEDS.write(&mut out, shell_beds, "/model")?;
     analysis::lists::SHELL_MATERIALS.write(&mut out, shell_materials, "/model")?;
     analysis::lists::SHELL_SECTIONS.write(&mut out, shell_sections, "/model")?;
+    analysis::lists::HINGES.write(&mut out, hinges, "/model")?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;
     let known = stories::Known {

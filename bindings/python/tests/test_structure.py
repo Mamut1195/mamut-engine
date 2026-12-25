@@ -544,6 +544,26 @@ class StructureTest(unittest.TestCase):
         table = r.to_arrays().blocks[0].matrices["fiber_sections"]
         self.assertEqual(table.shape, (7, 7))
 
+    def test_hinge_turns_at_its_capacity(self):
+        # Voladizo con una rótula en la base: H L = capacidad con 100 kN de compresión.
+        s = engine.Structure(units="kN-m")
+        s.material("m", E="200 GPa", G="77 GPa")
+        s.section("s", A=0.01, J=1e-4, Iy=4e-4, Iz=8e-4)
+        s.hinge("h", [(-1000, (50, 50), (90, 90)), (0, (100, 100), (180, 180))], exponent=2,
+                curve_y=[(0, 1)], curve_z=[(0, 1)], repeated=0)
+        s.node(0, (0, 0, 0))
+        s.fixed(0)
+        s.node(1, (0, 0, 3))
+        s.member(1, (0, 1), "s", "m", hinge_i="h")
+        s.node_load("P", 1, fz=-100)
+        s.node_load("H", 1, fx=1)
+        s.allow_experimental()
+        r = s.pushover("H", (1, "Ux"), [0.1], step=0.02, gravity=["P"], second_order=False)
+        self.assertAlmostEqual(r.pushover.steps[-1].lateral_force * 3, 95, delta=1e-3)
+        hinge, = r.case("final").member(1).hinges
+        self.assertAlmostEqual(hinge.moment[0], -95, delta=1e-3)
+        self.assertAlmostEqual(hinge.usage, 1, delta=1e-9)
+
     def test_pushover_balances_the_overturning_and_reads_in_other_units(self):
         # Voladizo de acero totalmente plástico: H L + P d = fy b h²/4 - P²/(4 b fy).
         side, height, fy, axial, sway = 0.1, 3.0, 250e6, 2e5, 0.2

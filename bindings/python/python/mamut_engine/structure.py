@@ -121,6 +121,7 @@ class Structure:
         self._shell_beds: list[dict[str, Any]] = []
         self._shell_materials: list[dict[str, Any]] = []
         self._shell_sections: list[dict[str, Any]] = []
+        self._hinges: list[dict[str, Any]] = []
         self._cases: dict[str, dict[str, Any]] = {}
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
@@ -244,13 +245,30 @@ class Structure:
 
     def fiber_member(self, id: int, nodes: Sequence[int], section: str, *,
                      orientation: Vector | None = None,
-                     offset_i: Values | None = None, offset_j: Values | None = None) -> None:
+                     offset_i: Values | None = None, offset_j: Values | None = None,
+                     hinge_i: str | None = None, hinge_j: str | None = None) -> None:
         """Viga o columna que puede agrietarse y fluir en cualquier punto.
 
-        La usan pushover y nonlinearStatic. orientation y los brazos son los de member."""
+        La usan pushover y nonlinearStatic. orientation, los brazos y las
+        rótulas son los de member."""
         self.member(id, nodes, section, "", orientation=orientation, offset_i=offset_i,
-                    offset_j=offset_j)
+                    offset_j=offset_j, hinge_i=hinge_i, hinge_j=hinge_j)
         self._members[-1]["element"] = f"frame{self.dim}d.fiber"
+
+    def hinge(self, id: str, capacity: Iterable[tuple[Value, Values, Values]], *,
+              exponent: float, curve_y: Curve, curve_z: Curve, repeated: float) -> None:
+        """Rótula plástica P-My-Mz para hinge_i y hinge_j de member.
+
+        capacity: (axil, (My negativo, My positivo), (Mz negativo, Mz positivo)), en orden de
+        axil y con los momentos como magnitudes; recta entre puntos. exponent, mayor que 1, es
+        el de la superficie que une los dos momentos: 2 es una elipse. curve_y y curve_z:
+        (rotación plástica, parte de la capacidad), desde rotación 0. repeated: parte del giro
+        repetido que también gasta la curva, de 0, que sigue la envolvente, a 1."""
+        self._hinges.append({
+            "id": id, "exponent": float(exponent), "repeated": float(repeated),
+            "curve_y": _points(curve_y), "curve_z": _points(curve_z),
+            "capacity": [{"axial": self._si(axial, "force"), "about_y": self._values(y, "moment"),
+                          "about_z": self._values(z, "moment")} for axial, y, z in capacity]})
 
     def section(self, name: str, *, A: Value, I: Value | None = None,
                 J: Value | None = None, Iy: Value | None = None, Iz: Value | None = None,
@@ -270,14 +288,17 @@ class Structure:
                release_j: Sequence[bool] | None = None,
                spring_i: Mapping[Literal["t", "my", "mz"], Value] | None = None,
                spring_j: Mapping[Literal["t", "my", "mz"], Value] | None = None,
-               offset_i: Values | None = None, offset_j: Values | None = None) -> None:
+               offset_i: Values | None = None, offset_j: Values | None = None,
+               hinge_i: str | None = None, hinge_j: str | None = None) -> None:
         """Añade una viga o columna.
 
         orientation: referencia global de z local; por defecto +Z, o +X si es vertical.
         release_i, release_j: momentos [T, My, Mz] liberados; en 2D solo cuenta Mz.
         spring_i, spring_j: rigidez de la unión en cada eje local, momento por rad, como
         {"mz": 4e7}; sin ella es rígida.
-        offset_i, offset_j: brazos rígidos, vectores globales."""
+        offset_i, offset_j: brazos rígidos, vectores globales.
+        hinge_i, hinge_j: rótulas plásticas de hinge(); solo en 3D, para pushover y
+        nonlinearStatic."""
         member: dict[str, Any] = {"id": index(id), "section": section, "law": material,
                                   "nodes": self._activate(nodes, self._dofs)}
         for key, release in (("release_i", release_i), ("release_j", release_j)):
@@ -292,6 +313,9 @@ class Structure:
         for key, arm in (("offset_i", offset_i), ("offset_j", offset_j)):
             if arm is not None:
                 member[key] = self._values(arm, "length")
+        for key, hinge in (("hinge_i", hinge_i), ("hinge_j", hinge_j)):
+            if hinge is not None:
+                member[key] = hinge
         self._members.append(member)
 
     def truss(self, id: int, nodes: Sequence[int], section: str, material: str) -> None:
@@ -751,7 +775,7 @@ class Structure:
                            ("stories", self._stories), ("groups", self._groups),
                            ("strips", self._strips), ("shell_beds", self._shell_beds),
                            ("shell_materials", self._shell_materials),
-                           ("shell_sections", self._shell_sections)):
+                           ("shell_sections", self._shell_sections), ("hinges", self._hinges)):
             if items:
                 model[key] = items
         combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations", "raft")

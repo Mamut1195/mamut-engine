@@ -588,7 +588,27 @@ pub struct MemberResults {
     /// The seven computed sections of a fiber member; empty in the others.
     #[serde(default)]
     pub sections: Vec<FiberState>,
+    /// Its plastic hinges, from the first end; empty without them.
+    #[serde(default)]
+    pub hinges: Vec<HingeState>,
     extremes: Vec<Extremes>,
+}
+
+/// State of a plastic hinge at one end of a member.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct HingeState {
+    /// x/L from the first node: 0 or 1.
+    pub position: f64,
+    /// Plastic rotation about local `[y, z]`, rad.
+    pub plastic_rotation: [f64; 2],
+    /// Rotation consumed from its curves, rad.
+    pub traveled: f64,
+    /// Axial force, positive in tension.
+    pub axial_force: f64,
+    /// Moment about local `[y, z]`, with the signs of the stations.
+    pub moment: [f64; 2],
+    /// Moments over what it resists now with its axial force: 1 while it turns.
+    pub usage: f64,
 }
 
 /// State of a computed section of a fiber member.
@@ -4499,6 +4519,10 @@ impl Scale {
                 section.moment = self.moment.from_si(section.moment);
                 section.curvature_y = section.curvature_y.map(|v| self.length.to_si(v));
                 section.moment_y = section.moment_y.map(|v| self.moment.from_si(v));
+            }
+            for hinge in &mut member.hinges {
+                hinge.axial_force = self.force.from_si(hinge.axial_force);
+                hinge.moment = hinge.moment.map(|v| self.moment.from_si(v));
             }
             for extremes in &mut member.extremes {
                 let moment = matches!(extremes.field, Force::T | Force::My | Force::Mz);

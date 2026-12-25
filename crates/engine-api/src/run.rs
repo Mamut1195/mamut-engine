@@ -597,6 +597,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
             by_member.entry(*id).or_default().push(load.clone());
         }
     }
+    let hinges = crate::hinges::Hinges::build(execution)?;
     let mut members = Vec::new();
     for (index, (m, beam)) in model.members.iter().zip(&execution.elements).enumerate() {
         let kind = &beam.kind;
@@ -693,6 +694,19 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                     Some(crate::extensions::Release::Spatial([true, ..]))
                 )
             });
+            let ends = [0, 1].map(|end| {
+                let (node, arm) = (nodes[end].1, beam.offsets[end]);
+                [0, 1, 2].map(|axis| node[axis] + arm[axis])
+            });
+            let [dx, dy, dz] = [0, 1, 2].map(|axis| ends[1][axis] - ends[0][axis]);
+            let length = if dim == Dim::D2 {
+                engine_core::math::hypot(dx, dy)
+            } else {
+                engine_core::math::sqrt(dx * dx + dy * dy + dz * dz)
+            };
+            let hinged = beam.hinges != [None, None];
+            let variable = crate::fibers::is(kind)
+                || (kind == "frame3d.euler_elastic" && (second_order || hinged));
             // One part of the member; only the first and the last one reach its ends.
             let make = |first: bool, last: bool| -> Result<Box<dyn Element>, EngineError> {
                 let mut fields = fields.clone();
@@ -719,26 +733,29 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                             "frame2d.fiber requires D2 nodes, and frame3d.fiber, D3 nodes.",
                         ))
                     }
+                    Some(fibers) if dim == Dim::D2 => {
+                        Box::new(fibers.plane(&execution.laws, second_order, length)?)
+                    }
                     Some(fibers) => {
-                        let ends = [0, 1].map(|end| {
-                            let (node, arm) = (nodes[end].1, beam.offsets[end]);
-                            [0, 1, 2].map(|axis| node[axis] + arm[axis])
-                        });
-                        let [dx, dy, dz] = [0, 1, 2].map(|axis| ends[1][axis] - ends[0][axis]);
-                        let laws = &execution.laws;
-                        if dim == Dim::D2 {
-                            let length = engine_core::math::hypot(dx, dy);
-                            Box::new(fibers.plane(laws, second_order, length)?)
-                        } else {
-                            let length = engine_core::math::sqrt(dx * dx + dy * dy + dz * dz);
-                            let orientation = orientation.ok_or_else(|| {
-                                EngineError::new(
-                                    "ENG-E-0010",
-                                    "frame3d.fiber requires orientation.",
-                                )
-                            })?;
-                            Box::new(fibers.space(laws, orientation, second_order, length)?)
-                        }
+                        let orientation = orientation.ok_or_else(|| {
+                            EngineError::new("ENG-E-0010", "frame3d.fiber requires orientation.")
+                        })?;
+                        let bar =
+                            fibers.space(&execution.laws, orientation, second_order, length)?;
+                        Box::new(bar.with_hinges(hinges.of(&beam.hinges)?)?)
+                    }
+                    None if variable => {
+                        let view = ModelView { dim, nodes: &nodes };
+                        let elastic = engine_elements_frame3d::build_frame(
+                            &JsonValue::Object(fields),
+                            &view,
+                        )?;
+                        let bar = engine_elements_frame3d::PlasticFrame3D::elastic(
+                            &elastic,
+                            second_order,
+                            length,
+                        )?;
+                        Box::new(bar.with_hinges(hinges.of(&beam.hinges)?)?)
                     }
                     None => {
                         let factory = MEMBER_ELEMENTS
@@ -796,7 +813,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                     .chain(joints.iter().map(|n| n.id))
                     .collect(),
                 joints,
-                variable: crate::fibers::is(element.kind()),
+                variable,
                 dim,
                 element: Arc::from(element),
                 params,

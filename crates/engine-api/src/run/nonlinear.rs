@@ -30,7 +30,8 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     };
     let mut options = o.options()?;
     // Contact, like cracks, can take away most of the stiffness at once.
-    options.shorten = !e.fibers.is_empty() || shells.iter().any(|s| s.loose().is_some());
+    options.shorten =
+        !e.fibers.is_empty() || !e.hinges.is_empty() || shells.iter().any(|s| s.loose().is_some());
     let mut system = system(e, members, shells, contributions, cancel)?;
     // The ground under shells has no history to publish.
     let histories = members.iter().filter(|m| m.variable).count();
@@ -297,6 +298,15 @@ pub(super) fn snapshot(
         let sections = element.section_states(&ctx, &u, state, &loads)?;
         if !sections.is_empty() {
             result["sections"] = sections_json(e, m.id, sections);
+        }
+        let hinges = element.hinge_states(&ctx, &u, state, &loads)?;
+        if !hinges.is_empty() {
+            let rows = hinges.iter().map(|h| {
+                json!({"position": h.position, "plastic_rotation": h.plastic_rotation,
+                    "traveled": h.traveled, "axial_force": h.axial_force, "moment": h.moment,
+                    "usage": h.usage})
+            });
+            result["hinges"] = rows.collect();
         }
         recovered.push(result);
     }

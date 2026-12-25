@@ -488,7 +488,7 @@ fn hinged_bar_reaches_its_mechanism_without_flexibility_of_its_own() {
     .unwrap();
     let bar = PlasticFrame3D::elastic(&beam, false, 4.0).unwrap();
     let bar = bar.with_hinges([Some(hinge.clone()), Some(hinge)]).unwrap();
-    assert_eq!(bar.kind(), "frame3d.hinged");
+    assert_eq!(bar.kind(), "frame3d.euler_elastic");
     let params = ElementParams::default();
     let coords = [[0.0; 3], [4.0, 0.0, 0.0]];
     let ctx = ElementCtx {

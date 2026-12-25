@@ -187,6 +187,8 @@ struct Model {
     #[serde(default)]
     shell_sections: Vec<Object<crate::shell_sections::Section>>,
     #[serde(default)]
+    hinges: Vec<Object<crate::hinges::Input>>,
+    #[serde(default)]
     stories: Vec<Object<crate::stories::Story>>,
     #[serde(default)]
     groups: Vec<Object<crate::stories::Group>>,
@@ -228,6 +230,10 @@ struct Member {
     offset_i: [f64; 3],
     #[serde(default)]
     offset_j: [f64; 3],
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    hinge_i: Option<String>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    hinge_j: Option<String>,
 }
 
 // Absence is allowed; explicit null is outside the vector schema.
@@ -432,6 +438,7 @@ pub(crate) struct Execution {
     pub shell_beds: Vec<crate::shell_beds::Bed>,
     pub shell_materials: Vec<crate::shell_sections::Material>,
     pub shell_sections: Vec<crate::shell_sections::Section>,
+    pub hinges: Vec<crate::hinges::Input>,
     pub stories: crate::stories::Input,
     pub strips: Vec<crate::strips::Strip>,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
@@ -481,7 +488,8 @@ impl Execution {
             && self.shells.is_empty()
             && self.shell_beds.is_empty()
             && self.shell_materials.is_empty()
-            && self.shell_sections.is_empty())
+            && self.shell_sections.is_empty()
+            && self.hinges.is_empty())
     }
 
     /// Error of a method that needs no structure when there is one.
@@ -550,6 +558,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
                 own.unwrap_or_default()
             }),
             offsets: [m.offset_i, m.offset_j],
+            hinges: [m.hinge_i.clone(), m.hinge_j.clone()],
         })
         .collect();
     let mut loads: Vec<Vec<_>> = input
@@ -647,6 +656,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     let shell_materials = materials.map(|Object(m)| m).collect();
     let sections = source.shell_sections.into_iter();
     let shell_sections = sections.map(|Object(s)| s).collect();
+    let hinges = source.hinges.into_iter().map(|Object(h)| h).collect();
     let stories = crate::stories::Input::new(source.stories, source.groups);
     let strips = source.strips.into_iter().map(|Object(s)| s).collect();
     let surface_loads: Vec<Vec<_>> = input
@@ -830,6 +840,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         shell_beds,
         shell_materials,
         shell_sections,
+        hinges,
         stories,
         strips,
         surface_loads,

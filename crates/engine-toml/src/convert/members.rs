@@ -63,6 +63,8 @@ pub(super) fn parse_members(
                 "spring_j",
                 "offset_i",
                 "offset_j",
+                "hinge_i",
+                "hinge_j",
             ],
             &pointer,
         )?;
@@ -176,6 +178,11 @@ pub(super) fn parse_members(
                 body[key] = expect_vec3(value, &pointer)?;
             }
         }
+        for key in ["hinge_i", "hinge_j"] {
+            if table.contains_key(key) {
+                body[key] = json!(required_text(table, key, &pointer)?);
+            }
+        }
         members.push(MemberRec { id, body });
     }
     members.sort_by_cached_key(|member| order::natural_key(member.id.to_string().as_bytes()));
@@ -287,6 +294,8 @@ pub(super) fn write_members(
                 "spring_j",
                 "offset_i",
                 "offset_j",
+                "hinge_i",
+                "hinge_j",
             ],
             &pointer,
         )?;
@@ -384,6 +393,11 @@ pub(super) fn write_members(
         for key in ["offset_i", "offset_j"] {
             if let Some(value) = member.get(key) {
                 out.entry(key, &format_vec3_text(json_vec3(value, &pointer)?)?);
+            }
+        }
+        for key in ["hinge_i", "hinge_j"] {
+            if member.contains_key(key) {
+                out.entry(key, &quoted(&json_text_field(member, key, &pointer)?));
             }
         }
     }

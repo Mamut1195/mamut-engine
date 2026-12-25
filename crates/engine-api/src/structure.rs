@@ -273,6 +273,33 @@ pub struct SpatialFiberBar {
     pub at: [f64; 2],
 }
 
+/// Moments that a [`Hinge`] resists with one axial force.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HingePoint {
+    /// Axial force, positive in tension.
+    pub axial: f64,
+    /// Magnitudes of the negative and the positive moment about local y.
+    pub about_y: [f64; 2],
+    /// The same about local z.
+    pub about_z: [f64; 2],
+}
+
+/// Plastic hinge for the ends of spatial members, given to [`Structure::hinge`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hinge {
+    /// Points in increasing order of axial force, straight between them.
+    pub capacity: Vec<HingePoint>,
+    /// `n` of `(|My|/cy)ⁿ + (|Mz|/cz)ⁿ = 1`, greater than 1; 2 is an ellipse.
+    pub exponent: f64,
+    /// `[plastic rotation, part of the capacity]` about y, from rotation 0.
+    pub curve_y: Vec<[f64; 2]>,
+    /// The same about z.
+    pub curve_z: Vec<[f64; 2]>,
+    /// Part of the rotation inside the greatest one reached that also moves along the curve: 0
+    /// follows the envelope, and 1 counts every cycle in full.
+    pub repeated: f64,
+}
+
 /// Reinforcement at one local y of a fiber section.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FiberBar {
@@ -352,6 +379,7 @@ pub struct Structure {
     shell_beds: Vec<Value>,
     shell_materials: Vec<Value>,
     shell_sections: Vec<Value>,
+    hinges: Vec<Value>,
     stories: Vec<Value>,
     groups: Vec<Value>,
     strips: Vec<Value>,
@@ -412,6 +440,17 @@ pub struct ShellBed {
 pub struct MemberOptions<'a>(&'a mut Value, UnitSystem);
 
 impl MemberOptions<'_> {
+    /// Plastic hinges at both ends, by the id given to [`Structure::hinge`]. Only in space, for
+    /// [`Structure::pushover`] and `nonlinearStatic`.
+    pub fn hinges(self, i: Option<&str>, j: Option<&str>) -> Self {
+        let mut options = self;
+        for (key, id) in [("hinge_i", i), ("hinge_j", j)] {
+            if let Some(id) = id {
+                options = options.set(key, json!(id));
+            }
+        }
+        options
+    }
     fn set(self, key: &str, value: Value) -> Self {
         self.0[key] = value;
         self
@@ -609,6 +648,7 @@ impl Structure {
             shell_beds: vec![],
             shell_materials: vec![],
             shell_sections: vec![],
+            hinges: vec![],
             stories: vec![],
             groups: vec![],
             strips: vec![],
@@ -833,6 +873,22 @@ impl Structure {
         let options = self.member(id, nodes, section, "");
         options.0["element"] = json!(kind);
         options
+    }
+
+    /// Adds a plastic hinge for [`MemberOptions::hinges`].
+    pub fn hinge(&mut self, id: &str, hinge: &Hinge) -> &mut Self {
+        let units = self.units;
+        let moment = |v: [f64; 2]| si(units, v, Dimension::MOMENT);
+        let capacity = hinge.capacity.iter().map(|p| {
+            let [axial] = si(units, [p.axial], Dimension::FORCE);
+            json!({"axial": axial, "about_y": moment(p.about_y), "about_z": moment(p.about_z)})
+        });
+        let capacity: Vec<_> = capacity.collect();
+        self.hinges.push(
+            json!({"id": id, "capacity": capacity, "exponent": hinge.exponent,
+            "curve_y": hinge.curve_y, "curve_z": hinge.curve_z, "repeated": hinge.repeated}),
+        );
+        self
     }
 
     /// Adds a section: A for trusses; A and I in the plane; A, J, Iy, and Iz
@@ -1553,6 +1609,7 @@ impl Structure {
             ("shell_beds", &self.shell_beds),
             ("shell_materials", &self.shell_materials),
             ("shell_sections", &self.shell_sections),
+            ("hinges", &self.hinges),
             ("stories", &self.stories),
             ("groups", &self.groups),
             ("strips", &self.strips),
