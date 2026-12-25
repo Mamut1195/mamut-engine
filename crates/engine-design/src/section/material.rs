@@ -171,7 +171,7 @@ impl Concrete {
 
 /// Reinforcing steel, equal in tension and compression.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Steel(Vec<[Real; 2]>);
+pub struct Steel(pub(super) Vec<[Real; 2]>);
 
 impl Steel {
     /// Elastic with modulus `e` up to `fy`, then constant.
@@ -197,6 +197,30 @@ impl Steel {
     /// `ENG-E-0008` or `ENG-E-0010` for a modulus that is not finite and positive.
     pub fn linear(e: Real) -> EResult<Self> {
         Self::points(&[(1.0, positive(e, "steel modulus (Pa)")?)])
+    }
+
+    /// Least strain that gives a stress, such as that of a tendon before it works with the
+    /// section.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for a stress that the curve does not reach.
+    pub fn strain_at(&self, stress: Real) -> EResult<Real> {
+        let size = finite(stress, "steel stress (Pa)")?.abs();
+        let found = self.0.windows(2).find(|w| w[1][1] >= size);
+        let [[x0, y0], [x1, y1]] =
+            found
+                .and_then(|w| <[_; 2]>::try_from(w).ok())
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "The curve of the steel does not reach a stress of {stress} Pa."
+                    ))
+                })?;
+        let strain = if y1 > y0 {
+            x0 + (x1 - x0) * (size - y0) / (y1 - y0)
+        } else {
+            x0
+        };
+        Ok(if stress < 0.0 { -strain } else { strain })
     }
 
     pub(super) fn tangent(&self, strain: Real) -> Real {

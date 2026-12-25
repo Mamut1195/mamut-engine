@@ -4,7 +4,8 @@
 //! cracked sections. The mean is an interpolation of the two states, with shares from the
 //! stress that cracks the section. Shrinkage is a free strain of the concrete that the bars
 //! hold back, which bends a section with more steel on one side.
-use super::parts::Section;
+use super::joined::strain;
+use super::parts::{Placed, Section};
 use super::service::solve;
 use crate::{finite, invalid, positive};
 use engine_core::{EResult, EngineError, Real};
@@ -65,10 +66,16 @@ impl Section {
         let mut total = force;
         for placed in &self.bars {
             let bar = placed.bar;
-            let push = self.steels[placed.steel].tangent(0.0) * bar.area * stiffening.shrinkage;
+            let push = self.elastic(placed) * bar.area * stiffening.shrinkage;
             total[0] += push;
             total[1] += push * bar.z;
             total[2] -= push * bar.y;
+        }
+        for part in self.joined.iter().filter(|part| part.steel) {
+            let push = part
+                .stiffness([0.0; 3])
+                .map(|row| row[0] * stiffening.shrinkage);
+            total = [0, 1, 2].map(|i| total[i] + push[i]);
         }
         let (whole, _) = self.whole_state(total)?;
         let (_, tension) = self.whole_state(force)?;
@@ -88,8 +95,14 @@ impl Section {
     }
 
     /// Strains of the section without cracks and the largest tension of its concrete, Pa.
-    fn whole_state(&self, force: [Real; 3]) -> EResult<([Real; 3], Real)> {
-        if self.zones.iter().any(|(_, c)| c.as_block().is_some()) {
+    fn whole_state(&self, mut force: [Real; 3]) -> EResult<([Real; 3], Real)> {
+        let mut curves = self.zones.iter().map(|(_, c)| c);
+        if curves.any(|c| c.as_block().is_some())
+            || self
+                .joined
+                .iter()
+                .any(|part| part.curve().as_block().is_some())
+        {
             return Err(invalid(
                 "A stress block only gives strength: a service state needs a curve.",
             ));
@@ -114,9 +127,33 @@ impl Section {
             add(e, [a, a * y, a * z, second[0], second[1], second[2]]);
         }
         for placed in &self.bars {
-            let (bar, e) = (placed.bar, self.steels[placed.steel].tangent(0.0));
-            let ([a, y, z], e) = ([bar.area, bar.y, bar.z], e - modulus(placed.zone));
+            let (bar, e) = (placed.bar, self.elastic(placed));
+            let [a, y, z] = [bar.area, bar.y, bar.z];
+            // What the bar pushes, and the concrete around it no longer, before any strain.
+            let (concrete, cast) = self.around(placed);
+            let own = placed.fixed.unwrap_or(e * placed.initial);
+            let push = (own - concrete.tangent(0.0) * cast) * a;
+            force = [force[0] - push, force[1] - push * z, force[2] + push * y];
+            let e = e - concrete.tangent(0.0);
             add(e, [a, a * y, a * z, a * y * y, a * z * z, a * y * z]);
+        }
+        for part in &self.joined {
+            let p = part.shape().properties();
+            let ([y, z], a) = (p.centroid, p.area);
+            let second = [p.iz + a * y * y, p.iy + a * z * z, p.iyz + a * y * z];
+            let taken = part.within.map_or(0.0, modulus);
+            let own = part.curve().tangent(0.0);
+            add(
+                own - taken,
+                [a, a * y, a * z, second[0], second[1], second[2]],
+            );
+            let [e0, ky, kz] = part.initial;
+            let push = [
+                a * (e0 + ky * z - kz * y),
+                e0 * a * z + ky * second[1] - kz * second[2],
+                -e0 * a * y - ky * second[2] + kz * second[0],
+            ];
+            force = [0, 1, 2].map(|i| force[i] - own * push[i]);
         }
         let p = self.shape().properties();
         let size = engine_core::math::sqrt((p.iy + p.iz) / p.area);
@@ -133,6 +170,19 @@ impl Section {
             let corners = self.corners(size).into_iter().map(|(p, i)| stress(p, i));
             corners.fold(0.0, Real::max)
         };
-        Ok((strains, tension))
+        let later = self.joined.iter().filter(|part| !part.steel).map(|part| {
+            let own = [0, 1, 2].map(|i| strains[i] + part.initial[i]);
+            let most = part.shape().edges().map(|(p, _)| strain(own, p));
+            part.curve().tangent(0.0) * most.fold(0.0, Real::max)
+        });
+        Ok((strains, later.fold(tension, Real::max)))
+    }
+
+    /// Modulus of a bar for a small strain of the section; none without bond.
+    fn elastic(&self, placed: &Placed) -> Real {
+        match placed.fixed {
+            Some(_) => 0.0,
+            None => self.steels[placed.steel].tangent(0.0),
+        }
     }
 }

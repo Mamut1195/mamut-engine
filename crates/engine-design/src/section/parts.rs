@@ -1,4 +1,5 @@
 //! What a section is made of: concrete zones and bars, each with its material.
+use super::joined::{strain, Joined};
 use super::material::{Concrete, Steel};
 use super::shape::{Bar, Shape};
 use crate::{finite, invalid, positive};
@@ -23,14 +24,29 @@ pub struct Section {
     pub(super) zones: Vec<(Shape, Concrete)>,
     pub(super) steels: Vec<Steel>,
     pub(super) bars: Vec<Placed>,
+    /// Profiles and concrete cast later.
+    pub(super) joined: Vec<Joined>,
 }
 
-/// Bar with the indices of its steel and of the zone it takes the place of.
+/// Bar with the index of its steel and the concrete it takes the place of.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Placed {
     pub bar: Bar,
     pub steel: usize,
-    pub zone: usize,
+    pub host: Host,
+    /// Strain when the plane of the section is zero.
+    pub initial: Real,
+    /// Stress of steel without bond, which the section does not change.
+    pub fixed: Option<Real>,
+}
+
+/// Concrete around a bar.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Host {
+    /// Index of a zone.
+    Zone(usize),
+    /// Index of a joined part.
+    Joined(usize),
 }
 
 impl Section {
@@ -40,6 +56,7 @@ impl Section {
             zones: vec![(shape, concrete)],
             steels: Vec::new(),
             bars: Vec::new(),
+            joined: Vec::new(),
         }
     }
 
@@ -60,9 +77,7 @@ impl Section {
             return Err(invalid("The regions of a section cannot overlap."));
         }
         self.zones.push((shape, concrete));
-        for i in 0..self.bars.len() {
-            self.bars[i].zone = self.zone_at([self.bars[i].bar.y, self.bars[i].bar.z]);
-        }
+        self.settle()?;
         Ok(self)
     }
 
@@ -70,21 +85,146 @@ impl Section {
     ///
     /// # Errors
     /// `ENG-E-0008` or `ENG-E-0010` for values out of range or a bar outside the concrete.
-    pub fn with_bars(mut self, bars: Vec<Bar>, steel: Steel) -> EResult<Self> {
+    pub fn with_bars(self, bars: Vec<Bar>, steel: Steel) -> EResult<Self> {
+        self.with_steel(bars, steel, [0.0; 3], None)
+    }
+
+    /// Adds steel with bond that already has a strain when the section has none, such as a
+    /// tendon. `initial` is that at the origin, κy, and κz: a tendon has `[ε, 0, 0]`, with the
+    /// strain that [`Steel::strain_at`] gives for its stress.
+    ///
+    /// # Errors
+    /// As [`Self::with_bars`].
+    pub fn with_tendons(self, bars: Vec<Bar>, steel: Steel, initial: [Real; 3]) -> EResult<Self> {
+        for value in initial {
+            finite(value, "initial strain")?;
+        }
+        self.with_steel(bars, steel, initial, None)
+    }
+
+    /// Adds tendons without bond: their `stress`, Pa, does not depend on the section.
+    ///
+    /// # Errors
+    /// As [`Self::with_bars`].
+    pub fn with_unbonded(self, bars: Vec<Bar>, stress: Real) -> EResult<Self> {
+        positive(stress, "tendon stress (Pa)")?;
+        // The curve is not used.
+        let steel = Steel::elastic_plastic(1.0, stress)?;
+        self.with_steel(bars, steel, [0.0; 3], Some(stress))
+    }
+
+    /// Adds structural steel, inside the concrete or beside it. `initial` is its strain at the
+    /// origin, κy, and κz when the strains of the section are zero, as in a beam that carried
+    /// the wet slab.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values that are not finite, or a shape that crosses
+    /// the outline, a region, a bar, or another profile.
+    pub fn with_profile(self, shape: Shape, steel: &Steel, initial: [Real; 3]) -> EResult<Self> {
+        self.with_joined(Joined::profile(shape, steel, initial))
+    }
+
+    /// Adds concrete beside the outline with a strain of its own, such as a slab cast on a
+    /// beam that already works: `initial` is the opposite of the strains of the section then,
+    /// less what the concrete would shrink alone. It needs a curve, not a stress block, here
+    /// and in the outline.
+    ///
+    /// # Errors
+    /// As [`Self::with_profile`].
+    pub fn with_addition(
+        self,
+        shape: Shape,
+        concrete: Concrete,
+        initial: [Real; 3],
+    ) -> EResult<Self> {
+        self.with_joined(Joined::concrete(shape, concrete, initial))
+    }
+
+    /// Limits the axial force that the last profile or addition takes from the rest to what its
+    /// connection resists, N: beyond it the part slips and keeps the curvature. Only for
+    /// strength, with connectors that keep their force while they slip.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for a force that is not finite and positive, or without
+    /// a part.
+    pub fn with_connection(mut self, force: Real) -> EResult<Self> {
+        positive(force, "connection force (N)")?;
+        let last = self.joined.last_mut();
+        let last =
+            last.ok_or_else(|| invalid("A connection needs a profile or an addition before it."))?;
+        last.connection = Some(force);
+        Ok(self)
+    }
+
+    fn with_joined(mut self, part: Joined) -> EResult<Self> {
+        for value in part.initial {
+            finite(value, "initial strain")?;
+        }
+        if self
+            .joined
+            .iter()
+            .any(|other| other.shape().overlaps(part.shape()))
+        {
+            return Err(invalid(
+                "The profiles and additions of a section cannot overlap.",
+            ));
+        }
+        self.joined.push(part);
+        self.settle()?;
+        Ok(self)
+    }
+
+    /// Finds the concrete that each bar and profile takes the place of.
+    fn settle(&mut self) -> EResult<()> {
+        for i in 0..self.joined.len() {
+            let shape = self.joined[i].shape();
+            let mut within = None;
+            for (z, (zone, _)) in self.zones.iter().enumerate() {
+                if zone.overlaps(shape) {
+                    if !self.joined[i].steel || !zone.holds(shape) {
+                        return Err(invalid(
+                            "A profile must be all inside or all outside the outline and each region, and an addition, outside.",
+                        ));
+                    }
+                    within = Some(z);
+                }
+            }
+            self.joined[i].within = within;
+        }
+        for i in 0..self.bars.len() {
+            let host = self.host([self.bars[i].bar.y, self.bars[i].bar.z]);
+            self.bars[i].host = host.ok_or_else(|| {
+                invalid(format!(
+                    "Bar {i} is outside the concrete, in a hole, or in a profile."
+                ))
+            })?;
+        }
+        Ok(())
+    }
+
+    fn with_steel(
+        mut self,
+        bars: Vec<Bar>,
+        steel: Steel,
+        initial: [Real; 3],
+        fixed: Option<Real>,
+    ) -> EResult<Self> {
         for bar in bars {
             positive(bar.area, "bar area (m²)")?;
             finite(bar.y, "bar y (m)")?;
             finite(bar.z, "bar z (m)")?;
-            if !self.zones[0].0.contains([bar.y, bar.z]) {
-                return Err(invalid(format!(
+            let host = self.host([bar.y, bar.z]).ok_or_else(|| {
+                invalid(format!(
                     "Bar {} is outside the concrete or in a hole.",
                     self.bars.len()
-                )));
-            }
+                ))
+            })?;
             self.bars.push(Placed {
                 bar,
                 steel: self.steels.len(),
-                zone: self.zone_at([bar.y, bar.z]),
+                host,
+                initial: strain(initial, [bar.y, bar.z]),
+                fixed,
             });
         }
         self.steels.push(steel);
@@ -97,6 +237,9 @@ impl Section {
         let [y, z] = self.zones[0].0.properties().centroid;
         for (shape, _) in &mut self.zones {
             shape.shift([-y, -z]);
+        }
+        for part in &mut self.joined {
+            part.shift([-y, -z]);
         }
         for placed in &mut self.bars {
             placed.bar.y -= y;
@@ -115,9 +258,24 @@ impl Section {
         self.bars.iter().map(|placed| placed.bar)
     }
 
+    /// Whether something in it resists tension.
+    pub fn has_steel(&self) -> bool {
+        !self.bars.is_empty() || self.joined.iter().any(|part| part.steel)
+    }
+
     pub(super) fn checked(self) -> EResult<Self> {
-        if self.bars.is_empty() {
-            return Err(invalid("The section needs at least one bar."));
+        if !self.has_steel() {
+            return Err(invalid("The section needs at least one bar or profile."));
+        }
+        let block = |c: &Concrete| c.as_block().is_some();
+        let later = |part: &Joined| !part.steel;
+        if self.joined.iter().any(later)
+            && (self.zones.iter().any(|(_, c)| block(c))
+                || self.joined.iter().any(|part| block(part.curve())))
+        {
+            return Err(invalid(
+                "A section with concrete cast later needs curves of stress against strain: a block depends on one neutral axis.",
+            ));
         }
         Ok(self)
     }
@@ -141,6 +299,37 @@ impl Section {
             }
         }
         found
+    }
+
+    /// Concrete around a point.
+    fn host(&self, point: [Real; 2]) -> Option<Host> {
+        let holds = |part: &Joined| part.shape().contains(point);
+        match self.joined.iter().position(holds) {
+            Some(i) if self.joined[i].steel => None,
+            Some(i) => Some(Host::Joined(i)),
+            None if self.zones[0].0.contains(point) => Some(Host::Zone(self.zone_at(point))),
+            None => None,
+        }
+    }
+
+    /// Curve of the concrete around a bar, and the strain that it has of its own there.
+    pub(super) fn around(&self, placed: &Placed) -> (&Concrete, Real) {
+        match placed.host {
+            Host::Zone(i) => (&self.zones[i].1, 0.0),
+            Host::Joined(i) => {
+                let part = &self.joined[i];
+                (
+                    part.curve(),
+                    strain(part.initial, [placed.bar.y, placed.bar.z]),
+                )
+            }
+        }
+    }
+
+    /// Stress of a bar where the section has a `strain`.
+    pub(super) fn bar_stress(&self, placed: &Placed, strain: Real) -> Real {
+        let bonded = || self.steels[placed.steel].stress(strain + placed.initial);
+        placed.fixed.unwrap_or_else(bonded)
     }
 
     /// Zone of a point of the outline.

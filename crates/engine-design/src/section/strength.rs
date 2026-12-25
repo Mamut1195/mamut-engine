@@ -27,9 +27,10 @@ pub struct StrengthPoint {
     /// Direction of the most compressed face from the origin, rad from +y toward +z. The
     /// neutral axis is perpendicular to it.
     pub angle: Real,
-    /// Strain of the most compressed face, negative in compression.
+    /// Strain of the most compressed face of the outline, negative in compression.
     pub face_strain: Real,
-    /// Strain of the bar farthest from that face, positive in tension.
+    /// Strain of the bar, or profile, farthest from that face, positive in tension. It does
+    /// not count the strain that it had before the section worked.
     pub bar_strain: Real,
     /// Whether the compression cap governs instead of the strains.
     pub capped: bool,
@@ -536,7 +537,10 @@ impl SectionStrength {
     }
 
     fn plane(&self, turned: &Turned<'_>, t: Real) -> Plane {
-        self.limits.plane(t, turned.height, turned.bar_depth)
+        match &turned.reach {
+            Some(reach) => turned.joined_plane(reach, &self.limits, t),
+            None => self.limits.plane(t, turned.height, turned.bar_depth),
+        }
     }
 
     fn at(&self, turned: &mut Turned<'_>, t: Real) -> At {
@@ -556,7 +560,10 @@ impl SectionStrength {
 
     /// Factor of a uniform strain, which does not depend on the depth.
     fn pole_factor(&self, t: Real) -> Real {
-        self.reduction.factor(self.limits.plane(t, 1.0, 1.0).top)
+        if self.section.joined.is_empty() {
+            return self.reduction.factor(self.limits.plane(t, 1.0, 1.0).top);
+        }
+        self.factor(&self.turned(0.0), t)
     }
 
     fn point(&self, angle: Real, t: Real, force: Forces) -> StrengthPoint {

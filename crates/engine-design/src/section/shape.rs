@@ -245,7 +245,7 @@ impl Shape {
     }
 
     /// Whether the two shapes share some area.
-    pub(super) fn overlaps(&self, other: &Self) -> bool {
+    pub fn overlaps(&self, other: &Self) -> bool {
         let within = |a: &Self, b: &Self| {
             a.samples()
                 .chain([a.interior()])
@@ -425,7 +425,7 @@ impl Shape {
     }
 
     /// Oriented sides, with the concrete on their left.
-    pub(super) fn edges(&self) -> impl Iterator<Item = ([Real; 2], [Real; 2])> + '_ {
+    pub(crate) fn edges(&self) -> impl Iterator<Item = ([Real; 2], [Real; 2])> + '_ {
         self.loops.iter().flat_map(|l| edges(l))
     }
 

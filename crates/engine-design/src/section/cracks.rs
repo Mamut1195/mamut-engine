@@ -91,7 +91,11 @@ impl Section {
         let most = state
             .bars
             .iter()
-            .fold([0.0; 2], |m: [Real; 2], b| if b[0] > m[0] { *b } else { m });
+            .zip(&self.bars)
+            .filter(|(_, placed)| placed.fixed.is_none())
+            // Only what a tendon gains since the concrete around it had no strain.
+            .map(|([strain, stress], placed)| [*strain, stress - self.bar_stress(placed, 0.0)])
+            .fold([0.0; 2], |m: [Real; 2], b| if b[0] > m[0] { b } else { m });
         let [strain, stress] = most;
         if strain <= 0.0 {
             return Ok(None);
@@ -110,7 +114,9 @@ impl Section {
         };
         let limit = face - depth;
         let (mut steel, mut perimeter, mut cover) = (0.0, 0.0, 0.0);
-        for bar in self.bars().filter(|b| along([b.y, b.z]) >= limit) {
+        let bonded = self.bars.iter().filter(|placed| placed.fixed.is_none());
+        let bonded = bonded.map(|placed| placed.bar);
+        for bar in bonded.filter(|b| along([b.y, b.z]) >= limit) {
             let diameter = math::sqrt(4.0 * bar.area / PI);
             steel += bar.area;
             perimeter += PI * diameter;

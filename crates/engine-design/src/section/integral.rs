@@ -2,9 +2,10 @@
 //!
 //! The concrete integral goes along the sides of the polygon (Green's theorem), split where
 //! the curve changes: it is exact for polynomial curves, whatever the shape or the angle.
+use super::joined::{Joined, Reach};
 use super::limits::Plane;
 use super::material::{Concrete, Steel};
-use super::parts::Section;
+use super::parts::{Placed, Section};
 use engine_core::math;
 use engine_core::Real;
 use std::f64::consts::PI;
@@ -36,10 +37,13 @@ pub(super) struct Turned<'a> {
     direction: [Real; 2],
     zones: Vec<Zone<'a>>,
     bars: Vec<TurnedBar<'a>>,
+    joined: &'a [Joined],
+    /// How far the joined parts reach, if there are any.
+    pub reach: Option<Reach>,
     face: Real,
     /// Depth from the compressed face to the opposite one, m.
     pub height: Real,
-    /// Depth from the compressed face to the farthest bar, m.
+    /// Depth from the compressed face to the farthest bar or profile, m.
     pub bar_depth: Real,
     breaks: Vec<Real>,
 }
@@ -55,9 +59,26 @@ struct Zone<'a> {
 struct TurnedBar<'a> {
     steel: &'a Steel,
     concrete: &'a Concrete,
+    /// Strain of that concrete when the plane of the section is zero.
+    cast: Real,
+    placed: &'a Placed,
     area: Real,
     u: Real,
     v: Real,
+}
+
+impl TurnedBar<'_> {
+    fn stress(&self, strain: Real) -> Real {
+        let bonded = || self.steel.stress(strain + self.placed.initial);
+        self.placed.fixed.unwrap_or_else(bonded)
+    }
+
+    fn tangent(&self, strain: Real) -> Real {
+        match self.placed.fixed {
+            Some(_) => 0.0,
+            None => self.steel.tangent(strain + self.placed.initial),
+        }
+    }
 }
 
 impl<'a> Turned<'a> {
@@ -81,14 +102,30 @@ impl<'a> Turned<'a> {
                 edges,
             });
         }
+        for part in &section.joined {
+            if let Some(zone) = part.within {
+                zones.push(Zone {
+                    concrete: &section.zones[zone].1,
+                    sign: -1.0,
+                    edges: part
+                        .shape()
+                        .edges()
+                        .map(|(a, b)| [turn(a), turn(b)])
+                        .collect(),
+                });
+            }
+        }
         let bars: Vec<_> = section
             .bars
             .iter()
             .map(|placed| {
                 let [u, v] = turn([placed.bar.y, placed.bar.z]);
+                let (concrete, cast) = section.around(placed);
                 TurnedBar {
                     steel: &section.steels[placed.steel],
-                    concrete: &section.zones[placed.zone].1,
+                    concrete,
+                    cast,
+                    placed,
                     area: placed.bar.area,
                     u,
                     v,
@@ -101,13 +138,17 @@ impl<'a> Turned<'a> {
         let face = ends(Real::max, Real::NEG_INFINITY);
         let far = ends(Real::min, Real::INFINITY);
         let farthest = bars.iter().fold(Real::INFINITY, |m, b| m.min(b.u));
+        let reach = Reach::new(&section.joined, |p| face - turn(p)[0]);
+        let steel = reach.as_ref().and_then(|r| r.steel);
         Self {
             direction,
             zones,
             bars,
+            joined: &section.joined,
+            reach,
             face,
             height: face - far,
-            bar_depth: face - farthest,
+            bar_depth: steel.map_or(face - farthest, |[_, d]| d.max(face - farthest)),
             breaks: Vec::new(),
         }
     }
@@ -126,7 +167,7 @@ impl<'a> Turned<'a> {
     pub fn bar_states(&self, plane: Plane) -> Vec<[Real; 2]> {
         let state = |bar: &TurnedBar<'_>| {
             let strain = plane.top + plane.slope * (self.face - bar.u);
-            [strain, bar.steel.stress(strain)]
+            [strain, bar.stress(strain)]
         };
         self.bars.iter().map(state).collect()
     }
@@ -144,13 +185,25 @@ impl<'a> Turned<'a> {
         for bar in &self.bars {
             let strain = plane.top + plane.slope * (self.face - bar.u);
             let (freed, nearer) = self.replaced(bar, plane, strain);
-            let force = bar.steel.stress(strain) * bar.area + freed;
+            let force = bar.stress(strain) * bar.area + freed;
             sum[0] += force;
             sum[1] += force * bar.u + freed * nearer;
             sum[2] += force * bar.v;
         }
         let [c, s] = self.direction;
-        [sum[0], sum[1] * s + sum[2] * c, sum[2] * s - sum[1] * c]
+        let mut forces = [sum[0], sum[1] * s + sum[2] * c, sum[2] * s - sum[1] * c];
+        for part in self.joined {
+            let own = part.forces(self.strains(plane));
+            forces = [0, 1, 2].map(|i| forces[i] + own[i]);
+        }
+        forces
+    }
+
+    /// Strain at the origin, κy, and κz of a plane.
+    fn strains(&self, plane: Plane) -> [Real; 3] {
+        let [c, s] = self.direction;
+        let origin = plane.top + plane.slope * self.face;
+        [origin, -plane.slope * s, plane.slope * c]
     }
 
     /// Derivatives of the forces with respect to the strain at the origin, κy, and κz.
@@ -168,7 +221,8 @@ impl<'a> Turned<'a> {
         });
         for bar in &self.bars {
             let strain = plane.top + plane.slope * (self.face - bar.u);
-            let k = (bar.steel.tangent(strain) - bar.concrete.tangent(-strain)) * bar.area;
+            let k = bar.tangent(strain) - bar.concrete.tangent(-(strain + bar.cast));
+            let k = k * bar.area;
             let (u, v) = (bar.u, bar.v);
             for (total, term) in sum.iter_mut().zip([1.0, u, v, u * u, u * v, v * v]) {
                 *total += k * term;
@@ -182,11 +236,20 @@ impl<'a> Turned<'a> {
         let second = |a: [Real; 2], b: [Real; 2]| {
             a[0] * b[0] * kuu + (a[0] * b[1] + a[1] * b[0]) * kuv + a[1] * b[1] * kvv
         };
-        [
+        let mut stiffness = [
             [k, first(z), first(y)],
             [first(z), second(z, z), second(z, y)],
             [first(y), second(z, y), second(y, y)],
-        ]
+        ];
+        for part in self.joined {
+            let own = part.stiffness(self.strains(plane));
+            for (row, other) in stiffness.iter_mut().zip(own) {
+                for (value, more) in row.iter_mut().zip(other) {
+                    *value += more;
+                }
+            }
+        }
+        stiffness
     }
 
     /// Compression of the concrete that a bar takes the place of, as a force, and how much
@@ -197,7 +260,10 @@ impl<'a> Turned<'a> {
     fn replaced(&self, bar: &TurnedBar<'_>, plane: Plane, strain: Real) -> (Real, Real) {
         let top = -plane.top;
         let Some((stress, depth_ratio)) = bar.concrete.as_block() else {
-            return (bar.concrete.stress(-strain, top) * bar.area, 0.0);
+            return (
+                bar.concrete.stress(-(strain + bar.cast), top) * bar.area,
+                0.0,
+            );
         };
         if top <= 0.0 {
             return (0.0, 0.0);

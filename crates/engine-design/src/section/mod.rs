@@ -7,6 +7,10 @@
 //! of its [`Cracks`]. [`MeanState`] joins the cracked section with the whole one, for deflections.
 //! [`Hoops`] and [`Unconfined`] give the curve of a confined core.
 //!
+//! [`Section::with_profile`] adds structural steel, [`Section::with_addition`] concrete cast
+//! later, and [`Section::with_tendons`] prestressed steel, each with the strain that it had
+//! before the section worked.
+//!
 //! Axes are those of the bars in the analysis: local y and z, with
 //! `ε = ε0 + κy z − κz y`, `My = ∫ z σ dA`, and `Mz = −∫ y σ dA`. Forces are always
 //! `[axial, My, Mz]` in N and N·m, tension positive, as in the concurrent rows of a result.
@@ -32,6 +36,7 @@
 mod confinement;
 mod cracks;
 mod integral;
+mod joined;
 mod limits;
 mod material;
 mod mean;

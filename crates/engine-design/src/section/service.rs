@@ -22,10 +22,13 @@ pub struct ServiceState {
     /// Strain of the opposite face.
     pub far_strain: Real,
     /// Largest compression in each concrete, Pa, positive: that of the outline first, and
-    /// then those of the regions in order.
+    /// then those of the regions and of the concrete cast later, in order.
     pub concrete_stress: Vec<Real>,
-    /// Strain and stress of each bar, in order; tension positive.
+    /// Strain and stress of each bar, in order; tension positive. The strain is that of the
+    /// section there, without what a tendon had before.
     pub bars: Vec<[Real; 2]>,
+    /// Least and greatest stress of each profile, in order, Pa; tension positive.
+    pub profiles: Vec<[Real; 2]>,
 }
 
 /// Crack width at the bar with most tension and at the face beyond it, m.
@@ -78,10 +81,16 @@ impl Section {
         for value in force {
             finite(value, "force")?;
         }
-        if self.bars.is_empty() {
-            return Err(invalid("The section needs at least one bar."));
+        if !self.has_steel() {
+            return Err(invalid("The section needs at least one bar or profile."));
         }
-        if self.zones.iter().any(|(_, c)| c.as_block().is_some()) {
+        let mut curves = self.zones.iter().map(|(_, c)| c);
+        if curves.any(|c| c.as_block().is_some())
+            || self
+                .joined
+                .iter()
+                .any(|part| part.curve().as_block().is_some())
+        {
             return Err(invalid(
                 "A stress block only gives strength: a service state needs a curve.",
             ));
@@ -90,9 +99,11 @@ impl Section {
         let norm = |f: [Real; 3]| math::hypot(f[0], math::hypot(f[1], f[2]) / size);
         let missing = |f: [Real; 3]| [0, 1, 2].map(|i| force[i] - f[i]);
         let dot = |a: [Real; 3], b: [Real; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let tolerance = 1e-10 * norm(force);
+        // Tendons and parts with a strain of their own push before the section strains.
+        let start = self.forces_at([0.0; 3]);
+        let tolerance = 1e-10 * (norm(force) + norm(start));
         let mut x = [0.0; 3];
-        let mut left = force;
+        let mut left = missing(start);
         for _ in 0..MAX_STEPS {
             if norm(left) <= tolerance {
                 return Ok(self.describe(x));
@@ -131,9 +142,14 @@ impl Section {
         ))
     }
 
-    fn forces_at(&self, x: [Real; 3]) -> [Real; 3] {
+    pub(super) fn forces_at(&self, x: [Real; 3]) -> [Real; 3] {
         let (mut turned, plane) = self.view(x);
         turned.forces(plane)
+    }
+
+    pub(super) fn stiffness_at(&self, x: [Real; 3]) -> [[Real; 3]; 3] {
+        let (mut turned, plane) = self.view(x);
+        turned.stiffness(plane)
     }
 
     fn view(&self, [origin, ky, kz]: [Real; 3]) -> (Turned<'_>, Plane) {
@@ -158,6 +174,16 @@ impl Section {
             least[zone] = strain.min(least[zone]);
         }
         let stress = |(e, (_, concrete)): (&Real, &(_, super::Concrete))| concrete.peak_stress(-e);
+        let mut concrete_stress: Vec<_> = least.iter().zip(&self.zones).map(stress).collect();
+        let mut profiles = Vec::new();
+        for part in &self.joined {
+            let range = part.stresses(strains);
+            if part.steel {
+                profiles.push(range);
+            } else {
+                concrete_stress.push(-range[0].min(0.0));
+            }
+        }
         ServiceState {
             strains,
             angle: if plane.slope > 0.0 {
@@ -167,8 +193,9 @@ impl Section {
             },
             face_strain: plane.top,
             far_strain: plane.top + plane.slope * turned.height,
-            concrete_stress: least.iter().zip(&self.zones).map(stress).collect(),
+            concrete_stress,
             bars: turned.bar_states(plane),
+            profiles,
         }
     }
 }
