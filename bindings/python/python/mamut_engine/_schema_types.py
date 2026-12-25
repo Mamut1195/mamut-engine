@@ -350,6 +350,8 @@ class InputMember(InputMemberRequired, total=False):
     release_i: bool | list[bool]
     release_j: bool | list[bool]
     winkler: InputWinkler
+    spring_i: InputEnd_springs
+    spring_j: InputEnd_springs
     # Rigid arm: global vector from the first node to the start of the deformable part, m. Z must be
     # 0 in D2. Frames only. Loads, stations and end forces refer to the deformable part.
     offset_i: InputVector3
@@ -3858,6 +3860,13 @@ class InputSteel_group(InputSteel_groupRequired, total=False):
     length_factors serve members of any length. net_area_share is the net area over the whole one."""
     net_area_share: float
 
+class InputEnd_springs(TypedDict, total=False):
+    """Stiffness of a joint about the local axes of the member, between its node, or its rigid arm,
+    and its end, N·m/rad. Without one it is rigid. D2 only has mz. Elastic frames only."""
+    t: float
+    my: float
+    mz: float
+
 class InputConnection_check_axes(TypedDict):
     x: list[float]
     y: list[float]
@@ -3888,15 +3897,29 @@ class InputConnection_check(InputConnection_checkRequired, total=False):
     offset: list[float]
     # Part of the forces that the piece takes, 1 unless given, as one bolt of four.
     share: float
+    # Only for joints: cases and combinations whose moments give the end of the member the stiffness
+    # of the joint, its moment over its rotation. The analysis repeats until both agree. All the
+    # cases share one stiffness, the least.
+    semi_rigid: list[str]
 
-class InputConnection_design(TypedDict):
+class InputConnection_design_iteration(TypedDict, total=False):
+    """Of the checks with semi_rigid."""
+    # Largest change of a stiffness, relative.
+    tolerance: float
+    max_iterations: int
+
+class InputConnection_designRequired(TypedDict):
+    # As in the method connections, without actions.
+    pieces: InputConnections
+    checks: list[InputConnection_check]
+
+class InputConnection_design(InputConnection_designRequired, total=False):
     """Experimental. Connections and base plates under the forces of the analysis that act together
     at the face of the member, in every case and combination of strength. With a spectrum, only
     the axial force and both moments of a member are known to act together, so each of these
     states comes with every pair of extremes of the shears and the torsion, on the safe side."""
-    # As in the method connections, without actions.
-    pieces: InputConnections
-    checks: list[InputConnection_check]
+    # Of the checks with semi_rigid.
+    iteration: InputConnection_design_iteration
 
 class InputLoad_envelope(TypedDict):
     """Experimental. Greatest and least value of each response over some cases and combinations of
@@ -5967,6 +5990,22 @@ class ResultConnection_check_left_out(TypedDict):
     force: ResultVector3
     moment: ResultVector3
 
+ResultConnection_check_semi_rigidRequired = TypedDict("ResultConnection_check_semi_rigidRequired", {
+    "stiffness": "float",
+    "initial": "float",
+    "from": "str",
+    "moment": "float",
+    "rotation": "float",
+    "change": "float",
+    "iterations": "int",
+})
+
+class ResultConnection_check_semi_rigid(ResultConnection_check_semi_rigidRequired, total=False):
+    """Stiffness of the joint in the analysis. from, moment, and rotation are those that set it; the
+    moment is positive when it pulls the rows above, as in joints."""
+    # At which the first row breaks, rad, without axial force.
+    rotation_capacity: float
+
 class ResultConnection_checkRequired(TypedDict):
     id: str
     piece: str
@@ -5984,6 +6023,9 @@ class ResultConnection_check(ResultConnection_checkRequired, total=False):
     # Largest size of each force and moment that this type of piece does not take. Another piece has
     # to.
     left_out: ResultConnection_check_left_out
+    # Stiffness of the joint in the analysis. from, moment, and rotation are those that set it; the
+    # moment is positive when it pulls the rows above, as in joints.
+    semi_rigid: ResultConnection_check_semi_rigid
 
 ResultEnvelope_peaksRequired = TypedDict("ResultEnvelope_peaksRequired", {
     "rows": "list[list[float | None]]",

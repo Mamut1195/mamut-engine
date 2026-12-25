@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, conexiones con las fuerzas del análisis. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: `connection_design` en `engine-input/1` y en `results/1`. El cálculo de cada pieza es el de `connections` (ENG-CNX-001), sin cambios.
+- Contrato implementado: `connection_design` en `engine-input/1` y en `results/1`, y `spring_i` y `spring_j` de las barras, con `ElasticEnds` en `engine-elements-frame`. El cálculo de cada pieza es el de `connections` (ENG-CNX-001), sin cambios.
 - Fuentes permitidas usadas: ninguna. Es estática.
-- Derivaciones propias: las de las secciones 1 y 2.
+- Derivaciones propias: las de las secciones 1, 2 y 5.
 - Código de terceros copiado: ninguno.
-- Validación: `crates/engine-api/tests/connection_design.rs`.
+- Validación: `connection_design.rs` y `semi_rigid.rs`, en `crates/engine-api/tests/`, y `crates/engine-elements-frame/tests/elastic_ends.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -48,6 +48,28 @@ Cada estado se compara entero y manda el peor. Con espectro solo se conoce la te
 
 ## 4. Límites
 
-- La rigidez de la pieza no cambia el análisis.
 - No hay lista que reciba las seis componentes salvo `groups`: el resto se avisa en `left_out`.
 - `block_shears` y `gussets` toman solo la fuerza en su dirección.
+
+## 5. Extremos semirrígidos
+
+El nudo gira `u` y el extremo de la barra `u − P s`, con `P` los ejes locales de los muelles y `s` lo que giran. El equilibrio de los muelles da
+
+```text
+(PᵀKP + k) s = Pᵀ(K u − f)
+K' = K − KP (PᵀKP + k)⁻¹ PᵀK        f' = f − KP (PᵀKP + k)⁻¹ Pᵀ f
+```
+
+La matriz geométrica y la de masa se proyectan con `T = I − P (PᵀKP + k)⁻¹ PᵀK`, como las liberaciones. El momento que `Kg` deja en los muelles los gira un poco más, y ese giro entra en la recuperación. Con `k → 0` sale la liberación y con `k → ∞`, el nudo rígido. En una barra en partes, solo la primera y la última llevan los muelles.
+
+**Búsqueda.** Con una rigidez `k`, el análisis da `M`, luego el giro `θ = M/k`, y la rigidez nueva es `M(θ)/θ`, de la curva. Al bajar `k` sube `θ`, y en una curva cóncava baja la secante: con una sola unión, los valores decrecen desde la inicial y llegan a la solución más rígida. No se parte del momento, porque en la meseta un momento no fija el giro. Con varias uniones o casos la monotonía no está demostrada; se comprueba el cambio y se avisa.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Elemento con dos muelles, giros en los nudos y carga repartida | Sistema de 2 × 2 de los extremos, a mano | 10⁻⁵ N·m |
+| `k` muy pequeña y muy grande: rigidez, masa y `Kg` | La liberación y la barra rígida | 10⁻⁹ |
+| Pandeo de una columna sobre un muelle | `βL tan βL = cL/EI` | 10⁻³ con una parte, 10⁻⁶ con ocho |
+| P-Delta de la misma columna | `M₀ = H tan(βL)/β / (1 − P tan(βL)/(cβ))` | 10⁻⁶ |
+| Viga girada y con brazos, una unión elástica y otra que plastifica | Pendiente-deflexión a mano | Momentos 10⁻⁶; giro 10⁻⁵ |
+
+**Límites.** Todos los casos comparten una rigidez, la menor. La curva se toma sin axil. Solo `joints` la calcula; el resto se da a mano.

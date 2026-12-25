@@ -3252,9 +3252,16 @@ const CONNECTION_CHECK: &[Field] = &[
     may("axes", Table(CONNECTION_CHECK_AXES)),
     may("offset", Numbers),
     may("share", Number),
+    may("semi_rigid", Texts),
+];
+
+const CONNECTION_DESIGN_ITERATION: &[Field] = &[
+    may("tolerance", Number),
+    may("max_iterations", Integer),
 ];
 
 pub(super) const CONNECTION_DESIGN: &[Field] = &[
     need("pieces", Table(CONNECTIONS)),
     need("checks", Tables(CONNECTION_CHECK)),
+    may("iteration", Table(CONNECTION_DESIGN_ITERATION)),
 ];

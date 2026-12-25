@@ -50,7 +50,7 @@ for (const required of [
   'cable-network', 'power-lines',
   'tanks', 'silos', 'gravity-dams',
   'masonry',
-  'steel-members', 'steel-design', 'load-envelopes', 'connection-design',
+  'steel-members', 'steel-design', 'load-envelopes', 'connection-design', 'semi-rigid',
   'slopes', 'liquefaction', 'sheet-walls', 'site-response',
   'piles', 'pile-foundations', 'tower-foundations',
   'solids',

@@ -286,6 +286,11 @@ Complete examples:
 The constant solution `v=q/k` exactly satisfies the
 Winkler–Hetényi equation `EI v''''+kv=q` and belongs to the element's Hermite space.
 
+`spring_i` and `spring_j` put a joint of some stiffness between the node, or its rigid arm, and the end
+of an elastic frame: `{ mz = 4e7 }`, in N·m/rad about the local axes, with `t` and `my` too in 3D. An
+axis without a value is rigid, and one cannot also have a release. They work in every method, also with
+P-Delta, buckling, and mass. Derivation: [ENG-CNX-002](../provenance/ENG-CNX-002.md).
+
 ### 7.2. Springs and uniaxial laws
 
 The optional `model.springs` collection does not require a section. Each spring declares
@@ -1427,10 +1432,33 @@ detail of those states is in `results.connections`.
   components do. Both are on the safe side.
 - With `timeHistory`, name `peak1`, `peak2`…. With second order, the forces are those of the bent
   structure.
-- The stiffness of the piece does not change the analysis.
 - A gusset or a plate takes only the force along its member.
 
-[Example](../crates/engine-api/fixtures/input/valid/connection-design.json). Derivation and limits:
+**Semi-rigid ends.** With `semi_rigid`, a check on a piece of `joints` also gives its stiffness to the
+end of the member, and the analysis repeats until both agree:
+
+```toml
+[[connection_design.checks]]
+id = "beam at 2"
+piece = "end plate"
+node = 2
+member = 7
+strength = ["U1", "U2"]
+semi_rigid = ["U1", "U2"]
+[connection_design.iteration]
+tolerance = 1e-6
+max_iterations = 50
+```
+
+The stiffness is the moment of the joint over its rotation. All the cases share one, the least of those
+in `semi_rigid`; to have the exact answer of one combination, name only that one. `semi_rigid` in the
+results has the final `stiffness`, the `moment` and `rotation` that set it, and the `change` left. The
+warning `API-W-CONNECTION-STIFFNESS` says when the search ended before, or the joint turns more than it
+can. The rows take the stiffness without axial force, and a joint needs rows for each direction in which
+it turns. For another type of piece, give its stiffness in `spring_i` or `spring_j` of the member.
+
+[Example](../crates/engine-api/fixtures/input/valid/connection-design.json), and
+[one with semi-rigid ends](../crates/engine-api/fixtures/input/valid/semi-rigid.json). Derivation and limits:
 [ENG-CNX-002](../provenance/ENG-CNX-002.md).
 
 ### 7.6.3. Nets of cables and bars

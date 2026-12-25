@@ -447,6 +447,17 @@ impl Joint {
     /// # Errors
     /// `ENG-E-0010` when the rows cannot take a moment.
     pub fn initial_stiffness(&self) -> EResult<Real> {
+        self.secant_stiffness(0.0)
+    }
+
+    /// Moment over rotation at some rotation, rad, without axial force, N·m/rad. It is the
+    /// initial one while every row is in its first line.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for a rotation that is not finite, and `ENG-E-0010` when the rows cannot
+    /// take a moment.
+    pub fn secant_stiffness(&self, rotation: Real) -> EResult<Real> {
+        finite(rotation, "rotation (rad)")?;
         let first = self.rows.iter().map(|r| r.law.line[1][0]);
         let first = first.fold(Real::INFINITY, Real::min);
         let reach = self
@@ -457,7 +468,7 @@ impl Joint {
             return Err(invalid("The rows need different heights to take a moment."));
         }
         // Small enough for every row to be in its first line.
-        let rotation = 1e-3 * first / reach;
+        let rotation = rotation.max(1e-3 * first / reach);
         positive(
             self.at(rotation, 0.0)?.moment / rotation,
             "moment stiffness of these rows",

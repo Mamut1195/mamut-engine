@@ -361,6 +361,24 @@ impl MemberOptions<'_> {
     pub fn release_j(self, released: [bool; 3]) -> Self {
         self.set("release_j", json!(released))
     }
+    /// Stiffness of the joint at the first node about local `[x, y, z]`, moment per rad; none is
+    /// rigid. In 2D only z counts.
+    pub fn spring_i(self, stiffness: [Option<f64>; 3]) -> Self {
+        self.springs("spring_i", stiffness)
+    }
+    /// The same at the second node.
+    pub fn spring_j(self, stiffness: [Option<f64>; 3]) -> Self {
+        self.springs("spring_j", stiffness)
+    }
+    fn springs(self, key: &str, stiffness: [Option<f64>; 3]) -> Self {
+        let mut springs = json!({});
+        for (axis, value) in ["t", "my", "mz"].into_iter().zip(stiffness) {
+            if let Some(value) = value {
+                springs[axis] = json!(self.1.unit(Dimension::MOMENT).to_si(value));
+            }
+        }
+        self.set(key, springs)
+    }
     /// Rigid arms: global vectors from each node to the deformable part.
     pub fn offsets(self, i: [f64; 3], j: [f64; 3]) -> Self {
         let [i, j] = [i, j].map(|v| si(self.1, v, Dimension::LENGTH));

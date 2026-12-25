@@ -24,6 +24,7 @@ pub(crate) mod raft;
 pub(crate) mod retaining_walls;
 mod scale;
 pub(crate) mod seismic;
+mod semi_rigid;
 pub(crate) mod sheet_walls;
 pub(crate) mod silos;
 pub(crate) mod site_response;
@@ -391,6 +392,8 @@ fn execute(
     if schema != "engine-input/1" {
         return Err(ApiError::UnsupportedSchema(schema.into()).into());
     }
+    // The analysis starts from the input again while the stiffness of its joints changes.
+    let source = semi_rigid::wanted(&value).then(|| value.clone());
     let mut execution = input::decode(value)?;
     if let Some(found) = advanced::single_analysis_diagnostic(&execution) {
         return Err(Failure(Status::Invalid, vec![found]));
@@ -420,22 +423,59 @@ fn execute(
         execute(&execution, cancel, progress, document, total)?;
         return step(cancel, progress, "serialization", total, total);
     }
-    let seismic = seismic::resolve(&execution, Some(cancel))?;
+    let settled = semi_rigid::settle(source, &mut execution, cancel, &mut |trial, document| {
+        solve_model(trial, &method, cancel, &mut |_| {}, document, total)
+    })?;
+    solve_model(&mut execution, &method, cancel, progress, document, total)?;
+    if let Some(options) = &execution.foundations {
+        foundations::execute(&execution, options, cancel, document)?;
+    }
+    if let Some(options) = &execution.concrete_design {
+        concrete_members::execute(&execution, options, cancel, document)?;
+    }
+    if let Some(options) = &execution.steel_design {
+        steel_design::execute(&execution, options, cancel, document)?;
+    }
+    if let Some(options) = &execution.connection_design {
+        connection_design::execute(&execution, options, &settled, cancel, document)?;
+    }
+    if !execution.load_envelopes.is_empty() {
+        load_envelopes::execute(&execution, cancel, document)?;
+    }
+    for warning in crate::shell_beds::tension(&execution, document) {
+        push_warning(document, "API-W-GROUND-TENSION", warning);
+    }
+    if let Some(warning) = scale::displacements(&execution, document) {
+        push_diagnostic(document, warning);
+    }
+    step(cancel, progress, "serialization", total, total)
+}
+
+/// Solves the model, and adds its results without the designs that read them.
+fn solve_model(
+    execution: &mut input::Execution,
+    method: &crate::methods::EngineMethod,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+    document: &mut Value,
+    total: usize,
+) -> Result<(), Failure> {
+    let seismic = seismic::resolve(execution, Some(cancel))?;
     if !seismic.is_empty() {
-        document["seismic_loads"] = seismic::results(&execution, &seismic);
+        document["seismic_loads"] = seismic::results(execution, &seismic);
         seismic::apply(&mut execution.model, &seismic);
     }
     let model = &execution.model;
     divide::check(execution.member_parts())?;
-    let members = build_members(&execution, execution.member_parts())?;
+    let members = build_members(execution, execution.member_parts())?;
     let divided = divide::with_joints(model, &members);
     let model_for_system =
         temperature::model_for_system(&divided, &members, &execution.temperature)?;
-    let shells = crate::shells::build(&execution)?;
+    let shells = crate::shells::build(execution)?;
     let cuts = Cuts {
-        stories: crate::stories::build(&execution)?,
-        strips: crate::strips::build(&execution)?,
-        beds: crate::shell_beds::readings(&execution, &shells)?,
+        stories: crate::stories::build(execution)?,
+        strips: crate::strips::build(execution)?,
+        beds: crate::shell_beds::readings(execution, &shells)?,
     };
     let contributions = assemble_elements(&divided, &members, &shells)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
@@ -449,12 +489,12 @@ fn execute(
         push_warning(document, "API-W-DIAPHRAGM-RECOVERY", "#84: recuperación con diafragmas sin cobertura de pruebas del dominio; revisar equilibrio y resultados.".into());
     }
     step(cancel, progress, "assembly", 3, total)?;
-    identities(document, &execution, &members);
+    identities(document, execution, &members);
     if !shells.is_empty() {
         document["shells"] = crate::shells::identities(&execution.shells, &shells)?;
     }
     let solved = method.run(MethodContext {
-        execution: &execution,
+        execution,
         members: &members,
         shells: &shells,
         cuts: &cuts,
@@ -476,28 +516,7 @@ fn execute(
         cancel.check()?;
         document["stories"] = found?;
     }
-    if let Some(options) = &execution.foundations {
-        foundations::execute(&execution, options, cancel, document)?;
-    }
-    if let Some(options) = &execution.concrete_design {
-        concrete_members::execute(&execution, options, cancel, document)?;
-    }
-    if let Some(options) = &execution.steel_design {
-        steel_design::execute(&execution, options, cancel, document)?;
-    }
-    if let Some(options) = &execution.connection_design {
-        connection_design::execute(&execution, options, cancel, document)?;
-    }
-    if !execution.load_envelopes.is_empty() {
-        load_envelopes::execute(&execution, cancel, document)?;
-    }
-    for warning in crate::shell_beds::tension(&execution, document) {
-        push_warning(document, "API-W-GROUND-TENSION", warning);
-    }
-    if let Some(warning) = scale::displacements(&execution, document) {
-        push_diagnostic(document, warning);
-    }
-    step(cancel, progress, "serialization", total, total)
+    Ok(())
 }
 
 fn identities(document: &mut Value, execution: &input::Execution, members: &[Member]) {
@@ -574,7 +593,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
         }
     }
     let mut members = Vec::new();
-    for (m, beam) in model.members.iter().zip(&execution.elements) {
+    for (index, (m, beam)) in model.members.iter().zip(&execution.elements).enumerate() {
         let kind = &beam.kind;
         let orientation = &beam.orientation;
         let mut build = || -> Result<Member, EngineError> {
@@ -673,10 +692,12 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
             let make = |first: bool, last: bool| -> Result<Box<dyn Element>, EngineError> {
                 let mut fields = fields.clone();
                 let mut offsets = beam.offsets;
+                let mut springs = beam.springs.map(crate::extensions::EndSprings::all);
                 for (reached, release, arm) in [(first, "release_i", 0), (last, "release_j", 1)] {
                     if !reached {
                         fields.remove(release);
                         offsets[arm] = [0.0; 3];
+                        springs[arm] = [None; 3];
                     }
                 }
                 // The first part already leaves the member without torsion: with the last one
@@ -718,6 +739,14 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                             &ModelView { dim, nodes: &nodes },
                         )?
                     }
+                };
+                let element = if springs.iter().flatten().all(Option::is_none) {
+                    element
+                } else {
+                    let axes = crate::concrete_line::axes(execution, index)?;
+                    Box::new(engine_elements_frame::ElasticEnds::new(
+                        element, axes, springs,
+                    )?)
                 };
                 Ok(if offsets == [[0.0; 3]; 2] {
                     element
@@ -917,6 +946,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-E-CONSOLIDATION-COST" => Some("consolidation1d exceeds MAX_CONSOLIDATION_COST = 500000000 (Σ intervals n³ + Σ substeps n², n free nodes: elements for single drainage, elements−1 for double drainage), MAX_CONSOLIDATION_SEGMENTS = 256, or MAX_CONSOLIDATION_SUBSTEPS = 100000. Intervals join load breakpoints and output times across the entire history, including after the last output; each contributes max(1, ceil(interval/max_step_s)) substeps. Saturating u128 arithmetic, without deducting reused factors. Rejected during validation with invalid / exit 2; reduce the history/mesh/outputs or increase max_step_s. Budget calibrated in release mode with a target of ≤5 s, without a deadline guarantee on other machines; see docs/METHODS_GUIDE.md and provenance/ENG-SFC-010.md, r3."),
         "API-E-INPUT" => Some("Invalid JSON or engine-input/1 structure. Check fields, types, and member load references. nonlinearStatic, soilProfile, and consolidation1d are Experimental pending ENG-VAL-006: they require options.allow_experimental = true at the job root."),
         "API-I-CANCELLED" => Some("Cooperative cancellation requested between stages, before combine/factorize for each consolidation interval, between blocks of up to 16 columns in its reference factorization, or before each substep. Partial responses are not emitted."),
+        "API-W-CONNECTION-STIFFNESS" => Some("The stiffness of a semi_rigid end of connection_design is not that of its joint under these forces, because the search ended before, or the joint turns more than it can. change says how far the last two values were, relative to the stiffness. Give more max_iterations, or a stronger joint: near its strength, a joint only turns as much as the rest of the structure lets it."),
         "API-W-COMBINED-PRESCRIBED" => Some("Follow-up #85: prescribed displacements in a combination are the sum of factor·δ, including a single weighted settlement. Check the explicit factor; multiple nonzero settlement cases are rejected."),
         "API-W-DIAPHRAGM-RECOVERY" => Some("Follow-up #84: recovery with diaphragms lacks domain test coverage. Check equilibrium and results before using them."),
         "API-W-INPUT-SCALE" => Some("A material or a section has a value that no structure has, almost always because of its units: E below 1e9 Pa, rho above 22600 kg/m³, an inertia too large for the size of the model, or, with self_weight, no density or a gravity that is not an acceleration. With pressure_loads, also a unit weight below 1000 N/m³, lighter than any liquid. The input is SI: N, m, Pa, and kg. The results are those of the values received."),

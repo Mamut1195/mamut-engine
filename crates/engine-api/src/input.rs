@@ -218,6 +218,10 @@ struct Member {
     release_j: Option<crate::extensions::Release>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     winkler: Option<Object<crate::extensions::Winkler>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    spring_i: Option<Object<crate::extensions::EndSprings>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    spring_j: Option<Object<crate::extensions::EndSprings>>,
     #[serde(default)]
     offset_i: [f64; 3],
     #[serde(default)]
@@ -536,6 +540,10 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             release_i: m.release_i.clone(),
             release_j: m.release_j.clone(),
             winkler: m.winkler.as_ref().map(|Object(w)| w.clone()),
+            springs: [&m.spring_i, &m.spring_j].map(|s| {
+                let own = s.as_ref().map(|Object(s)| *s);
+                own.unwrap_or_default()
+            }),
             offsets: [m.offset_i, m.offset_j],
         })
         .collect();

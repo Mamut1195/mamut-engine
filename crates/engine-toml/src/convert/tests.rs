@@ -1302,6 +1302,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "steel-design.json",
         "load-envelopes.json",
         "connection-design.json",
+        "semi-rigid.json",
         "slopes.json",
         "liquefaction.json",
         "sheet-walls.json",

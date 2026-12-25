@@ -1304,6 +1304,26 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(found.left_out[0][0], 5000, places=4)
         self.assertEqual(results.connections.base_plates[0].actions[0].action, found.governing.action)
 
+    def test_semi_rigid_ends(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "semi-rigid.json").read_text())
+        found = engine.run(document).connection_design
+        end = found[1].semi_rigid
+        assert end is not None and end.source == "down"
+        self.assertAlmostEqual(end.moment, 0.4 * 120e3, places=1)
+        self.assertLess(end.stiffness, end.initial)
+        beam = engine.Structure(units="kN-m", dim=2)
+        beam.material("steel", E=210e6)
+        beam.section("s", A=1e-2, I=1e-4)
+        beam.node(1, (0, 0))
+        beam.node(2, (3, 0))
+        beam.member(1, (1, 2), "s", "steel", spring_i={"mz": 9000})
+        beam.fixed(1)
+        beam.node_load("tip", 2, fy=-10)
+        tip = beam.static_linear().case("tip").node(2).uy
+        # P L³/3EI + P L²/k
+        self.assertAlmostEqual(tip, -(10 * 27 / 3 / 21e3 + 10 * 9 / 9000), places=9)
+
     def test_load_envelope(self):
         beam = engine.Structure(units="kN-m")
         beam.allow_experimental()

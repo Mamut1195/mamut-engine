@@ -704,6 +704,24 @@ class ConnectionState:
     moment: Vector
 
 
+@dataclass(frozen=True)
+class SemiRigidEnd:
+    """Rigidez que una unión da a su extremo de barra."""
+
+    stiffness: float
+    """La del análisis, momento por rad."""
+    initial: float
+    change: float
+    """Diferencia relativa con la de la unión en ese giro. Por encima de la tolerancia, no
+    convergió."""
+    iterations: int
+    source: str
+    """Caso o combinación que la fija."""
+    moment: float
+    rotation: float
+    rotation_capacity: float | None = None
+
+
 class JoinedConnection(_View[ResultConnection_check]):
     """Pieza de Structure.connection_design en un nudo."""
 
@@ -761,3 +779,14 @@ class JoinedConnection(_View[ResultConnection_check]):
         """Mayor tamaño de cada fuerza y momento que este tipo de pieza no toma."""
         found = self.data.get("left_out")
         return None if found is None else self._vectors(found["force"], found["moment"])
+
+    @property
+    def semi_rigid(self) -> SemiRigidEnd | None:
+        """La rigidez de la unión en el análisis, si el check la pide."""
+        found = self.data.get("semi_rigid")
+        if found is None:
+            return None
+        return SemiRigidEnd(
+            self._value(found["stiffness"], "moment"), self._value(found["initial"], "moment"),
+            found["change"], found["iterations"], found["from"],
+            self._value(found["moment"], "moment"), found["rotation"], found.get("rotation_capacity"))

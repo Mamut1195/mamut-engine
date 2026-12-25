@@ -436,6 +436,8 @@ warning y salida 1, y no cambian los resultados:
 - `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión
   sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor, y en las
   losas, `shear`.
+- `API-W-CONNECTION-STIFFNESS`: la rigidez de un extremo `semi_rigid` de `connection_design` no es la de su unión, porque
+  la búsqueda acabó antes, o la unión gira más de lo que puede.
 - `API-W-GROUND-SOLUTION`: en `slopes`, `sheetWalls` o `siteResponse`, algún resultado falta, y
   `reason` dice por qué, o no es de fiar, y `doubts` dice qué fuerzas no puede dar el terreno.
 - `API-W-GROUND-TENSION`: el suelo de un `shell_beds` tendría que tirar en alguna combinación, o en

@@ -53,12 +53,40 @@ pub(crate) struct Winkler {
     #[serde(default, deserialize_with = "optional")]
     pub kz: Option<f64>,
 }
+/// Stiffness of an end about the local axes of its member, N·m/rad; without one it is rigid.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EndSprings {
+    #[serde(default, deserialize_with = "optional")]
+    pub t: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub my: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub mz: Option<f64>,
+}
+
+impl EndSprings {
+    pub fn all(self) -> [Option<f64>; 3] {
+        [self.t, self.my, self.mz]
+    }
+}
+
+/// `[T, My, Mz]` that an end releases.
+pub(crate) fn released(release: &Option<Release>) -> [bool; 3] {
+    match release {
+        None => [false; 3],
+        Some(Release::Plane(z)) => [false, false, *z],
+        Some(Release::Spatial(all)) => *all,
+    }
+}
+
 pub(crate) struct Beam {
     pub kind: String,
     pub orientation: Option<[f64; 3]>,
     pub release_i: Option<Release>,
     pub release_j: Option<Release>,
     pub winkler: Option<Winkler>,
+    pub springs: [EndSprings; 2],
     /// Global vectors from each node to the end of the deformable part, m.
     pub offsets: [[f64; 3]; 2],
 }
@@ -456,6 +484,47 @@ fn method_rows(e: &Execution) -> usize {
     }
 }
 
+/// The springs of a member need ends that turn and that nothing else releases.
+fn end_springs(e: &Execution, member: &engine_model::Member, beam: &Beam) -> EResult<()> {
+    let springs = beam.springs.map(EndSprings::all);
+    if springs.iter().flatten().all(Option::is_none) {
+        return Ok(());
+    }
+    if beam.kind.starts_with("truss") || beam.kind == crate::fibers::KIND {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "spring_i and spring_j need an elastic frame.",
+        ));
+    }
+    let node = e.model.nodes.iter().find(|n| n.id == member.nodes[0]);
+    let flat = node.is_some_and(|n| n.dim == engine_core::Dim::D2);
+    for (own, release) in springs.iter().zip([&beam.release_i, &beam.release_j]) {
+        for (k, stiffness) in own.iter().enumerate() {
+            let Some(stiffness) = stiffness else { continue };
+            if !stiffness.is_finite() {
+                return Err(EngineError::new(
+                    "ENG-E-0008",
+                    "The stiffness of an end must be finite.",
+                ));
+            }
+            if *stiffness <= 0.0 {
+                return Err(invalid(
+                    "The stiffness of an end must be positive: use a release for none.",
+                ));
+            }
+            if flat && k != 2 {
+                return Err(invalid("In D2 the springs of an end only have mz."));
+            }
+            if released(release)[k] {
+                return Err(invalid(
+                    "An end has a spring and a release about the same axis: leave one.",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let method = e.methods.first().copied().unwrap_or("");
     let nonlinear = matches!(method, "nonlinearStatic" | "pushover");
@@ -545,6 +614,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         {
             return Err(invalid("Releases are allowed only on elastic Euler beams."));
         }
+        end_springs(e, member, beam).map_err(|mut error| {
+            error.message = format!("Member {}: {}", member.id.0, error.message);
+            error
+        })?;
         if beam.offsets != [[0.0; 3]; 2] && beam.kind.starts_with("truss") {
             return Err(EngineError::new(
                 "ENG-E-0013",

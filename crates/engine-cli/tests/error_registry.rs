@@ -17,6 +17,7 @@ const FROZEN_DEFINITIONS: &[&str] = &[
     r#"{"id":"API-E-SFC-OPTIONS","exitCode":2,"outcome":"invalid_input","description":"Invalid or incompatible advanced analysis options.","introduced":"1.0.0","messageKey":"errors.API-E-SFC-OPTIONS"}"#,
     r#"{"id":"API-I-CANCELLED","exitCode":5,"outcome":"cancelled","description":"Cooperative cancellation was requested.","introduced":"1.0.0","messageKey":"errors.API-I-CANCELLED"}"#,
     r#"{"id":"API-W-COMBINED-PRESCRIBED","exitCode":1,"outcome":"warning","description":"Combined prescribed displacements require review.","introduced":"1.0.0","messageKey":"errors.API-W-COMBINED-PRESCRIBED"}"#,
+    r#"{"id":"API-W-CONNECTION-STIFFNESS","exitCode":1,"outcome":"warning","description":"A semi-rigid end does not have the stiffness of its joint, or the joint turns too much.","introduced":"1.0.0","messageKey":"errors.API-W-CONNECTION-STIFFNESS"}"#,
     r#"{"id":"API-W-DIAPHRAGM-RECOVERY","exitCode":1,"outcome":"warning","description":"Diaphragm recovery has limited domain test coverage.","introduced":"1.0.0","messageKey":"errors.API-W-DIAPHRAGM-RECOVERY"}"#,
     r#"{"id":"API-W-GROUND-SOLUTION","exitCode":1,"outcome":"warning","description":"Some geotechnical results are missing or should not be trusted.","introduced":"1.0.0","messageKey":"errors.API-W-GROUND-SOLUTION"}"#,
     r#"{"id":"API-W-GROUND-TENSION","exitCode":1,"outcome":"warning","description":"The ground under some shells would have to pull, so the slab lifts.","introduced":"1.0.0","messageKey":"errors.API-W-GROUND-TENSION"}"#,

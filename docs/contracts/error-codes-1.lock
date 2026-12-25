@@ -50,6 +50,14 @@
       "messageKey": "errors.API-W-COMBINED-PRESCRIBED"
     },
     {
+      "id": "API-W-CONNECTION-STIFFNESS",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "A semi-rigid end does not have the stiffness of its joint, or the joint turns too much.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-CONNECTION-STIFFNESS"
+    },
+    {
       "id": "API-W-DIAPHRAGM-RECOVERY",
       "exitCode": 1,
       "outcome": "warning",

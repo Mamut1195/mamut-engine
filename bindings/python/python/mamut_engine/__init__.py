@@ -41,6 +41,7 @@ from .connection_views import (
     Connections as Connections,
     ConnectionState as ConnectionState,
     JoinedConnection as JoinedConnection,
+    SemiRigidEnd as SemiRigidEnd,
 )
 from .masonry_views import (
     MasonryWorst as MasonryWorst,

@@ -56,6 +56,8 @@ pub(super) fn parse_members(
                 "release_i",
                 "release_j",
                 "winkler",
+                "spring_i",
+                "spring_j",
                 "offset_i",
                 "offset_j",
             ],
@@ -162,6 +164,11 @@ pub(super) fn parse_members(
         if let Some(winkler) = winkler {
             body["winkler"] = winkler;
         }
+        for key in ["spring_i", "spring_j"] {
+            if let Some(value) = table.get(key) {
+                body[key] = expect_springs(value, &pointer)?;
+            }
+        }
         for key in ["offset_i", "offset_j"] {
             if let Some(value) = table.get(key) {
                 body[key] = expect_vec3(value, &pointer)?;
@@ -191,6 +198,33 @@ fn expect_release(value: &Toml, pointer: &str) -> Result<Json, Failure> {
             "A release has the wrong shape.",
         )),
     }
+}
+
+/// Axes of an end that can have a spring.
+const SPRINGS: [&str; 3] = ["t", "my", "mz"];
+
+fn expect_springs(value: &Toml, pointer: &str) -> Result<Json, Failure> {
+    let table = as_table(value, pointer)?;
+    reject_toml_keys(table, &SPRINGS, pointer)?;
+    let mut out = serde_json::Map::new();
+    for key in SPRINGS {
+        if let Some(value) = table.get(key) {
+            out.insert(key.into(), nonnegative(value, pointer)?);
+        }
+    }
+    Ok(Json::Object(out))
+}
+
+fn json_springs(value: &Json, pointer: &str) -> Result<String, Failure> {
+    let table = as_object(value, pointer)?;
+    reject_json_keys(table, &SPRINGS, pointer)?;
+    let mut out = Vec::new();
+    for key in SPRINGS {
+        if let Some(value) = table.get(key) {
+            out.push(format!("{key} = {}", format_f64(json_f64(value)?)?));
+        }
+    }
+    Ok(format!("{{ {} }}", out.join(", ")))
 }
 
 fn expect_winkler(value: &Toml, dim: &str, pointer: &str) -> Result<Json, Failure> {
@@ -247,6 +281,8 @@ pub(super) fn write_members(
                 "release_i",
                 "release_j",
                 "winkler",
+                "spring_i",
+                "spring_j",
                 "offset_i",
                 "offset_j",
             ],
@@ -336,6 +372,11 @@ pub(super) fn write_members(
                 ));
             }
             out.entry("winkler", &json_winkler(winkler, from_dim, &pointer)?);
+        }
+        for key in ["spring_i", "spring_j"] {
+            if let Some(value) = member.get(key) {
+                out.entry(key, &json_springs(value, &pointer)?);
+            }
         }
         for key in ["offset_i", "offset_j"] {
             if let Some(value) = member.get(key) {

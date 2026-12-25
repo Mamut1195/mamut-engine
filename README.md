@@ -188,7 +188,8 @@ panel zones, and joints by components. Each piece takes many actions and says wh
 
 `Structure.connection_design` puts these pieces at the nodes of a structure and loads them with the forces
 at the face of a member, or with the reactions
-([example](crates/engine-api/fixtures/input/valid/connection-design.json)).
+([example](crates/engine-api/fixtures/input/valid/connection-design.json)). A joint can also give its stiffness
+back to the analysis ([example](crates/engine-api/fixtures/input/valid/semi-rigid.json)).
 
 **Cables.** The method `cableNetwork` solves guyed masts, cable nets, and shallow trusses with large
 displacements, follows them past their limit points, and finds the shape of a net

@@ -8,6 +8,7 @@
 //! together. Every shear and torsion between their extremes can come with them, and the
 //! extremes are the worst for a piece whose strength is convex.
 use super::concrete_members::forces::{forces, number, results, Bar};
+use super::semi_rigid::Settled;
 use super::*;
 use crate::connection_design::{frame, starts, Check, Options, View};
 use crate::input::Object;
@@ -17,26 +18,27 @@ type Vector = [f64; 3];
 
 /// Force and moment that act at the same time.
 #[derive(Clone, Copy, PartialEq)]
-struct Pair {
+pub(super) struct Pair {
     force: Vector,
     moment: Vector,
 }
 
 /// What loads a piece in one case: an action, and the forces that make it.
-struct State {
-    /// Place of the case in `strength`.
-    from: usize,
+pub(super) struct State {
+    /// Place of the case in its list.
+    pub from: usize,
     pair: Pair,
-    action: Value,
+    pub action: Value,
 }
 
 /// Forces that a piece does not take, the largest of each.
-type LeftOut = [Vector; 2];
+pub(super) type LeftOut = [Vector; 2];
 
 /// Adds `connection_design` and `connections` to a document with the results.
 pub(super) fn execute(
     e: &input::Execution,
     options: &Options,
+    settled: &[Settled],
     cancel: &CancelToken,
     document: &mut Value,
 ) -> Result<(), Failure> {
@@ -46,10 +48,17 @@ pub(super) fn execute(
     for Object(check) in &options.checks {
         cancel.check()?;
         let place = |failure| located(failure, &check.id);
-        let (states, left_out) = states(e, options, check, document).map_err(place)?;
+        let (states, left_out) =
+            states(e, options, check, &check.strength, document).map_err(place)?;
         let mut record = json!({"id": check.id, "piece": check.piece, "node": check.node});
         if let Some(member) = check.member {
             record["member"] = json!(member);
+        }
+        if let Some(own) = settled.iter().find(|s| s.check == check.id) {
+            record["semi_rigid"] = own.record.clone();
+            for warning in &own.warnings {
+                push_warning(document, "API-W-CONNECTION-STIFFNESS", warning.clone());
+            }
         }
         let (worst, unstable) = search(options, check, &states, cancel).map_err(place)?;
         let mut keep = |state: &State, id: &str| {
@@ -109,7 +118,7 @@ pub(super) fn execute(
     Ok(())
 }
 
-fn located(mut failure: Failure, id: &str) -> Failure {
+pub(super) fn located(mut failure: Failure, id: &str) -> Failure {
     for diagnostic in &mut failure.1 {
         diagnostic.cause = format!("connection_design: check {id}: {}", diagnostic.cause);
     }
@@ -162,17 +171,18 @@ fn search(
     Ok((governing, unstable))
 }
 
-/// Every state of the cases of a check, in their order.
-fn states(
+/// Every state of some cases of a check, in their order.
+pub(super) fn states(
     e: &input::Execution,
     options: &Options,
     check: &Check,
+    names: &[String],
     document: &Value,
 ) -> Result<(Vec<State>, LeftOut), Failure> {
     let (list, piece) = options.find(&check.piece)?;
     let mut found: Vec<State> = Vec::new();
     let mut left_out = [[0.0; 3]; 2];
-    for (from, name) in check.strength.iter().enumerate() {
+    for (from, name) in names.iter().enumerate() {
         if list == "panels" {
             for (moments, shear, pair) in panel(e, check, name, document)? {
                 let action = json!({"moments": moments, "column_shear": shear});

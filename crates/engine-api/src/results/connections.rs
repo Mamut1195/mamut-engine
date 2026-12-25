@@ -66,6 +66,32 @@ pub struct ConnectionCheck {
     /// Forces that the piece does not take, the largest of each: something else has to.
     #[serde(default)]
     pub left_out: Option<ConnectionForces>,
+    /// Stiffness that the joint gives to the end of the member, if its check asks for it.
+    #[serde(default)]
+    pub semi_rigid: Option<SemiRigidEnd>,
+}
+
+/// Stiffness of a joint in the analysis of its structure.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SemiRigidEnd {
+    /// The one of the analysis, moment per rad.
+    pub stiffness: f64,
+    /// That of the joint before any row yields, moment per rad.
+    pub initial: f64,
+    /// Case or combination that sets it.
+    pub from: String,
+    /// Moment of the end there; positive when it pulls the rows above.
+    pub moment: f64,
+    /// Turn of the end with respect to its node, rad.
+    pub rotation: f64,
+    /// At which the first row breaks, rad; none if they yield forever.
+    #[serde(default)]
+    pub rotation_capacity: Option<f64>,
+    /// From `stiffness` to that of the joint at `rotation`, relative. Above the tolerance, the
+    /// search did not end.
+    pub change: f64,
+    /// Analyses that it took.
+    pub iterations: usize,
 }
 
 /// Forces of the member on the piece, in the axes of the piece.
@@ -115,6 +141,11 @@ impl ConnectionCheck {
         for forces in all.into_iter().flatten() {
             forces.force = forces.force.map(|v| to.force.from_si(v));
             forces.moment = forces.moment.map(|v| to.moment.from_si(v));
+        }
+        if let Some(end) = &mut self.semi_rigid {
+            for value in [&mut end.stiffness, &mut end.initial, &mut end.moment] {
+                *value = to.moment.from_si(*value);
+            }
         }
     }
 }

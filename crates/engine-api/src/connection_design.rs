@@ -17,6 +17,27 @@ pub(crate) struct Options {
     /// Lists of `connections`, as they came: the actions go in later.
     pub pieces: Map<String, Value>,
     pub checks: Vec<Object<Check>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub iteration: Option<Object<Iteration>>,
+}
+
+/// When the stiffness of the semi-rigid ends is the one of their joints.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Iteration {
+    /// Largest change of a stiffness, relative.
+    #[serde(default = "tolerance")]
+    pub tolerance: f64,
+    #[serde(default = "max_iterations")]
+    pub max_iterations: usize,
+}
+
+fn tolerance() -> f64 {
+    1e-6
+}
+
+fn max_iterations() -> usize {
+    50
 }
 
 /// A piece at a node of the structure. Many nodes can share one.
@@ -47,6 +68,10 @@ pub(crate) struct Check {
     /// Part of the forces that the piece takes.
     #[serde(default, deserialize_with = "optional")]
     pub share: Option<f64>,
+    /// Cases and combinations whose moments give the end of `member` the stiffness of the
+    /// joint; the least one governs. Without them, the end stays as the member has it.
+    #[serde(default)]
+    pub semi_rigid: Vec<String>,
 }
 
 /// How the plane of the piece goes with the member.
@@ -114,7 +139,26 @@ impl Options {
         serde_json::from_value(Value::Object(pieces)).map_err(|error| invalid(error.to_string()))
     }
 
+    pub fn iteration(&self) -> Iteration {
+        self.iteration.as_ref().map_or(
+            Iteration {
+                tolerance: tolerance(),
+                max_iterations: max_iterations(),
+            },
+            |Object(i)| *i,
+        )
+    }
+
     fn check(&self, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
+        let Iteration {
+            tolerance,
+            max_iterations,
+        } = self.iteration();
+        if !(tolerance > 0.0 && tolerance < 1.0) || !(1..=1000).contains(&max_iterations) {
+            return Err(invalid(
+                "iteration: `tolerance` goes from 0 to 1, without them, and `max_iterations` from 1 to 1000.",
+            ));
+        }
         let pieces = Self::read(self.pieces.clone()).map_err(within("pieces".into()))?;
         pieces.check().map_err(within("pieces".into()))?;
         for piece in self.pieces.values().filter_map(Value::as_array).flatten() {
@@ -134,6 +178,17 @@ impl Options {
                 .check(self, e, known)
                 .map_err(within(format!("check {}", check.id)))?;
         }
+        let ends = self.checks.iter().map(|Object(c)| c);
+        let ends = ends.filter(|c| !c.semi_rigid.is_empty());
+        let mut taken = std::collections::BTreeSet::new();
+        for check in ends {
+            if !taken.insert((check.member, check.node)) {
+                return Err(invalid(format!(
+                    "check {}: another check already gives this end its stiffness.",
+                    check.id
+                )));
+            }
+        }
         Ok(())
     }
 }
@@ -146,6 +201,42 @@ impl Check {
             _ if ACROSS.contains(&list) => Some(View::Face),
             _ => Some(View::Side),
         })
+    }
+
+    /// Whether the joint can give its stiffness to the end of the member.
+    fn semi_rigid(&self, list: &str, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
+        if self.semi_rigid.is_empty() {
+            return Ok(());
+        }
+        named(known, &self.semi_rigid).map_err(missing)?;
+        let plain = self.view.is_none_or(|v| v == View::Side) && self.axes.is_none();
+        let (Some(member), "joints", true) = (self.member, list, plain) else {
+            return Err(invalid(
+                "`semi_rigid` needs a piece of `joints` on a `member`, with its own axes. Give another stiffness in `spring_i` or `spring_j` of the member.",
+            ));
+        };
+        if self.offset != [0.0; 3] || self.share.is_some() {
+            return Err(invalid("`semi_rigid` takes no `offset` or `share`."));
+        }
+        let (index, start) = starts(e, member, self.node)?;
+        let element = &e.elements[index];
+        let (spring, release) = if start {
+            (&element.springs[0], &element.release_i)
+        } else {
+            (&element.springs[1], &element.release_j)
+        };
+        if spring.mz.is_some() || crate::extensions::released(release)[2] {
+            return Err(invalid(format!(
+                "member {member} already has a spring or a release there: leave it to the joint."
+            )));
+        }
+        if element.kind.starts_with("truss") || element.kind == crate::fibers::KIND {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "`semi_rigid` needs an elastic frame.",
+            ));
+        }
+        Ok(())
     }
 
     fn check(&self, options: &Options, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
@@ -166,6 +257,7 @@ impl Check {
         if self.share.is_some_and(|s| !(s > 0.0 && s <= 1.0)) {
             return Err(invalid("`share` goes from 0 to 1, without 0."));
         }
+        self.semi_rigid(list, e, known)?;
         if !e.model.nodes.iter().any(|n| n.id.0 == self.node) {
             return Err(missing(format!("node {} is missing.", self.node)));
         }

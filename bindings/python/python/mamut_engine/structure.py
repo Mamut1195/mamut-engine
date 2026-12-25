@@ -229,11 +229,15 @@ class Structure:
                orientation: Vector | None = None,
                release_i: Sequence[bool] | None = None,
                release_j: Sequence[bool] | None = None,
+               spring_i: Mapping[Literal["t", "my", "mz"], Value] | None = None,
+               spring_j: Mapping[Literal["t", "my", "mz"], Value] | None = None,
                offset_i: Values | None = None, offset_j: Values | None = None) -> None:
         """Añade una viga o columna.
 
         orientation: referencia global de z local; por defecto +Z, o +X si es vertical.
         release_i, release_j: momentos [T, My, Mz] liberados; en 2D solo cuenta Mz.
+        spring_i, spring_j: rigidez de la unión en cada eje local, momento por rad, como
+        {"mz": 4e7}; sin ella es rígida.
         offset_i, offset_j: brazos rígidos, vectores globales."""
         member: dict[str, Any] = {"id": index(id), "section": section, "law": material,
                                   "nodes": self._activate(nodes, self._dofs)}
@@ -243,6 +247,9 @@ class Structure:
                                else bool(release[2]))
         if orientation is not None:
             member["orientation"] = _vector(orientation)
+        for key, springs in (("spring_i", spring_i), ("spring_j", spring_j)):
+            if springs is not None:
+                member[key] = {axis: self._si(k, "moment") for axis, k in springs.items()}
         for key, arm in (("offset_i", offset_i), ("offset_j", offset_j)):
             if arm is not None:
                 member[key] = self._values(arm, "length")
