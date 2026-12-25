@@ -4,6 +4,7 @@ pub mod connections;
 use crate::ApiError;
 use engine_core::math;
 use engine_core::units::{Dimension, UnitExpression, UnitSystem};
+use engine_core::Dof;
 use serde::Deserialize;
 
 mod hydro;
@@ -992,9 +993,69 @@ pub struct Footing {
     /// Largest slope toward another footing in the same case.
     #[serde(default)]
     pub distortion: Option<FootingDistortion>,
+    /// Pull of the column against each method asked for.
+    #[serde(default)]
+    pub pullout: Vec<FootingPullout>,
+    /// Springs of the ground, to put in the model.
+    #[serde(default)]
+    pub springs: Option<FootingSprings>,
+    /// One for each case of the settlement.
+    #[serde(default)]
+    pub flexibility: Vec<FootingFlexibility>,
     /// Cases that something in the ground cannot balance: they have no utilization there.
     #[serde(default)]
     pub unstable: Vec<String>,
+}
+
+/// The column of a [`Footing`] pulls against the ground over it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingPullout {
+    /// `cone`, `vertical_shear`, or `bearing_above`.
+    pub method: String,
+    /// Case or combination.
+    pub from: String,
+    /// Pull.
+    pub demand: f64,
+    /// What it resists, with its factor.
+    pub resisted: f64,
+    /// Up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Springs of the ground under a [`Footing`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingSprings {
+    /// Center of the base.
+    pub at: [f64; 3],
+    /// One for each DOF.
+    pub springs: Vec<FootingSpring>,
+}
+
+/// One of [`FootingSprings`], for [`Structure::spring`](crate::Structure::spring) if it has no
+/// `rotation`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingSpring {
+    /// In the axes of the model, or in those of `rotation`.
+    #[serde(deserialize_with = "dof")]
+    pub dof: Dof,
+    /// Force per length, or moment per rad.
+    pub k: f64,
+    /// Axes of the footing, if they are not those of the model.
+    #[serde(default)]
+    pub rotation: Option<[[f64; 3]; 3]>,
+}
+
+fn dof<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Dof, D::Error> {
+    Ok(crate::input::Component::deserialize(value)?.dof())
+}
+
+/// How much more a [`Footing`] settles around the state of a case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingFlexibility {
+    /// Case or combination.
+    pub from: String,
+    /// Length per vertical force on each of the footings, in their order.
+    pub settlements: Vec<f64>,
 }
 
 /// Largest pressure under a [`Footing`].
@@ -3729,6 +3790,24 @@ impl Scale {
         if let Some(d) = &mut footing.distortion {
             d.settlement = self.length.from_si(d.settlement);
             d.distance = self.length.from_si(d.distance);
+        }
+        for p in &mut footing.pullout {
+            p.demand = self.force.from_si(p.demand);
+            p.resisted = self.force.from_si(p.resisted);
+        }
+        if let Some(springs) = &mut footing.springs {
+            Self::convert(self.length, &mut springs.at);
+            for spring in &mut springs.springs {
+                let turns = matches!(spring.dof, Dof::Rx | Dof::Ry | Dof::Rz);
+                let unit = if turns { self.moment } else { self.per_length };
+                spring.k = unit.from_si(spring.k);
+            }
+        }
+        let per_force = self.force.from_si(1.0);
+        for f in &mut footing.flexibility {
+            for value in &mut f.settlements {
+                *value = self.length.from_si(*value) / per_force;
+            }
         }
     }
 

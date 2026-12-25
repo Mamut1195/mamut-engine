@@ -496,6 +496,21 @@ const FOUNDATION_SOIL_BEARING_SEISMIC: &[Field] = &[
     may("vertical", Number),
 ];
 
+const FOUNDATION_SOIL_BEARING_LOWER_PUNCHING: &[Field] = &[
+    need("coefficient", Number),
+    need("adhesion", Number),
+];
+
+const FOUNDATION_SOIL_BEARING_LOWER: &[Field] = &[
+    need("thickness", Number),
+    need("cohesion", Number),
+    need("friction_angle", Number),
+    need("unit_weight", Number),
+    may("punching", Table(FOUNDATION_SOIL_BEARING_LOWER_PUNCHING)),
+    may("projected_area", Flag),
+    may("failure_depth", Number),
+];
+
 const FOUNDATION_SOIL_BEARING: &[Field] = &[
     need("methods", Texts),
     need("cohesion", Number),
@@ -505,6 +520,7 @@ const FOUNDATION_SOIL_BEARING: &[Field] = &[
     may("local_shear", Flag),
     may("rigidity", Table(FOUNDATION_SOIL_BEARING_RIGIDITY)),
     may("seismic", Table(FOUNDATION_SOIL_BEARING_SEISMIC)),
+    may("lower", Table(FOUNDATION_SOIL_BEARING_LOWER)),
 ];
 
 const FOUNDATION_SOIL: &[Field] = &[
@@ -549,6 +565,7 @@ const FOUNDATION_LAYER: &[Field] = &[
 
 const FOUNDATIONS_SETTLEMENT: &[Field] = &[
     need("service", Texts),
+    may("flexibility", Flag),
     need("layers", Tables(FOUNDATION_LAYER)),
 ];
 
@@ -879,6 +896,35 @@ const FOUNDATION_PILES: &[Field] = &[
     may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
 ];
 
+const FOUNDATION_BASE_SPRINGS: &[Field] = &[
+    need("footing", Text),
+    need("shear_modulus", Number),
+    need("poisson", Number),
+    may("depth", Number),
+];
+
+const FOUNDATION_PULLOUT_COVER: &[Field] = &[
+    need("thickness", Number),
+    need("unit_weight", Number),
+    may("friction", Numbers),
+];
+
+const FOUNDATION_PULLOUT_BEARING_ABOVE: &[Field] = &[
+    may("shaft_area", Number),
+    need("resistance", Number),
+];
+
+const FOUNDATION_PULLOUT: &[Field] = &[
+    need("footing", Text),
+    need("strength", Texts),
+    need("cover", Tables(FOUNDATION_PULLOUT_COVER)),
+    may("foundation", Number),
+    may("cone_angle", Number),
+    may("vertical_shear", Flag),
+    may("bearing_above", Table(FOUNDATION_PULLOUT_BEARING_ABOVE)),
+    may("resistance_factor", Number),
+];
+
 pub(super) const FOUNDATIONS: &[Field] = &[
     may("footings", Tables(FOUNDATION_FOOTING)),
     may("straps", Tables(FOUNDATIONS_STRAPS)),
@@ -887,6 +933,8 @@ pub(super) const FOUNDATIONS: &[Field] = &[
     may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),
     may("settlement", Table(FOUNDATIONS_SETTLEMENT)),
     may("piles", Table(FOUNDATION_PILES)),
+    may("base_springs", Tables(FOUNDATION_BASE_SPRINGS)),
+    may("pullouts", Tables(FOUNDATION_PULLOUT)),
 ];
 
 const RETAINING_WALL_STEM: &[Field] = &[

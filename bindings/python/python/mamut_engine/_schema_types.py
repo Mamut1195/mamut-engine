@@ -1439,6 +1439,27 @@ class InputFoundation_seismic(InputFoundation_seismicRequired, total=False):
     each case."""
     vertical: float
 
+class InputFoundation_soil_bearing_lower_punching(TypedDict):
+    coefficient: float
+    adhesion: float
+
+class InputFoundation_soil_bearing_lowerRequired(TypedDict):
+    thickness: float
+    cohesion: float
+    friction_angle: float
+    unit_weight: float
+
+class InputFoundation_soil_bearing_lower(InputFoundation_soil_bearing_lowerRequired, total=False):
+    """Ground under that of bearing, which has this thickness below the base, m. It needs one of
+    three: for a weaker one, punching, by Meyerhof and Hanna, with the coefficient and the
+    adhesion, Pa, of the sides of the block, or projected_area, which spreads the load 2 to 1; for
+    a stronger one, failure_depth, m, which the failure would reach in the upper ground alone.
+    Loads must be vertical: a horizontal force in a case of strength is an error. It does not go
+    with local_shear, rigidity, or seismic."""
+    punching: InputFoundation_soil_bearing_lower_punching
+    projected_area: bool
+    failure_depth: float
+
 class InputFoundation_bearingRequired(TypedDict):
     methods: list[Literal['terzaghi', 'meyerhof', 'hansen', 'vesic']]
     cohesion: float
@@ -1458,6 +1479,13 @@ class InputFoundation_bearing(InputFoundation_bearingRequired, total=False):
     # positive when it lightens the ground. The inertia of the structure comes with the forces of
     # each case.
     seismic: InputFoundation_seismic
+    # Ground under that of bearing, which has this thickness below the base, m. It needs one of
+    # three: for a weaker one, punching, by Meyerhof and Hanna, with the coefficient and the
+    # adhesion, Pa, of the sides of the block, or projected_area, which spreads the load 2 to 1; for
+    # a stronger one, failure_depth, m, which the failure would reach in the upper ground alone.
+    # Loads must be vertical: a horizontal force in a case of strength is an error. It does not go
+    # with local_shear, rigidity, or seismic.
+    lower: InputFoundation_soil_bearing_lower
 
 class InputFoundation_soilRequired(TypedDict):
     id: str
@@ -1496,6 +1524,52 @@ class InputFoundation_layer(InputFoundation_layerRequired, total=False):
     with preconsolidation, Pa, or overconsolidation_ratio."""
     consolidation: InputFoundation_consolidation
 
+class InputFoundation_base_springsRequired(TypedDict):
+    footing: str
+    shear_modulus: float
+    poisson: float
+
+class InputFoundation_base_springs(InputFoundation_base_springsRequired, total=False):
+    """Asks for the six static springs of a footing on an elastic half space, by Pais and Kausel.
+    shear_modulus, Pa, is that of the ground at the strain that it will have, and depth, m, that
+    of the base with firm ground against its sides, 0 unless given. The engine does not put them
+    in the model."""
+    depth: float
+
+class InputFoundation_pullout_coverRequired(TypedDict):
+    thickness: float
+    unit_weight: float
+
+class InputFoundation_pullout_cover(InputFoundation_pullout_coverRequired, total=False):
+    friction: list[float]
+
+class InputFoundation_pullout_bearing_aboveRequired(TypedDict):
+    resistance: float
+
+class InputFoundation_pullout_bearing_above(InputFoundation_pullout_bearing_aboveRequired, total=False):
+    shaft_area: float
+
+class InputFoundation_pulloutRequired(TypedDict):
+    footing: str
+    strength: list[str]
+    cover: list[InputFoundation_pullout_cover]
+
+class InputFoundation_pullout(InputFoundation_pulloutRequired, total=False):
+    """Pull of the column of a footing, as that of a tower, against each method asked for, SI. cover
+    goes from the surface down to the base, with its unit_weight, N/m³, submerged under water, and
+    its friction at the top and at the bottom of the layer, Pa. foundation is the weight of the
+    foundation less that of the ground in its place, N, 0 unless given. cone_angle, rad with the
+    vertical, takes the weight of the ground in a cone that opens from the base; vertical_shear,
+    that of the prism over the base and the friction on its sides; and bearing_above, the
+    resistance, Pa, of the ground on the base around the shaft_area, m². The least one governs.
+    resistance_factor multiplies all of it, 1 unless given, and weight_factors do not count. The
+    neighbours of the footing do not count: where two cones meet, lower the angle."""
+    foundation: float
+    cone_angle: float
+    vertical_shear: bool
+    bearing_above: InputFoundation_pullout_bearing_above
+    resistance_factor: float
+
 class InputFoundation_strap(TypedDict):
     id: str
     footings: list[str]
@@ -1511,9 +1585,12 @@ class InputFoundation_resistance_factors(TypedDict, total=False):
     uplift: float
     bearing: float
 
-class InputFoundation_settlement(TypedDict):
+class InputFoundation_settlementRequired(TypedDict):
     service: list[str]
     layers: list[InputFoundation_layer]
+
+class InputFoundation_settlement(InputFoundation_settlementRequired, total=False):
+    flexibility: bool
 
 class InputFoundations(TypedDict, total=False):
     """Experimental. Rigid footings compared with their ground, with the reactions of the analysis;
@@ -1525,9 +1602,11 @@ class InputFoundations(TypedDict, total=False):
     a strap, each extreme force of a spectrum can come with any other of the same or another
     column, which is on the safe side. settlement takes the mean pressure of every footing above
     its overburden, in cases whose forces act together, to the layers from the base down: the
-    bases are at the same level, and their sides parallel to X and Y. Footings do not change the
-    stiffness of the supports. piles has groups of piles under supports; it needs footings, piles,
-    or both. The engine knows no code."""
+    bases are at the same level, and their sides parallel to X and Y. flexibility asks for how
+    much each footing settles per newton on each one. Footings do not change the stiffness of the
+    supports. base_springs gives springs to put in the model, and pullouts compares a column that
+    pulls with the ground over its footing. piles has groups of piles under supports; it needs
+    footings, piles, or both. The engine knows no code."""
     footings: list[InputFoundation_footing]
     straps: list[InputFoundation_strap]
     soils: list[InputFoundation_soil]
@@ -1535,6 +1614,8 @@ class InputFoundations(TypedDict, total=False):
     resistance_factors: InputFoundation_resistance_factors
     settlement: InputFoundation_settlement
     piles: InputFoundation_piles
+    base_springs: list[InputFoundation_base_springs]
+    pullouts: list[InputFoundation_pullout]
 
 class InputStrap_column(TypedDict, total=False):
     size: list[float]
@@ -6118,6 +6199,32 @@ ResultFooting_distortion = TypedDict("ResultFooting_distortion", {
     "slope": "float",
 })
 
+ResultFooting_pullout = TypedDict("ResultFooting_pullout", {
+    "method": "Literal['cone', 'vertical_shear', 'bearing_above']",
+    "from": "str",
+    "demand": "float",
+    "resisted": "float",
+    "utilization": "float",
+})
+
+class ResultFooting_springs_springsRequired(TypedDict):
+    dof: ResultDof
+    k: float
+
+class ResultFooting_springs_springs(ResultFooting_springs_springsRequired, total=False):
+    rotation: list[list[float]]
+
+class ResultFooting_springs(TypedDict):
+    """Springs of the ground at the center of the base, at, m. Each one has the dof, the k, N/m or
+    N·m/rad, and, if the footing is turned, the rotation of a spring of the model."""
+    at: list[float]
+    springs: list[ResultFooting_springs_springs]
+
+ResultFooting_flexibility = TypedDict("ResultFooting_flexibility", {
+    "from": "str",
+    "settlements": "list[float]",
+})
+
 class ResultFootingRequired(TypedDict):
     footing: str
 
@@ -6133,6 +6240,9 @@ class ResultFooting(ResultFootingRequired, total=False):
     bearing: list[ResultFooting_bearing]
     settlement: ResultFooting_settlement
     distortion: ResultFooting_distortion
+    pullout: list[ResultFooting_pullout]
+    springs: ResultFooting_springs
+    flexibility: list[ResultFooting_flexibility]
     unstable: list[str]
 
 ResultFooting_bendingRequired = TypedDict("ResultFooting_bendingRequired", {

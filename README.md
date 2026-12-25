@@ -219,7 +219,9 @@ single piles, and the forces of each pile and of the cap in a group, in `results
 `results.pile_groups` ([example](crates/engine-api/fixtures/input/valid/piles.json)). With
 `foundations.piles` the groups stand under the supports of a structure, and `concrete` in a group
 compares its piles and its cap with their sections
-([example](crates/engine-api/fixtures/input/valid/pile-foundations.json)).
+([example](crates/engine-api/fixtures/input/valid/pile-foundations.json)). `foundations` also gives the
+bearing of a footing on two layers, its pull-out, and the springs and flexibility of its ground
+([example](crates/engine-api/fixtures/input/valid/tower-foundations.json)).
 
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each

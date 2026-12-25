@@ -430,6 +430,16 @@ pub(super) fn execute(
                 document,
             )?;
         }
+        if let Some(springs) = options.springs(e, footing)? {
+            record["springs"] = json!({"at": springs.at, "springs": springs.list.map(|(dof, k)| {
+                let mut spring = json!({"dof": format!("{dof:?}"), "k": k});
+                if let Some(rotation) = springs.rotation {
+                    spring["rotation"] = json!(rotation);
+                }
+                spring
+            })});
+        }
+        pullout(&mut record, e, options, footing, document)?;
         found.push(record);
     }
     if let Some(Object(settlement)) = &options.settlement {
@@ -441,6 +451,37 @@ pub(super) fn execute(
     if let Some(Object(piles)) = &options.piles {
         super::piles::under_supports(options, piles, cancel, document)?;
     }
+    Ok(())
+}
+
+/// The pull of the columns against the ground over the footing. The largest one of a spectrum is
+/// at an extreme.
+fn pullout(
+    record: &mut Value,
+    e: &input::Execution,
+    options: &Options,
+    footing: &Footing,
+    document: &Value,
+) -> Result<(), Failure> {
+    let mut all = options.pullouts.iter().map(|p| &p.0);
+    let Some(asked) = all.find(|p| p.footing == footing.id) else {
+        return Ok(());
+    };
+    let site = Site::new(e, options, footing)?;
+    let up = Check::new(true, |state| Ok(0.0 - state.column.n));
+    let states = site.states(document, &asked.strength, &[up])?;
+    let mut found = Vec::new();
+    for (method, resisted) in asked.resisted(footing)? {
+        let mut worst = Worst::default();
+        for state in &states {
+            compare(&mut worst, state.from, 0.0 - state.column.n, resisted);
+        }
+        if let Some((_, mut own)) = worst.0 {
+            own["method"] = json!(method);
+            found.push(own);
+        }
+    }
+    record["pullout"] = json!(found);
     Ok(())
 }
 
@@ -647,7 +688,7 @@ fn capacity(
     let slides = normal * math::tan(ground.friction_angle) + area.area * ground.base_adhesion;
     let horizontal = state.push();
     let inclined = math::hypot(horizontal[0], horizontal[1]);
-    if inclined > slides && matches!(method.name(), "HansenGeneral" | "Vesic") {
+    if data.slid(method, inclined, slides) {
         return Ok(None);
     }
     let turned = area.b > area.l;
@@ -671,9 +712,7 @@ fn capacity(
             along_length,
         },
     };
-    let reductions = data.reductions(state.from, &case)?;
-    let found = method.capacity(&case)?.reduced(&reductions)?;
-    Ok(Some((found.ultimate, area.area)))
+    Ok(Some((data.ultimate(method, &case, state.from)?, area.area)))
 }
 
 /// Settlement at the center of each footing under all of them, and the largest slope toward
@@ -714,6 +753,7 @@ fn settle(
                 pressure: (state.normal() / site.plan().area() - before).max(0.0),
             });
         }
+        let mut flexible = Vec::new();
         let first = options.footings[0].0.overburden;
         let settled = if options.footings.iter().all(|f| f.0.overburden == first) {
             // One ground for all of them shares most of the work.
@@ -721,6 +761,9 @@ fn settle(
             let profile = settlement.profile(first.ok_or_else(absent)?);
             let ground = Ground::new(settlement.layers()?, &profile, 0.0)?;
             let place = within(format!("In {from}"));
+            if settlement.flexibility {
+                flexible = ground.flexibility(&loaded).map_err(&place)?;
+            }
             ground.under_footings(&loaded).map_err(place)?
         } else {
             let mut settled = Vec::with_capacity(count);
@@ -729,10 +772,21 @@ fn settle(
                 let profile = settlement.profile(footing.overburden.ok_or_else(absent)?);
                 let ground = Ground::new(settlement.layers()?, &profile, 0.0)?;
                 let place = within(format!("In footing {}, {from}", footing.id));
+                if settlement.flexibility {
+                    let all = ground.flexibility(&loaded).map_err(&place)?;
+                    flexible.extend(all.into_iter().nth(settled.len()));
+                }
                 settled.push(ground.settlement_at(&loaded, own.x, own.y).map_err(place)?);
             }
             settled
         };
+        for (own, record) in flexible.into_iter().zip(found.iter_mut()) {
+            let row = json!({"from": from, "settlements": own});
+            match record["flexibility"].as_array_mut() {
+                Some(rows) => rows.push(row),
+                None => record["flexibility"] = json!([row]),
+            }
+        }
         for (i, own) in settled.iter().enumerate() {
             largest[i].add(own.total, || {
                 json!({"from": from, "pressure": loaded[i].pressure, "immediate": own.immediate,

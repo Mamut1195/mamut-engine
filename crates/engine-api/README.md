@@ -93,7 +93,9 @@ que piden las barras de una losa de láminas, con la torsión, y lo compara con 
 con `concrete_straps`). Es experimental; véanse [ENG-GEO-010](../../provenance/ENG-GEO-010.md) y
 [ENG-GEO-019](../../provenance/ENG-GEO-019.md). Con `piles` pone grupos de pilotes bajo los apoyos y
 escribe `piles` y `pile_groups`; véase [ENG-GEO-017](../../provenance/ENG-GEO-017.md). Aquí y en el
-método `piles`, `concrete` compara un grupo con las secciones de su `concrete_design`.
+método `piles`, `concrete` compara un grupo con las secciones de su `concrete_design`. `pullouts`,
+`base_springs`, `settlement.flexibility` y `lower` en `bearing` dan el arranque, los resortes, la
+flexibilidad y la capacidad en dos capas de una zapata.
 `retainingWalls` es `Experimental`: comprueba muros de contención con su terreno y su hormigón,
 sin modelo, y escribe `retaining_walls`; véase [ENG-GEO-016](../../provenance/ENG-GEO-016.md).
 `connections` es `Experimental`: comprueba piezas de conexiones de acero y placas base, sin modelo,

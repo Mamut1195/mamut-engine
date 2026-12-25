@@ -2,6 +2,8 @@
 //!
 //! Here are the input and its geometry; [`crate::run`] takes the reactions and compares them
 //! with the ground. The concrete of a footing is apart, in [`crate::concrete_footings`].
+mod ground;
+
 use crate::concrete_line::{cross, dot, unit};
 use crate::concrete_members::{loads, named};
 use crate::concrete_sections::{unique, within};
@@ -10,8 +12,8 @@ use crate::input::{Execution, Object};
 use engine_core::math;
 use engine_core::{Dim, Dof, EResult, EngineError};
 use engine_geo::bearing::{
-    self, HansenGeneral, Method, Meyerhof, Reduction, SeismicCoefficients, Stiffness, Terzaghi,
-    Vesic,
+    self, HansenGeneral, LowerSoil, Method, Meyerhof, Punching, Reduction, SeismicCoefficients,
+    Stiffness, Terzaghi, TwoLayers, Vesic,
 };
 use engine_geo::footing::{self, Load, Plan, Point, StrapFooting};
 use engine_geo::settlement::{Compressibility, Elastic, Preconsolidation, SoilLayer};
@@ -44,6 +46,10 @@ pub(crate) struct Options {
     /// Groups of piles under supports.
     #[serde(default, deserialize_with = "optional")]
     pub piles: Option<Object<crate::piles::Options>>,
+    #[serde(default)]
+    pub base_springs: Vec<Object<ground::BaseSprings>>,
+    #[serde(default)]
+    pub pullouts: Vec<Object<ground::Pullout>>,
 }
 
 /// Rigid beam from the center of a footing to that of another, with no ground under it. It
@@ -144,6 +150,37 @@ pub(crate) struct Bearing {
     rigidity: Option<Object<Rigidity>>,
     #[serde(default, deserialize_with = "optional")]
     seismic: Option<Object<Seismic>>,
+    /// Another ground below.
+    #[serde(default, deserialize_with = "optional")]
+    lower: Option<Object<Lower>>,
+}
+
+/// Ground under the first one, with one way to share the load between both: `punching` or
+/// `projected_area` for a weaker one, and `failure_depth` for a stronger one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lower {
+    /// Of the ground between the base and this one, m.
+    thickness: f64,
+    cohesion: f64,
+    /// Radians.
+    friction_angle: f64,
+    /// Effective, N/m³.
+    unit_weight: f64,
+    #[serde(default, deserialize_with = "optional")]
+    punching: Option<Object<Sides>>,
+    #[serde(default)]
+    projected_area: bool,
+    #[serde(default, deserialize_with = "optional")]
+    failure_depth: Option<f64>,
+}
+
+/// Of the block that punches the first ground.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sides {
+    coefficient: f64,
+    adhesion: f64,
 }
 
 #[derive(Deserialize)]
@@ -200,6 +237,9 @@ impl Default for ResistanceFactors {
 pub(crate) struct Settlement {
     /// Cases and combinations of service.
     pub service: Vec<String>,
+    /// Asks for what each footing settles for the load of each one.
+    #[serde(default)]
+    pub flexibility: bool,
     /// From the base down; under the last one nothing deforms.
     layers: Vec<Object<Layer>>,
 }
@@ -351,8 +391,45 @@ impl Bearing {
         }
     }
 
+    /// Whether a method leaves without solution a footing that this force slides. With two
+    /// layers no force slides it: [`Self::ultimate`] rejects every horizontal one.
+    pub fn slid(&self, method: &dyn Method, horizontal: f64, resisted: f64) -> bool {
+        horizontal > resisted
+            && self.lower.is_none()
+            && matches!(method.name(), "HansenGeneral" | "Vesic")
+    }
+
+    /// Ultimate pressure in a case or combination, Pa.
+    pub fn ultimate(&self, method: &dyn Method, case: &bearing::Case, from: &str) -> EResult<f64> {
+        let Some(Object(lower)) = &self.lower else {
+            let reductions = self.reductions(from, case)?;
+            return Ok(method.capacity(case)?.reduced(&reductions)?.ultimate);
+        };
+        let ground = TwoLayers {
+            case: *case,
+            thickness: lower.thickness,
+            lower: LowerSoil {
+                cohesion: lower.cohesion,
+                friction_angle: lower.friction_angle,
+                unit_weight: lower.unit_weight,
+            },
+        };
+        let found = match (&lower.punching, lower.failure_depth) {
+            (Some(Object(sides)), _) => ground.punching(
+                method,
+                &Punching {
+                    coefficient: sides.coefficient,
+                    adhesion: sides.adhesion,
+                },
+            ),
+            (None, Some(depth)) => ground.weak_over_strong(method, depth),
+            (None, None) => ground.projected_area(method),
+        };
+        Ok(found?.ultimate)
+    }
+
     /// What lowers the capacity of a footing in a case or combination.
-    pub fn reductions(&self, from: &str, case: &bearing::Case) -> EResult<Vec<Reduction>> {
+    fn reductions(&self, from: &str, case: &bearing::Case) -> EResult<Vec<Reduction>> {
         let mut all = Vec::new();
         if let Some(Object(rigidity)) = &self.rigidity {
             let stiffness = Stiffness {
@@ -378,6 +455,36 @@ impl Bearing {
             return Err(invalid(
                 "`local_shear` and `rigidity` count the same effect; give one of them.",
             ));
+        }
+        if let Some(Object(lower)) = &self.lower {
+            let ways = [
+                lower.punching.is_some(),
+                lower.projected_area,
+                lower.failure_depth.is_some(),
+            ];
+            if ways.into_iter().filter(|w| *w).count() != 1 {
+                return Err(invalid(
+                    "`lower` needs one of `punching`, `projected_area`, and `failure_depth`.",
+                ));
+            }
+            if self.local_shear || self.rigidity.is_some() || self.seismic.is_some() {
+                return Err(invalid(
+                    "`lower` does not go with `local_shear`, `rigidity`, or `seismic`.",
+                ));
+            }
+            let values = [
+                lower.thickness,
+                lower.cohesion,
+                lower.friction_angle,
+                lower.unit_weight,
+            ];
+            if !values.into_iter().all(not_negative)
+                || lower.failure_depth.is_some_and(|d| !positive(d))
+            {
+                return Err(invalid(
+                    "the values of `lower` cannot be negative, and `failure_depth` must be strictly positive.",
+                ));
+            }
         }
         let soil = self.soil(0.0)?;
         if let Some(Object(seismic)) = &self.seismic {
@@ -640,6 +747,7 @@ impl Options {
                 .check_supports(e, self, known.as_deref())
                 .map_err(within("piles".into()))?;
         }
+        self.check_ground(e, known.as_deref())?;
         unique("strap", self.straps.iter().map(|s| &s.0.id))?;
         for Object(strap) in &self.straps {
             let place = within(format!("strap {}", strap.id));

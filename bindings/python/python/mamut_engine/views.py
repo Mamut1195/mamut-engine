@@ -8,6 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
+    InputDof,
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
@@ -2131,6 +2132,29 @@ class FootingService:
     at: float | None = None
 
 
+@dataclass(frozen=True)
+class FootingPullout:
+    """Tracción del pilar frente al terreno sobre la zapata, por un método."""
+
+    method: Literal["cone", "vertical_shear", "bearing_above"]
+    demand: float
+    resisted: float
+    utilization: float
+    source: str
+
+
+@dataclass(frozen=True)
+class FootingSprings:
+    """Resortes del terreno en el centro de la base (at), por GDL, para Structure.spring.
+
+    rotation: ejes de la zapata, si no son los del modelo; van en rotation de un resorte del
+    documento."""
+
+    at: tuple[float, float, float]
+    springs: dict[InputDof, float]
+    rotation: tuple[tuple[float, ...], ...] | None = None
+
+
 class Footing(_View[ResultFooting]):
     """Zapata frente a su suelo: cada valor, en el caso donde es peor.
 
@@ -2204,6 +2228,33 @@ class Footing(_View[ResultFooting]):
         return FootingDistortion(found["other"], self._value(found["settlement"], "length"),
                                  self._value(found["distance"], "length"), found["slope"],
                                  found["from"])
+
+    @property
+    def pullout(self) -> list[FootingPullout]:
+        """Una entrada por método pedido en pullouts."""
+        return [FootingPullout(p["method"], self._value(p["demand"], "force"),
+                               self._value(p["resisted"], "force"), p["utilization"], p["from"])
+                for p in self.data.get("pullout", [])]
+
+    @property
+    def springs(self) -> FootingSprings | None:
+        """Lo que pide base_springs. El motor no los pone en el modelo."""
+        found = self.data.get("springs")
+        if found is None:
+            return None
+        x, y, z = (self._value(v, "length") for v in found["at"])
+        rotation = found["springs"][0].get("rotation")
+        return FootingSprings((x, y, z), {
+            s["dof"]: self._value(s["k"], "rotational_stiffness" if s["dof"][0] == "R"
+                                  else "force_per_length") for s in found["springs"]},
+            None if rotation is None else tuple(tuple(row) for row in rotation))
+
+    @property
+    def flexibility(self) -> dict[str, list[float]]:
+        """Por caso, lo que baja el centro por unidad de fuerza en cada zapata, en su orden."""
+        return {f["from"]: [self._value(v, "length") / self._value(1.0, "force")
+                            for v in f["settlements"]]
+                for f in self.data.get("flexibility", [])}
 
     @property
     def unstable(self) -> list[str]:

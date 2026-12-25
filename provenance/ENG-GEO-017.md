@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, pilotes, grupos, encepados y cimentaciones a tracción. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulos `capacity`, `neutral_plane`, `axial`, `bending`, `curves`, `broms`, `group`, `block`, `cap` y `uplift` de `engine-geo::pile`, y el método `piles` de `engine-api`, por JSON, TOML, Rust y Python (sección 9). `uplift` sigue solo en Rust. `lateral`, `spring` y `PileDiscretization` (ENG-GEO-005 y 006) no cambian.
+- Contrato implementado: módulos `capacity`, `neutral_plane`, `axial`, `bending`, `curves`, `broms`, `group`, `block`, `cap` y `uplift` de `engine-geo::pile`, y el método `piles` de `engine-api`, por JSON, TOML, Rust y Python (sección 9), y en `foundations` (secciones 10 a 12). `lateral`, `spring` y `PileDiscretization` (ENG-GEO-005 y 006) no cambian.
 - Fuentes permitidas usadas: las de la tabla. Son manuales públicos de USACE y FHWA, un libro que su autor publica gratis y un artículo.
 - Derivaciones propias: las de las secciones 2 a 7.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -175,7 +175,20 @@ Espectro. Los vértices del apartado 10 bastan si lo que se compara es convexo e
 
 Pruebas, a mano: bloque rectangular y barras en una sección del encepado, `V/(u·d)` en dos perímetros, tirante, pilote a tracción pura `N/(A·fy)`, cortante de dos direcciones, y con espectro la suma de los dos cortantes extremos.
 
-## 12. Límites
+## 12. Terreno bajo una zapata
+
+`foundations` da cuatro cosas que ya estaban en `engine-geo`; aquí solo se conectan. Sus fuentes están en los apartados 7 y 8, en ENG-GEO-009 y en ENG-GEO-012.
+
+- `bearing.lower`: `TwoLayers`. El ancho y el largo son los del área eficaz de cada caso. El método pide carga vertical; una fuerza horizontal es un error, porque quitarla daría una capacidad insegura.
+- `pullouts`: la tracción de la columna, `−N`, frente a cada forma de arranque, con un factor. No usa `weight` ni `weight_factors`: el peso propio va en `foundation`, ya sin el del terreno que ocupa. La tracción es lineal en la reacción, así que con espectro basta el extremo. Una zapata con viga de enlace se rechaza, porque la viga cambia lo que le llega.
+- `base_springs`: los resortes van al centro de la base. Con la zapata girada llevan `rotation`, con sus ejes por filas. No se añaden al modelo: el nudo de una zapata pide un apoyo en Uz, así que los resortes van entre ese nudo y otro en el mismo sitio.
+- `settlement.flexibility`: la derivada del asiento en cada centro respecto a la fuerza en cada zapata, en el estado de cada caso.
+
+`engine_analysis::pile::solve` no se conecta: `lateral` y `settlement` de `piles` ya dan la flexión con p-y y el asiento con t-z y q-z. En `solve` los dos tampoco se influyen, porque no tiene rigidez geométrica.
+
+Pruebas en `tests/foundations.rs`, a mano y con tolerancia de 1e-7: las tres formas de dos capas con `Nc·sc = (π + 2)·(1 + 0.2·B/L)`; tronco de pirámide, prisma con rozamiento y base; resortes de un cuadrado, `4.7·G·B/(1 − ν)` y `4·G·B³/(1 − ν)`, puestos de nuevo en un modelo; y con terreno lineal, el asiento igual a la suma de flexibilidad por fuerza.
+
+## 13. Límites
 
 - α, β, K, Nq, Cs y los factores de grupo los da quien llama. Los gráficos de α, los de Ks y el método de Nordlund no se programan: son figuras leídas a ojo.
 - El pilote lateral es elástico; no hay sección que se agriete ni rótulas. La compresión es constante a lo largo del pilote.
@@ -189,4 +202,6 @@ Pruebas, a mano: bloque rectangular y barras en una sección del encepado, `V/(u
 - No se comprueban las bielas, los nudos ni el anclaje de los tirantes: `concrete.ties` compara solo la tracción de sus barras.
 - Bajo una estructura, el grupo no cambia la rigidez de los apoyos del modelo: si importa, hay que darla en el modelo.
 - En `piles` la sección del pilote es una sola, `beta` y `alpha` no eligen su coeficiente, y el efecto de un pilote inclinado en sus curvas p-y no se cuenta.
-- La capacidad del bloque es solo de arcilla y a compresión; el bloque a tracción está en `uplift`, solo en Rust.
+- La capacidad del bloque es solo de arcilla y a compresión; el bloque a tracción está en `uplift`, y solo una zapata lo usa por JSON.
+- Los conos de dos zapatas vecinas no se descuentan: hay que bajar el ángulo.
+- Dos capas y resortes de base son para zapatas; un grupo de pilotes no los usa.

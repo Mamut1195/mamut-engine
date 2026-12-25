@@ -874,6 +874,23 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(concrete.ties[0].utilization, left.ties[0].force / 378e3)
         self.assertEqual(concrete.unstable, [])
 
+    def test_tower_foundations(self):
+        """Dos capas, arranque, resortes de la base y flexibilidad."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "tower-foundations.json").read_text()))
+        pressed, pulled = found.footings
+        self.assertEqual([b.method for b in pressed.bearing], ["meyerhof", "vesic"])
+        self.assertEqual([p.method for p in pulled.pullout],
+                         ["cone", "vertical_shear", "bearing_above"])
+        self.assertAlmostEqual(pulled.pullout[0].demand, 130e3, delta=1e-3)
+        assert pressed.springs and pulled.springs and pressed.settlement
+        self.assertIsNone(pressed.springs.rotation)
+        assert pulled.springs.rotation
+        self.assertAlmostEqual(pressed.springs.springs["Uz"], 4.7 * 9e6 * 1.2 / 0.6, delta=1)
+        row = pressed.flexibility["dead"]
+        force = 420e3 - 36e3 * 2.4**2
+        self.assertAlmostEqual((row[0] + row[1]) * force, pressed.settlement.total)
+
     def test_combined_foundations(self):
         """Una zapata con dos columnas y otras dos con viga de enlace, con espectro."""
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

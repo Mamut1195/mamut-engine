@@ -2229,6 +2229,56 @@ The group does not change the stiffness of the supports of the model.
 [Example](../crates/engine-api/fixtures/input/valid/pile-foundations.json). Derivation and limits:
 [ENG-GEO-017](../provenance/ENG-GEO-017.md).
 
+### Ground under a footing: two layers, pull, springs, and flexibility
+
+Four more things that `foundations` gives of its footings, each one only if asked for:
+
+```toml
+[foundations.soils.bearing.lower]   # of the last of [[foundations.soils]]
+  thickness = 2.0                   # of the upper ground, below the base
+  cohesion = 45e3
+  friction_angle = 0
+  unit_weight = 17e3
+  punching = { coefficient = 0, adhesion = 65e3 }
+
+[[foundations.pullouts]]
+  footing = "leg"
+  strength = ["storm"]
+  cover = [{ thickness = 1.5, unit_weight = 17e3, friction = [0, 20e3] }]
+  foundation = 30e3                 # its weight less that of the ground in its place
+  cone_angle = 0.35
+  vertical_shear = true
+  resistance_factor = 0.5
+
+[[foundations.base_springs]]
+  footing = "leg"
+  shear_modulus = 9e6
+  poisson = 0.4
+```
+
+- **`lower`** is another ground under that of `bearing`. For a weaker one, `punching` takes a block with
+  vertical sides through the upper ground, with the coefficient and the adhesion that you read from the
+  charts of Meyerhof and Hanna, and `projected_area = true` spreads the load 2 to 1. For a stronger one,
+  `failure_depth` is how deep the failure would go in the upper ground alone. The methods hold only for
+  vertical loads: with a horizontal force in a case of `strength` the analysis stops with an error,
+  so a retaining wall, which shares this data, cannot use it.
+- **`pullouts`** compares a column that pulls, as the leg of a tower, with the ground over its footing:
+  the weight of a cone, a prism with friction on its sides, and the ground that the base pushes from
+  below. The least one governs. `pullout` of the footing has one entry for each. The cone alone has been
+  unsafe in tests of towers, so ask for the others too. `weight_factors` do not change it.
+- **`base_springs`** gives in `springs` of the footing the six static springs of an elastic half space.
+  The engine does not put them in the model. To do it, keep the node of the footing as its support, stand
+  the column on another node at the same place, and join both with the springs:
+  `s.spring(10, [1, 2], "Uz", k)`. A footing turned from X has a `rotation`, which goes in that of each
+  spring of the document.
+- **`settlement.flexibility = true`** gives in `flexibility`, by case, how much the center of the footing
+  settles for each unit of vertical force on each footing. Use it to share loads between a structure and
+  layers of ground. Do not add the vertical spring of `base_springs`: it is the same settlement.
+
+[Example](../crates/engine-api/fixtures/input/valid/tower-foundations.json). Derivation, sources, and
+limits: [ENG-GEO-017](../provenance/ENG-GEO-017.md), [ENG-GEO-012](../provenance/ENG-GEO-012.md), and
+[ENG-GEO-009](../provenance/ENG-GEO-009.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

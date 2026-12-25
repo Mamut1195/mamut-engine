@@ -636,3 +636,145 @@ fn a_moment_of_rounding_size_does_not_change_the_design() {
         near(almost[1], even[1]);
     }
 }
+
+/// Weaker ground under the first one: a block punches through it. Vesic without friction.
+#[test]
+fn a_weak_layer_under_the_ground_governs() {
+    let bearing = |lower: Value| {
+        json!({"footings": [footing(json!({"soil": "g", "depth": 0, "overburden": 18e3}))],
+            "soils": [{"id": "g", "bearing": {"methods": ["vesic"], "cohesion": 100e3,
+                "friction_angle": 0, "unit_weight": 18e3, "lower": lower}}]})
+    };
+    let lower = |way: Value| {
+        let mut lower = json!({"thickness": 1, "cohesion": 40e3, "friction_angle": 0,
+            "unit_weight": 17e3});
+        for (key, value) in way.as_object().unwrap() {
+            lower[key] = value.clone();
+        }
+        lower
+    };
+    let still = &[([0.0; 2], [0.0, 0.0, -DOWN])];
+    let pressure = |way: Value| {
+        let mut s = columns(UnitSystem::Si, still);
+        solve(&mut s, bearing(lower(way)), None).footings[0].bearing[0].pressure
+    };
+    // Nc·sc, with B/L = 0.8 and then 3/3.5 at the lower layer.
+    let shaped = |share: f64| (std::f64::consts::PI + 2.0) * (1.0 + 0.2 * share);
+    let below = 40e3 * shaped(0.8) + 36e3;
+    let sides = 2.0 * (1.0 + 0.8) / 2.0 * 60e3;
+    near(
+        pressure(json!({"punching": {"coefficient": 0, "adhesion": 60e3}})),
+        below + sides - 18e3,
+    );
+    near(
+        pressure(json!({"projected_area": true})),
+        18e3 + 40e3 * shaped(3.0 / 3.5) * (3.0 * 3.5) / 5.0,
+    );
+    let first = 100e3 * shaped(0.8) + 18e3;
+    let second = 200e3 * shaped(0.8) + 18e3;
+    near(
+        pressure(json!({"cohesion": 200e3, "failure_depth": 2})),
+        first + (second - first) / 4.0,
+    );
+
+    let way = json!({"projected_area": true});
+    let mut two = lower(way.clone());
+    two["failure_depth"] = json!(2);
+    let mut loose = bearing(lower(way.clone()));
+    loose["soils"][0]["bearing"]["local_shear"] = json!(true);
+    let pushed = &[([0.0; 2], [PUSH, 0.0, -DOWN])];
+    for (given, loads, text) in [
+        (bearing(two), still, "needs one of"),
+        (loose, still, "does not go with"),
+        (bearing(lower(way)), pushed, "need a vertical load"),
+    ] {
+        let mut s = columns(UnitSystem::Si, loads);
+        s.foundations(given);
+        let error = s.static_linear().unwrap_err().to_string();
+        assert!(error.contains(text), "{error}");
+    }
+}
+
+#[test]
+fn a_column_that_pulls_lifts_the_ground_over_its_footing() {
+    let up = 100e3;
+    let mut s = columns(UnitSystem::KilonewtonMeter, &[([0.0; 2], [0.0, 0.0, up])]);
+    let foundations = json!({"footings": [footing(json!({"size": [2, 2], "strength": []}))],
+        "pullouts": [{"footing": "F", "strength": ["P"], "foundation": 20e3,
+            "cover": [{"thickness": 2, "unit_weight": 18e3, "friction": [0, 10e3]}],
+            "cone_angle": math::atan(0.5), "vertical_shear": true,
+            "bearing_above": {"shaft_area": 0.16, "resistance": 90e3},
+            "resistance_factor": 0.5}]});
+    let results = solve(&mut s, foundations, None);
+    // A frustum of 2 m between squares of 2 m and 4 m, and a prism with 5 kPa on its sides.
+    let cone = 18.0 * 2.0 / 3.0 * (4.0 + 8.0 + 16.0) + 20.0;
+    let prism = 18.0 * 8.0 + 5.0 * 16.0 + 20.0;
+    let above = 90.0 * (4.0 - 0.16) + 20.0;
+    let found = &results.footings[0].pullout;
+    assert_eq!(found.len(), 3);
+    for (own, (method, held)) in found.iter().zip([
+        ("cone", cone),
+        ("vertical_shear", prism),
+        ("bearing_above", above),
+    ]) {
+        assert_eq!((own.method.as_str(), own.from.as_str()), (method, "P"));
+        near(own.demand, 100.0);
+        near(own.resisted, 0.5 * held);
+        near(own.utilization, 100.0 / (0.5 * held));
+    }
+}
+
+/// The springs of a base go back to a model, and the flexibility gives the settlement of
+/// linear ground.
+#[test]
+fn the_ground_gives_springs_and_flexibility() {
+    let (modulus, poisson) = (10e6, 0.3);
+    let one = |id: &str, node: u32, along: [f64; 3]| {
+        footing(
+            json!({"id": id, "node": node, "size": [2, 2], "along": along,
+            "weight": 0, "overburden": 0, "strength": []}),
+        )
+    };
+    let foundations = json!({
+        "footings": [one("A", 1, [1.0, 0.0, 0.0]), one("B", 2, [0.0, 1.0, 0.0])],
+        "base_springs": [
+            {"footing": "A", "shear_modulus": modulus, "poisson": poisson},
+            {"footing": "B", "shear_modulus": modulus, "poisson": poisson}],
+        "settlement": {"service": ["P"], "flexibility": true, "layers": [
+            {"thickness": 3, "modulus": 20e6, "poisson": 0.3, "unit_weight": 18e3}]}});
+    let loads = [
+        ([0.0; 2], [0.0, 0.0, -DOWN]),
+        ([4.0, 0.0], [0.0, 0.0, -DOWN / 2.0]),
+    ];
+    let mut s = columns(UnitSystem::KilonewtonMeter, &loads);
+    let results = solve(&mut s, foundations, None);
+    let [a, b] = [0, 1].map(|i| &results.footings[i]);
+    for f in [a, b] {
+        let rows = &f.flexibility[0];
+        assert_eq!(rows.from, "P");
+        let total = rows.settlements[0] * 600.0 + rows.settlements[1] * 300.0;
+        near(total, f.settlement.as_ref().unwrap().total);
+    }
+    let springs = a.springs.as_ref().unwrap();
+    assert_eq!(springs.at, [0.0, 0.0, -THICK]);
+    // A square of B = 1 m at the surface.
+    let vertical = 4.7 * modulus / 1e3 / (1.0 - poisson);
+    let turned = 4.0 * modulus / 1e3 / (1.0 - poisson);
+    near(springs.springs[2].k, vertical);
+    near(springs.springs[4].k, turned);
+    assert_eq!(springs.springs[0].rotation, None);
+    let axes = b.springs.as_ref().unwrap().springs[0].rotation.unwrap();
+    assert_eq!(axes[0], [0.0, 1.0, 0.0]);
+
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.node(1, [0.0; 3]).node(2, [0.0; 3]);
+    s.support(1, &ALL);
+    for (i, spring) in (1..).zip(&springs.springs) {
+        s.spring(i, &[1, 2], spring.dof, spring.k);
+    }
+    s.node_load("P", 2, [0.0, 0.0, -600.0, 0.0, 30.0, 0.0]);
+    let moved = s.static_linear().unwrap();
+    let node = moved.case("P").unwrap().node(2).unwrap().displacements;
+    near(node[2], -600.0 / vertical);
+    near(node[4], 30.0 / turned);
+}

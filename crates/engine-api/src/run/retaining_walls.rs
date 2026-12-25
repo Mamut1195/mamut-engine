@@ -256,7 +256,7 @@ fn capacity(
     let ground = data.soil(wall.overburden.ok_or_else(absent)?)?;
     let (normal, horizontal) = (state.total.n, state.horizontal.abs());
     let slides = normal * math::tan(ground.friction_angle) + area.b * ground.base_adhesion;
-    if horizontal > slides && matches!(method.name(), "HansenGeneral" | "Vesic") {
+    if data.slid(method, horizontal, slides) {
         return Ok(None);
     }
     let case = bearing::Case {
@@ -275,7 +275,5 @@ fn capacity(
             along_length: 0.0,
         },
     };
-    let reductions = data.reductions(state.from, &case)?;
-    let found = method.capacity(&case)?.reduced(&reductions)?;
-    Ok(Some((found.ultimate, area.b)))
+    Ok(Some((data.ultimate(method, &case, state.from)?, area.b)))
 }

@@ -1272,6 +1272,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "foundations.json",
         "combined-foundations.json",
         "pile-foundations.json",
+        "tower-foundations.json",
         "retaining-walls.json",
         "connections.json",
         "cable-network.json",
