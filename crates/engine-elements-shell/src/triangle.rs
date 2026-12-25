@@ -1,15 +1,16 @@
 //! The three-node shell. Side k goes from node k to the next one.
+mod loads;
 mod plane;
 mod strain;
 
-use crate::{finite, invalid, matrices, size, unsupported_load, Shell};
+use crate::{finite, invalid, matrices, section::Section, size, unsupported_load, Shell};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad, SurfaceElement,
     SurfacePoint,
 };
 use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_linalg::DMat;
-use plane::Plane;
+pub(crate) use plane::Plane;
 use strain::{Strains, CENTER, CORNERS};
 
 /// Elastic three-node shell, for irregular plans, openings, and changes of mesh size.
@@ -25,8 +26,9 @@ use strain::{Strains, CENTER, CORNERS};
 /// `[0, 0]`, `[1, 0]`, and `[0, 1]`.
 ///
 /// A force per length q on the border of the mesh and in its plane, normal to a side, is
-/// exact with q·side/2 at each end and the moments ±q·side²/8 of the bent side. Derivation
-/// in `provenance/ENG-ELM-012.md`.
+/// exact with q·side/2 at each end and the moments ±q·side²/8 of the bent side:
+/// [`ShellElement::edge_load`](crate::ShellElement::edge_load) gives them. Derivation in
+/// `provenance/ENG-ELM-012.md`.
 ///
 /// ```
 /// use engine_contracts::{Element, ElementCtx, ElementParams, MemberLoad};
@@ -66,6 +68,18 @@ impl Triangle {
         })
     }
 
+    /// Any section, with its axes x and y along those of the shell; without `axis`, x goes
+    /// from the first node to the second. Errors as [`Shell::with_section`].
+    ///
+    /// The stiffness in the plane is tuned to bend a rectangle of two triangles exactly when
+    /// the section is orthotropic along its own axes. Other sections converge as well.
+    pub fn with_section(section: Section, axis: Option<[Real; 3]>) -> EResult<Self> {
+        Ok(Self {
+            shell: Shell::with_section(section, axis)?,
+            straight: [false; 3],
+        })
+    }
+
     /// Marks the sides 1-2, 2-3, and 3-1 that the mesh shares with a four-node [`Shell`],
     /// whose sides stay straight in the plane.
     ///
@@ -86,7 +100,7 @@ impl Triangle {
     }
 
     fn strains(&self, plane: &Plane) -> EResult<Strains> {
-        Strains::new(&self.shell, plane, self.straight)
+        Strains::new(&self.shell.section, plane, self.straight)
     }
 
     fn matrix(rows: &strain::Matrix) -> EResult<DMat> {
@@ -126,11 +140,11 @@ impl Element for Triangle {
         })
     }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
-        if self.shell.density == 0.0 {
+        if self.shell.section.mass == 0.0 {
             return Ok(None);
         }
         let plane = self.plane(ctx)?;
-        Self::matrix(&strain::mass(&self.shell, &plane, kind)).map(Some)
+        Self::matrix(&strain::mass(&self.shell.section, &plane, kind)).map(Some)
     }
     fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
         self.shell.self_weight(acceleration)

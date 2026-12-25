@@ -150,6 +150,15 @@ impl Geometry {
         points
     }
 
+    /// Displacements in local axes when the rigid arms get longer by `rate` of their length.
+    pub fn longer_arms(&self, rate: Real) -> Vector {
+        let mut out = [0.0; 24];
+        for (node, height) in out.chunks_exact_mut(6).zip(self.height) {
+            node[2] = rate * height;
+        }
+        out
+    }
+
     pub fn to_local(&self, v: [Real; 3]) -> [Real; 3] {
         self.axes.map(|e| dot(e, v))
     }

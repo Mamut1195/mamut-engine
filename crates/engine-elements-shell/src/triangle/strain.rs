@@ -3,8 +3,8 @@
 //! A point is given by its three linear shapes h, which are also its area coordinates.
 use super::{next, plane::Plane};
 use crate::{
-    matrices::{dot, moduli, solve},
-    Shell,
+    matrices::{add_eccentric, dot, solve},
+    section::{Plane as Material, Section},
 };
 use engine_contracts::MassKind;
 use engine_core::math;
@@ -20,7 +20,7 @@ const MIDPOINTS: [[Real; 3]; 3] = [[0.5, 0.5, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 
 
 /// Part of the cubic deflection of a beam, along a side, that a pair of normal rotations
 /// moves. With 3/2 a rectangle made of two triangles bends exactly.
-const SIDE_BENDING: Real = 1.5;
+pub(super) const SIDE_BENDING: Real = 1.5;
 
 /// Everything that gives the strains of a triangle for its local displacements.
 pub(crate) struct Strains {
@@ -37,21 +37,38 @@ pub(crate) struct Strains {
     /// The same with them, for unit values without them.
     relaxed: [[Real; 3]; 3],
     modes: Modes,
+    /// Membrane strains that go with the curvature of the modes; see [`Section`].
+    follow: Option<Material>,
 }
 
 impl Strains {
-    pub fn new(shell: &Shell, plane: &Plane, straight: [bool; 3]) -> EResult<Self> {
-        let moduli = moduli(shell);
-        let (mean, bending) = membrane(plane, straight);
+    pub fn new(section: &Section, plane: &Plane, straight: [bool; 3]) -> EResult<Self> {
+        let moduli = section.moduli;
+        let (mean, in_plane) = membrane(plane, straight);
         let modes = Modes::new(plane);
         // The internal modes take the values of least energy. Their curvature has no mean,
         // so only the shear joins them to the nodes.
+        // In a section with coupling they stretch the plane of the nodes as well, so that they
+        // cause no membrane force and only the bending about the centroid resists them.
+        let bending = match &section.follow {
+            None => moduli,
+            Some(follow) => {
+                let mut reduced = moduli;
+                for i in 0..3 {
+                    for j in 0..3 {
+                        let coupled = (0..3).map(|k| moduli[3 + i][k] * follow[k][j]);
+                        reduced[3 + i][3 + j] += coupled.sum::<Real>();
+                    }
+                }
+                reduced
+            }
+        };
         let (mut soft, mut total) = ([[0.0; 3]; 3], [[0.0; 3]; 3]);
         for h in MIDPOINTS {
             let (curvature, shear) = (modes.curvature(h), modes.shear(h));
             for i in 0..3 {
                 for j in 0..3 {
-                    let bend = work(&moduli, 3, &curvature, i, j);
+                    let bend = work(&bending, 3, &curvature, i, j);
                     soft[i][j] += bend;
                     total[i][j] += bend + work(&moduli, 6, &shear, i, j);
                 }
@@ -61,11 +78,12 @@ impl Strains {
             moduli,
             area: plane.area,
             mean,
-            bending,
-            bending_energy: ((1.0 - 4.0 * shell.nu * shell.nu) / 2.0).max(0.01),
+            bending: in_plane,
+            bending_energy: ((1.0 - 4.0 * section.poisson_squared) / 2.0).max(0.01),
             side_shear: side_shear(plane),
             relaxed: solve(total, soft)?,
             modes,
+            follow: section.follow,
         })
     }
 
@@ -85,6 +103,12 @@ impl Strains {
                 let amplitude = if mode == side { left - 1.0 } else { left };
                 for i in 0..3 {
                     add(&mut rows[3 + i], nodal, curvature[i][mode] * amplitude);
+                }
+                if let Some(follow) = &self.follow {
+                    for (row, follow) in rows.iter_mut().zip(follow) {
+                        let strain: Real = (0..3).map(|i| follow[i] * curvature[i][mode]).sum();
+                        add(row, nodal, strain * amplitude);
+                    }
                 }
                 for i in 0..2 {
                     add(&mut rows[6 + i], nodal, shear[i][mode] * left);
@@ -112,6 +136,16 @@ impl Strains {
             }
         }
         k
+    }
+
+    /// Nodal forces that do the work of constant forces and moments. The strains that change
+    /// inside the element have no mean, so only the mean ones count.
+    pub fn constant_work(&self, resultants: &[Real; 9]) -> Vector {
+        let mut out = [0.0; 18];
+        for (row, value) in self.mean.iter().zip(resultants) {
+            add(&mut out, row, value * self.area);
+        }
+        out
     }
 
     /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]` at a point.
@@ -285,9 +319,9 @@ pub(crate) fn geometric(plane: &Plane, forces: [Real; 8]) -> Matrix {
 
 /// Global mass, with the linear shapes and the criteria of the four-node shell. Lumped:
 /// translations only. Consistent: also the rotary inertia of the thickness.
-pub(crate) fn mass(shell: &Shell, plane: &Plane, kind: MassKind) -> Matrix {
-    let whole = shell.density * shell.thickness * plane.area;
-    let rotary = whole * shell.thickness * shell.thickness / 12.0;
+pub(crate) fn mass(section: &Section, plane: &Plane, kind: MassKind) -> Matrix {
+    let whole = section.mass * plane.area;
+    let rotary = whole * section.inertia_thickness * section.inertia_thickness / 12.0;
     let mut m = [[0.0; 18]; 18];
     for i in 0..3 {
         if kind == MassKind::Lumped {
@@ -303,6 +337,10 @@ pub(crate) fn mass(shell: &Shell, plane: &Plane, kind: MassKind) -> Matrix {
             }
             for axis in 3..5 {
                 m[6 * i + axis][6 * j + axis] = rotary * product;
+            }
+            let eccentric = section.first_moment * plane.area * product;
+            if eccentric != 0.0 {
+                add_eccentric(&mut m, [i, j], eccentric);
             }
         }
     }

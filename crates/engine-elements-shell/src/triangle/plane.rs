@@ -43,9 +43,9 @@ impl Plane {
         })
     }
 
-    /// Quadrature of the part with positive depth, for the depths of the nodes: linear
-    /// shapes and area of each point. Exact for the product of two linear functions.
-    pub fn below(&self, depths: [Real; 3]) -> Vec<([Real; 3], Real)> {
+    /// Triangles, by the linear shapes of their corners, that make up the part with positive
+    /// depth, for the depths of the nodes.
+    pub fn parts_below(&self, depths: [Real; 3]) -> Vec<[[Real; 3]; 3]> {
         let mut outline: Vec<[Real; 3]> = Vec::with_capacity(4);
         for i in 0..3 {
             let j = next(i)[0];
@@ -61,11 +61,22 @@ impl Plane {
                 outline.push(point);
             }
         }
+        let pairs = outline.windows(2).skip(1);
+        pairs.map(|pair| [outline[0], pair[0], pair[1]]).collect()
+    }
+
+    /// Area of a part given by the linear shapes of its corners.
+    pub fn area_of(&self, part: &[[Real; 3]; 3]) -> Real {
+        // Shapes are areas over the whole: their determinant is the share of the part.
+        self.area * dot(part[0], cross(part[1], part[2]))
+    }
+
+    /// Quadrature of the part with positive depth, for the depths of the nodes: linear
+    /// shapes and area of each point. Exact for the product of two linear functions.
+    pub fn below(&self, depths: [Real; 3]) -> Vec<([Real; 3], Real)> {
         let mut points = Vec::with_capacity(6);
-        for pair in outline.windows(2).skip(1) {
-            let part = [outline[0], pair[0], pair[1]];
-            // Shapes are areas over the whole: their determinant is the share of the part.
-            let area = self.area * dot(part[0], cross(part[1], part[2]));
+        for part in self.parts_below(depths) {
+            let area = self.area_of(&part);
             for i in 0..3 {
                 let (a, b) = (part[i], part[next(i)[0]]);
                 points.push((std::array::from_fn(|k| (a[k] + b[k]) / 2.0), area / 3.0));
@@ -82,7 +93,7 @@ impl Plane {
     }
 
     /// Transpose of [`Self::local_vector`].
-    fn global_vector(&self, f: &Vector) -> Vector {
+    pub fn global_vector(&self, f: &Vector) -> Vector {
         std::array::from_fn(|i| {
             let at = i - i % 3;
             (0..3).map(|k| self.axes[k][i % 3] * f[at + k]).sum()

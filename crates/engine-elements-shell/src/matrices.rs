@@ -1,7 +1,7 @@
 //! Strain-displacement rows, condensed stiffness, resultants, and mass, in local axes.
 use crate::{
     geometry::{Geometry, Point},
-    Shell,
+    section::Section,
 };
 use engine_contracts::MassKind;
 use engine_core::{EResult, EngineError, Real};
@@ -79,25 +79,6 @@ fn rows(p: &Point, center: &Point, sides: &[Vector; 4]) -> Rows {
     Rows { nodal, modes }
 }
 
-/// Elastic moduli per area, symmetric 9×9: membrane, bending, shear, and normal rotation.
-pub(crate) fn moduli(shell: &Shell) -> [[Real; 9]; 9] {
-    let (t, nu) = (shell.thickness, shell.nu);
-    let plane = shell.e / (1.0 - nu * nu);
-    let shear = shell.e / (2.0 * (1.0 + nu));
-    let mut d = [[0.0; 9]; 9];
-    for (at, scale) in [(0, t), (3, t * t * t / 12.0)] {
-        d[at][at] = plane * scale;
-        d[at + 1][at + 1] = plane * scale;
-        d[at][at + 1] = nu * plane * scale;
-        d[at + 1][at] = nu * plane * scale;
-        d[at + 2][at + 2] = shear * scale;
-    }
-    d[6][6] = 5.0 / 6.0 * shear * t;
-    d[7][7] = d[6][6];
-    d[8][8] = shear * t;
-    d
-}
-
 /// Stiffness without the incompatible modes, and how to recover them.
 pub(crate) struct Condensed {
     pub stiffness: Matrix,
@@ -107,7 +88,7 @@ pub(crate) struct Condensed {
 }
 
 impl Condensed {
-    pub fn new(shell: &Shell, g: &Geometry) -> EResult<Self> {
+    pub fn new(section: &Section, g: &Geometry) -> EResult<Self> {
         let sides = [
             side_shear(g, [0.0, -1.0], 0),
             side_shear(g, [0.0, 1.0], 0),
@@ -117,7 +98,7 @@ impl Condensed {
         let center = g.point([0.0, 0.0]);
         let gauss = g.gauss();
         let points = gauss.each_ref().map(|p| rows(p, &center, &sides));
-        let d = moduli(shell);
+        let d = &section.moduli;
         let mut stiffness = [[0.0; 24]; 24];
         let mut coupling = [[0.0; 24]; 4];
         let mut internal = [[0.0; 4]; 4];
@@ -159,9 +140,23 @@ impl Condensed {
         })
     }
 
+    /// Nodal forces that do the work of constant forces and moments. The internal modes take
+    /// none of it, because their strains integrate to zero.
+    pub fn constant_work(&self, g: &Geometry, resultants: &[Real; 9]) -> Vector {
+        let mut out = [0.0; 24];
+        for (p, rows) in g.gauss().iter().zip(&self.points) {
+            for (row, value) in rows.nodal.iter().zip(resultants) {
+                for (sum, v) in out.iter_mut().zip(row) {
+                    *sum += p.area * value * v;
+                }
+            }
+        }
+        out
+    }
+
     /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]` at the Gauss points.
-    pub fn resultants(&self, shell: &Shell, u: &Vector) -> [[Real; 8]; 4] {
-        let d = moduli(shell);
+    pub fn resultants(&self, section: &Section, u: &Vector) -> [[Real; 8]; 4] {
+        let d = &section.moduli;
         let amplitude = self.modes.map(|row| dot(&row, u));
         self.points.each_ref().map(|p| {
             let strain: [Real; 9] =
@@ -171,15 +166,20 @@ impl Condensed {
     }
 }
 
-/// Local Kg for the membrane forces that `reference` produces: the work of N on the
-/// products of the gradients of the three displacements.
-pub(crate) fn geometric(shell: &Shell, g: &Geometry, reference: &Vector) -> EResult<Matrix> {
-    let condensed = Condensed::new(shell, g)?;
-    let forces = condensed.resultants(shell, reference);
+/// Local Kg for the membrane forces that `reference` produces less those `held`: the work
+/// of N on the products of the gradients of the three displacements.
+pub(crate) fn geometric(
+    section: &Section,
+    g: &Geometry,
+    reference: &Vector,
+    held: &[Real; 9],
+) -> EResult<Matrix> {
+    let condensed = Condensed::new(section, g)?;
+    let forces = condensed.resultants(section, reference);
     let center = g.point([0.0, 0.0]);
     let mut kg = [[0.0; 24]; 24];
     for (p, force) in g.gauss().iter().zip(&forces) {
-        let [nx, ny, nxy] = [force[0], force[1], force[2]].map(|n| n * p.area);
+        let [nx, ny, nxy] = [0, 1, 2].map(|i| (force[i] - held[i]) * p.area);
         let bubbles = mode_gradients(p, &center);
         for axis in 0..3 {
             let [dx, dy]: [Vector; 2] = std::array::from_fn(|along| {
@@ -210,9 +210,9 @@ pub(crate) fn geometric(shell: &Shell, g: &Geometry, reference: &Vector) -> ERes
 
 /// Global mass. Lumped: translations only. Consistent: also the rotary inertia of the
 /// thickness; the normal rotation has none.
-pub(crate) fn mass(shell: &Shell, g: &Geometry, kind: MassKind) -> Matrix {
-    let density = shell.density * shell.thickness;
-    let rotary = density * shell.thickness * shell.thickness / 12.0;
+pub(crate) fn mass(section: &Section, g: &Geometry, kind: MassKind) -> Matrix {
+    let density = section.mass;
+    let rotary = density * section.inertia_thickness * section.inertia_thickness / 12.0;
     let mut m = [[0.0; 24]; 24];
     for p in g.gauss() {
         for i in 0..4 {
@@ -230,6 +230,10 @@ pub(crate) fn mass(shell: &Shell, g: &Geometry, kind: MassKind) -> Matrix {
                 for axis in 3..5 {
                     m[6 * i + axis][6 * j + axis] += rotary * product;
                 }
+                let eccentric = section.first_moment * product;
+                if eccentric != 0.0 {
+                    add_eccentric(&mut m, [i, j], eccentric);
+                }
             }
         }
     }
@@ -238,6 +242,19 @@ pub(crate) fn mass(shell: &Shell, g: &Geometry, kind: MassKind) -> Matrix {
         m
     } else {
         g.global_matrix(&m)
+    }
+}
+
+/// Mass that joins the translations of a node with the rotations of another when the center
+/// of the mass is not on the plane of the nodes: a point at height z moves u + zθy, v − zθx.
+pub(crate) fn add_eccentric<const N: usize>(
+    m: &mut [[Real; N]; N],
+    [i, j]: [usize; 2],
+    value: Real,
+) {
+    for (move_, spin, sign) in [(0, 4, 1.0), (1, 3, -1.0)] {
+        m[6 * i + move_][6 * j + spin] += sign * value;
+        m[6 * j + spin][6 * i + move_] += sign * value;
     }
 }
 

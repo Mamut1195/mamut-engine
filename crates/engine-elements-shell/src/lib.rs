@@ -10,13 +10,19 @@
 //!   the midpoints of the sides, so thin plates do not lock;
 //! - nodes out of the mean plane are joined to it by rigid arms along the normal.
 //!
-//! Both are isotropic and linear, for small displacements. Derivations in
-//! `provenance/ENG-ELM-008.md` and `provenance/ENG-ELM-012.md`.
+//! Both are linear, for small displacements. `new` makes them homogeneous and isotropic;
+//! `with_section` takes any [`section`]: orthotropic, made of plies, or ribbed.
+//! [`ShellElement`] adds temperature and loads that change inside an element, and [`soil`]
+//! the ground under a slab. Derivations in `provenance/ENG-ELM-008.md`,
+//! `provenance/ENG-ELM-012.md`, and `provenance/ENG-ELM-015.md`.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 mod geometry;
+mod loads;
 mod matrices;
+pub mod section;
+pub mod soil;
 mod triangle;
 
 use engine_contracts::{
@@ -26,20 +32,20 @@ use engine_contracts::{
 use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_linalg::DMat;
 use geometry::Geometry;
+pub use loads::ShellElement;
 use matrices::{Condensed, Vector};
+use section::Section;
 pub use triangle::Triangle;
 
-/// Isotropic four-node shell of constant thickness, SI properties.
+/// Four-node shell of constant section, SI properties.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shell {
-    e: Real,
-    nu: Real,
-    thickness: Real,
-    density: Real,
+    section: Section,
     axis: Option<[Real; 3]>,
 }
 
 impl Shell {
+    /// Homogeneous and isotropic, centered on its nodes.
     /// E > 0 (Pa), −1 < ν < 0.5, thickness > 0 (m), density ≥ 0 (kg/m³).
     /// `axis` is a global direction whose projection on the shell is local x; without it,
     /// local x joins the midpoints of sides 4-1 and 2-3.
@@ -53,18 +59,16 @@ impl Shell {
     ) -> EResult<Self> {
         finite(&[e, nu, thickness, density])?;
         finite(&axis.unwrap_or([0.0; 3]))?;
-        if e <= 0.0 || thickness <= 0.0 || density < 0.0 || nu <= -1.0 || nu >= 0.5 {
-            return Err(invalid(
-                "Shell: requires E > 0, -1 < nu < 0.5, thickness > 0, and rho >= 0.",
-            ));
-        }
-        Ok(Self {
-            e,
-            nu,
-            thickness,
-            density,
-            axis,
-        })
+        let section = Section::isotropic(e, nu, thickness, density)?;
+        Ok(Self { section, axis })
+    }
+
+    /// Any section, with its axes x and y along those of the shell. `axis` is as in
+    /// [`Self::new`], and only a section that is the same in every direction can do without.
+    /// ENG-E-0008 for a nonfinite axis.
+    pub fn with_section(section: Section, axis: Option<[Real; 3]>) -> EResult<Self> {
+        finite(&axis.unwrap_or([0.0; 3]))?;
+        Ok(Self { section, axis })
     }
 
     fn geometry(&self, ctx: &ElementCtx<'_>) -> EResult<Geometry> {
@@ -98,7 +102,7 @@ impl Element for Shell {
         size(committed, 0)?;
         size(u_e, 24)?;
         let g = self.geometry(ctx)?;
-        let k = g.global_matrix(&Condensed::new(self, &g)?.stiffness);
+        let k = g.global_matrix(&Condensed::new(&self.section, &g)?.stiffness);
         let force: Vec<Real> = k
             .iter()
             .map(|row| row.iter().zip(u_e).map(|(k, u)| k * u).sum())
@@ -111,14 +115,14 @@ impl Element for Shell {
         })
     }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
-        if self.density == 0.0 {
+        if self.section.mass == 0.0 {
             return Ok(None);
         }
         let g = self.geometry(ctx)?;
-        Self::matrix(&matrices::mass(self, &g, kind)).map(Some)
+        Self::matrix(&matrices::mass(&self.section, &g, kind)).map(Some)
     }
     fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
-        let force_per_area = acceleration.map(|g| self.density * self.thickness * g);
+        let force_per_area = acceleration.map(|g| self.section.mass * g);
         finite(&acceleration)?;
         finite(&force_per_area)?;
         Ok(MemberLoad::Surface { force_per_area })
@@ -132,7 +136,12 @@ impl Element for Shell {
         size(committed, 0)?;
         size(u_e, 24)?;
         let g = self.geometry(ctx)?;
-        let kg = g.global_matrix(&matrices::geometric(self, &g, &g.local_vector(u_e))?);
+        let kg = g.global_matrix(&matrices::geometric(
+            &self.section,
+            &g,
+            &g.local_vector(u_e),
+            &[0.0; 9],
+        )?);
         finite(kg.as_flattened())?;
         Self::matrix(&kg).map(Some)
     }
@@ -210,7 +219,7 @@ impl SurfaceElement for Shell {
         size(u_e, 24)?;
         let g = self.geometry(ctx)?;
         let u: Vector = g.local_vector(u_e);
-        let sampled = Condensed::new(self, &g)?.resultants(self, &u);
+        let sampled = Condensed::new(&self.section, &g)?.resultants(&self.section, &u);
         // Bilinear field through the four Gauss points, where the values are best.
         [
             [0.0, 0.0],
