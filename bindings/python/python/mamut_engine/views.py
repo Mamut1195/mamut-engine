@@ -576,7 +576,7 @@ class _Responses(Generic[_R]):
     """Nudos, barras, láminas y pisos, buscados por id."""
 
     def __init__(self, data: _R, scale: Scale | None = None) -> None:
-        self.data = data
+        self.data: _R = data
         self._scale = scale
         self._indices: dict[str, dict[int, object]] = {}
 

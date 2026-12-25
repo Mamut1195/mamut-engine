@@ -1,5 +1,7 @@
 from typing import Any, Callable
 
+from .types import Progress
+
 class EngineError(Exception):
     code: str
     entities: list[dict[str, Any]]
@@ -33,7 +35,7 @@ def validate(input_json: str, lang: str | None = None) -> dict[str, Any]:
 
 def run(
     input_json: str,
-    progress: Callable[[dict[str, Any]], object] | None = None,
+    progress: Callable[[Progress], object] | None = None,
     cancel: CancelToken | None = None,
     lang: str | None = None,
     into: dict[str, Any] | None = None,

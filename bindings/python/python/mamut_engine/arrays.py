@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib import import_module
 import math
 from typing import Any, cast
 
@@ -81,7 +82,7 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
     np: Any = None
     if numpy:
         try:
-            import numpy as np
+            np = import_module("numpy")
         except ModuleNotFoundError as exc:
             if exc.name != "numpy":
                 raise

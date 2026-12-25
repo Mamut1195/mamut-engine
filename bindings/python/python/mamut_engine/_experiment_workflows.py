@@ -11,7 +11,7 @@ import signal
 import subprocess
 from tempfile import TemporaryDirectory
 import time
-from typing import Any
+from typing import Any, Mapping, cast
 
 from . import _validation as checks
 from .errors import (
@@ -37,7 +37,7 @@ class CompiledWorkflow:
     @property
     def plan(self) -> dict[str, Any]:
         """Copia del plan original producido por compile en el SDK."""
-        return json.loads(self.plan_json)
+        return cast("dict[str, Any]", json.loads(self.plan_json))
 
 
 def _failure(code: int, envelope: dict[str, Any]) -> EngineError:
@@ -46,14 +46,15 @@ def _failure(code: int, envelope: dict[str, Any]) -> EngineError:
     document = next((d for d in documents if d.get("schema") == "results/1"), None)
     if document is not None:
         result = Results.from_json(json.dumps(document, allow_nan=False))
-        first = next((d for d in result.diagnostics if d["severity"] == "error"), {})
+        first: Mapping[str, Any] = next(
+            (d for d in result.diagnostics if d["severity"] == "error"), {})
         cls = {"unstable": Unstable, "notConverged": NotConverged,
                "unsupported": Unsupported, "cancelled": Cancelled,
                "internalError": InternalEngineError, "invalid": InvalidInputError}.get(
                    result.status, AnalysisError)
         error = cls(first.get("cause", "Fallo de workflow"),
                     code=first.get("code", "ENG-E-0012"),
-                    entities=deepcopy(first.get("entities", [])), details=deepcopy(first))
+                    entities=deepcopy(first.get("entities", [])), details=deepcopy(dict(first)))
         error.document = result.to_json()
         error.results = result
         error.diagnostics = result.diagnostics
@@ -91,7 +92,7 @@ def _terminate(process: subprocess.Popen[str], *, process_group: bool) -> None:
                 break
             except OSError:
                 # Una sonda denegada no debe ocultar el timeout original.
-                remaining = 0
+                remaining = 0.0
             else:
                 remaining = deadline - time.monotonic()
             if remaining <= 0:

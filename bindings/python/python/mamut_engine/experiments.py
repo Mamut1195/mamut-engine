@@ -40,7 +40,7 @@ def _get(document: Any, path: list[str | int]) -> Any:
     for token in path:
         if ((type(value) is dict and type(token) is str and token in value)
                 or (type(value) is list and type(token) is int and token < len(value))):
-            value = value[token]
+            value = value[cast(Any, token)]
         else:
             raise checks.invalid(f"ruta ausente o incompatible: {path}")
     return value
@@ -132,7 +132,7 @@ def _error_status(error: EngineError) -> str:
             document = None
         if isinstance(document, dict) and document.get("status") in (
                 "invalid", "unstable", "notConverged", "unsupported", "cancelled", "internalError"):
-            return document["status"]
+            return str(document["status"])
     for category, status in (
         (InvalidInputError, "invalid"), (Unstable, "unstable"),
         (NotConverged, "notConverged"), (Unsupported, "unsupported"),

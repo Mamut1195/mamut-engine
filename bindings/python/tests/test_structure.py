@@ -577,6 +577,8 @@ class StructureTest(unittest.TestCase):
 class ConcreteDesign(unittest.TestCase):
     """La misma viga en dos sistemas de unidades, contra 1,5 q L²/8 y 1,5 q L/2."""
 
+    close = StructureTest.close
+
     def results(self, units: Any, load: float, modulus: str) -> engine.Results:
         s = engine.Structure(dim=2, units=units)
         s.node(1, (0, 0))
@@ -1069,7 +1071,8 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(cells.fillings[0].floors[0] * 1e6, 9810 * 3.6)
         uplift = found[0].tank_flotation[0].uplift
         assert uplift
-        self.assertAlmostEqual(uplift.demand, 9810 * 70 * 2.5, places=4)
+        # Con menos agua, pero vacío, está más cerca de flotar.
+        self.assertAlmostEqual(uplift.demand, 9810 * 70 * 2, places=4)
         pool, plain = found[0].tank_liquids[0], same[0].tank_liquids[0]
         assert pool.wave and plain.wave and pool.wave.utilization
         self.assertAlmostEqual(pool.mass * 1e3, 216e3)
