@@ -75,6 +75,7 @@ version = "0.1.0"
 dependencies = [
  "engine-analysis",
  "engine-assembly",
+ "engine-connections",
  "engine-contracts",
  "engine-core",
  "engine-design",

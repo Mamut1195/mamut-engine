@@ -157,6 +157,11 @@ structure: stability, and bending and shear of the stem, the toe, the heel, and 
 `results.retaining_walls`
 ([example](crates/engine-api/fixtures/input/valid/retaining-walls.json)).
 
+**Steel connections.** The method `connections` checks pieces of steel connections and base plates,
+without a structure: groups of bolts and welds, prying, yield lines, block shear, gussets, splices,
+panel zones, and joints by components. Each piece takes many actions and says which one governs, in
+`results.connections` ([example](crates/engine-api/fixtures/input/valid/connections.json)).
+
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
 one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars

@@ -119,6 +119,7 @@ La consulta local durante esta tarea informa:
 | `consolidation1d` | **Experimental** |
 | `concreteSections` | **Experimental** |
 | `retainingWalls` | **Experimental** |
+| `connections` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

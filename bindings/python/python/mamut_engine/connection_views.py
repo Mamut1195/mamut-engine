@@ -1,0 +1,691 @@
+"""Lectura de results/1.connections: una clase por tipo de pieza.
+
+Los valores salen en las unidades de los resultados, y data es el documento, en SI. En cada pieza,
+governing es la acción y el límite que más usan de su resistencia; None sin resistencias."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Iterable, Literal, Mapping, Sequence, TypeVar
+
+from .types import (
+    ResultConnection_base_plate, ResultConnection_base_plate_action, ResultConnection_block_shear,
+    ResultConnection_double_angle, ResultConnection_gusset, ResultConnection_group,
+    ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
+    ResultConnection_limit, ResultConnection_motion, ResultConnection_panel,
+    ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
+    ResultConnection_splice, ResultConnection_tee, ResultConnection_tube_face,
+    ResultConnection_whitmore_section, ResultConnection_yield_plate, ResultConnections,
+)
+from .units import Quantity
+from .views import Scale, _View
+
+_D = TypeVar("_D", bound=Mapping[str, Any])
+Vector = tuple[float, float, float]
+Point = tuple[float, float]
+# Un momento por longitud es una fuerza.
+_STIFFNESS: tuple[tuple[Quantity, Quantity], ...] = (
+    ("force_per_length", "force"), ("force", "moment"))
+
+
+@dataclass(frozen=True)
+class ConnectionLimit:
+    """Lo que más usa de su resistencia: hasta 1 resiste.
+
+    utilization: la de toda la acción creciendo en proporción. index: lugar, desde 0, del perno,
+    soldadura, anclaje, lado o sección. piece: pieza donde está, si es otra, como el grupo de un
+    empalme."""
+
+    action: str
+    limit: str
+    utilization: float
+    index: int | None = None
+    piece: str | None = None
+
+
+@dataclass(frozen=True)
+class ConnectionForce:
+    """Fuerza (x, y, z) y momento en un punto del plano de la conexión."""
+
+    force: Vector
+    moment: Vector
+    at: Point
+
+
+@dataclass(frozen=True)
+class ConnectionMotion:
+    """Movimiento de la parte cargada en el origen: longitud y rad."""
+
+    translation: Vector
+    rotation: Vector
+
+
+def _limit(found: ResultConnection_limit | None) -> ConnectionLimit | None:
+    if found is None:
+        return None
+    return ConnectionLimit(found["action"], found["limit"], found["utilization"],
+                           found.get("index"), found.get("piece"))
+
+
+class _Own(_View[_D]):
+    """Conversiones que comparten las piezas y sus acciones."""
+
+    __slots__ = ()
+
+    @property
+    def governing(self) -> ConnectionLimit | None:
+        return _limit(self.data.get("governing"))
+
+    def _maybe(self, value: float | None, quantity: Quantity) -> float | None:
+        return None if value is None else self._value(value, quantity)
+
+    def _point(self, value: Sequence[float]) -> Point:
+        return self._value(value[0], "length"), self._value(value[1], "length")
+
+    def _vector(self, value: Sequence[float], quantity: Quantity) -> Vector:
+        x, y, z = (self._value(v, quantity) for v in value)
+        return x, y, z
+
+    def _force(self, found: ResultConnection_point_force) -> ConnectionForce:
+        return ConnectionForce(self._vector(found["force"], "force"),
+                               self._vector(found["moment"], "moment"), self._point(found["at"]))
+
+    def _motion(self, found: ResultConnection_motion) -> ConnectionMotion:
+        rx, ry, rz = found["rotation"]
+        return ConnectionMotion(self._vector(found["translation"], "length"), (rx, ry, rz))
+
+
+class _Piece(_Own[_D]):
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        found: str = self.data["id"]
+        return found
+
+
+class _Action(_Own[_D]):
+    __slots__ = ()
+
+    @property
+    def action(self) -> str:
+        found: str = self.data["action"]
+        return found
+
+
+class GroupState(_Action[ResultConnection_group_state]):
+    """Grupo bajo una acción, suya o de la pieza piece."""
+
+    __slots__ = ()
+
+    @property
+    def piece(self) -> str | None:
+        return self.data.get("piece")
+
+    @property
+    def bolts(self) -> list[Vector]:
+        """Fuerza en cada perno. Con el centro instantáneo, las que hay cuando el grupo llega a su
+        resistencia, que no son proporcionales a la acción."""
+        return [self._vector(f, "force") for f in self.data.get("bolts", [])]
+
+    @property
+    def welds(self) -> list[tuple[Vector, Vector]]:
+        """Fuerza por longitud en los dos extremos de cada soldadura; solo en el método elástico."""
+        return [(self._vector(a, "force_per_length"), self._vector(b, "force_per_length"))
+                for a, b in self.data.get("welds", [])]
+
+    @property
+    def motion(self) -> ConnectionMotion | None:
+        found = self.data.get("motion")
+        return None if found is None else self._motion(found)
+
+    @property
+    def center(self) -> Point | None:
+        """Centro instantáneo; None si el grupo no gira."""
+        found = self.data.get("center")
+        return None if found is None else self._point(found)
+
+
+class ConnectionGroup(_Piece[ResultConnection_group]):
+    """Grupo de pernos y soldaduras."""
+
+    __slots__ = ()
+
+    @property
+    def stiffness(self) -> list[list[float]] | None:
+        """En el origen, para [ux, uy, uz, rx, ry, rz], si la entrada da la de los conectores."""
+        found = self.data.get("stiffness")
+        if found is None:
+            return None
+        return [[self._value(v, _STIFFNESS[i // 3][j // 3]) for j, v in enumerate(row)]
+                for i, row in enumerate(found)]
+
+    @property
+    def actions(self) -> list[GroupState]:
+        """Sus acciones y, detrás, las que envían otras piezas."""
+        return [GroupState(a, self._scale) for a in self.data["actions"]]
+
+
+@dataclass(frozen=True)
+class PlateSide:
+    """Flexión de la placa en un lado del pilar: momentos de la presión y de los anclajes, y el
+    mayor de los dos sobre su ancho."""
+
+    side: Literal["right", "left", "top", "bottom"]
+    width: float
+    pressure: float
+    anchors: float
+    shear: float
+    moment_per_width: float
+
+
+@dataclass(frozen=True)
+class BasePlateState:
+    """Equilibrio de la placa. stiffness: tangente, para [uz, rx, ry]."""
+
+    motion: ConnectionMotion
+    anchors: tuple[float, ...]
+    compression: float
+    compression_at: Point | None
+    peak_pressure: float
+    contact_area: float
+    stiffness: tuple[Vector, Vector, Vector]
+
+
+class BasePlateAction(_Action[ResultConnection_base_plate_action]):
+    """Placa base bajo una acción."""
+
+    __slots__ = ()
+
+    @property
+    def state(self) -> BasePlateState | None:
+        """None si nada equilibra la acción, o si pasa el límite plástico."""
+        found = self.data.get("state")
+        if found is None:
+            return None
+        at = found.get("compression_at")
+        rows = []
+        for i, (a, b, c) in enumerate(found["stiffness"]):
+            first, other = _STIFFNESS[min(i, 1)]
+            rows.append((self._value(a, first), self._value(b, other), self._value(c, other)))
+        return BasePlateState(
+            self._motion(found["motion"]),
+            tuple(self._value(v, "force") for v in found["anchors"]),
+            self._value(found["compression"], "force"),
+            None if at is None else self._point(at),
+            self._value(found["peak_pressure"], "stress"),
+            self._value(found["contact_area"], "area"), (rows[0], rows[1], rows[2]))
+
+    @property
+    def bending(self) -> list[PlateSide]:
+        """En los lados derecho, izquierdo, superior e inferior del pilar."""
+        return [PlateSide(s["side"], self._value(s["width"], "length"),
+                          self._value(s["pressure"], "moment"),
+                          self._value(s["anchors"], "moment"), self._value(s["shear"], "force"),
+                          self._value(s["moment_per_width"], "force"))
+                for s in self.data.get("bending", [])]
+
+
+class BasePlate(_Piece[ResultConnection_base_plate]):
+    """Placa base."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[BasePlateAction]:
+        return [BasePlateAction(a, self._scale) for a in self.data["actions"]]
+
+    @property
+    def unstable(self) -> list[str]:
+        """Acciones que el apoyo y los anclajes no pueden equilibrar; no cuentan en governing."""
+        return list(self.data.get("unstable", []))
+
+
+@dataclass(frozen=True)
+class Prying:
+    """Fuerzas en una T: palanca en el borde, perno, y momentos del ala en el alma y en el perno."""
+
+    prying: float
+    bolt: float
+    stem: float
+    bolt_line: float
+
+
+@dataclass(frozen=True)
+class TeeState:
+    """T bajo una fuerza. plastic: con la menor palanca posible; None si no resiste. elastic y
+    opening, si la entrada da la rigidez."""
+
+    action: str
+    plastic: Prying | None
+    elastic: Prying | None
+    opening: float | None
+    governing: ConnectionLimit | None
+
+
+class Tee(_Piece[ResultConnection_tee]):
+    """T equivalente, por perno."""
+
+    __slots__ = ()
+
+    @property
+    def strength(self) -> float:
+        return self._value(self.data["strength"], "force")
+
+    @property
+    def failure(self) -> Literal["flange", "flange_and_bolt", "bolt"]:
+        return self.data["failure"]
+
+    @property
+    def mechanisms(self) -> dict[str, float]:
+        """Carga de cada mecanismo: flange, flange_and_bolt y bolt."""
+        return {"flange": self._value(self.data["flange"], "force"),
+                "flange_and_bolt": self._value(self.data["flange_and_bolt"], "force"),
+                "bolt": self._value(self.data["bolt"], "force")}
+
+    @property
+    def stiffness(self) -> float | None:
+        return self._maybe(self.data.get("stiffness"), "force_per_length")
+
+    def _prying(self, found: ResultConnection_prying | None) -> Prying | None:
+        if found is None:
+            return None
+        return Prying(self._value(found["prying"], "force"), self._value(found["bolt"], "force"),
+                      self._value(found["stem"], "moment"),
+                      self._value(found["bolt_line"], "moment"))
+
+    @property
+    def actions(self) -> list[TeeState]:
+        return [TeeState(a["action"], self._prying(a.get("plastic")),
+                         self._prying(a.get("elastic")),
+                         self._maybe(a.get("opening"), "length"), _limit(a.get("governing")))
+                for a in self.data["actions"]]
+
+
+class _Simple(_Piece[_D]):
+    """Pieza cuyas acciones solo tienen su límite."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> dict[str, ConnectionLimit | None]:
+        """Lo que usa cada acción, por su id."""
+        return {a["action"]: _limit(a.get("governing")) for a in self.data["actions"]}
+
+
+class YieldPlate(_Simple[ResultConnection_yield_plate]):
+    """Placa por líneas de rotura: held_bolts, end_plates o yield_lines."""
+
+    __slots__ = ("_unit",)
+
+    def __init__(self, data: ResultConnection_yield_plate, scale: Scale | None = None,
+                 unit: Quantity = "force") -> None:
+        super().__init__(data, scale)
+        self._unit: Quantity = unit
+
+    @property
+    def strength(self) -> float:
+        """Fuerza, o momento en end_plates."""
+        return self._value(self.data["strength"], self._unit)
+
+    @property
+    def mechanism(self) -> Literal["fan", "straight"] | None:
+        """Mecanismo de un perno de held_bolts."""
+        return self.data.get("mechanism")
+
+    @property
+    def effective_length(self) -> float | None:
+        """Ala de la T con la misma resistencia que un perno de held_bolts."""
+        return self._maybe(self.data.get("effective_length"), "length")
+
+
+class TubeFace(_Simple[ResultConnection_tube_face]):
+    """Cara de tubo. Resistencia a cada carga sola; los momentos, a lo largo y a través."""
+
+    __slots__ = ()
+
+    @property
+    def force(self) -> float:
+        return self._value(self.data["force"], "force")
+
+    @property
+    def moment_along(self) -> float | None:
+        return self._maybe(self.data.get("moment_along"), "moment")
+
+    @property
+    def moment_across(self) -> float | None:
+        return self._maybe(self.data.get("moment_across"), "moment")
+
+
+class BlockShear(_Simple[ResultConnection_block_shear]):
+    """Bloque de cortante más débil. torn: huecos que se rompen a tracción."""
+
+    __slots__ = ()
+
+    @property
+    def strength(self) -> float:
+        return self._value(self.data["strength"], "force")
+
+    @property
+    def tension_area(self) -> float:
+        return self._value(self.data["tension_area"], "area")
+
+    @property
+    def shear_gross(self) -> float:
+        return self._value(self.data["shear_gross"], "area")
+
+    @property
+    def shear_net(self) -> float:
+        return self._value(self.data["shear_net"], "area")
+
+    @property
+    def torn(self) -> list[int]:
+        return list(self.data["torn"])
+
+
+class WhitmoreSection(_Simple[ResultConnection_whitmore_section]):
+    """Sección de Whitmore. spread: su ancho sin los bordes de la placa."""
+
+    __slots__ = ()
+
+    @property
+    def width(self) -> float:
+        return self._value(self.data["width"], "length")
+
+    @property
+    def spread(self) -> float:
+        return self._value(self.data["spread"], "length")
+
+    @property
+    def ends(self) -> tuple[Point, Point]:
+        a, b = self.data["ends"]
+        return self._point(a), self._point(b)
+
+    @property
+    def strength(self) -> float | None:
+        return self._maybe(self.data.get("strength"), "force")
+
+
+@dataclass(frozen=True)
+class GussetState:
+    """Fuerzas de la cartela en la viga y en el pilar, y de la viga en el pilar. column_moment:
+    mayor momento que dejan en el pilar."""
+
+    action: str
+    on_beam: ConnectionForce
+    on_column: ConnectionForce
+    beam_on_column: ConnectionForce
+    column_moment: float
+    governing: ConnectionLimit | None
+
+
+class Gusset(_Piece[ResultConnection_gusset]):
+    """Cartela de una riostra."""
+
+    __slots__ = ()
+
+    @property
+    def uniform_length(self) -> float:
+        """along_beam que deja el pilar sin momento a la altura del ala de la viga."""
+        return self._value(self.data["uniform_length"], "length")
+
+    @property
+    def actions(self) -> list[GussetState]:
+        return [GussetState(a["action"], self._force(a["on_beam"]), self._force(a["on_column"]),
+                            self._force(a["beam_on_column"]),
+                            self._value(a["column_moment"], "moment"), _limit(a.get("governing")))
+                for a in self.data["actions"]]
+
+
+@dataclass(frozen=True)
+class SpliceState:
+    """Fuerzas en las placas de cada ala, tracción positiva, y axil, cortante y momento en las del
+    alma."""
+
+    action: str
+    top: float
+    bottom: float
+    web: Vector
+    governing: ConnectionLimit | None
+
+
+class Splice(_Piece[ResultConnection_splice]):
+    """Empalme de una barra con alas."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[SpliceState]:
+        return [SpliceState(a["action"], self._value(a["top"], "force"),
+                            self._value(a["bottom"], "force"),
+                            (self._value(a["web"]["axial"], "force"),
+                             self._value(a["web"]["shear"], "force"),
+                             self._value(a["web"]["moment"], "moment")),
+                            _limit(a.get("governing"))) for a in self.data["actions"]]
+
+
+@dataclass(frozen=True)
+class PlateSection:
+    """Fuerzas en una sección de la placa, y tensiones arriba, abajo y tangencial media."""
+
+    axial: float
+    shear: float
+    moment: float
+    edges: Point
+    shear_stress: float
+
+
+@dataclass(frozen=True)
+class ShearPlateState:
+    """Placa de cortante bajo una fuerza de la viga."""
+
+    action: str
+    sections: tuple[PlateSection, ...]
+    governing: ConnectionLimit | None
+
+
+class ShearPlate(_Piece[ResultConnection_shear_plate]):
+    """Conexión a cortante con placa."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[ShearPlateState]:
+        found = []
+        for a in self.data["actions"]:
+            sections = tuple(PlateSection(
+                self._value(s["axial"], "force"), self._value(s["shear"], "force"),
+                self._value(s["moment"], "moment"),
+                (self._value(s["edges"][0], "stress"), self._value(s["edges"][1], "stress")),
+                self._value(s["shear_stress"], "stress")) for s in a["sections"])
+            found.append(ShearPlateState(a["action"], sections, _limit(a.get("governing"))))
+        return found
+
+
+@dataclass(frozen=True)
+class DoubleAngleState:
+    """Acción en el grupo del alma, de los dos angulares, y en el de un ala en el apoyo."""
+
+    action: str
+    web_leg: ConnectionForce
+    support_leg: ConnectionForce
+    governing: ConnectionLimit | None
+
+
+class DoubleAngle(_Piece[ResultConnection_double_angle]):
+    """Conexión a cortante con dos angulares."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[DoubleAngleState]:
+        return [DoubleAngleState(a["action"], self._force(a["web_leg"]),
+                                 self._force(a["support_leg"]), _limit(a.get("governing")))
+                for a in self.data["actions"]]
+
+
+@dataclass(frozen=True)
+class PanelState:
+    """Cortante de la zona de panel."""
+
+    action: str
+    shear: float
+    governing: ConnectionLimit | None
+
+
+class PanelZone(_Piece[ResultConnection_panel]):
+    """Zona de panel. stiffness y rotational_stiffness: cortante y momento por distorsión."""
+
+    __slots__ = ()
+
+    @property
+    def strength(self) -> float:
+        return self._value(self.data["strength"], "force")
+
+    @property
+    def stiffness(self) -> float:
+        return self._value(self.data["stiffness"], "force")
+
+    @property
+    def rotational_stiffness(self) -> float:
+        return self._value(self.data["rotational_stiffness"], "moment")
+
+    @property
+    def actions(self) -> list[PanelState]:
+        return [PanelState(a["action"], self._value(a["shear"], "force"),
+                           _limit(a.get("governing"))) for a in self.data["actions"]]
+
+
+class JointState(_Action[ResultConnection_joint_state]):
+    """Unión bajo un momento y un axil. Una acción inestable solo tiene su nombre."""
+
+    __slots__ = ()
+
+    @property
+    def strength(self) -> float | None:
+        """Momento que alcanza con ese axil, con el signo de la acción."""
+        return self._maybe(self.data.get("strength"), "moment")
+
+    @property
+    def initial_stiffness(self) -> float | None:
+        """Momento por rad al principio, sin axil."""
+        return self._maybe(self.data.get("initial_stiffness"), "moment")
+
+    @property
+    def rotation(self) -> float | None:
+        """Bajo la acción, rad; None si no resiste."""
+        return self.data.get("rotation")
+
+    @property
+    def rotation_capacity(self) -> float | None:
+        """Giro al que se rompe una fila, rad; None si todas plastifican sin fin."""
+        return self.data.get("rotation_capacity")
+
+    @property
+    def opening(self) -> float | None:
+        """Separación de las caras en el eje."""
+        return self._maybe(self.data.get("opening"), "length")
+
+    @property
+    def forces(self) -> list[float]:
+        """Fuerza de cada fila; tracción positiva."""
+        return [self._value(f, "force") for f in self.data.get("forces", [])]
+
+    @property
+    def curve(self) -> list[Point]:
+        """(giro, momento) en cada uno de rotations, hasta que se rompe una fila."""
+        return [(r, self._value(m, "moment")) for r, m in self.data.get("curve", [])]
+
+
+class ConnectionJoint(_Piece[ResultConnection_joint]):
+    """Unión por componentes."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[JointState]:
+        return [JointState(a, self._scale) for a in self.data["actions"]]
+
+    @property
+    def unstable(self) -> list[str]:
+        """Acciones cuyo axil ya pasa lo que resisten las filas; no cuentan en governing."""
+        return list(self.data.get("unstable", []))
+
+
+class Connections(_View[ResultConnections]):
+    """Piezas de connections, una lista por tipo y en el orden pedido."""
+
+    __slots__ = ()
+
+    @property
+    def governing(self) -> ConnectionLimit | None:
+        """La peor de todas las piezas con resistencia."""
+        return _limit(self.data.get("governing"))
+
+    @property
+    def unstable(self) -> list[str]:
+        """Piezas con alguna acción que nada equilibra; no cuentan en governing."""
+        return list(self.data.get("unstable", []))
+
+    @property
+    def groups(self) -> list[ConnectionGroup]:
+        return [ConnectionGroup(p, self._scale) for p in self.data.get("groups", [])]
+
+    @property
+    def base_plates(self) -> list[BasePlate]:
+        return [BasePlate(p, self._scale) for p in self.data.get("base_plates", [])]
+
+    @property
+    def tees(self) -> list[Tee]:
+        return [Tee(p, self._scale) for p in self.data.get("tees", [])]
+
+    def _plates(self, found: Iterable[ResultConnection_yield_plate],
+                unit: Quantity) -> list[YieldPlate]:
+        return [YieldPlate(p, self._scale, unit) for p in found]
+
+    @property
+    def held_bolts(self) -> list[YieldPlate]:
+        return self._plates(self.data.get("held_bolts", []), "force")
+
+    @property
+    def end_plates(self) -> list[YieldPlate]:
+        return self._plates(self.data.get("end_plates", []), "moment")
+
+    @property
+    def yield_lines(self) -> list[YieldPlate]:
+        return self._plates(self.data.get("yield_lines", []), "force")
+
+    @property
+    def tube_faces(self) -> list[TubeFace]:
+        return [TubeFace(p, self._scale) for p in self.data.get("tube_faces", [])]
+
+    @property
+    def block_shears(self) -> list[BlockShear]:
+        return [BlockShear(p, self._scale) for p in self.data.get("block_shears", [])]
+
+    @property
+    def whitmore_sections(self) -> list[WhitmoreSection]:
+        return [WhitmoreSection(p, self._scale) for p in self.data.get("whitmore_sections", [])]
+
+    @property
+    def gussets(self) -> list[Gusset]:
+        return [Gusset(p, self._scale) for p in self.data.get("gussets", [])]
+
+    @property
+    def splices(self) -> list[Splice]:
+        return [Splice(p, self._scale) for p in self.data.get("splices", [])]
+
+    @property
+    def shear_plates(self) -> list[ShearPlate]:
+        return [ShearPlate(p, self._scale) for p in self.data.get("shear_plates", [])]
+
+    @property
+    def double_angles(self) -> list[DoubleAngle]:
+        return [DoubleAngle(p, self._scale) for p in self.data.get("double_angles", [])]
+
+    @property
+    def panels(self) -> list[PanelZone]:
+        return [PanelZone(p, self._scale) for p in self.data.get("panels", [])]
+
+    @property
+    def joints(self) -> list[ConnectionJoint]:
+        return [ConnectionJoint(p, self._scale) for p in self.data.get("joints", [])]

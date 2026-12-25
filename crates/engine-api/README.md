@@ -93,6 +93,9 @@ con `concrete_straps`). Es experimental; véanse [ENG-GEO-010](../../provenance/
 [ENG-GEO-019](../../provenance/ENG-GEO-019.md).
 `retainingWalls` es `Experimental`: comprueba muros de contención con su terreno y su hormigón,
 sin modelo, y escribe `retaining_walls`; véase [ENG-GEO-016](../../provenance/ENG-GEO-016.md).
+`connections` es `Experimental`: comprueba piezas de conexiones de acero y placas base, sin modelo,
+y escribe `connections`; véase [ENG-CNX-001](../../provenance/ENG-CNX-001.md). En Rust, sus tipos
+están en `connection_results`.
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga

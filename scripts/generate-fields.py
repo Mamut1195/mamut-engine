@@ -39,6 +39,7 @@ NAMES = {
         "analysis/pushover": "PushoverAnalysis",
         "analysis/concreteSections": "ConcreteSectionsAnalysis",
         "analysis/retainingWalls": "RetainingWallsAnalysis",
+        "analysis/connections": "ConnectionsAnalysis",
         "pushover_options/control": "InputPushoverControl",
         "slab_punching/perimeters": "InputSlab_perimeter",
         "slab_punching/perimeters/reinforcement": "InputSlab_reinforcement",
@@ -74,7 +75,7 @@ NAMES = {
 }
 # TOML blocks that match JSON, by the definition that has their fields.
 BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
-          "retaining_walls")
+          "retaining_walls", "connections")
 
 SCALARS = {"number": "float", "string": "str", "boolean": "bool", "integer": "int",
            "null": "None"}

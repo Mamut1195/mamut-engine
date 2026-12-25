@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value as Json};
 use toml::Value as Toml;
 
 use self::fields::{check_options, read_options, write_options};
-use self::schema_fields::{CONCRETE_SECTIONS_OPTIONS, RETAINING_WALLS};
+use self::schema_fields::{CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, RETAINING_WALLS};
 use super::Failure;
 
 const MASS_SOURCE: [&str; 6] = [
@@ -183,6 +183,7 @@ pub(super) fn from_toml(
         "consolidation1d" => consolidation_toml(table)?,
         "concreteSections" => read_options(table, method, CONCRETE_SECTIONS_OPTIONS)?,
         "retainingWalls" => read_options(table, method, RETAINING_WALLS)?,
+        "connections" => read_options(table, method, CONNECTIONS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -231,6 +232,7 @@ pub(super) fn from_json(
         "consolidation1d" => consolidation_json(analysis)?,
         "concreteSections" => check_options(analysis, CONCRETE_SECTIONS_OPTIONS)?,
         "retainingWalls" => check_options(analysis, RETAINING_WALLS)?,
+        "connections" => check_options(analysis, CONNECTIONS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -264,6 +266,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "consolidation1d" => write_consolidation(out, analysis),
         "concreteSections" => write_options(out, analysis, CONCRETE_SECTIONS_OPTIONS),
         "retainingWalls" => write_options(out, analysis, RETAINING_WALLS),
+        "connections" => write_options(out, analysis, CONNECTIONS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -285,6 +288,7 @@ fn finish(
             | "consolidation1d"
             | "concreteSections"
             | "retainingWalls"
+            | "connections"
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
@@ -319,6 +323,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "An analysis of retaining walls requires an empty structural model.",
+        ));
+    }
+    if method == "connections" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of connections requires an empty structural model.",
         ));
     }
     Ok(MappedAnalysis { body, nonlinear })

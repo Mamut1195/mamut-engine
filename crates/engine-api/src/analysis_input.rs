@@ -29,6 +29,10 @@ pub(crate) enum Analysis {
     RetainingWalls {
         options: Object<crate::retaining_walls::Options>,
     },
+    #[serde(rename = "connections")]
+    Connections {
+        options: Object<crate::connections::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -52,6 +56,7 @@ impl Analysis {
             Self::Consolidation { .. } => "consolidation1d",
             Self::ConcreteSections { .. } => "concreteSections",
             Self::RetainingWalls { .. } => "retainingWalls",
+            Self::Connections { .. } => "connections",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

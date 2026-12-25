@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 14] = [
+    let factories: [MethodFactory<EngineMethod>; 15] = [
         linear_static,
         combinations,
         pdelta,
@@ -81,6 +81,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         consolidation,
         concrete_sections,
         retaining_walls,
+        connections,
         buckling,
     ];
     for factory in factories {
@@ -390,6 +391,18 @@ fn retaining_walls(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/retaining-walls.json",
         "provenance/ENG-GEO-016.md · Equilibrio del muro, del alzado, de la base y de la llave",
         "provenance/ENG-GEO-016.md",
+    )
+}
+fn connections(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "connections",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::connections::execute),
+        run::connections::budget,
+        "crates/engine-api/fixtures/input/valid/connections.json",
+        "provenance/ENG-CNX-001.md · Equilibrio de grupos, placas y uniones, y ejemplos publicados",
+        "provenance/ENG-CNX-001.md",
     )
 }
 fn buckling(_: &NumericParameters) -> Result<EngineMethod, String> {

@@ -46,7 +46,7 @@ for (const required of [
   'p-delta-combinations', 'member-parts', 'spectrum-gravity',
   'concrete-sections', 'concrete-design', 'concrete-reinforcement', 'concrete-capacity',
   'concrete-walls',
-  'strips', 'concrete-trusses', 'concrete-slabs', 'foundations', 'combined-foundations', 'retaining-walls',
+  'strips', 'concrete-trusses', 'concrete-slabs', 'foundations', 'combined-foundations', 'retaining-walls', 'connections',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

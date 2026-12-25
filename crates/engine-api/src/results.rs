@@ -1,4 +1,6 @@
 //! Typed reading of `results/1`.
+pub mod connections;
+
 use crate::ApiError;
 use engine_core::math;
 use engine_core::units::{Dimension, UnitExpression, UnitSystem};
@@ -83,6 +85,9 @@ pub struct Results {
     /// Walls of `retainingWalls`, in the order given.
     #[serde(default)]
     pub retaining_walls: Vec<RetainingWall>,
+    /// Pieces of `connections`.
+    #[serde(default)]
+    pub connections: connections::Connections,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -2418,6 +2423,7 @@ impl Results {
         for wall in &mut self.retaining_walls {
             scale.retaining_wall(wall);
         }
+        scale.connections(&mut self.connections);
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.
             for m in &mut slab.required {

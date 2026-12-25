@@ -4,6 +4,7 @@ mod concrete_choice;
 mod concrete_members;
 pub(crate) mod concrete_sections;
 mod concrete_trusses;
+pub(crate) mod connections;
 mod divide;
 mod foundations;
 pub(crate) mod geo;
@@ -233,6 +234,7 @@ pub fn run_parsed(
                 object.remove("concrete_straps");
                 object.remove("footings");
                 object.remove("retaining_walls");
+                object.remove("connections");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -1026,6 +1028,19 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
                 .into_iter()
                 .map(|(code, text)| diagnostic(code, "warning", text)),
         ),
+        Err(error) => {
+            append_extension_error(&mut diagnostics, error);
+            return diagnostics;
+        }
+    }
+    match crate::connections::validate(e) {
+        Ok(Some(options)) => {
+            if let Err(failure) = connections::rehearse(options) {
+                diagnostics.extend(failure.1);
+                return diagnostics;
+            }
+        }
+        Ok(None) => {}
         Err(error) => {
             append_extension_error(&mut diagnostics, error);
             return diagnostics;

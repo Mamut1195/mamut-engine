@@ -1258,6 +1258,77 @@ more than the ground does. `unstable` names the cases that something in the grou
 [Example](../crates/engine-api/fixtures/input/valid/retaining-walls.json). Derivation and limits:
 [ENG-GEO-016](../provenance/ENG-GEO-016.md) and [ENG-GEO-014](../provenance/ENG-GEO-014.md).
 
+### Steel connections and base plates
+
+`connections` checks pieces of steel connections, without a structure: the model, cases, and
+combinations must be empty. Each type of piece has its own list, each piece its own `actions`, and an
+`id` names one piece in all the lists. In TOML:
+
+```toml
+[analysis]
+method = "connections"
+[[analysis.groups]]
+id = "web bolts"
+method = "elastic"
+[[analysis.groups.bolts]]
+grid = { count = [2, 3], spacing = [0.07, 0.08], center = [0.08, 0] }
+diameter = 0.022
+strength = { shear = 120e3 }
+[[analysis.splices]]
+id = "splice"
+section = { depth = 0.45, widths = [0.19, 0.19], flanges = [0.0146, 0.0146], web = 0.0094 }
+sharing = "elastic"
+flange_strengths = [600e3, 600e3]
+web_group = "web bolts"
+[[analysis.splices.actions]]
+id = "wind"
+shear = 110e3
+moment = 160e3
+```
+
+The input gives strengths, stresses, and curves with every factor of the code. x and y are in the plane
+of the connection, and z comes out of it: a positive z force separates the parts. Moments follow the
+right-hand rule.
+
+| List | Checks |
+| --- | --- |
+| `groups` | Bolts, in a `grid` or as loose `points`, and welds, alone or together. `elastic` takes any action and gives forces, stiffness, and bearing and tearing of `plates`; `instantaneous_center`, the strength in the plane with the `curve` of each connector |
+| `base_plates` | Rigid plate with uplift, axial force, and two moments: pressure, anchors, and bending of the plate at the sides of `column` |
+| `tees` | Prying of a T-stub, plastic and elastic, for one bolt |
+| `held_bolts`, `end_plates`, `tube_faces` | Yield lines with patterns that the engine searches |
+| `yield_lines` | A mechanism that you draw with flat pieces |
+| `block_shears`, `whitmore_sections` | Plates with holes, and the width that works at the end of a joint |
+| `gussets`, `splices`, `shear_plates`, `double_angles` | Forces in each piece by equilibrium |
+| `panels` | Shear and stiffness of a panel zone |
+| `joints` | Rows of components in series and in parallel: strength, stiffness, and moment against rotation |
+
+**Forces that go to groups.** `gussets`, `splices`, `shear_plates`, and `double_angles` name groups and
+send them their forces, in the axes of the connection, whose origin the schema gives for each type. The
+group has one more row for each of them, with `piece`, and the connection says when the group governs.
+
+**What governs.** `governing` has the action, the `limit`, the `index` of the bolt, weld, or side, and
+the `utilization`: the part of the strength in use when the whole action grows, up to 1. Each piece has
+its own, and `connections.governing` is the worst of all. Without a strength there are forces and no
+`governing`. Look at `unstable` first: it names the actions that nothing balances, which `governing`
+does not count.
+
+**Defaults on the safe side.** `interaction` is the exponent of shear and tension, or of normal and
+shear stress; without it, both parts add up. `stiffness` is needed only when the connectors are not
+equal. `anchor_width` is needed to compare the bending of a plate with anchors.
+
+**Limits.**
+
+- With `instantaneous_center`, the forces of the bolts are those at the strength of the group, not under
+  the action. It takes no tension: use `elastic`.
+- A base plate stays flat. A thin plate adds prying: check it with `tees`. Its shear goes to a group.
+- `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`.
+- Yield lines give the least load of their patterns, and another pattern can be weaker. In `tube_faces`
+  the parts of the force and of both moments add up; punching and the side walls go apart.
+- Nothing here checks buckling, as that of a gusset plate.
+
+[Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
+limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

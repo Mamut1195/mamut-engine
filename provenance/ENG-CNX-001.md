@@ -3,11 +3,11 @@
 - Ticket / PR: MAM-1055, mecánica de conexiones. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: crate nuevo `engine-connections`. Solo depende de `engine-core`, y ningún otro crate depende de él. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: crate nuevo `engine-connections`. Solo depende de `engine-core`. Lo usa `engine-api`, con el método experimental `connections` (sección 10); el análisis no depende de él.
 - Fuentes permitidas usadas: las de la tabla.
-- Derivaciones propias: las de las secciones 2 a 7.
+- Derivaciones propias: las de las secciones 2 a 7 y 10.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
-- Validación: analítica y con ejemplos publicados, en `crates/engine-connections/tests/`.
+- Validación: analítica y con ejemplos publicados, en `crates/engine-connections/tests/`; la conexión, contra cuentas a mano, en `crates/engine-api/tests/connections.rs`.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket." Tampoco se abrió `mamut-steel-connections`.
 - Revisor de sala limpia: PENDING.
@@ -97,9 +97,31 @@ Exploración al azar, no conservada: 6000 grupos sin ningún fallo del centro in
 
 - La placa del contacto es rígida. La flexión sale después, por rectas que elige quien llama; la placa flexible y su palanca van aparte, con la T.
 - Las líneas de rotura son cotas superiores de los patrones programados. No hay placas de extremo rigidizadas ni cuatro columnas de tornillos: se dan como `Mechanism`.
-- La cara de tubo no combina axil y momentos. Como la superficie límite es convexa, sumar las tres fracciones es seguro respecto a estos patrones.
+- La cara de tubo suma las tres fracciones de axil y momentos. Como la superficie límite es convexa, es seguro respecto a estos patrones, pero no exacto.
 - En las soldaduras, el límite se mira en el centro de cada trozo, como en el método publicado.
 - El centro instantáneo no combina tracción fuera del plano: faltaría una curva que dependa de las dos.
 - El bloque de cortante arranca todos los tornillos a la vez; no mira bloques con parte de una fila. Los bordes oblicuos se miden sobre el eje del último tornillo.
 - Whitmore y las fuerzas uniformes no dicen nada del pandeo de la cartela.
 - Los tornillos pretensados que no deslizan se tratan solo con el método elástico y su rigidez.
+
+## 10. Método `connections`
+
+Sin estructura, con una lista por tipo de pieza. `crates/engine-api/src/connections*` tiene los datos y su validación, y `crates/engine-api/src/run/connections*` llama al núcleo. El motor no lleva ningún factor.
+
+**Uso.** `utilization` es la inversa del número de veces que puede crecer la acción entera. En los límites elásticos es solicitación entre resistencia, porque la respuesta es proporcional: también la de la placa que se despega, cuyo problema es homogéneo sin topes. En el centro instantáneo y en el límite plástico es `1/λ`.
+
+**Lo que se añadió al núcleo.**
+
+- Cortante y tracción de un perno, y tensión normal y tangencial de una placa: `(Σ fracciónᵉ)^(1/e)`. Es homogénea, así que crece con la carga. Con `e = 1`, el valor por defecto, es segura para cualquier interacción convexa.
+- Flexión de la placa base: la mayor de la presión sobre todo el lado y de los anclajes sobre su propio ancho. Doblan hacia lados opuestos, así que cubre la suma. Con anclajes y resistencia, ese ancho es obligatorio: repartirlos por todo el lado daría un momento menor.
+- Uniones por componentes: los grupos de filas limitan sus leyes de arriba abajo, y el momento se corta en el giro al que se rompe la primera fila. Con momento negativo se invierten las alturas y se reparte de nuevo desde el otro lado.
+- Cara de tubo: suma de las tres fracciones, límite de la fase anterior.
+- Perfiles con alas distintas en los empalmes.
+
+**Fuerzas a los grupos.** Empalmes, cartelas, placas de cortante y angulares dan su acción en los ejes de la conexión, y el grupo la recibe en ellos. El momento por excentricidad sale del lugar del grupo, sin pedir ninguna distancia. En los angulares, los centros son los centroides de sus grupos.
+
+**Equilibrio imposible.** Una acción que el apoyo y los anclajes, o las filas, no equilibran va a `unstable` y no detiene las demás. Un grupo que no puede resistir su acción por su forma, como un momento en un solo perno, es un error de datos, y `validate` lo encuentra también cuando la acción la envía otra pieza.
+
+**Comprobado a mano, por la interfaz pública:** grupo elástico girado con un perno suelto y fuerzas en los tres ejes; reparto entre pernos y soldadura; par puro y soldadura a 0 y 90° por el centro instantáneo; desgarro según qué placa está cargada; placa base dentro del núcleo, con tracción y sin anclajes; T, cuadrado empotrado `16 m`, cara de tubo, bloque y Whitmore; fuerzas enviadas a seis grupos; panel; unión con filas en serie y paralelo en los dos sentidos; unidades en SI, kN-m y N-mm; y los errores.
+
+**Límites de la conexión.** La placa base no reparte cortante: sus anclajes van también en un grupo. Con el centro instantáneo se dan las fuerzas de los pernos en la resistencia, no bajo la acción, y no las de las soldaduras. No se dibujan los patrones de rotura. Las placas de un ala no se reparten entre la exterior y la interior.

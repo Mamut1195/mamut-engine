@@ -18,6 +18,7 @@ mod concrete_slabs;
 mod concrete_straps;
 mod concrete_trusses;
 mod concrete_walls;
+mod connections;
 mod extensions;
 mod fibers;
 mod foundations;
@@ -50,6 +51,7 @@ pub use limits::{
     MAX_MEMBERS, MAX_NODES, MAX_RESULT_ROWS,
 };
 pub use query::ResultQuery;
+pub use results::connections as connection_results;
 pub use results::{
     BaseForce, BucklingMode, CaseResults, ChosenBars, ChosenOptions, ChosenStirrups, ChosenTie,
     ChosenTies, CombinationResults, ConcreteBending, ConcreteCapacityShear, ConcreteDeflection,
@@ -216,7 +218,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, and retainingWalls are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, retainingWalls, and connections are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

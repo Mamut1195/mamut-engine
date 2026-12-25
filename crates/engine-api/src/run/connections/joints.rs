@@ -1,0 +1,283 @@
+//! Connections of members: they divide their forces and send them to the groups.
+use super::*;
+use crate::connections::{Joint, Panel};
+use engine_connections::shares::{combined, EndForces};
+use engine_connections::shear::{double_angle, plate_stress, Hinged};
+use engine_connections::splice::splice;
+use engine_connections::Action;
+
+pub(super) fn execute(
+    options: &Options,
+    groups: &mut Groups<'_>,
+    cancel: &CancelToken,
+) -> Result<Map<String, Value>, Failure> {
+    let mut found = send(options, groups, cancel)?;
+    let mut list = Vec::new();
+    for Object(own) in &options.panels {
+        cancel.check()?;
+        list.push(panel(own).map_err(within(format!("panel {}", own.id)))?);
+    }
+    found.insert("panels".into(), json!(list));
+    let mut list = Vec::new();
+    for Object(own) in &options.joints {
+        list.push(joint(own, &within(format!("joint {}", own.id)), cancel)?);
+    }
+    found.insert("joints".into(), json!(list));
+    Ok(found)
+}
+
+/// The connections that send forces to groups.
+pub(super) fn send(
+    options: &Options,
+    groups: &mut Groups<'_>,
+    cancel: &CancelToken,
+) -> Result<Map<String, Value>, Failure> {
+    let mut found = Map::new();
+    found.insert("gussets".into(), json!(gussets(options, groups)?));
+    cancel.check()?;
+    found.insert("splices".into(), json!(splices(options, groups)?));
+    cancel.check()?;
+    let list = shear_plates(options, groups)?;
+    found.insert("shear_plates".into(), json!(list));
+    cancel.check()?;
+    let list = double_angles(options, groups)?;
+    found.insert("double_angles".into(), json!(list));
+    Ok(found)
+}
+
+type Found = Result<Vec<Value>, EngineError>;
+
+fn forces(action: &Action) -> Value {
+    json!({"force": action.force, "moment": action.moment, "at": action.at})
+}
+
+fn end(end: &EndForces) -> Value {
+    json!({"axial": end.axial, "shear": end.shear, "moment": end.moment})
+}
+
+/// Keeps the worse of what governs a connection and one of its groups.
+fn merge(worst: &mut Worst, other: Worst) {
+    if let Some((value, limit)) = other.0 {
+        worst.add(value, || limit);
+    }
+}
+
+fn gussets(options: &Options, groups: &mut Groups<'_>) -> Found {
+    let mut list = Vec::new();
+    for Object(own) in &options.gussets {
+        let place = within(format!("gusset {}", own.id));
+        let plate = own.plate();
+        let mut rows = Rows::default();
+        for Object(action) in &own.actions {
+            let place = |error| place(within(format!("action {}", action.id))(error));
+            let found = plate
+                .uniform(action.force, own.angle, action.shift)
+                .map_err(place)?;
+            let mut worst = Worst::default();
+            for (group, load) in [
+                (&own.beam_group, &found.on_beam),
+                (&own.column_group, &found.on_column),
+            ] {
+                if let Some(id) = group {
+                    let sent = groups.send(id, &own.id, &action.id, load);
+                    merge(&mut worst, sent.map_err(place)?);
+                }
+            }
+            let row = json!({"action": action.id, "on_beam": forces(&found.on_beam),
+                "on_column": forces(&found.on_column),
+                "beam_on_column": forces(&found.beam_on_column),
+                "column_moment": found.column_moment});
+            rows.add(row, worst);
+        }
+        let mut piece = json!({"id": own.id, "uniform_length": plate.uniform_length(own.angle).map_err(place)?});
+        rows.write(&mut piece);
+        list.push(piece);
+    }
+    Ok(list)
+}
+
+fn splices(options: &Options, groups: &mut Groups<'_>) -> Found {
+    let mut list = Vec::new();
+    for Object(own) in &options.splices {
+        let place = within(format!("splice {}", own.id));
+        let section = own.section().map_err(&place)?;
+        let mut rows = Rows::default();
+        for Object(action) in &own.actions {
+            let place = |error| place(within(format!("action {}", action.id))(error));
+            // The group has its own place, so the action stays at the joint.
+            let found = splice(&section, &action.forces(), own.rule(), 0.0).map_err(place)?;
+            let mut worst = Worst::default();
+            if let Some([top, bottom]) = own.flange_strengths {
+                for (name, force, strength) in [
+                    ("top_flange", found.top, top),
+                    ("bottom_flange", found.bottom, bottom),
+                ] {
+                    let used = force.abs() / strength;
+                    worst.add(used, || limit(&action.id, name, None, used));
+                }
+            }
+            if let Some(id) = &own.web_group {
+                let sent = groups.send(id, &own.id, &action.id, &found.web_group);
+                merge(&mut worst, sent.map_err(place)?);
+            }
+            let row = json!({"action": action.id, "top": found.top, "bottom": found.bottom,
+                "web": end(&found.web)});
+            rows.add(row, worst);
+        }
+        let mut piece = json!({"id": own.id});
+        rows.write(&mut piece);
+        list.push(piece);
+    }
+    Ok(list)
+}
+
+fn shear_plates(options: &Options, groups: &mut Groups<'_>) -> Found {
+    let mut list = Vec::new();
+    for Object(own) in &options.shear_plates {
+        let place = within(format!("shear plate {}", own.id));
+        let mut rows = Rows::default();
+        for Object(action) in &own.actions {
+            let place = |error| place(within(format!("action {}", action.id))(error));
+            let beam = Hinged {
+                force: action.force,
+                hinge: own.hinge,
+            };
+            let mut worst = Worst::default();
+            let mut sections = Vec::new();
+            for (i, Object(at)) in own.sections.iter().enumerate() {
+                let inside = beam.in_plate(at.at).map_err(place)?;
+                let stress = plate_stress(&inside, at.height, at.thickness).map_err(place)?;
+                let mut section = end(&inside);
+                section["edges"] = json!(stress.edges);
+                section["shear_stress"] = json!(stress.shear);
+                sections.push(section);
+                if let (Some(normal), Some(shear)) = (at.normal_stress, at.shear_stress) {
+                    let [top, bottom] = stress.edges.map(f64::abs);
+                    let shares = [top.max(bottom) / normal, stress.shear.abs() / shear];
+                    let used = combined(&shares, at.interaction).map_err(place)?;
+                    worst.add(used, || limit(&action.id, "section", Some(i), used));
+                }
+            }
+            let load = Action::in_plane(action.force, own.hinge);
+            for id in &own.groups {
+                let sent = groups.send(id, &own.id, &action.id, &load);
+                merge(&mut worst, sent.map_err(place)?);
+            }
+            rows.add(json!({"action": action.id, "sections": sections}), worst);
+        }
+        let mut piece = json!({"id": own.id});
+        rows.write(&mut piece);
+        list.push(piece);
+    }
+    Ok(list)
+}
+
+fn double_angles(options: &Options, groups: &mut Groups<'_>) -> Found {
+    let mut list = Vec::new();
+    for Object(own) in &options.double_angles {
+        let place = within(format!("double angle {}", own.id));
+        let web = groups.centroid(&own.web_group).map_err(&place)?;
+        let support = groups.centroid(&own.support_group).map_err(&place)?;
+        let mut rows = Rows::default();
+        for Object(action) in &own.actions {
+            let place = |error| place(within(format!("action {}", action.id))(error));
+            let found = double_angle(action.force, own.height, web, support).map_err(place)?;
+            let mut worst = Worst::default();
+            for (id, load) in [
+                (&own.web_group, &found.web_leg),
+                (&own.support_group, &found.support_leg),
+            ] {
+                let sent = groups.send(id, &own.id, &action.id, load);
+                merge(&mut worst, sent.map_err(place)?);
+            }
+            let row = json!({"action": action.id, "web_leg": forces(&found.web_leg),
+                "support_leg": forces(&found.support_leg)});
+            rows.add(row, worst);
+        }
+        let mut piece = json!({"id": own.id});
+        rows.write(&mut piece);
+        list.push(piece);
+    }
+    Ok(list)
+}
+
+fn panel(own: &Panel) -> Result<Value, EngineError> {
+    let panel = own.panel();
+    let strength = panel.strength()?;
+    let mut rows = Rows::default();
+    for Object(action) in &own.actions {
+        let shear = panel.demand(action.moments, action.column_shear)?;
+        let used = shear.abs() / strength;
+        let mut worst = Worst::default();
+        worst.add(used, || limit(&action.id, "panel", None, used));
+        rows.add(json!({"action": action.id, "shear": shear}), worst);
+    }
+    let mut piece = json!({"id": own.id, "strength": strength, "stiffness": panel.stiffness()?,
+        "rotational_stiffness": panel.rotational_stiffness()?});
+    rows.write(&mut piece);
+    Ok(piece)
+}
+
+fn joint(
+    own: &Joint,
+    place: &impl Fn(EngineError) -> EngineError,
+    cancel: &CancelToken,
+) -> Result<Value, Failure> {
+    let both = [false, true].map(|turned| own.joint(turned));
+    let [above, below] = both;
+    let (above, below) = (above.map_err(place)?, below.map_err(place)?);
+    let mut rows = Rows::default();
+    for Object(action) in &own.actions {
+        cancel.check()?;
+        let place = |error| place(within(format!("action {}", action.id))(error));
+        let (joint, sign) = if action.moment < 0.0 {
+            (&below, -1.0)
+        } else {
+            (&above, 1.0)
+        };
+        let moment = action.moment.abs();
+        let mut row = json!({"action": action.id});
+        let mut worst = Worst::default();
+        let [push, pull] = joint.axial_range();
+        let strength = if (push..=pull).contains(&action.axial) {
+            joint.strength(action.axial).map_err(place)?
+        } else {
+            0.0
+        };
+        if strength <= 0.0 {
+            rows.unstable.push(action.id.clone());
+            rows.rows.push(row);
+            continue;
+        }
+        let used = moment / strength;
+        worst.add(used, || limit(&action.id, "joint", None, used));
+        row["strength"] = json!(sign * strength);
+        row["initial_stiffness"] = json!(joint.initial_stiffness().map_err(place)?);
+        if let Some(most) = joint.rotation_capacity(action.axial).map_err(place)? {
+            row["rotation_capacity"] = json!(sign * most);
+        }
+        if used <= 1.0 {
+            let turn = joint.rotation(moment, action.axial).map_err(place)?;
+            if let Some(turn) = turn {
+                let state = joint.at(turn, action.axial).map_err(place)?;
+                row["rotation"] = json!(sign * turn);
+                row["opening"] = json!(state.opening);
+                row["forces"] = json!(state.forces);
+            }
+        }
+        if !own.rotations.is_empty() {
+            let mut curve = Vec::with_capacity(own.rotations.len());
+            for rotation in &own.rotations {
+                let state = joint.at(*rotation, action.axial).map_err(place)?;
+                if state.broken.is_empty() {
+                    curve.push([sign * rotation, sign * state.moment]);
+                }
+            }
+            row["curve"] = json!(curve);
+        }
+        rows.add(row, worst);
+    }
+    let mut piece = json!({"id": own.id});
+    rows.write(&mut piece);
+    Ok(piece)
+}

@@ -10,6 +10,7 @@ from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
 from . import _native
 from . import _validation as checks
 from .arrays import ArrayResults, export
+from .connection_views import Connections
 from .views import (
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, PushoverCurve, RetainingWall, Scale,
     SeismicCombination,
@@ -395,6 +396,12 @@ class Results:
         self.assert_current()
         items = self._data.get("retaining_walls", [])
         return [RetainingWall(item, self._scale) for item in items]
+
+    @property
+    def connections(self) -> Connections:
+        """Piezas de connections, una lista por tipo; vacía con los demás métodos."""
+        self.assert_current()
+        return Connections(self._data.get("connections", {}), self._scale)
 
     @property
     def concrete_deflections(self) -> list[ConcreteDeflection]:

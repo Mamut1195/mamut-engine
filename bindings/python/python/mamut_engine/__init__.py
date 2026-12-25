@@ -34,6 +34,10 @@ from .facade import (
 )
 from .structure import Structure as Structure
 from .units import UnitsWarning as UnitsWarning
+from .connection_views import (
+    ConnectionLimit as ConnectionLimit,
+    Connections as Connections,
+)
 from .views import (
     BucklingMode as BucklingMode,
     MemberShape as MemberShape,
@@ -126,7 +130,7 @@ __all__ = [
     "PushoverPoint", "ShellResults", "TimeHistory", "Drift", "DriftRange", "GroupResults",
     "ChosenBars", "ChosenOptions", "ChosenStirrups", "ConcreteCapacityShear",
     "ConcreteDeflection", "ConcreteJoint", "JointShear", "JointStrength",
-    "ConcreteMember", "ConcretePlace", "ConcreteStrap", "ConcreteStrip", "ChosenTies", "ConcreteTruss", "ConcreteSlab", "SlabMoment", "SlabPunching", "SlabService", "SlabShear", "SlabTension", "SlabUse", "RetainingBending", "RetainingPart", "RetainingPressure", "RetainingService", "RetainingShear", "RetainingState", "RetainingWall", "ConcreteFooting", "FootingPressure", "FootingContact", "FootingCheck", "FootingBearing", "FootingSettlement", "FootingDistortion", "FootingBending", "FootingShear", "FootingPunching", "FootingService", "Footing", "TrussOutside", "ConcreteWall", "CutConcurrent", "SeismicCombination", "Unresisted", "WallSway",
+    "ConcreteMember", "ConcretePlace", "ConcreteStrap", "ConcreteStrip", "ChosenTies", "ConcreteTruss", "ConcreteSlab", "SlabMoment", "SlabPunching", "SlabService", "SlabShear", "SlabTension", "SlabUse", "RetainingBending", "RetainingPart", "RetainingPressure", "RetainingService", "RetainingShear", "RetainingState", "RetainingWall", "ConnectionLimit", "Connections", "ConcreteFooting", "FootingPressure", "FootingContact", "FootingCheck", "FootingBearing", "FootingSettlement", "FootingDistortion", "FootingBending", "FootingShear", "FootingPunching", "FootingService", "Footing", "TrussOutside", "ConcreteWall", "CutConcurrent", "SeismicCombination", "Unresisted", "WallSway",
     "SeismicForces", "Story", "StoryForce",
     "StoryPoints", "StoryResults", "StripResults", "StoryStiffness",
     "StoryTorsion", "MemberShape", "ShapePoint",

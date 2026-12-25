@@ -1,0 +1,444 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "connections",
+      "options": {
+        "groups": [
+          {
+            "id": "bracket",
+            "method": "elastic",
+            "bolts": [
+              {
+                "grid": {"count": [2, 3], "spacing": [0.12, 0.08]},
+                "points": [[0, 0.16]],
+                "diameter": 0.022,
+                "hole": 0.026,
+                "strength": {"shear": 120000, "tension": 170000, "interaction": 2}
+              }
+            ],
+            "plates": [
+              {
+                "size": [0.24, 0.42],
+                "thickness": 0.012,
+                "crushing": 880000000,
+                "tearing": 440000000,
+                "loaded": true
+              }
+            ],
+            "actions": [
+              {"id": "dead", "force": [15000, -160000, 0], "at": [0.18, 0]},
+              {
+                "id": "wind",
+                "force": [40000, -90000, 60000],
+                "moment": [8000, 5000, 2000],
+                "at": [0.18, 0.05]
+              }
+            ]
+          },
+          {
+            "id": "mixed",
+            "method": "elastic",
+            "bolts": [
+              {
+                "grid": {"count": [1, 4], "spacing": [0, 0.07], "center": [-0.05, 0], "angle": 0},
+                "diameter": 0.02,
+                "stiffness": {"shear": 150000000, "axial": 600000000},
+                "strength": {"shear": 120000, "tension": 170000}
+              }
+            ],
+            "welds": [
+              {
+                "path": [[0.05, -0.12], [0.05, 0.12]],
+                "throat": 0.0042,
+                "stiffness": {"shear": 400000000000, "axial": 600000000000},
+                "strength": 220000000
+              }
+            ],
+            "actions": [
+              {"id": "dead", "force": [0, -150000, 0], "at": [0.1, 0]}
+            ]
+          },
+          {
+            "id": "tab bolts",
+            "method": "instantaneous_center",
+            "bolts": [
+              {
+                "points": [[0, -0.114], [0, -0.038], [0, 0.038], [0, 0.114]],
+                "diameter": 0.022,
+                "curve": {"ultimate": 210000, "rate": 400, "exponent": 0.55, "limit": 0.0086}
+              }
+            ],
+            "actions": [
+              {"id": "alone", "force": [0, -200000, 0], "at": [0.076, 0]}
+            ]
+          },
+          {
+            "id": "c weld",
+            "method": "instantaneous_center",
+            "welds": [
+              {
+                "path": [[0.1, -0.12], [0, -0.12], [0, 0.12], [0.1, 0.12]],
+                "throat": 0.0057,
+                "pieces": 12,
+                "curve": {
+                  "angles": [
+                    {"angle": 0, "points": [[0.0003, 180000000], [0.0009, 235000000], [0.0012, 230000000]]},
+                    {
+                      "angle": 0.8,
+                      "points": [[0.0002, 230000000], [0.0006, 305000000], [0.00075, 300000000]]
+                    },
+                    {
+                      "angle": 1.5707963267948966,
+                      "points": [[0.00015, 270000000], [0.0004, 350000000], [0.0005, 345000000]]
+                    }
+                  ]
+                }
+              }
+            ],
+            "actions": [
+              {"id": "dead", "force": [20000, -260000, 0], "at": [0.22, 0]}
+            ]
+          },
+          {
+            "id": "splice web",
+            "method": "elastic",
+            "bolts": [
+              {
+                "grid": {"count": [2, 4], "spacing": [0.07, 0.09], "center": [0.075, 0]},
+                "diameter": 0.022,
+                "strength": {"shear": 240000}
+              }
+            ]
+          },
+          {
+            "id": "tab weld",
+            "method": "elastic",
+            "welds": [
+              {"path": [[-0.07, -0.15], [-0.07, 0.15]], "throat": 0.0085, "strength": 220000000}
+            ]
+          },
+          {
+            "id": "angle web",
+            "method": "elastic",
+            "bolts": [
+              {
+                "grid": {"count": [1, 3], "spacing": [0, 0.075], "center": [0.06, 0]},
+                "diameter": 0.02,
+                "strength": {"shear": 190000}
+              }
+            ]
+          },
+          {
+            "id": "angle support",
+            "method": "elastic",
+            "bolts": [
+              {
+                "grid": {"count": [1, 3], "spacing": [0, 0.075], "center": [0.07, 0]},
+                "diameter": 0.02,
+                "strength": {"shear": 120000, "tension": 170000}
+              }
+            ]
+          },
+          {
+            "id": "gusset beam",
+            "method": "elastic",
+            "welds": [
+              {"path": [[0.21, 0.25], [0.71, 0.25]], "throat": 0.0113, "strength": 220000000}
+            ]
+          },
+          {
+            "id": "gusset column",
+            "method": "elastic",
+            "welds": [
+              {"path": [[0.18, 0.27], [0.18, 0.63]], "throat": 0.0085, "strength": 220000000}
+            ]
+          }
+        ],
+        "base_plates": [
+          {
+            "id": "pinned base",
+            "method": "elastic",
+            "plate": {"size": [0.5, 0.4], "thickness": 0.035},
+            "modulus": 50000000000,
+            "strength": 18000000,
+            "anchors": [
+              {
+                "grid": {"count": [2, 2], "spacing": [0.4, 0.3]},
+                "stiffness": 200000000,
+                "strength": 150000
+              }
+            ],
+            "bending": {"column": [0.29, 0.24], "stress": 235000000, "anchor_width": 0.15},
+            "actions": [
+              {"id": "dead", "force": [0, 0, -700000], "moment": [10000, 25000, 0]},
+              {"id": "wind", "force": [0, 0, -200000], "moment": [15000, 60000, 0]}
+            ]
+          },
+          {
+            "id": "fixed base",
+            "method": "plastic",
+            "plate": {"outline": [[-0.3, -0.25], [0.3, -0.25], [0.3, 0.25], [-0.3, 0.25]], "thickness": 0.045},
+            "modulus": 40000000000,
+            "strength": 17000000,
+            "anchors": [
+              {
+                "points": [[-0.24, -0.18], [-0.24, 0.18], [0.24, -0.18], [0.24, 0.18]],
+                "stiffness": 240000000,
+                "strength": 210000
+              }
+            ],
+            "actions": [
+              {"id": "wind", "force": [0, 0, -300000], "moment": [30000, 90000, 0]}
+            ]
+          }
+        ],
+        "tees": [
+          {
+            "id": "hanger",
+            "arm": 0.042,
+            "overhang": 0.045,
+            "lengths": [0.11, 0.084],
+            "thickness": 0.018,
+            "stress": 250000000,
+            "bolt": 150000,
+            "stiffness": {"modulus": 200000000000, "bolt": 900000000},
+            "actions": [
+              {"id": "dead", "force": 60000},
+              {"id": "wind", "force": 85000}
+            ]
+          }
+        ],
+        "held_bolts": [
+          {
+            "id": "column flange",
+            "arm": 0.035,
+            "edge": 0.05,
+            "backed": true,
+            "thickness": 0.016,
+            "stress": 235000000,
+            "actions": [
+              {"id": "dead", "force": 90000}
+            ]
+          }
+        ],
+        "end_plates": [
+          {
+            "id": "beam end",
+            "width": 0.2,
+            "gage": 0.1,
+            "flange": [0.38, 0.395],
+            "outer": 0.44,
+            "inner": [0.335, 0.255],
+            "thickness": 0.022,
+            "stress": 235000000,
+            "actions": [
+              {"id": "dead", "moment": 120000},
+              {"id": "wind", "moment": 190000}
+            ]
+          }
+        ],
+        "tube_faces": [
+          {
+            "id": "chord",
+            "width": 0.19,
+            "patch": [0.08, 0.12],
+            "offset": 0.01,
+            "thickness": 0.01,
+            "stress": 355000000,
+            "actions": [
+              {"id": "dead", "force": 60000, "moments": [3000, 1500]},
+              {"id": "wind", "force": -40000}
+            ]
+          }
+        ],
+        "yield_lines": [
+          {
+            "id": "cover",
+            "nodes": [[-0.1, -0.1, 0], [0.1, -0.1, 0], [0.1, 0.1, 0], [-0.1, 0.1, 0], [0, 0, 1]],
+            "pieces": [
+              {"corners": [0, 1, 4]},
+              {"corners": [1, 2, 4]},
+              {"corners": [2, 3, 4]},
+              {"corners": [3, 0, 4]}
+            ],
+            "fixed": [
+              {"corners": [0, 1]},
+              {"corners": [1, 2]},
+              {"corners": [2, 3]},
+              {"corners": [3, 0]}
+            ],
+            "thickness": 0.01,
+            "stress": 235000000,
+            "actions": [
+              {"id": "dead", "force": 50000}
+            ]
+          }
+        ],
+        "block_shears": [
+          {
+            "id": "flange plate",
+            "plate": {"size": [0.3, 0.2], "thickness": 0.016},
+            "holes": [
+              {
+                "grid": {"count": [3, 2], "spacing": [0.075, 0.1]},
+                "hole": 0.026
+              }
+            ],
+            "direction": [1, 0],
+            "tension": 330000000,
+            "shear_net": 200000000,
+            "shear_gross": 115000000,
+            "attached": [1],
+            "actions": [
+              {"id": "dead", "force": 420000}
+            ]
+          }
+        ],
+        "whitmore_sections": [
+          {
+            "id": "gusset end",
+            "plate": {"outline": [[0, 0], [0.5, 0], [0.5, 0.3], [0.2, 0.45], [0, 0.45]], "thickness": 0.012},
+            "points": [[0.38, 0.27], [0.33, 0.33], [0.28, 0.17], [0.23, 0.23]],
+            "direction": [-0.7071067811865476, -0.7071067811865476],
+            "angle": 0.5235987755982988,
+            "stress": 210000000,
+            "actions": [
+              {"id": "wind", "force": 350000}
+            ]
+          }
+        ],
+        "gussets": [
+          {
+            "id": "brace",
+            "beam": 0.25,
+            "column": 0.18,
+            "along_beam": 0.28,
+            "along_column": 0.2,
+            "angle": 0.8,
+            "beam_group": "gusset beam",
+            "column_group": "gusset column",
+            "actions": [
+              {"id": "wind", "force": 600000},
+              {"id": "quake", "force": -450000, "shift": 40000}
+            ]
+          }
+        ],
+        "splices": [
+          {
+            "id": "beam splice",
+            "section": {"depth": 0.5, "widths": [0.2, 0.2], "flanges": [0.016, 0.02], "web": 0.0102},
+            "sharing": "elastic",
+            "flange_strengths": [900000, 1100000],
+            "web_group": "splice web",
+            "actions": [
+              {"id": "dead", "axial": 50000, "shear": 180000, "moment": 220000},
+              {"id": "wind", "shear": 120000, "moment": -260000}
+            ]
+          }
+        ],
+        "shear_plates": [
+          {
+            "id": "tab",
+            "hinge": [0, 0],
+            "groups": ["tab bolts", "tab weld"],
+            "sections": [
+              {
+                "at": [-0.07, 0],
+                "height": 0.3,
+                "thickness": 0.012,
+                "normal_stress": 225000000,
+                "shear_stress": 135000000,
+                "interaction": 2
+              }
+            ],
+            "actions": [
+              {"id": "dead", "force": [30000, -250000]}
+            ]
+          }
+        ],
+        "double_angles": [
+          {
+            "id": "angles",
+            "height": 0,
+            "web_group": "angle web",
+            "support_group": "angle support",
+            "actions": [
+              {"id": "dead", "force": [20000, -160000]}
+            ]
+          }
+        ],
+        "panels": [
+          {
+            "id": "panel zone",
+            "width": 0.34,
+            "height": 0.48,
+            "thickness": 0.013,
+            "shear_modulus": 77000000000,
+            "yield_stress": 135000000,
+            "corner": {"stiffness": 4000000, "moment": 30000},
+            "actions": [
+              {"id": "wind", "moments": [150000, 90000], "column_shear": 70000}
+            ]
+          }
+        ],
+        "joints": [
+          {
+            "id": "end plate joint",
+            "rows": [
+              {
+                "height": 0.42,
+                "side": "tension",
+                "components": [
+                  {"stiffness": 1400000000, "strength": 260000},
+                  {"points": [[0.0002, 180000], [0.0006, 240000]], "capacity": 0.02}
+                ]
+              },
+              {
+                "height": 0.33,
+                "side": "tension",
+                "components": [
+                  {"stiffness": 1800000000, "strength": 300000},
+                  {
+                    "parallel": [
+                      {"stiffness": 1100000000, "strength": 170000},
+                      {"stiffness": 1100000000, "strength": 170000, "capacity": 0.015}
+                    ]
+                  }
+                ]
+              },
+              {
+                "height": 0,
+                "side": "compression",
+                "components": [
+                  {"stiffness": 2600000000, "strength": 800000}
+                ]
+              }
+            ],
+            "row_groups": [
+              {"rows": [0, 1], "strength": 470000}
+            ],
+            "rotations": [0.001, 0.005, 0.02],
+            "actions": [
+              {"id": "dead", "moment": 90000, "axial": -40000},
+              {"id": "wind", "moment": 140000}
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "options": {"allow_experimental": true}
+}

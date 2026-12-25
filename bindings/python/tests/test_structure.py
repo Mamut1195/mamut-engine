@@ -833,6 +833,39 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(stem.bending[0].axial * 1e3, bare.bending[0].axial, places=4)
         self.assertAlmostEqual(stem.steel_stress.value * 1e6, bare.steel_stress.value, places=2)
 
+    def test_connections(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "connections.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).connections
+        si = engine.run(document).connections
+        assert found.governing and found.governing.piece
+        self.assertEqual((found.governing.piece, found.governing.limit), ("hanger", "flange"))
+        self.assertEqual(found.unstable, [])
+        group, plain = found.groups[1], si.groups[1]
+        for a, b in zip(group.actions[0].bolts[0], plain.actions[0].bolts[0]):
+            self.assertAlmostEqual(a, b, places=6)
+        self.assertAlmostEqual(group.actions[0].welds[0][0][1] * 1e3,
+                               plain.actions[0].welds[0][0][1], places=4)
+        assert group.stiffness and plain.stiffness
+        self.assertAlmostEqual(group.stiffness[0][0] * 1e3 / plain.stiffness[0][0], 1.0)
+        self.assertAlmostEqual(group.stiffness[5][5] / 1e3 / plain.stiffness[5][5], 1.0)
+        base, bare = found.base_plates[0].actions[1].state, si.base_plates[0].actions[1].state
+        assert base and bare and base.compression_at and bare.compression_at
+        self.assertAlmostEqual(base.peak_pressure * 1e6 / bare.peak_pressure, 1.0)
+        self.assertAlmostEqual(base.compression_at[0] / 1e3, bare.compression_at[0])
+        self.assertAlmostEqual(found.end_plates[0].strength / 1e3, si.end_plates[0].strength,
+                               places=6)
+        splice = found.splices[0].actions[1]
+        assert splice.governing
+        self.assertEqual((splice.governing.limit, splice.governing.piece), ("top_flange", None))
+        joint = found.joints[0].actions[0]
+        assert joint.rotation and len(joint.curve) == 3
+        self.assertEqual(engine.run(document).retaining_walls, [])
+        pieces = [p for name in document["analyses"][0]["options"] for p in getattr(found, name)]
+        self.assertTrue(all(p.id and p.actions and p.governing for p in pieces))
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

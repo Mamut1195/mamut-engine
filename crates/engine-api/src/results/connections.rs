@@ -1,0 +1,747 @@
+//! Results of `connections`: a list for each type of piece, in the order given.
+//!
+//! Forces, moments, and signs are those of the input. In each piece, `governing` is the action
+//! and the limit that use most of its strength.
+use super::{six, Scale};
+use serde::Deserialize;
+
+/// Results of `connections`.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Connections {
+    /// Groups of bolts and welds.
+    pub groups: Vec<Group>,
+    /// Base plates.
+    pub base_plates: Vec<BasePlate>,
+    /// T-stubs.
+    pub tees: Vec<Tee>,
+    /// Bolts between a line that holds the plate and a free edge; `strength` is a force.
+    pub held_bolts: Vec<YieldPlate>,
+    /// End plates; `strength` is a moment.
+    pub end_plates: Vec<YieldPlate>,
+    /// Faces of tubes.
+    pub tube_faces: Vec<TubeFace>,
+    /// Mechanisms of the input; `strength` is a force.
+    pub yield_lines: Vec<YieldPlate>,
+    /// Blocks that tear out with their bolts.
+    pub block_shears: Vec<BlockShear>,
+    /// Whitmore sections.
+    pub whitmore_sections: Vec<WhitmoreSection>,
+    /// Gusset plates of braces.
+    pub gussets: Vec<Gusset>,
+    /// Splices.
+    pub splices: Vec<Splice>,
+    /// Shear connections with a plate.
+    pub shear_plates: Vec<ShearPlate>,
+    /// Shear connections with two angles.
+    pub double_angles: Vec<DoubleAngle>,
+    /// Panel zones.
+    pub panels: Vec<Panel>,
+    /// Joints by components.
+    pub joints: Vec<Joint>,
+    /// The worst of all the pieces that give a strength.
+    pub governing: Option<Limit>,
+    /// Pieces with some action that nothing balances: `governing` does not count it.
+    pub unstable: Vec<String>,
+}
+
+/// What governs under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Limit {
+    /// Piece that governs, when it is not the one that has this value.
+    #[serde(default)]
+    pub piece: Option<String>,
+    /// Action.
+    pub action: String,
+    /// Name of the limit, as `bolt`, `tearing`, or `plate`.
+    pub limit: String,
+    /// Place of the bolt, weld, anchor, side, or section that governs, from 0.
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// Part of the strength in use when the whole action grows: up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Movement of a loaded part.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Motion {
+    /// Of the origin, along x, y, and z.
+    pub translation: [f64; 3],
+    /// About x, y, and z, rad.
+    pub rotation: [f64; 3],
+}
+
+/// Force and moment at a point of the plane of the connection.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PointForce {
+    /// Along x, y, and z.
+    pub force: [f64; 3],
+    /// About x, y, and z through `at`.
+    pub moment: [f64; 3],
+    /// Point.
+    pub at: [f64; 2],
+}
+
+/// Group of bolts and welds.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Group {
+    /// ID.
+    pub id: String,
+    /// At the origin, for `[ux, uy, uz, rx, ry, rz]`, if the input gives that of the connectors.
+    #[serde(default)]
+    pub stiffness: Option<[[f64; 6]; 6]>,
+    /// Its own actions, and then those that other pieces send.
+    pub actions: Vec<GroupState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`Group`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GroupState {
+    /// Action.
+    pub action: String,
+    /// Piece that sends it.
+    #[serde(default)]
+    pub piece: Option<String>,
+    /// Force on each bolt. By the instantaneous center, those when the group reaches its
+    /// strength, which are not proportional to the action.
+    #[serde(default)]
+    pub bolts: Vec<[f64; 3]>,
+    /// Force per length at both ends of each weld, only of the elastic method.
+    #[serde(default)]
+    pub welds: Vec<[[f64; 3]; 2]>,
+    /// Movement of the loaded part, at the state of `bolts`.
+    #[serde(default)]
+    pub motion: Option<Motion>,
+    /// Instantaneous center; `None` if the group does not turn.
+    #[serde(default)]
+    pub center: Option<[f64; 2]>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Base plate.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BasePlate {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<BasePlateAction>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Actions that the support and the anchors cannot balance.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
+/// A [`BasePlate`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BasePlateAction {
+    /// Action.
+    pub action: String,
+    /// `None` when the action passes what the plate resists.
+    #[serde(default)]
+    pub state: Option<BasePlateState>,
+    /// At the right, left, top, and bottom sides of the column.
+    #[serde(default)]
+    pub bending: Vec<PlateSide>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Equilibrium of a [`BasePlate`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BasePlateState {
+    /// Movement of the plate; along z, positive away from the support.
+    pub motion: Motion,
+    /// Tension of each anchor.
+    pub anchors: Vec<f64>,
+    /// Resultant of the pressure.
+    pub compression: f64,
+    /// Where it acts; `None` without contact.
+    #[serde(default)]
+    pub compression_at: Option<[f64; 2]>,
+    /// Largest pressure.
+    pub peak_pressure: f64,
+    /// Area in contact.
+    pub contact_area: f64,
+    /// Tangent stiffness at the origin, for `[uz, rx, ry]`.
+    pub stiffness: [[f64; 3]; 3],
+}
+
+/// Bending of a [`BasePlate`] at a side of the column.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PlateSide {
+    /// `right`, `left`, `top`, or `bottom`.
+    pub side: String,
+    /// Length of its line inside the plate.
+    pub width: f64,
+    /// Moment of the pressure beyond the line.
+    pub pressure: f64,
+    /// Moment of the anchors beyond the line, negative.
+    pub anchors: f64,
+    /// Shear across the line, positive away from the support.
+    pub shear: f64,
+    /// The larger of both moments, each over its own width.
+    pub moment_per_width: f64,
+}
+
+/// T-stub, for one bolt.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Tee {
+    /// ID.
+    pub id: String,
+    /// The least of the three mechanisms.
+    pub strength: f64,
+    /// `flange`, `flange_and_bolt`, or `bolt`.
+    pub failure: String,
+    /// Load that yields the flange at the stem and at the bolt.
+    pub flange: f64,
+    /// Load that yields the stem and breaks the bolt with prying.
+    pub flange_and_bolt: f64,
+    /// Load that breaks the bolt without prying.
+    pub bolt: f64,
+    /// Elastic, of this half.
+    #[serde(default)]
+    pub stiffness: Option<f64>,
+    /// In the order given.
+    pub actions: Vec<TeeState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`Tee`] under a force.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TeeState {
+    /// Action.
+    pub action: String,
+    /// With the least prying that keeps the stem within its moment; `None` past the strength.
+    #[serde(default)]
+    pub plastic: Option<Prying>,
+    /// Elastic, if the input gives a stiffness.
+    #[serde(default)]
+    pub elastic: Option<Prying>,
+    /// Elastic opening at the stem.
+    #[serde(default)]
+    pub opening: Option<f64>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Forces in a [`Tee`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Prying {
+    /// Force at the edge.
+    pub prying: f64,
+    /// Force of the bolt, with prying.
+    pub bolt: f64,
+    /// Moment of the flange at the stem.
+    pub stem: f64,
+    /// Moment of the flange at the bolt.
+    pub bolt_line: f64,
+}
+
+/// An action and what governs under it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ActionUse {
+    /// Action.
+    pub action: String,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Plate that fails by yield lines.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct YieldPlate {
+    /// ID.
+    pub id: String,
+    /// Force or moment of its best mechanism.
+    pub strength: f64,
+    /// Of a held bolt: `fan` or `straight`.
+    #[serde(default)]
+    pub mechanism: Option<String>,
+    /// Of a held bolt: flange of a T-stub with the same strength.
+    #[serde(default)]
+    pub effective_length: Option<f64>,
+    /// In the order given.
+    pub actions: Vec<ActionUse>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Face of a tube.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TubeFace {
+    /// ID.
+    pub id: String,
+    /// Strength to a force alone.
+    pub force: f64,
+    /// Strength to a moment along the tube alone.
+    #[serde(default)]
+    pub moment_along: Option<f64>,
+    /// Strength to a moment across the tube alone.
+    #[serde(default)]
+    pub moment_across: Option<f64>,
+    /// In the order given; the parts of the three strengths add up.
+    pub actions: Vec<ActionUse>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Weakest block of a plate.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BlockShear {
+    /// ID.
+    pub id: String,
+    /// Force that tears it out.
+    pub strength: f64,
+    /// Net area in tension.
+    pub tension_area: f64,
+    /// Gross area in shear.
+    pub shear_gross: f64,
+    /// Net area in shear.
+    pub shear_net: f64,
+    /// Gaps between lines of bolts that tear in tension, from the right side looking along the
+    /// load.
+    pub torn: Vec<usize>,
+    /// In the order given.
+    pub actions: Vec<ActionUse>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Whitmore section.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WhitmoreSection {
+    /// ID.
+    pub id: String,
+    /// Width inside the plate.
+    pub width: f64,
+    /// Width without the edges of the plate.
+    pub spread: f64,
+    /// Ends of the section.
+    pub ends: [[f64; 2]; 2],
+    /// Force that it resists.
+    #[serde(default)]
+    pub strength: Option<f64>,
+    /// In the order given.
+    pub actions: Vec<ActionUse>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Gusset plate of a brace.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Gusset {
+    /// ID.
+    pub id: String,
+    /// Place `along_beam` of the joint with the beam that leaves the column without moment there.
+    pub uniform_length: f64,
+    /// In the order given.
+    pub actions: Vec<GussetState>,
+    /// The worst of its groups.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Forces between the pieces of a [`Gusset`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GussetState {
+    /// Action.
+    pub action: String,
+    /// Of the gusset on the beam.
+    pub on_beam: PointForce,
+    /// Of the gusset on the column.
+    pub on_column: PointForce,
+    /// Of the beam on the column.
+    pub beam_on_column: PointForce,
+    /// Largest moment that they leave in the column.
+    pub column_moment: f64,
+    /// What governs in its groups.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Splice of a flanged member.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Splice {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<SpliceState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Forces in the plates of a [`Splice`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SpliceState {
+    /// Action.
+    pub action: String,
+    /// In the plates of the top flange; tension positive.
+    pub top: f64,
+    /// In those of the bottom flange.
+    pub bottom: f64,
+    /// In the web plates at the joint.
+    pub web: SectionForces,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Forces of a section about its center.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SectionForces {
+    /// Tension positive.
+    pub axial: f64,
+    /// Shear.
+    pub shear: f64,
+    /// Positive when it pulls the top.
+    pub moment: f64,
+}
+
+/// Shear connection with a plate.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ShearPlate {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<ShearPlateState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`ShearPlate`] under a force of the beam.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ShearPlateState {
+    /// Action.
+    pub action: String,
+    /// Sections of the plate, in the order given.
+    pub sections: Vec<PlateSection>,
+    /// What governs, in its sections or in its groups.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Forces and elastic stresses in a section of a [`ShearPlate`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PlateSection {
+    /// Tension positive.
+    pub axial: f64,
+    /// Positive down on the side of the beam.
+    pub shear: f64,
+    /// Positive when it pulls the top.
+    pub moment: f64,
+    /// Normal stress at the top and the bottom.
+    pub edges: [f64; 2],
+    /// Mean shear stress.
+    pub shear_stress: f64,
+}
+
+/// Shear connection with two angles.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DoubleAngle {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<DoubleAngleState>,
+    /// The worst of its groups.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`DoubleAngle`] under a force of the beam.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DoubleAngleState {
+    /// Action.
+    pub action: String,
+    /// On the group in the web, for both angles.
+    pub web_leg: PointForce,
+    /// On the group of one leg at the support.
+    pub support_leg: PointForce,
+    /// What governs in its groups.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Panel zone.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Panel {
+    /// ID.
+    pub id: String,
+    /// Shear with the web and the corners yielded.
+    pub strength: f64,
+    /// Shear over strain, elastic.
+    pub stiffness: f64,
+    /// Moment over strain, elastic.
+    pub rotational_stiffness: f64,
+    /// In the order given.
+    pub actions: Vec<PanelState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Shear of a [`Panel`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PanelState {
+    /// Action.
+    pub action: String,
+    /// Shear.
+    pub shear: f64,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Joint by components.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Joint {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<JointState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Actions whose axial force alone passes what the rows resist, or whose moment has no rows.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
+/// A [`Joint`] under a moment and an axial force. An unstable action has only its name.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct JointState {
+    /// Action.
+    pub action: String,
+    /// Moment that it reaches with that axial force, with the sign of the action.
+    #[serde(default)]
+    pub strength: Option<f64>,
+    /// Moment over rotation at the start, without axial force.
+    #[serde(default)]
+    pub initial_stiffness: Option<f64>,
+    /// At which a row breaks, rad; `None` if all of them yield without end.
+    #[serde(default)]
+    pub rotation_capacity: Option<f64>,
+    /// Under the action, rad; `None` past the strength.
+    #[serde(default)]
+    pub rotation: Option<f64>,
+    /// Separation of the faces at the axis.
+    #[serde(default)]
+    pub opening: Option<f64>,
+    /// Force of each row; tension positive.
+    #[serde(default)]
+    pub forces: Vec<f64>,
+    /// `[rotation, moment]` at each of `rotations`, up to that at which a row breaks.
+    #[serde(default)]
+    pub curve: Vec<[f64; 2]>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+impl Scale {
+    fn lengths<const M: usize>(&self, values: &mut [f64; M]) {
+        *values = values.map(|v| self.length.from_si(v));
+    }
+
+    fn motion(&self, motion: &mut Motion) {
+        self.lengths(&mut motion.translation);
+    }
+
+    fn point_force(&self, at: &mut PointForce) {
+        at.force = at.force.map(|v| self.force.from_si(v));
+        at.moment = at.moment.map(|v| self.moment.from_si(v));
+        self.lengths(&mut at.at);
+    }
+
+    fn prying(&self, state: &mut Prying) {
+        for force in [&mut state.prying, &mut state.bolt] {
+            *force = self.force.from_si(*force);
+        }
+        for moment in [&mut state.stem, &mut state.bolt_line] {
+            *moment = self.moment.from_si(*moment);
+        }
+    }
+
+    fn base_plate(&self, plate: &mut BasePlate) {
+        for action in &mut plate.actions {
+            if let Some(s) = &mut action.state {
+                self.motion(&mut s.motion);
+                for force in s.anchors.iter_mut().chain([&mut s.compression]) {
+                    *force = self.force.from_si(*force);
+                }
+                if let Some(at) = &mut s.compression_at {
+                    self.lengths(at);
+                }
+                s.peak_pressure = self.stress.from_si(s.peak_pressure);
+                s.contact_area = self.area.from_si(s.contact_area);
+                // A moment per length is a force.
+                for (i, row) in s.stiffness.iter_mut().enumerate() {
+                    for (j, value) in row.iter_mut().enumerate() {
+                        let unit = match (i, j) {
+                            (0, 0) => self.per_length,
+                            (0, _) | (_, 0) => self.force,
+                            _ => self.moment,
+                        };
+                        *value = unit.from_si(*value);
+                    }
+                }
+            }
+            for side in &mut action.bending {
+                side.width = self.length.from_si(side.width);
+                side.pressure = self.moment.from_si(side.pressure);
+                side.anchors = self.moment.from_si(side.anchors);
+                side.shear = self.force.from_si(side.shear);
+                side.moment_per_width = self.force.from_si(side.moment_per_width);
+            }
+        }
+    }
+
+    fn joint(&self, joint: &mut Joint) {
+        for s in &mut joint.actions {
+            for moment in [&mut s.strength, &mut s.initial_stiffness]
+                .into_iter()
+                .flatten()
+                .chain(s.curve.iter_mut().map(|p| &mut p[1]))
+            {
+                *moment = self.moment.from_si(*moment);
+            }
+            s.opening = s.opening.map(|v| self.length.from_si(v));
+            for force in &mut s.forces {
+                *force = self.force.from_si(*force);
+            }
+        }
+    }
+
+    pub(super) fn connections(&self, found: &mut Connections) {
+        let force = |value: &mut f64| *value = self.force.from_si(*value);
+        let moment = |value: &mut f64| *value = self.moment.from_si(*value);
+        for group in &mut found.groups {
+            for (i, row) in group.stiffness.iter_mut().flatten().enumerate() {
+                if i < 3 {
+                    six(row, self.per_length, self.force);
+                } else {
+                    six(row, self.force, self.moment);
+                }
+            }
+            for s in &mut group.actions {
+                s.bolts.iter_mut().flatten().for_each(force);
+                for value in s.welds.iter_mut().flatten().flatten() {
+                    *value = self.per_length.from_si(*value);
+                }
+                if let Some(motion) = &mut s.motion {
+                    self.motion(motion);
+                }
+                if let Some(center) = &mut s.center {
+                    self.lengths(center);
+                }
+            }
+        }
+        for plate in &mut found.base_plates {
+            self.base_plate(plate);
+        }
+        for tee in &mut found.tees {
+            for value in [
+                &mut tee.strength,
+                &mut tee.flange,
+                &mut tee.flange_and_bolt,
+                &mut tee.bolt,
+            ] {
+                force(value);
+            }
+            tee.stiffness = tee.stiffness.map(|v| self.per_length.from_si(v));
+            for s in &mut tee.actions {
+                for state in [&mut s.plastic, &mut s.elastic].into_iter().flatten() {
+                    self.prying(state);
+                }
+                s.opening = s.opening.map(|v| self.length.from_si(v));
+            }
+        }
+        for plate in found.held_bolts.iter_mut().chain(&mut found.yield_lines) {
+            force(&mut plate.strength);
+            plate.effective_length = plate.effective_length.map(|v| self.length.from_si(v));
+        }
+        for plate in &mut found.end_plates {
+            moment(&mut plate.strength);
+        }
+        for face in &mut found.tube_faces {
+            force(&mut face.force);
+            for value in [&mut face.moment_along, &mut face.moment_across] {
+                value.iter_mut().for_each(moment);
+            }
+        }
+        for block in &mut found.block_shears {
+            force(&mut block.strength);
+            for area in [
+                &mut block.tension_area,
+                &mut block.shear_gross,
+                &mut block.shear_net,
+            ] {
+                *area = self.area.from_si(*area);
+            }
+        }
+        for section in &mut found.whitmore_sections {
+            section.width = self.length.from_si(section.width);
+            section.spread = self.length.from_si(section.spread);
+            section.ends.iter_mut().for_each(|end| self.lengths(end));
+            section.strength.iter_mut().for_each(force);
+        }
+        for gusset in &mut found.gussets {
+            gusset.uniform_length = self.length.from_si(gusset.uniform_length);
+            for s in &mut gusset.actions {
+                for at in [&mut s.on_beam, &mut s.on_column, &mut s.beam_on_column] {
+                    self.point_force(at);
+                }
+                moment(&mut s.column_moment);
+            }
+        }
+        for s in found.splices.iter_mut().flat_map(|s| &mut s.actions) {
+            for value in [
+                &mut s.top,
+                &mut s.bottom,
+                &mut s.web.axial,
+                &mut s.web.shear,
+            ] {
+                force(value);
+            }
+            moment(&mut s.web.moment);
+        }
+        let plates = found.shear_plates.iter_mut().flat_map(|p| &mut p.actions);
+        for s in plates.flat_map(|s| &mut s.sections) {
+            force(&mut s.axial);
+            force(&mut s.shear);
+            moment(&mut s.moment);
+            for stress in s.edges.iter_mut().chain([&mut s.shear_stress]) {
+                *stress = self.stress.from_si(*stress);
+            }
+        }
+        for s in found.double_angles.iter_mut().flat_map(|a| &mut a.actions) {
+            self.point_force(&mut s.web_leg);
+            self.point_force(&mut s.support_leg);
+        }
+        for panel in &mut found.panels {
+            force(&mut panel.strength);
+            force(&mut panel.stiffness);
+            moment(&mut panel.rotational_stiffness);
+            panel.actions.iter_mut().for_each(|s| force(&mut s.shear));
+        }
+        for joint in &mut found.joints {
+            self.joint(joint);
+        }
+    }
+}
