@@ -477,7 +477,7 @@ The other 38 hashes remain identical.
 Same versions and checks as MAM-67, now with 40 cases.
 
 MAM-1055, 2026-12-25: `connections`, `cable-network`, `power-lines`, `tanks`, `silos`, `gravity-dams`, `masonry`, `steel-members`, `steel-design`, `slopes`, `liquefaction`, `sheet-walls`, `site-response`, `piles`, `time-forces`, `harmonic`, `random-vibration`, `moving-loads`, `footfall`, `shell-triangles`, `shell-raft`, `shell-sections` are added. The other 40 hashes
-remain identical. Same versions and checks as MAM-67, now with 62 cases.
+remain identical. Same versions and checks as MAM-67, now with 67 cases.
 
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
@@ -547,6 +547,11 @@ native/wasm and debug/release:
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |
 | load-rotation-bits | `1fbb21074fd7d82ef12b3a7de12bba2191cb9cbd42067f1454f2222a3533d341` |
 | scalar-sin-cos | `b01bfda9f708e6cb7aa4ff9922480b6d26db245e0da1ae4c4b9694bfa555cf7a` |
+| pile-foundations | `edbc001379c605d57436e5edd6bbf39092dbeb2a108f6f9b80e8710a25775e77` |
+| tower-foundations | `90a641086855fe943a4499385026b971162c47c3768dcbd978c1ec07a59874e8` |
+| solids | `5e703b2bd1ed2a4bc2daf97883a3b09acd9e3a14dc35f11ff6bede11de02356d` |
+| raft | `8281bacf4859f09ea6e1aeb8217b1617b2a2c98f53d6caaa66f6d83edc03b0cb` |
+| slab-uplift | `8c173b5ef1269d53dd0b63566435d5c9a1bb31315039642a993e5758d836a8a1` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare

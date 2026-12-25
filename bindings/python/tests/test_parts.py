@@ -546,7 +546,7 @@ class AreasTest(unittest.TestCase):
             s = engine.Structure(units=units)
             s.stiffness_section("slab", thickness=0.2, membrane=plane, bending=plane,
                                 shear=[[1, 0], [0, 1]], mass_per_area=mass)
-            section = s.model({"method": "modal"}).to_dict()["model"]["shell_sections"][0]
+            section = s.model({"method": "linearStatic"}).to_dict()["model"]["shell_sections"][0]
             self.assertAlmostEqual(section["stiffness"]["mass_per_area"], 480)
 
     def test_examples_of_the_guide(self):

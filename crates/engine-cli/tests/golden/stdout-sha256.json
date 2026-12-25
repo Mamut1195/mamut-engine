@@ -366,6 +366,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-pile-foundations-run",
+      "bytes": 33621,
+      "sha256": "ac665aa177ee99aef39bc67641dac9946786231d5e2a0fa27bc07e7f3fa72f83"
+    },
+    {
+      "name": "input-pile-foundations-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-piles-run",
       "bytes": 48228,
       "sha256": "267c8602520684e95885be2ada0ca9859c9ffdf40624f6ac3ffc4efe64efd1a8"
@@ -392,6 +402,16 @@
     },
     {
       "name": "input-pushover-column-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-raft-run",
+      "bytes": 41700,
+      "sha256": "d65396037d974080f086a3b7c8409a83c1b466418956a4440614919b3ff757e6"
+    },
+    {
+      "name": "input-raft-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
@@ -616,12 +636,32 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-slab-uplift-run",
+      "bytes": 40906,
+      "sha256": "ce0aab6079aa8cee4b1631b4bca82f8f081048303b5dae36fb20ee33df1db407"
+    },
+    {
+      "name": "input-slab-uplift-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-slopes-run",
       "bytes": 11039,
       "sha256": "072cd9363bb5a71376b60972b9b8ce09be402e8e920f21e8732319d6f2568ebf"
     },
     {
       "name": "input-slopes-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-solids-run",
+      "bytes": 35976,
+      "sha256": "741bbc13cf84005ea02d9e6c6892e6acf224e8bbed163afa74f1fbc423b9efd2"
+    },
+    {
+      "name": "input-solids-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
@@ -722,6 +762,16 @@
     },
     {
       "name": "input-time-history-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-tower-foundations-run",
+      "bytes": 12943,
+      "sha256": "9e27f04ce88e0077fee06a2fa8cc5f4450e195f0b999ab13ccf8ad24d5316b25"
+    },
+    {
+      "name": "input-tower-foundations-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
