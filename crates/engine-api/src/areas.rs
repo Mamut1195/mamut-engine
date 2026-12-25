@@ -159,8 +159,7 @@ impl<'a> Frame<'a> {
         }
         let mut sides = BTreeSet::new();
         for shell in shells {
-            for i in 0..4 {
-                let [a, b] = [shell.nodes[i], shell.nodes[(i + 1) % 4]];
+            for [a, b] in shell.sides() {
                 if sides.insert([a.min(b), a.max(b)]) {
                     join([a, b], None);
                 }

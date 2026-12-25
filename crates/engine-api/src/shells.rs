@@ -5,20 +5,21 @@ use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, GeometricProducer};
 use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
 use engine_core::{Dim, Dof, EResult, EngineError, EntityRef, MemberId, NodeId};
-use engine_elements_shell::Shell;
+use engine_elements_shell::{Shell, Slab, Triangle};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-pub(crate) const KINDS: [&str; 1] = ["shell.quad_elastic"];
+pub(crate) const KINDS: [&str; 2] = ["shell.quad_elastic", "shell.triangle_elastic"];
 const DOFS: [Dof; 6] = [Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
     pub id: u32,
-    pub nodes: [u32; 4],
+    /// Three or four, in order around it.
+    pub nodes: Vec<u32>,
     pub thickness: f64,
     pub law: String,
     #[serde(default, deserialize_with = "extensions::optional")]
@@ -50,9 +51,9 @@ pub(crate) struct PressureLoad {
 /// Shell ready to assemble and recover.
 pub(crate) struct Built {
     id: MemberId,
-    nodes: [NodeId; 4],
-    coords: [[f64; 3]; 4],
-    element: Shell,
+    nodes: Vec<NodeId>,
+    coords: Vec<[f64; 3]>,
+    element: Slab,
     /// Per case, without scaling.
     loads: Vec<Vec<MemberLoad>>,
 }
@@ -73,6 +74,35 @@ fn with_id(mut e: EngineError, id: u32) -> EngineError {
     e
 }
 
+impl Input {
+    /// The two nodes of each side, in order around it.
+    pub fn sides(&self) -> impl Iterator<Item = [u32; 2]> + '_ {
+        let next = self.nodes.iter().cycle().skip(1);
+        self.nodes.iter().zip(next).map(|(a, b)| [*a, *b])
+    }
+}
+
+/// Sides of the shells of four nodes, which stay straight in the plane: a triangle beside one
+/// has to know.
+struct QuadSides(BTreeSet<[u32; 2]>);
+
+impl QuadSides {
+    fn new(shells: &[Input]) -> Self {
+        // Without triangles nobody asks.
+        let mixed = shells.iter().any(|s| s.nodes.len() == 3);
+        let quads = shells.iter().filter(|s| mixed && s.nodes.len() == 4);
+        Self(quads.flat_map(Input::sides).map(sorted).collect())
+    }
+
+    fn beside(&self, nodes: &[u32]) -> [bool; 3] {
+        std::array::from_fn(|i| self.0.contains(&sorted([nodes[i], nodes[(i + 1) % 3]])))
+    }
+}
+
+fn sorted([a, b]: [u32; 2]) -> [u32; 2] {
+    [a.min(b), a.max(b)]
+}
+
 pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     if e.shells.is_empty() {
         return Ok(vec![]);
@@ -81,6 +111,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     let laws: BTreeMap<_, _> = e.laws.iter().map(|l| (l.name.as_str(), l)).collect();
     let mut loads: BTreeMap<u32, Vec<Vec<MemberLoad>>> = BTreeMap::new();
     let cases = e.surface_loads.len();
+    let sides = QuadSides::new(&e.shells);
     let mut add = |shell, case: usize, load| {
         loads.entry(shell).or_insert_with(|| vec![vec![]; cases])[case].push(load);
     };
@@ -109,10 +140,10 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                 .remove(&s.id)
                 .unwrap_or_else(|| vec![vec![]; e.surface_loads.len()]);
             let mut build = || {
-                let mut coords = [[0.0; 3]; 4];
-                for (point, id) in coords.iter_mut().zip(s.nodes) {
+                let mut coords = Vec::with_capacity(s.nodes.len());
+                for id in &s.nodes {
                     let node = nodes
-                        .get(&id)
+                        .get(id)
                         .ok_or_else(|| EngineError::new("ENG-E-0003", "Shell: missing node."))?;
                     if DOFS.iter().any(|dof| !node.dofs.contains(dof)) {
                         return Err(EngineError::new(
@@ -120,7 +151,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                             "Shell: its nodes need the six D3 DOFs.",
                         ));
                     }
-                    *point = node.coordinates;
+                    coords.push(node.coordinates);
                 }
                 let law = laws
                     .get(s.law.as_str())
@@ -142,7 +173,19 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                 }
                 let density = law.number("rho").unwrap_or(0.0);
                 let nu = modulus / (2.0 * shear) - 1.0;
-                let element = Shell::new(modulus, nu, s.thickness, density, s.axis)?;
+                let element = match s.nodes.len() {
+                    4 => Slab::Quad(Shell::new(modulus, nu, s.thickness, density, s.axis)?),
+                    3 => {
+                        let triangle = Triangle::new(modulus, nu, s.thickness, density, s.axis)?;
+                        Slab::Triangle(triangle.beside_quads(sides.beside(&s.nodes)))
+                    }
+                    _ => {
+                        return Err(EngineError::new(
+                            "ENG-E-0010",
+                            "Shell: `nodes` needs three or four nodes, in order around it.",
+                        ))
+                    }
+                };
                 for (loads, acceleration) in loads.iter_mut().zip(&e.self_weight) {
                     if let Some(acceleration) = *acceleration {
                         loads.push(element.self_weight(acceleration)?);
@@ -150,7 +193,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                 }
                 Ok(Built {
                     id: MemberId(s.id),
-                    nodes: s.nodes.map(NodeId),
+                    nodes: s.nodes.iter().copied().map(NodeId).collect(),
                     coords,
                     element,
                     loads: std::mem::take(&mut loads),
@@ -213,8 +256,8 @@ pub(crate) fn contributions(
         .iter()
         .map(|s| {
             s.with_ctx(|ctx| {
-                let mut location = Vec::with_capacity(24);
-                for node in s.nodes {
+                let mut location = Vec::with_capacity(6 * s.nodes.len());
+                for &node in &s.nodes {
                     for &dof in s.element.dofs_per_node() {
                         location.push(map.global_index(node, dof)?);
                     }
@@ -229,7 +272,10 @@ pub(crate) fn contributions(
                     }
                 }
                 Ok(ElementContribution {
-                    stiffness: s.element.respond(ctx, &[0.0; 24], &[])?.tangent,
+                    stiffness: {
+                        let still = vec![0.0; location.len()];
+                        s.element.respond(ctx, &still, &[])?.tangent
+                    },
                     location,
                     // As with members, mass comes only from nodes or from a load case.
                     mass_lumped: None,

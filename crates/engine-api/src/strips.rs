@@ -78,7 +78,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Strips> {
         nodes.insert(s.id, s.nodes.iter().copied().map(NodeId).collect());
     }
     for s in &e.shells {
-        nodes.insert(s.id, s.nodes.map(NodeId).to_vec());
+        nodes.insert(s.id, s.nodes.iter().copied().map(NodeId).collect());
     }
     let missing = |text: String| EngineError::new("ENG-E-0003", text);
     let mut strips = Vec::with_capacity(e.strips.len());

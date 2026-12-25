@@ -105,7 +105,7 @@ pub(super) fn visit<'a>(
                     let point = Point {
                         from,
                         shell: e.shells[panel.index].id,
-                        position: [0.0; 2],
+                        position: position(first, panel.index, 0),
                         column: Some(column),
                     };
                     combine(point, panel, Some(*direction), &mean, &mut each)?;

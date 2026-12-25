@@ -203,7 +203,7 @@ impl View<'_> {
 
 /// Corners and center of a shell in the plane of a slab, from a column, and its height.
 struct Flat {
-    corners: [[f64; 2]; 4],
+    corners: Vec<[f64; 2]>,
     center: [f64; 2],
     height: f64,
 }
@@ -212,8 +212,8 @@ impl Flat {
     /// Length that a line at `at` along one axis has inside, between `-half` and `half`.
     fn inside(&self, axis: usize, at: f64, half: f64) -> f64 {
         let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-        for i in 0..4 {
-            let [a, b] = [self.corners[i], self.corners[(i + 1) % 4]];
+        let next = self.corners.iter().cycle().skip(1);
+        for (a, b) in self.corners.iter().zip(next) {
             if (a[axis] <= at) != (b[axis] <= at) {
                 let share = (at - a[axis]) / (b[axis] - a[axis]);
                 let across = a[1 - axis] + share * (b[1 - axis] - a[1 - axis]);
@@ -342,13 +342,12 @@ impl Slab {
         let view = self.view(e, column.node)?;
         let mut flat = Vec::with_capacity(panels.len());
         for panel in panels {
-            let mut corners = [[0.0; 3]; 4];
-            for (corner, id) in corners.iter_mut().zip(e.shells[panel.index].nodes) {
-                *corner = view.at(id)?;
-            }
-            let mean = |k: usize| corners.iter().map(|c| c[k]).sum::<f64>() / 4.0;
+            let corners = e.shells[panel.index].nodes.iter().map(|id| view.at(*id));
+            let corners = corners.collect::<EResult<Vec<_>>>()?;
+            let count = corners.len() as f64;
+            let mean = |k: usize| corners.iter().map(|c| c[k]).sum::<f64>() / count;
             flat.push(Flat {
-                corners: corners.map(|c| [c[0], c[1]]),
+                corners: corners.iter().map(|c| [c[0], c[1]]).collect(),
                 center: [mean(0), mean(1)],
                 height: mean(2),
             });

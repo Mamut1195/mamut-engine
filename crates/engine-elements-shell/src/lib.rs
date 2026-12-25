@@ -22,6 +22,7 @@ mod geometry;
 mod loads;
 mod matrices;
 pub mod section;
+mod slab;
 pub mod soil;
 mod triangle;
 
@@ -35,6 +36,7 @@ use geometry::Geometry;
 pub use loads::ShellElement;
 use matrices::{Condensed, Vector};
 use section::Section;
+pub use slab::Slab;
 pub use triangle::Triangle;
 
 /// Four-node shell of constant section, SI properties.

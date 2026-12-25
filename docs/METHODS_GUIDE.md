@@ -341,17 +341,17 @@ Examples: [linear series](../crates/engine-api/fixtures/input/valid/sfc010-sprin
 
 ### 7.2.1. Walls and slabs
 
-The optional `model.shells` collection holds four-node elements with membrane,
+The optional `model.shells` collection holds elements of three or four nodes with membrane,
 bending and shear. It needs no section:
 
 ```json
 {"id": 31, "nodes": [1, 2, 6, 5], "thickness": 0.2, "law": "concrete", "axis": [1, 0, 0]}
 ```
 
-Nodes are D3 with six DOFs, in order around a convex quadrilateral; the normal z follows
-the right-hand rule. The law is `elastic` with `E` and `G`, the same one a 3D frame uses,
+Nodes are D3 with six DOFs, in order around a convex quadrilateral or a triangle; the normal z
+follows the right-hand rule. The law is `elastic` with `E` and `G`, the same one a 3D frame uses,
 and nu = E/(2G) − 1. `axis` is a global direction whose projection is local x; without it,
-local x joins the middles of sides 4-1 and 2-3. IDs share a namespace with
+local x joins the middles of sides 4-1 and 2-3, or follows side 1-2 of a triangle. IDs share a namespace with
 `model.members`. Beams and shells that share nodes work together.
 
 `cases[].surface_loads` takes `{"shell": 31, "force_per_area": [0, 0, -5000]}` in N/m² and
@@ -365,7 +365,11 @@ moments at midspan. Corner values of neighboring elements differ; the difference
 with the mesh.
 
 Every analysis of members accepts shells except `nonlinearStatic` and `pushover`, which return
-`ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Model slender beams with frames: a thin strip meshed with trapezoids is too
+`ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Triangles are for irregular
+plans, openings, and changes of mesh size; they mix with quadrilaterals that share their nodes
+([ENG-ELM-012](../provenance/ENG-ELM-012.md)). Along a free edge with torsion use quadrilaterals:
+the first row of triangles shows bending moments that do not exist, up to twice the torsion, with any
+mesh size. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
 `cases[].pressure_loads` pushes shells with water or soil, along the local +z of each one:

@@ -110,7 +110,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Stories> {
     });
     let shells = e.shells.iter().map(|s| StoryPart {
         id: MemberId(s.id),
-        nodes: s.nodes.map(NodeId).to_vec(),
+        nodes: s.nodes.iter().copied().map(NodeId).collect(),
         area: CutArea::Surface(s.thickness),
     });
     let parts: Vec<_> = members.chain(springs).chain(shells).collect();

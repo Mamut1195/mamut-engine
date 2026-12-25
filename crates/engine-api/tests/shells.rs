@@ -71,6 +71,34 @@ fn slab() -> Value {
     })
 }
 
+/// Cuts in two every shell that `keep` does not want, along either diagonal. The new half has
+/// the id of the shell plus 1000, and its loads.
+fn cut(model: &mut Value, keep: impl Fn(u64) -> bool) {
+    let id = |shell: &Value, key: &str| shell[key].as_u64().unwrap();
+    let mut halves = Vec::new();
+    for shell in model["model"]["shells"].as_array_mut().unwrap() {
+        if !keep(id(shell, "id")) {
+            let nodes = shell["nodes"].as_array().unwrap().clone();
+            let mut half = shell.clone();
+            half["id"] = json!(id(shell, "id") + 1000);
+            half["nodes"] = json!([nodes[0], nodes[2], nodes[3]]);
+            shell["nodes"] = json!([nodes[0], nodes[1], nodes[2]]);
+            halves.push(half);
+        }
+    }
+    let shells = model["model"]["shells"].as_array_mut().unwrap();
+    shells.append(&mut halves);
+    for case in model["cases"].as_array_mut().unwrap() {
+        let loads = case["surface_loads"].as_array_mut().unwrap();
+        for mut load in loads.clone() {
+            if !keep(id(&load, "shell")) {
+                load["shell"] = json!(id(&load, "shell") + 1000);
+                loads.push(load);
+            }
+        }
+    }
+}
+
 fn solve(model: &Value) -> Value {
     let outcome = run(&model.to_string(), &CancelToken::new(), |_| {});
     assert!(
@@ -164,6 +192,55 @@ fn slab_matches_the_series_and_combines_linearly() {
 }
 
 #[test]
+fn triangles_alone_and_beside_quads_match_the_series() {
+    let center = N / 2 * (N + 1) + N / 2 + 1;
+    let expected = series();
+    for (every, deflection, moment) in [(1, 1e-2, 8e-2), (3, 1e-2, 5e-2)] {
+        let mut model = slab();
+        cut(&mut model, |id| id % every != 0);
+        model["combinations"] = json!([{"id": "U", "terms": [
+            {"case": "live", "factor": 1.6}, {"case": "weight", "factor": 1.2}]}]);
+        let document = solve(&model);
+        let shells = model["model"]["shells"].as_array().unwrap();
+        for (result, factor) in [
+            (&document["cases"][0], 1.0),
+            (
+                &document["combinations"][0]["results"],
+                1.6 + 1.2 * GAMMA * T / -Q,
+            ),
+        ] {
+            let nodes = result["nodes"].as_array().unwrap();
+            let w = number(&nodes[center - 1]["displacements"][2]);
+            near(w, factor * expected[0], deflection);
+            let reaction: f64 = nodes.iter().map(|n| number(&n["reactions"][2])).sum();
+            near(reaction, -factor * Q * SIDES[0] * SIDES[1], 1e-10);
+            // Mean of what meets at the center.
+            let (mut mean, mut around) = ([0.0; 2], 0.0);
+            for (shell, result) in shells.iter().zip(result["shells"].as_array().unwrap()) {
+                let corners = shell["nodes"].as_array().unwrap();
+                let points = result["points"].as_array().unwrap();
+                assert_eq!(points.len(), corners.len() + 1);
+                for (corner, point) in corners.iter().zip(&points[1..]) {
+                    if *corner == center {
+                        mean[0] += number(&point["resultants"][3]);
+                        mean[1] += number(&point["resultants"][4]);
+                        around += 1.0;
+                    }
+                }
+            }
+            near(mean[0] / around, factor * expected[1], moment);
+            near(mean[1] / around, factor * expected[2], moment);
+        }
+        let last = document["shells"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["kind"], "shell.triangle_elastic");
+        assert_eq!(last["nodes"].as_array().unwrap().len(), 3);
+        assert_eq!(last["axes"][2], json!([0.0, 0.0, 1.0]));
+        let points = &document["cases"][0]["shells"][shells.len() - 1]["points"];
+        assert_eq!(points[0]["position"], json!([1.0 / 3.0, 1.0 / 3.0]));
+    }
+}
+
+#[test]
 fn slab_period_uses_the_mass_of_its_weight() {
     let gravity = 9.81;
     let mut model = slab();
@@ -186,12 +263,14 @@ fn slab_period_uses_the_mass_of_its_weight() {
     let d = E * T * T * T / 12.0 / (1.0 - NU * NU);
     let shear = 5.0 / 6.0 * E / 2.0 / (1.0 + NU) * T;
     let omega = math::sqrt(d * k * k / (1.0 + d * k / shear) / (GAMMA * T / gravity));
-    let document = solve(&model);
-    near(
-        number(&document["modes"][0]["angular_frequency"]),
-        omega,
-        1e-2,
-    );
+    for triangles in [false, true] {
+        if triangles {
+            cut(&mut model, |id| id % 3 != 0);
+        }
+        let document = solve(&model);
+        let found = number(&document["modes"][0]["angular_frequency"]);
+        near(found, omega, 1e-2);
+    }
 }
 
 #[test]
@@ -224,12 +303,14 @@ fn slab_buckles_at_the_load_of_a_plate_with_shear_strain() {
             d * k * k / (a * a) / (1.0 + d * k / shear)
         })
         .fold(f64::INFINITY, f64::min);
-    let document = solve(&model);
-    near(
-        number(&document["buckling"]["modes"][0]["eigenvalue"]),
-        expected,
-        3e-2,
-    );
+    for triangles in [false, true] {
+        if triangles {
+            cut(&mut model, |id| id % 3 != 0);
+        }
+        let document = solve(&model);
+        let found = number(&document["buckling"]["modes"][0]["eigenvalue"]);
+        near(found, expected, 3e-2);
+    }
 }
 
 #[test]
@@ -357,6 +438,12 @@ fn invalid_shells_have_the_same_diagnostic_in_validate_and_run() {
             "ENG-E-0010",
             Status::Invalid,
             edit(&|m| m["model"]["shells"][0]["axis"] = json!([0, 0, 1])),
+        ),
+        (
+            // Three nodes in a line.
+            "ENG-E-0005",
+            Status::Invalid,
+            edit(&|m| m["model"]["shells"][0]["nodes"] = json!([1, 2, 3])),
         ),
         (
             "ENG-E-0011",

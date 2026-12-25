@@ -318,8 +318,8 @@ suya, con los valores antes del salto, y el siguiente número `f64`, con los de
 después. Cerchas y resortes las rechazan con `ENG-E-0013`.
 
 `model.shells` opcional describe muros y losas:
-`{id, nodes: [4 ids], thickness, law, axis}`, con `axis` opcional. Los nudos son D3,
-con seis GDL y en orden alrededor de un cuadrilátero convexo. La ley es `elastic` con
+`{id, nodes: [3 o 4 ids], thickness, law, axis}`, con `axis` opcional. Los nudos son D3,
+con seis GDL y en orden alrededor de un triángulo o un cuadrilátero convexo. La ley es `elastic` con
 E y G, y ν = E/(2G) − 1. La carga va en `surface_loads`: `{shell, force_per_area}`,
 en N/m² y ejes globales. Los resultados están en `shells`
 de cada caso y combinación; en `pDelta`, en la combinación. `nonlinearStatic` las

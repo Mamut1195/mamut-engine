@@ -195,7 +195,7 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
                 ("x/L", "axial_strain", "curvature", "N", "Mz"),
                 ("1", "1", "1/m", "N", "N*m"), "local")
         if "shells" in data:
-            # row_indices: 0 es el centro y 1 a 4 las esquinas, en el orden de los nudos.
+            # row_indices: 0 es el centro y los demás las esquinas, en el orden de los nudos.
             points = [(shell["id"], index, point) for shell in data["shells"]
                       for index, point in enumerate(shell["points"])]
             shell_ids = [i for i, _, _ in points]

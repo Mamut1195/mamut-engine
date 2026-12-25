@@ -99,20 +99,20 @@ class InputSeismic_load(InputSeismic_loadRequired, total=False):
 
 class InputShellRequired(TypedDict):
     id: InputId
-    # Distinct D3 nodes with six DOFs, in order around a convex quadrilateral. The normal z follows
-    # the right-hand rule.
+    # Distinct D3 nodes with six DOFs, in order around a triangle or a convex quadrilateral. The
+    # normal z follows the right-hand rule.
     nodes: list[InputId]
     # Constant thickness, m.
     thickness: float
     law: str
 
 class InputShell(InputShellRequired, total=False):
-    """Four-node elastic element for walls and slabs, with membrane and bending. Every analysis of
-    members except nonlinearStatic and pushover. Its law is elastic with E and G; nu = E/(2G) - 1.
-    rho counts only for self_weight: mass comes from nodes or from load cases. Ids share one
-    sequence with members and springs."""
+    """Elastic element of three or four nodes for walls and slabs, with membrane and bending. Every
+    analysis of members except nonlinearStatic and pushover. Its law is elastic with E and G; nu =
+    E/(2G) - 1. rho counts only for self_weight: mass comes from nodes or from load cases. Ids
+    share one sequence with members and springs."""
     # Global direction whose projection on the shell is local x. Absent: from the middle of side 4-1
-    # to the middle of side 2-3.
+    # to the middle of side 2-3, or along side 1-2 of a triangle.
     axis: InputVector3
 
 class InputUniform_temperatureRequired(TypedDict):
@@ -4866,7 +4866,8 @@ class ResultShell_identity(TypedDict):
     axes: list[list[float]]
 
 class ResultShellPoint(TypedDict):
-    # Natural coordinates of the point.
+    # Natural coordinates of the point: from -1 to 1 with four nodes; with three, the shapes of the
+    # second and the third node.
     position: list[float]
     # [Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy] in N/m, N·m/m and N/m. Tension is positive; a positive
     # moment stretches the face of the +z normal.

@@ -703,6 +703,23 @@ class ConcreteDesign(unittest.TestCase):
         (face,) = found.concrete_strips
         self.assertEqual((face.truss, face.section), ("drawn", "face"))
 
+    def test_triangles_beside_a_quad(self):
+        """Losa de 2×1 m con un cuadrilátero y dos triángulos: reparte la carga entre sus apoyos."""
+        s = engine.Structure()
+        s.material("c", E=25e9, G=10e9)
+        for i, (x, y) in enumerate([(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)], 1):
+            s.node(i, (x, y, 0))
+        s.shell(1, (1, 2, 5, 4), 0.2, "c")
+        s.shell(2, (2, 3, 6), 0.2, "c")
+        s.shell(3, (2, 6, 5), 0.2, "c")
+        for corner in (1, 3, 4, 6):
+            s.pinned(corner)
+        for shell in (1, 2, 3):
+            s.surface_load("live", shell, (0, 0, -5e3))
+        case = s.static_linear().case("live")
+        self.assertEqual([len(case.shell(i).points) for i in (1, 2, 3)], [5, 4, 4])
+        self.assertAlmostEqual(sum(n.reactions[2] for n in case.nodes), 10e3, 5)
+
     def test_slabs(self):
         """Losa sobre cuatro columnas, con barras elegidas, y su voladizo, sin secciones."""
         from mamut_engine import slabs

@@ -31,8 +31,13 @@ impl Checks {
         if !self.used.insert(id) {
             return Err(failure(pointer, "An identifier is duplicated."));
         }
-        if nodes.len() != 4 || nodes.iter().collect::<BTreeSet<_>>().len() != 4 {
-            return Err(failure(pointer, "A shell requires four distinct nodes."));
+        if !(3..=4).contains(&nodes.len())
+            || nodes.iter().collect::<BTreeSet<_>>().len() != nodes.len()
+        {
+            return Err(failure(
+                pointer,
+                "A shell requires three or four distinct nodes.",
+            ));
         }
         if nodes.iter().any(|node| !self.nodes.contains(node)) || !self.laws.contains(law) {
             return Err(failure(pointer, "A reference does not exist."));

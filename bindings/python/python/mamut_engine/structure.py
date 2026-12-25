@@ -250,7 +250,7 @@ class Structure:
 
     def shell(self, id: int, nodes: Sequence[int], thickness: Value, material: str, *,
               axis: Vector | None = None) -> None:
-        """Añade un elemento de muro o losa, con sus cuatro nudos en orden alrededor.
+        """Añade un elemento de muro o losa, con sus tres o cuatro nudos en orden alrededor.
 
         axis: dirección global de x local; sin ella la dan los lados."""
         shell: dict[str, Any] = {"id": index(id), "nodes": self._activate(nodes, _ALL),

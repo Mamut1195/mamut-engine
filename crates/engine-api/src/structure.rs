@@ -588,17 +588,18 @@ impl Structure {
         self
     }
 
-    /// Adds a wall or slab element, with its nodes in order around it. `axis` is the
+    /// Adds a wall or slab element, with its three or four nodes in order around it. `axis` is the
     /// global direction of local x; without it, the sides give it.
     pub fn shell(
         &mut self,
         id: u32,
-        nodes: [u32; 4],
+        nodes: impl AsRef<[u32]>,
         thickness: f64,
         material: &str,
         axis: Option<[f64; 3]>,
     ) -> &mut Self {
-        self.activate(&nodes, &ALL);
+        let nodes = nodes.as_ref();
+        self.activate(nodes, &ALL);
         let [thickness] = si(self.units, [thickness], Dimension::LENGTH);
         let mut shell = json!({"id": id, "nodes": nodes, "thickness": thickness, "law": material});
         if let Some(axis) = axis {

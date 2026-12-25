@@ -72,6 +72,40 @@ fn plate(units: UnitSystem) -> Structure {
     s
 }
 
+/// Cuts in two the shells that `keep` does not want; the new half has the id plus 50 000.
+fn cut(s: &Structure, keep: impl Fn(u64) -> bool) -> (Value, Vec<u64>) {
+    let mut document = s.document(json!({"method": "linearStatic"}));
+    let mut halves = Vec::new();
+    for shell in document["model"]["shells"].as_array_mut().unwrap() {
+        let id = shell["id"].as_u64().unwrap();
+        if !keep(id) {
+            let nodes = shell["nodes"].as_array().unwrap().clone();
+            let mut half = shell.clone();
+            half["id"] = json!(id + 50_000);
+            half["nodes"] = json!([nodes[0], nodes[2], nodes[3]]);
+            shell["nodes"] = json!([nodes[0], nodes[1], nodes[2]]);
+            halves.push(half);
+        }
+    }
+    let shells = document["model"]["shells"].as_array_mut().unwrap();
+    shells.append(&mut halves);
+    let ids = shells.iter().map(|s| s["id"].as_u64().unwrap()).collect();
+    for case in document["cases"].as_array_mut().unwrap() {
+        let Some(loads) = case.get_mut("surface_loads") else {
+            continue;
+        };
+        let loads = loads.as_array_mut().unwrap();
+        for mut load in loads.clone() {
+            let id = load["shell"].as_u64().unwrap();
+            if !keep(id) {
+                load["shell"] = json!(id + 50_000);
+                loads.push(load);
+            }
+        }
+    }
+    (document, ids)
+}
+
 fn slab(strength: &str) -> Value {
     json!({"id": "s", "shells": [1, 2, 3, 4], "along": [1, 0, 0], "strength": [strength]})
 }
@@ -169,6 +203,24 @@ fn bars_need_the_moment_and_the_torsion_whatever_the_axes_of_each_shell() {
     same(needs(&solve(skew, "all")), [a, b, c, d]);
     let center = solve(json!({"centers": true}), "all");
     assert!(center.required.iter().all(|m| m.position == [0.0, 0.0]));
+}
+
+#[test]
+fn triangles_need_the_same_bars() {
+    // Without `twist`: triangles at a free edge with torsion show bending that does not exist.
+    let mut s = plate(UnitSystem::Si);
+    s.concrete_design(json!({"slabs": [slab("bend")]}));
+    let (mut document, ids) = cut(&s, |id| id == 1);
+    document["concrete_design"]["slabs"][0]["shells"] = json!(ids);
+    let outcome = engine_api::run(&document.to_string(), &Default::default(), |_| {});
+    let results: Value = serde_json::from_str(&outcome.document).unwrap();
+    let found = &results["concrete_slabs"][0];
+    let first = &found["required"][0];
+    assert_eq!(
+        (&first["face"], &first["direction"]),
+        (&json!("bottom"), &json!("along"))
+    );
+    near(first["moment"].as_f64().unwrap(), BEND);
 }
 
 #[test]
@@ -635,6 +687,14 @@ fn punching_takes_what_the_node_gives_to_the_slab() {
     near(found[0].utilization, 160e3 / (2.4 * 0.2) / 1e6);
     // The rows add 400 MPa · 10 cm² / 0.1 m along 4 m.
     near(found[1].resisted, 0.6e6 + 1e-3 * 4e8 / (0.1 * 4.0));
+    // The same with triangles around the column.
+    let (mut document, ids) = cut(&s, |id| id % 3 == 0);
+    document["concrete_design"]["slabs"][0]["shells"] = json!(ids);
+    let outcome = engine_api::run(&document.to_string(), &Default::default(), |_| {});
+    let mixed: Value = serde_json::from_str(&outcome.document).unwrap();
+    let mixed = &mixed["concrete_slabs"][0]["punching"][0];
+    near(mixed["shear"].as_f64().unwrap(), 160e3);
+    near(mixed["length"].as_f64().unwrap(), 4.0 * 0.6);
     // The strip that reads it does not reach the results.
     assert!(results
         .to_json()

@@ -1291,6 +1291,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "random-vibration.json",
         "moving-loads.json",
         "footfall.json",
+        "shell-triangles.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {
@@ -1309,6 +1310,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         let back: Json = serde_json::from_str(json.trim()).unwrap();
         assert_eq!(back["analyses"], source["analyses"], "{name}");
         assert_eq!(back["options"], source["options"], "{name}");
+        assert_eq!(back["model"]["shells"], source["model"]["shells"]);
         assert_eq!(back["foundations"], source["foundations"], "{name}");
         assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
         assert_eq!(back["steel_design"], source["steel_design"], "{name}");

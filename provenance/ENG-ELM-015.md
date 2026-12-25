@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, losas de cimentación y láminas ortótropas y por capas. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulos `section` y `soil` y rasgo `ShellElement` de `engine-elements-shell`; módulos `raft` y `vlasov` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulos `section` y `soil` y rasgo `ShellElement` de `engine-elements-shell`; módulos `raft` y `vlasov` de `engine-geo`. La conexión con `engine-api`, TOML y Python está en la sección 10.
 - Fuentes permitidas usadas: las de la tabla, leídas por extractos.
 - Derivaciones propias: las de las secciones 2 a 7.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa; `engine-geo` es dependencia de desarrollo de `engine-elements-shell`, para probar los dos juntos.
@@ -139,3 +139,19 @@ En `release`, `raft` con 900 celdas tarda 2,2 s, y 3,4 s con despegue.
 - Vlasov impide el movimiento horizontal y es más rígido que el suelo, sin límite con ν cerca de 0,5. `raft` no tiene ese defecto.
 - `raft` no cuenta rozamiento ni giro dentro de una celda. La presión de una losa rígida no tiene límite en el borde: con n celdas iguales por lado, un cuadrado asienta cerca de 0,22/n de más. El coste crece con el cubo de las celdas.
 - Un módulo puede salir negativo o enorme si una celda aprieta un suelo que no baja allí. Entonces solo sirven las correcciones.
+
+## 10. Conexión con el modelo
+
+Son datos del modelo, no un método. Un documento sin ellos da los mismos bytes.
+
+**Láminas de tres nudos.** `model.shells[].nodes` acepta tres. `Slab` reúne los dos elementos. Un lado de triángulo que toca un cuadrilátero es recto en su plano (`beside_quads`); la API lo deduce de los nudos que comparten. El resto del motor trataba cuatro esquinas fijas: pisos, bandas, paneles de carga, barras de losa y punzonamiento recorren ahora los nudos que haya.
+
+Losa de Navier de 6×4 m, error en el centro con los momentos promediados en el nudo:
+
+| Celdas por lado | Todo triángulos: flecha, Mx, My | Una celda de cada tres sin partir |
+| --- | --- | --- |
+| 8 | −0,1 %, 6,4 %, 1,7 % | −0,5 %, 4,4 %, 1,6 % |
+| 16 | 0,0 %, 1,9 %, 0,3 % | 0,1 %, 1,7 %, 0,2 % |
+| 32 | 0,0 %, 0,5 %, 0,1 % | 0,1 %, 0,5 %, 0,2 % |
+
+**Límite: triángulos en un borde libre con torsión.** Placa libre de 2×2 m, de 0,02 y 0,2 m de espesor, con una fuerza en una esquina que da una torsión de 3000 N·m/m. Con 8, 16 y 32 celdas por lado, la primera fila de triángulos da `Mx` y `My` de 5800 a 6400 N·m/m, que no existen y no bajan al refinar. En la placa delgada bajan a unos 200 en la segunda fila, y los cuadriláteros no pasan de 160 en ninguna. La media de la torsión es exacta en todas. La causa probable, sin demostrar, es que la malla no resuelve la capa del borde, de ancho parecido al espesor. Remedio: cuadriláteros a lo largo de los bordes libres.

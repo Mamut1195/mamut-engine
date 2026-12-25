@@ -160,7 +160,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | group | [[groups]] | D | id obligatorio y al menos una barra, resorte o lámina en members y shells, que conservan su orden. along opcional, vector horizontal. id único. |
 | strip | [[strips]] | D | id, from y to obligatorios; al menos una barra, resorte o lámina en members y shells. orientation, vector, y positions, lista creciente de 0 a 1, opcionales. id único. |
 | spring | [[springs]] | D | Mismas claves del esquema, más name opcional y fuera del JSON. id, nodes, kind, dof obligatorios; condiciones de k/law y direction/rotation en sección 4. |
-| shell | [[shells]] | D | id, nodes, thickness y law obligatorios; axis opcional. Cuatro nudos distintos y espesor > 0. |
+| shell | [[shells]] | D | id, nodes, thickness y law obligatorios; axis opcional. Tres o cuatro nudos distintos y espesor > 0. |
 | winkler | winkler en [[members]] | D | Exactamente {k} para D2 o {ky,kz} para D3, valores ≥ 0. Sin mezclar ramas; conserva restricciones del motor sobre liberaciones. |
 | analysis | [analysis] | R | analyses, de longitud uno, se representa por una tabla. method selecciona rama; options se aplana. Opciones de otra rama: error. |
 | massSource | [analysis.mass_source] | D | method, case, factor, direction, gravity obligatorios; additional_cases opcional, en [[analysis.mass_source.additional_cases]] con case y factor. Opcional solo en modal, responseSpectrum, timeHistory, harmonic, randomVibration, movingLoads y footfall. Sin suma implícita con masas nodales. |

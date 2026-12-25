@@ -368,10 +368,8 @@ fn outline(e: &Execution, slab: &Slab, column: &Column) -> EResult<Vec<Vec<Point
     let view = slab.view(e, column.node)?;
     let mut sides: BTreeMap<[u32; 2], u32> = BTreeMap::new();
     for shell in &e.shells {
-        let mut points = [[0.0; 3]; 4];
-        for (point, id) in points.iter_mut().zip(shell.nodes) {
-            *point = view.at(id)?;
-        }
+        let points = shell.nodes.iter().map(|id| view.at(*id));
+        let points = points.collect::<EResult<Vec<_>>>()?;
         if points.iter().any(|p| p[2].abs() > shell.thickness) {
             continue;
         }
@@ -384,12 +382,10 @@ fn outline(e: &Execution, slab: &Slab, column: &Column) -> EResult<Vec<Vec<Point
             }
             continue;
         }
-        let mut nodes = shell.nodes;
-        if area(&points.map(|p| [p[0], p[1]])) < 0.0 {
-            nodes.reverse();
-        }
-        for i in 0..4 {
-            let [a, b] = [nodes[i], nodes[(i + 1) % 4]];
+        let flat: Vec<_> = points.iter().map(|p| [p[0], p[1]]).collect();
+        let against = area(&flat) < 0.0;
+        for [a, b] in shell.sides() {
+            let [a, b] = if against { [b, a] } else { [a, b] };
             // The shell at the other side goes the opposite way.
             if sides.remove(&[b, a]).is_none() {
                 sides.insert([a, b], a);
