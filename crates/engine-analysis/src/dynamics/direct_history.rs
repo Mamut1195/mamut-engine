@@ -15,7 +15,7 @@
 //! a few vectors ([`DirectHistoryResults::basis_size`]) with an error of
 //! [`COMPRESSION`] in the norm of the strain energy.
 
-use super::basis::{energy_norm, Basis};
+use super::basis::{energy_norm, Basis, BLOCK};
 use super::damping::{Elongation, StructuralDamping};
 use super::excitation::{distinct, forces, Excitation, ExcitationHistory, Force, TimeFunction};
 use super::grid::Grid;
@@ -237,6 +237,7 @@ impl DirectHistory {
         let mut basis = Basis::default();
         let mut largest: Real = 0.0;
         let mut coefficients: Vec<Vec<Real>> = Vec::with_capacity(options.steps);
+        let mut block = Vec::with_capacity(BLOCK);
         let mut energy = Vec::with_capacity(options.steps);
         let mut total = EnergyBalance::default();
         let mut damper_forces = vec![Vec::with_capacity(options.steps); dampers.len()];
@@ -299,7 +300,11 @@ impl DirectHistory {
                     }
                 }
             }
-            coefficients.push(basis.add(&matrices.stiffness, rest, COMPRESSION * largest)?);
+            block.push((rest, COMPRESSION * largest));
+            if block.len() == BLOCK {
+                coefficients.extend(basis.add_block(&matrices.stiffness, &block)?);
+                block.clear();
+            }
             for (forces, damper) in damper_forces.iter_mut().zip(&dampers) {
                 forces.push(damper.coefficient * damper.of(&v));
             }
@@ -314,6 +319,7 @@ impl DirectHistory {
                 accelerations.push(absolute);
             }
         }
+        coefficients.extend(basis.add_block(&matrices.stiffness, &block)?);
         let coefficients = basis.compress(&mut coefficients, COMPRESSION);
         let mut history = DynamicHistory {
             steps: options.steps,

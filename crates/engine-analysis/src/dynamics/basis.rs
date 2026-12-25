@@ -12,6 +12,9 @@ use engine_core::math;
 use engine_core::{EResult, Real};
 use engine_linalg::{LinAlgBackend, SparseMatrix};
 
+/// Displacements that [`Basis::add_block`] takes at once.
+pub(super) const BLOCK: usize = 8;
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Basis {
     /// Free displacements.
@@ -35,20 +38,68 @@ impl Basis {
     pub fn add(
         &mut self,
         stiffness: &SparseMatrix,
-        mut u: Vec<Real>,
+        u: Vec<Real>,
         tolerance: Real,
     ) -> EResult<Vec<Real>> {
-        let mut coefficients = vec![0.0; self.len()];
-        // The second pass removes the rounding of the first one.
-        for _ in 0..2 {
-            for ((sum, v), f) in coefficients.iter_mut().zip(&self.vectors).zip(&self.forces) {
-                let part = dot(f, &u);
-                *sum += part;
-                for (u, v) in u.iter_mut().zip(v) {
+        self.settle(stiffness, u, Vec::new(), tolerance)
+    }
+
+    /// [`Self::add`] for several displacements, at most [`BLOCK`], each one with its
+    /// tolerance. It goes through the vectors only once for all of them.
+    pub fn add_block(
+        &mut self,
+        stiffness: &SparseMatrix,
+        block: &[(Vec<Real>, Real)],
+    ) -> EResult<Vec<Vec<Real>>> {
+        let rows = block.first().map_or(0, |(u, _)| u.len());
+        let mut lanes = vec![[0.0; BLOCK]; rows];
+        for (lane, (u, _)) in block.iter().enumerate() {
+            for (row, value) in lanes.iter_mut().zip(u) {
+                row[lane] = *value;
+            }
+        }
+        let mut parts = Vec::with_capacity(self.len());
+        for (v, f) in self.vectors.iter().zip(&self.forces) {
+            let mut part = [0.0; BLOCK];
+            for (row, f) in lanes.iter().zip(f) {
+                for (sum, u) in part.iter_mut().zip(row) {
+                    *sum += f * u;
+                }
+            }
+            for (row, v) in lanes.iter_mut().zip(v) {
+                for (u, part) in row.iter_mut().zip(&part) {
                     *u -= part * v;
                 }
             }
+            parts.push(part);
         }
+        let mut found = Vec::with_capacity(block.len());
+        for (lane, (_, tolerance)) in block.iter().enumerate() {
+            let left = lanes.iter().map(|row| row[lane]).collect();
+            let known = parts.iter().map(|part| part[lane]).collect();
+            found.push(self.settle(stiffness, left, known, *tolerance)?);
+        }
+        Ok(found)
+    }
+
+    /// Finishes [`Self::add`]. `u` does not have the vectors of `coefficients` any more.
+    fn settle(
+        &mut self,
+        stiffness: &SparseMatrix,
+        mut u: Vec<Real>,
+        mut coefficients: Vec<Real>,
+        tolerance: Real,
+    ) -> EResult<Vec<Real>> {
+        let known = coefficients.len();
+        coefficients.resize(self.len(), 0.0);
+        self.remove(&mut u, &mut coefficients, known);
+        let left = energy_norm(&u, &times(stiffness, &u)?);
+        finite(&[left])?;
+        if left <= tolerance {
+            return Ok(coefficients);
+        }
+        // A new vector needs a second pass, which removes the rounding of the first one.
+        self.remove(&mut u, &mut coefficients, 0);
         let mut force = times(stiffness, &u)?;
         let norm = energy_norm(&u, &force);
         finite(&[norm])?;
@@ -61,6 +112,18 @@ impl Basis {
             coefficients.push(norm);
         }
         Ok(coefficients)
+    }
+
+    /// Takes from `u` its parts along the vectors, from the one in the position `first`.
+    fn remove(&self, u: &mut [Real], coefficients: &mut [Real], first: usize) {
+        let vectors = self.vectors.iter().zip(&self.forces);
+        for (sum, (v, f)) in coefficients.iter_mut().zip(vectors).skip(first) {
+            let part = dot(f, u);
+            *sum += part;
+            for (u, v) in u.iter_mut().zip(v) {
+                *u -= part * v;
+            }
+        }
     }
 
     /// The same displacements, given by their coefficients, in fewer vectors: those of
