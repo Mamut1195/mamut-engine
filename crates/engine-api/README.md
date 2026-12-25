@@ -719,7 +719,8 @@ integración directa (`direct`); véase `provenance/ENG-ANL-015.md`. Con `nonlin
 resortes, láminas y apoyos que no son lineales trabajan en cada instante; en Rust, `NonlinearHistory` en
 `TimeHistoryOptions::nonlinear`. Véase `provenance/ENG-ANL-017.md`. `model.isolators` (`Structure::isolator`)
 apoya el edificio en aisladores de goma, con plomo o de péndulo, y `Structure::yielding_spring` añade
-disipadores que fluyen; véase `provenance/ENG-ANL-018.md`.
+disipadores que fluyen. `ritz_vectors` acelera el sismo de estos edificios (FNA). Véase
+`provenance/ENG-ANL-018.md`.
 
 Empuje lateral con control de desplazamiento, también con `allow_experimental = true`:
 

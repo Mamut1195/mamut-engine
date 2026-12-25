@@ -24,7 +24,7 @@ El residuo se reduce con la traspuesta de las restricciones: las fuerzas de un n
 
 Con plasticidad perfecta la fuerza lateral deja de crecer y la tangente es singular, aunque con el desplazamiento impuesto la solución existe. Solo entonces se suma a la tangente un resorte `k` en el GDL de control y al residuo su tirón `k·(objetivo − u_c)`. Con `δu_c = objetivo − u_c` los dos términos se anulan, así que la corrección es la misma y el sistema es regular. `k` es el propio término diagonal.
 
-Una rótula cambia de momento con el axil, pero su giro no cambia el axil: la tangente exacta no es simétrica. Repartir ese término entre los dos lados inventaba axiles, y un edificio de 255 barras se paraba a 0,10 m con 15 iteraciones por paso. Ahora se deja fuera (`ENG-ELM-017`) y se corrige con lo que hizo el desequilibrio en las últimas iteraciones (`ENG-ANL-017`, sección 3). El mismo edificio llega a los 0,50 m pedidos con 2 a 5 iteraciones. Solo se aplica si algún elemento lo necesita, así que los demás resultados no cambian.
+Una rótula cambia de momento con el axil, pero su giro no cambia el axil: la tangente exacta no es simétrica. Repartir ese término entre los dos lados inventaba axiles, y un edificio de 255 barras se paraba a 0,10 m con 15 iteraciones por paso. Ahora se deja fuera (`ENG-ELM-017`) y se corrige con lo que hizo el desequilibrio en las últimas iteraciones (`ENG-ANL-017`, sección 3). El mismo edificio llega a los 0,50 m pedidos con 3,5 iteraciones de media, y 9 como mucho. Solo se aplica si algún elemento lo necesita, así que los demás resultados no cambian.
 
 ## 3. Repartos
 

@@ -1176,7 +1176,9 @@ class Structure:
         "second_order" (False). damping es entonces el de Rayleigh, o el de los primeros modes
         modos, que se suma a {"mass": …, "stiffness": …} dado en nonlinear como "rayleigh". Un
         amortiguador puede llevar el exponente de la velocidad después del coeficiente, que es
-        una fuerza por (tiempo/longitud)^exponente. Si un paso no encuentra equilibrio, la
+        una fuerza por (tiempo/longitud)^exponente. "ritz_vectors": 40 es el análisis no lineal
+        rápido: la estructura se mueve como suma de esas formas, y solo pueden ser no lineales
+        los aisladores, los resortes y los amortiguadores. Si un paso no encuentra equilibrio, la
         respuesta acaba ahí y time_history.stopped dice por qué.
 
         case("maximum") y case("minimum") tienen los extremos de cada valor, que no son

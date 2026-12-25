@@ -1188,6 +1188,15 @@ class ConcreteDesign(unittest.TestCase):
                 self.close(state.displacement[0], 0.1, 1e-9)
                 self.close(state.axial_force, -weight, 1e-6)
                 assert found.case("final").member(2).isolator is None
+        # Con todas sus formas, el análisis rápido es la integración directa.
+        s.mass(1, ux=1e5 * newton, uy=1e5 * newton)
+        shake = [3 * math.sin(0.2 * i) for i in range(60)]
+        fast, direct = (s.time_history(motions=[((1, 0, 0), shake)], time_step=0.02, nodes=[1],
+                                       static_loads=["W"], direct={}, nonlinear=own).time_history
+                        for own in ({"ritz_vectors": 20}, {}))
+        assert fast and direct
+        for a, b in zip(fast.node(1).displacements, direct.node(1).displacements):
+            self.assertAlmostEqual(a[0], b[0], delta=1e-8)
 
     def test_toml(self):
         s = engine.Structure(dim=2)

@@ -17,13 +17,13 @@
 use super::damping::{Dashpot, Elongation, StructuralDamping};
 use super::direct_history::{observe, read, start, EnergyBalance, Observer, StepRule};
 use super::excitation::{distinct, forces, Excitation, ExcitationHistory};
+use super::fast_nonlinear::Reduced;
 use super::invalid;
 use super::matrices::{combine, lower, times, Matrices};
 use super::modes::{dot, solve};
 use crate::finite;
-use crate::newton::{Evaluation, NewtonSystem};
+use crate::newton::NewtonSystem;
 use crate::secants::Secants;
-use engine_assembly::LinearSystem;
 use engine_contracts::{CaseRef, MassKind, SystemView};
 use engine_core::math;
 use engine_core::{EResult, EngineError, NodeId, Real};
@@ -86,6 +86,10 @@ pub struct NonlinearHistoryOptions {
     pub tolerance: Real,
     /// Newton iterations before halving a step.
     pub max_iterations: u32,
+    /// Fast nonlinear analysis: the motion is a sum of this number of Ritz vectors, or of all
+    /// that there are if they are fewer. For structures where only a few elements, such as
+    /// isolators, are not linear.
+    pub ritz_vectors: Option<usize>,
     /// Nodes whose motion is kept.
     pub observed: Vec<NodeId>,
 }
@@ -129,16 +133,14 @@ pub struct NonlinearHistoryResults {
 /// Nonlinear direct integration.
 pub struct NonlinearHistory;
 
-/// Matrices of the motion over the pattern of the tangent, and the forces that they need.
-struct Motion {
-    mass: SparseMatrix,
-    viscous: SparseMatrix,
-    modes: Vec<(Real, Vec<Real>)>,
-    dampers: Vec<(Real, Elongation)>,
-    /// Places and values in the pattern of a unit damper.
-    places: Vec<Vec<(usize, Real)>>,
-    /// Same as `mass` and `viscous`, over the pattern of the tangent.
-    wide: [SparseMatrix; 2],
+/// Matrices of the motion, and the forces that they need.
+pub(super) struct Motion {
+    pub mass: SparseMatrix,
+    pub viscous: SparseMatrix,
+    /// `2ζω` and `M φ`.
+    pub modes: Vec<(Real, Vec<Real>)>,
+    /// With their exponents.
+    pub dampers: Vec<(Real, Elongation)>,
 }
 
 impl Motion {
@@ -178,14 +180,155 @@ fn power(coefficient: Real, exponent: Real, velocity: Real) -> [Real; 2] {
 
 /// Motion at an instant with its forces.
 #[derive(Clone)]
-struct State {
-    u: Vec<Real>,
-    v: Vec<Real>,
-    a: Vec<Real>,
+pub(super) struct State {
+    pub u: Vec<Real>,
+    pub v: Vec<Real>,
+    pub a: Vec<Real>,
     /// Forces of the elements, of the damping, and of the loads.
-    elements: Vec<Real>,
-    damping: Vec<Real>,
-    load: Vec<Real>,
+    pub elements: Vec<Real>,
+    pub damping: Vec<Real>,
+    pub load: Vec<Real>,
+}
+
+/// What the elements do at some displacements.
+pub(super) struct Forces {
+    pub elements: Vec<Real>,
+    pub tangents: Vec<DMat>,
+    pub states: Vec<Vec<Real>>,
+}
+
+/// Coordinates of the motion: every free displacement, or those of a few shapes.
+pub(super) trait Space<B: LinAlgBackend> {
+    /// From the accepted history.
+    fn evaluate(
+        &mut self,
+        u: &[Real],
+        cases: &[(CaseRef, Real)],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Forces>;
+
+    /// Factorizes `K + m·M + c·C`, with the dampers of the motion and their `slopes` in C.
+    fn factorize(
+        &mut self,
+        motion: &Motion,
+        factors: [Real; 2],
+        slopes: &[Real],
+        tangents: &[DMat],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Box<dyn SymFactorization>>;
+
+    fn accept(&mut self, u: &[Real], states: Vec<Vec<Real>>) -> EResult<()>;
+
+    /// The accepted state over the free displacements, where it leaves the system.
+    fn whole(
+        &mut self,
+        state: &State,
+        cases: &[(CaseRef, Real)],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<State>;
+
+    fn system(&self) -> &NewtonSystem<B>;
+}
+
+/// Every free displacement.
+struct Whole<'a, B> {
+    system: &'a mut NewtonSystem<B>,
+    /// Mass and damping over the pattern of the tangent.
+    wide: [SparseMatrix; 2],
+    /// Places and values in that pattern of each damper, with a unit coefficient.
+    places: Vec<Vec<(usize, Real)>>,
+}
+
+impl<'a, B: LinAlgBackend> Whole<'a, B> {
+    fn new(system: &'a mut NewtonSystem<B>, motion: &Motion) -> EResult<Self> {
+        let constraints = system.linear.constraints();
+        let n = motion.mass.rows();
+        // Linear dampers work in the matrix too, but their force is a result of its own.
+        let units = motion.dampers.iter().map(|(_, damper)| {
+            let one = Elongation {
+                coefficient: 1.0,
+                terms: damper.terms.clone(),
+            };
+            super::matrices::localized(constraints, n, &[], &[one])
+        });
+        let units = units.collect::<EResult<Vec<_>>>()?;
+        let mut all: Vec<_> = vec![(1.0, &motion.mass), (1.0, &motion.viscous)];
+        all.extend(units.iter().map(|m| (1.0, m)));
+        let plan = &mut system.plan;
+        plan.widen(&combine(&all)?)?;
+        let wide = [plan.widen(&motion.mass)?, plan.widen(&motion.viscous)?];
+        let mut places = Vec::with_capacity(units.len());
+        for unit in &units {
+            let unit = plan.widen(unit)?;
+            let values = unit.values().iter().copied().enumerate();
+            places.push(values.filter(|(_, v)| *v != 0.0).collect());
+        }
+        Ok(Self {
+            system,
+            wide,
+            places,
+        })
+    }
+}
+
+impl<B: LinAlgBackend> Space<B> for Whole<'_, B> {
+    fn evaluate(
+        &mut self,
+        u: &[Real],
+        cases: &[(CaseRef, Real)],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Forces> {
+        let found = self.system.evaluate(u, cases, &[], check)?;
+        let constraints = self.system.linear.constraints();
+        Ok(Forces {
+            elements: constraints.project_force(&found.internal)?,
+            tangents: found.tangents,
+            states: found.states,
+        })
+    }
+
+    fn factorize(
+        &mut self,
+        _: &Motion,
+        [m, c]: [Real; 2],
+        slopes: &[Real],
+        tangents: &[DMat],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Box<dyn SymFactorization>> {
+        let [mass, viscous] = &self.wide;
+        let pairs = mass.values().iter().zip(viscous.values());
+        let mut extra: Vec<_> = pairs.map(|(a, b)| m * a + c * b).collect();
+        for (slope, places) in slopes.iter().zip(&self.places) {
+            for &(at, value) in places {
+                extra[at] += c * slope * value;
+            }
+        }
+        let extra = mass.with_values(extra)?;
+        let matrix: SymMatrix = self
+            .system
+            .plan
+            .assemble(1.0, Some(&extra), tangents.iter())?;
+        self.system.linear.factorize_tangent(&matrix, check)
+    }
+
+    fn accept(&mut self, u: &[Real], states: Vec<Vec<Real>>) -> EResult<()> {
+        self.system.linear.accept(u)?;
+        self.system.accepted_states = states;
+        Ok(())
+    }
+
+    fn whole(
+        &mut self,
+        state: &State,
+        _: &[(CaseRef, Real)],
+        _: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<State> {
+        Ok(state.clone())
+    }
+
+    fn system(&self) -> &NewtonSystem<B> {
+        self.system
+    }
 }
 
 /// Loads at an instant, over the free displacements, and their cases.
@@ -203,7 +346,7 @@ struct Kept {
 }
 
 struct Run<'a, B> {
-    system: &'a mut NewtonSystem<B>,
+    space: Box<dyn Space<B> + 'a>,
     motion: Motion,
     parameters: [Real; 3],
     tolerance: Real,
@@ -262,7 +405,7 @@ impl NonlinearHistory {
             }
         }
         // The stiffness at rest is that before gravity.
-        let motion = motion(system, options, check)?;
+        let mut motion = motion(system, options, check)?;
         crate::pushover::hold(
             system,
             &options.gravity,
@@ -276,11 +419,71 @@ impl NonlinearHistory {
             let force = system.linear.global_force(case, *factor)?;
             constant.iter_mut().zip(force).for_each(|(a, b)| *a += b);
         }
-        let constant = constraints.project_force(&constant)?;
-        let reduced = sources_force
+        let mut constant = constraints.project_force(&constant)?;
+        let mut reduced = sources_force
             .iter()
             .map(|f| constraints.project_force(&f.global))
             .collect::<EResult<Vec<_>>>()?;
+        let observed = observe(&system.linear, &options.observed, &sources_force)?;
+        let rigid = [0, 1, 2].map(|axis| {
+            let direction = std::array::from_fn(|i| if i == axis { 1.0 } else { 0.0 });
+            let free = system.linear.constraints().free_dofs();
+            // A plane has no third direction.
+            rigid_translation(system.linear.dof_map(), direction).map_or_else(
+                |_| vec![0.0; free.len()],
+                |all| free.iter().map(|i| all[i.0 as usize]).collect(),
+            )
+        });
+
+        // From rest, with what acts suddenly at the start.
+        let mut u = system.linear.accepted_displacement().to_vec();
+        let mut cases = options.gravity.clone();
+        for (source, series) in sources.iter().zip(&samples) {
+            if let Excitation::Case(case) = source {
+                cases.push((case.clone(), series[0]));
+            }
+        }
+        let evaluation = system.evaluate(&u, &cases, &[], check)?;
+        let mut elements = system
+            .linear
+            .constraints()
+            .project_force(&evaluation.internal)?;
+        let n = u.len();
+        let mut a = vec![0.0; n];
+        let mut sudden = vec![0.0; n];
+        for (unit, series) in reduced.iter().zip(&samples) {
+            for (sum, f) in sudden.iter_mut().zip(unit) {
+                *sum += series[0] * f;
+            }
+        }
+        if sudden.iter().any(|f| *f != 0.0) {
+            let matrices = Matrices {
+                stiffness: lower(&system.tangent(&evaluation)?)?,
+                mass: motion.mass.clone(),
+            };
+            let (mut moved, mut still) = (vec![0.0; n], vec![0.0; n]);
+            a = start(
+                &mut system.linear,
+                &matrices,
+                &motion.viscous,
+                &sudden,
+                [&mut moved, &mut still],
+                check,
+            )?;
+        }
+        let space: Box<dyn Space<B> + '_> = match options.ritz_vectors {
+            None => Box::new(Whole::new(system, &motion)?),
+            Some(count) => {
+                let space = Reduced::new(system, &motion, &reduced, count, check)?;
+                motion = space.motion(&motion)?;
+                constant = space.project(&constant);
+                elements = space.project(&elements);
+                reduced = reduced.iter().map(|f| space.project(f)).collect();
+                a = space.coordinates(&a);
+                u = vec![0.0; space.len()];
+                Box::new(space)
+            }
+        };
         let load = |i: usize| {
             let mut force = constant.clone();
             let mut cases = options.gravity.clone();
@@ -294,59 +497,20 @@ impl NonlinearHistory {
             }
             Load { force, cases }
         };
-        let observed = observe(&system.linear, &options.observed, &sources_force)?;
-        let rigid = [0, 1, 2].map(|axis| {
-            let direction = std::array::from_fn(|i| if i == axis { 1.0 } else { 0.0 });
-            let free = system.linear.constraints().free_dofs();
-            // A plane has no third direction.
-            rigid_translation(system.linear.dof_map(), direction).map_or_else(
-                |_| vec![0.0; free.len()],
-                |all| free.iter().map(|i| all[i.0 as usize]).collect(),
-            )
-        });
 
         let mut before = load(0);
-        let u = system.linear.accepted_displacement().to_vec();
-        let evaluation = system.evaluate(&u, &before.cases, &[], check)?;
-        let n = u.len();
         let mut state = State {
-            elements: system
-                .linear
-                .constraints()
-                .project_force(&evaluation.internal)?,
-            u,
-            v: vec![0.0; n],
-            a: vec![0.0; n],
-            damping: vec![0.0; n],
+            elements,
+            v: vec![0.0; u.len()],
+            damping: vec![0.0; u.len()],
             load: before.force.clone(),
+            u,
+            a,
         };
-        let sudden: Vec<_> = before
-            .force
-            .iter()
-            .zip(&constant)
-            .map(|(f, c)| f - c)
-            .collect();
-        if sudden.iter().any(|f| *f != 0.0) {
-            let matrices = Matrices {
-                stiffness: lower(&system.tangent(&evaluation)?)?,
-                mass: motion.mass.clone(),
-            };
-            let mut moved = vec![0.0; n];
-            let none = vec![0.0; n];
-            let mut still = none.clone();
-            state.a = start(
-                &mut system.linear,
-                &matrices,
-                &motion.viscous,
-                &sudden,
-                [&mut moved, &mut still],
-                check,
-            )?;
-        }
         let scale = greatest(&state.elements).max(greatest(&state.load));
         let dampers = motion.dampers.len();
         let mut run = Run {
-            system,
+            space,
             motion,
             parameters,
             tolerance: options.tolerance,
@@ -389,7 +553,8 @@ impl NonlinearHistory {
             total.kinetic = dot(&state.v, &times(&run.motion.mass, &state.v)?) / 2.0;
             finite(&[total.kinetic, total.strain, total.damped, total.input])?;
             out.energy.push(total);
-            let base_force = std::array::from_fn(|axis| dot(&rigid[axis], &state.elements));
+            let whole = run.space.whole(&state, &before.cases, check)?;
+            let base_force = std::array::from_fn(|axis| dot(&rigid[axis], &whole.elements));
             out.base_force.push(base_force);
             for (forces, (exponent, damper)) in
                 out.damper_forces.iter_mut().zip(&run.motion.dampers)
@@ -398,15 +563,16 @@ impl NonlinearHistory {
             }
             let ground: Vec<_> = samples.iter().map(|series| series[i]).collect();
             for (o, (_, motion)) in observed.iter().zip(&mut out.motion) {
-                keep(o, motion, &state, &ground);
+                keep(o, motion, &whole, &ground);
             }
+            let system = run.space.system();
             record(
-                run.system,
+                system,
                 &Instant {
                     index: i / options.substeps,
                     base_force,
-                    free_displacements: &state.u,
-                    element_states: &run.system.accepted_states,
+                    free_displacements: &whole.u,
+                    element_states: &system.accepted_states,
                     cases: &before.cases,
                 },
             )?;
@@ -466,33 +632,11 @@ fn motion<B: LinAlgBackend>(
         let rate = 2.0 * mode.ratio * mode.angular_frequency;
         modes.push((rate, times(&matrices.mass, &mode.shape)?));
     }
-    // Linear dampers work in the matrix too, but their force is a result of its own.
-    let units = dampers.iter().map(|(_, damper)| {
-        let one = Elongation {
-            coefficient: 1.0,
-            terms: damper.terms.clone(),
-        };
-        super::matrices::localized(constraints, u.len(), &[], &[one])
-    });
-    let units = units.collect::<EResult<Vec<_>>>()?;
-    let mut all: Vec<_> = vec![(1.0, &matrices.mass), (1.0, &viscous)];
-    all.extend(units.iter().map(|m| (1.0, m)));
-    let plan = &mut system.plan;
-    plan.widen(&combine(&all)?)?;
-    let wide = [plan.widen(&matrices.mass)?, plan.widen(&viscous)?];
-    let mut places = Vec::with_capacity(units.len());
-    for unit in &units {
-        let unit = plan.widen(unit)?;
-        let values = unit.values().iter().copied().enumerate();
-        places.push(values.filter(|(_, v)| *v != 0.0).collect());
-    }
     Ok(Motion {
         mass: matrices.mass,
         viscous,
         modes,
         dampers,
-        places,
-        wide,
     })
 }
 
@@ -578,8 +722,7 @@ impl<B: LinAlgBackend> Run<'_, B> {
         for iteration in 0..=self.max_iterations {
             if greatest(&left) <= self.tolerance * scale.max(self.scale) {
                 self.scale = self.scale.max(scale);
-                self.system.linear.accept(&now.u)?;
-                self.system.accepted_states = evaluation.states;
+                self.space.accept(&now.u, evaluation.states)?;
                 return Ok(now);
             }
             let size = greatest(&left) / scale.max(self.scale);
@@ -636,15 +779,14 @@ impl<B: LinAlgBackend> Run<'_, B> {
         goal: &Load,
         h: Real,
         check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<(State, Evaluation, Vec<Real>, Real)> {
+    ) -> EResult<(State, Forces, Vec<Real>, Real)> {
         let [alpha, beta, gamma] = self.parameters;
         let n = a.len();
         let u: Vec<_> = (0..n).map(|k| ahead[k] + beta * h * h * a[k]).collect();
         let v: Vec<_> = (0..n).map(|k| faster[k] + gamma * h * a[k]).collect();
         finite(&u)?;
-        let evaluation = self.system.evaluate(&u, &goal.cases, &[], check)?;
-        let constraints = self.system.linear.constraints();
-        let elements = constraints.project_force(&evaluation.internal)?;
+        let mut evaluation = self.space.evaluate(&u, &goal.cases, check)?;
+        let elements = std::mem::take(&mut evaluation.elements);
         let damping = self.motion.damping(&v)?;
         let inertia = times(&self.motion.mass, a)?;
         let load = goal.force.clone();
@@ -670,7 +812,7 @@ impl<B: LinAlgBackend> Run<'_, B> {
     fn solve(
         &mut self,
         now: &State,
-        evaluation: Evaluation,
+        evaluation: Forces,
         left: &[Real],
         h: Real,
         check: &mut dyn FnMut() -> EResult<()>,
@@ -684,25 +826,16 @@ impl<B: LinAlgBackend> Run<'_, B> {
             k.step == h && k.slopes == slopes && k.tangents == evaluation.tangents
         });
         if !same {
-            let [mass, viscous] = &self.motion.wide;
-            let (m, c) = (1.0 / (beta * h * h * (1.0 + alpha)), gamma / (beta * h));
-            let pairs = mass.values().iter().zip(viscous.values());
-            let mut extra: Vec<_> = pairs.map(|(a, b)| m * a + c * b).collect();
-            for (slope, places) in slopes.iter().zip(&self.motion.places) {
-                for &(at, value) in places {
-                    extra[at] += c * slope * value;
-                }
-            }
-            let extra = mass.with_values(extra)?;
-            let blocks = evaluation.tangents.iter();
-            let matrix: SymMatrix = self.system.plan.assemble(1.0, Some(&extra), blocks)?;
-            let linear: &mut LinearSystem<B> = &mut self.system.linear;
+            let factors = [1.0 / (beta * h * h * (1.0 + alpha)), gamma / (beta * h)];
+            let tangents = evaluation.tangents;
             self.factorizations += 1;
             self.kept = Some(Kept {
                 step: h,
+                factor: self
+                    .space
+                    .factorize(&self.motion, factors, &slopes, &tangents, check)?,
                 slopes,
-                factor: linear.factorize_tangent(&matrix, check)?,
-                tangents: evaluation.tangents,
+                tangents,
             });
         }
         let factor = self.kept.as_ref().map(|k| k.factor.as_ref());

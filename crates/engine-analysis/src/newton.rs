@@ -142,23 +142,18 @@ impl NewtonElement {
     /// Response and derivative of its force along the loads of `rate`.
     fn respond(
         &self,
-        global: &[Real],
+        u: &[Real],
         state: &[Real],
         cases: &[(CaseRef, Real)],
         rate: &[(CaseRef, Real)],
     ) -> EResult<(ElementResponse, Vec<Real>)> {
-        let u = self
-            .location
-            .iter()
-            .map(|i| global[i.0 as usize])
-            .collect::<Vec<_>>();
         let (response, rate) = self.element.respond_loaded(
             &ElementCtx {
                 dim: self.dim,
                 coords: &self.coords,
                 params: &self.params,
             },
-            &u,
+            u,
             state,
             &self.acting(cases)?,
             &self.acting(rate)?,
@@ -265,7 +260,8 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         let mut states = Vec::with_capacity(self.elements.len());
         for (e, state) in self.elements.iter().zip(&self.accepted_states) {
             check()?;
-            let (response, rate) = e.respond(&global, state, cases, rate)?;
+            let u: Vec<_> = e.location.iter().map(|i| global[i.0 as usize]).collect();
+            let (response, rate) = e.respond(&u, state, cases, rate)?;
             assemble_vector(&mut internal, &e.location, &response.internal_force)?;
             assemble_vector(&mut change, &e.location, &rate)?;
             tangents.push(response.tangent);
@@ -277,6 +273,22 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
             rate: change,
             states,
         })
+    }
+
+    /// Global indices of the displacements of each element.
+    pub(crate) fn locations(&self) -> impl Iterator<Item = &[DofIndex]> {
+        self.elements.iter().map(|e| e.location.as_slice())
+    }
+
+    /// Response of one element from its accepted history.
+    pub(crate) fn respond(
+        &self,
+        index: usize,
+        u: &[Real],
+        cases: &[(CaseRef, Real)],
+    ) -> EResult<ElementResponse> {
+        let state = &self.accepted_states[index];
+        Ok(self.elements[index].respond(u, state, cases, &[])?.0)
     }
 
     /// Whether the tangent of some element is not the whole derivative of its force.

@@ -2775,6 +2775,7 @@ const TIME_HISTORY_NONLINEAR: &[Field] = &[
     need("max_iterations", Integer),
     may("second_order", Flag),
     may("dampers", Tables(POWER_DAMPER)),
+    may("ritz_vectors", Integer),
 ];
 
 const MASSSOURCE: &[Field] = &[

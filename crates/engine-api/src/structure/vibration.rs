@@ -103,6 +103,10 @@ pub struct NonlinearHistory {
     pub second_order: bool,
     /// Besides those of [`DirectIntegration::damping`].
     pub dampers: Vec<PowerDamper>,
+    /// Fast nonlinear analysis: the structure moves as a sum of this number of shapes. Only
+    /// isolators, nonlinear springs, and dampers can be nonlinear. Repeat it with more until the
+    /// results stop changing.
+    pub ritz_vectors: Option<usize>,
 }
 
 impl Default for NonlinearHistory {
@@ -112,6 +116,7 @@ impl Default for NonlinearHistory {
             max_iterations: 30,
             second_order: false,
             dampers: vec![],
+            ritz_vectors: None,
         }
     }
 }
@@ -544,6 +549,9 @@ impl Structure {
             value["nonlinear"] = json!({"tolerance": nonlinear.tolerance,
                 "max_iterations": nonlinear.max_iterations,
                 "second_order": nonlinear.second_order, "dampers": dampers});
+            if let Some(count) = nonlinear.ritz_vectors {
+                value["nonlinear"]["ritz_vectors"] = json!(count);
+            }
         }
     }
 

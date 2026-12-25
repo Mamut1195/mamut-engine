@@ -214,6 +214,102 @@ fn in_two_directions_it_moves_as_its_own_equation() -> Checked {
     Ok(())
 }
 
+/// Three eccentric floors, in kN and m, on isolators of the three kinds, with a brace that
+/// yields in the first story.
+fn isolated() -> Structure {
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.material("m", &[("E", 30e6), ("G", 12e6)]);
+    let section = |a, i| [("A", a), ("J", 2e-3), ("Iy", i), ("Iz", 1.5 * i)];
+    s.section("column", &section(0.12, 1.2e-3));
+    s.section("beam", &section(0.15, 3e-3));
+    let corners = [[0.0, 0.0], [6.0, 0.0], [6.0, 5.0], [0.0, 5.0]];
+    for floor in 0..4 {
+        let at = |i: u32| 10 * floor + i;
+        for (i, [x, y]) in (1..).zip(corners) {
+            s.node(at(i), [x, y, 3.0 * f64::from(floor)]);
+        }
+        for (i, mass) in [(1, 12.0), (2, 9.0), (3, 8.0), (4, 11.0)] {
+            if floor > 0 {
+                s.member(at(i), [at(i) - 10, at(i)], "column", "m");
+            }
+            s.member(100 + at(i), [at(i), at(i % 4 + 1)], "beam", "m");
+            s.mass(at(i), [mass, mass, 0.0, 0.0, 0.0, 0.0]);
+            s.node_load("W", at(i), [0.0, 0.0, -9.81 * mass, 0.0, 0.0, 0.0]);
+        }
+        s.diaphragm(at(3), &[1, 2, 4].map(at));
+    }
+    let lead = IsolatorBehavior::LeadRubber {
+        stiffness: 200.0,
+        initial_stiffness: 2000.0,
+        strength: 15.0,
+    };
+    let rubber = IsolatorBehavior::Rubber { stiffness: 250.0 };
+    let kinds = [lead, PENDULUM, rubber, PENDULUM];
+    for (id, behavior) in (1..).zip(kinds) {
+        let isolator = Isolator {
+            behavior,
+            vertical_stiffness: 5e5,
+            tension_stiffness: None,
+            moment_at_bottom: None,
+        };
+        s.isolator(300 + id, &[id], &isolator);
+    }
+    s.yielding_spring(400, &[1, 12], [6.0, 0.0, 3.0], (2e4, 20.0, 0.02));
+    s.allow_experimental();
+    s
+}
+
+#[test]
+fn the_fast_analysis_tends_to_the_direct_one() -> Checked {
+    let run = |ritz_vectors| -> Result<engine_api::Results, AnalysisFault> {
+        let [x, y] = ground();
+        let motion = |direction, accelerations| GroundMotion {
+            direction,
+            accelerations,
+        };
+        isolated().time_history(&TimeHistoryOptions {
+            motions: vec![motion([1.0, 0.0, 0.0], x), motion([0.0, 1.0, 0.0], y)],
+            time_step: 0.02,
+            direct: Some(DirectIntegration::default()),
+            nonlinear: Some(NonlinearHistory {
+                ritz_vectors,
+                ..NonlinearHistory::default()
+            }),
+            static_loads: vec![("W".into(), 1.0)],
+            nodes: vec![1, 33],
+            members: vec![],
+            ..TimeHistoryOptions::default()
+        })
+    };
+    let direct = run(None)?;
+    let exact = direct.time_history().ok_or("history")?;
+    let error = |found: &engine_api::Results| -> Result<[f64; 3], Box<dyn std::error::Error>> {
+        let history = found.time_history().ok_or("history")?;
+        assert_eq!(history.stopped, None);
+        let differs = |a: Vec<f64>, b: Vec<f64>| {
+            let left = a.iter().zip(&b).map(|(a, b)| (a - b).abs());
+            left.fold(0.0, f64::max) / b.iter().fold(0.0_f64, |m, v| m.max(v.abs()))
+        };
+        let moved = |h: &engine_api::TimeHistory, node: usize| -> Vec<f64> {
+            h.nodes[node].displacements.iter().map(|d| d[0]).collect()
+        };
+        let shear = |h: &engine_api::TimeHistory| h.base_shear.iter().map(|v| v[0]).collect();
+        Ok([
+            differs(moved(history, 0), moved(exact, 0)),
+            differs(moved(history, 1), moved(exact, 1)),
+            differs(shear(history), shear(exact)),
+        ])
+    };
+    // The masses, loads, and forces reach 26 shapes; asking for more gives those.
+    for (count, most) in [(24, 5e-3), (60, 1e-6)] {
+        let found = error(&run(Some(count))?)?;
+        assert!(found.iter().all(|e| *e < most), "{count}: {found:?}");
+    }
+    let few = run(Some(2)).err().ok_or("few")?.to_string();
+    assert!(few.contains("Ritz vectors or more"), "{few}");
+    Ok(())
+}
+
 #[test]
 fn it_gives_the_same_in_other_units() -> Checked {
     use engine_api::Dimension as D;

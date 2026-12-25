@@ -2326,6 +2326,16 @@ fn isolators_round_trip() {
     let first: Json = serde_json::from_str(source).unwrap();
     let toml = json_to_toml(source).unwrap();
     assert!(toml.contains("[[isolators]]"));
+    let fast = source.replace(
+        "\"max_iterations\": 25",
+        "\"max_iterations\": 25, \"ritz_vectors\": 24",
+    );
+    let fast = toml_to_json(&json_to_toml(&fast).unwrap()).unwrap();
+    let fast: Json = serde_json::from_str(fast.trim()).unwrap();
+    assert_eq!(
+        fast["analyses"][0]["options"]["nonlinear"]["ritz_vectors"],
+        24
+    );
     let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
     let [a, b] = [&first, &second].map(|d| d["model"]["isolators"].as_array().unwrap());
     assert_eq!(a.len(), b.len());

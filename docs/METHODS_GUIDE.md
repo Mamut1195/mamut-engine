@@ -2382,6 +2382,12 @@ moment_at_bottom = 1             # the dish is below
 - Avoid `stiffness` in `rayleigh`, and damping in the modes that move the isolators: both take their
   stiffness at rest, which is high, and add damping that does not exist.
 - A linear analysis rejects isolators; use springs with their effective stiffness there.
+- `ritz_vectors = 40` in `nonlinear` is the fast nonlinear analysis: the structure moves as a sum of that
+  many shapes: what the loads, the motions, and the forces of the isolators, nonlinear springs, and
+  dampers do statically, and then the slowest modes. Only those can be nonlinear then. An error gives the
+  least number, **which is not enough**: start with 20 or 30 more, and repeat it with more until the
+  results stop changing. With every shape it is the direct integration. It saves time with many `substeps`;
+  reading the whole model at each instant costs the same.
 
 Derivation and checks are in [ENG-ANL-018](../provenance/ENG-ANL-018.md). Example:
 [building on three kinds of isolators](../crates/engine-api/fixtures/input/valid/isolated-building.json).

@@ -113,6 +113,8 @@ pub(crate) struct Nonlinear {
     pub second_order: bool,
     #[serde(default)]
     pub dampers: Vec<Object<Damper>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub ritz_vectors: Option<usize>,
 }
 
 impl Nonlinear {
@@ -137,6 +139,25 @@ impl Nonlinear {
             ));
         }
         crate::run::pushover::check_second_order(e, "timeHistory")?;
+        if let Some(count) = self.ritz_vectors {
+            if !(1..=most).contains(&count) {
+                return Err(invalid(format!(
+                    "timeHistory: `ritz_vectors` goes from 1 to {most}."
+                )));
+            }
+            let shells = e.shell_sections.iter().any(|s| s.reinforced.is_some());
+            if self.second_order
+                || !e.fibers.is_empty()
+                || !e.hinges.is_empty()
+                || shells
+                || e.shell_beds.iter().any(|b| b.compression_only)
+            {
+                return Err(EngineError::new(
+                    "ENG-E-0013",
+                    "timeHistory: with `ritz_vectors` only isolators, nonlinear springs, and dampers can be nonlinear. Leave it out to use `second_order`, fibers, hinges, `reinforced` shells, or beds that lift.",
+                ));
+            }
+        }
         let linear = o.direct.iter().flat_map(|d| &d.0.dampers);
         check_ids("dampers", linear.chain(&self.dampers).map(|d| &d.0.id))?;
         check_places(e, self.dampers.iter().map(|d| &d.0))?;

@@ -41,6 +41,7 @@ pub mod response_spectrum;
 pub mod wind;
 
 mod basis;
+mod fast_nonlinear;
 mod gauss;
 mod grid;
 mod harmonic_direct;

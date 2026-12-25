@@ -408,8 +408,15 @@ pub(super) fn snapshot(
             }
             extremes.push(json!({"field": name, "min": {"value": min.0, "at_station": min.1}, "max": {"value": max.0, "at_station": max.1}}));
         }
-        let mut result = json!({"id": m.id.0, "end_forces_local": out.end_forces_local,
-            "stations": out.stations.iter().map(|s| json!({"position": s.position, "forces_local": s.forces_local})).collect::<Vec<_>>(), "extremes": extremes});
+        // `json!` would copy the lists again, and a history has thousands of these.
+        let stations = out.stations.iter();
+        let stations = stations
+            .map(|s| json!({"position": s.position, "forces_local": s.forces_local}))
+            .collect();
+        let mut result = with_arrays(
+            json!({"id": m.id.0, "end_forces_local": out.end_forces_local}),
+            [("stations", stations), ("extremes", extremes)],
+        );
         let sections = element.section_states(&ctx, &u, state, &loads)?;
         if !sections.is_empty() {
             result["sections"] = sections_json(e, m.id, sections);
@@ -522,8 +529,11 @@ pub(super) fn snapshot(
             n.2[dof.index()] = reaction;
         }
     }
-    let mut object = json!({"case": accepted.case, "factor": accepted.factor, "members": recovered,
-        "nodes": nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r})).collect::<Vec<_>>()});
+    let nodes = nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r}));
+    let mut object = with_arrays(
+        json!({"case": accepted.case, "factor": accepted.factor}),
+        [("members", recovered), ("nodes", nodes.collect())],
+    );
     if !surfaces.is_empty() {
         object["shells"] = crate::shells::results(&surfaces);
         let rows = object["shells"].as_array_mut().into_iter().flatten();

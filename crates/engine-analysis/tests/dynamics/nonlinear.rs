@@ -56,6 +56,7 @@ fn options(damping: StructuralDamping, time_step: f64, steps: usize) -> Nonlinea
         substeps: 1,
         tolerance: 1e-11,
         max_iterations: 30,
+        ritz_vectors: None,
         observed: vec![NodeId(2)],
     }
 }
@@ -311,6 +312,88 @@ fn modal_damping_and_power_dampers_take_the_energy_that_they_should() {
             1e-3,
         );
     }
+}
+
+/// Seven nodes, one of them without mass, on a spring that yields, with a power damper,
+/// Rayleigh damping, and that of a shape. The ground and a sudden load move it.
+fn tall(ritz_vectors: Option<usize>) -> Result<NonlinearHistoryResults, engine_core::EngineError> {
+    let masses = [900.0, 1400.0, 0.0, 600.0, 800.0, 700.0];
+    let force = [300.0, 0.0, -500.0, 0.0, 200.0, 100.0];
+    let springs = [1e4, 9e5, 7e5, 8e5, 6e5, 5e5];
+    let mut system = with_springs(
+        chain(&springs, &masses, &force).system,
+        &[(1, [6e5, 2500.0, 0.03])],
+    );
+    let damping = StructuralDamping {
+        rayleigh: Rayleigh {
+            mass: 0.2,
+            stiffness: 1e-3,
+        },
+        dashpots: vec![damper(2000.0)],
+        blocks: vec![],
+    };
+    let mut own = options(damping, 0.02, 200);
+    own.rule = StepRule::HhtAlpha { alpha: -0.05 };
+    own.gravity = vec![(case("P"), 0.8)];
+    own.ritz_vectors = ritz_vectors;
+    own.dashpots.push(PowerDashpot {
+        dashpot: damper(900.0),
+        exponent: 0.5,
+    });
+    own.modes.push(DampedMode {
+        shape: vec![0.01; 6],
+        angular_frequency: 9.0,
+        ratio: 0.02,
+    });
+    let motion = base_motion();
+    let sudden = TimeFunction::new(vec![[0.0, 1.0], [0.5, 0.0]]).unwrap();
+    let mut loads = ground(&motion, 1.5).to_vec();
+    loads.push(ExcitationHistory {
+        source: Excitation::Case(case("P")),
+        function: &sudden,
+        scale: 0.6,
+        delay: 0.0,
+    });
+    NonlinearHistory::run_with_check(&mut system, &loads, &own, &mut |_, _| Ok(()), &mut go)
+}
+
+#[test]
+fn with_every_ritz_vector_it_is_the_direct_integration() {
+    let expected = tall(None).unwrap();
+    assert!(expected.factorizations > 10);
+    let size = |values: &[f64]| values.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+    let differs = |found: &NonlinearHistoryResults| {
+        let error = |a: &[f64], b: &[f64]| {
+            let left: Vec<_> = a.iter().zip(b).map(|(a, b)| a - b).collect();
+            size(&left) / size(b)
+        };
+        let base = |r: &NonlinearHistoryResults| r.base_force.iter().map(|f| f[0]).collect();
+        let [a, b]: [Vec<f64>; 2] = [base(found), base(&expected)];
+        let mut worst = error(&a, &b);
+        for what in 0..3 {
+            worst = worst.max(error(&along(found, what), &along(&expected, what)));
+        }
+        for (a, b) in found.damper_forces.iter().zip(&expected.damper_forces) {
+            worst = worst.max(error(a, b));
+        }
+        worst
+    };
+    // More than there are.
+    let all = tall(Some(100)).unwrap();
+    assert!(differs(&all) < 1e-7, "{}", differs(&all));
+    for (a, b) in all.energy.iter().zip(&expected.energy) {
+        close(a.strain, b.strain, 1e-6);
+    }
+    // With one less, the stiffest shape is missing: the forces see it more than the motion.
+    let most = along(&tall(Some(5)).unwrap(), 0);
+    let exact = along(&expected, 0);
+    for (a, b) in most.iter().zip(&exact) {
+        close(*a, *b, 0.01 * size(&exact));
+    }
+    // Two loads, two dampers between the same nodes, and a spring.
+    let few = tall(Some(3)).unwrap_err();
+    assert_eq!(few.code, "ENG-E-0010");
+    assert!(few.message.contains("need 4"), "{}", few.message);
 }
 
 #[test]

@@ -108,6 +108,9 @@ s.yielding_spring(401, (1, 12), (6, 0, 3), stiffness=5e4, yield_force=80, harden
 r.case("peak1").member(301).isolator.displacement
 ```
 
+Con `nonlinear={"ritz_vectors": 40}` el sismo se resuelve con 40 formas de la estructura (FNA). Repítalo
+con más hasta que los resultados no cambien: el mínimo que admite no basta.
+
 ### Pisos, fachadas, agua y tierra
 
 ```python

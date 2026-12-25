@@ -102,6 +102,7 @@ pub(super) fn execute(
         substeps: direct.substeps.unwrap_or(1),
         tolerance: own.tolerance,
         max_iterations: own.max_iterations,
+        ritz_vectors: own.ritz_vectors,
         observed: o.history_nodes.iter().map(|id| NodeId(*id)).collect(),
     };
     let terms = excitations(o)?;

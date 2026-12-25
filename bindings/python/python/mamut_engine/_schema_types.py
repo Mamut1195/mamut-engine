@@ -5334,9 +5334,15 @@ class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=Fal
     force; one that does not in max_iterations is halved, up to 10 times, and then the response
     ends there and stopped says why. Rayleigh damping takes the stiffness at rest. mode_count with
     damping or mode_damping adds damping to the first modes at rest. second_order is that of
-    pushover, false unless given. dampers add to those of direct."""
+    pushover, false unless given. dampers add to those of direct. ritz_vectors is the fast
+    nonlinear analysis: the structure moves as a sum of that many Ritz vectors, first what the
+    loads, the motions, and the forces of the isolators, nonlinear springs, and dampers do
+    statically, and then the slowest modes. Only those can be nonlinear then. An error says the
+    least number, which is not enough for good results: repeat it with more until they stop
+    changing."""
     second_order: bool
     dampers: list[InputPower_damper]
+    ritz_vectors: int
 
 class InputPower_damperRequired(TypedDict):
     id: str

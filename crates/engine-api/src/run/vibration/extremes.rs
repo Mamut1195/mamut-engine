@@ -113,14 +113,20 @@ fn widen(kept: &mut Value, new: &Value, sense: f64) {
                     // Each instant has some sections of its own, where the shear is zero.
                     "stations" => {
                         let new = b.as_array().map_or(&[][..], Vec::as_slice);
-                        let same = |s: &Value| new.iter().find(|n| n["position"] == s["position"]);
+                        // Both go along the member.
+                        let mut next = 0;
                         if let Value::Array(stations) = a {
-                            stations.retain(|s| same(s).is_some());
-                            for s in stations {
-                                if let Some(new) = same(s) {
+                            stations.retain_mut(|s| {
+                                let at = s["position"].as_f64();
+                                while new.get(next).is_some_and(|n| n["position"].as_f64() < at) {
+                                    next += 1;
+                                }
+                                let same = new.get(next).filter(|n| n["position"].as_f64() == at);
+                                if let Some(new) = same {
                                     widen(s, new, sense);
                                 }
-                            }
+                                same.is_some()
+                            });
                         }
                     }
                     _ => widen(a, b, sense),
