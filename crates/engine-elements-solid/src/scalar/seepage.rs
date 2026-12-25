@@ -71,12 +71,9 @@ impl Flow {
         let pressure = |n: usize| self.heads[n] - mesh.nodes()[n][up] - self.surface[n];
         let mut sides = BTreeSet::new();
         for c in mesh.cells() {
-            for face in c.cell.faces() {
-                // Along a side with a middle node, both halves.
-                let line: Vec<usize> = match **face {
-                    [a, b, m] => vec![a, m, b],
-                    _ => face.to_vec(),
-                };
+            for (a, b, middle) in c.cell.edges() {
+                // Along an edge with a middle node, both halves.
+                let line: Vec<usize> = [Some(a), middle, Some(b)].into_iter().flatten().collect();
                 for pair in line.windows(2) {
                     let (a, b) = (c.nodes[pair[0]], c.nodes[pair[1]]);
                     sides.insert((a.min(b), a.max(b)));

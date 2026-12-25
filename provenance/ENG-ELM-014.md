@@ -20,6 +20,7 @@
 | Manual de Itasca, <http://docs.itascacg.com/pfc700/flac3d/zone/test3d/Fluid/FreeSurfaceSteadyStateFluidFlow/freesurfacesteadystatefluidflow.html>, por extracto | Que el caudal de Dupuit es exacto en la presa rectangular (Charny). |
 | arXiv 2601.19357, <https://arxiv.org/html/2601.19357>, por extracto | Salida de la superficie libre a 0,6624 m en la presa de 0,5 × 1 m con 0,5 m aguas abajo. |
 | Tutorial de DIANA de T4, <https://tutorials.dianafea.com/2DHeatTransferConvection.pdf>, y <https://badgermecx.com/software/benchmarks>, por extractos | Datos y objetivo de T4 (18,3 °C; 18,254 °C con malla fina) y objetivo de T3 (36,60 °C). Los datos de T3 son conocimiento general. |
+| <http://docs.feelpp.org/toolboxes/latest/csm/NAFEMS-le10/index.html>, <https://www.seamplex.com/feenox/examples/mechanical.html> y la guía de ESRD ya citada, solo la documentación, por extractos | Geometría, apoyos, material y objetivo de LE10. |
 | Clausen, Damkilde y Andersen, <https://vbn.aau.dk/ws/files/5145833/ClausenDamkilde.pdf>, y Sysala y otros, <https://dml.cz/bitstream/handle/10338.dmlcz/703006/PANM_18-2016-1_18.pdf>, por extractos | Retorno exacto en tensiones principales a cara, arista y vértice, y su tangente. |
 | Sysala y otros, <https://arxiv.org/pdf/2101.01005>, por extractos amplios | Modificaciones A, B y C de Davis para la reducción de resistencia (ecuaciones 4.1 a 4.11) y por qué se usan. |
 | <https://opengeorock.org/docs/fem2d/tutorials/02-slope-strength-reduction.html>, <https://opengeorock.org/docs/fem2d/theory/strength-reduction.html> y <https://xslope.org/en/latest/verification/ssrm>, solo la documentación, por extractos | Datos y factores publicados del talud 1 de Griffiths y Lane (1999): 1,4, y 1,380 de Bishop y Morgenstern. El artículo no se pudo abrir. |
@@ -88,7 +89,7 @@ Mohr-Coulomb y Drucker-Prager sin endurecimiento. La tensión de prueba se lleva
 
 **Equilibrio.** El tamaño del residuo puede crecer camino de la solución y no sirve para decidir la longitud del paso. Se mira el trabajo del residuo sobre el paso, que baja y cambia de signo en el equilibrio. Si la búsqueda da vueltas, se añade a la tangente una parte de la elástica, y se quita cuando avanza. El mismo criterio resuelve los modos internos del elemento de 4 nudos. Antes se exigía que el residuo bajara: el talud de abajo se cortaba con un factor de 0,94 y desplazamientos todavía elásticos.
 
-**Flujo no asociado.** Con mucha menos dilatancia que rozamiento, las ecuaciones de la plasticidad perfecta pueden no tener equilibrio, o tener varios, antes del colapso. Es de la teoría y no del elemento: aparece con los cuatro. `Advance::reached` lo dice. `Strength::associated` da la resistencia asociada de Davis, con la que siempre se encuentra el colapso.
+**Flujo no asociado.** Con mucha menos dilatancia que rozamiento, las ecuaciones de la plasticidad perfecta pueden no tener equilibrio, o tener varios, antes del colapso. Es de la teoría y no del elemento: aparece con los cuatro. `Advance::reached` lo dice. `Strength::associated` da la resistencia asociada de Davis, con la que el colapso está bien definido y queda algo del lado seguro.
 
 **Reducción de resistencia.** Se aplica la carga completa desde cero con la resistencia dividida por factores crecientes, hasta cercar el que no tiene equilibrio. Si la dilatancia es menor que el rozamiento, cada intento usa la variante B de Davis. El factor que se devuelve es el mayor con equilibrio.
 
@@ -100,3 +101,42 @@ Mohr-Coulomb y Drucker-Prager sin endurecimiento. La tensión de prueba se lleva
 - Tangente de los cuatro elementos en los tres dominios contra la derivada de su fuerza: 1e-5.
 - Zapata rugosa sobre terreno sin peso, media zapata de 1 m en 6 × 3 m, con 2, 4 y 8 elementos bajo ella y ν = 0,3. Para φ = 0, el error frente a 2 + π con la más fina es 5,1 % (4 nudos), 4,1 % (8 y 2×2), 3,5 % (triángulo) y 5,4 % (8 y 3×3), siempre por arriba. Para φ = ψ = 20° (Reissner, 14,83) pasa de 20,7 % a 9,2 % al partir los elementos, y extrapolado queda a menos de 3 %. El error es de primer orden porque el borde de la zapata es singular.
 - Talud 1 de Griffiths y Lane, con φ = 20° y dilatancia nula: 1,361 con 16×10 elementos de 4 nudos, 1,337 con 32×20 y 1,349 con 16×10 de 8 nudos. Publicado: 1,380 y 1,4. Davis queda por debajo a propósito.
+
+## 8. Elementos en tres dimensiones
+
+**Hexaedro de 8 nudos.** El mismo tratamiento que el cuadrilátero: nueve burbujas `1 − ξ²`, `1 − η²` y `1 − ζ²` por dirección. En tres dimensiones el cambio de volumen tiene además términos `ξη`, `ηζ` y `ζξ` que ninguna burbuja compensa; se añaden tres modos de volumen puro. Los doce tienen integral nula en cualquier hexaedro.
+
+**Tetraedro de 10 nudos.** Isoparamétrico con cuatro puntos. Casi incompresible queda rígido, y sus tensiones en los puntos no sirven; su documentación manda usar el hexaedro.
+
+**Agua sobre una cara.** Se integra por tramos: en cada línea que cruza la cara, solo bajo el nivel, y entre líneas se parte donde el nivel cruza los bordes. El resultado es exacto en caras planas de cualquier forma.
+
+Comprobaciones:
+
+- Parcela de 3×3×3 bloques torcidos: tensión uniforme a 1e-11. Seis movimientos sin rigidez y ninguno más, y masa total exacta en los dos tipos.
+- Viga de un hexaedro de canto flectada en los dos planos a la vez, con ν = 0,3 y 0,4999: desplazamiento exacto a 1e-7.
+- Trozo de esfera gruesa (Lamé), 4 divisiones, con ν = 0,3 y 0,4999. El hexaedro da el desplazamiento con un error del 1,1 % y del 0,85 %, y el error de tensión se reduce a la mitad al partir los elementos. El tetraedro, 0,17 % y 5,1 %; en el primer caso el error de tensión baja 3,5 veces.
+- Fuerza y momento del agua hasta media altura de una cara trapezoidal: a mano, 1e-12.
+- LE10 (−5,38 MPa), en el nudo con tensiones suavizadas. Hexaedros: −5,63 con 12×8×4 y −5,47 con 24×18×12. Tetraedros: −5,55 con 8×6×6 bloques y −5,47 con 12×9×8; extrapolado con segundo orden, −5,40.
+- Triaxial de Mohr-Coulomb con ψ = 10°: rompe a `k·σ3 + 2c√k` a 1e-7.
+- Presa rectangular en tres dimensiones: caudal de Dupuit a 1e-8.
+
+## 9. Qué falta en los contratos del motor
+
+El crate no entra en `element/1`. No se han cambiado los contratos ni se han forzado los elementos. Lo que hace falta, en orden:
+
+1. **Resultados en puntos.** `Element::recover` pide acciones de extremo y estaciones `x/L`, que aquí no existen. Un trait `ContinuumElement: Element`, hermano de `SurfaceElement`, con `recover_solid(ctx, u_e, committed) -> Vec<SolidPoint>` (posición, volumen, deformación y tensión de seis componentes, deformación plástica). `Element::recover` devolvería `ENG-E-0013`, como en las superficies. La recuperación suavizada necesita además la malla entera: es una función del modelo, no del elemento.
+2. **Cargas.** `MemberLoad` no tiene fuerza por volumen, ni cara, ni valores por nudo. Tres variantes nuevas: `Body { force_per_volume }`, `Face { face, pressure o traction, una por nudo de la cara }` y `Field { temperature, pore_pressure, initial_stress, uno por nudo }`. La última no es solo una carga: cambia la tensión, así que pasa por `respond_loaded`, que ya recibe las cargas. `MemberLoad::Pressure` vale para agua sobre una cara si se le añade el índice de la cara, pero mide el nivel en Z también en el plano.
+3. **Tangente no simétrica.** `ElementResponse::tangent` es simétrica en la versión 1, y `assemble_matrix` lo exige exacta. Con flujo asociado basta: la tangente es simétrica salvo redondeo y se ensamblaría con `assemble_matrix_with_tolerance`, que ya existe. Con flujo no asociado hacen falta un campo `symmetric: bool` en la respuesta, un ensamblaje general y una factorización LU dispersa en `engine-linalg`, o el GMRES de este crate.
+4. **Grado de libertad escalar.** `Dof` solo tiene traslaciones y giros. La filtración y el calor no caben en `Model`. No se propone añadirlo: son otro problema sobre la misma malla, y mezclarlo obligaría a cada método a distinguir unidades.
+5. **Nudos sin giro.** `dofs_per_node` ya admite `[Ux, Uy]` y `[Ux, Uy, Uz]`, y la numeración también. Unir una viga a un sólido pide además una condición que transmita el momento, porque el sólido no tiene giros.
+
+## 10. Límites
+
+- Pequeños desplazamientos y material sin endurecimiento ni tracción limitada: el terreno resiste tracción hasta `c/tan φ`.
+- Flujo muy poco dilatante con carga cercana al colapso: ver la sección 6. Se ofrece la resistencia de Davis.
+- Una tensión inicial dada no se equilibra ni limita por la resistencia.
+- La masa diagonal y los modos de vibración son los del cuerpo elástico.
+- El agua y el sólido van en un sentido: la filtración carga el sólido, y este no cambia la filtración. No hay consolidación.
+- El `Quad8` de 3×3 puntos no sirve para material casi incompresible o plástico; su documentación lo dice.
+- La carga de colapso converge por arriba y con primer orden en presencia de esquinas: hay que comparar dos mallas.
+- LE11 no se comprobó: no se encontró su geometría escrita en una fuente abierta.

@@ -198,9 +198,9 @@ pub(crate) fn smooth(
         let mut targets: BTreeSet<usize> = BTreeSet::from([node]);
         for &e in own {
             let c = &cells[e];
-            for (k, &(a, b)) in c.cell.middle_ends().iter().enumerate() {
+            for (a, b, middle) in c.cell.edges() {
                 if c.nodes[a] == node || c.nodes[b] == node {
-                    targets.insert(c.nodes[c.cell.n_corners() + k]);
+                    targets.extend(middle.map(|m| c.nodes[m]));
                 }
             }
         }

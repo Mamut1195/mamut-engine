@@ -50,7 +50,7 @@ impl Strength {
     ///
     /// With much less dilatancy than friction the equations of perfect plasticity may have no
     /// equilibrium, or several, before the body collapses, and the load reached then depends on
-    /// the mesh. This strength always finds the collapse, a little on the safe side.
+    /// the mesh. With this strength the collapse is well defined, a little on the safe side.
     pub fn associated(&self) -> EResult<Self> {
         self.check()?;
         let (sin, cos) = math::sin_cos(self.friction);

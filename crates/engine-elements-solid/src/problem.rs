@@ -28,7 +28,7 @@ pub struct Support {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SolidLoads {
     /// Acceleration that gives weight to the materials, m/s²; `[0, -9.81, 0]` in two
-    /// dimensions.
+    /// dimensions and `[0, 0, -9.81]` in three.
     pub acceleration: [Real; 3],
     /// Force on a node, N; of the whole ring if axisymmetric.
     pub nodal: Vec<(usize, [Real; 3])>,

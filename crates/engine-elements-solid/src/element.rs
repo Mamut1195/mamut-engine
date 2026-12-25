@@ -530,7 +530,7 @@ impl SolidElement {
         Ok(f)
     }
     /// Nodal forces of the own weight under a global acceleration, m/s²: a gravity of
-    /// `[0, -9.81, 0]` weighs downward in two dimensions.
+    /// `[0, -9.81, 0]` weighs downward in two dimensions and `[0, 0, -9.81]` in three.
     pub fn self_weight(&self, acceleration: [Real; 3]) -> EResult<Vec<Real>> {
         finite(&acceleration, "Acceleration")?;
         self.body_load(acceleration.map(|a| a * self.density))

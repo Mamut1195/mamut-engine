@@ -1,5 +1,5 @@
 //! Solid finite elements for dams, massive concrete, and soil: plane stress, plane strain,
-//! and axisymmetric. Linear or nonlinear laws, small displacements.
+//! axisymmetric, and three-dimensional. Linear or nonlinear laws, small displacements.
 //!
 //! - [`SolidElement`] is one element, usable alone: stiffness, internal force with history,
 //!   mass, and loads. [`Cell`] lists the shapes and says when each one is right.
@@ -15,7 +15,7 @@
 //! SI units. Tension is positive in stresses; pressures, of pores and on faces, are positive
 //! in compression. Components go `[xx, yy, zz, xy, yz, zx]` with engineering shear strains,
 //! also in two dimensions, where `zz` is the direction out of the plane (the hoop in a body
-//! of revolution). Y is vertical in two dimensions.
+//! of revolution). Y is vertical in two dimensions and Z in three.
 //!
 //! These elements are not in the frame model of the engine yet: `provenance/ENG-ELM-014.md`
 //! says what its contracts lack.

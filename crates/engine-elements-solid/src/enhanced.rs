@@ -1,9 +1,10 @@
-//! Internal strain modes of the four-node quadrilateral.
+//! Internal strain modes of the four-node quadrilateral and the eight-node hexahedron.
 //!
-//! The displacements gain, in each direction, the bubbles 1 − ξ² and 1 − η², which no
-//! neighbour sees. They let the element bend in its plane and change volume along it. Each
-//! mode has zero mean over the element, so a constant stress does no work on it and
-//! any distorted mesh reproduces a uniform deformation (patch test).
+//! The displacements gain, in each direction, the bubbles 1 − ξ², 1 − η², and 1 − ζ², which
+//! no neighbour sees. They let the element bend and change volume along it. In the
+//! hexahedron the volume also varies as ξη, ηζ, and ζξ, which no bubble compensates: three
+//! modes of pure volume do. Each mode has zero mean over the element, so a constant stress
+//! does no work on it and any distorted mesh reproduces a uniform deformation (patch test).
 use crate::cell::Cell;
 use crate::geometry::{jacobian, Point};
 use crate::voigt::Voigt;
@@ -21,7 +22,7 @@ pub(crate) fn strain_column(axis: usize, grad: [Real; 3], hoop: Real) -> Voigt {
 
 /// Strain modes at every point: `modes[point][mode]`. Empty if the cell needs none.
 pub(crate) fn modes(cell: Cell, coords: &[[Real; 3]], points: &[Point]) -> Vec<Vec<Voigt>> {
-    if cell != Cell::Quad4 {
+    if !matches!(cell, Cell::Quad4 | Cell::Hex8) {
         return vec![Vec::new(); points.len()];
     }
     let dim = cell.dim();
@@ -37,6 +38,13 @@ pub(crate) fn modes(cell: Cell, coords: &[[Real; 3]], points: &[Point]) -> Vec<V
                     let slope = -2.0 * x * det0 / p.det;
                     let grad = std::array::from_fn(|i| inverse0[i][k] * slope);
                     row.push(strain_column(axis, grad, (1.0 - x * x) * p.inverse_radius));
+                }
+            }
+            if dim == 3 {
+                let [x, y, z] = p.natural;
+                for twist in [x * y, y * z, z * x] {
+                    let v = twist * det0 / p.det;
+                    row.push([v, v, v, 0.0, 0.0, 0.0]);
                 }
             }
             row

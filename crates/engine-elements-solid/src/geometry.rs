@@ -1,5 +1,5 @@
 //! From natural to global coordinates: volumes, gradients, and faces.
-use crate::cell::Cell;
+use crate::cell::{Cell, Shape};
 use crate::quadrature::{self, Sample};
 use crate::{finite, invalid};
 use engine_core::math;
@@ -21,12 +21,17 @@ pub enum Domain {
     /// Body of revolution about the Y axis; X is the radius, never negative. The results
     /// `zz` are the hoop ones, and the forces are those of the whole ring of 2π rad.
     Axisymmetric,
+    /// Body in three dimensions; Z is vertical.
+    Solid,
 }
 
 impl Domain {
     /// Space dimension of its meshes.
     pub fn dim(self) -> usize {
-        2
+        match self {
+            Self::Solid => 3,
+            _ => 2,
+        }
     }
     /// Index of the vertical coordinate, along which water depth is measured.
     pub fn vertical(self) -> usize {
@@ -46,6 +51,7 @@ impl Domain {
         match self {
             Self::PlaneStress { thickness } | Self::PlaneStrain { thickness } => thickness,
             Self::Axisymmetric => 2.0 * std::f64::consts::PI * x,
+            Self::Solid => 1.0,
         }
     }
 }
@@ -139,7 +145,7 @@ pub(crate) fn points(
             let (det, inverse) = jacobian(coords, &shape.d, cell.dim());
             if det.is_nan() || det <= 0.0 {
                 return Err(invalid(format!(
-                    "{cell:?} is folded or its nodes are in the wrong order: list the corners counterclockwise and keep every corner angle below 180 degrees."
+                    "{cell:?} is folded or its nodes are in the wrong order: list the corners counterclockwise (see Cell for the solid ones) and keep every corner angle below 180 degrees."
                 )));
             }
             let position = interpolate(coords, &shape.n);
@@ -182,60 +188,123 @@ impl FacePoint {
     }
 }
 
-/// Point of a face at parameters in `[0, 1]`; `weight` in those parameters.
-fn face_point(domain: Domain, coords: &[[Real; 3]], [a, _]: [Real; 2], weight: Real) -> FacePoint {
-    let s = 2.0 * a - 1.0;
-    let (n, d) = if coords.len() == 2 {
-        (vec![1.0 - a, a], vec![-1.0, 1.0])
-    } else {
-        (
-            vec![0.5 * s * (s - 1.0), 0.5 * s * (s + 1.0), 1.0 - s * s],
-            vec![2.0 * s - 1.0, 2.0 * s + 1.0, -4.0 * s],
-        )
+/// Point of a face at parameters `[across, along]` in `[0, 1]`, with a weight in them. A side
+/// in the plane uses only the first one. In a triangle `along` goes towards its third corner,
+/// where the width across vanishes.
+fn face_point(
+    domain: Domain,
+    coords: &[[Real; 3]],
+    [across, along]: [Real; 2],
+    weight: Real,
+) -> FacePoint {
+    let s = 2.0 * across - 1.0;
+    let (shape, scale) = match coords.len() {
+        2 => (
+            Shape {
+                n: vec![1.0 - across, across],
+                d: vec![[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            },
+            1.0,
+        ),
+        3 => (
+            Shape {
+                n: vec![0.5 * s * (s - 1.0), 0.5 * s * (s + 1.0), 1.0 - s * s],
+                d: [2.0 * s - 1.0, 2.0 * s + 1.0, -4.0 * s]
+                    .map(|d| [d, 0.0, 0.0])
+                    .to_vec(),
+            },
+            1.0,
+        ),
+        4 => (Cell::Quad4.shape([s, 2.0 * along - 1.0, 0.0]), 4.0),
+        _ => {
+            let width = 1.0 - along;
+            (Cell::Tri6.shape([across * width, along, 0.0]), width)
+        }
     };
-    let position = interpolate(coords, &n);
-    let tangent = interpolate(coords, &d);
-    let w = weight * domain.depth(position[0]);
+    let position = interpolate(coords, &shape.n);
+    let slope = |k: usize| {
+        let d: Vec<Real> = shape.d.iter().map(|d| d[k]).collect();
+        interpolate(coords, &d)
+    };
+    let t = slope(0);
+    // Out of the plane, the other direction of a side is Z.
+    let u = if domain.dim() == 2 {
+        [0.0, 0.0, 1.0]
+    } else {
+        slope(1)
+    };
+    let w = weight * scale * domain.depth(position[0]);
     FacePoint {
-        n,
+        area: [
+            (t[1] * u[2] - t[2] * u[1]) * w,
+            (t[2] * u[0] - t[0] * u[2]) * w,
+            (t[0] * u[1] - t[1] * u[0]) * w,
+        ],
+        n: shape.n,
         position,
-        area: [tangent[1] * w, -tangent[0] * w, 0.0],
     }
+}
+
+/// Gauss points of a segment of `[0, 1]`.
+fn along_segment((start, end): (Real, Real)) -> impl Iterator<Item = (Real, Real)> {
+    quadrature::line(4).into_iter().map(move |(s, w)| {
+        (
+            start + 0.5 * (1.0 + s) * (end - start),
+            0.5 * w * (end - start),
+        )
+    })
 }
 
 /// Integration points of a face with nodes `coords`.
 pub(crate) fn face_points(domain: Domain, coords: &[[Real; 3]]) -> Vec<FacePoint> {
-    quadrature::line(4)
-        .into_iter()
-        .map(|(s, w)| face_point(domain, coords, [0.5 * (1.0 + s), 0.0], 0.5 * w))
-        .collect()
+    face_points_where(domain, coords, &[0.0, 1.0], |_| vec![(0.0, 1.0)])
 }
 
 /// Integration points of the part of a face below a level of the vertical coordinate.
-/// A side is cut exactly where it crosses the level.
+/// The face is cut exactly where it crosses the level.
 pub(crate) fn face_points_below(
     domain: Domain,
     coords: &[[Real; 3]],
     level: Real,
 ) -> Vec<FacePoint> {
     let up = domain.vertical();
-    let height = |a: Real| face_point(domain, coords, [a, 0.0], 0.0).position[up] - level;
-    segments_below(&height)
+    let height = |a: Real, b: Real| face_point(domain, coords, [a, b], 0.0).position[up] - level;
+    // The width under the level changes its law where the level crosses the edges.
+    let mut cuts = crossings(&|b| height(0.0, b));
+    cuts.extend(crossings(&|b| height(1.0, b)));
+    cuts.sort_by(Real::total_cmp);
+    face_points_where(domain, coords, &cuts, |b| segments_below(&|a| height(a, b)))
+}
+
+/// Points over the segments `across` given at each position along the face, integrated piece
+/// by piece between the `cuts`.
+fn face_points_where(
+    domain: Domain,
+    coords: &[[Real; 3]],
+    cuts: &[Real],
+    across: impl Fn(Real) -> Vec<(Real, Real)>,
+) -> Vec<FacePoint> {
+    let along: Vec<(Real, Real)> = if domain.dim() == 2 {
+        vec![(0.0, 1.0)]
+    } else {
+        cuts.windows(2)
+            .flat_map(|w| along_segment((w[0], w[1])))
+            .collect()
+    };
+    along
         .into_iter()
-        .flat_map(|(start, end)| {
-            quadrature::line(4).into_iter().map(move |(s, w)| {
-                (
-                    start + 0.5 * (1.0 + s) * (end - start),
-                    0.5 * w * (end - start),
-                )
-            })
+        .flat_map(|(b, wb)| {
+            across(b)
+                .into_iter()
+                .flat_map(along_segment)
+                .map(move |(a, wa)| ([a, b], wa * wb))
         })
-        .map(|(a, w)| face_point(domain, coords, [a, 0.0], w))
+        .map(|(at, w)| face_point(domain, coords, at, w))
         .collect()
 }
 
-/// Parts of `[0, 1]` where a function that is at most quadratic is negative.
-fn segments_below(height: &dyn Fn(Real) -> Real) -> Vec<(Real, Real)> {
+/// Zeros in `[0, 1]` of a function that is at most quadratic, and both ends, in order.
+fn crossings(height: &dyn Fn(Real) -> Real) -> Vec<Real> {
     // Coefficients of c0 + c1 a + c2 a² from three values.
     let (h0, hm, h1) = (height(0.0), height(0.5), height(1.0));
     let c2 = 2.0 * (h0 - 2.0 * hm + h1);
@@ -258,7 +327,13 @@ fn segments_below(height: &dyn Fn(Real) -> Real) -> Vec<(Real, Real)> {
     }
     cuts.retain(|c| (0.0..=1.0).contains(c));
     cuts.sort_by(Real::total_cmp);
-    cuts.windows(2)
+    cuts
+}
+
+/// Parts of `[0, 1]` where a function that is at most quadratic is negative.
+fn segments_below(height: &dyn Fn(Real) -> Real) -> Vec<(Real, Real)> {
+    crossings(height)
+        .windows(2)
         .map(|w| (w[0], w[1]))
         .filter(|&(a, b)| b > a && height(0.5 * (a + b)) < 0.0)
         .collect()

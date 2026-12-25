@@ -51,3 +51,38 @@ pub(crate) fn triangle_fine() -> Vec<Sample> {
         })
         .collect()
 }
+
+/// `n × n × n` points of the cube `[-1, 1]³`.
+pub(crate) fn cube(n: usize) -> Vec<Sample> {
+    let l = line(n);
+    l.iter()
+        .flat_map(|&(z, wz)| {
+            square(n)
+                .into_iter()
+                .map(move |([x, y, _], w)| ([x, y, z], w * wz))
+        })
+        .collect()
+}
+
+/// Four interior points of the unit tetrahedron, exact to degree 2.
+pub(crate) fn tetrahedron() -> Vec<Sample> {
+    let root = math::sqrt(5.0);
+    let (a, b) = ((5.0 - root) / 20.0, (5.0 + 3.0 * root) / 20.0);
+    [[a, a, a], [b, a, a], [a, b, a], [a, a, b]]
+        .map(|x| (x, 1.0 / 24.0))
+        .to_vec()
+}
+
+/// Unit tetrahedron as triangles that shrink towards the top, exact to degree 5.
+pub(crate) fn tetrahedron_fine() -> Vec<Sample> {
+    line(4)
+        .into_iter()
+        .flat_map(|(s, w)| {
+            let z = 0.5 * (1.0 + s);
+            let left = 1.0 - z;
+            triangle_fine()
+                .into_iter()
+                .map(move |([x, y, _], v)| ([x * left, y * left, z], v * 0.5 * w * left * left))
+        })
+        .collect()
+}
