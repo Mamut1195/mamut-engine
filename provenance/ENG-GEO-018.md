@@ -1,13 +1,13 @@
 # Bitácora de sala limpia · ENG-GEO-018
 
-- Ticket / PR: MAM-1055, geotecnia sin elementos finitos: taludes. Sin PR.
+- Ticket / PR: MAM-1055, geotecnia sin elementos finitos: taludes y licuefacción. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: módulo `slope` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulos `slope` y `liquefaction` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de cada sección.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
-- Validación: soluciones exactas, sumas y búsquedas independientes, y cálculos a mano publicados, en `crates/engine-geo/tests/slope.rs`.
+- Validación: soluciones exactas, sumas y búsquedas independientes, y cálculos a mano publicados, en `crates/engine-geo/tests/`, un archivo por módulo.
 - Comparación con oráculo: no.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
 - Revisor de sala limpia: PENDING.
@@ -17,6 +17,13 @@
 | USACE EM 1110-2-1902 (2003), copia en <http://www.pdhonline.com/courses/c254/c254content.pdf>: apéndices C y F | Talud infinito (ecs. C-22 a C-30), profundidad de la grieta (ec. C-36), por qué hay que quitar la tracción, y los ejemplos F-10/F-11 y F-15/F-17. |
 | Fredlund y Krahn, *Comparison of slope stability methods of analysis*, Can. Geotech. J. 14 (1977), <https://www.u-cursos.cl/ingenieria/2008/1/CI52T/1/material_docente/bajar?bajar=1&id=174084> | Cómo cada método es un caso del equilibrio de fuerzas o de momentos con `X = λ·f·E`, y los casos 1 y 3 de su tabla 2. El centro y el radio del círculo se leen de su figura 8 a través de <https://www.naro.go.jp/publicity_report/publication/archive/files/naro-se/nkou43-1.pdf>, que la reproduce. |
 | Encuesta ACADS (Giam y Donald, 1989), problema 1(a), leída en <https://opengeorock.org/docs/verification/slope-benchmarks.html> | Geometría, suelo y factor de los árbitros, 1,00. El informe original no se pudo leer. Los resultados de programas de esa página no se usan. |
+| Youd et al., *Liquefaction Resistance of Soils*, J. Geotech. Geoenviron. Eng. 127(10), 2001, <http://www.ce.memphis.edu/7137/PDFs/Liquefaction/Youd_et_al___liquefaction_consensus_paper.pdf> | `rd`, curvas de SPT y CPT, finos, índice de suelo, y factores de magnitud y sobrecarga. |
+| Andrus, Stokoe, Chung y Juang, NIST GCR 03-854 (2003), <https://nehrpsearch.nist.gov/static/files/NIST/PB2003105809.pdf> | Curva de velocidad de onda y la tabla E.2, Treasure Island. |
+| Boulanger e Idriss, UCD/CGM-14/01 (2014), <https://faculty.engineering.ucdavis.edu/boulanger/wp-content/uploads/sites/71/2014/09/Boulanger_Idriss_CPT_and_SPT_Liq_triggering_CGM-14-01_20141.pdf> | Todas las ecuaciones de `boulanger_idriss_*` y tres casos de la tabla 3.1. |
+| National Academies, informe 23474, capítulo 7 | Índice de Iwasaki. |
+| Yi, *Procedure to evaluate liquefaction-induced settlement based on shear wave velocity* (2010), <https://www.caee.ca/10CCEEpdf/2010EQConf-000291.pdf> | Deformación posterior con la velocidad de onda, y las ecuaciones de Yoshimine. |
+
+Idriss y Boulanger, *Soil Liquefaction during Earthquakes* (MNO-12, 2008), de donde salen las deformaciones posteriores con SPT y CPT, solo se leyó en extractos: su PDF no se pudo descargar. Las de SPT coinciden con las de Yi por su relación entre golpes y velocidad.
 
 La corrección `f₀` de Janbu, el límite `mα < 0,2` de Whitman y Bailey y el bloque de Newmark son conocimiento general, sin leer en su fuente. `f₀` se contrastó con los valores corregidos de Fredlund y Krahn.
 
@@ -70,7 +77,7 @@ El talud infinito es cerrado, con cohesión, presión de poros y sismo; la acele
 
 La diferencia de 0,2 % a 0,4 % en Bishop con Fredlund y Krahn viene de la tracción de la cabecera: un cálculo aparte da 2,0756 con ella y 2,0818 sin ella, a los dos lados de 2,080.
 
-Además, 5561 círculos al azar en tres suelos con agua, sismo y grieta (no se guardan): el mismo factor visto desde los dos lados, 2e-13; con 40 rebanadas y con 160, menos de 0,1 % en Bishop. En el 3 % de ellos Spencer no tiene solución: el momento sobrante no cambia de signo para ningún λ entre −2 y 2, y se da error.
+Además, 5561 círculos al azar en tres suelos con agua, sismo y grieta (no se guardan): el mismo factor visto desde los dos lados, 2e-13; con 40 rebanadas y con 160, 0,08 % en el peor caso de Bishop. Janbu llegó a 6,6 % en uno con F ≈ 20 000, donde casi nada empuja. Spencer dio en uno 0,283 y 0,165: el momento sobrante puede anularse con dos λ, y se toma el más cercano a cero de los tanteados. En otro caso semejante, F = 0,543 con λ = −0,30 y 40 rebanadas, y 0,735 con λ = 0,34 y 20, 80, 160, 320 o 640. Las dos equilibran la masa y las dos llevan avisos; pasó en uno de 18 972 círculos en suelos al azar. En el 3 % de ellos Spencer no tiene solución: el momento sobrante no cambia de signo para ningún λ entre −2 y 2, y se da error.
 
 ### Límites
 
@@ -79,3 +86,36 @@ Además, 5561 círculos al azar en tres suelos con agua, sismo y grieta (no se g
 - La cortante entre rebanadas no se compara con la resistencia del suelo.
 - No hay red de filtración: el agua es una línea, con altura vertical o con flujo paralelo a ella. Tampoco desembalse rápido en etapas ni resistencia anisótropa.
 - Las búsquedas son locales desde muchos puntos: ninguna garantiza el mínimo global.
+
+## 2. Licuefacción (`liquefaction`)
+
+`CSR = 0,65·a·(σv/σ'v)·rd`, y una función por correlación, con el nombre de sus autores. Cada una lleva sus propios `rd`, corrección por sobrecarga, finos, `MSF` y `Kσ`: su curva se ajustó con ellos y los autores piden no mezclarlos. Por eso esas piezas no se ofrecen sueltas.
+
+| Función | Ensayo | Fin de la curva | `rd` hasta |
+| --- | --- | --- | --- |
+| `youd_spt` | `N60` y finos | `(N1)60cs` = 30 | 23 m |
+| `youd_cpt` | punta y fuste, con el índice de Robertson y Wride | `qc1Ncs` = 160; índice > 2,6 es arcilla | 23 m |
+| `andrus_stokoe` | velocidad de onda y finos | de 200 a 215 m/s según finos | 23 m, el de Youd |
+| `boulanger_idriss_spt` y `_cpt` | `N60` o punta, y finos | no tiene | 20 m |
+
+Más abajo hay que dar `rd`, por ejemplo de un análisis de respuesta del terreno. La corrección por sobrecarga de Boulanger e Idriss depende de la resistencia corregida: `C = (Pa/σ'v)^m(C)`. Con `m` decreciente la diferencia cambia de signo una sola vez, y se halla por bisección en [0; 1,7]. Su curva no tiene fin; se entra en ella con 46 golpes o 254 como mucho, que son los límites de `m`.
+
+La ecuación 25 de Youd et al. imprime −2,56 en el exponente de Andrus y Stokoe; su tabla 3 y el informe del NIST corresponden a −3,3, que es lo programado.
+
+El índice de Iwasaki se integra exacto con el factor constante por capa. El asiento es la suma de deformación por espesor, con la deformación de corte límite de Yoshimine; Yi no da límite para factores bajos, y ahí se devuelve sin valor, porque el volumen no crece desde el 8 %.
+
+| Caso | Resultado |
+| --- | --- |
+| Tres casos de la tabla 3.1 de Boulanger e Idriss, siete valores en cada uno | 1,3 %, y 1,8 % en el CSR, por el redondeo de sus tensiones a 1 kPa |
+| Treasure Island, tabla E.2 del NIST | velocidad corregida a 0,5 % y CSR en su última cifra |
+| Cada correlación contra las mismas fórmulas en otro programa pequeño, en Python | 1e-9 |
+| Los dos lados de cada cambio de fórmula | continuo, o fin de curva donde toca |
+| Índice de Iwasaki y asiento, a mano | 1e-12 y 1e-9 |
+
+La fila de Python detecta errores al escribir, no al leer una fórmula; para eso están los casos publicados. No hay caso publicado comprobado para `youd_spt`, `youd_cpt`, `boulanger_idriss_spt` ni el asiento.
+
+### Límites
+
+- Terreno casi horizontal: la corrección por cortante estático `Kα` no está, porque Youd et al. desaconsejan su uso general.
+- Ni probabilidad de licuefacción, ni gravas, ni ablandamiento de arcillas, ni desplazamiento lateral.
+- El asiento de la arena seca encima del agua no se calcula.
