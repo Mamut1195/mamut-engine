@@ -691,6 +691,17 @@ pub struct Station {
     pub concurrent: Option<[[f64; 3]; 3]>,
 }
 
+/// Tendon of the stages that works as steel of a section.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SectionTendon {
+    /// Tendon ID.
+    pub id: String,
+    /// Place in the section, local y and z.
+    pub at: [f64; 2],
+    /// Stress that it would have if the section had no strain.
+    pub stress: f64,
+}
+
 /// A reinforced concrete section compared with every station of a member. Each value comes
 /// from the place where it is largest; what the design did not ask for is `None`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -723,6 +734,9 @@ pub struct ConcreteMember {
     /// Tension of the bars under service loads.
     #[serde(default)]
     pub steel_stress: Option<ServiceStress>,
+    /// Tension of its tendons under service loads.
+    #[serde(default)]
+    pub tendon_stress: Option<ServiceStress>,
     /// Widest crack.
     #[serde(default)]
     pub crack_width: Option<ServiceCrack>,
@@ -766,6 +780,9 @@ pub struct ConcreteStrip {
     /// Tension of the bars under service loads.
     #[serde(default)]
     pub steel_stress: Option<ServiceStress>,
+    /// Tension of its tendons under service loads.
+    #[serde(default)]
+    pub tendon_stress: Option<ServiceStress>,
     /// Widest crack.
     #[serde(default)]
     pub crack_width: Option<ServiceCrack>,
@@ -3388,6 +3405,9 @@ pub struct ConcreteBending {
     pub utilization: f64,
     /// `[N, My, Mz]` compared.
     pub force: [f64; 3],
+    /// Tendons that the section has there.
+    #[serde(default)]
+    pub tendons: Vec<SectionTendon>,
 }
 
 /// Where shear and torsion use most of the stirrups or of the struts.
@@ -3510,6 +3530,9 @@ pub struct ServiceStress {
     pub force: [f64; 3],
     /// Stress.
     pub stress: f64,
+    /// Tendons that the section has there.
+    #[serde(default)]
+    pub tendons: Vec<SectionTendon>,
 }
 
 /// Widest crack under service loads.
@@ -3526,6 +3549,9 @@ pub struct ServiceCrack {
     pub force: [f64; 3],
     /// Width, a length.
     pub width: f64,
+    /// Tendons that the section has there.
+    #[serde(default)]
+    pub tendons: Vec<SectionTendon>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -4669,9 +4695,17 @@ impl Scale {
         }
     }
 
+    fn crossed(&self, tendons: &mut [SectionTendon]) {
+        for tendon in tendons {
+            tendon.at = tendon.at.map(|v| self.length.from_si(v));
+            tendon.stress = self.stress.from_si(tendon.stress);
+        }
+    }
+
     fn bending(&self, found: &mut Option<ConcreteBending>) {
         if let Some(bending) = found {
             self.concurrent([&mut bending.force].into_iter());
+            self.crossed(&mut bending.tendons);
         }
     }
 
@@ -4691,6 +4725,7 @@ impl Scale {
     fn stressed(&self, found: &mut Option<ServiceStress>) {
         if let Some(state) = found {
             self.concurrent([&mut state.force].into_iter());
+            self.crossed(&mut state.tendons);
             state.stress = self.stress.from_si(state.stress);
         }
     }
@@ -4698,6 +4733,7 @@ impl Scale {
     fn cracked(&self, found: &mut Option<ServiceCrack>) {
         if let Some(crack) = found {
             self.concurrent([&mut crack.force].into_iter());
+            self.crossed(&mut crack.tendons);
             crack.width = self.length.from_si(crack.width);
         }
     }
@@ -4723,6 +4759,7 @@ impl Scale {
         );
         self.stressed(&mut m.concrete_stress);
         self.stressed(&mut m.steel_stress);
+        self.stressed(&mut m.tendon_stress);
         self.cracked(&mut m.crack_width);
         self.chosen(&mut m.chosen);
     }
@@ -4735,6 +4772,7 @@ impl Scale {
         );
         self.stressed(&mut s.concrete_stress);
         self.stressed(&mut s.steel_stress);
+        self.stressed(&mut s.tendon_stress);
         self.cracked(&mut s.crack_width);
         self.chosen(&mut s.chosen);
     }

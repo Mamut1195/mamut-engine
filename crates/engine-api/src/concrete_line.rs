@@ -127,7 +127,9 @@ pub(crate) fn section_at(
     options.members.iter().position(|Object(check)| {
         let [from, to] = check.range.unwrap_or([0.0, 1.0]);
         let covers = check.members.contains(&member) && from <= position && position <= to;
+        // Its tendons change along the member, so it has no single section to give.
         covers
+            && check.tendons.is_empty()
             && options
                 .sections
                 .iter()

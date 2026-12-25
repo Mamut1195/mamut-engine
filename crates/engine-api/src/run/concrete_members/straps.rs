@@ -176,6 +176,7 @@ impl Run<'_> {
                 shear: [0.0, -shear],
                 torsion: 0.0,
                 largest: [0.0, shear.abs(), 0.0],
+                tendons: vec![],
             });
         }
         Ok(())

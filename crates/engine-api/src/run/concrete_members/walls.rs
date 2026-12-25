@@ -96,6 +96,7 @@ fn inside(found: Vec<Forces<'_>>, height: f64) -> Vec<Forces<'_>> {
             shear: [0, 1].map(|i| bottom.shear[i] + share * (top.shear[i] - bottom.shear[i])),
             torsion: bottom.torsion + share * (top.torsion - bottom.torsion),
             largest: [0.0; 3],
+            tendons: vec![],
         });
         all.push(bottom);
         all.extend(middle);
@@ -159,6 +160,7 @@ pub(in crate::run) fn cuts<'a>(
                 shear: [shear(y), shear(z)],
                 torsion: sum([-arm[1], arm[0], 0.0, 0.0, 0.0, 1.0]),
                 largest: [0.0; 3],
+                tendons: vec![],
             });
         }
     }

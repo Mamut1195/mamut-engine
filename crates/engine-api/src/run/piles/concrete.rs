@@ -175,6 +175,7 @@ impl Held<'_> {
                     shear,
                     torsion,
                     largest: [shear[0].abs(), shear[1].abs(), torsion.abs()],
+                    tendons: vec![],
                 }
             };
             let planes = head.planes;

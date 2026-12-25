@@ -1,0 +1,529 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          12,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          21,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "t",
+        "law": "c",
+        "orientation": [
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "t",
+        "law": "c",
+        "orientation": [
+          0,
+          0,
+          1
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "t",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.2825
+          },
+          {
+            "name": "Iy",
+            "value": 0.0169906
+          },
+          {
+            "name": "Iz",
+            "value": 0.0072
+          },
+          {
+            "name": "J",
+            "value": 0.005
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "c",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 32000000000.0
+          },
+          {
+            "name": "G",
+            "value": 13000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 2500.0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "a",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx"
+        ]
+      },
+      {
+        "id": "b",
+        "node": 2,
+        "restrained": [
+          "Uy",
+          "Uz"
+        ]
+      },
+      {
+        "id": "c",
+        "node": 3,
+        "restrained": [
+          "Uy",
+          "Uz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "dead",
+      "loads": [],
+      "member_loads": [
+        {
+          "member": 1,
+          "force_per_length": [
+            0,
+            0,
+            -14000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "member": 2,
+          "force_per_length": [
+            0,
+            0,
+            -14000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "live",
+      "loads": [],
+      "member_loads": [
+        {
+          "member": 1,
+          "force_per_length": [
+            0,
+            0,
+            -12000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "stagedConstruction",
+      "options": {
+        "member_parts": 4,
+        "materials": [
+          {
+            "id": "c40",
+            "parts": [
+              1,
+              2
+            ],
+            "creep": {
+              "terms": [
+                {
+                  "factor": 2,
+                  "delay": 500,
+                  "exponent": 0.3
+                }
+              ]
+            },
+            "ageing_coefficient": 0.8
+          }
+        ],
+        "tendons": [
+          {
+            "id": "cable",
+            "members": [
+              1,
+              2
+            ],
+            "start": [
+              0,
+              0
+            ],
+            "pieces": [
+              {
+                "to": 5,
+                "offset": [
+                  0,
+                  -0.35
+                ],
+                "joint": 0
+              },
+              {
+                "to": 12,
+                "offset": [
+                  0,
+                  0.15
+                ],
+                "joint": 0.8
+              },
+              {
+                "to": 17,
+                "offset": [
+                  0,
+                  -0.25
+                ],
+                "joint": 0.2
+              },
+              {
+                "to": 21,
+                "offset": [
+                  0,
+                  0
+                ],
+                "joint": 1
+              }
+            ],
+            "area": 0.0011,
+            "modulus": 195000000000,
+            "friction": 0.19,
+            "wobble": 0.001,
+            "jacking": [
+              {
+                "end": "start",
+                "force": 1500000,
+                "slip": 0.005
+              }
+            ],
+            "chords": 4
+          }
+        ],
+        "stages": [
+          {
+            "id": "stress",
+            "time": 10,
+            "age": 10,
+            "add": [
+              1,
+              2
+            ],
+            "loads": [
+              {
+                "case": "dead"
+              }
+            ],
+            "tendons": [
+              "cable"
+            ]
+          },
+          {
+            "id": "long term",
+            "time": 10000
+          }
+        ],
+        "combinations": [
+          {
+            "id": "U",
+            "stage": "long term",
+            "factor": 1.2,
+            "loads": [
+              {
+                "case": "live",
+                "factor": 1.6
+              }
+            ],
+            "primary": false
+          },
+          {
+            "id": "S",
+            "stage": "long term",
+            "loads": [
+              {
+                "case": "live",
+                "factor": 1
+              }
+            ],
+            "primary": false
+          }
+        ]
+      }
+    }
+  ],
+  "concrete_design": {
+    "concretes": [
+      {
+        "id": "c",
+        "curve": {
+          "kind": "block",
+          "stress": 25500000,
+          "depth_ratio": 0.8
+        },
+        "service_modulus": 32000000000
+      }
+    ],
+    "steels": [
+      {
+        "id": "bars",
+        "curve": {
+          "kind": "elastic_plastic",
+          "modulus": 200000000000,
+          "yield_stress": 435000000
+        },
+        "service_modulus": 200000000000
+      },
+      {
+        "id": "strand",
+        "curve": {
+          "kind": "points",
+          "points": [
+            [
+              0.0075,
+              1462500000
+            ],
+            [
+              0.035,
+              1700000000
+            ]
+          ]
+        },
+        "service_modulus": 195000000000
+      }
+    ],
+    "sections": [
+      {
+        "id": "t",
+        "concrete": "c",
+        "centered": true,
+        "shape": {
+          "kind": "polygon",
+          "points": [
+            [
+              -0.125,
+              0
+            ],
+            [
+              0.125,
+              0
+            ],
+            [
+              0.125,
+              0.65
+            ],
+            [
+              0.4,
+              0.65
+            ],
+            [
+              0.4,
+              0.8
+            ],
+            [
+              -0.4,
+              0.8
+            ],
+            [
+              -0.4,
+              0.65
+            ],
+            [
+              -0.125,
+              0.65
+            ]
+          ]
+        },
+        "bars": [
+          {
+            "steel": "bars",
+            "area": 0.0005,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.08,
+                  0.05
+                ],
+                [
+                  0.08,
+                  0.05
+                ]
+              ]
+            }
+          },
+          {
+            "steel": "bars",
+            "area": 0.0003,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.3,
+                  0.75
+                ],
+                [
+                  0,
+                  0.75
+                ],
+                [
+                  0.3,
+                  0.75
+                ]
+              ]
+            }
+          }
+        ],
+        "strength": {
+          "crushing": 0.0035
+        },
+        "service": {
+          "cracks": {
+            "spacing": 0.2,
+            "stiffening": 0.4
+          }
+        },
+        "webs": [
+          {
+            "id": "web",
+            "width": 0.25,
+            "lever_arm": 0.62,
+            "concrete": 100000,
+            "strut_stress": 13000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 7.85e-05,
+              "legs": 2,
+              "spacing": 0.2,
+              "strength": 435000000
+            }
+          }
+        ],
+        "shear": {
+          "z": "web"
+        }
+      }
+    ],
+    "members": [
+      {
+        "members": [
+          1,
+          2
+        ],
+        "section": "t",
+        "strength": [
+          "U"
+        ],
+        "service": [
+          "S"
+        ],
+        "tendons": [
+          {
+            "id": "cable",
+            "steel": "strand"
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "allow_experimental": true
+  }
+}

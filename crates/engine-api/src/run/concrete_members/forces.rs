@@ -1,5 +1,6 @@
 //! Forces of a member or strip in the finished results, in SI, and their diagrams.
 use super::*;
+use crate::concrete_sections::Strand;
 use engine_design::member::Piece;
 
 /// Forces of one member in one place that act together.
@@ -15,6 +16,15 @@ pub(in crate::run) struct Forces<'a> {
     /// Largest `[Vy, Vz, T]` that can act with any row of `bending`: with a spectrum, that of
     /// both extremes, because a row of one can come with the shear of the other.
     pub largest: [f64; 3],
+    /// Tendons that work here as steel of the section; `bending` is then without them.
+    pub tendons: Vec<Crossing<'a>>,
+}
+
+/// Tendon where it crosses a section.
+#[derive(Clone)]
+pub(in crate::run) struct Crossing<'a> {
+    pub id: &'a str,
+    pub strand: Strand,
 }
 
 impl Forces<'_> {
@@ -209,6 +219,7 @@ pub(in crate::run) fn forces<'a>(
                     shear: [f[1], f[2]],
                     torsion: f[3],
                     largest: [0.0; 3],
+                    tendons: vec![],
                 });
             }
         }

@@ -1319,6 +1319,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "staged-construction.json",
         "composite-sections.json",
         "composite-beams.json",
+        "prestressed-design.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

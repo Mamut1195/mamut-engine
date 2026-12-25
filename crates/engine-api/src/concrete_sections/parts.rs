@@ -73,6 +73,7 @@ struct IntervalInput {
 /// Tendon of the structure where it crosses a section.
 #[derive(Clone, Debug)]
 pub(crate) struct Strand {
+    /// On the axes of the results.
     pub bar: Bar,
     pub steel: String,
     /// Stress when the section has no strain, Pa; without bond, the one it keeps.
@@ -80,6 +81,17 @@ pub(crate) struct Strand {
     pub bonded: bool,
     /// Stress without bond when the section reaches its strength.
     pub strength_stress: Option<f64>,
+}
+
+impl Strand {
+    /// Its bar on the axes of the shapes, where the origin of the results is at `origin`.
+    pub fn placed(&self, [y, z]: [f64; 2]) -> Bar {
+        Bar {
+            y: self.bar.y + y,
+            z: self.bar.z + z,
+            ..self.bar
+        }
+    }
 }
 
 /// Strains and stresses that each part has when the stages end.
@@ -112,8 +124,18 @@ impl Input {
         !self.profiles.is_empty() || !self.additions.is_empty()
     }
 
+    /// Whether tendons of the structure can go in it: all of its parts start together and
+    /// without stress, and nothing is left to choose.
+    pub fn takes_tendons(&self) -> bool {
+        let profiles = self.profiles.iter().any(|p| p.0.initial.is_some());
+        let additions = self.additions.iter().any(|a| a.0.initial.is_some());
+        let stressed = self.bars.iter().any(|b| b.0.stress.is_some());
+        let own = !self.construction.is_empty() || profiles || additions || stressed;
+        !own && !self.has_options()
+    }
+
     /// Where the origin of the results is on the axes of the shapes.
-    fn origin(&self, outline: &Shape) -> [f64; 2] {
+    pub(super) fn origin(&self, outline: &Shape) -> [f64; 2] {
         if self.centered {
             outline.properties().centroid
         } else {
@@ -187,7 +209,9 @@ impl Options {
         self.stages(input, choice).map(Some).map_err(place)
     }
 
-    fn stages(&self, input: &Input, choice: &Choice) -> EResult<Built> {
+    /// The outline, its bars, profiles, additions, and regions, without the area that each one
+    /// takes from its concrete, nor that of the `holes`.
+    fn pieces(&self, input: &Input, choice: &Choice, holes: &[Bar]) -> EResult<Vec<Piece>> {
         let steel = |id: &str| -> EResult<f64> {
             let modulus = material(&self.steels, id)?.service_modulus;
             modulus.ok_or_else(|| needed("steel", id))
@@ -197,42 +221,83 @@ impl Options {
             modulus.ok_or_else(|| needed("concrete", id))
         };
         let outline = input.shape.0.build()?;
-        let mut later = Vec::with_capacity(input.additions.len());
+        let mut first = Piece::new(&outline, concrete(&input.concrete)?)?;
+        // Concretes besides the first one: additions, and then regions.
+        let mut others = Vec::with_capacity(input.additions.len() + input.regions.len());
         for Object(a) in &input.additions {
             let shape = a.shape.0.build()?;
-            later.push((Piece::new(&shape, concrete(&a.concrete)?)?, shape));
+            others.push((Piece::new(&shape, concrete(&a.concrete)?)?, shape));
         }
-        let mut first = Piece::new(&outline, concrete(&input.concrete)?)?;
-        let (mut pieces, mut moduli) = (vec![], vec![]);
+        for Object(r) in &input.regions {
+            let shape = r.shape.0.build()?;
+            let piece = Piece::new(&shape, concrete(&r.concrete)?)?;
+            first = first.without(&piece);
+            others.push((piece, shape));
+        }
+        let mut take = |bar: &Bar| -> EResult<()> {
+            let own = Piece::bars(std::slice::from_ref(bar), 1.0)?;
+            let point = [bar.y, bar.z];
+            let host = others.iter_mut().find(|(_, shape)| shape.contains(point));
+            let host = host.map_or(&mut first, |(piece, _)| piece);
+            *host = host.clone().without(&own);
+            Ok(())
+        };
+        let mut pieces = vec![];
         for (i, Object(bars)) in input.bars.iter().enumerate() {
             let placed = bars.build(choice.bars.get(i).copied().unwrap_or(0))?;
             // Each bar takes the place of the concrete around it.
-            for bar in &placed {
-                let own = Piece::bars(std::slice::from_ref(bar), 1.0)?;
-                let point = [bar.y, bar.z];
-                match later.iter_mut().find(|(_, shape)| shape.contains(point)) {
-                    Some((piece, _)) => *piece = piece.clone().without(&own),
-                    None => first = first.without(&own),
-                }
-            }
-            let modulus = steel(&bars.steel)?;
-            moduli.push(modulus);
+            placed.iter().try_for_each(&mut take)?;
             pieces.push(if bars.bonded == Some(false) {
                 Piece::unbonded(&placed)?
             } else {
-                Piece::bars(&placed, modulus)?
+                Piece::bars(&placed, steel(&bars.steel)?)?
             });
         }
+        holes.iter().try_for_each(take)?;
         for Object(p) in &input.profiles {
-            let (shape, modulus) = (p.shape.0.build()?, steel(&p.steel)?);
-            let piece = Piece::new(&shape, modulus)?;
-            if outline.overlaps(&shape) {
+            let shape = p.shape.0.build()?;
+            let piece = Piece::new(&shape, steel(&p.steel)?)?;
+            let host = others.iter_mut().find(|(_, other)| other.overlaps(&shape));
+            if let Some((host, _)) = host {
+                *host = host.clone().without(&piece);
+            } else if outline.overlaps(&shape) {
                 first = first.without(&piece);
             }
             pieces.push(piece);
         }
         pieces.insert(0, first);
-        pieces.extend(later.into_iter().map(|(piece, _)| piece));
+        pieces.extend(others.into_iter().map(|(piece, _)| piece));
+        Ok(pieces)
+    }
+
+    /// Strain at the origin, κy, and κz of the section without cracks under some forces, with
+    /// everything in it at once and the `strands` out of it.
+    pub(crate) fn uncracked(
+        &self,
+        input: &Input,
+        strands: &[Strand],
+        [n, my, mz]: [f64; 3],
+    ) -> EResult<[f64; 3]> {
+        let origin = input.origin(&input.shape.0.build()?);
+        let holes: Vec<_> = strands.iter().map(|s| s.placed(origin)).collect();
+        let pieces = self.pieces(input, &Choice::default(), &holes)?;
+        let add = |piece: usize| Added {
+            piece,
+            stress: 0.0,
+            pretensioned: false,
+        };
+        let stage = Stage {
+            interval: vec![],
+            add: (0..pieces.len()).map(add).collect(),
+            force: [n, my + n * origin[1], mz - n * origin[0]],
+        };
+        let states = Construction::new(pieces)?.run(&[stage])?;
+        Ok(moved(states[0].strains, origin))
+    }
+
+    fn stages(&self, input: &Input, choice: &Choice) -> EResult<Built> {
+        let pieces = self.pieces(input, choice, &[])?;
+        let outline = input.shape.0.build()?;
         let origin = input.origin(&outline);
         let stages = input.stages(origin)?;
         let states = Construction::new(pieces)?.run(&stages)?;

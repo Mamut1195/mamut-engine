@@ -1083,6 +1083,11 @@ impl Options {
             .ok_or_else(|| EngineError::new("ENG-E-0003", format!("section {id} is missing.")))
     }
 
+    /// Whether a steel exists.
+    pub fn has_steel(&self, id: &str) -> EResult<()> {
+        material(&self.steels, id).map(|_| ())
+    }
+
     /// The section with one choice among its options.
     pub fn build(&self, input: &Input, choice: &Choice) -> EResult<Built> {
         self.build_with(input, choice, &[])
@@ -1165,7 +1170,7 @@ impl Options {
                 };
             }
             for strand in strands {
-                let bar = vec![strand.bar];
+                let bar = vec![strand.placed(input.origin(&shape))];
                 section = if strand.bonded {
                     let steel = steel(&strand.steel)?;
                     let strain = steel.strain_at(strand.stress)?;

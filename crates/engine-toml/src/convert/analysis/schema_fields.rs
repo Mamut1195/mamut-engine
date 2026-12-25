@@ -351,6 +351,12 @@ const SLENDERNESS_OPTIONS: &[Field] = &[
     may("bow", Numbers),
 ];
 
+const COUNTED_TENDON: &[Field] = &[
+    need("id", Text),
+    need("steel", Text),
+    may("strength_stress", Number),
+];
+
 const MEMBER_DESIGN: &[Field] = &[
     may("members", Integers),
     may("strips", Texts),
@@ -360,6 +366,7 @@ const MEMBER_DESIGN: &[Field] = &[
     may("service", Texts),
     may("shear_tension", Flag),
     may("slenderness", Table(SLENDERNESS_OPTIONS)),
+    may("tendons", Tables(COUNTED_TENDON)),
 ];
 
 const WALL_DESIGN: &[Field] = &[

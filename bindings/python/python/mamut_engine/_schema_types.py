@@ -1359,7 +1359,11 @@ class InputMember_design(InputMember_designRequired, total=False):
     service name the cases and combinations that load it. shear_tension adds the longitudinal
     tension of shear and torsion to the axial force. slenderness adds moments to those of
     strength. Members of one entry with options share the choice. strips lists strips of the
-    model, compared in the same way. It needs members or strips."""
+    model, compared in the same way. It needs members or strips. tendons are those of
+    stagedConstruction that work as steel of the section, each one where it crosses it and with
+    the stress of its stage: then strength and service name combinations of the stages with
+    primary false, and the section has nothing with stress, initial, construction, or options of
+    its own."""
     members: list[int]
     strips: list[str]
     range: list[float]
@@ -1367,6 +1371,7 @@ class InputMember_design(InputMember_designRequired, total=False):
     service: list[str]
     shear_tension: bool
     slenderness: InputSlenderness_options
+    tendons: list[InputCounted_tendon]
 
 class InputConcrete_design(TypedDict, total=False):
     """Experimental. Reinforced concrete sections compared with the forces of the analysis in the
@@ -6236,6 +6241,16 @@ class InputComposite_beams(TypedDict):
     forces of each part, and slip. The structural model, cases, and combinations must be empty."""
     beams: list[InputComposite_beam]
 
+class InputCounted_tendonRequired(TypedDict):
+    id: str
+    steel: str
+
+class InputCounted_tendon(InputCounted_tendonRequired, total=False):
+    """Tendon of stagedConstruction in a section of concrete_design. steel is the material of the
+    design with its curve. strength_stress, Pa, is the stress of one without bond when the section
+    reaches its strength; without it, the one it has."""
+    strength_stress: float
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -7268,6 +7283,7 @@ class ResultMember_strength(ResultMember_strengthRequired, total=False):
     """Station with the largest utilization, up to 1 it resists. force is [N, My, Mz] compared, N and
     N·m."""
     side: Literal['maximum', 'minimum']
+    tendons: list[ResultMember_tendon]
     resisted: ResultStrength_point
 
 ResultMember_shearRequired = TypedDict("ResultMember_shearRequired", {
@@ -7294,6 +7310,7 @@ ResultMember_stressRequired = TypedDict("ResultMember_stressRequired", {
 class ResultMember_stress(ResultMember_stressRequired, total=False):
     """Largest service stress, Pa."""
     side: Literal['maximum', 'minimum']
+    tendons: list[ResultMember_tendon]
 
 ResultMember_crackRequired = TypedDict("ResultMember_crackRequired", {
     "from": "str",
@@ -7305,6 +7322,7 @@ ResultMember_crackRequired = TypedDict("ResultMember_crackRequired", {
 class ResultMember_crack(ResultMember_crackRequired, total=False):
     """Widest crack, m."""
     side: Literal['maximum', 'minimum']
+    tendons: list[ResultMember_tendon]
 
 class ResultMember_unresisted(TypedDict):
     """Largest [Vy, Vz], N, and torsion, N·m, that nothing in the section resists. They are not
@@ -7318,7 +7336,7 @@ class ResultConcrete_memberRequired(TypedDict):
 
 class ResultConcrete_member(ResultConcrete_memberRequired, total=False):
     """A section of concrete_design compared with every station of a member, and where each value is
-    largest."""
+    largest. tendon_stress is that of its tendons in service."""
     range: list[float]
     strength: ResultMember_strength
     stirrups: ResultMember_shear
@@ -7326,6 +7344,7 @@ class ResultConcrete_member(ResultConcrete_memberRequired, total=False):
     unresisted: ResultMember_unresisted
     concrete_stress: ResultMember_stress
     steel_stress: ResultMember_stress
+    tendon_stress: ResultMember_stress
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
@@ -7493,6 +7512,7 @@ class ResultConcrete_strip(ResultConcrete_stripRequired, total=False):
     unresisted: ResultMember_unresisted
     concrete_stress: ResultMember_stress
     steel_stress: ResultMember_stress
+    tendon_stress: ResultMember_stress
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
@@ -10311,6 +10331,13 @@ class ResultComposite_beam(TypedDict):
     beam: str
     stiffness: list[float]
     loads: list[ResultComposite_beam_load]
+
+class ResultMember_tendon(TypedDict):
+    """Tendon that the section has there: its place [y, z], m, and the stress that it would have if
+    the section had no strain, Pa."""
+    id: str
+    at: list[float]
+    stress: float
 
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']

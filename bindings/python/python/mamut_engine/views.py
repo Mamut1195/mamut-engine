@@ -1931,6 +1931,11 @@ class _Checks(_View[_C]):
         return self._place("steel_stress", "stress", "stress")
 
     @property
+    def tendon_stress(self) -> ConcretePlace | None:
+        """Tracción en servicio de los tendones que la sección cuenta como acero."""
+        return self._place("tendon_stress", "stress", "stress")
+
+    @property
     def crack_width(self) -> ConcretePlace | None:
         """Fisura más ancha."""
         return self._place("crack_width", "width", "length")

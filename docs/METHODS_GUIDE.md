@@ -946,6 +946,8 @@ the length, x/L, for beams whose bars or stirrups change; without it every stati
 `concrete_members` has, for each member, the station where each value is largest: `strength`,
 `stirrups`, `struts`, `plain`, `concrete_stress`, `steel_stress`, and `crack_width`.
 
+- `tendons` counts those of `stagedConstruction` as steel of the section; see "Prestressed and composite
+  sections".
 - `strips`, instead of `members` or beside it, compares strips of `model.strips` in the same way.
   `concrete_strips` has their results. For the slenderness of a strip, its cuts cover both ends and some
   place between 0.25 and 0.75 of its length.
@@ -2803,7 +2805,7 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
   of each chord in each stage. Tendons of one stage are stressed at once.
 - A member with a tendon gives the forces **of its section without the tendon**: `-P` and `-P e` are in
   them. In a combination with `primary = false` they are out, and what is left of prestress are the
-  secondary moments. Use it when the section of the design has the tendon as steel.
+  secondary moments. Use it when the section of the design has the tendon as steel, with `tendons`.
 - `factor` multiplies the loads and their creep, and `prestress_factor`, all that the tendons did.
 - Members and shells must be linear. A part with creep cannot have a bed of its own: hold it with springs.
   Forces act on the structure without deformation, so there is no second order.
@@ -2881,6 +2883,45 @@ the last one, and **their forces are the total ones**, with those of the stages.
 
 Example: [three sections](../crates/engine-api/fixtures/input/valid/composite-sections.json). Derivation
 and limits: [ENG-SEC-012](../provenance/ENG-SEC-012.md).
+
+**In a structure.** `concrete_design` takes the forces of `stagedConstruction` with the names of its stages
+and combinations, in any section, also with `profiles`. To count the tendons of the analysis as steel of
+the section, name them in the check and use combinations with `primary = false`:
+
+```toml
+[[analysis.combinations]]
+  id = "U"
+  stage = "long term"
+  factor = 1.2
+  loads = [{ case = "live", factor = 1.6 }]
+  primary = false                  # leaves the secondary moments of prestress
+
+[[concrete_design.members]]
+  members = [1, 2]                 # or `strips`, for a slab
+  section = "t"
+  strength = ["U"]
+  tendons = [{ id = "cable", steel = "strand" }]
+```
+
+- Each station has every tendon where it crosses it, with the force of its stage: all the losses are in it.
+  `tendons` of `strength` says where, and its stress if the section had no strain, which already leaves out
+  the elastic shortening. `tendon_stress` is the largest one in service.
+- The slope of a tendon takes its share of the shear and torsion before the webs are compared.
+- `prestress_factor` multiplies that stress too. A tendon without bond keeps the stress of its stage, or
+  `strength_stress` in strength.
+- The section has no `options`, `construction`, `initial`, or `stress` of its own, and its materials need
+  `service_modulus`: that of the concrete at the age of the stage, because creep is already in the force. It
+  needs some bar or profile besides the tendons.
+- Name every tendon that crosses the members: with `primary = false`, one that is left out neither loads
+  nor resists. The full force counts from the anchorage: a pretensioned one needs its transfer length, so
+  leave the ends out with `range`.
+- **Slabs.** Use `strips` as wide as the part that shares the tendons. `slabs`, point by point, takes the
+  tendons as loads whatever `primary` says: its bars resist what the balance leaves, without the
+  compression nor what the tendons still can take, which is on the safe side.
+- Deflections, capacity shears, and joints of `concrete_design` do not use sections with `tendons`. The
+  displacements of the stages already have the prestress and the creep.
+
+Example: [beam of two spans](../crates/engine-api/fixtures/input/valid/prestressed-design.json).
 
 ### Composite beams and columns
 

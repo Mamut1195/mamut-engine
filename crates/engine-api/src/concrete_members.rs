@@ -3,7 +3,7 @@
 //! [`Asked`] is what they and the walls compare alike; see [`crate::concrete_walls`] for walls
 //! and [`crate::run`] for the comparison. `engine-design` knows nothing about either.
 use crate::analysis_input::Analysis;
-use crate::concrete_sections::Input;
+use crate::concrete_sections::{Input, Options};
 use crate::extensions::optional;
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
@@ -34,6 +34,20 @@ pub(crate) struct Check {
     /// Moments that the member adds to those of `strength` when compression bends it more.
     #[serde(default, deserialize_with = "optional")]
     pub slenderness: Option<Object<Slenderness>>,
+    /// Tendons of `stagedConstruction` that work as steel of the section.
+    #[serde(default)]
+    pub tendons: Vec<Object<Counted>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Counted {
+    pub id: String,
+    /// Material of the design with its curve.
+    pub steel: String,
+    /// Stress without bond when the section reaches its strength; without it, the one it has.
+    #[serde(default, deserialize_with = "optional")]
+    pub strength_stress: Option<f64>,
 }
 
 /// Values about local y and z, as `My` and `Mz`.
@@ -69,6 +83,67 @@ impl Check {
             shear_tension: self.shear_tension,
             slenderness: self.slenderness.as_ref().map(|s| &s.0),
         }
+    }
+}
+
+impl Check {
+    /// Checks its tendons, which need the stages that stress them.
+    fn tendons(&self, e: &Execution, options: &Options, section: &Input) -> EResult<()> {
+        if self.tendons.is_empty() {
+            return Ok(());
+        }
+        let Some(Analysis::Staged { options: staged }) = e.analyses.first() else {
+            return Err(invalid("`tendons` needs stagedConstruction."));
+        };
+        crate::concrete_sections::unique("tendon", self.tendons.iter().map(|t| &t.0.id))?;
+        if !section.takes_tendons() {
+            return Err(invalid(format!(
+                "section {} has options, `construction`, `initial`, or `stress` of its own: with `tendons`, the stages of the analysis give the state of the section.",
+                section.id
+            )));
+        }
+        for name in self.strength.iter().chain(&self.service) {
+            let combination = staged.0.combinations.iter().find(|c| c.0.id == *name);
+            if combination.is_none_or(|c| c.0.primary || c.0.prestress_factor < 0.0) {
+                return Err(invalid(format!(
+                    "with `tendons`, {name} must be a combination of stagedConstruction with `primary` = false and a `prestress_factor` that is not negative: otherwise the prestress would count twice."
+                )));
+            }
+        }
+        for Object(counted) in &self.tendons {
+            let tendon = staged.0.tendons.iter().find(|t| t.0.id == counted.id);
+            let Some(Object(tendon)) = tendon else {
+                return Err(missing(format!("tendon {} is missing.", counted.id)));
+            };
+            let on = |shell: &u32| {
+                let mut strips = e.strips.iter().filter(|s| self.strips.contains(&s.id));
+                strips.any(|s| s.shells.contains(shell))
+            };
+            if !tendon.members.iter().any(|m| self.members.contains(m))
+                && !tendon.shells.iter().any(on)
+            {
+                return Err(invalid(format!(
+                    "tendon {} is not in any of its members or strips.",
+                    counted.id
+                )));
+            }
+            options.has_steel(&counted.steel)?;
+            if let Some(stress) = counted.strength_stress {
+                if tendon.bonded || stress <= 0.0 {
+                    return Err(invalid(format!(
+                        "tendon {}: `strength_stress` is positive and for tendons without bond.",
+                        counted.id
+                    )));
+                }
+            }
+        }
+        // With bond, the stress of the tendons depends on the elastic section.
+        let counted = |id: &str| self.tendons.iter().any(|t| t.0.id == id);
+        let mut own = staged.0.tendons.iter().filter(|t| counted(&t.0.id));
+        if own.any(|t| t.0.bonded) {
+            options.uncracked(section, &[], [0.0; 3])?;
+        }
+        Ok(())
     }
 }
 
@@ -279,6 +354,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         }
         let asked = check.asked(section);
         asked.validate(known.as_deref()).map_err(&place)?;
+        check.tendons(e, options, section).map_err(&place)?;
         if check.slenderness.is_some() && !bends_once(e) {
             return Err(place(invalid(BENDS_TWICE)));
         }

@@ -58,7 +58,7 @@ for (const required of [
   'solids',
   'time-forces', 'harmonic', 'random-vibration', 'moving-loads', 'footfall',
   'shell-triangles', 'shell-raft', 'shell-sections', 'raft', 'slab-uplift', 'staged-construction',
-  'composite-sections', 'composite-beams',
+  'composite-sections', 'composite-beams', 'prestressed-design',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

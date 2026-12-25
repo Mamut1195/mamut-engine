@@ -12,6 +12,7 @@ pub(super) mod forces;
 pub(super) mod slabs;
 mod slenderness;
 mod straps;
+mod tendons;
 mod trusses;
 pub(super) mod walls;
 
@@ -75,13 +76,14 @@ pub(super) fn execute(
     let (mut found, mut strips) = (vec![], vec![]);
     let mut built = Vec::with_capacity(options.members.len());
     let mut unchecked = Vec::new();
+    let staged = tendons::Tendons::new(e)?;
     for Object(check) in &options.members {
         let asked = check.asked(options.section(&check.section)?);
         let bars = bars(e, check)?;
         let mut all = Vec::new();
         if asked.section.has_options() {
             for &bar in &bars {
-                all.push(demands(e, check, bar, document)?);
+                all.push(demands(e, options, check, bar, document, &staged)?);
             }
         }
         let chosen = reinforce(options, &asked, &all, cancel)?;
@@ -90,7 +92,7 @@ pub(super) fn execute(
             if check.strength.is_empty() && check.service.is_empty() {
                 continue; // It only gives its curvature to a deflection.
             }
-            let demands = demands(e, check, bar, document)?;
+            let demands = demands(e, options, check, bar, document, &staged)?;
             let (mut record, list) = match bar {
                 Bar::Member(id, _) => (json!({"member": id}), &mut found),
                 Bar::Strip(id) => (json!({"strip": id}), &mut strips),
@@ -100,7 +102,8 @@ pub(super) fn execute(
                 record["range"] = json!(range);
             }
             let place = bar.to_string();
-            compare(&place, &mut record, &asked, &chosen, &demands)?;
+            let with = |f: &Forces<'_>| tendons::section(options, asked.section, f);
+            compare_with(&place, &mut record, &asked, &chosen, &demands, with)?;
             unchecked.extend(left_out(place, &asked, &record, &demands));
             list.push(record);
         }
@@ -256,14 +259,17 @@ pub(super) fn length(e: &input::Execution, bar: Bar<'_>) -> Result<f64, Failure>
 /// Forces that load a bar in every case and combination of its check.
 fn demands<'a>(
     e: &input::Execution,
+    options: &Options,
     check: &'a Check,
     bar: Bar<'_>,
     document: &Value,
+    staged: &tendons::Tendons<'_>,
 ) -> Result<Demands<'a>, Failure> {
     let read = |names: &'a [String], slender: bool| -> Result<Vec<Forces<'a>>, Failure> {
         let mut all = Vec::new();
         for name in names {
             let mut found = forces(document, name, bar)?;
+            staged.count(e, options, check, bar, document, &mut found)?;
             if let (Some(Object(input)), true) = (&check.slenderness, slender) {
                 slenderness::bend(input, length(e, bar)?, &mut found)
                     .map_err(within(format!("In {bar}, {name}")))?;
@@ -310,12 +316,28 @@ pub(super) fn compare(
     chosen: &Chosen,
     demands: &Demands<'_>,
 ) -> Result<(), Failure> {
-    let parts = &chosen.parts;
+    compare_with(part, result, asked, chosen, demands, |_| Ok(None))
+}
+
+/// The same where the section can change along the part: `own` gives the one of a place, or
+/// none for the chosen one.
+fn compare_with(
+    part: &str,
+    result: &mut Value,
+    asked: &Asked<'_>,
+    chosen: &Chosen,
+    demands: &Demands<'_>,
+    own: impl Fn(&Forces<'_>) -> Result<Option<Built>, EngineError>,
+) -> Result<(), Failure> {
+    let mut worst: Option<Built> = None;
     let at = |f: &Forces<'_>| within(format!("In {part}, {}, x/L {}", f.from, f.position));
     let (mut bending, mut stirrups, mut struts, mut plain) =
         <(Worst, Worst, Worst, Worst)>::default();
     let mut unresisted = [0.0; 3];
     for f in &demands.strength {
+        let own = own(f).map_err(at(f))?;
+        let parts = own.as_ref().unwrap_or(&chosen.parts);
+        let before = bending.0.as_ref().map(|(most, _)| *most);
         let all = [f.shear[0].abs(), f.shear[1].abs(), f.torsion.abs()];
         let mut left = all;
         if let Some(shear) = &parts.shear {
@@ -348,11 +370,16 @@ pub(super) fn compare(
                     let mut place = place(f);
                     place["utilization"] = json!(share);
                     place["force"] = json!(force);
+                    crossed(&mut place, f);
                     place
                 });
             }
         }
+        if bending.0.as_ref().map(|(most, _)| *most) != before {
+            worst = own;
+        }
     }
+    let parts = worst.as_ref().unwrap_or(&chosen.parts);
     if let (Some((_, record)), Some(strength)) = (&mut bending.0, &parts.strength) {
         let force = &record["force"];
         let force = [0, 1, 2].map(|i| force[i].as_f64().unwrap_or(0.0));
@@ -369,14 +396,20 @@ pub(super) fn compare(
             json!({"shear": [unresisted[0], unresisted[1]], "torsion": unresisted[2]});
     }
     let (mut concrete, mut steel, mut cracks) = <(Worst, Worst, Worst)>::default();
-    if let (Some(section), Some(Object(limits))) = (&parts.service, &asked.section.service) {
+    let mut prestressed = Worst::default();
+    if let Some(Object(limits)) = &asked.section.service {
         for f in &demands.service {
+            let own = own(f).map_err(at(f))?;
+            let Some(section) = &own.as_ref().unwrap_or(&chosen.parts).service else {
+                continue;
+            };
             for force in &f.bending {
                 let state = section.service_state(*force).map_err(at(f))?;
                 let record = |key: &str, value: f64| {
                     let mut place = place(f);
                     place["force"] = json!(force);
                     place[key] = json!(value);
+                    crossed(&mut place, f);
                     place
                 };
                 let most = state
@@ -384,8 +417,14 @@ pub(super) fn compare(
                     .iter()
                     .fold(0.0, |m: f64, s| m.max(*s));
                 concrete.add(most, || record("stress", most));
-                let most = state.bars.iter().fold(0.0, |m: f64, b| m.max(b[1]));
+                // The tendons are the last bars.
+                let (bars, tendons) = state.bars.split_at(state.bars.len() - f.tendons.len());
+                let most = bars.iter().fold(0.0, |m: f64, b| m.max(b[1]));
                 steel.add(most, || record("stress", most));
+                if !tendons.is_empty() {
+                    let most = tendons.iter().fold(0.0, |m: f64, b| m.max(b[1]));
+                    prestressed.add(most, || record("stress", most));
+                }
                 let width = widest_crack(limits, section, &state).map_err(at(f))?;
                 if let Some(width) = width {
                     cracks.add(width, || record("width", width));
@@ -395,6 +434,7 @@ pub(super) fn compare(
     }
     concrete.write(result, "concrete_stress");
     steel.write(result, "steel_stress");
+    prestressed.write(result, "tendon_stress");
     cracks.write(result, "crack_width");
     if let Some(options) = &chosen.record {
         result["chosen"] = options.clone();
@@ -442,6 +482,17 @@ pub(super) fn warn(document: &mut Value, unchecked: &[Unchecked]) {
         worst.forces
     );
     push_warning(document, "API-W-UNCHECKED-SHEAR", message);
+}
+
+/// Adds the tendons that the section has in a place.
+fn crossed(place: &mut Value, f: &Forces<'_>) {
+    if !f.tendons.is_empty() {
+        let each = f.tendons.iter().map(|t| {
+            let bar = t.strand.bar;
+            json!({"id": t.id, "at": [bar.y, bar.z], "stress": t.strand.stress})
+        });
+        place["tendons"] = each.collect();
+    }
 }
 
 fn place(f: &Forces<'_>) -> Value {

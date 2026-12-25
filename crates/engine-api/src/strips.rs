@@ -37,7 +37,7 @@ impl Strip {
         self.positions.is_empty() || ends == [Some(&0.0), Some(&1.0)]
     }
 
-    fn orientation(&self) -> [f64; 3] {
+    pub fn orientation(&self) -> [f64; 3] {
         let vertical = self.axis().0[2].abs() > 1.0 - 1e-9;
         let usual = if vertical {
             [1.0, 0.0, 0.0]
