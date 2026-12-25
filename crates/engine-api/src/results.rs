@@ -60,6 +60,11 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_footings: Vec<ConcreteFooting>,
+    /// Straps of [`Structure::concrete_design`], in the order it asks for.
+    ///
+    /// [`Structure::concrete_design`]: crate::Structure::concrete_design
+    #[serde(default)]
+    pub concrete_straps: Vec<ConcreteStrap>,
     /// Largest deflection of each beam of [`Structure::concrete_design`] in each case.
     ///
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
@@ -543,6 +548,47 @@ pub struct ConcreteStrip {
     pub chosen: Option<ChosenOptions>,
 }
 
+/// A reinforced concrete section compared with the forces of a strap and its two footings. In
+/// every place, `position` is 0 at the outer end of the first footing and 1 at that of the
+/// second.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteStrap {
+    /// Strap ID.
+    pub strap: String,
+    /// Section ID.
+    pub section: String,
+    /// Axial force and moments.
+    #[serde(default)]
+    pub strength: Option<ConcreteBending>,
+    /// Stirrups, with shear and torsion together.
+    #[serde(default)]
+    pub stirrups: Option<ConcreteShear>,
+    /// Concrete struts, with shear and torsion together.
+    #[serde(default)]
+    pub struts: Option<ConcreteShear>,
+    /// Shear and torsion that the section resists without stirrups.
+    #[serde(default)]
+    pub plain: Option<ConcreteShear>,
+    /// Shear and torsion that nothing in the section resists, so they are not checked.
+    #[serde(default)]
+    pub unresisted: Option<Unresisted>,
+    /// Compression of the concrete under service loads.
+    #[serde(default)]
+    pub concrete_stress: Option<ServiceStress>,
+    /// Tension of the bars under service loads.
+    #[serde(default)]
+    pub steel_stress: Option<ServiceStress>,
+    /// Widest crack.
+    #[serde(default)]
+    pub crack_width: Option<ServiceCrack>,
+    /// Bars and stirrups taken, when the section has options.
+    #[serde(default)]
+    pub chosen: Option<ChosenOptions>,
+    /// Cases where a footing lifts or tips, which are not compared.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
 /// A reinforced concrete section compared with the forces of a wall in one story. In every
 /// place, `position` is 0 at the lower level and 1 at the upper one.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -942,6 +988,12 @@ pub struct FootingBending {
     pub face: String,
     /// Case or combination.
     pub from: String,
+    /// Column whose band takes it, across the row of a combined footing.
+    #[serde(default)]
+    pub node: Option<u32>,
+    /// From the first node, along the row of a combined footing.
+    #[serde(default)]
+    pub at: Option<f64>,
     /// Mean over the width that has the bars.
     pub moment: f64,
     /// That the struts of shear give to the bars there, with `shear_tension`.
@@ -962,6 +1014,12 @@ pub struct FootingShear {
     pub direction: String,
     /// Case or combination.
     pub from: String,
+    /// Column whose band takes it, across the row of a combined footing.
+    #[serde(default)]
+    pub node: Option<u32>,
+    /// From the first node, along the row of a combined footing.
+    #[serde(default)]
+    pub at: Option<f64>,
     /// Mean over the width of the footing.
     pub force: f64,
     /// By the section of that direction, if it gives a strength.
@@ -975,6 +1033,9 @@ pub struct FootingShear {
 /// Shear of a [`ConcreteFooting`] on a perimeter around its column.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct FootingPunching {
+    /// Its column, in a combined footing.
+    #[serde(default)]
+    pub node: Option<u32>,
     /// From the faces of the column to the perimeter.
     pub distance: f64,
     /// Of the perimeter.
@@ -1006,6 +1067,12 @@ pub struct FootingStress {
     pub face: String,
     /// Case or combination.
     pub from: String,
+    /// Column whose band takes it, across the row of a combined footing.
+    #[serde(default)]
+    pub node: Option<u32>,
+    /// From the first node, along the row of a combined footing.
+    #[serde(default)]
+    pub at: Option<f64>,
     /// Per width.
     pub moment: f64,
 }
@@ -1021,6 +1088,12 @@ pub struct FootingCrack {
     pub face: String,
     /// Case or combination.
     pub from: String,
+    /// Column whose band takes it, across the row of a combined footing.
+    #[serde(default)]
+    pub node: Option<u32>,
+    /// From the first node, along the row of a combined footing.
+    #[serde(default)]
+    pub at: Option<f64>,
     /// Per width.
     pub moment: f64,
 }
@@ -1719,10 +1792,12 @@ impl Scale {
         for b in &mut footing.bending {
             b.moment = self.force.from_si(b.moment);
             b.tension = self.per_length.from_si(b.tension);
+            b.at = b.at.map(|v| self.length.from_si(v));
             b.resisted = b.resisted.map(|v| self.force.from_si(v));
         }
         for s in &mut footing.shear {
             s.force = self.per_length.from_si(s.force);
+            s.at = s.at.map(|v| self.length.from_si(v));
             s.resisted = s.resisted.map(|v| self.per_length.from_si(v));
         }
         for p in &mut footing.punching {
@@ -1743,10 +1818,12 @@ impl Scale {
         {
             s.stress = self.stress.from_si(s.stress);
             s.moment = self.force.from_si(s.moment);
+            s.at = s.at.map(|v| self.length.from_si(v));
         }
         if let Some(c) = &mut footing.crack_width {
             c.width = self.length.from_si(c.width);
             c.moment = self.force.from_si(c.moment);
+            c.at = c.at.map(|v| self.length.from_si(v));
         }
         self.chosen(&mut footing.chosen.along);
         self.chosen(&mut footing.chosen.across);
@@ -1888,6 +1965,18 @@ impl Scale {
     }
 
     fn concrete_strip(&self, s: &mut ConcreteStrip) {
+        self.bending(&mut s.strength);
+        self.sheared(
+            [&mut s.stirrups, &mut s.struts, &mut s.plain],
+            &mut s.unresisted,
+        );
+        self.stressed(&mut s.concrete_stress);
+        self.stressed(&mut s.steel_stress);
+        self.cracked(&mut s.crack_width);
+        self.chosen(&mut s.chosen);
+    }
+
+    fn concrete_strap(&self, s: &mut ConcreteStrap) {
         self.bending(&mut s.strength);
         self.sheared(
             [&mut s.stirrups, &mut s.struts, &mut s.plain],
@@ -2069,6 +2158,9 @@ impl Results {
         }
         for footing in &mut self.concrete_footings {
             scale.concrete_footing(footing);
+        }
+        for strap in &mut self.concrete_straps {
+            scale.concrete_strap(strap);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

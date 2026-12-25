@@ -413,3 +413,67 @@ fn rejects_what_it_cannot_search() {
         "ENG-E-0012"
     );
 }
+
+/// Two columns 4 m apart on one footing: ten forces that do not act together.
+#[test]
+fn a_wide_box_is_exact_where_it_is_linear() {
+    let plan = Plan::rectangle(6.0, 2.0, [3.0, 0.0], 0.0).unwrap();
+    let mut random = Random(16);
+    for _ in 0..50 {
+        let (mut min, mut max) = (vec![], vec![]);
+        for scale in [600e3, 20e3, 30e3, 900e3, 25e3, 35e3] {
+            let middle = if scale > 1e5 { scale } else { 0.0 };
+            let half = random.between(0.0, 0.1) * scale;
+            min.push(middle - half);
+            max.push(middle + half);
+        }
+        let shear = |f: &[f64]| {
+            let column = |f: &[f64], x: f64| Column {
+                load: Load {
+                    n: f[0],
+                    mx: f[1],
+                    my: f[2],
+                    about: [x, 0.0],
+                },
+                half: [0.2, 0.2],
+            };
+            let columns = [column(&f[..3], 1.0), column(&f[3..], 5.0)];
+            let footing = Combined::new(&plan, &columns, 0.0)?.unwrap();
+            Ok(footing.section(Side::B, 2.0)?.after.shear)
+        };
+        let mut most = f64::NEG_INFINITY;
+        for vertex in 0..64 {
+            let f: Vec<f64> = (0..6)
+                .map(|i| if vertex >> i & 1 == 1 { max[i] } else { min[i] })
+                .collect();
+            most = most.max(shear(&f).unwrap());
+        }
+        for at_vertices in [true, false] {
+            let (found, at) = largest_in_wide_box(&min, &max, at_vertices, &[], shear).unwrap();
+            close(found, most, 1e-9);
+            close(shear(&at).unwrap(), found, 1e-12);
+        }
+    }
+}
+
+#[test]
+fn a_wide_box_is_searched_inside() {
+    // The peak is inside both ranges, and the third variable has no width.
+    let f = |x: &[f64]| Ok(3.0 - (x[0] - 0.3) * (x[0] - 0.3) - (x[1] - 7.1) * (x[1] - 7.1) + x[2]);
+    let (most, at) =
+        largest_in_wide_box(&[0.0, 5.0, 2.0], &[1.0, 9.0, 2.0], false, &[], f).unwrap();
+    assert!((most - 5.0).abs() < 1e-4 && (at[1] - 7.1).abs() < 5e-3);
+    assert_eq!(at[2], 2.0);
+    // Two peaks: only the seed leads to the higher one, which is narrow.
+    let two = |x: &[f64]| {
+        let far = |at: f64, wide: f64| ((x[0] - at) / wide).abs();
+        Ok((1.0 - far(0.0, 0.7)).max(2.0 - 2.0 * far(0.8, 0.05)))
+    };
+    let seed = [vec![0.79]];
+    let (most, _) = largest_in_wide_box(&[0.0], &[1.0], false, &seed, two).unwrap();
+    assert!(most > 1.95);
+    let bad = largest_in_wide_box(&[0.0], &[1.0, 2.0], false, &[], |_| Ok(0.0)).unwrap_err();
+    assert_eq!(bad.code, "ENG-E-0010");
+    let bad = largest_in_wide_box(&[1.0], &[0.0], false, &[], |_| Ok(0.0)).unwrap_err();
+    assert_eq!(bad.code, "ENG-E-0010");
+}

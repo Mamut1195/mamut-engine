@@ -1,0 +1,934 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          4.5,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0.2,
+          8,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          8,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 11,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 12,
+        "dim": "D3",
+        "coordinates": [
+          4.5,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 13,
+        "dim": "D3",
+        "coordinates": [
+          0.2,
+          8,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 14,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          8,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          11
+        ],
+        "section": "column",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          12
+        ],
+        "section": "column",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          3,
+          13
+        ],
+        "section": "column",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 4,
+        "nodes": [
+          4,
+          14
+        ],
+        "section": "column",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.2
+          },
+          {
+            "name": "J",
+            "value": 0.0055
+          },
+          {
+            "name": "Iy",
+            "value": 0.0026667
+          },
+          {
+            "name": "Iz",
+            "value": 0.0041667
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 26000000000
+          },
+          {
+            "name": "G",
+            "value": 10800000000
+          },
+          {
+            "name": "rho",
+            "value": 0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s3",
+        "node": 3,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s4",
+        "node": 4,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [
+      {
+        "id": "m1",
+        "node": 11,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 60000.0
+          },
+          {
+            "dof": "Uy",
+            "value": 60000.0
+          }
+        ]
+      },
+      {
+        "id": "m2",
+        "node": 12,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 90000.0
+          },
+          {
+            "dof": "Uy",
+            "value": 90000.0
+          }
+        ]
+      },
+      {
+        "id": "m3",
+        "node": 13,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 70000.0
+          },
+          {
+            "dof": "Uy",
+            "value": 70000.0
+          }
+        ]
+      },
+      {
+        "id": "m4",
+        "node": 14,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 100000.0
+          },
+          {
+            "dof": "Uy",
+            "value": 100000.0
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "dead",
+      "loads": [
+        {
+          "node": 11,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -600000.0
+            }
+          ]
+        },
+        {
+          "node": 12,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -900000.0
+            }
+          ]
+        },
+        {
+          "node": 13,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -700000.0
+            }
+          ]
+        },
+        {
+          "node": 14,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -1000000.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "responseSpectrum",
+      "options": {
+        "mode_count": 8,
+        "mass_kind": "lumped",
+        "modal_combination": "cqc",
+        "directional_combination": "srss",
+        "directional_factors": [
+          1,
+          1
+        ],
+        "directions": [
+          {
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "residual_acceleration": 0,
+            "spectra": [
+              {
+                "pairs": [
+                  [
+                    0,
+                    0.8
+                  ],
+                  [
+                    0.6,
+                    0.8
+                  ],
+                  [
+                    3,
+                    0.2
+                  ]
+                ],
+                "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                "damping": 0.05,
+                "interpolation": "linear",
+                "extrapolation": "error"
+              }
+            ]
+          },
+          {
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "residual_acceleration": 0,
+            "spectra": [
+              {
+                "pairs": [
+                  [
+                    0,
+                    0.8
+                  ],
+                  [
+                    0.6,
+                    0.8
+                  ],
+                  [
+                    3,
+                    0.2
+                  ]
+                ],
+                "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                "damping": 0.05,
+                "interpolation": "linear",
+                "extrapolation": "error"
+              }
+            ]
+          }
+        ],
+        "combinations": [
+          {
+            "id": "dead+quake",
+            "static_loads": [
+              {
+                "case": "dead",
+                "factor": 1
+              }
+            ],
+            "spectrum_factor": 1
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  },
+  "foundations": {
+    "footings": [
+      {
+        "id": "row",
+        "node": 1,
+        "more_nodes": [
+          2
+        ],
+        "offset": [
+          2.6,
+          0
+        ],
+        "weight": 210000.0,
+        "size": [
+          7,
+          2.4
+        ],
+        "thickness": 0.5,
+        "depth": 1.2,
+        "overburden": 20000,
+        "soil": "clay",
+        "strength": [
+          "dead+quake"
+        ]
+      },
+      {
+        "id": "edge",
+        "node": 3,
+        "offset": [
+          0.8,
+          0
+        ],
+        "size": [
+          2.0,
+          2.8
+        ],
+        "thickness": 0.5,
+        "depth": 1.2,
+        "overburden": 20000,
+        "soil": "clay",
+        "strength": [
+          "dead+quake"
+        ]
+      },
+      {
+        "id": "inner",
+        "node": 4,
+        "size": [
+          2.8,
+          2.8
+        ],
+        "thickness": 0.5,
+        "depth": 1.2,
+        "overburden": 20000,
+        "soil": "clay",
+        "strength": [
+          "dead+quake"
+        ]
+      }
+    ],
+    "straps": [
+      {
+        "id": "tie",
+        "footings": [
+          "edge",
+          "inner"
+        ]
+      }
+    ],
+    "soils": [
+      {
+        "id": "clay",
+        "pressure": 300000,
+        "sliding": {
+          "friction": 0.45,
+          "adhesion": 2000
+        },
+        "bearing": {
+          "methods": [
+            "meyerhof",
+            "vesic"
+          ],
+          "cohesion": 15000,
+          "friction_angle": 0.45,
+          "unit_weight": 18000
+        }
+      }
+    ]
+  },
+  "concrete_design": {
+    "concretes": [
+      {
+        "id": "c",
+        "service_modulus": 25000000000,
+        "curve": {
+          "kind": "block",
+          "stress": 20400000,
+          "depth_ratio": 0.85
+        }
+      }
+    ],
+    "steels": [
+      {
+        "id": "s",
+        "service_modulus": 200000000000,
+        "curve": {
+          "kind": "elastic_plastic",
+          "modulus": 200000000000,
+          "yield_stress": 420000000
+        }
+      }
+    ],
+    "sections": [
+      {
+        "id": "strip",
+        "concrete": "c",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.5,
+          "height": 1
+        },
+        "bars": [
+          {
+            "steel": "s",
+            "options": [
+              {
+                "area": 0.0003,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.375,
+                      -0.18
+                    ],
+                    [
+                      -0.125,
+                      -0.18
+                    ],
+                    [
+                      0.125,
+                      -0.18
+                    ],
+                    [
+                      0.375,
+                      -0.18
+                    ],
+                    [
+                      -0.375,
+                      0.18
+                    ],
+                    [
+                      -0.125,
+                      0.18
+                    ],
+                    [
+                      0.125,
+                      0.18
+                    ],
+                    [
+                      0.375,
+                      0.18
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.0005,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.375,
+                      -0.18
+                    ],
+                    [
+                      -0.125,
+                      -0.18
+                    ],
+                    [
+                      0.125,
+                      -0.18
+                    ],
+                    [
+                      0.375,
+                      -0.18
+                    ],
+                    [
+                      -0.375,
+                      0.18
+                    ],
+                    [
+                      -0.125,
+                      0.18
+                    ],
+                    [
+                      0.125,
+                      0.18
+                    ],
+                    [
+                      0.375,
+                      0.18
+                    ]
+                  ]
+                }
+              },
+              {
+                "area": 0.0008,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.375,
+                      -0.18
+                    ],
+                    [
+                      -0.125,
+                      -0.18
+                    ],
+                    [
+                      0.125,
+                      -0.18
+                    ],
+                    [
+                      0.375,
+                      -0.18
+                    ],
+                    [
+                      -0.375,
+                      0.18
+                    ],
+                    [
+                      -0.125,
+                      0.18
+                    ],
+                    [
+                      0.125,
+                      0.18
+                    ],
+                    [
+                      0.375,
+                      0.18
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "strength": {
+          "crushing": 0.003,
+          "uniform": 0.002,
+          "factors": [
+            [
+              0.002,
+              0.65
+            ],
+            [
+              0.005,
+              0.9
+            ]
+          ]
+        },
+        "service": {},
+        "shear": {
+          "plain": {
+            "z": 280000
+          }
+        }
+      },
+      {
+        "id": "strap",
+        "concrete": "c",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.9,
+          "height": 0.5
+        },
+        "bars": [
+          {
+            "steel": "s",
+            "area": 0.0007,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.18,
+                  -0.38
+                ],
+                [
+                  -0.06,
+                  -0.38
+                ],
+                [
+                  0.06,
+                  -0.38
+                ],
+                [
+                  0.18,
+                  -0.38
+                ],
+                [
+                  -0.18,
+                  0.38
+                ],
+                [
+                  -0.06,
+                  0.38
+                ],
+                [
+                  0.06,
+                  0.38
+                ],
+                [
+                  0.18,
+                  0.38
+                ]
+              ]
+            }
+          }
+        ],
+        "strength": {
+          "crushing": 0.003,
+          "uniform": 0.002,
+          "factors": [
+            [
+              0.002,
+              0.65
+            ],
+            [
+              0.005,
+              0.9
+            ]
+          ]
+        },
+        "shear": {
+          "plain": {
+            "z": 700000.0
+          }
+        }
+      }
+    ],
+    "footings": [
+      {
+        "footing": "row",
+        "size": [
+          0.4,
+          0.5
+        ],
+        "strength": [
+          "dead+quake"
+        ],
+        "service": [
+          "dead+quake"
+        ],
+        "sections": [
+          "strip",
+          "strip"
+        ],
+        "shear_distances": [
+          0.43,
+          0.43
+        ],
+        "bands": [
+          2.4,
+          1.7
+        ],
+        "punching": {
+          "corners": "rounded",
+          "moment_shares": [
+            0.4,
+            0.4
+          ],
+          "perimeters": [
+            {
+              "distance": 0.215,
+              "depth": 0.43,
+              "strength": 1200000.0
+            }
+          ]
+        },
+        "more_columns": [
+          {
+            "node": 2,
+            "diameter": 0.6,
+            "punching": {
+              "corners": "rounded",
+              "moment_shares": [
+                0.4,
+                0.4
+              ],
+              "perimeters": [
+                {
+                  "distance": 0.215,
+                  "depth": 0.43,
+                  "strength": 1200000.0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "footing": "edge",
+        "size": [
+          0.4,
+          0.5
+        ],
+        "strength": [
+          "dead+quake"
+        ],
+        "sections": [
+          "strip",
+          "strip"
+        ],
+        "shear_distances": [
+          0.43,
+          0.43
+        ]
+      }
+    ],
+    "straps": [
+      {
+        "strap": "tie",
+        "columns": [
+          {
+            "size": [
+              0.4,
+              0.5
+            ]
+          },
+          {
+            "size": [
+              0.4,
+              0.5
+            ]
+          }
+        ],
+        "section": "strap",
+        "strength": [
+          "dead+quake"
+        ],
+        "shear_distance": 0.8
+      }
+    ]
+  }
+}

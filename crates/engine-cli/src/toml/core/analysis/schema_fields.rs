@@ -382,6 +382,13 @@ const SLAB_DESIGN: &[Field] = &[
     may("columns", Tables(SLAB_COLUMN)),
 ];
 
+const FOOTING_DESIGN_MORE_COLUMNS: &[Field] = &[
+    need("node", Integer),
+    may("size", Numbers),
+    may("diameter", Number),
+    may("punching", Table(SLAB_PUNCHING)),
+];
+
 const FOOTING_DESIGN: &[Field] = &[
     need("footing", Text),
     may("size", Numbers),
@@ -393,6 +400,22 @@ const FOOTING_DESIGN: &[Field] = &[
     may("shear_tension", Flag),
     may("bands", Numbers),
     may("punching", Table(SLAB_PUNCHING)),
+    may("more_columns", Tables(FOOTING_DESIGN_MORE_COLUMNS)),
+];
+
+const STRAP_DESIGN_COLUMNS: &[Field] = &[
+    may("size", Numbers),
+    may("diameter", Number),
+];
+
+const STRAP_DESIGN: &[Field] = &[
+    need("strap", Text),
+    need("columns", Tables(STRAP_DESIGN_COLUMNS)),
+    need("section", Text),
+    may("strength", Texts),
+    may("service", Texts),
+    may("shear_distance", Number),
+    may("shear_tension", Flag),
 ];
 
 const BEAM_DEFLECTION: &[Field] = &[
@@ -429,6 +452,7 @@ pub(super) const CONCRETE_DESIGN: &[Field] = &[
     may("trusses", Tables(TRUSS_DESIGN)),
     may("slabs", Tables(SLAB_DESIGN)),
     may("footings", Tables(FOOTING_DESIGN)),
+    may("straps", Tables(STRAP_DESIGN)),
     may("deflections", Tables(BEAM_DEFLECTION)),
     may("capacity_shears", Tables(CAPACITY_SHEAR)),
     may("joints", Tables(CONCRETE_JOINT)),
@@ -437,6 +461,7 @@ pub(super) const CONCRETE_DESIGN: &[Field] = &[
 const FOUNDATION_FOOTING: &[Field] = &[
     need("id", Text),
     need("node", Integer),
+    may("more_nodes", Integers),
     need("size", Numbers),
     need("thickness", Number),
     may("along", Numbers),
@@ -448,6 +473,11 @@ const FOUNDATION_FOOTING: &[Field] = &[
     may("overburden", Number),
     may("soil", Text),
     may("strength", Texts),
+];
+
+const FOUNDATIONS_STRAPS: &[Field] = &[
+    need("id", Text),
+    need("footings", Texts),
 ];
 
 const FOUNDATION_SOIL_SLIDING: &[Field] = &[
@@ -524,6 +554,7 @@ const FOUNDATIONS_SETTLEMENT: &[Field] = &[
 
 pub(super) const FOUNDATIONS: &[Field] = &[
     need("footings", Tables(FOUNDATION_FOOTING)),
+    may("straps", Tables(FOUNDATIONS_STRAPS)),
     may("soils", Tables(FOUNDATION_SOIL)),
     may("weight_factors", Tables(FOUNDATIONS_WEIGHT_FACTORS)),
     may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),

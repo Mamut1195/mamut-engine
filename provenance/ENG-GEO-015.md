@@ -116,6 +116,8 @@ La presión y los cortes dependen solo de `(N, Mx, My)` en la base. Con lados pa
 
 Es una búsqueda local determinista: el valor devuelto siempre se alcanza en un punto de la caja y nunca es menor que el del mejor vértice, pero no es una cota superior. Su error se midió, no se demostró.
 
+**Varias columnas.** `largest_in_wide_box` sirve cuando los vértices son demasiados. Si el mayor valor está en un vértice y ningún otro es un pico, va a él cambiando una variable cada vez. Si no, hace lo mismo desde varios puntos que da quien llama y sube desde los cuatro mejores. ENG-GEO-019 da su error medido.
+
 ## 11. Comprobación con cajas al azar
 
 Cajas con zapatas de 1 a 5 m (una de cada diez, de lados 1 a 12), con y sin canto, con el nudo centrado o a una distancia de hasta 0,3 lados del centro. Las hay sin ancho en alguna variable, muy finas, con `N` pequeña o de tracción en la columna, y con los momentos escalados hasta dejar un vértice a entre 1e-1 y 1e-6 del vuelco. Solo cuentan las que tienen equilibrio en los 32 vértices, y en la capacidad, las que el método admite en ellos. El exceso es lo que un punto interior supera al mejor vértice, partido por el valor de este; en los cortes, por ese valor más el del peso.

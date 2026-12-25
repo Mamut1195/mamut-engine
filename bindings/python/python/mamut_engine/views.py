@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_check, ResultFooting_crack, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -1212,6 +1212,24 @@ class ConcreteMember(_Checks[ResultConcrete_member]):
         return None if found is None else (found[0], found[1])
 
 
+class ConcreteStrap(_Checks[ResultConcrete_strap]):
+    """Sección de hormigón armado comparada a lo largo de una viga de enlace y sus dos zapatas.
+
+    En cada punto, position va de 0, el extremo exterior de la primera zapata, a 1, el de la
+    segunda. Lo que el diseño no pidió es None."""
+
+    __slots__ = ()
+
+    @property
+    def strap(self) -> str:
+        return self.data["strap"]
+
+    @property
+    def unstable(self) -> list[str]:
+        """Casos en que una zapata se levanta o vuelca, que no se comparan."""
+        return self.data.get("unstable", [])
+
+
 class ConcreteStrip(_Checks[ResultConcrete_strip]):
     """Sección de hormigón armado comparada con todos los cortes de una banda.
 
@@ -1580,7 +1598,10 @@ class FootingBending:
     """Momento por metro que más pide a las barras de una dirección y una cara.
 
     Es el mayor en las caras de la columna, o el de donde se compara el cortante, con la tracción
-    por metro de sus bielas (tension). resisted y utilization: None sin sección."""
+    por metro de sus bielas (tension). resisted y utilization: None sin sección.
+
+    En una zapata combinada, node es la columna cuya franja lo toma, en la dirección corta, y at
+    su lugar desde el primer nudo, a lo largo de la fila."""
 
     direction: Literal["along", "across"]
     face: Literal["bottom", "top"]
@@ -1589,18 +1610,22 @@ class FootingBending:
     resisted: float | None = None
     utilization: float | None = None
     tension: float = 0.0
+    node: int | None = None
+    at: float | None = None
 
 
 @dataclass(frozen=True)
 class FootingShear:
     """Mayor cortante por metro de una dirección. resisted y utilization: None si la sección no
-    da resistencia."""
+    da resistencia. node y at: como en FootingBending."""
 
     direction: Literal["along", "across"]
     force: float
     source: str
     resisted: float | None = None
     utilization: float | None = None
+    node: int | None = None
+    at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1608,7 +1633,8 @@ class FootingPunching:
     """Cortante de una zapata alrededor de su columna, en el caso que más carga el perímetro.
 
     shear: positivo hacia arriba, sin la presión de dentro. moments: según los lados de la
-    zapata en el nudo, con la mano derecha. point: dónde está la mayor tensión desde el nudo."""
+    zapata en el nudo, con la mano derecha. point: dónde está la mayor tensión desde el nudo.
+    node: su columna, en una zapata combinada."""
 
     distance: float
     length: float
@@ -1619,17 +1645,22 @@ class FootingPunching:
     point: tuple[float, float]
     resisted: float
     utilization: float
+    node: int | None = None
 
 
 @dataclass(frozen=True)
 class FootingService:
-    """Mayor tensión, o ancho de fisura, en servicio, con el momento por metro que lo causa."""
+    """Mayor tensión, o ancho de fisura, en servicio, con el momento por metro que lo causa.
+
+    node y at: como en FootingBending."""
 
     value: float
     direction: Literal["along", "across"]
     face: Literal["bottom", "top"]
     moment: float
     source: str
+    node: int | None = None
+    at: float | None = None
 
 
 class Footing(_View[ResultFooting]):
@@ -1724,20 +1755,26 @@ class ConcreteFooting(_View[ResultConcrete_footing]):
     def _strength(self, value: float | None, unit: Quantity) -> float | None:
         return None if value is None else self._value(value, unit)
 
+    def _at(self, found: ResultFooting_bending | ResultFooting_shear | ResultFooting_stress
+            | ResultFooting_crack) -> float | None:
+        return self._strength(found.get("at"), "length")
+
     @property
     def bending(self) -> list[FootingBending]:
         """Una entrada por dirección y cara que necesita barras."""
         return [FootingBending(b["direction"], b["face"], self._value(b["moment"], "force"),
                                b["from"], self._strength(b.get("resisted"), "force"),
                                b.get("utilization"),
-                               self._value(b.get("tension", 0.0), "force_per_length"))
+                               self._value(b.get("tension", 0.0), "force_per_length"),
+                               b.get("node"), self._at(b))
                 for b in self.data["bending"]]
 
     @property
     def shear(self) -> list[FootingShear]:
         return [FootingShear(s["direction"], self._value(s["force"], "force_per_length"),
                              s["from"], self._strength(s.get("resisted"), "force_per_length"),
-                             s.get("utilization")) for s in self.data["shear"]]
+                             s.get("utilization"), s.get("node"), self._at(s))
+                for s in self.data["shear"]]
 
     @property
     def punching(self) -> list[FootingPunching]:
@@ -1748,13 +1785,14 @@ class ConcreteFooting(_View[ResultConcrete_footing]):
             (self._value(p["moments"][0], "moment"), self._value(p["moments"][1], "moment")),
             self._value(p["stress"], "stress"),
             (self._value(p["point"][0], "length"), self._value(p["point"][1], "length")),
-            self._value(p["resisted"], "stress"), p["utilization"])
+            self._value(p["resisted"], "stress"), p["utilization"], p.get("node"))
             for p in self.data.get("punching", [])]
 
     def _service(self, value: float,
                  at: ResultFooting_stress | ResultFooting_crack) -> FootingService:
         return FootingService(value, at["direction"], at["face"],
-                              self._value(at["moment"], "force"), at["from"])
+                              self._value(at["moment"], "force"), at["from"],
+                              at.get("node"), self._at(at))
 
     @property
     def concrete_stress(self) -> FootingService | None:

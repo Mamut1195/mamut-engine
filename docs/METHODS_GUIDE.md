@@ -785,7 +785,7 @@ Derivation and limits:
 
 `concrete_design`, beside `analyses`, compares those sections with the forces of the analysis. It
 is experimental. It has the `concretes`, `steels`, and `sections` of 7.4 and a list of `members`, of
-`walls`, `trusses`, `slabs`, `footings`, or several of them:
+`walls`, `trusses`, `slabs`, `footings`, `straps`, or several of them:
 
 ```toml
 [[concrete_design.members]]
@@ -1136,6 +1136,9 @@ worst case of each check:
   When a check may be worse between them, such as the bearing capacity or the shear of a lifted base, the
   engine searches there too. The search is not a bound; ENG-GEO-010 gives its measured error.
 - Footings do not change the stiffness of the supports. For that, use springs.
+- `more_nodes = [2]` puts more columns on the same footing. `[[foundations.straps]]`, with an `id` and
+  two `footings`, joins them with a rigid beam that centers the ground under each one, as for a column at
+  the edge of a lot.
 
 `footings` in `concrete_design` compares their concrete, and `concrete_footings` has the results:
 
@@ -1163,8 +1166,36 @@ worst case of each check:
 - `bands = [2.0, 1.2]` puts the bars of each direction in a width centered on the column, across them, and
   they take the whole moment of the footing. Without it they are spread over the whole width.
 
-[Example](../crates/engine-api/fixtures/input/valid/foundations.json). Derivation and limits:
-[ENG-GEO-010](../provenance/ENG-GEO-010.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
+With several columns, each of the others goes in `more_columns`, and the beam of a strap has its own table:
+
+```toml
+[[concrete_design.footings]]
+  footing = "row"
+  size = [0.4, 0.5]
+  strength = ["dead"]
+  bands = [2.4, 1.4]
+  more_columns = [{ node = 2, diameter = 0.5 }]
+
+[[concrete_design.straps]]
+  strap = "tie"
+  columns = [{ size = [0.4, 0.5] }, { size = [0.4, 0.5] }]
+  section = "strap"              # its local x goes along the strap, and z up
+  strength = ["dead"]
+  shear_distance = 0.8
+```
+
+- The columns must be in a row along one side. Along the row the footing is a beam, and `at` says where
+  each value is, from the first node. Across it, each column takes its own load in its width of `bands`,
+  and `node` says which one governs.
+- `concrete_straps` compares the beam as a member: `strength`, `plain` or the web, and service. Its
+  footings can also go in `footings`, without `punching`, because the beam carries part of the load.
+- With a spectrum the extremes of several columns have too many combinations, so the engine searches for
+  the worst one of each check. ENG-GEO-019 gives its measured error.
+
+Examples: [single footings](../crates/engine-api/fixtures/input/valid/foundations.json) and
+[a combined footing and a strap](../crates/engine-api/fixtures/input/valid/combined-foundations.json).
+Derivation and limits: [ENG-GEO-010](../provenance/ENG-GEO-010.md),
+[ENG-GEO-019](../provenance/ENG-GEO-019.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
 [ENG-GEO-008](../provenance/ENG-GEO-008.md), and [ENG-GEO-009](../provenance/ENG-GEO-009.md).
 
 ### 7.7. Layered profile and consolidation

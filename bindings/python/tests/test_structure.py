@@ -785,6 +785,26 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(found.footings[0].pressure.pressure, 650 / 5)
         self.assertAlmostEqual(found.concrete_footings[0].bending[0].moment, 120 * 1.05**2 / 2)
 
+    def test_combined_foundations(self):
+        """Una zapata con dos columnas y otras dos con viga de enlace, con espectro."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "combined-foundations.json").read_text()))
+        self.assertEqual([f.footing for f in found.footings], ["row", "edge", "inner"])
+        self.assertEqual([f.unstable for f in found.footings], [[], [], []])
+        row, edge = found.concrete_footings
+        faces = {(b.direction, b.face): b for b in row.bending}
+        # A lo largo de la fila hay una posición; en la otra dirección, una columna.
+        self.assertIsNotNone(faces["along", "top"].at)
+        self.assertIsNone(faces["along", "top"].node)
+        self.assertIn(faces["across", "bottom"].node, (1, 2))
+        self.assertEqual([p.node for p in row.punching], [1, 2])
+        self.assertIsNone(edge.bending[0].node)
+        strap, = found.concrete_straps
+        assert strap.strength and strap.plain
+        self.assertEqual((strap.strap, strap.section, strap.unstable), ("tie", "strap", []))
+        self.assertLess(strap.strength.utilization, 1.0)
+        self.assertEqual(strap.strength.source, "dead+quake")
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

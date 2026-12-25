@@ -53,7 +53,7 @@ mod stability;
 mod strap;
 
 pub use combined::{Bending, Column, Combined, Forces, Peak, Section, Side};
-pub use extremes::{largest_in_box, Extreme};
+pub use extremes::{largest_in_box, largest_in_wide_box, Extreme};
 use geometry::{clip_into, linear, pressed, Moments};
 pub use stability::{sliding, EdgeMoments, Friction, Sliding, SlidingInput, Uplift};
 pub use strap::{Strap, StrapFailure, StrapFooting};

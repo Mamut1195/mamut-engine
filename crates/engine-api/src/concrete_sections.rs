@@ -44,6 +44,9 @@ pub(crate) struct Options {
     /// Only with the footings of `foundations`; they need no section.
     #[serde(default)]
     pub footings: Vec<Object<crate::concrete_footings::Footing>>,
+    /// Only with the straps of `foundations`.
+    #[serde(default)]
+    pub straps: Vec<Object<crate::concrete_straps::Strap>>,
     /// Only with a structure.
     #[serde(default)]
     pub deflections: Vec<Object<crate::concrete_deflections::Beam>>,
@@ -1211,10 +1214,11 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     let o = &options.0;
     let apart = o.members.is_empty() && o.walls.is_empty() && o.deflections.is_empty();
-    let apart = apart && o.slabs.is_empty() && o.footings.is_empty();
+    let based = o.footings.is_empty() && o.straps.is_empty();
+    let apart = apart && o.slabs.is_empty() && based;
     if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
         return Err(invalid(
-            "`members`, `walls`, `slabs`, `footings`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `walls`, `slabs`, `footings`, `straps`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;

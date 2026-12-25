@@ -1218,6 +1218,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "concrete-trusses.json",
         "concrete-slabs.json",
         "foundations.json",
+        "combined-foundations.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

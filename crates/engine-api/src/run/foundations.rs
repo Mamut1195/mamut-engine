@@ -6,12 +6,13 @@ use super::concrete_members::forces::{number, results};
 use super::concrete_members::Worst;
 use super::*;
 use crate::concrete_sections::within;
-use crate::foundations::{Footing, Options, Settlement, Sliding as Base, Soil};
+use crate::foundations::{place, Footing, Options, Settlement, Sliding as Base, Soil};
 use crate::input::Object;
 use engine_core::math;
 use engine_geo::bearing::{self, Case};
 use engine_geo::footing::{
-    largest_in_box, sliding, Contact, Friction, Load, Plan, Point, Pressure, Sliding, SlidingInput,
+    largest_in_box, largest_in_wide_box, sliding, Contact, Friction, Load, Plan, Point, Pressure,
+    Sliding, SlidingInput, Strap, StrapFooting, Uplift,
 };
 use engine_geo::settlement::{self, Ground};
 use std::collections::btree_map::{BTreeMap, Entry};
@@ -19,11 +20,13 @@ use std::collections::btree_map::{BTreeMap, Entry};
 /// Horizontal forces under this part of the vertical one are what rounding leaves.
 const ROUNDING: f64 = 1e-9;
 
-/// What a column gives to its footing, and what the ground gives back.
-#[derive(Clone, Copy)]
+/// What the columns give to their footing, and what the ground gives back.
+#[derive(Clone)]
 pub(super) struct State<'a> {
     pub from: &'a str,
-    /// At the base and about the node.
+    /// At the base, each about its own node. With a strap, what it leaves to the footing.
+    pub columns: Vec<Load>,
+    /// All of them about the first node.
     pub column: Load,
     pub horizontal: [f64; 2],
     /// Weight with its factor, N.
@@ -32,6 +35,8 @@ pub(super) struct State<'a> {
     pub buoyancy: f64,
     /// `None` if the ground cannot balance the loads.
     pub contact: Option<Pressure>,
+    /// Both footings of its strap, with the loads of their columns.
+    pub pair: Option<[StrapFooting; 2]>,
 }
 
 impl State<'_> {
@@ -62,7 +67,7 @@ type Demand<'c> = dyn Fn(&State<'_>) -> Result<f64, EngineError> + 'c;
 pub(super) struct Check<'c> {
     value: Box<Demand<'c>>,
     /// Its largest value is at the extremes while the whole base touches the ground, because
-    /// the pressure is linear then.
+    /// the pressure is linear then. With several columns, it is itself linear, or a quotient.
     linear: bool,
 }
 
@@ -75,104 +80,323 @@ impl<'c> Check<'c> {
     }
 }
 
-/// Every state of a footing in some cases. The extremes of a spectrum do not act together, so
-/// each combination of those of the five forces is one. Some checks are worse between them:
-/// each of `checks` adds the state where the search finds it largest, if it is not one of those.
-pub(super) fn states<'a>(
-    document: &Value,
-    options: &Options,
-    footing: &Footing,
-    plan: &Plan,
-    names: &'a [String],
-    checks: &[Check<'_>],
-) -> Result<Vec<State<'a>>, Failure> {
-    let mut states = Vec::new();
-    for from in names {
-        let weight = footing.weight * options.weight_factor(from);
-        let own = weight - footing.water_pressure * plan.area();
-        let mut ends = Vec::with_capacity(2);
-        for (case, _) in results(document, from)? {
+/// A footing with the places of its columns.
+struct Seat<'e> {
+    footing: &'e Footing,
+    plan: Plan,
+    axes: [[f64; 3]; 3],
+    /// Nodes of the columns from the first one, in the axes of the footing.
+    spots: Vec<Point>,
+}
+
+/// Forces that a column gives: the vertical one, `Fx`, `Fy`, `Mx`, and `My`.
+const FORCES: usize = 5;
+
+impl<'e> Seat<'e> {
+    fn new(e: &input::Execution, footing: &'e Footing) -> Result<Self, EngineError> {
+        Ok(Self {
+            footing,
+            plan: footing.plan()?,
+            axes: footing.axes()?,
+            spots: footing.spots(e)?,
+        })
+    }
+
+    /// Weight with its factor less the pressure of the water, N.
+    fn own(&self, options: &Options, from: &str) -> f64 {
+        self.footing.weight * options.weight_factor(from)
+            - self.footing.water_pressure * self.plan.area()
+    }
+
+    /// Forces of its columns in the axes of the model. That on the ground comes first: the
+    /// vertical force of the first column has what the footing itself adds.
+    fn read(&self, case: &Value, from: &str, own: f64) -> Result<Vec<f64>, EngineError> {
+        let mut forces = Vec::with_capacity(FORCES * self.spots.len());
+        for (k, id) in self.footing.nodes().enumerate() {
             let mut nodes = case["nodes"].as_array().into_iter().flatten();
-            let node = nodes.find(|n| n["id"] == footing.node).ok_or_else(|| {
-                let text = format!("{from} has no reaction of node {}.", footing.node);
+            let node = nodes.find(|n| n["id"] == id).ok_or_else(|| {
+                let text = format!("{from} has no reaction of node {id}.");
                 EngineError::new("ENG-E-0012", text)
             })?;
             let reaction = |i: usize| number(&node["reactions"][i]);
-            // The footing takes the opposite of the reactions. The search wants the vertical
-            // force on the ground first.
+            // The footing takes the opposite of the reactions.
             let [fx, fy, mx, my] = [0, 1, 3, 4].map(|i| 0.0 - reaction(i));
-            ends.push([reaction(2) + own, fx, fy, mx, my]);
+            let own = if k == 0 { own } else { 0.0 };
+            forces.extend([reaction(2) + own, fx, fy, mx, my]);
         }
-        let at = |forces| state(footing, plan, from, weight, forces);
-        let [one, other] = ends.as_slice() else {
-            for forces in ends {
-                states.push(at(forces)?);
-            }
-            continue;
-        };
-        let first = states.len();
-        for v in 0..32 {
-            states.push(at(std::array::from_fn(|k| ends[v >> k & 1][k]))?);
-        }
-        let whole = |s: &State<'_>| s.contact.is_some_and(|p| p.contact_fraction >= 1.0);
-        let linear = states[first..].iter().all(whole);
-        let min = std::array::from_fn(|k| one[k].min(other[k]));
-        let max = std::array::from_fn(|k| one[k].max(other[k]));
-        // Every search starts from the same points, and the contact takes most of the time.
-        let mut known = BTreeMap::new();
-        for check in checks.iter().filter(|c| !(linear && c.linear)) {
-            let found = largest_in_box(min, max, |forces| {
-                let state = match known.entry(forces.map(f64::to_bits)) {
-                    Entry::Occupied(entry) => *entry.into_mut(),
-                    Entry::Vacant(entry) => *entry.insert(at(forces)?),
-                };
-                (check.value)(&state)
-            })?;
-            if found.value > found.at_vertices {
-                states.push(at(found.at)?);
-            }
-        }
+        Ok(forces)
     }
-    Ok(states)
+
+    /// Each column at the base about its node, in the axes of the footing, and all their
+    /// horizontal force.
+    fn columns(&self, own: f64, forces: &[f64]) -> (Vec<Load>, [f64; 2]) {
+        let turn = |v: [f64; 2]| [0, 1].map(|i| self.axes[i][0] * v[0] + self.axes[i][1] * v[1]);
+        let t = self.footing.thickness;
+        let mut horizontal = [0.0; 2];
+        let mut columns = Vec::with_capacity(self.spots.len());
+        for (k, f) in forces.chunks_exact(FORCES).enumerate() {
+            let n = if k == 0 { f[0] - own } else { f[0] };
+            let push = turn([f[1], f[2]]);
+            let [mx, my] = turn([f[3], f[4]]);
+            horizontal = [horizontal[0] + push[0], horizontal[1] + push[1]];
+            columns.push(load(n, mx - t * push[1], my + t * push[0], [0.0; 2]));
+        }
+        (columns, horizontal)
+    }
+
+    /// What a strap sees, in the axes of the model.
+    fn strapped(
+        &self,
+        e: &input::Execution,
+        own: f64,
+        f: &[f64],
+    ) -> Result<StrapFooting, EngineError> {
+        let [x, y, _] = place(e, self.footing.node)?;
+        let t = self.footing.thickness;
+        let column = load(f[0] - own, f[3] - t * f[2], f[4] + t * f[1], [x, y]);
+        let weight = own / self.plan.area();
+        self.footing.strapped(e, column, [0.0; 2], weight)
+    }
 }
 
-/// `forces` are the vertical one on the ground, and `Fx, Fy, Mx, My` of the column in the axes
-/// of the model.
-fn state<'a>(
-    footing: &Footing,
-    plan: &Plan,
-    from: &'a str,
-    weight: f64,
-    forces: [f64; 5],
-) -> Result<State<'a>, EngineError> {
-    let axes = footing.axes()?;
-    let buoyancy = footing.water_pressure * plan.area();
-    let own = weight - buoyancy;
-    let [normal, fx, fy, mx, my] = forces;
-    let turn = |v: [f64; 2]| [0, 1].map(|i| axes[i][0] * v[0] + axes[i][1] * v[1]);
-    let horizontal = turn([fx, fy]);
-    let [mx, my] = turn([mx, my]);
-    let t = footing.thickness;
-    let column = load(
-        normal - own,
-        mx - t * horizontal[1],
-        my + t * horizontal[0],
-        [0.0; 2],
-    );
-    let [x, y] = footing.offset;
-    let whole = load(normal, column.mx - y * own, column.my + x * own, [0.0; 2]);
-    let contact = match plan.contact(whole)? {
-        Contact::Pressed(pressure) => Some(pressure),
-        Contact::NoEquilibrium(_) => None,
-    };
-    Ok(State {
-        from,
-        column,
-        horizontal,
-        weight,
-        buoyancy,
-        contact,
-    })
+/// A footing ready to take the reactions, with the one at the other end of its strap.
+pub(super) struct Site<'e> {
+    e: &'e input::Execution,
+    options: &'e Options,
+    /// Both footings of a strap, in its order, or the footing alone.
+    seats: Vec<Seat<'e>>,
+    /// Which of them is this one.
+    index: usize,
+}
+
+impl<'e> Site<'e> {
+    pub fn new(
+        e: &'e input::Execution,
+        options: &'e Options,
+        footing: &'e Footing,
+    ) -> Result<Self, EngineError> {
+        let (all, index) = match options.strap_of(&footing.id) {
+            Some(strap) => {
+                let index = usize::from(strap.footings[0] != footing.id);
+                (options.pair(strap)?.to_vec(), index)
+            }
+            None => (vec![footing], 0),
+        };
+        let seats = all.into_iter().map(|footing| Seat::new(e, footing));
+        Ok(Self {
+            e,
+            options,
+            seats: seats.collect::<Result<_, _>>()?,
+            index,
+        })
+    }
+
+    pub fn footing(&self) -> &'e Footing {
+        self.seats[self.index].footing
+    }
+
+    pub fn plan(&self) -> &Plan {
+        &self.seats[self.index].plan
+    }
+
+    pub fn spots(&self) -> &[Point] {
+        &self.seats[self.index].spots
+    }
+
+    /// Whether the forces of several columns load it.
+    pub fn is_wide(&self) -> bool {
+        self.seats.len() > 1 || self.spots().len() > 1
+    }
+
+    /// Every state of the footing in some cases. The extremes of a spectrum do not act
+    /// together. With one column, each combination of those of its five forces is a state; some
+    /// checks are worse between them, and each of `checks` adds the state where the search finds
+    /// it largest, if it is not one of those. With several columns the combinations are too many:
+    /// the states are those where some check is largest.
+    pub fn states<'a>(
+        &self,
+        document: &Value,
+        names: &'a [String],
+        checks: &[Check<'_>],
+    ) -> Result<Vec<State<'a>>, Failure> {
+        let mut states = Vec::new();
+        for from in names {
+            let own = self.seats.iter().map(|seat| seat.own(self.options, from));
+            let own: Vec<f64> = own.collect();
+            let mut ends = Vec::with_capacity(2);
+            for (case, _) in results(document, from)? {
+                let mut forces = Vec::new();
+                for (seat, own) in self.seats.iter().zip(&own) {
+                    let place = within(format!("In footing {}", seat.footing.id));
+                    forces.extend(seat.read(case, from, *own).map_err(place)?);
+                }
+                ends.push(forces);
+            }
+            let at = |forces: &[f64]| self.state(from, &own, forces);
+            let [one, other] = ends.as_slice() else {
+                for forces in ends {
+                    states.push(at(&forces)?);
+                }
+                continue;
+            };
+            let pairs = || one.iter().zip(other);
+            let min: Vec<f64> = pairs().map(|(a, b)| a.min(*b)).collect();
+            let max: Vec<f64> = pairs().map(|(a, b)| a.max(*b)).collect();
+            // Every search starts from the same points, and the contact takes most of the time.
+            let mut known = BTreeMap::new();
+            let mut look = |check: &Check<'_>, forces: &[f64]| {
+                let key: Vec<u64> = forces.iter().map(|f| f.to_bits()).collect();
+                let state = match known.entry(key) {
+                    Entry::Occupied(entry) => &*entry.into_mut(),
+                    Entry::Vacant(entry) => &*entry.insert(at(forces)?),
+                };
+                (check.value)(state)
+            };
+            let whole = |s: &State<'_>| s.contact.is_some_and(|p| p.contact_fraction >= 1.0);
+            let (Ok(low), Ok(high)) = (
+                <[f64; FORCES]>::try_from(min.as_slice()),
+                <[f64; FORCES]>::try_from(max.as_slice()),
+            ) else {
+                let corners = self.pressures(-1.0);
+                let mut linear = true;
+                let mut places = Vec::new();
+                for corner in &corners {
+                    let look = |f: &[f64]| look(corner, f);
+                    let (least, place) = largest_in_wide_box(&min, &max, true, &[], look)?;
+                    let state = at(&place)?;
+                    linear &= least < 0.0 && whole(&state);
+                    states.push(state);
+                    places.push(place);
+                }
+                for check in checks {
+                    let vertices = linear && check.linear;
+                    let look = |f: &[f64]| look(check, f);
+                    let (_, place) = largest_in_wide_box(&min, &max, vertices, &places, look)?;
+                    states.push(at(&place)?);
+                    places.push(place);
+                }
+                continue;
+            };
+            let first = states.len();
+            for v in 0..1usize << FORCES {
+                let vertex: Vec<f64> = (0..FORCES).map(|k| ends[v >> k & 1][k]).collect();
+                states.push(at(&vertex)?);
+            }
+            let linear = states[first..].iter().all(whole);
+            for check in checks.iter().filter(|c| !(linear && c.linear)) {
+                let found = largest_in_box(low, high, |forces| look(check, &forces))?;
+                if found.value > found.at_vertices {
+                    states.push(at(&found.at)?);
+                }
+            }
+        }
+        Ok(states)
+    }
+
+    /// The pressure at each corner of the plan, with a sign.
+    fn pressures(&self, sign: f64) -> Vec<Check<'_>> {
+        let corners = self.plan().vertices().iter();
+        let check = |&[x, y]: &Point| {
+            Check::new(true, move |state| {
+                Ok(state.contact.map_or(f64::INFINITY, |p| {
+                    sign * (p.plane.a + p.plane.b * x + p.plane.c * y)
+                }))
+            })
+        };
+        corners.map(check).collect()
+    }
+
+    /// `forces` are those of [`Seat::read`] for each footing.
+    fn state<'a>(
+        &self,
+        from: &'a str,
+        own: &[f64],
+        forces: &[f64],
+    ) -> Result<State<'a>, EngineError> {
+        let seat = &self.seats[self.index];
+        let first: usize = self.seats[..self.index]
+            .iter()
+            .map(|s| FORCES * s.spots.len())
+            .sum();
+        let forces_own = &forces[first..first + FORCES * seat.spots.len()];
+        let own_weight = own[self.index];
+        let (mut columns, horizontal) = seat.columns(own_weight, forces_own);
+        let mut normal: f64 = forces_own.iter().step_by(FORCES).sum();
+        let mut pair = None;
+        let mut hangs = false;
+        if let [one, other] = self.seats.as_slice() {
+            let (f, g) = forces.split_at(FORCES);
+            let both = [
+                one.strapped(self.e, own[0], f)?,
+                other.strapped(self.e, own[1], g)?,
+            ];
+            match Strap::new(&both)? {
+                Ok(strap) => {
+                    let up = strap.reactions()[self.index];
+                    columns = vec![self.left(&both, columns[0], up)];
+                    normal = up + own_weight;
+                }
+                Err(_) => hangs = true,
+            }
+            pair = Some(both);
+        }
+        let column = match (columns.as_slice(), seat.spots.as_slice()) {
+            ([column], _) => *column,
+            (all, spots) => {
+                all.iter()
+                    .zip(spots)
+                    .fold(load(0.0, 0.0, 0.0, [0.0; 2]), |sum, (c, [x, y])| {
+                        load(
+                            sum.n + c.n,
+                            sum.mx + c.mx - c.n * y,
+                            sum.my + c.my + c.n * x,
+                            [0.0; 2],
+                        )
+                    })
+            }
+        };
+        let [x, y] = seat.footing.offset;
+        let whole = load(
+            normal,
+            column.mx - y * own_weight,
+            column.my + x * own_weight,
+            [0.0; 2],
+        );
+        let contact = match seat.plan.contact(whole)? {
+            Contact::Pressed(pressure) if !hangs => Some(pressure),
+            _ => None,
+        };
+        Ok(State {
+            from,
+            columns,
+            column,
+            horizontal,
+            weight: seat.footing.weight * self.options.weight_factor(from),
+            buoyancy: seat.footing.water_pressure * seat.plan.area(),
+            contact,
+            pair,
+        })
+    }
+
+    /// What a strap leaves to the footing, about its node: `up` at its center, and the moment
+    /// of its column across the strap.
+    fn left(&self, both: &[StrapFooting; 2], column: Load, up: f64) -> Load {
+        let seat = &self.seats[self.index];
+        let [from, to] = [0, 1].map(|i| both[i].plan.centroid());
+        let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+        let length = math::hypot(dx, dy);
+        // Across the strap, in the axes of the footing.
+        let across = [0, 1].map(|i| (seat.axes[i][1] * dx - seat.axes[i][0] * dy) / length);
+        let [x, y] = seat.footing.offset;
+        let arm = -(x * across[0] + y * across[1]);
+        let turn = column.n * arm + column.my * across[0] - column.mx * across[1];
+        load(
+            up,
+            -turn * across[1] - up * y,
+            turn * across[0] + up * x,
+            [0.0; 2],
+        )
+    }
 }
 
 /// Compares a demand with what resists it, unless there is none. False if nothing does.
@@ -199,8 +423,12 @@ pub(super) fn execute(
         cancel.check()?;
         let mut record = json!({"footing": footing.id});
         if !footing.strength.is_empty() {
-            let plan = footing.plan()?;
-            stability(&mut record, options, footing, &plan, document)?;
+            stability(
+                &mut record,
+                options,
+                &Site::new(e, options, footing)?,
+                document,
+            )?;
         }
         found.push(record);
     }
@@ -214,10 +442,10 @@ pub(super) fn execute(
 fn stability(
     record: &mut Value,
     options: &Options,
-    footing: &Footing,
-    plan: &Plan,
+    site: &Site<'_>,
     document: &Value,
 ) -> Result<(), Failure> {
+    let (footing, plan) = (site.footing(), site.plan());
     let factors = options.factors();
     let soil = footing.soil(options)?;
     let (mut pressed, mut lifted, mut tipped, mut slid, mut raised) =
@@ -227,10 +455,36 @@ fn stability(
         None => vec![],
     };
     let base = soil.and_then(|s| s.sliding.as_ref()).map(|s| &s.0);
-    // The extremes of a spectrum are enough for the rest, which ENG-GEO-015 proves.
+    // With one column, the extremes of a spectrum are enough for the rest, which ENG-GEO-015
+    // proves.
     let mut checks = Vec::new();
-    if let Some(base) = base.filter(|b| b.adhesion > 0.0) {
+    if site.is_wide() {
+        checks = site.pressures(1.0);
+        checks.push(Check::new(false, |state| {
+            Ok(state.contact.map_or(f64::INFINITY, |p| -p.contact_fraction))
+        }));
+        for edge in 0..plan.vertices().len() {
+            checks.push(Check::new(true, move |state| {
+                let edge = &plan.overturning(&actions(state, site))?[edge];
+                Ok(share(edge.overturning, edge.resisting))
+            }));
+        }
         checks.push(Check::new(true, move |state| {
+            let uplift = uplift(state, footing, plan)?;
+            Ok(share(uplift.demand, uplift.resistance))
+        }));
+    }
+    if let (Some(base), true) = (base, site.is_wide()) {
+        // Where the push is largest toward each quarter leads to where it is worst.
+        for [x, y] in [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]] {
+            checks.push(Check::new(true, move |state| {
+                let [along, across] = state.horizontal;
+                Ok(x * along + y * across - base.friction * state.normal())
+            }));
+        }
+    }
+    if let Some(base) = base.filter(|b| b.adhesion > 0.0 || site.is_wide()) {
+        checks.push(Check::new(!site.is_wide(), move |state| {
             let result = slide(footing, base, state)?;
             Ok(share(result.demand, result.resistance))
         }));
@@ -250,12 +504,11 @@ fn stability(
             }));
         }
     }
-    let states = states(document, options, footing, plan, &footing.strength, &checks)?;
+    let states = site.states(document, &footing.strength, &checks)?;
     let mut capacities: Vec<Worst> = methods.iter().map(|_| Worst::default()).collect();
     let mut unstable: Vec<&str> = Vec::new();
     for state in &states {
         let from = state.from;
-        let center = footing.offset;
         let mut stands = state.contact.is_some();
         if let Some(p) = &state.contact {
             pressed.add(p.max, || {
@@ -270,20 +523,11 @@ fn stability(
                 || json!({"from": from, "fraction": p.contact_fraction}),
             );
         }
-        // What a code factors apart goes apart.
-        let actions = [
-            load(state.weight, 0.0, 0.0, center),
-            load(-state.buoyancy, 0.0, 0.0, center),
-            load(state.column.n, 0.0, 0.0, [0.0; 2]),
-            load(0.0, state.column.mx, state.column.my, [0.0; 2]),
-        ];
-        for edge in plan.overturning(&actions)? {
+        for edge in plan.overturning(&actions(state, site))? {
             let resisted = factors.overturning * edge.resisting;
             stands &= compare(&mut tipped, from, edge.overturning, resisted);
         }
-        let holds = state.weight + state.column.n.max(0.0);
-        let pull = (-state.column.n).max(0.0);
-        let uplift = plan.uplift(holds, footing.water_pressure, pull)?;
+        let uplift = uplift(state, footing, plan)?;
         stands &= compare(
             &mut raised,
             from,
@@ -334,6 +578,26 @@ fn stability(
         record["unstable"] = json!(unstable);
     }
     Ok(())
+}
+
+/// What acts on the footing. What a code factors apart goes apart.
+fn actions(state: &State<'_>, site: &Site<'_>) -> Vec<Load> {
+    let center = site.footing().offset;
+    let mut actions = vec![
+        load(state.weight, 0.0, 0.0, center),
+        load(-state.buoyancy, 0.0, 0.0, center),
+    ];
+    for (column, spot) in state.columns.iter().zip(site.spots()) {
+        actions.push(load(column.n, 0.0, 0.0, *spot));
+        actions.push(load(0.0, column.mx, column.my, [0.0; 2]));
+    }
+    actions
+}
+
+fn uplift(state: &State<'_>, footing: &Footing, plan: &Plan) -> Result<Uplift, EngineError> {
+    let holds = state.weight + state.column.n.max(0.0);
+    let pull = (-state.column.n).max(0.0);
+    plan.uplift(holds, footing.water_pressure, pull)
 }
 
 /// A demand over what resists it, infinite if nothing does.
@@ -424,9 +688,9 @@ fn settle(
     for from in &settlement.service {
         let mut loaded = Vec::with_capacity(count);
         for Object(footing) in &options.footings {
-            let plan = footing.plan()?;
+            let site = Site::new(e, options, footing)?;
             let one = std::slice::from_ref(from);
-            let states = states(document, options, footing, &plan, one, &[])?;
+            let states = site.states(document, one, &[])?;
             let [state] = states.as_slice() else {
                 let text = format!(
                     "foundations: settlement needs forces that act together, and those of {from} do not."
@@ -442,7 +706,7 @@ fn settle(
                 y,
                 width_x,
                 width_y,
-                pressure: (state.normal() / plan.area() - before).max(0.0),
+                pressure: (state.normal() / site.plan().area() - before).max(0.0),
             });
         }
         let first = options.footings[0].0.overburden;

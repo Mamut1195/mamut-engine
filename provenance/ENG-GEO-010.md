@@ -54,7 +54,7 @@ En el punzonamiento se equilibra la parte de dentro del perímetro: por él pasa
 
 ## 6. Límites
 
-- Zapatas rígidas, rectangulares y con una sola columna. Faltan las combinadas, las corridas y las vigas de amarre.
+- Zapatas rígidas y rectangulares. Las de varias columnas y las vigas de enlace están en ENG-GEO-019.
 - El momento se reparte por igual en el ancho de las barras, entero o en su franja.
 - Capacidad de un solo suelo, sin estratos.
 - Con espectro y la base despegada, la búsqueda entre los extremos puede perder un pico estrecho.

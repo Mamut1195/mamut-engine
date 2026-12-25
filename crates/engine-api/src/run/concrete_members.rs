@@ -11,6 +11,7 @@ mod footings;
 pub(super) mod forces;
 mod slabs;
 mod slenderness;
+mod straps;
 mod trusses;
 mod walls;
 
@@ -109,6 +110,7 @@ pub(super) fn execute(
     let carried = trusses::execute(e, options, cancel, document, &mut strips, &mut unchecked)?;
     let flat = slabs::execute(e, options, cancel, document, &mut unchecked)?;
     let based = footings::execute(e, options, cancel, document, &mut unchecked)?;
+    let tied = straps::execute(e, options, cancel, document, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
     let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
     document["concrete_sections"] = json!(sections);
@@ -127,6 +129,9 @@ pub(super) fn execute(
     }
     if !options.footings.is_empty() {
         document["concrete_footings"] = json!(based);
+    }
+    if !options.straps.is_empty() {
+        document["concrete_straps"] = json!(tied);
     }
     if !options.deflections.is_empty() {
         document["concrete_deflections"] = json!(moved);

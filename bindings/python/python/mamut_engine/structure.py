@@ -550,15 +550,16 @@ class Structure:
         design es el concrete_design del esquema engine-input/1, en SI: materiales, secciones y
         las barras que las llevan, con los casos y combinaciones que las cargan. Reemplaza al
         anterior. Results.concrete_members da el peor punto de cada barra;
-        concrete_walls, concrete_strips, concrete_trusses, concrete_slabs y concrete_footings, el
-        de muros, bandas, celosías, losas y zapatas. modal y buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
+        concrete_walls, concrete_strips, concrete_trusses, concrete_slabs, concrete_footings y
+        concrete_straps, el de muros, bandas, celosías, losas, zapatas y vigas de enlace. modal y
+        buckling no dan fuerzas y lo omiten. Requiere allow_experimental."""
         self._concrete_design = deepcopy(cast("dict[str, Any]", design))
 
     def foundations(self, foundations: InputFoundations) -> None:
         """Compara zapatas rígidas bajo apoyos con su suelo en los análisis que siguen.
 
-        foundations es el del esquema engine-input/1, en SI: zapatas, suelos, factores y capas
-        para el asiento. Reemplaza al anterior. Results.footings da el peor caso de cada
+        foundations es el del esquema engine-input/1, en SI: zapatas, con una columna o
+        varias, vigas de enlace, suelos, factores y capas para el asiento. Reemplaza al anterior. Results.footings da el peor caso de cada
         comprobación; footings en concrete_design les da las barras. modal y buckling no dan
         reacciones y lo omiten. Requiere allow_experimental."""
         self._foundations = deepcopy(cast("dict[str, Any]", foundations))

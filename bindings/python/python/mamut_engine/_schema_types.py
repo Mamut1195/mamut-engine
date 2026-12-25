@@ -878,6 +878,7 @@ class InputConcrete_design(TypedDict, total=False):
     trusses: list[InputTruss_design]
     slabs: list[InputSlab_design]
     footings: list[InputFooting_design]
+    straps: list[InputStrap_design]
     deflections: list[InputBeam_deflection]
     capacity_shears: list[InputCapacity_shear]
     joints: list[InputConcrete_joint]
@@ -1141,8 +1142,10 @@ class InputFoundation_footing(InputFoundation_footingRequired, total=False):
     horizontal ones over thickness. weight, N, is that of the footing and of what lies on it,
     water_pressure, Pa, acts up under the base, and passive, N, is the horizontal force of the
     ground in front. depth is that of the base below the ground surface, and overburden, Pa, the
-    effective stress of the ground there before building. strength names the cases and
+    effective stress of the ground there before building. more_nodes has the other supports of a
+    combined footing, at the level of node, which stays rigid. strength names the cases and
     combinations compared with the ground, and soil what it resists."""
+    more_nodes: list[InputId]
     along: list[float]
     offset: list[float]
     weight: float
@@ -1236,6 +1239,10 @@ class InputFoundation_layer(InputFoundation_layerRequired, total=False):
     with preconsolidation, Pa, or overconsolidation_ratio."""
     consolidation: InputFoundation_consolidation
 
+class InputFoundation_strap(TypedDict):
+    id: str
+    footings: list[str]
+
 InputFoundation_weight_factor = TypedDict("InputFoundation_weight_factor", {
     "from": "str",
     "factor": "float",
@@ -1258,14 +1265,48 @@ class InputFoundations(InputFoundationsRequired, total=False):
     """Experimental. Rigid footings compared with their ground, with the reactions of the analysis;
     footings of the results have the worst case of each check. weight_factors multiplies the
     weight of the footings in a case or combination, and resistance_factors what the ground
-    resists; each is 1 unless given. settlement takes the mean pressure of every footing above its
-    overburden, in cases whose forces act together, to the layers from the base down: the bases
-    are at the same level, and their sides parallel to X and Y. Footings do not change the
+    resists; each is 1 unless given. straps joins two footings of one column each, from center to
+    center, with a rigid beam without weight or ground under it: it takes the moments along it,
+    and leaves each footing with a centered resultant in that direction. With several columns, or
+    a strap, each extreme force of a spectrum can come with any other of the same or another
+    column, which is on the safe side. settlement takes the mean pressure of every footing above
+    its overburden, in cases whose forces act together, to the layers from the base down: the
+    bases are at the same level, and their sides parallel to X and Y. Footings do not change the
     stiffness of the supports. The engine knows no code."""
+    straps: list[InputFoundation_strap]
     soils: list[InputFoundation_soil]
     weight_factors: list[InputFoundation_weight_factor]
     resistance_factors: InputFoundation_resistance_factors
     settlement: InputFoundation_settlement
+
+class InputStrap_column(TypedDict, total=False):
+    size: list[float]
+    diameter: float
+
+class InputStrap_designRequired(TypedDict):
+    strap: str
+    columns: list[InputStrap_column]
+    section: str
+
+class InputStrap_design(InputStrap_designRequired, total=False):
+    """Concrete of a strap of foundations, SI. columns has those of its two footings, in their order:
+    size, with the sides along those of the footing, or diameter. section has the bars, with z up;
+    its moment about y stretches the top when it is positive. The moment is compared outside the
+    columns, their faces included, and the shear at shear_distance or more from them; over a
+    footing they are those of strap and footing together. shear_tension adds to the bars, where
+    the shear is compared, the tension of its struts."""
+    strength: list[str]
+    service: list[str]
+    shear_distance: float
+    shear_tension: bool
+
+class InputFooting_columnRequired(TypedDict):
+    node: InputId
+
+class InputFooting_column(InputFooting_columnRequired, total=False):
+    size: list[float]
+    diameter: float
+    punching: InputSlab_punching
 
 class InputFooting_designRequired(TypedDict):
     footing: str
@@ -1281,8 +1322,10 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     the bars along each side, with the thickness along z and the top face on the +z side; with
     options, it takes the least bars that resist. service names the cases for stresses and cracks.
     The perimeters of punching close around the column and the edges only cut them; the pressure
-    inside is taken off, and one that goes beyond every side does not punch. overhang and
-    opening_distance are only for slabs."""
+    inside is taken off, and one that goes beyond every side does not punch. more_columns has the
+    columns over the more_nodes of a combined footing, which are in a row along one side: along
+    the row it is a beam with all of them, and across it each column takes its load to the ground
+    in its own width of bands, which it needs. overhang and opening_distance are only for slabs."""
     size: list[float]
     diameter: float
     service: list[str]
@@ -1291,6 +1334,7 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     shear_tension: bool
     bands: list[float]
     punching: InputSlab_punching
+    more_columns: list[InputFooting_column]
 
 class InputSlab_designRequired(TypedDict):
     id: str
@@ -2227,6 +2271,25 @@ class ResultStrip(TypedDict):
     id: str
     stations: list[ResultStation]
 
+class ResultConcrete_strapRequired(TypedDict):
+    strap: str
+    section: str
+
+class ResultConcrete_strap(ResultConcrete_strapRequired, total=False):
+    """A section of concrete_design compared along a strap, as in concrete_member. position goes from
+    0, at the outer end of the first footing, to 1, at that of the second. unstable names the
+    cases where a footing lifts or tips, which are not compared."""
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    crack_width: ResultMember_crack
+    plain: ResultMember_shear
+    chosen: ResultChosen_options
+    unstable: list[str]
+
 class ResultConcrete_stripRequired(TypedDict):
     strip: str
     section: str
@@ -2436,7 +2499,10 @@ ResultFooting_bendingRequired = TypedDict("ResultFooting_bendingRequired", {
 class ResultFooting_bending(ResultFooting_bendingRequired, total=False):
     """Moment, N·m/m, that asks most of the bars of a direction and face: the largest one at the
     faces of the column, or the one where the shear is compared, with the tension, N/m, of its
-    struts."""
+    struts. In a combined footing, node is the column whose band takes it, across the row, and at
+    the place from the first node, m, along it."""
+    node: ResultId
+    at: float
     tension: float
     resisted: float
     utilization: float
@@ -2448,11 +2514,14 @@ ResultFooting_shearRequired = TypedDict("ResultFooting_shearRequired", {
 })
 
 class ResultFooting_shear(ResultFooting_shearRequired, total=False):
-    """Largest shear, N/m."""
+    """Largest shear, N/m. In a combined footing, node is the column whose band takes it, across the
+    row, and at the place from the first node, m, along it."""
+    node: ResultId
+    at: float
     resisted: float
     utilization: float
 
-ResultFooting_punching = TypedDict("ResultFooting_punching", {
+ResultFooting_punchingRequired = TypedDict("ResultFooting_punchingRequired", {
     "distance": "float",
     "length": "float",
     "from": "str",
@@ -2464,7 +2533,14 @@ ResultFooting_punching = TypedDict("ResultFooting_punching", {
     "utilization": "float",
 })
 
-ResultFooting_stress = TypedDict("ResultFooting_stress", {
+class ResultFooting_punching(ResultFooting_punchingRequired, total=False):
+    """Shear stress, Pa, on a perimeter around the column, in the case that loads it most. shear, N,
+    is positive upward, and moments, N·m, act about the sides of the footing at the node, by the
+    right-hand rule; the pressure inside is already off. node is its column, in a combined
+    footing, and point is from it."""
+    node: ResultId
+
+ResultFooting_stressRequired = TypedDict("ResultFooting_stressRequired", {
     "stress": "float",
     "direction": "Literal['along', 'across']",
     "face": "Literal['bottom', 'top']",
@@ -2472,13 +2548,25 @@ ResultFooting_stress = TypedDict("ResultFooting_stress", {
     "moment": "float",
 })
 
-ResultFooting_crack = TypedDict("ResultFooting_crack", {
+class ResultFooting_stress(ResultFooting_stressRequired, total=False):
+    """Largest stress in service, Pa, with its moment, N·m/m. In a combined footing, node is the
+    column whose band takes it, across the row, and at the place from the first node, m, along it."""
+    node: ResultId
+    at: float
+
+ResultFooting_crackRequired = TypedDict("ResultFooting_crackRequired", {
     "width": "float",
     "direction": "Literal['along', 'across']",
     "face": "Literal['bottom', 'top']",
     "from": "str",
     "moment": "float",
 })
+
+class ResultFooting_crack(ResultFooting_crackRequired, total=False):
+    """Widest crack in service, m, with its moment, N·m/m. In a combined footing, node is the column
+    whose band takes it, across the row, and at the place from the first node, m, along it."""
+    node: ResultId
+    at: float
 
 class ResultSlab_options(TypedDict, total=False):
     along: ResultChosen_options
@@ -2625,6 +2713,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     concrete_slabs: list[ResultConcrete_slab]
     footings: list[ResultFooting]
     concrete_footings: list[ResultConcrete_footing]
+    concrete_straps: list[ResultConcrete_strap]
     concrete_deflections: list[ResultConcrete_deflection]
     concrete_capacity_shears: list[ResultConcrete_capacity_shear]
     concrete_joints: list[ResultConcrete_joint]

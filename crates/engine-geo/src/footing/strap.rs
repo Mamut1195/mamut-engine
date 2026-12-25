@@ -74,6 +74,7 @@ pub struct Strap {
     reactions: [Real; 2],
     pressures: [Pressure; 2],
     clear: [Real; 2],
+    columns: [Applied; 2],
     beam: Beam,
 }
 
@@ -166,6 +167,7 @@ impl Strap {
             reactions,
             pressures,
             clear,
+            columns: [loads[0], loads[1]],
             beam: Beam::new(origin, axis, ends, grounds.collect(), loads),
         }))
     }
@@ -190,6 +192,12 @@ impl Strap {
     /// Stretch with no footing under it, m.
     pub fn clear(&self) -> [Real; 2] {
         self.clear
+    }
+
+    /// First and last face of each column along the strap, m.
+    pub fn columns(&self) -> [[Real; 2]; 2] {
+        let [first, second] = &self.columns;
+        [first, second].map(|c| [c.at - c.half, c.at + c.half])
     }
 
     /// Position of a point of the plan along the strap, m.

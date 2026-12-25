@@ -7,12 +7,13 @@ use crate::concrete_members::{loads, named};
 use crate::concrete_sections::{unique, within};
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
+use engine_core::math;
 use engine_core::{Dim, Dof, EResult, EngineError};
 use engine_geo::bearing::{
     self, HansenGeneral, Method, Meyerhof, Reduction, SeismicCoefficients, Stiffness, Terzaghi,
     Vesic,
 };
-use engine_geo::footing::Plan;
+use engine_geo::footing::{self, Load, Plan, Point, StrapFooting};
 use engine_geo::settlement::{Compressibility, Elastic, Preconsolidation, SoilLayer};
 use engine_geo::{GeoResult, StressProfile, StressResult};
 use serde::Deserialize;
@@ -20,11 +21,15 @@ use serde::Deserialize;
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 /// Largest part of a unit vector that rounding leaves.
 const STRAIGHT: f64 = 1e-9;
+/// Largest difference of level between the nodes of a footing, m.
+const LEVEL: f64 = 1e-6;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Options {
     pub footings: Vec<Object<Footing>>,
+    #[serde(default)]
+    pub straps: Vec<Object<Strap>>,
     #[serde(default)]
     pub soils: Vec<Object<Soil>>,
     /// Factor of the weight of the footings in each case or combination; 1 for the others.
@@ -36,19 +41,32 @@ pub(crate) struct Options {
     pub settlement: Option<Object<Settlement>>,
 }
 
-/// Rectangular footing under a support. The node is at the top of the footing.
+/// Rigid beam from the center of a footing to that of another, with no ground under it. It
+/// takes the moment of the columns that are off center.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Strap {
+    #[serde(deserialize_with = "nonempty")]
+    pub id: String,
+    pub footings: [String; 2],
+}
+
+/// Rectangular footing under one support or several. The nodes are at the top of the footing.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Footing {
     #[serde(deserialize_with = "nonempty")]
     pub id: String,
     pub node: u32,
+    /// The other supports of a combined footing.
+    #[serde(default)]
+    pub more_nodes: Vec<u32>,
     /// Sides along `along` and normal to it, m.
     pub size: [f64; 2],
     pub thickness: f64,
     #[serde(default = "first")]
     along: [f64; 3],
-    /// Center of the footing from the node, in the directions of its sides, m.
+    /// Center of the footing from `node`, in the directions of its sides, m.
     #[serde(default)]
     pub offset: [f64; 2],
     /// Of the footing and what lies on it, N.
@@ -247,6 +265,13 @@ impl StressProfile for Profile<'_> {
     }
 }
 
+/// Global coordinates of a node.
+pub(crate) fn place(e: &Execution, id: u32) -> EResult<[f64; 3]> {
+    let node = e.model.nodes.iter().find(|n| n.id.0 == id);
+    let node = node.ok_or_else(|| missing(format!("node {id} is missing.")))?;
+    Ok(node.coordinates)
+}
+
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0010", message)
 }
@@ -435,13 +460,51 @@ impl Footing {
         })
     }
 
+    pub fn nodes(&self) -> impl Iterator<Item = u32> + '_ {
+        std::iter::once(self.node).chain(self.more_nodes.iter().copied())
+    }
+
     /// Global `[x, y]` of its center.
     pub fn center(&self, e: &Execution) -> EResult<[f64; 2]> {
-        let node = e.model.nodes.iter().find(|n| n.id.0 == self.node);
-        let node = node.ok_or_else(|| missing(format!("node {} is missing.", self.node)))?;
+        let node = place(e, self.node)?;
         let [first, second, _] = self.axes()?;
-        Ok([0, 1]
-            .map(|k| node.coordinates[k] + self.offset[0] * first[k] + self.offset[1] * second[k]))
+        Ok([0, 1].map(|k| node[k] + self.offset[0] * first[k] + self.offset[1] * second[k]))
+    }
+
+    /// Its nodes from the first one, in the directions of its sides.
+    pub fn spots(&self, e: &Execution) -> EResult<Vec<Point>> {
+        let first = place(e, self.node)?;
+        let [along, across, _] = self.axes()?;
+        let spot = |node| {
+            let own = place(e, node)?;
+            let arm = [0, 1, 2].map(|k| own[k] - first[k]);
+            if arm[2].abs() > LEVEL {
+                return Err(invalid(format!(
+                    "node {node} is not at the level of node {}.",
+                    self.node
+                )));
+            }
+            Ok([dot(arm, along), dot(arm, across)])
+        };
+        self.nodes().map(spot).collect()
+    }
+
+    /// It seen by a strap, in global X and Y, with what its column gives at the level of the
+    /// base, `half` the size of that column and a uniform load on it, Pa.
+    pub fn strapped(
+        &self,
+        e: &Execution,
+        load: Load,
+        half: [f64; 2],
+        weight: f64,
+    ) -> EResult<StrapFooting> {
+        let [along, ..] = self.axes()?;
+        let angle = math::atan2(along[1], along[0]);
+        Ok(StrapFooting {
+            plan: Plan::rectangle(self.size[0], self.size[1], self.center(e)?, angle)?,
+            column: footing::Column { load, half },
+            weight,
+        })
     }
 
     fn check(&self, e: &Execution, options: &Options, known: Option<&[&str]>) -> EResult<()> {
@@ -454,12 +517,23 @@ impl Footing {
                 "`thickness` must be positive, and `weight`, `water_pressure`, `passive`, `depth`, and `overburden` cannot be negative.",
             ));
         }
-        let mut supports = e.model.supports.iter().filter(|s| s.node.0 == self.node);
-        if !supports.any(|s| s.restrained.contains(&Dof::Uz)) {
-            return Err(invalid(format!(
-                "node {} needs a support in Uz: the footing takes its reaction.",
-                self.node
-            )));
+        for (i, node) in self.nodes().enumerate() {
+            let mut supports = e.model.supports.iter().filter(|s| s.node.0 == node);
+            if !supports.any(|s| s.restrained.contains(&Dof::Uz)) {
+                return Err(invalid(format!(
+                    "node {node} needs a support in Uz: the footing takes its reaction."
+                )));
+            }
+            if self.nodes().take(i).any(|n| n == node) {
+                return Err(invalid(format!("node {node} is there twice.")));
+            }
+        }
+        if !self.more_nodes.is_empty() {
+            for (node, spot) in self.nodes().zip(self.spots(e)?) {
+                if (0..2).any(|k| (spot[k] - self.offset[k]).abs() > self.size[k] / 2.0) {
+                    return Err(invalid(format!("node {node} is not over it.")));
+                }
+            }
         }
         named(known, &self.strength).map_err(missing)?;
         let Some(soil) = self.soil(options)? else {
@@ -538,10 +612,17 @@ impl Options {
             let place = within(format!("footing {}", footing.id));
             footing.check(e, self, known.as_deref()).map_err(&place)?;
             let mut before = self.footings[..i].iter();
-            if let Some(other) = before.find(|f| f.0.node == footing.node) {
+            let shares =
+                |f: &&Object<Footing>| f.0.nodes().any(|n| footing.nodes().any(|m| m == n));
+            if let Some(other) = before.find(shares) {
                 let text = format!("footing {} is under the same node.", other.0.id);
                 return Err(place(invalid(text)));
             }
+        }
+        unique("strap", self.straps.iter().map(|s| &s.0.id))?;
+        for Object(strap) in &self.straps {
+            let place = within(format!("strap {}", strap.id));
+            self.check_strap(e, strap).map_err(place)?;
         }
         let weights = self.weight_factors.iter().map(|w| &w.0);
         unique("weight factor of", weights.clone().map(|w| &w.from))?;
@@ -561,6 +642,51 @@ impl Options {
                 .map_err(within("settlement".into()))?;
         }
         Ok(())
+    }
+
+    fn check_strap(&self, e: &Execution, strap: &Strap) -> EResult<()> {
+        for id in &strap.footings {
+            let footing = self.footing(id)?;
+            let mut ends = self.straps.iter().flat_map(|s| &s.0.footings);
+            if ends.by_ref().filter(|other| *other == id).count() > 1 {
+                return Err(invalid(format!("footing {id} can have only one strap.")));
+            }
+            if !footing.more_nodes.is_empty() {
+                return Err(invalid(format!(
+                    "footing {id} has several columns, and a strap joins footings with one."
+                )));
+            }
+        }
+        // Its geometry, whatever the loads.
+        let pair = self.pair(strap)?;
+        let seen = |footing: &Footing| {
+            let about = place(e, footing.node)?;
+            let none = Load {
+                n: 0.0,
+                mx: 0.0,
+                my: 0.0,
+                about: [about[0], about[1]],
+            };
+            footing.strapped(e, none, [0.0; 2], 0.0)
+        };
+        footing::Strap::new(&[seen(pair[0])?, seen(pair[1])?]).map(|_| ())
+    }
+
+    pub fn pair(&self, strap: &Strap) -> EResult<[&Footing; 2]> {
+        let [first, second] = &strap.footings;
+        Ok([self.footing(first)?, self.footing(second)?])
+    }
+
+    /// The strap of a footing.
+    pub fn strap_of(&self, id: &str) -> Option<&Strap> {
+        let mut straps = self.straps.iter().map(|s| &s.0);
+        straps.find(|s| s.footings.iter().any(|f| f == id))
+    }
+
+    pub fn strap(&self, id: &str) -> EResult<&Strap> {
+        let found = self.straps.iter().find(|s| s.0.id == id);
+        let found = found.ok_or_else(|| missing(format!("strap {id} is missing.")))?;
+        Ok(&found.0)
     }
 
     fn check_settlement(&self, settlement: &Settlement, known: Option<&[&str]>) -> EResult<()> {

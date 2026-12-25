@@ -229,6 +229,7 @@ pub fn run_parsed(
                 object.remove("concrete_capacity_shears");
                 object.remove("concrete_joints");
                 object.remove("concrete_footings");
+                object.remove("concrete_straps");
                 object.remove("footings");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {

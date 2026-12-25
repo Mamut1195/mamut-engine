@@ -26,6 +26,8 @@ const LAST_STEP: Real = 1.0 / 1024.0;
 const GAIN: Real = 1e-9;
 /// Most climbs from equal values.
 const TIED: usize = 4;
+/// Climbs in a box with many variables, from the best places that its starts lead to.
+const CLIMBS: usize = 4;
 
 /// Result of [`largest_in_box`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,14 +90,7 @@ pub fn largest_in_box<const D: usize>(
     const { assert!(D >= 1 && D <= 8, "the box has from one to eight variables") };
     let mut free = Vec::with_capacity(D);
     for i in 0..D {
-        finite(min[i], "smallest value of a range")?;
-        finite(max[i], "largest value of a range")?;
-        finite(max[i] - min[i], "width of a range")?;
-        if min[i] > max[i] {
-            return Err(invalid(format!(
-                "Footing: the smallest value of range {i} is above the largest; swap them."
-            )));
-        }
+        check_range(i, min[i], max[i])?;
         if min[i] < max[i] {
             free.push(i);
         }
@@ -121,14 +116,7 @@ pub fn largest_in_box<const D: usize>(
     let mut evaluations = 0;
     let mut value = |u: [Real; D]| -> EResult<Real> {
         evaluations += 1;
-        let v = f(place(u))?;
-        if v.is_nan() {
-            return Err(EngineError::new(
-                "ENG-E-0008",
-                "Footing: the value to search for is not a number.",
-            ));
-        }
-        Ok(v)
+        number(f(place(u))?)
     };
 
     let mut starts = Vec::with_capacity((free.len() + 2) << free.len());
@@ -181,21 +169,147 @@ fn gains(new: Real, old: Real) -> bool {
     new > old + GAIN * old.abs()
 }
 
+/// Largest value of `f` in a box with many variables, such as the forces of several columns,
+/// where the vertices are too many to test them all.
+///
+/// `at_vertices` says that the largest value is at a vertex and that no other vertex is a peak
+/// beside its neighbors: so are linear functions, and quotients of two of them with a positive
+/// divisor. Then the search goes from the middle to the better end of each variable until none
+/// gains, and it is exact. For the rest it also starts from both ends of all the ranges and
+/// from each of `seeds`, and climbs from the best places found as [`largest_in_box`] does.
+/// **That is a local search, not a bound**: good seeds are the places where the parts of `f`
+/// that are linear are largest.
+///
+/// `f` has the rules of [`largest_in_box`], and the result is the value with its place.
+///
+/// # Errors
+/// Those of [`largest_in_box`], and `ENG-E-0010` for ranges or seeds of another length.
+pub fn largest_in_wide_box(
+    min: &[Real],
+    max: &[Real],
+    at_vertices: bool,
+    seeds: &[Vec<Real>],
+    mut f: impl FnMut(&[Real]) -> EResult<Real>,
+) -> EResult<(Real, Vec<Real>)> {
+    if min.len() != max.len() || seeds.iter().any(|s| s.len() != min.len()) {
+        return Err(invalid(
+            "Footing: each range needs its two ends, and each seed a value in every range.",
+        ));
+    }
+    let mut free = Vec::with_capacity(min.len());
+    for (i, (&low, &high)) in min.iter().zip(max).enumerate() {
+        check_range(i, low, high)?;
+        if low < high {
+            free.push(i);
+        }
+    }
+    let place = |u: &[Real]| -> Vec<Real> {
+        let ends = min.iter().zip(max).zip(u);
+        ends.map(|((&low, &high), &u)| {
+            if u == 1.0 {
+                high
+            } else {
+                low + (high - low) * u
+            }
+        })
+        .collect()
+    };
+    let mut value = |u: Vec<Real>| number(f(&place(&u))?);
+    let level = |level: Real| -> Vec<Real> {
+        let mut start = vec![0.0; min.len()];
+        free.iter().for_each(|&i| start[i] = level);
+        start
+    };
+    let mut starts = vec![level(0.5)];
+    if !at_vertices {
+        starts.extend([level(0.0), level(1.0)]);
+        for seed in seeds {
+            let mut start = level(0.0);
+            for &i in &free {
+                start[i] = ((seed[i] - min[i]) / (max[i] - min[i])).clamp(0.0, 1.0);
+            }
+            if !starts.contains(&start) {
+                starts.push(start);
+            }
+        }
+    }
+    let mut peaks: Vec<(Real, Vec<Real>)> = Vec::new();
+    for start in starts {
+        let mut peak = (value(start.clone())?, start);
+        loop {
+            let before = peak.0;
+            for &i in &free {
+                for end in [0.0, 1.0] {
+                    if peak.1[i] != end {
+                        let mut u = peak.1.clone();
+                        u[i] = end;
+                        let v = value(u.clone())?;
+                        // From the middle any end will do: a flat variable must not stay there.
+                        if gains(v, peak.0) || (at_vertices && peak.1[i] == 0.5 && v >= peak.0) {
+                            peak = (v, u);
+                        }
+                    }
+                }
+            }
+            if !gains(peak.0, before) || peak.0 == Real::INFINITY {
+                break;
+            }
+        }
+        if !peaks.iter().any(|p| p.1 == peak.1) {
+            peaks.push(peak);
+        }
+    }
+    // Stable, so that equal values keep the order of the starts.
+    peaks.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if !at_vertices && peaks[0].0 < Real::INFINITY {
+        for peak in peaks.iter_mut().take(CLIMBS) {
+            *peak = climb(peak.clone(), &free, &mut value)?;
+        }
+        peaks.sort_by(|a, b| b.0.total_cmp(&a.0));
+    }
+    let (most, at) = peaks.swap_remove(0);
+    Ok((most, place(&at)))
+}
+
+fn check_range(i: usize, min: Real, max: Real) -> EResult<()> {
+    finite(min, "smallest value of a range")?;
+    finite(max, "largest value of a range")?;
+    finite(max - min, "width of a range")?;
+    if min > max {
+        return Err(invalid(format!(
+            "Footing: the smallest value of range {i} is above the largest; swap them."
+        )));
+    }
+    Ok(())
+}
+
+fn number(value: Real) -> EResult<Real> {
+    if value.is_nan() {
+        return Err(EngineError::new(
+            "ENG-E-0008",
+            "Footing: the value to search for is not a number.",
+        ));
+    }
+    Ok(value)
+}
+
 /// Pattern search of Hooke and Jeeves inside the unit box.
-fn climb<const D: usize>(
-    mut best: (Real, [Real; D]),
+fn climb<P: Clone + PartialEq + AsRef<[Real]> + AsMut<[Real]>>(
+    mut best: (Real, P),
     free: &[usize],
-    value: &mut impl FnMut([Real; D]) -> EResult<Real>,
-) -> EResult<(Real, [Real; D])> {
+    value: &mut impl FnMut(P) -> EResult<Real>,
+) -> EResult<(Real, P)> {
     let mut step = FIRST_STEP;
     while step >= LAST_STEP && best.0 < Real::INFINITY {
-        let before = best;
+        let before = best.clone();
         for &i in free {
             for sign in [1.0, -1.0] {
-                let mut u = best.1;
-                u[i] = (u[i] + sign * step).clamp(0.0, 1.0);
-                if u[i] != best.1[i] {
-                    let v = value(u)?;
+                let mut u = best.1.clone();
+                let from = u.as_ref()[i];
+                let to = (from + sign * step).clamp(0.0, 1.0);
+                if to != from {
+                    u.as_mut()[i] = to;
+                    let v = value(u.clone())?;
                     if gains(v, best.0) {
                         best = (v, u);
                         break;
@@ -205,9 +319,12 @@ fn climb<const D: usize>(
         }
         if best.0 > before.0 {
             // Once more the same way, which follows ridges oblique to the axes.
-            let u = std::array::from_fn(|i| (2.0 * best.1[i] - before.1[i]).clamp(0.0, 1.0));
+            let mut u = best.1.clone();
+            for (u, old) in u.as_mut().iter_mut().zip(before.1.as_ref()) {
+                *u = (2.0 * *u - old).clamp(0.0, 1.0);
+            }
             if u != best.1 {
-                let v = value(u)?;
+                let v = value(u.clone())?;
                 if gains(v, best.0) {
                     best = (v, u);
                 }

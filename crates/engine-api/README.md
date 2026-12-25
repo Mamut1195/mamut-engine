@@ -88,7 +88,9 @@ que piden las barras de una losa de láminas, con la torsión, y lo compara con 
 `concrete_slabs`; véase [ENG-SEC-010](../../provenance/ENG-SEC-010.md).
 `foundations` lleva las reacciones a zapatas rígidas, las compara con su suelo y da asientos en
 `footings`; con `footings` en `concrete_design`, calcula sus barras, cortante y punzonamiento en
-`concrete_footings`. Es experimental; véase [ENG-GEO-010](../../provenance/ENG-GEO-010.md).
+`concrete_footings`. Admite varias columnas en una zapata (`more_nodes`) y vigas de enlace (`straps`,
+con `concrete_straps`). Es experimental; véanse [ENG-GEO-010](../../provenance/ENG-GEO-010.md) y
+[ENG-GEO-019](../../provenance/ENG-GEO-019.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga
