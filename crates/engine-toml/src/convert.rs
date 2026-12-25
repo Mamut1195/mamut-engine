@@ -343,7 +343,6 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && cases.bodies.is_empty()
                 && combinations.is_empty(),
             combinations_empty: combinations.is_empty(),
-            diaphragms_empty: diaphragms.is_empty(),
         },
     )?;
     let law_names = laws.iter().map(|law| law.name.clone()).collect();
@@ -744,7 +743,6 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && cases.is_empty()
                 && combinations.is_empty(),
             combinations_empty: combinations.is_empty(),
-            diaphragms_empty: diaphragms.is_empty(),
         },
     )?;
     let mut out = Out::new(aliases);

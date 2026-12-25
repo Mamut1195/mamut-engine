@@ -456,7 +456,8 @@ fn method_rows(e: &Execution) -> usize {
         // Gravity, peak, and final states.
         Some(Analysis::Pushover { options }) => {
             let points = crate::run::pushover::points(&options.0);
-            (3 * case).max(points as usize)
+            // And the states asked, with the performance point.
+            ((4 + options.0.states.len()) * case).max(points as usize)
         }
         Some(Analysis::TimeHistory { options }) => {
             let o = &options.0;
@@ -644,10 +645,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         if !e.model.cases.iter().any(|c| c.name == o.case) {
             return Err(EngineError::new("ENG-E-0003", "Newton: missing case."));
         }
-        if !e.model.combinations.is_empty() || !e.diaphragms.is_empty() {
+        if !e.model.combinations.is_empty() {
             return Err(EngineError::new(
                 "ENG-E-0013",
-                "Newton: combinations and diaphragms are not supported.",
+                "Newton: combinations are not supported.",
             ));
         }
     }

@@ -44,8 +44,8 @@ Al bajar la resistencia, la deformación se junta en una sección, que represent
 - **Derivadas** de la respuesta con hormigón fisurado y acero plastificado, con segundo orden y sin él, contra diferencias finitas.
 - **Barra elástica**: igual a `frame3d.euler_elastic` con cortante, liberaciones y brazos. **Columna con axil**: `H (tan kL − kL)/(P k)` en los dos planos.
 - **Círculo macizo de acero** empujado a (0,6; −0,8) con P-Delta. El centro del círculo, hasta ±c, toma el axil: `N = 2 fy [c √(R² − c²) + R² asen(c/R)]` y `M = 4/3 fy (R² − c²)^(3/2)`. Fuerza lateral a menos del 2 % y momento a menos del 1 %.
-- **Plano contra espacio**: columna de hormigón de 0,40 × 0,30 m con más acero en una cara, 600 kN y ciclo +50, −40, +20 mm hasta el aplastamiento: 42 puntos iguales a 1e-5 de la fuerza máxima.
-- **Malla**: la misma columna, empujada a 0,8/0,6 fuera de los ejes hasta 72 mm. La fuerza máxima es 41,21 kN con una barra y 41,36 kN con cuatro (0,4 %), y al final 35,99 y 36,36 kN (1 %), con la curva un 13 % por debajo del máximo.
+- **Plano contra espacio**: columna de hormigón de 0,40 × 0,30 m con más acero en una cara, 600 kN y ciclo +50, −40, +20 mm hasta el aplastamiento: 41 puntos iguales a 1e-5 de la fuerza máxima.
+- **Malla**: la misma columna, empujada a 0,8/0,6 fuera de los ejes hasta 72 mm. La fuerza máxima es 43,28 kN con una barra y 43,54 kN con cuatro (0,6 %), y al final 35,19 y 35,32 kN (0,4 %), con la curva un 19 % por debajo del máximo.
 
 ## 5. Límites
 

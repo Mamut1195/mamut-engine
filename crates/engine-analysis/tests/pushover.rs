@@ -83,7 +83,9 @@ fn cantilever(
     let mut system = NewtonSystem::new(linear, elements).unwrap();
     let options = PushoverOptions {
         gravity: vec![(CaseRef("P".into()), 1.0)],
-        lateral: CaseRef("H".into()),
+        lateral: vec![(CaseRef("H".into()), 1.0)],
+        forces: vec![],
+        states: vec![],
         control: map.global_index(NodeId(count), Dof::Ux).unwrap(),
         targets: targets.to_vec(),
         step,

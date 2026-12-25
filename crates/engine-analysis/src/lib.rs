@@ -35,6 +35,7 @@ pub mod patches;
 mod patterns;
 pub mod pdelta;
 pub mod pdelta_combination;
+pub mod performance;
 pub mod pile;
 pub mod pushover;
 pub mod results;

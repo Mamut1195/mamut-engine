@@ -311,21 +311,145 @@ pub struct FiberBar {
     pub y: f64,
 }
 
+/// Lateral loads that a pushover scales. A `&str` is a case.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LateralPattern {
+    /// Sum of cases with their factors, such as one along X and part of another along Y.
+    Cases(Vec<(String, f64)>),
+    /// The mass times a direction.
+    Uniform([f64; 3]),
+    /// The mass times a mode of the structure at rest, with its torsion.
+    Modal {
+        /// Global direction, along which the resultant is one unit of force of the SI.
+        direction: [f64; 3],
+        /// Modes that are looked for.
+        modes: usize,
+        /// The one that pushes, from 1; by default, that with the most mass along `direction`.
+        mode: Option<usize>,
+    },
+    /// Modal pushover: one push with each mode, and the combination of what each one adds to
+    /// gravity at its performance point. [`Results::envelopes`] has it.
+    EachMode {
+        /// Global direction.
+        direction: [f64; 3],
+        /// Modes that are looked for. Those without mass along `direction` do not push.
+        modes: usize,
+        /// Damping ratio for CQC; without it, SRSS.
+        damping: Option<f64>,
+    },
+}
+
+impl From<&str> for LateralPattern {
+    fn from(case: &str) -> Self {
+        Self::Cases(vec![(case.into(), 1.0)])
+    }
+}
+
+/// From the elastic displacement of an oscillator to the inelastic one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DemandRule {
+    /// N2 method of Fajfar.
+    N2 {
+        /// End of the constant acceleration of the spectrum, s.
+        corner_period: f64,
+    },
+    /// Coefficients of the caller, straight between their points and constant beyond.
+    Coefficients {
+        /// Periods, s, ascending.
+        periods: Vec<f64>,
+        /// Ratios of the elastic force over the yield one, ascending.
+        strengths: Vec<f64>,
+        /// One row per period with one coefficient per ratio.
+        values: Vec<Vec<f64>>,
+    },
+}
+
+/// Earthquake whose displacement is looked for on the curve of a pushover.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PushoverDemand {
+    /// Global direction of the earthquake.
+    pub direction: [f64; 3],
+    /// Elastic spectrum: `(period in s, acceleration)`, linear between points.
+    pub spectrum: Vec<(f64, f64)>,
+    /// Damping ratio of the spectrum.
+    pub damping: f64,
+    /// Displacement of the inelastic oscillator.
+    pub rule: DemandRule,
+    /// Without it, the bilinear curve is horizontal after yielding. With it, the curve hardens
+    /// or softens, and its first line crosses the curve at this part of the yield force.
+    pub secant: Option<f64>,
+    /// Fits the curve up to the displacement found, repeating, instead of up to its end.
+    pub iterate: bool,
+    /// Control displacement over that of the oscillator; by default, the participation factor.
+    pub control_ratio: Option<f64>,
+}
+
+/// Concrete that cracks and crushes in walls and slabs. Positive magnitudes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CrackedConcrete {
+    /// Strength in compression.
+    pub fc: f64,
+    /// Strain at that strength. The modulus is `2 fc/ec0`.
+    pub ec0: f64,
+    /// Stress kept after crushing.
+    pub fcu: f64,
+    /// Strain where the stress is `fcu`.
+    pub ecu: f64,
+    /// Strength in tension.
+    pub ft: f64,
+    /// Energy that opens a crack, force per length; needed with `ft`.
+    pub fracture_energy: f64,
+    /// Density of the section with its bars.
+    pub density: f64,
+}
+
+/// Layer of bars of a [`ReinforcedSection`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShellBars {
+    /// Name of a steel, as in [`Structure::steel`].
+    pub material: String,
+    /// Area per width: a length.
+    pub area: f64,
+    /// Height over the plane of the nodes along local z.
+    pub z: f64,
+    /// Angle from local x to the bars, rad.
+    pub angle: f64,
+}
+
+/// Wall or slab up to damage, for [`Structure::reinforced_section`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReinforcedSection {
+    /// Thickness, centered on the nodes.
+    pub thickness: f64,
+    /// Strips of the thickness: about ten for a slab.
+    pub strips: usize,
+    /// Concrete.
+    pub concrete: CrackedConcrete,
+    /// Length of the zone that crushes with `ecu`; by default, the thickness.
+    pub crushing_length: Option<f64>,
+    /// Layers of bars.
+    pub bars: Vec<ShellBars>,
+}
+
 /// Options of [`Structure::pushover`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct PushoverOptions {
     /// Cases and factors that act first and stay.
     pub gravity: Vec<(String, f64)>,
-    /// Case with the lateral pattern, scaled along the curve.
-    pub lateral: String,
+    /// Lateral pattern, scaled along the curve.
+    pub lateral: LateralPattern,
     /// Node and DOF whose displacement is controlled, usually the roof.
     pub control: (u32, Dof),
     /// Displacements to go through, length or rad; several make cycles.
     pub targets: Vec<f64>,
     /// Greatest increment between points of the curve, length or rad.
     pub step: f64,
-    /// Adds P-Delta. Needs every member to be a [`Structure::fiber_member`].
+    /// Adds P-Delta. Needs fiber members, or elastic ones in the space, and no shells.
     pub second_order: bool,
+    /// Displacements of the control whose results are wanted, as cases `state1`, `state2`…
+    pub states: Vec<f64>,
+    /// Earthquake whose displacement is looked for; the case `performance` has its results.
+    pub performance: Option<PushoverDemand>,
 }
 
 /// A model written with functions, with Z upward.
@@ -1034,6 +1158,31 @@ impl Structure {
         }
         self.shell_sections
             .push(json!({"id": id, "ribbed": ribbed}));
+        self
+    }
+
+    /// Adds a section of concrete that cracks and crushes, with bars that yield, for walls and
+    /// slabs of four nodes in [`Self::pushover`] and `nonlinearStatic`.
+    /// [`ShellResults::strains`](crate::ShellResults::strains) has their strains.
+    pub fn reinforced_section(&mut self, id: &str, section: &ReinforcedSection) -> &mut Self {
+        let units = self.units;
+        let c = &section.concrete;
+        let [fc, fcu, ft] = si(units, [c.fc, c.fcu, c.ft], Dimension::STRESS);
+        let [energy] = si(units, [c.fracture_energy], Dimension::FORCE_PER_LENGTH);
+        let [density] = si(units, [c.density], Dimension::DENSITY);
+        let length = |v: f64| si(units, [v], Dimension::LENGTH)[0];
+        let bars = section.bars.iter().map(|b| {
+            json!({"law": b.material, "area": length(b.area), "z": length(b.z), "angle": b.angle})
+        });
+        let bars: Vec<_> = bars.collect();
+        let mut value = json!({"thickness": length(section.thickness), "strips": section.strips,
+            "concrete": {"fc": fc, "ec0": c.ec0, "fcu": fcu, "ecu": c.ecu, "ft": ft,
+            "fracture_energy": energy, "density": density}, "bars": bars});
+        if let Some(crushing) = section.crushing_length {
+            value["crushing_length"] = json!(length(crushing));
+        }
+        self.shell_sections
+            .push(json!({"id": id, "reinforced": value}));
         self
     }
 
@@ -1866,11 +2015,81 @@ impl Structure {
         let gravity: Vec<_> = gravity
             .map(|(case, factor)| json!({"case": case, "factor": factor}))
             .collect();
-        self.run(json!({"method": "pushover", "options": {
-            "gravity": gravity, "lateral": options.lateral,
+        let mut fields = json!({
+            "gravity": gravity,
             "control": {"node": node, "dof": format!("{dof:?}")}, "targets": targets,
             "step": unit.to_si(options.step), "second_order": options.second_order,
-            "tolerance": 1e-8, "max_iterations": 25}}))
+            "tolerance": 1e-8, "max_iterations": 25});
+        match &options.lateral {
+            LateralPattern::Cases(cases) => match cases.as_slice() {
+                [(case, 1.0)] => fields["lateral"] = json!(case),
+                cases => fields["lateral_cases"] = json!(terms_json(cases)),
+            },
+            LateralPattern::Uniform(direction) => {
+                fields["lateral_pattern"] = json!({"kind": "uniform", "direction": direction});
+            }
+            LateralPattern::Modal {
+                direction,
+                modes,
+                mode,
+            } => {
+                fields["lateral_pattern"] =
+                    json!({"kind": "modal", "direction": direction, "mode_count": modes});
+                if let Some(mode) = mode {
+                    fields["lateral_pattern"]["mode"] = json!(mode);
+                }
+            }
+            LateralPattern::EachMode {
+                direction,
+                modes,
+                damping,
+            } => {
+                fields["lateral_pattern"] = json!({"kind": "modal", "direction": direction,
+                    "mode_count": modes, "combination": "srss"});
+                if let Some(damping) = damping {
+                    fields["lateral_pattern"]["combination"] = json!("cqc");
+                    fields["lateral_pattern"]["damping"] = json!(damping);
+                }
+            }
+        }
+        if !options.states.is_empty() {
+            fields["states"] = options.states.iter().map(|t| unit.to_si(*t)).collect();
+        }
+        if let Some(demand) = &options.performance {
+            let acceleration = self.units.unit(Dimension::ACCELERATION);
+            let pairs = demand.spectrum.iter();
+            let pairs: Vec<_> = pairs.map(|(t, a)| (t, acceleration.to_si(*a))).collect();
+            let rule = match &demand.rule {
+                DemandRule::N2 { corner_period } => {
+                    json!({"kind": "n2", "corner_period": corner_period})
+                }
+                DemandRule::Coefficients {
+                    periods,
+                    strengths,
+                    values,
+                } => json!({"kind": "coefficients", "periods": periods,
+                    "strengths": strengths, "values": values}),
+            };
+            let fit = match demand.secant {
+                Some(secant) => json!({"kind": "hardening", "secant": secant}),
+                None => json!({"kind": "plastic"}),
+            };
+            fields["performance"] = json!({"direction": demand.direction, "rule": rule,
+                "fit": fit, "iterate": demand.iterate, "spectrum": {"pairs": pairs,
+                "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                "damping": demand.damping, "interpolation": "linear",
+                "extrapolation": "error"}});
+            if let Some(ratio) = demand.control_ratio {
+                fields["performance"]["control_ratio"] = json!(ratio);
+            }
+        }
+        let analysis = |fields| json!({"method": "pushover", "options": fields});
+        // The others do not take the mass.
+        if matches!(options.lateral, LateralPattern::Cases(_)) && options.performance.is_none() {
+            return self.run(analysis(fields));
+        }
+        fields["mass_kind"] = json!("lumped");
+        self.dynamic(analysis(fields))
     }
 
     /// P-Delta with a gravity and a lateral case, each with its factor. The

@@ -3527,6 +3527,10 @@ pub struct ShellResults {
     pub id: u32,
     /// The center and then the corners, in node order.
     pub points: Vec<ShellPoint>,
+    /// Only with a [`ReinforcedSection`](crate::ReinforcedSection): principal strains of the
+    /// concrete, named `concrete`, and then the strains of each layer of bars.
+    #[serde(default)]
+    pub strains: Vec<StrainRange>,
 }
 
 /// Forces per width at a point of a shell.
@@ -3727,6 +3731,49 @@ pub struct PushoverCurve {
     pub steps: Vec<PushoverPoint>,
     /// Why the curve ends before the last target, if it does.
     pub stopped: Option<String>,
+    /// Resultant of the lateral pattern along X, Y, and Z for a factor of 1.
+    #[serde(default)]
+    pub unit_force: [f64; 3],
+    /// Mode of a modal pattern, from 1.
+    #[serde(default)]
+    pub mode: Option<usize>,
+    /// What the earthquake asks, if there is one.
+    #[serde(default)]
+    pub performance: Option<PerformancePoint>,
+    /// The curve of each mode in a modal pushover; the rest is that of the greatest.
+    #[serde(default)]
+    pub modes: Vec<PushoverCurve>,
+}
+
+/// Displacement that an earthquake asks of the structure as one degree of freedom.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PerformancePoint {
+    /// Mass of the oscillator.
+    pub mass: f64,
+    /// Participation factor of the shape of the pattern.
+    pub participation: f64,
+    /// Yield displacement of the bilinear curve of the oscillator.
+    pub yield_displacement: f64,
+    /// Its yield force.
+    pub yield_force: f64,
+    /// Its slope after yielding over the one before.
+    pub hardening: f64,
+    /// Its period, s.
+    pub period: f64,
+    /// Elastic spectral acceleration at that period.
+    pub acceleration: f64,
+    /// Elastic force over the yield one.
+    pub strength_ratio: f64,
+    /// Displacement of the oscillator.
+    pub displacement: f64,
+    /// It over the yield one.
+    pub ductility: f64,
+    /// Displacement of the control from the end of gravity, positive as it is pushed.
+    pub control_displacement: f64,
+    /// Resultant of the pattern there; at the end of the curve if it does not reach the point.
+    pub force: f64,
+    /// Whether the curve reaches the point; then the case `performance` has its results.
+    pub within_curve: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -3837,6 +3884,37 @@ struct Scale {
     stress: UnitExpression,
     area: UnitExpression,
     mass: UnitExpression,
+}
+
+impl Scale {
+    fn pushover(&self, curve: &mut PushoverCurve) {
+        let turns = curve.control.dof.starts_with('R');
+        for point in &mut curve.steps {
+            if !turns {
+                point.displacement = self.length.from_si(point.displacement);
+            }
+            point.lateral_force = self.action(turns).from_si(point.lateral_force);
+        }
+        for force in &mut curve.unit_force {
+            *force = self.force.from_si(*force);
+        }
+        if let Some(p) = &mut curve.performance {
+            p.mass = self.mass.from_si(p.mass);
+            for force in [&mut p.yield_force, &mut p.force] {
+                *force = self.force.from_si(*force);
+            }
+            // The control of a performance point is a translation.
+            for length in [
+                &mut p.yield_displacement,
+                &mut p.displacement,
+                &mut p.control_displacement,
+                &mut p.acceleration,
+            ] {
+                *length = self.length.from_si(*length);
+            }
+        }
+        curve.modes.iter_mut().for_each(|c| self.pushover(c));
+    }
 }
 
 fn six(values: &mut [f64; 6], first: UnitExpression, last: UnitExpression) {
@@ -5020,13 +5098,7 @@ impl Results {
             scale.footfall(found);
         }
         if let Some(curve) = &mut self.pushover {
-            let turns = curve.control.dof.starts_with('R');
-            for point in &mut curve.steps {
-                if !turns {
-                    point.displacement = scale.length.from_si(point.displacement);
-                }
-                point.lateral_force = scale.action(turns).from_si(point.lateral_force);
-            }
+            scale.pushover(curve);
         }
         for envelope in &mut self.envelopes {
             scale.nodes(&mut envelope.nodes);

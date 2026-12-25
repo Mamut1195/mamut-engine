@@ -4,7 +4,7 @@ use crate::{analysis_input::Analysis, input::Object, shells::Built};
 use engine_analysis::newton::{NewtonElement, NewtonSystem, StaticNewton};
 use engine_analysis::results::SurfaceResult;
 use engine_contracts::SurfaceElement;
-use engine_core::{DofIndex, EResult};
+use engine_core::{Dof, DofIndex, EResult};
 
 pub(crate) fn budget(e: &input::Execution) -> usize {
     match e.analyses.first() {
@@ -31,7 +31,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let mut options = o.options()?;
     // Contact, like cracks, can take away most of the stiffness at once.
     options.shorten =
-        !e.fibers.is_empty() || !e.hinges.is_empty() || shells.iter().any(|s| s.loose().is_some());
+        !e.fibers.is_empty() || !e.hinges.is_empty() || shells.iter().any(Built::variable);
     let mut system = system(e, members, shells, contributions, cancel)?;
     // The ground under shells has no history to publish.
     let histories = members.iter().filter(|m| m.variable).count();
@@ -88,6 +88,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
                     case: &o.case,
                     factor,
                     loads: &[(case_index(e, &o.case)?, factor)],
+                    forces: &[],
                     free_displacements: &result.free_displacements,
                     element_states: &result.element_states,
                 },
@@ -133,7 +134,13 @@ pub(super) fn system(
 ) -> Result<NewtonSystem<Backend>, Failure> {
     // As `run` does for the linear system: a heated truss pushes its nodes.
     let model = temperature::model_for_system(&e.model, members, &e.temperature)?;
-    let linear = LinearSystem::from_model(Backend, &model, contributions, &e.prescribed)?;
+    let linear = LinearSystem::from_model_with_diaphragms(
+        Backend,
+        &model,
+        contributions,
+        &e.prescribed,
+        &e.diaphragms,
+    )?;
     let map = linear.dof_map();
     let mut elements = Vec::new();
     for m in members.iter().filter(|m| m.variable) {
@@ -151,12 +158,67 @@ pub(super) fn system(
         );
     }
     for shell in shells {
-        let Some(bed) = shell.loose() else { continue };
-        let bed = Box::new(bed.clone());
-        let location = shell.location(map)?;
-        elements.push(shell.with_ctx(|ctx| NewtonElement::new(bed, location, ctx))?);
+        for part in shell.variable_parts() {
+            let location = shell.location(map)?;
+            elements.push(shell.with_ctx(|ctx| NewtonElement::shared(part, location, ctx))?);
+        }
     }
     Ok(NewtonSystem::new(linear, elements)?)
+}
+
+/// Linear system with every variable member as stiff as at rest, and the mass of `source` or
+/// of the model.
+pub(super) fn at_rest(
+    e: &input::Execution,
+    members: &[Member],
+    shells: &[Built],
+    contributions: &[ElementContribution],
+    source: Option<&crate::analysis_input::MassSource>,
+    document: &mut Value,
+) -> Result<LinearSystem<Backend>, Failure> {
+    let map = DofMap::new(&e.model.nodes)?;
+    let mut all = contributions.to_vec();
+    let mut add = |location: Vec<DofIndex>, stiffness| {
+        all.push(ElementContribution {
+            location,
+            stiffness,
+            mass_lumped: None,
+            mass_consistent: None,
+            geometric: None,
+            loads: vec![],
+        });
+    };
+    for m in members.iter().filter(|m| m.variable) {
+        let (coords, location) = place(&map, m)?;
+        let ctx = ElementCtx {
+            dim: m.dim,
+            coords: &coords,
+            params: &m.params,
+        };
+        let still = vec![0.0; location.len()];
+        let response = m
+            .element
+            .respond(&ctx, &still, &m.element.initial_state())?;
+        add(location, response.tangent);
+    }
+    for shell in shells {
+        for part in shell.variable_parts() {
+            let location = shell.location(&map)?;
+            let still = vec![0.0; location.len()];
+            let state = part.initial_state();
+            let response = shell.with_ctx(|ctx| part.respond(ctx, &still, &state))?;
+            add(location, response.tangent);
+        }
+    }
+    let mut system = LinearSystem::from_model_with_diaphragms(
+        Backend,
+        &e.model,
+        &all,
+        &e.prescribed,
+        &e.diaphragms,
+    )?;
+    advanced::prepare_mass(e, members, &all, &mut system, source, document)?;
+    Ok(system)
 }
 
 /// Coordinates and global indices of a member.
@@ -184,6 +246,8 @@ pub(super) struct Accepted<'a> {
     pub case: &'a str,
     pub factor: f64,
     pub loads: &'a [(usize, f64)],
+    /// Nodal forces by global index beside those of the cases; empty without them.
+    pub forces: &'a [f64],
     pub free_displacements: &'a [f64],
     pub element_states: &'a [Vec<f64>],
 }
@@ -204,6 +268,9 @@ pub(super) fn snapshot(
         for (sum, value) in force.iter_mut().zip(linear.global_force(&case, factor)?) {
             *sum += value;
         }
+    }
+    for (sum, value) in force.iter_mut().zip(accepted.forces) {
+        *sum += value;
     }
     let mut read = cuts.start(|node| {
         let mut values = [0.0; 6];
@@ -313,6 +380,7 @@ pub(super) fn snapshot(
     recovered.sort_by_key(|m| m["id"].as_u64());
     let mut surfaces = Vec::with_capacity(shells.len());
     let mut reactions = BTreeMap::new();
+    let mut strains = BTreeMap::new();
     for shell in shells {
         let location = shell.location(map)?;
         let u: Vec<_> = location
@@ -326,8 +394,24 @@ pub(super) fn snapshot(
             }
         }
         let element = shell.element();
+        let mut history = || states.next().map_or(&[][..], Vec::as_slice);
+        if shell.loose().is_some() {
+            history();
+        }
+        let own = shell.reinforced().map(|own| (own, history()));
         let points = shell.with_ctx(|ctx| {
-            let mut forces = element.respond(ctx, &u, &[])?.internal_force;
+            let mut forces = match own {
+                Some((own, state)) => {
+                    let forces = own.respond(ctx, &u, state)?.internal_force;
+                    engine_assembly::assemble::assemble_vector(&mut internal, &location, &forces)?;
+                    let ground = element.ground_stiffness(ctx)?;
+                    let rows = ground.values().chunks_exact(u.len());
+                    let ground =
+                        rows.map(|row| row.iter().zip(&u).map(|(k, u)| k * u).sum::<f64>());
+                    forces.iter().zip(ground).map(|(a, b)| a + b).collect()
+                }
+                None => element.respond(ctx, &u, &[])?.internal_force,
+            };
             if let Some(bed) = shell.loose() {
                 let own = bed.respond(ctx, &u, &[])?.internal_force;
                 engine_assembly::assemble::assemble_vector(&mut internal, &location, &own)?;
@@ -342,7 +426,13 @@ pub(super) fn snapshot(
                 .collect::<EResult<Vec<_>>>()?;
             let dofs = element.dofs_per_node();
             cuts.add(&mut read, shell.id(), dofs, &forces, &applied)?;
-            element.recover_loaded_surface(ctx, &u, &loads)
+            match own {
+                Some((own, state)) => {
+                    strains.insert(shell.id().0, own.strains(ctx, &u, state)?);
+                    own.recover_state(ctx, &u, state)
+                }
+                None => element.recover_loaded_surface(ctx, &u, &loads),
+            }
         })?;
         surfaces.push(SurfaceResult {
             id: shell.id(),
@@ -350,6 +440,22 @@ pub(super) fn snapshot(
         });
     }
     surfaces.sort_by_key(|s| s.id);
+    let mut left: Vec<_> = internal.iter().zip(&force).map(|(i, f)| i - f).collect();
+    // The nodes of a rigid floor bring their forces to its master, which may have supports.
+    for floor in linear.constraints().diaphragms() {
+        let index = |node, dof| Ok::<_, EngineError>(map.global_index(node, dof)?.0 as usize);
+        let origin = map.coordinates(floor.master)?;
+        let [x, y, turn] = [Dof::Ux, Dof::Uy, Dof::Rz].map(|dof| index(floor.master, dof));
+        let (x, y, turn) = (x?, y?, turn?);
+        for &node in &floor.slaves {
+            let at = map.coordinates(node)?;
+            let [fx, fy, mz] = [Dof::Ux, Dof::Uy, Dof::Rz].map(|dof| index(node, dof));
+            let [fx, fy, mz] = [left[fx?], left[fy?], left[mz?]];
+            left[x] += fx;
+            left[y] += fy;
+            left[turn] += mz + (at[0] - origin[0]) * fy - (at[1] - origin[1]) * fx;
+        }
+    }
     let mut nodes = BTreeMap::new();
     for index in 0..map.len() {
         let (id, dof) = map.label(DofIndex(index as u32))?;
@@ -357,7 +463,7 @@ pub(super) fn snapshot(
         n.0[dof.index()] = displacements[index];
         n.1[dof.index()] = linear.constraints().prescribed_values()[index];
         if n.1[dof.index()].is_some() {
-            let reaction = internal[index] - force[index];
+            let reaction = left[index];
             if !reaction.is_finite() {
                 return Err(EngineError::new("ENG-E-0008", "Non-finite Newton reaction.").into());
             }
@@ -368,12 +474,36 @@ pub(super) fn snapshot(
         "nodes": nodes.into_iter().map(|(id, (u, p, r))| json!({"id": id.0, "displacements": u, "prescribed_displacements": p, "reactions": r})).collect::<Vec<_>>()});
     if !surfaces.is_empty() {
         object["shells"] = crate::shells::results(&surfaces);
+        let rows = object["shells"].as_array_mut().into_iter().flatten();
+        for (row, surface) in rows.zip(&surfaces) {
+            if let Some(found) = strains.get(&surface.id.0) {
+                row["strains"] = shell_strains(e, surface.id.0, found);
+            }
+        }
     }
     if !e.shell_beds.is_empty() {
         object["ground"] = crate::shell_beds::mixed_results(e, read.beds, &reactions);
     }
     add_cuts(&mut object, &read.stories, &read.strips);
     Ok(object)
+}
+
+/// Strains of the concrete and of each layer of bars, by the name of its law.
+fn shell_strains(
+    e: &input::Execution,
+    id: u32,
+    found: &engine_elements_shell::reinforced::Strains,
+) -> Value {
+    let shell = e.shells.iter().find(|s| s.id == id);
+    let section = shell.and_then(|s| s.section.as_ref());
+    let section = section.and_then(|id| e.shell_sections.iter().find(|s| s.id == *id));
+    let bars = section.and_then(|s| s.reinforced.as_ref());
+    let names = bars.map_or(&[][..], |r| r.0.bars.as_slice()).iter();
+    let names = std::iter::once("concrete").chain(names.map(|b| b.0.law.as_str()));
+    let ranges = std::iter::once(&found.concrete).chain(&found.bars);
+    let rows = names.zip(ranges);
+    rows.map(|(law, [min, max])| json!({"law": law, "min": min, "max": max}))
+        .collect()
 }
 
 fn sections_json(

@@ -179,13 +179,26 @@ pub(crate) struct CaseFactor {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Pushover {
     pub gravity: Vec<Object<CaseFactor>>,
-    pub lateral: String,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub lateral: Option<String>,
+    #[serde(default)]
+    pub lateral_cases: Vec<Object<CaseFactor>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub lateral_pattern: Option<Object<crate::run::pushover::Pattern>>,
     pub control: Object<Control>,
     pub targets: Vec<f64>,
     pub step: f64,
     pub second_order: bool,
     pub tolerance: f64,
     pub max_iterations: u32,
+    #[serde(default)]
+    pub states: Vec<f64>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub mass_kind: Option<String>,
+    #[serde(default, deserialize_with = "mass_source")]
+    pub mass_source: Option<Object<MassSource>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub performance: Option<Object<crate::run::pushover::Performance>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

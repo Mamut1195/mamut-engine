@@ -17,7 +17,7 @@ from .types import (
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
-    ResultHinge_state, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
+    ResultHinge_state, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
     ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
     ResultCrossing_extreme, ResultFootfall_motion, ResultFootfall_node, ResultFootfall_result,
@@ -322,6 +322,12 @@ class ShellResults(_View[ResultShell]):
         """(Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy) en el centro y en las esquinas."""
         return [_values(self._scale, point["resultants"], _SHELL)
                 for point in self.data["points"]]
+
+    @property
+    def strains(self) -> list[tuple[str, float, float]]:
+        """Solo con reinforced_section: (material, menor, mayor). Primero "concrete", con las
+        deformaciones principales, y luego cada capa de barras."""
+        return [(s["law"], s["min"], s["max"]) for s in self.data.get("strains", [])]
 
 
 class GroundResults(_View[ResultGround]):
@@ -1465,6 +1471,77 @@ class PushoverPoint:
     """Suma del caso lateral según el GDL controlado: el cortante basal que causa."""
 
 
+class PerformancePoint(_View[ResultPushover_performance_result]):
+    """Desplazamiento que pide un sismo a la estructura como un solo grado de libertad."""
+
+    __slots__ = ()
+
+    @property
+    def period(self) -> float:
+        """Periodo de la curva bilineal del oscilador, s."""
+        return self.data["period"]
+
+    @property
+    def strength_ratio(self) -> float:
+        """Fuerza elástica entre la de fluencia."""
+        return self.data["strength_ratio"]
+
+    @property
+    def ductility(self) -> float:
+        """Desplazamiento entre el de fluencia."""
+        return self.data["ductility"]
+
+    @property
+    def participation(self) -> float:
+        """Factor de participación de la forma del reparto."""
+        return self.data["participation"]
+
+    @property
+    def mass(self) -> float:
+        """Masa del oscilador."""
+        return self._value(self.data["mass"], "mass")
+
+    @property
+    def yield_displacement(self) -> float:
+        """Desplazamiento de fluencia del oscilador."""
+        return self._value(self.data["yield_displacement"], "length")
+
+    @property
+    def yield_force(self) -> float:
+        """Fuerza de fluencia del oscilador."""
+        return self._value(self.data["yield_force"], "force")
+
+    @property
+    def hardening(self) -> float:
+        """Pendiente tras fluir entre la de antes."""
+        return self.data["hardening"]
+
+    @property
+    def acceleration(self) -> float:
+        """Aceleración espectral elástica en ese periodo."""
+        return self._value(self.data["acceleration"], "acceleration")
+
+    @property
+    def displacement(self) -> float:
+        """Desplazamiento del oscilador."""
+        return self._value(self.data["displacement"], "length")
+
+    @property
+    def control_displacement(self) -> float:
+        """El del GDL de control desde el final de la gravedad, positivo al empujar."""
+        return self._value(self.data["control_displacement"], "length")
+
+    @property
+    def force(self) -> float:
+        """Resultante del reparto ahí, o al final de la curva si no llega."""
+        return self._value(self.data["force"], "force")
+
+    @property
+    def within_curve(self) -> bool:
+        """Si la curva llega; entonces case("performance") tiene los resultados."""
+        return self.data["within_curve"]
+
+
 class PushoverCurve(_View[ResultPushover_result]):
     """Curva de resistencia, desde el final de la gravedad."""
 
@@ -1484,6 +1561,27 @@ class PushoverCurve(_View[ResultPushover_result]):
     def stopped(self) -> str | None:
         """Causa por la que la curva acaba antes del último objetivo; None si llega."""
         return self.data["stopped"]
+
+    @property
+    def unit_force(self) -> tuple[float, ...]:
+        """Resultante del reparto lateral según X, Y y Z con factor 1."""
+        return tuple(self._value(f, "force") for f in self.data["unit_force"])
+
+    @property
+    def mode(self) -> int | None:
+        """Modo de un reparto modal, desde 1."""
+        return self.data.get("mode")
+
+    @property
+    def performance(self) -> PerformancePoint | None:
+        """Lo que pide el sismo; None si no se dio."""
+        found = self.data.get("performance")
+        return None if found is None else PerformancePoint(found, self._scale)
+
+    @property
+    def modes(self) -> list[PushoverCurve]:
+        """La curva de cada modo si se combinan; lo demás es del que mueve más masa."""
+        return [PushoverCurve(curve, self._scale) for curve in self.data.get("modes", [])]
 
 
 @dataclass(frozen=True)

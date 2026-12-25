@@ -71,6 +71,22 @@ Basta una barra por viga o columna: la resistencia no depende de la malla. `crus
 optativo en `fiber_section`, es la longitud en la que el hormigón se aplasta; por defecto, el
 canto. Si la curva no llega al objetivo, `r.pushover.stopped` da la causa.
 
+En un edificio en 3D con pisos rígidos, el reparto puede salir de la masa, y la curva dar el
+desplazamiento que pide un espectro:
+
+```python
+sismo = me.PushoverDemand((1, 0, 0), [(0, 4), (0.1, 9), (0.5, 9), (3, 1.5)], damping=0.05,
+                          corner_period=0.5)
+r = s.pushover({"kind": "modal", "direction": [1, 0, 0], "mode_count": 3}, (23, "Ux"), [0.3],
+               step=0.01, gravity=["G"], second_order=False, performance=sismo)
+r.pushover.performance.control_displacement      # y r.case("performance")
+```
+
+`reinforced_section` da muros y losas de hormigón que se fisuran, con capas de barras que fluyen;
+`r.case("final").shell(id).strains` tiene sus deformaciones.
+
+Con `"combination": "srss"` empuja con cada modo y `r.envelopes[0]` los combina (MPA).
+
 ### Pisos, fachadas, agua y tierra
 
 ```python

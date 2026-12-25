@@ -564,6 +564,52 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(hinge.moment[0], -95, delta=1e-3)
         self.assertAlmostEqual(hinge.usage, 1, delta=1e-9)
 
+    def test_reinforced_panel_yields_in_both_directions(self):
+        # Panel a cortante con las dos armaduras en fluencia: t = fy √(ax ay).
+        s = engine.Structure(units="kN-m")
+        s.steel("a", E="200 GPa", fy="420 MPa", b=0.001)
+        s.reinforced_section("p", thickness=0.2, strips=1, fc="30 MPa", ec0=0.002, fcu="6 MPa",
+                             ecu=0.01, bars=[("a", 1.2e-3, 0, 0), ("a", 5e-4, 0, math.pi / 2)])
+        for i, (x, z) in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)], 1):
+            s.node(i, (x, 0, z))
+        s.section_shell(1, (1, 2, 3, 4), "p", axis=(1, 0, 0))
+        s.support(1, ("Ux", "Uy", "Uz", "Rx", "Rz"))
+        s.support(2, ("Uy", "Uz", "Rx", "Rz"))
+        s.support(3, ("Uy", "Rx", "Rz"))
+        s.support(4, ("Uy", "Rx", "Rz"))
+        for i, x, z in [(1, -1, -1), (2, -1, 1), (3, 1, 1), (4, 1, -1)]:
+            s.node_load("H", i, fx=x / 2, fz=z / 2)
+        s.allow_experimental()
+        r = s.pushover("H", (3, "Ux"), [0.012], step=0.0005, second_order=False)
+        self.assertAlmostEqual(r.pushover.steps[-1].load_factor / (420e3 * math.sqrt(6e-7)), 1,
+                               delta=0.01)
+        strains = r.case("final").shell(1).strains
+        self.assertEqual([name for name, _, _ in strains], ["concrete", "a", "a"])
+
+    def test_performance_point_by_n2(self):
+        # Voladizo elastoplástico: Fy = 90/3 kN, k = 3EI/h³; periodo mayor que el de esquina.
+        s = engine.Structure(units="kN-m")
+        s.material("m", E="200 GPa", G="77 GPa")
+        s.section("s", A=0.01, J=1e-5, Iy=1e-4, Iz=1e-4)
+        s.hinge("h", [(0, (90, 90), (90, 90))], exponent=2, curve_y=[(0, 1)], curve_z=[(0, 1)],
+                repeated=0)
+        s.node(0, (0, 0, 0))
+        s.fixed(0)
+        s.node(1, (0, 0, 3))
+        s.member(1, (0, 1), "s", "m", hinge_i="h")
+        s.mass(1, ux=20, uy=20)
+        s.allow_experimental()
+        fluencia = 30 / (3 * 2e4 / 27)
+        sismo = engine.PushoverDemand((1, 0, 0), [(0, 6), (3, 6)], damping=0.05, corner_period=0.4)
+        r = s.pushover({"kind": "uniform", "direction": [1, 0, 0]}, (1, "Ux"), [10 * fluencia],
+                       step=fluencia, second_order=False, performance=sismo)
+        punto = r.pushover.performance
+        self.assertAlmostEqual(punto.ductility, 20 * 6 / 30, delta=1e-4)
+        self.assertAlmostEqual(punto.mass, 20, delta=1e-6)
+        self.assertAlmostEqual(r.case("performance").node(1).displacements[0], 4 * fluencia,
+                               delta=1e-5)
+        self.assertAlmostEqual(r.pushover.unit_force[0], 1e-3, delta=1e-12)
+
     def test_pushover_balances_the_overturning_and_reads_in_other_units(self):
         # Voladizo de acero totalmente plástico: H L + P d = fy b h²/4 - P²/(4 b fy).
         side, height, fy, axial, sway = 0.1, 3.0, 250e6, 2e5, 0.2

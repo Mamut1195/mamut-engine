@@ -25,9 +25,9 @@ use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
     CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS, GRAVITY_DAMS,
     HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS, PILES,
-    POWER_LINES, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS,
-    SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOLIDS, STEEL_MEMBERS, TANKS,
-    TIME_HISTORY_OPTIONS,
+    POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS,
+    SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOLIDS, STEEL_MEMBERS,
+    TANKS, TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -109,16 +109,6 @@ const SOIL: [&str; 4] = [
     "groundwater_depth_m",
     "water_unit_weight_kn_m3",
 ];
-const PUSHOVER: [&str; 8] = [
-    "gravity",
-    "lateral",
-    "control",
-    "targets",
-    "step",
-    "second_order",
-    "tolerance",
-    "max_iterations",
-];
 const BUCKLING: [&str; 3] = ["mode_count", "reference", MEMBER_PARTS];
 const CONSOLIDATION: [&str; 7] = [
     "layers",
@@ -138,8 +128,6 @@ pub(super) struct BranchContext {
     pub structural_empty: bool,
     /// No combination is present.
     pub combinations_empty: bool,
-    /// No diaphragm is present.
-    pub diaphragms_empty: bool,
 }
 
 /// One `analyses[0]` object.
@@ -184,7 +172,12 @@ pub(super) fn from_toml(
             known_cases(&body, cases, "/analysis")?;
             body
         }
-        "pushover" => pushover_toml(table, cases)?,
+        "pushover" => {
+            let mut table = table.clone();
+            let none = Toml::Array(vec![]);
+            table.entry("gravity").or_insert(none);
+            read_options(&table, "pushover", PUSHOVER_OPTIONS)?
+        }
         "nonlinearStatic" => newton_toml(table, cases)?,
         "soilProfile" => soil_toml(table)?,
         "consolidation1d" => consolidation_toml(table)?,
@@ -254,7 +247,7 @@ pub(super) fn from_json(
             check_options(analysis, vibration_fields(method))?;
             known_cases(&items[0], cases, "/analyses/0/options")?;
         }
-        "pushover" => pushover_json(analysis, cases)?,
+        "pushover" => check_options(analysis, PUSHOVER_OPTIONS)?,
         "nonlinearStatic" => newton_json(analysis, cases)?,
         "soilProfile" => soil_json(analysis)?,
         "consolidation1d" => consolidation_json(analysis)?,
@@ -305,7 +298,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "harmonic" | "randomVibration" | "movingLoads" | "footfall" => {
             write_options(out, analysis, vibration_fields(method))
         }
-        "pushover" => write_pushover(out, analysis),
+        "pushover" => write_options(out, analysis, PUSHOVER_OPTIONS),
         "nonlinearStatic" => write_newton(out, analysis),
         "soilProfile" => write_soil(out, analysis),
         "consolidation1d" => write_consolidation(out, analysis),
@@ -378,10 +371,10 @@ fn finish(
         ));
     }
     let nonlinear = matches!(method, "nonlinearStatic" | "pushover");
-    if nonlinear && (!side.combinations_empty || !side.diaphragms_empty) {
+    if nonlinear && !side.combinations_empty {
         return Err(invalid(
             pointer,
-            "A nonlinear analysis does not allow combinations or diaphragms.",
+            "A nonlinear analysis does not allow combinations.",
         ));
     }
     let geotechnical = matches!(
@@ -661,39 +654,6 @@ fn terms_toml(table: &toml::Table, key: &str, cases: &BTreeSet<String>) -> Resul
     Ok(Json::Array(terms?))
 }
 
-fn pushover_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
-    super::reject_toml_keys(table, &with_method(&PUSHOVER), "/analysis")?;
-    let lateral = text_toml(table, "lateral", "/analysis")?;
-    if !cases.contains(&lateral) {
-        return Err(invalid("/analysis", "A reference does not exist."));
-    }
-    let child = "/analysis/control";
-    let control = nested(table, "control", "/analysis", child)?;
-    super::reject_toml_keys(control, &["node", "dof"], child)?;
-    let Toml::Boolean(second_order) = required(table, "second_order", "/analysis")? else {
-        return Err(invalid("/analysis", "A value has the wrong type."));
-    };
-    Ok(json!({"method": "pushover", "options": {
-        "gravity": if table.contains_key("gravity") {
-            terms_toml(table, "gravity", cases)?
-        } else {
-            json!([])
-        },
-        "lateral": lateral,
-        "control": {
-            "node": super::required_u32(control, "node", child)?,
-            "dof": choice_toml(control, "dof", &super::DOFS, child)?,
-        },
-        "targets": number_list_toml(
-            required(table, "targets", "/analysis")?, 1, Some(16_384), |_| true, "/analysis",
-        )?,
-        "step": positive_toml(table, "step", "/analysis")?,
-        "second_order": second_order,
-        "tolerance": positive_toml(table, "tolerance", "/analysis")?,
-        "max_iterations": int_toml(table, "max_iterations", 1, 16_384, "/analysis")?,
-    }}))
-}
-
 fn newton_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
     super::reject_toml_keys(table, &with_method(&NEWTON), "/analysis")?;
     let case_name = text_toml(table, "case", "/analysis")?;
@@ -940,35 +900,6 @@ fn secondary_factor(options: &Map<String, Json>, pointer: &str) -> Result<(), Fa
     }
 }
 
-fn pushover_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result<(), Failure> {
-    let options = options_json(analysis, &PUSHOVER)?;
-    let pointer = "/analyses/0/options";
-    for (i, term) in json_items(options, "gravity", pointer)?.iter().enumerate() {
-        json_term(term, cases, &format!("{pointer}/gravity/{i}"))?;
-    }
-    if !cases.contains(&super::json_text_field(options, "lateral", pointer)?) {
-        return Err(invalid(pointer, "A reference does not exist."));
-    }
-    let control = super::as_object(require_json(options, "control", pointer)?, pointer)?;
-    super::reject_json_keys(control, &["node", "dof"], pointer)?;
-    super::json_u32_field(control, "node", pointer)?;
-    json_choice(
-        require_json(control, "dof", pointer)?,
-        &super::DOFS,
-        pointer,
-    )?;
-    let targets = require_json(options, "targets", pointer)?;
-    json_number_list(targets, 1, Some(16_384), |_| true, pointer)?;
-    json_positive(require_json(options, "step", pointer)?, pointer)?;
-    json_positive(require_json(options, "tolerance", pointer)?, pointer)?;
-    let most = require_json(options, "max_iterations", pointer)?;
-    json_int(most, 1, 16_384, pointer)?;
-    match require_json(options, "second_order", pointer)? {
-        Json::Bool(_) => Ok(()),
-        _ => Err(invalid(pointer, "A value has the wrong type.")),
-    }
-}
-
 fn json_items<'a>(
     object: &'a Map<String, Json>,
     key: &str,
@@ -1200,26 +1131,6 @@ fn write_spectrum(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<
     }
     write_spectrum_directions(out, require_json(options, "directions", pointer)?)?;
     spectrum_combinations::write(out, options, pointer)
-}
-
-fn write_pushover(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {
-    let pointer = "/analyses/0/options";
-    let options = super::as_object(require_json(analysis, "options", "/analyses/0")?, pointer)?;
-    let field = |key| require_json(options, key, pointer);
-    emit_text(out, "lateral", field("lateral")?)?;
-    out.entry("targets", &format_number_list(field("targets")?)?);
-    emit_f64(out, "step", field("step")?)?;
-    out.entry("second_order", &field("second_order")?.to_string());
-    emit_f64(out, "tolerance", field("tolerance")?)?;
-    emit_int(out, "max_iterations", field("max_iterations")?)?;
-    let control = super::as_object(field("control")?, pointer)?;
-    out.header("[analysis.control]");
-    emit_int(out, "node", require_json(control, "node", pointer)?)?;
-    emit_text(out, "dof", require_json(control, "dof", pointer)?)?;
-    for term in json_items(options, "gravity", pointer)? {
-        write_term(out, "[[analysis.gravity]]", term, pointer)?;
-    }
-    Ok(())
 }
 
 fn write_newton(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {

@@ -369,8 +369,8 @@ stretches the face of the +z normal: a slab with z up and a downward load has ne
 moments at midspan. Corner values of neighboring elements differ; the difference shrinks
 with the mesh.
 
-Every analysis of members accepts shells except `pushover`, which returns
-`ENG-E-0013`. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Triangles are for irregular
+Every analysis of members accepts shells. In `pushover` and `nonlinearStatic` they stay elastic
+beside the nonlinear members, unless their section is `reinforced` ([below](#7615-walls-and-slabs-up-to-damage)), and `second_order` of `pushover` rejects them. In `pDelta` the shell results are in the `pDelta` combination, and in `pDeltaCombinations` in each one. Triangles are for irregular
 plans, openings, and changes of mesh size; they mix with quadrilaterals that share their nodes
 ([ENG-ELM-012](../provenance/ENG-ELM-012.md)). Along a free edge with torsion use quadrilaterals:
 the first row of triangles shows bending moments that do not exist, up to twice the torsion, with any
@@ -667,8 +667,9 @@ criteria must be satisfied. Scales of inactive criteria serialize as 1 if omitte
 A single `NewtonSystem` with its committed history is retained throughout all
 steps. Variable springs are excluded from the linear matrix to avoid counting
 their stiffness twice. Prescribed displacements are constant, without a load
-factor. This method does not support diaphragms or combinations (`ENG-E-0013`). Shells are elastic.
-Corrections are shortened only with fiber members or ground without tension, when they overshoot. There is no
+factor. This method does not support combinations (`ENG-E-0013`). Shells are elastic unless their
+section is `reinforced`. Corrections are shortened when they overshoot, only with fiber members, plastic
+hinges, `reinforced` shells, or ground without tension. There is no
 automatic subdivision or retry.
 
 `convergence.steps[]` retains the factor, iterations, absolute and relative
@@ -763,6 +764,44 @@ Gravity stays constant while the control displacement goes through `targets`, so
 continues past the greatest resistance. The lateral case may be a `seismic_load`, and with
 `model.stories` each state has its drifts and story forces. `pushover.steps` has the curve, and `cases` has
 the states `gravity`, `peak`, and `final`. It is `Experimental`.
+
+A building in space moves as a whole with `model.diaphragms`, and twists if its strength or its
+mass is not centered. The lateral pattern is one of:
+
+- `lateral`: a case.
+- `lateral_cases`: cases with factors, such as `[{"case": "X", "factor": 1}, {"case": "Y", "factor": 0.3}]`.
+- `lateral_pattern`: in proportion to the mass, with `mass_kind` and, optionally, `mass_source`.
+  `{"kind": "uniform", "direction": [1, 0, 0]}` is the mass times the direction, and
+  `{"kind": "modal", "direction": [1, 0, 0], "mode_count": 3}` the mass times the mode with the most
+  mass along it, or times `mode`. Its resultant along the direction is 1 N for a factor of 1.
+
+`states` lists displacements of the control whose results are wanted, as cases `state1`, `state2`…
+
+`performance` looks for the displacement that an earthquake asks:
+
+```json
+"performance": {"direction": [1, 0, 0], "spectrum": {…},
+  "rule": {"kind": "n2", "corner_period": 0.5},
+  "fit": {"kind": "hardening", "secant": 0.6}, "iterate": true}
+```
+
+The structure becomes one mass that moves with the shape of the pattern, its forces over the
+masses. The curve becomes two lines with the same energy: `plastic`, horizontal after yielding, or
+`hardening`, which ends on the curve and crosses it at `secant` times the yield force. `rule`
+gives the displacement: `n2`, the N2 method of Fajfar, or `coefficients`, a table of the
+caller by period and by the ratio of the elastic force over the yield one. With `iterate` the
+lines are fitted up to the displacement found. `pushover.performance` has the point, and the
+case `performance` the structure there. This serves buildings that move mostly with one mode; it
+does not see the duration of the earthquake.
+
+With `"combination": "srss"`, or `"cqc"` and `damping`, in a modal pattern, every mode with mass
+along the direction pushes up to its own performance point, and `envelopes` has the combination of
+what each one adds to gravity: the modal pushover (MPA). While nothing yields it is the response
+spectrum. Use its displacements and drifts; a combined force can pass what a member that has
+yielded resists. The cases `mode1`, `mode2`… have the state of each one.
+
+Measurements are in [ENG-ANL-016](../provenance/ENG-ANL-016.md). Example:
+[building with a wall](../crates/engine-api/fixtures/input/valid/pushover-building.json).
 
 If a column crushes at once, the curve drops to the closest equilibrium farther ahead. If
 there is none, as when the columns cannot carry gravity, it ends there with `stopped` and
@@ -2368,7 +2407,7 @@ with one node of its twenty:
   `static_nonlinear`. It has no `shear_stiffness`: where the slab lifts, the surface of that ground moves
   apart from it. `friction` acts on the whole base, also where it lifts. If the loads leave the base, the
   analysis says that the structure is unstable or does not converge.
-- `pushover` rejects shells.
+- `pushover` takes these beds too, and shells anywhere, without `second_order`.
 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Examples:
 [raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json) and
@@ -2427,6 +2466,36 @@ needs no correction factor.
 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 [timber, ribs, and deck](../crates/engine-api/fixtures/input/valid/shell-sections.json).
+
+### 7.6.15. Walls and slabs up to damage
+
+A section with `reinforced` is concrete that cracks and crushes, centered on the nodes, with layers of
+bars that yield. It runs in `nonlinearStatic` and `pushover`, in shells of four nodes:
+
+```json
+{"id": "wall", "reinforced": {"thickness": 0.2, "strips": 2, "crushing_length": 1.0,
+  "concrete": {"fc": 2.8e7, "ec0": 0.002, "fcu": 5.6e6, "ecu": 0.006, "ft": 1.5e6, "fracture_energy": 120},
+  "bars": [{"law": "steel", "area": 8e-4, "z": 0},
+           {"law": "steel", "area": 1.2e-3, "z": -0.07, "angle": 1.5708}]}}
+```
+
+Each strip of the thickness is in plane stress, so axial force, shear in the plane, and bending act
+together. The cracks turn with the principal strains. `area` is per width, `z` the height over the nodes,
+and `angle` goes from local x. `ecu` is the strain where the concrete has crushed over
+`crushing_length`, and `fracture_energy` opens a crack: with them the damage does not depend on the
+size of the elements. An element so large that a crack would release more energy than it takes is an
+error that says how small it must be.
+
+Each shell of the results has `strains`: the principal ones of the concrete and those of each layer.
+Give the steel some hardening (`b` above 0): a wall whose bars are perfectly plastic has directions
+without stiffness, and the curve stops there. Near the base, use elements no larger than a quarter of
+the length of the wall: with a third, its strength is about 7 % high.
+
+The concrete has no Poisson effect; its strength does not fall with cracks across it, nor grow with
+confinement; and unloading goes to the origin, so cycles take less energy than in a test. Transverse shear is
+elastic: punching and the shear of a slab are checked apart. Measurements are in
+[ENG-ELM-018](../provenance/ENG-ELM-018.md) and [ENG-MAT-005](../provenance/ENG-MAT-005.md). Example:
+[wall pushed both ways](../crates/engine-api/fixtures/input/valid/pushover-wall.json).
 
 ### Piles under a structure
 

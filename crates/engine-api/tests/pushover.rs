@@ -62,6 +62,8 @@ fn pushed(units: UnitSystem) -> Result<Results, Box<dyn std::error::Error>> {
         targets: vec![length(SWAY)],
         step: length(0.01),
         second_order: true,
+        states: vec![],
+        performance: None,
     })?)
 }
 
@@ -306,6 +308,8 @@ fn a_seismic_load_pushes_the_building_and_each_story_answers() -> Checked {
         targets: vec![0.3],
         step: 0.01,
         second_order: true,
+        states: vec![],
+        performance: None,
     })?;
     // Both floors weigh the same, so they get 1/3 and 2/3 of the force.
     let forces = &results.seismic_load("E").ok_or("load")?.stories;

@@ -1165,11 +1165,7 @@ fn analysis_branch_rules_stay_closed() {
         );
     assert_eq!(
             cause("[options]\nallow_experimental = true\n[[cases]]\nname = \"P\"\n[combinations.C]\nP = 1\n[analysis]\nmethod = \"nonlinearStatic\"\ncase = \"P\"\nload_factors = [1]\ntolerance = 1e-8\nmax_iterations = 2\nforce_scale = 1\n"),
-            "A nonlinear analysis does not allow combinations or diaphragms."
-        );
-    assert_eq!(
-            cause("[[nodes]]\nid = 1\nx = 0\ny = 0\nz = 0\ndim = \"D2\"\ndofs = [\"Ux\"]\n[[diaphragms]]\nmaster = 1\nslaves = [1]\n[options]\nallow_experimental = true\n[[cases]]\nname = \"P\"\n[analysis]\nmethod = \"nonlinearStatic\"\ncase = \"P\"\nload_factors = [1]\ntolerance = 1e-8\nmax_iterations = 2\nforce_scale = 1\n"),
-            "A nonlinear analysis does not allow combinations or diaphragms."
+            "A nonlinear analysis does not allow combinations."
         );
     assert_eq!(
             cause("[options]\nallow_experimental = true\n[[nodes]]\nid = 1\nx = 0\ny = 0\nz = 0\ndim = \"D2\"\ndofs = [\"Ux\"]\n[[cases]]\nname = \"P\"\n[[springs]]\nid = 3\nnodes = [1]\nkind = \"spring.nonlinear\"\ndof = \"Ux\"\nk = 1\nlaw = \"L\"\n[analysis]\nmethod = \"nonlinearStatic\"\ncase = \"P\"\nload_factors = [1]\ntolerance = 1e-8\nmax_iterations = 2\nforce_scale = 1\n"),
@@ -2311,6 +2307,29 @@ fn fibers_of_any_shape_round_trip() {
     assert_eq!(fibers(&second)["torsion"].as_f64(), Some(2e7));
     assert_eq!(second["model"]["members"][0]["element"], "frame3d.fiber");
 }
+#[test]
+fn pushover_of_a_building_round_trips() {
+    let source = include_str!("../../../engine-api/fixtures/input/valid/pushover-building.json");
+    let toml = json_to_toml(source).unwrap();
+    let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
+    let options = &second["analyses"][0]["options"];
+    assert_eq!(options["lateral_pattern"]["mode_count"], 4);
+    assert_eq!(options["performance"]["fit"]["secant"], 0.6);
+    assert_eq!(options["performance"]["spectrum"]["pairs"][1][0], 0.15);
+    assert_eq!(options["states"], json!([0.05]));
+    assert!(options.get("lateral").is_none());
+}
+
+#[test]
+fn reinforced_shells_round_trip() {
+    let source = include_str!("../../../engine-api/fixtures/input/valid/pushover-wall.json");
+    let toml = json_to_toml(source).unwrap();
+    let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
+    let wall = &second["model"]["shell_sections"][0]["reinforced"];
+    assert_eq!(wall["concrete"]["fracture_energy"].as_f64(), Some(120.0));
+    assert_eq!(wall["bars"][1]["z"], -0.07);
+}
+
 #[test]
 fn hinges_round_trip_with_their_members() {
     let source = include_str!("../../../engine-api/fixtures/input/valid/pushover-hinges.json");

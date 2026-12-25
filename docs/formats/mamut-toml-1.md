@@ -164,10 +164,11 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | node_modulus | [[shell_beds.node_moduli]] | D | node y modulus obligatorios. |
 | shell | [[shells]] | D | id y nodes obligatorios, con thickness y law o con section; axis opcional. Tres o cuatro nudos distintos y espesor > 0. |
 | shell_material | [[shell_materials]] | D | id y modulus obligatorios. |
-| shell_section | [[shell_sections]] | D | id y uno de layers, ribbed o stiffness. bottom opcional, solo con layers. |
+| shell_section | [[shell_sections]] | D | id y uno de layers, ribbed, stiffness o reinforced. bottom opcional, solo con layers. |
 | shell_layer | [[shell_sections.layers]], y slab en [shell_sections.ribbed] | D | material y thickness obligatorios; angle opcional. |
 | shell_ribbed, shell_ribs, shell_deck | [shell_sections.ribbed] | D | slab obligatorio; ribs_x, ribs_y, deck, middle y ribs_above opcionales. |
 | shell_stiffness | [shell_sections.stiffness] | D | thickness, membrane, bending y shear obligatorios. |
+| shell_reinforced, shell_bars | [shell_sections.reinforced] | R | Mismos campos que en JSON; el hormigón va en concrete y cada capa de barras en [[shell_sections.reinforced.bars]]. |
 | shell_temperature | [[cases.shell_temperatures]] | D | shells y delta_t_kelvin obligatorios; alpha_per_kelvin, sin section. |
 | varying_load | [[cases.varying_loads]] | D | shell y uno de force_per_area o pressure, con un valor por nudo. |
 | edge_load | [[cases.edge_loads]] | D | shell, nodes y force_per_length obligatorios. |
@@ -184,7 +185,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | newton_options | [analysis], nonlinearStatic | R | Se aplana options; cinco campos obligatorios; criterios adicionales conservan sus escalas positivas. Sin combinaciones ni diafragmas. |
 | hinges[] | [[hinges]] | R | Mismos campos que en JSON; la capacidad va en [[hinges.capacity]]. La barra las nombra con hinge_i y hinge_j. |
 | fibers | [[sections.<nombre>.patches]], [[...polygons]], [[...circles]] y [[...bars]] | R | Las listas forman fibers, con crushing_length, torsion y density en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" o "frame3d.fiber" y law = "". |
-| pushover_options | [analysis], pushover | R | Se aplana options; ocho campos obligatorios. gravity, [[analysis.gravity]], puede omitirse y produce []. Sin combinaciones ni diafragmas. |
+| pushover_options | [analysis], pushover | R | Se aplana options; siete campos obligatorios y uno de lateral, [[analysis.lateral_cases]] o [analysis.lateral_pattern]. gravity, [[analysis.gravity]], puede omitirse y produce []. [analysis.performance] y [analysis.mass_source] son optativos. Sin combinaciones. |
 | p_delta_combinations_options | [analysis], pDeltaCombinations | R | Se aplana options; tolerance y max_iterations obligatorios y member_parts opcional. |
 | time_history_options | [analysis], timeHistory | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.motions]], [[analysis.functions]], [[analysis.forces]], [analysis.initial], [analysis.direct] y [[analysis.static_loads]]. |
 | harmonic_options | [analysis], harmonic | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.loads]] y, opcionales, [analysis.direct] y [[analysis.static_loads]]. |
@@ -261,7 +262,7 @@ rotación tiene tres filas de tres números.
 | [[springs]] | id, name, nodes, kind, dof, k, law, direction, rotation | id, nodes, kind, dof; name opcional. Condiciones debajo de la tabla. |
 | [[shells]] | id, nodes, thickness, law, section, axis | id, nodes, y thickness y law, o section. axis: tres números. |
 | [[shell_materials]] | id, modulus, modulus_across, poisson, shear_modulus, transverse_shear, density, expansion | id, modulus. |
-| [[shell_sections]] | id, layers, bottom, ribbed, stiffness | id y uno de layers, ribbed, stiffness. |
+| [[shell_sections]] | id, layers, bottom, ribbed, stiffness, reinforced | id y uno de layers, ribbed, stiffness, reinforced. |
 | [[prescribed]] | node, dof, value | Todas. |
 | [[diaphragms]] | master, slaves | Todas. |
 | [[stories]] | id, bottom, top | Todas. |
@@ -314,7 +315,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | modal | method, mode_count, mass_kind, directions, mass_source | mode_count*, mass_kind*, directions*. |
 | responseSpectrum | method, mode_count, mass_kind, directions, modal_combination, directional_combination, directional_factors, secondary_factor, combinations, mass_source | mode_count*, mass_kind*, directions*, modal_combination*, directional_combination*, directional_factors*. |
 | nonlinearStatic | method, case, load_factors, tolerance, max_iterations, force_scale, displacement_scale, displacement_tolerance, energy_scale, energy_tolerance | case*, load_factors*, tolerance*, max_iterations*, force_scale*. |
-| pushover | method, gravity, lateral, control, targets, step, second_order, tolerance, max_iterations | lateral*, control*, targets*, step*, second_order*, tolerance*, max_iterations*. |
+| pushover | method, gravity, lateral, lateral_cases, lateral_pattern, control, targets, step, second_order, tolerance, max_iterations, states, mass_kind, mass_source, performance | control*, targets*, step*, second_order*, tolerance*, max_iterations*. |
 | timeHistory | method, mode_count, mass_kind, damping, mode_damping, rayleigh, time_step, steps, motions, functions, forces, initial, direct, history_nodes, history_members, static_loads, mass_source | mass_kind*, time_step*, history_nodes*. |
 | harmonic | method, mode_count, mass_kind, damping, mode_damping, rayleigh, loss_factor, frequencies, loads, direct, history_nodes, history_members, static_loads, mass_source | mass_kind*, frequencies*, loads*. |
 | randomVibration | method, mode_count, mass_kind, damping, mode_damping, rayleigh, duration, sources, correlations, gusts, acceleration_weight, history_nodes, static_loads, mass_source | mode_count*, mass_kind*, duration*. |

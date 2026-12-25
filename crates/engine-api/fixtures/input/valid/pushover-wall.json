@@ -1,0 +1,581 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          2.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 11,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 12,
+        "dim": "D3",
+        "coordinates": [
+          1.0,
+          0.0,
+          1.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 13,
+        "dim": "D3",
+        "coordinates": [
+          2.0,
+          0.0,
+          1.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 21,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          2.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 22,
+        "dim": "D3",
+        "coordinates": [
+          1.0,
+          0.0,
+          2.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 23,
+        "dim": "D3",
+        "coordinates": [
+          2.0,
+          0.0,
+          2.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 31,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 32,
+        "dim": "D3",
+        "coordinates": [
+          1.0,
+          0.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 33,
+        "dim": "D3",
+        "coordinates": [
+          2.0,
+          0.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [],
+    "shells": [
+      {
+        "id": 11,
+        "nodes": [
+          1,
+          2,
+          12,
+          11
+        ],
+        "section": "muro",
+        "axis": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 12,
+        "nodes": [
+          2,
+          3,
+          13,
+          12
+        ],
+        "section": "muro",
+        "axis": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 21,
+        "nodes": [
+          11,
+          12,
+          22,
+          21
+        ],
+        "section": "muro",
+        "axis": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 22,
+        "nodes": [
+          12,
+          13,
+          23,
+          22
+        ],
+        "section": "muro",
+        "axis": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 31,
+        "nodes": [
+          21,
+          22,
+          32,
+          31
+        ],
+        "section": "muro",
+        "axis": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 32,
+        "nodes": [
+          22,
+          23,
+          33,
+          32
+        ],
+        "section": "muro",
+        "axis": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "sections": [],
+    "laws": [
+      {
+        "name": "acero",
+        "kind": "steel.bilinear_kinematic",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000.0
+          },
+          {
+            "name": "fy",
+            "value": 420000000.0
+          },
+          {
+            "name": "b",
+            "value": 0.01
+          }
+        ]
+      }
+    ],
+    "shell_sections": [
+      {
+        "id": "muro",
+        "reinforced": {
+          "thickness": 0.2,
+          "strips": 2,
+          "crushing_length": 1.0,
+          "concrete": {
+            "fc": 28000000.0,
+            "ec0": 0.002,
+            "fcu": 5600000.0,
+            "ecu": 0.006,
+            "ft": 1500000.0,
+            "fracture_energy": 120.0,
+            "density": 2400.0
+          },
+          "bars": [
+            {
+              "law": "acero",
+              "area": 0.0008,
+              "z": 0.0
+            },
+            {
+              "law": "acero",
+              "area": 0.0012,
+              "z": -0.07,
+              "angle": 1.5707963267948966
+            },
+            {
+              "law": "acero",
+              "area": 0.0012,
+              "z": 0.07,
+              "angle": 1.5707963267948966
+            }
+          ]
+        }
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s3",
+        "node": 3,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s11",
+        "node": 11,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s12",
+        "node": 12,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s13",
+        "node": 13,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s21",
+        "node": 21,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s22",
+        "node": 22,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s23",
+        "node": 23,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s31",
+        "node": 31,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s32",
+        "node": 32,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s33",
+        "node": 33,
+        "restrained": [
+          "Uy",
+          "Rx",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "gravedad",
+      "loads": [
+        {
+          "node": 31,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -200000.0
+            }
+          ]
+        },
+        {
+          "node": 32,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -400000.0
+            }
+          ]
+        },
+        {
+          "node": 33,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -200000.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lateral",
+      "loads": [
+        {
+          "node": 31,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 250.0
+            }
+          ]
+        },
+        {
+          "node": 32,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 500.0
+            }
+          ]
+        },
+        {
+          "node": 33,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 250.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "pushover",
+      "options": {
+        "gravity": [
+          {
+            "case": "gravedad",
+            "factor": 1.0
+          }
+        ],
+        "lateral": "lateral",
+        "control": {
+          "node": 32,
+          "dof": "Ux"
+        },
+        "targets": [
+          0.004,
+          -0.003
+        ],
+        "step": 0.001,
+        "second_order": false,
+        "tolerance": 1e-07,
+        "max_iterations": 30
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

@@ -34,7 +34,7 @@ from .facade import (
     validate as validate,
     version as version,
 )
-from .structure import Structure as Structure
+from .structure import PushoverDemand as PushoverDemand, Structure as Structure
 from .units import UnitsWarning as UnitsWarning
 from .connection_views import (
     ConnectionLimit as ConnectionLimit,
@@ -108,6 +108,7 @@ from .views import (
     Mode as Mode,
     NodeHistory as NodeHistory,
     NodeResults as NodeResults,
+    PerformancePoint as PerformancePoint,
     PushoverCurve as PushoverCurve,
     PushoverPoint as PushoverPoint,
     SeismicCombination as SeismicCombination,

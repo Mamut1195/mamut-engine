@@ -13,7 +13,8 @@
 //! Both are linear, for small displacements. `new` makes them homogeneous and isotropic;
 //! `with_section` takes any [`section`]: orthotropic, made of plies, or ribbed.
 //! [`ShellElement`] adds temperature and loads that change inside an element, and [`soil`]
-//! the ground under a slab. Derivations in `provenance/ENG-ELM-008.md`,
+//! the ground under a slab. [`reinforced::ReinforcedShell`] is the four-node one with concrete
+//! that cracks and crushes and bars that yield. Derivations in `provenance/ENG-ELM-008.md`,
 //! `provenance/ENG-ELM-012.md`, and `provenance/ENG-ELM-015.md`.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -21,6 +22,7 @@
 mod geometry;
 mod loads;
 mod matrices;
+pub mod reinforced;
 pub mod section;
 mod slab;
 pub mod soil;
@@ -242,31 +244,36 @@ impl SurfaceElement for Shell {
         let g = self.geometry(ctx)?;
         let u: Vector = g.local_vector(u_e);
         let sampled = Condensed::new(&self.section, &g)?.resultants(&self.section, &u);
-        // Bilinear field through the four Gauss points, where the values are best.
-        [
-            [0.0, 0.0],
-            [-1.0, -1.0],
-            [1.0, -1.0],
-            [1.0, 1.0],
-            [-1.0, 1.0],
-        ]
-        .into_iter()
-        .map(|natural| {
-            let weights = geometry::shape(natural.map(|x| x / geometry::GAUSS)).0;
-            let mut resultants = [0.0; 8];
-            for (values, w) in sampled.iter().zip(weights) {
-                for (sum, v) in resultants.iter_mut().zip(values) {
-                    *sum += w * v;
-                }
-            }
-            finite(&resultants)?;
-            Ok(SurfacePoint {
-                natural,
-                resultants,
-            })
-        })
-        .collect()
+        spread(&sampled)
     }
+}
+
+/// Center and corners of the bilinear field through the four Gauss points, where the values
+/// are best.
+fn spread(sampled: &[[Real; 8]; 4]) -> EResult<Vec<SurfacePoint>> {
+    [
+        [0.0, 0.0],
+        [-1.0, -1.0],
+        [1.0, -1.0],
+        [1.0, 1.0],
+        [-1.0, 1.0],
+    ]
+    .into_iter()
+    .map(|natural| {
+        let weights = geometry::shape(natural.map(|x| x / geometry::GAUSS)).0;
+        let mut resultants = [0.0; 8];
+        for (values, w) in sampled.iter().zip(weights) {
+            for (sum, v) in resultants.iter_mut().zip(values) {
+                *sum += w * v;
+            }
+        }
+        finite(&resultants)?;
+        Ok(SurfacePoint {
+            natural,
+            resultants,
+        })
+    })
+    .collect()
 }
 
 fn unsupported_load() -> EngineError {

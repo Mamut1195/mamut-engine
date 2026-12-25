@@ -6,7 +6,7 @@ la misma huella que la prueba de Rust.
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from operator import index
 import sys
 from typing import Any, Iterable, Literal, Mapping, Sequence, Union, cast
@@ -14,7 +14,7 @@ import warnings
 
 from ._areas import MODULES
 from .facade import CancelToken, Model, Results, _execute_own
-from .types import InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputMasonry_design, InputSteel_design, ModelDocument
+from .types import InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputMasonry_design, InputPushover_pattern, InputSteel_design, ModelDocument
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
 # Métodos con números en unidades y el atajo que los convierte.
@@ -63,6 +63,29 @@ def _amplification(rule: tuple[float, float]) -> dict[str, float]:
 
 def _points(points: Iterable[Sequence[float]], factor: float = 1.0) -> list[list[float]]:
     return [[float(x), float(y) * factor] for x, y in points]
+
+
+@dataclass(frozen=True)
+class PushoverDemand:
+    """Sismo cuyo desplazamiento se busca en la curva de pushover.
+
+    spectrum son puntos (periodo en s, aceleración) del espectro elástico, con damping. Se da
+    corner_period, el fin de la aceleración constante, para el método N2 de Fajfar; o
+    coefficients = (periodos, R, valores), con una fila por periodo y un coeficiente por cada
+    R, la fuerza elástica entre la de fluencia. secant: sin él, la curva bilineal es
+    horizontal tras fluir; con él, endurece o ablanda, y su primera recta corta la curva en
+    esa parte de la fuerza de fluencia. iterate ajusta la curva hasta el desplazamiento
+    hallado en vez de hasta el final. control_ratio: desplazamiento de control entre el del
+    oscilador; si falta, el factor de participación."""
+
+    direction: Vector
+    spectrum: Sequence[tuple[float, Value]]
+    damping: float
+    corner_period: float | None = None
+    coefficients: tuple[Sequence[float], Sequence[float], Sequence[Sequence[float]]] | None = None
+    secant: float | None = None
+    iterate: bool = True
+    control_ratio: float | None = None
 
 
 class Structure:
@@ -407,6 +430,32 @@ class Structure:
                               "inertia": inertia * meter * meter * meter,
                               "depth": self._si(depth, "length")}
         self._shell_sections.append({"id": id, "ribbed": ribbed})
+
+    def reinforced_section(self, id: str, *, thickness: Value, strips: int, fc: Value,
+                           ec0: float, fcu: Value, ecu: float, ft: Value = 0.0,
+                           fracture_energy: Value = 0.0, density: Value = 0.0,
+                           crushing_length: Value | None = None,
+                           bars: Iterable[tuple[str, Value, Value, float]] = ()) -> None:
+        """Muro o losa de hormigón que se fisura y se aplasta, con capas de barras que fluyen;
+        para pushover y nonlinearStatic, en láminas de cuatro nudos.
+
+        strips divide el espesor: unas diez en una losa. fc, ec0, fcu y ecu son los de concrete;
+        crushing_length, la longitud que se aplasta con ecu, por defecto el espesor. ft y
+        fracture_energy (fuerza por longitud) son los de la fisura. bars: (material de steel(),
+        área por ancho, altura sobre los nudos, ángulo desde x local en rad). strains de cada
+        lámina tiene las deformaciones."""
+        found: dict[str, Any] = {
+            "thickness": self._si(thickness, "length"), "strips": index(strips),
+            "concrete": {"fc": self._si(fc, "stress"), "ec0": float(ec0),
+                         "fcu": self._si(fcu, "stress"), "ecu": float(ecu),
+                         "ft": self._si(ft, "stress"),
+                         "fracture_energy": self._si(fracture_energy, "force_per_length"),
+                         "density": self._si(density, "density")},
+            "bars": [{"law": law, "area": self._si(area, "length"), "z": self._si(z, "length"),
+                      "angle": float(angle)} for law, area, z, angle in bars]}
+        if crushing_length is not None:
+            found["crushing_length"] = self._si(crushing_length, "length")
+        self._shell_sections.append({"id": id, "reinforced": found})
 
     def stiffness_section(self, id: str, *, thickness: Value, membrane: Sequence[Values],
                           bending: Sequence[Values], shear: Sequence[Values],
@@ -1283,28 +1332,74 @@ class Structure:
                                   "duration": float(impulse[1])}
         return self._dynamic("footfall", options)
 
-    def pushover(self, lateral: str, control: tuple[int, InputDof], targets: Iterable[Value], *,
+    def pushover(self, lateral: str | InputPushover_pattern | Iterable[str | tuple[str, float]],
+                 control: tuple[int, InputDof], targets: Iterable[Value], *,
                  step: Value, gravity: Iterable[str | tuple[str, float]] = (),
-                 second_order: bool = True) -> Results:
+                 second_order: bool = True, states: Iterable[Value] = (),
+                 performance: PushoverDemand | None = None) -> Results:
         """Empuja la estructura hasta que el GDL de control pasa por targets; exige
         allow_experimental().
 
-        gravity son casos constantes, con factor opcional. El caso lateral se escala en cada
-        punto, separados como mucho step, y la curva sigue después de la resistencia máxima.
-        Varios targets hacen ciclos. second_order suma P-Delta y exige que todas las barras
-        sean fiber_member.
+        gravity son casos constantes, con factor opcional. lateral se escala en cada punto,
+        separados como mucho step, y la curva sigue después de la resistencia máxima. Es un
+        caso; una lista de casos con factor, como [("X", 1.0), ("Y", 0.3)]; o un reparto según
+        la masa: {"kind": "uniform", "direction": [1, 0, 0]}, o {"kind": "modal", "direction":
+        ..., "mode_count": 3}, con el modo de más masa o el que diga "mode". Un reparto modal
+        con "combination": "srss", o "cqc" y "damping", empuja con cada modo hasta su punto de
+        desempeño; envelopes[0] tiene la combinación de lo que cada uno suma a la gravedad.
+        Varios targets hacen ciclos. second_order suma P-Delta y exige barras de fibras, o
+        elásticas en el espacio, y ninguna lámina. states pide los resultados en otros
+        desplazamientos: case("state1"), case("state2")... performance busca lo que pide un
+        sismo: pushover.performance y case("performance").
 
         pushover tiene la curva; case("gravity"), case("peak") y case("final"), los resultados
         al empezar, con el mayor factor y al acabar. Si no llega al último objetivo, acaba
         antes y pushover.stopped dice por qué. Basta una barra por viga o columna."""
         node, dof = control
         quantity: Quantity = "angle" if dof[0] == "R" else "length"
-        return self._run({"method": "pushover", "options": {
-            "gravity": [_term(case) for case in gravity], "lateral": lateral,
+        options_run: dict[str, Any] = {
+            "gravity": [_term(case) for case in gravity],
             "control": {"node": index(node), "dof": dof},
             "targets": [self._si(t, quantity) for t in targets],
             "step": self._si(step, quantity), "second_order": bool(second_order),
-            "tolerance": 1e-8, "max_iterations": 25}})
+            "tolerance": 1e-8, "max_iterations": 25}
+        if isinstance(lateral, str):
+            options["lateral"] = lateral
+        elif isinstance(lateral, Mapping):
+            options["lateral_pattern"] = {**lateral, "direction": _vector(lateral["direction"])}
+        else:
+            options["lateral_cases"] = [_term(case) for case in lateral]
+        asked = [self._si(t, quantity) for t in states]
+        if asked:
+            options["states"] = asked
+        if performance is not None:
+            options["performance"] = self._demand(performance)
+        if performance is None and "lateral_pattern" not in options:
+            return self.run({"method": "pushover", "options": options})
+        options["mass_kind"] = "lumped"
+        return self._dynamic("pushover", options)
+
+    def _demand(self, demand: PushoverDemand) -> dict[str, Any]:
+        if (demand.corner_period is None) == (demand.coefficients is None):
+            raise ValueError("performance necesita corner_period o coefficients, solo uno")
+        rule: dict[str, Any] = {"kind": "n2", "corner_period": demand.corner_period}
+        if demand.coefficients is not None:
+            periods, strengths, values = demand.coefficients
+            rule = {"kind": "coefficients", "periods": [float(t) for t in periods],
+                    "strengths": [float(r) for r in strengths],
+                    "values": [[float(c) for c in row] for row in values]}
+        fit = ({"kind": "plastic"} if demand.secant is None
+               else {"kind": "hardening", "secant": float(demand.secant)})
+        found = {"direction": _vector(demand.direction), "rule": rule, "fit": fit,
+                 "iterate": bool(demand.iterate), "spectrum": {
+                     "pairs": [[float(t), self._si(a, "acceleration")]
+                               for t, a in demand.spectrum],
+                     "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                     "damping": float(demand.damping), "interpolation": "linear",
+                     "extrapolation": "error"}}
+        if demand.control_ratio is not None:
+            found["control_ratio"] = float(demand.control_ratio)
+        return found
 
     def p_delta(self, gravity: str | tuple[str, float],
                 lateral: str | tuple[str, float], *, member_parts: int = 2) -> Results:

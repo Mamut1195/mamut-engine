@@ -284,11 +284,12 @@ fn plans<T>(e: &Execution, mut each: impl FnMut(Plan<'_>) -> EResult<T>) -> ERes
                     .into(),
             );
         }
-        if bed.compression_only && e.methods.first() != Some(&"nonlinearStatic") {
+        let nonlinear = matches!(e.methods.first(), Some(&"nonlinearStatic" | &"pushover"));
+        if bed.compression_only && !nonlinear {
             return Err(EngineError::new(
                 "ENG-E-0013",
                 format!(
-                    "Bed {name}: `compression_only` needs nonlinearStatic, because the shells \
+                    "Bed {name}: `compression_only` needs nonlinearStatic or pushover, because the shells \
                      that come off depend on all the loads together; put them in one case. The \
                      method raft solves each combination, with ground in layers."
                 ),

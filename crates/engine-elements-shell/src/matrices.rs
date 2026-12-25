@@ -9,13 +9,27 @@ use engine_core::{EResult, EngineError, Real};
 pub(crate) type Vector = [Real; 24];
 pub(crate) type Matrix = [Vector; 24];
 /// Amplitudes of the incompatible modes 1−r² and 1−s²: `[u₁, v₁, u₂, v₂]`.
-type Modes = [Real; 4];
+pub(crate) type Modes = [Real; 4];
 
 /// Rows of one point: 3 membrane, 3 bending, 2 shear, and the normal rotation.
-struct Rows {
-    nodal: [Vector; 9],
+pub(crate) struct Rows {
+    pub nodal: [Vector; 9],
     /// Membrane rows and normal rotation of the incompatible modes.
-    modes: [Modes; 9],
+    pub modes: [Modes; 9],
+}
+
+impl Rows {
+    /// Those of the four Gauss points.
+    pub fn of(g: &Geometry) -> [Self; 4] {
+        let sides = [
+            side_shear(g, [0.0, -1.0], 0),
+            side_shear(g, [0.0, 1.0], 0),
+            side_shear(g, [-1.0, 0.0], 1),
+            side_shear(g, [1.0, 0.0], 1),
+        ];
+        let center = g.point([0.0, 0.0]);
+        g.gauss().map(|p| rows(&p, &center, &sides))
+    }
 }
 
 /// Strain along r (or s) at the midpoint of a side: w,ᵣ + β·x,ᵣ with β = (θy, −θx).
@@ -89,15 +103,8 @@ pub(crate) struct Condensed {
 
 impl Condensed {
     pub fn new(section: &Section, g: &Geometry) -> EResult<Self> {
-        let sides = [
-            side_shear(g, [0.0, -1.0], 0),
-            side_shear(g, [0.0, 1.0], 0),
-            side_shear(g, [-1.0, 0.0], 1),
-            side_shear(g, [1.0, 0.0], 1),
-        ];
-        let center = g.point([0.0, 0.0]);
         let gauss = g.gauss();
-        let points = gauss.each_ref().map(|p| rows(p, &center, &sides));
+        let points = Rows::of(g);
         let d = &section.moduli;
         let mut stiffness = [[0.0; 24]; 24];
         let mut coupling = [[0.0; 24]; 4];

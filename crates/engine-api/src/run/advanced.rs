@@ -1057,7 +1057,7 @@ pub(super) fn rows<const N: usize>(values: Vec<[f64; N]>) -> Vec<Value> {
     values.into_iter().map(|row| row.to_vec().into()).collect()
 }
 
-fn table(t: &Table) -> Result<spectrum::TabulatedSpectrum, Failure> {
+pub(super) fn table(t: &Table) -> Result<spectrum::TabulatedSpectrum, Failure> {
     Ok(spectrum::TabulatedSpectrum::new(
         &t.pairs.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(),
         match t.units.as_str() {

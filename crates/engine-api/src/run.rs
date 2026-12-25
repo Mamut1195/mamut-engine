@@ -15,6 +15,7 @@ pub(crate) mod liquefaction;
 mod load_envelopes;
 pub(crate) mod masonry;
 mod masonry_design;
+mod modal_pushover;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
 pub(crate) mod piles;

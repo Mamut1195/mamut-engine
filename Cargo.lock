@@ -208,6 +208,7 @@ dependencies = [
  "engine-contracts",
  "engine-core",
  "engine-geo",
+ "engine-laws",
  "engine-linalg",
 ]
 

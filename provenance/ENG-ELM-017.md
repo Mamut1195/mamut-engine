@@ -38,6 +38,7 @@ La rótula necesita una rigidez elástica en serie, diez veces `6EI/L` o la mayo
 
 ## 4. Límites
 
+- Con P-Delta, un pórtico sin arriostrar puede caer hacia un lado cuando la rótula de una columna fluye. En el de `pushover-hinges`, con el nudo 3 libre en Y y una fuerza (1; 0,3), la base fluye a 8,5 mm y la columna queda con 88 kN/m de su rótula contra 187 kN/m de `P/L`: el nudo se mueve 104 mm en Y mientras el control avanza hasta 10 mm en X, y la curva acaba ahí. Es el equilibrio real; el control debe seguir el movimiento que crece.
 - Sin alargamiento plástico ni rótulas de cortante. El axil máximo no es un límite: fuera de la tabla vale el último punto.
 - Los momentos de la superficie son simétricos en forma, aunque la capacidad cambie con el signo de cada momento.
 - Las curvas bajan sin depender de la malla porque la rótula no tiene longitud; quien llama las da para toda la zona que se daña.

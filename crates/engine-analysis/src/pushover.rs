@@ -3,7 +3,9 @@
 //! The unknowns are the displacements and the factor λ of the pattern. Each step imposes the
 //! displacement of one control DOF, so the curve continues past the greatest resistance,
 //! where a load-controlled analysis stops. With one factorization per iteration:
-//! K δr = R, K δf = F, δλ = (target − u_c − δr_c) / δf_c, δu = δr + δλ δf.
+//! K δr = R, K δf = F, δλ = (target − u_c − δr_c) / δf_c, δu = δr + δλ δf. Where the lateral
+//! force no longer grows K is singular: then a spring at the control DOF that pulls to its target
+//! joins K and R, which changes nothing at the solution.
 //!
 //! Fibers that crack, close, and crush change the stiffness at once, so complete corrections
 //! can repeat the same states forever. A correction is cut or stretched to where the
@@ -23,7 +25,7 @@ use crate::{
 };
 use engine_contracts::{CaseRef, SystemView};
 use engine_core::{DofIndex, EResult, EngineError, Real};
-use engine_linalg::LinAlgBackend;
+use engine_linalg::{LinAlgBackend, SymMatrix};
 
 /// Halvings of one requested step before the analysis ends.
 pub const MAX_HALVINGS: u32 = 5;
@@ -35,14 +37,19 @@ const MAX_CUTS: u32 = 6;
 pub struct PushoverOptions {
     /// Cases and factors applied first and then held, such as gravity.
     pub gravity: Vec<(CaseRef, Real)>,
-    /// Case with the lateral pattern that λ multiplies.
-    pub lateral: CaseRef,
+    /// Cases and factors of the lateral pattern that λ multiplies.
+    pub lateral: Vec<(CaseRef, Real)>,
+    /// Nodal forces by global index that add to that pattern; empty without them.
+    pub forces: Vec<Real>,
     /// Global index of the controlled displacement; it must be free.
     pub control: DofIndex,
     /// Displacements the control DOF visits in order, m or rad. Several make cycles.
     pub targets: Vec<Real>,
     /// Greatest increment between reported points, positive.
     pub step: Real,
+    /// Displacements whose state is kept the first time that the curve goes through them. Each
+    /// one adds a point to the curve.
+    pub states: Vec<Real>,
     /// Greatest residual over the greatest internal or constant force.
     pub tolerance: Real,
     /// Iterations before halving.
@@ -82,6 +89,8 @@ pub struct PushoverResults {
     pub peak: PushoverState,
     /// Last point.
     pub last: PushoverState,
+    /// Those of [`PushoverOptions::states`], in that order; `None` where the curve does not go.
+    pub states: Vec<Option<PushoverState>>,
     /// Why the curve ends before the last target.
     pub stopped: Option<EngineError>,
 }
@@ -148,6 +157,8 @@ impl Pushover {
     ) -> EResult<PushoverResults> {
         let invalid = |message: &str| EngineError::new("ENG-E-0010", message);
         finite(&options.targets)?;
+        finite(&options.states)?;
+        finite(&options.forces)?;
         finite(&[options.step, options.tolerance])?;
         if options.targets.is_empty()
             || options.step <= 0.0
@@ -173,7 +184,24 @@ impl Pushover {
             }
         }
         finite(&gravity)?;
-        let lateral = system.linear.global_force(&options.lateral, 1.0)?;
+        let mut lateral = options.forces.clone();
+        lateral.resize(gravity.len(), 0.0);
+        if options.forces.len() > gravity.len()
+            || options.lateral.is_empty() && options.forces.is_empty()
+        {
+            return Err(invalid(
+                "Pushover: the lateral pattern needs a case, or one force per displacement.",
+            ));
+        }
+        for (case, factor) in &options.lateral {
+            for (sum, value) in lateral
+                .iter_mut()
+                .zip(system.linear.global_force(case, *factor)?)
+            {
+                *sum += value;
+            }
+        }
+        finite(&lateral)?;
 
         let mut path = Path {
             system,
@@ -200,18 +228,27 @@ impl Pushover {
         }];
         let mut peak = start.clone();
         let mut stopped = None;
+        let mut states: Vec<Option<PushoverState>> = options
+            .states
+            .iter()
+            .map(|d| (*d == at).then(|| start.clone()))
+            .collect();
         'targets: for &target in &options.targets {
             let (from, length) = (at, target - at);
             // The margin keeps 0.3/0.1 at three steps.
             let count = (length.abs() / options.step - 1e-9).ceil().max(0.0);
-            let mut index = 0.0;
-            while index < count {
-                index += 1.0;
-                let to = if index == count {
-                    target
-                } else {
-                    from + length * (index / count)
-                };
+            let mut points: Vec<Real> = (1..=count as usize)
+                .map(|i| match i as Real {
+                    i if i == count => target,
+                    i => from + length * (i / count),
+                })
+                .collect();
+            let inside = |d: &Real| (*d - from) * (*d - target) < 0.0 && !points.contains(d);
+            let asked: Vec<_> = options.states.iter().copied().filter(inside).collect();
+            points.extend(asked);
+            points.sort_by(|a, b| ((a - from) * length).total_cmp(&((b - from) * length)));
+            points.dedup();
+            for to in points {
                 let start = at;
                 let (done, iterations, failure) = path.advance(|part| Goal {
                     part: 1.0,
@@ -227,6 +264,11 @@ impl Pushover {
                     if path.load_factor.abs() > peak.load_factor.abs() {
                         peak = path.state();
                     }
+                    for (state, asked) in states.iter_mut().zip(&options.states) {
+                        if state.is_none() && *asked == at {
+                            *state = Some(path.state());
+                        }
+                    }
                 }
                 if failure.is_some() {
                     stopped = failure;
@@ -239,6 +281,7 @@ impl Pushover {
             gravity: start,
             peak,
             last: path.state(),
+            states,
             stopped,
         })
     }
@@ -330,18 +373,17 @@ impl<B: LinAlgBackend> Path<'_, B> {
             }
         }
         // Span loads change the interior of an element, so its force depends on λ.
-        let rate = [(self.options.lateral.clone(), 1.0)];
+        let rate = &self.options.lateral;
         let cases = |factor: Real| {
             let gravity = self.options.gravity.iter();
             let mut out: Vec<_> = gravity
                 .map(|(case, f)| (case.clone(), f * goal.part))
                 .collect();
-            out.push((self.options.lateral.clone(), factor));
+            let lateral = self.options.lateral.iter();
+            out.extend(lateral.map(|(case, f)| (case.clone(), f * factor)));
             out
         };
-        let mut evaluation = self
-            .system
-            .evaluate(&u, &cases(factor), &rate, self.check)?;
+        let mut evaluation = self.system.evaluate(&u, &cases(factor), rate, self.check)?;
         let (mut residual, _) = self.residual(goal, factor, &evaluation)?;
         let mut imposes = true;
         for _ in 0..self.options.max_iterations {
@@ -351,13 +393,20 @@ impl<B: LinAlgBackend> Path<'_, B> {
             let tangent = self.system.tangent(&evaluation)?;
             let linear = &mut self.system.linear;
             let (change, correction) = if let Some((control, target)) = goal.control {
-                let [mut from_residual, from_pattern] = linear.solve_corrections_with_check(
-                    &tangent,
-                    [&residual, &pattern],
-                    self.check,
-                )?;
-                let missing = target - u[control] - from_residual[control];
-                let change = missing / from_pattern[control];
+                let missing = target - u[control];
+                let plain = [residual.as_slice(), &pattern];
+                let [mut from_residual, from_pattern] =
+                    match linear.solve_corrections_with_check(&tangent, plain, self.check) {
+                        Err(error) if error.code == "ENG-E-0006" => {
+                            let (tangent, spring) = held(&tangent, control)?;
+                            let mut pulled = residual.clone();
+                            pulled[control] += spring * missing;
+                            let pulled = [pulled.as_slice(), &pattern];
+                            linear.solve_corrections_with_check(&tangent, pulled, self.check)?
+                        }
+                        other => other?,
+                    };
+                let change = (missing - from_residual[control]) / from_pattern[control];
                 if !change.is_finite() {
                     return Err(EngineError::new(
                         "ENG-E-0006",
@@ -389,9 +438,7 @@ impl<B: LinAlgBackend> Path<'_, B> {
                     u[control] = target;
                 }
                 finite(&u)?;
-                evaluation = self
-                    .system
-                    .evaluate(&u, &cases(factor), &rate, self.check)?;
+                evaluation = self.system.evaluate(&u, &cases(factor), rate, self.check)?;
                 let scale;
                 (residual, scale) = self.residual(goal, factor, &evaluation)?;
                 let after = work(&correction, &residual);
@@ -450,6 +497,24 @@ impl<B: LinAlgBackend> Path<'_, B> {
         let scale = magnitude(&evaluation.internal).max(magnitude(&constant));
         Ok((residual, scale))
     }
+}
+
+/// The tangent with a spring at the control DOF, and its stiffness. The spring pulls towards the
+/// target, so it does not change the solution, where its force is zero. Without it a mechanism
+/// that keeps its force, as with perfect plasticity, would have a singular tangent.
+fn held(tangent: &SymMatrix, control: usize) -> EResult<(SymMatrix, Real)> {
+    let Some(lower) = tangent.lower() else {
+        return Ok((tangent.clone(), 0.0));
+    };
+    // The diagonal is the last term of each row of the lower triangle.
+    let last = lower.row_offsets()[control + 1].checked_sub(1);
+    let Some(at) = last.filter(|&i| lower.column_indices().get(i) == Some(&control)) else {
+        return Ok((tangent.clone(), 0.0));
+    };
+    let spring = lower.values()[at].abs();
+    let mut values = lower.values().to_vec();
+    values[at] += spring;
+    Ok((SymMatrix::from_lower(lower.with_values(values)?)?, spring))
 }
 
 fn work(correction: &[Real], residual: &[Real]) -> Real {

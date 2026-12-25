@@ -177,8 +177,8 @@ class InputShell_sectionRequired(TypedDict):
     id: str
 
 class InputShell_section(InputShell_sectionRequired, total=False):
-    """What a wall or slab is made of: exactly one of layers, ribbed, and stiffness. Without slip
-    between its parts."""
+    """What a wall or slab is made of: exactly one of layers, ribbed, stiffness, and reinforced.
+    Without slip between its parts."""
     # From the -z face to the +z one. Cross-laminated timber has layers at 0 and pi/2.
     layers: list[InputShell_layer]
     # Height of the -z face over the plane of the nodes, m, only with layers. By default they are
@@ -186,6 +186,55 @@ class InputShell_section(InputShell_sectionRequired, total=False):
     bottom: float
     ribbed: InputShell_ribbed
     stiffness: InputShell_stiffness
+    reinforced: InputShell_reinforced
+
+class InputShell_reinforcedRequired(TypedDict):
+    # Positive, m.
+    thickness: float
+    # Strips of the thickness, each with its plane stress. One is enough for a wall bent only in its
+    # plane; a slab needs about ten.
+    strips: int
+    concrete: InputCracked_concrete
+
+class InputShell_reinforced(InputShell_reinforcedRequired, total=False):
+    """Concrete that cracks and crushes, centered on the nodes, with layers of bars that yield: for
+    walls and slabs up to damage. Only in nonlinearStatic and pushover, in shells of four nodes,
+    without temperature. Transverse shear is elastic, so it does not see punching."""
+    # Length of the zone that crushes with the strain ecu, m; by default, the thickness.
+    crushing_length: float
+    bars: list[InputShell_bars]
+
+class InputCracked_concreteRequired(TypedDict):
+    # Strength in compression, Pa.
+    fc: float
+    # Strain at the strength.
+    ec0: float
+    # Stress kept after crushing, Pa.
+    fcu: float
+    # Strain where the stress is fcu, over crushing_length; greater than ec0.
+    ecu: float
+
+class InputCracked_concrete(InputCracked_concreteRequired, total=False):
+    """Concrete in plane stress, with cracks that turn with the strains, and no Poisson effect. All
+    are positive magnitudes. The modulus is 2 fc/ec0."""
+    # Strength in tension, Pa.
+    ft: float
+    # Energy that opens a crack, J/m2; needed with ft. It makes the result independent of the mesh.
+    fracture_energy: float
+    # Of the section with its bars, kg/m3.
+    density: float
+
+class InputShell_barsRequired(TypedDict):
+    # Name in model.laws, such as one of kind steel.bilinear_kinematic.
+    law: str
+    # Area per width, m2/m.
+    area: float
+    # Height over the plane of the nodes along local z, m.
+    z: float
+
+class InputShell_bars(InputShell_barsRequired, total=False):
+    # From local x to the bars, about local z, rad.
+    angle: float
 
 class InputShell_layerRequired(TypedDict):
     # Id in shell_materials.
@@ -807,7 +856,7 @@ class InputNewton_optionsRequired(TypedDict):
 class InputNewton_options(InputNewton_optionsRequired, total=False):
     """Absolute factors, allowing unloading/repetitions. tolerance measures the residual infinity
     norm/force_scale. Each additional criterion requires its positive scale; all active criteria
-    must be satisfied. Diaphragms and combinations are not supported."""
+    must be satisfied. Combinations are not supported."""
     displacement_tolerance: float
     energy_tolerance: float
     displacement_scale: float
@@ -916,21 +965,90 @@ class InputPushoverControl(TypedDict):
     node: InputId
     dof: InputDof
 
-class InputPushover_options(TypedDict):
-    """The gravity cases act first and stay. Then the lateral case is scaled so that the control
-    displacement goes through targets, m or rad, in increments of at most step; several targets
-    make cycles. A step that does not converge is halved up to ten times. second_order adds
-    P-Delta and needs every member to be frame2d.fiber. tolerance is the greatest residual over
-    the greatest internal force. Diaphragms, temperature, shells, and combinations are not
-    supported."""
+class InputPushover_optionsRequired(TypedDict):
     gravity: list[InputTerm]
-    lateral: str
     control: InputPushoverControl
     targets: list[float]
     step: float
     second_order: bool
     tolerance: float
     max_iterations: int
+
+class InputPushover_options(InputPushover_optionsRequired, total=False):
+    """The gravity cases act first and stay. Then a lateral pattern is scaled so that the control
+    displacement goes through targets, m or rad, in increments of at most step; several targets
+    make cycles. The pattern is one of lateral, a case; lateral_cases, a sum of cases with
+    factors, such as an earthquake along X and part of another along Y; and lateral_pattern, in
+    proportion to the mass. A step that does not converge is halved up to five times. second_order
+    adds P-Delta and needs every member to be frame2d.fiber, frame3d.fiber, or
+    frame3d.euler_elastic, and no shells. tolerance is the greatest residual over the greatest
+    internal force. states are displacements of the control whose results are given, in cases
+    state1, state2, and so on. lateral_pattern and performance need mass_kind, and take the mass
+    of the model or of mass_source. Temperature and combinations are not supported."""
+    lateral: str
+    lateral_cases: list[InputTerm]
+    lateral_pattern: InputPushover_pattern
+    states: list[float]
+    mass_kind: Literal['lumped', 'consistent']
+    mass_source: InputMassSource
+    performance: InputPushover_performance
+
+class InputPushover_patternRequired(TypedDict):
+    kind: Literal['uniform', 'modal']
+    direction: list[float]
+
+class InputPushover_pattern(InputPushover_patternRequired, total=False):
+    """Lateral forces whose resultant along direction is 1 N for a factor of 1. uniform is the mass
+    times the direction. modal is the mass times a mode of the structure at rest, with its
+    torsion: mode, from 1, or, without it, the one of the first mode_count with the most mass
+    along direction. modal needs mode_count. combination is the modal pushover: it pushes up to
+    the only target with each of the first mode_count modes that has mass along direction, finds
+    the performance point of each, and combines what they add to gravity. It needs performance;
+    cqc needs damping, over the critical one, and takes the period of each bilinear curve."""
+    mode_count: int
+    mode: int
+    combination: Literal['srss', 'cqc']
+    damping: float
+
+class InputPushover_performanceRequired(TypedDict):
+    direction: list[float]
+    spectrum: InputSpectrumTable
+    rule: InputDemand_rule
+    fit: InputBilinear_fit
+    iterate: bool
+
+class InputPushover_performance(InputPushover_performanceRequired, total=False):
+    """Displacement that an earthquake along direction asks of the structure as one degree of
+    freedom, with the shape of the lateral pattern: its forces over the masses. The curve is made
+    bilinear up to that displacement, repeating, with iterate, or up to its end. spectrum is
+    elastic, with the damping of the structure. control_ratio is the control displacement over
+    that of the oscillator; by default, its participation factor. The control must be a
+    translation, and the forces must act where the masses are."""
+    control_ratio: float
+
+class InputDemand_ruleRequired(TypedDict):
+    kind: Literal['n2', 'coefficients']
+
+class InputDemand_rule(InputDemand_ruleRequired, total=False):
+    """From the elastic displacement of the oscillator to the inelastic one. n2 is the N2 method of
+    Fajfar and needs corner_period, the end of the constant acceleration, s: equal displacements
+    from it on and, below, a ductility of 1 + (R - 1) corner_period/T, with R the elastic force
+    over the yield one. coefficients multiplies by values, one row per period of periods, s, with
+    one coefficient per ratio of strengths, the elastic force over the yield one: straight between
+    them and constant beyond. The caller gives them."""
+    corner_period: float
+    periods: list[float]
+    strengths: list[float]
+    values: list[list[float]]
+
+class InputBilinear_fitRequired(TypedDict):
+    kind: Literal['plastic', 'hardening']
+
+class InputBilinear_fit(InputBilinear_fitRequired, total=False):
+    """Two lines with the energy of the curve. plastic is horizontal after yielding, at the greatest
+    force. hardening ends on the curve, and its first line crosses the curve at secant, up to 1,
+    times the yield force."""
+    secant: float
 
 class InputBuckling_optionsRequired(TypedDict):
     mode_count: int
@@ -5790,10 +5908,20 @@ class ResultShellPoint(TypedDict):
     # moment stretches the face of the +z normal.
     resultants: list[float]
 
-class ResultShell(TypedDict):
-    """Resultants per meter of width in local axes: the center first, then the corners in node order."""
+class ResultShell_strains(TypedDict):
+    law: str
+    min: float
+    max: float
+
+class ResultShellRequired(TypedDict):
     id: ResultId
     points: list[ResultShellPoint]
+
+class ResultShell(ResultShellRequired, total=False):
+    """Resultants per meter of width in local axes: the center first, then the corners in node order."""
+    # Only with a reinforced section: least and greatest principal strain of the concrete, and then
+    # the strains of each layer of bars, by the name of its law, over the element and its thickness.
+    strains: list[ResultShell_strains]
 
 class ResultGroundRequired(TypedDict):
     id: str
@@ -6495,14 +6623,49 @@ class ResultPushover_step(TypedDict):
     lateral_force: float
     iterations: int
 
-class ResultPushover_result(TypedDict):
-    """Curve from the end of gravity: displacement of the control DOF, factor of the lateral case,
-    and the sum of that case along the control DOF, which is the base shear it causes. stopped has
-    the cause when the curve ends before the last target. The cases gravity, peak, and final have
-    the results at the start, at the greatest absolute factor, and at the end."""
+class ResultPushover_resultRequired(TypedDict):
     control: InputPushoverControl
     steps: list[ResultPushover_step]
     stopped: str | None
+
+class ResultPushover_result(ResultPushover_resultRequired, total=False):
+    """Curve from the end of gravity: displacement of the control DOF, factor of the lateral case,
+    and the sum of that case along the control DOF, which is the base shear it causes. unit_force
+    is the resultant of the lateral pattern for a factor of 1, N, along the global axes; it is
+    missing with only a case in lateral. mode is that of a modal pattern. modes, only with the
+    combination of a modal pattern, has the curve of each one, and the others are those of the
+    mode with the most mass; the cases are then gravity and the performance point of each mode,
+    mode1, mode2, and so on, and envelopes has their combination, without gravity or sign.
+    Combined forces can pass the resistance of a member that has yielded; displacements and drifts
+    are what this method estimates. stopped has the cause when the curve ends before the last
+    target. The cases gravity, peak, and final have the results at the start, at the greatest
+    absolute factor, and at the end."""
+    unit_force: list[float]
+    mode: int
+    performance: ResultPushover_performance_result
+    modes: list[ResultPushover_result]
+
+class ResultPushover_performance_result(TypedDict):
+    """Performance point. Of the equivalent oscillator: mass, kg, participation factor, yield
+    displacement and force of its bilinear curve, m and N, slope after yielding over the one
+    before, period, s, elastic spectral acceleration, m/s2, elastic force over the yield one,
+    displacement, and ductility. Of the structure: control_displacement, from the end of gravity
+    and positive as it is pushed, and the resultant of the pattern there, N. Without within_curve
+    the curve ends before the point, and force is that of its end; otherwise the case performance
+    has the results."""
+    mass: float
+    participation: float
+    yield_displacement: float
+    yield_force: float
+    hardening: float
+    period: float
+    acceleration: float
+    strength_ratio: float
+    displacement: float
+    ductility: float
+    control_displacement: float
+    force: float
+    within_curve: bool
 
 class ResultTime_history_resultRequired(TypedDict):
     time_step: float

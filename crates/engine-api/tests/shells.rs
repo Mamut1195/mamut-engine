@@ -394,7 +394,7 @@ fn invalid_shells_have_the_same_diagnostic_in_validate_and_run() {
     };
     let pushover = json!([{"method": "pushover", "options": {
         "gravity": [], "lateral": "live", "control": {"node": slab()["model"]["nodes"][40]["id"], "dof": "Uz"},
-        "targets": [0.1], "step": 0.1, "second_order": false, "tolerance": 1e-8,
+        "targets": [0.1], "step": 0.1, "second_order": true, "tolerance": 1e-8,
         "max_iterations": 5}}]);
     for (code, status, model) in [
         (

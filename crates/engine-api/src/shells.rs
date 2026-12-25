@@ -7,6 +7,7 @@ use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, GeometricProducer};
 use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
 use engine_core::{Dim, Dof, DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId};
+use engine_elements_shell::reinforced::ReinforcedShell;
 use engine_elements_shell::soil::SoilBed;
 use engine_elements_shell::{Founded, Shell, Slab, Triangle};
 use serde::Deserialize;
@@ -64,6 +65,8 @@ pub(crate) struct Built {
     element: Founded,
     /// Ground that does not pull.
     loose: Option<SoilBed>,
+    /// Concrete that cracks, whose stiffness at rest is `element`.
+    reinforced: Option<ReinforcedShell>,
     thickness: f64,
     /// Per case, without scaling.
     loads: Vec<Vec<MemberLoad>>,
@@ -85,6 +88,28 @@ impl Built {
     /// Ground that does not pull, which is not in [`Self::element`].
     pub fn loose(&self) -> Option<&SoilBed> {
         self.loose.as_ref()
+    }
+
+    /// Concrete that cracks, instead of the slab of [`Self::element`].
+    pub fn reinforced(&self) -> Option<&ReinforcedShell> {
+        self.reinforced.as_ref()
+    }
+
+    /// Whether part of it is not linear.
+    pub fn variable(&self) -> bool {
+        self.loose.is_some() || self.reinforced.is_some()
+    }
+
+    /// The parts that are not linear: ground that does not pull, and then concrete.
+    pub fn variable_parts(&self) -> Vec<Arc<dyn Element>> {
+        let mut parts: Vec<Arc<dyn Element>> = vec![];
+        if let Some(bed) = &self.loose {
+            parts.push(Arc::new(bed.clone()));
+        }
+        if let Some(shell) = &self.reinforced {
+            parts.push(Arc::new(shell.clone()));
+        }
+        parts
     }
 
     pub fn loads(&self, case: usize) -> &[MemberLoad] {
@@ -264,6 +289,17 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                     }
                     _ => return Err(wrong_count()),
                 };
+                let reinforced = match &body {
+                    Body::Section(ready) => ready.reinforced.clone(),
+                    Body::Plain(_) => None,
+                };
+                if reinforced.is_some() && s.nodes.len() != 4 {
+                    return Err(EngineError::new(
+                        "ENG-E-0013",
+                        "Shell: a `reinforced` section needs four nodes.",
+                    ));
+                }
+                let reinforced = reinforced.map(|own| ReinforcedShell::new(own, s.axis));
                 let mut element = Founded::new(element);
                 let mut loose = None;
                 if let Some(mut ground) = grounds.remove(&s.id) {
@@ -287,6 +323,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                     coords,
                     element,
                     loose,
+                    reinforced: reinforced.transpose()?,
                     thickness: body.thickness(),
                     loads: std::mem::take(&mut loads),
                 })
@@ -323,10 +360,21 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
             | "buckling.linear"
             | "raft"
             | "nonlinearStatic"
+            | "pushover"
     ) {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Shells: pushover is not supported.",
+            format!("Shells: {method} is not supported."),
+        ));
+    }
+    let own = e.shell_sections.iter().find(|s| s.reinforced.is_some());
+    if let Some(section) = own.filter(|_| !matches!(method, "nonlinearStatic" | "pushover")) {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            format!(
+                "Shell section {}: `reinforced` requires nonlinearStatic or pushover.",
+                section.id
+            ),
         ));
     }
     if let Some(s) = e.shells.iter().find(|s| !ids.insert(s.id)) {
@@ -361,7 +409,10 @@ pub(crate) fn contributions(
                     }
                 }
                 Ok(ElementContribution {
-                    stiffness: {
+                    // The variable parts are apart.
+                    stiffness: if s.reinforced.is_some() {
+                        s.element.ground_stiffness(ctx)?
+                    } else {
                         let still = vec![0.0; location.len()];
                         s.element.respond(ctx, &still, &[])?.tangent
                     },

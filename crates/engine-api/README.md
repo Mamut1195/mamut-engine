@@ -721,9 +721,11 @@ Empuje lateral con control de desplazamiento, también con `allow_experimental =
 {"method":"pushover","options":{"gravity":[{"case":"G","factor":1}],"lateral":"H","control":{"node":5,"dof":"Ux"},"targets":[0.12],"step":0.004,"second_order":true,"tolerance":1e-8,"max_iterations":25}}
 ```
 
-Usa barras `frame2d.fiber`, con hormigón y acero por fibras, y resortes no lineales.
-`pushover.steps` trae la curva, y `cases` los estados `gravity`, `peak` y `final`. Basta
-una barra por viga o columna. Véase `provenance/ENG-ANL-010.md`.
+Usa barras de fibras o con rótulas, en el plano o en el espacio, resortes no lineales y
+láminas elásticas. `pushover.steps` trae la curva, y `cases` los estados `gravity`, `peak` y
+`final`. Basta una barra por viga o columna. En Rust, `LateralPattern` da el reparto y
+`PushoverDemand` el sismo cuyo punto de desempeño se busca. Véanse
+`provenance/ENG-ANL-010.md` y `ENG-ANL-016.md`.
 
 `max_iterations`, `mode_count` y `mode_count*n_directions` se limitan a
 `MAX_JSON_ARRAY_ITEMS` (16 384); cero se rechaza. El dominio además verifica

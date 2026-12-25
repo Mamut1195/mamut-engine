@@ -3000,12 +3000,38 @@ const SHELL_STIFFNESS: &[Field] = &[
     may("expansion", Number),
 ];
 
+const CRACKED_CONCRETE: &[Field] = &[
+    need("fc", Number),
+    need("ec0", Number),
+    need("fcu", Number),
+    need("ecu", Number),
+    may("ft", Number),
+    may("fracture_energy", Number),
+    may("density", Number),
+];
+
+const SHELL_BARS: &[Field] = &[
+    need("law", Text),
+    need("area", Number),
+    need("z", Number),
+    may("angle", Number),
+];
+
+const SHELL_REINFORCED: &[Field] = &[
+    need("thickness", Number),
+    need("strips", Integer),
+    need("concrete", Table(CRACKED_CONCRETE)),
+    may("crushing_length", Number),
+    may("bars", Tables(SHELL_BARS)),
+];
+
 pub(super) const SHELL_SECTION: &[Field] = &[
     need("id", Text),
     may("layers", Tables(SHELL_LAYER)),
     may("bottom", Number),
     may("ribbed", Table(SHELL_RIBBED)),
     may("stiffness", Table(SHELL_STIFFNESS)),
+    may("reinforced", Table(SHELL_REINFORCED)),
 ];
 
 pub(super) const SHELL_TEMPERATURE: &[Field] = &[
@@ -3373,4 +3399,65 @@ pub(super) const HINGE: &[Field] = &[
     need("curve_y", Pairs),
     need("curve_z", Pairs),
     need("repeated", Number),
+];
+
+const PUSHOVER_PATTERN: &[Field] = &[
+    need("kind", Text),
+    need("direction", Numbers),
+    may("mode_count", Integer),
+    may("mode", Integer),
+    may("combination", Text),
+    may("damping", Number),
+];
+
+const PUSHOVER_OPTIONS_CONTROL: &[Field] = &[
+    need("node", Integer),
+    need("dof", Text),
+];
+
+const SPECTRUMTABLE: &[Field] = &[
+    need("pairs", Pairs),
+    need("units", Text),
+    need("damping", Number),
+    need("interpolation", Text),
+    need("extrapolation", Text),
+];
+
+const DEMAND_RULE: &[Field] = &[
+    need("kind", Text),
+    may("corner_period", Number),
+    may("periods", Numbers),
+    may("strengths", Numbers),
+    may("values", Rows),
+];
+
+const BILINEAR_FIT: &[Field] = &[
+    need("kind", Text),
+    may("secant", Number),
+];
+
+const PUSHOVER_PERFORMANCE: &[Field] = &[
+    need("direction", Numbers),
+    need("spectrum", Table(SPECTRUMTABLE)),
+    need("rule", Table(DEMAND_RULE)),
+    need("fit", Table(BILINEAR_FIT)),
+    need("iterate", Flag),
+    may("control_ratio", Number),
+];
+
+pub(super) const PUSHOVER_OPTIONS: &[Field] = &[
+    need("gravity", Tables(TERM)),
+    may("lateral", Text),
+    may("lateral_cases", Tables(TERM)),
+    may("lateral_pattern", Table(PUSHOVER_PATTERN)),
+    need("control", Table(PUSHOVER_OPTIONS_CONTROL)),
+    need("targets", Numbers),
+    need("step", Number),
+    need("second_order", Flag),
+    need("tolerance", Number),
+    need("max_iterations", Integer),
+    may("states", Numbers),
+    may("mass_kind", Text),
+    may("mass_source", Table(MASSSOURCE)),
+    may("performance", Table(PUSHOVER_PERFORMANCE)),
 ];

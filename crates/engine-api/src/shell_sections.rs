@@ -1,12 +1,15 @@
 //! Sections of walls and slabs (`model.shell_sections` and `model.shell_materials`): made of
-//! plies, ribbed, or given by their stiffness.
-use crate::extensions::optional;
+//! plies, ribbed, given by their stiffness, or of concrete that cracks with bars that yield.
+use crate::extensions::{optional, Law};
 use crate::input::{Execution, Object};
 use crate::shells::Input as Shell;
 use engine_core::{EResult, EngineError};
+use engine_elements_shell::reinforced::{BarLayer, ReinforcedSection, ReinforcedShell};
 use engine_elements_shell::section::{
     AreaMass, Deck, Faced, FreeStrain, Laminate, Orthotropic, Ply, Rib, RibbedSlab, Stiffness,
 };
+use engine_elements_shell::ShellElement;
+use engine_laws::plane::CrackedConcreteParams;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -45,6 +48,86 @@ pub(crate) struct Section {
     ribbed: Option<Object<Ribbed>>,
     #[serde(default, deserialize_with = "optional")]
     stiffness: Option<Object<Given>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub reinforced: Option<Object<Reinforced>>,
+}
+
+/// Concrete that cracks and crushes, centered on the nodes, with layers of bars that yield.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Reinforced {
+    thickness: f64,
+    strips: usize,
+    concrete: Object<Concrete>,
+    #[serde(default, deserialize_with = "optional")]
+    crushing_length: Option<f64>,
+    #[serde(default)]
+    pub bars: Vec<Object<Bars>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Concrete {
+    fc: f64,
+    ec0: f64,
+    fcu: f64,
+    ecu: f64,
+    #[serde(default)]
+    ft: f64,
+    #[serde(default)]
+    fracture_energy: f64,
+    #[serde(default)]
+    density: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Bars {
+    pub law: String,
+    area: f64,
+    z: f64,
+    #[serde(default)]
+    angle: f64,
+}
+
+/// Strips of one section. Memory and time are proportional to them.
+const MAX_STRIPS: usize = 100;
+
+impl Reinforced {
+    fn build(&self, laws: &[Law]) -> EResult<ReinforcedSection> {
+        if self.strips > MAX_STRIPS {
+            return Err(invalid(format!("it takes at most {MAX_STRIPS} strips.")));
+        }
+        let c = &self.concrete.0;
+        let mut bars = Vec::with_capacity(self.bars.len());
+        for Object(bar) in &self.bars {
+            let law = laws.iter().find(|law| law.name == bar.law);
+            let law = law.ok_or_else(|| {
+                EngineError::new("ENG-E-0003", format!("missing law {}.", bar.law))
+            })?;
+            bars.push(BarLayer {
+                law: law.build()?,
+                area: bar.area,
+                z: bar.z,
+                angle: bar.angle,
+            });
+        }
+        Ok(ReinforcedSection {
+            concrete: CrackedConcreteParams {
+                fc: c.fc,
+                ec0: c.ec0,
+                fcu: c.fcu,
+                ecu: c.ecu,
+                ft: c.ft,
+                fracture_energy: c.fracture_energy,
+            },
+            crushing_length: self.crushing_length.unwrap_or(self.thickness),
+            thickness: self.thickness,
+            strips: self.strips,
+            density: c.density,
+            bars,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -110,6 +193,8 @@ pub(crate) struct Ready {
     pub faced: Faced,
     /// Whether all its materials say how they expand.
     pub expands: bool,
+    /// What it is beyond the stiffness at rest of `faced`.
+    pub reinforced: Option<ReinforcedSection>,
 }
 
 fn invalid(text: String) -> EngineError {
@@ -186,6 +271,14 @@ impl Materials<'_> {
 }
 
 impl Section {
+    /// Whether it has something besides `reinforced`.
+    fn shares(&self) -> bool {
+        !self.layers.is_empty()
+            || self.ribbed.is_some()
+            || self.stiffness.is_some()
+            || self.bottom.is_some()
+    }
+
     fn build(&self, materials: &mut Materials<'_>) -> EResult<Faced> {
         match (self.layers.is_empty(), &self.ribbed, &self.stiffness) {
             (false, None, None) => {
@@ -242,7 +335,7 @@ impl Section {
                 Faced::given(&stiffness, mass, given.thickness, expansion)
             }
             _ => Err(invalid(
-                "it needs exactly one of `layers`, `ribbed`, and `stiffness`, and `bottom` goes \
+                "it needs exactly one of `layers`, `ribbed`, `stiffness`, and `reinforced`, and `bottom` goes \
                  only with `layers`."
                     .into(),
             )),
@@ -280,12 +373,32 @@ pub(crate) fn build(e: &Execution) -> EResult<BTreeMap<&str, Ready>> {
     for section in &e.shell_sections {
         let id = section.id.as_str();
         materials.expand = true;
-        let faced = section.build(&mut materials);
-        let faced = faced.map_err(|x| named("Shell section", id, x))?;
-        let ready = Ready {
-            faced,
-            expands: materials.expand,
+        let mut build = || -> EResult<Ready> {
+            let Some(Object(own)) = &section.reinforced else {
+                return Ok(Ready {
+                    faced: section.build(&mut materials)?,
+                    expands: materials.expand,
+                    reinforced: None,
+                });
+            };
+            if section.shares() {
+                return Err(invalid("`reinforced` goes alone.".into()));
+            }
+            let reinforced = own.build(&e.laws)?;
+            let shell = ReinforcedShell::new(reinforced.clone(), None)?;
+            let rest = shell.at_rest().section();
+            let mass = AreaMass {
+                total: rest.mass_per_area(),
+                first_moment: 0.0,
+                second_moment: rest.mass_per_area() * own.thickness * own.thickness / 12.0,
+            };
+            Ok(Ready {
+                faced: Faced::given(&rest.stiffness(), mass, own.thickness, 0.0)?,
+                expands: false,
+                reinforced: Some(reinforced),
+            })
         };
+        let ready = build().map_err(|x| named("Shell section", id, x))?;
         if sections.insert(id, ready).is_some() {
             return Err(twice("Shell section", id));
         }
