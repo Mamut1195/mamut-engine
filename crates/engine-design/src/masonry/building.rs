@@ -2,7 +2,7 @@
 //!
 //! It joins the other modules. The stiffness of each wall comes from [`stiffness`], solid or
 //! with openings; [`floors`] shares the load of each story; gravity and moments go down through
-//! the walls that continue; and [`pier`] compares each pier with its modes of failure.
+//! the walls that continue; and [`super::pier`] compares each pier with its modes of failure.
 //!
 //! What it takes for granted is what [`floors`] says: walls fixed at the base of each story and
 //! floors that do not bend them. The weight is centered in the length of each wall. Gravity
