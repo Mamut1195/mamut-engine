@@ -27,6 +27,7 @@ pub mod buckling;
 pub mod combination;
 pub mod cuts;
 pub mod modal;
+mod oscillator;
 mod patterns;
 pub mod pdelta;
 pub mod pdelta_combination;
@@ -37,6 +38,7 @@ pub mod spectrum;
 pub mod static_state;
 pub mod stories;
 pub mod strips;
+pub mod superposition;
 pub mod time_history;
 
 use engine_assembly::{LinearSystem, Reaction};

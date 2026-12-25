@@ -18,18 +18,19 @@
 
 use crate::cuts::Cuts;
 use crate::finite;
-use crate::patterns::{self, multiply, responses, resultant};
-use crate::results::{station_extremes, CaseResults, MemberRecovery, SurfaceRecovery};
+use crate::oscillator::Propagator;
+use crate::patterns::multiply;
+use crate::results::{MemberRecovery, SurfaceRecovery};
 use crate::static_state::StaticState;
+use crate::superposition::{accumulate, LoadedPattern, ModelParts, Responses, Superposition};
 use engine_assembly::LinearSystem;
 use engine_contracts::MassKind;
 use engine_core::math;
-use engine_core::{DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId, Real};
+use engine_core::{DofIndex, EResult, EngineError, NodeId, Real};
 use engine_linalg::{DMat, LinAlgBackend, ModeCount};
 use engine_loads::mass::rigid_translation;
+use std::sync::Arc;
 
-// Steps of a block: short against the periods that matter, so that its range is narrow.
-const BLOCK: usize = 32;
 /// Points in the period of the shortest mode when looking for peaks: between two of them an
 /// oscillation can exceed the value read by 1 − cos(π/40) = 0.3 %.
 pub const POINTS_PER_PERIOD: Real = 40.0;
@@ -288,8 +289,7 @@ struct Motion {
 
 /// `q̈ + 2 ζ ω q̇ + ω² q = −p` from rest, with p linear in each step.
 ///
-/// In a step, `−p = p0 + s t` has the particular solution
-/// `(p0 + s t)/ω² − 2 ζ s/ω³`; the rest is a free vibration.
+/// Each part of a step is exact: see [`Propagator`].
 fn oscillator(
     eigenvalue: Real,
     damping: Real,
@@ -298,12 +298,9 @@ fn oscillator(
     load: &[Real],
 ) -> Motion {
     let omega = math::sqrt(eigenvalue);
-    let ratio = math::sqrt(1.0 - damping * damping);
     let part = step / divisions as Real;
-    let (sine, cosine) = math::sin_cos(omega * ratio * part);
-    let decay = math::exp(-damping * omega * part);
-    let (sine, cosine) = (decay * sine / ratio, decay * cosine);
-    let (mut q, mut velocity) = (0.0, 0.0);
+    let across = Propagator::new(eigenvalue, damping, part);
+    let mut state = [0.0; 2];
     let mut result = Motion {
         elastic: Vec::with_capacity(load.len() * divisions),
         accelerations: Vec::with_capacity(load.len()),
@@ -312,7 +309,6 @@ fn oscillator(
         if i > 0 {
             let (first, last) = (-load[i - 1], -p);
             let slope = (last - first) / step;
-            let lag = 2.0 * damping * slope / (omega * eigenvalue);
             for k in 1..=divisions {
                 let start = first + slope * part * (k - 1) as Real;
                 let end = if k == divisions {
@@ -320,15 +316,13 @@ fn oscillator(
                 } else {
                     first + slope * part * k as Real
                 };
-                let x = q - (start / eigenvalue - lag);
-                let v = velocity - slope / eigenvalue;
-                q = (cosine + damping * sine) * x + sine / omega * v + (end / eigenvalue - lag);
-                velocity = (cosine - damping * sine) * v - omega * sine * x + slope / eigenvalue;
-                result.elastic.push(eigenvalue * q);
+                state = across.advance(state, [start, end], slope);
+                result.elastic.push(eigenvalue * state[0]);
             }
         } else {
             result.elastic.push(0.0);
         }
+        let [q, velocity] = state;
         result
             .accelerations
             .push(-p - 2.0 * damping * omega * velocity - eigenvalue * q);
@@ -342,144 +336,14 @@ fn dot(a: &[Real], b: &[Real]) -> EResult<Real> {
     Ok(sum)
 }
 
-/// Adds `Σ_j values[j] series[j][t]` over a block of steps.
-fn accumulate(sum: &mut [Real], first: usize, values: &[Real], series: &[&[Real]]) {
-    // Four series per pass touch the sum once; the order of the additions is the same.
-    for (v, group) in values.chunks_exact(4).zip(series.chunks_exact(4)) {
-        let [p, q, r, s] = [0, 1, 2, 3].map(|j| &group[j][first..first + sum.len()]);
-        for (i, sum) in sum.iter_mut().enumerate() {
-            *sum = *sum + v[0] * p[i] + v[1] * q[i] + v[2] * r[i] + v[3] * s[i];
-        }
-    }
-    let done = values.len() - values.len() % 4;
-    for (value, series) in values[done..].iter().zip(&series[done..]) {
-        for (sum, c) in sum.iter_mut().zip(&series[first..]) {
-            *sum += value * c;
-        }
-    }
-}
-
-/// Coefficients in time with their range in each block of steps.
-///
-/// The ranges bound a response in a block without computing it: most blocks cannot hold
-/// its extremes.
-struct Search<'a> {
-    series: Vec<&'a [Real]>,
-    /// Greatest and least coefficient of each block, by series.
-    ranges: Vec<[Vec<Real>; 2]>,
-    /// Greatest magnitude of each series.
-    peaks: Vec<Real>,
-    bounds: [Vec<Real>; 2],
-}
-
-impl<'a> Search<'a> {
-    fn new(series: Vec<&'a [Real]>) -> Self {
-        let peaks = series
-            .iter()
-            .map(|values| greatest(values).abs().max(least(values).abs()))
-            .collect();
-        let ranges = series
-            .iter()
-            .map(|values| {
-                let blocks = values.chunks(BLOCK);
-                [
-                    blocks.clone().map(greatest).collect(),
-                    blocks.map(least).collect(),
-                ]
-            })
-            .collect();
-        Self {
-            series,
-            ranges,
-            peaks,
-            bounds: [vec![], vec![]],
-        }
-    }
-
-    /// Greatest and least value of `Σ_j row[j] series[j][t]`.
-    fn extremes(&mut self, row: &[Real]) -> [Real; 2] {
-        let steps = self.series.first().map_or(0, |s| s.len());
-        let blocks = steps.div_ceil(BLOCK);
-        let [upper, lower] = &mut self.bounds;
-        for bound in [&mut *upper, &mut *lower] {
-            bound.clear();
-            bound.resize(blocks, 0.0);
-        }
-        for (value, [high, low]) in row.iter().zip(&self.ranges) {
-            let (high, low) = if *value < 0.0 {
-                (low, high)
-            } else {
-                (high, low)
-            };
-            for (bound, c) in upper.iter_mut().zip(high) {
-                *bound += value * c;
-            }
-            for (bound, c) in lower.iter_mut().zip(low) {
-                *bound += value * c;
-            }
-        }
-        // Rounding of the bounds and of the response itself.
-        let sizes = row.iter().zip(&self.peaks).map(|(v, peak)| v.abs() * peak);
-        let slack = 4.0 * row.len() as Real * Real::EPSILON * sizes.sum::<Real>();
-        let (mut max, mut min) = (Real::NEG_INFINITY, Real::INFINITY);
-        let mut visit = |block: usize| {
-            let first = block * BLOCK;
-            let mut buffer = [0.0; BLOCK];
-            let sum = &mut buffer[..BLOCK.min(steps - first)];
-            accumulate(sum, first, row, &self.series);
-            max = max.max(greatest(sum));
-            min = min.min(least(sum));
-            [max, min]
-        };
-        // The most promising blocks first: they discard the others.
-        let [high, low] = [greatest(upper), least(lower)];
-        let start = upper.iter().position(|&v| v == high).unwrap_or(0);
-        visit(start);
-        let start = lower.iter().position(|&v| v == low).unwrap_or(0);
-        let mut found = visit(start);
-        for (block, (upper, lower)) in upper.iter().zip(&*lower).enumerate() {
-            if upper + slack > found[0] || lower - slack < found[1] {
-                found = visit(block);
-            }
-        }
-        found
-    }
-}
-
-fn greatest(values: &[Real]) -> Real {
-    extreme(values, Real::NEG_INFINITY, |a, b| if b > a { b } else { a })
-}
-
-fn least(values: &[Real]) -> Real {
-    extreme(values, Real::INFINITY, |a, b| if b < a { b } else { a })
-}
-
-/// Reduction in four lanes, which the compiler can vectorize.
-fn extreme(values: &[Real], start: Real, pick: impl Fn(Real, Real) -> Real) -> Real {
-    let mut lanes = [start; 4];
-    let groups = values.chunks_exact(4);
-    let rest = groups.remainder().iter();
-    for group in groups {
-        for (lane, value) in lanes.iter_mut().zip(group) {
-            *lane = pick(*lane, *value);
-        }
-    }
-    rest.chain(&lanes).fold(start, |a, &b| pick(a, b))
-}
-
 impl TimeHistoryResults {
-    fn coefficients(&self) -> Vec<&[Real]> {
-        let patterns = self.patterns.iter();
-        patterns.map(|p| p.coefficients.as_slice()).collect()
-    }
-
     /// Response of every node, member, surface, and story to each static pattern, plus `state`.
     ///
     /// `members` and `surfaces` have no loads: those of `state` are already in it.
     ///
     /// # Errors
     ///
-    /// Those of [`CaseResults::recover`].
+    /// Those of [`crate::results::CaseResults::recover`].
     pub fn recover<'a, B: LinAlgBackend>(
         &'a self,
         system: &LinearSystem<B>,
@@ -497,40 +361,23 @@ impl TimeHistoryResults {
             }
             None => members,
         };
-        let columns = self.patterns.len();
         let patterns = self.patterns.iter().map(|p| (&p.free[..], &p.force[..]));
-        let (mut shape, rows) =
-            patterns::recover(system, patterns, members, surfaces, cuts, check)?;
-        let mut base = [0.0; 3];
-        if let Some(state) = state {
-            shape = state.results.clone();
-            base = state.base;
-        }
-        let mut constant = Vec::with_capacity(rows.len() / columns);
-        responses(&mut shape, |value| constant.push(*value));
-        if constant.len() * columns != rows.len() {
-            return Err(invalid("the static state belongs to another model."));
-        }
+        let model = ModelParts {
+            members,
+            surfaces,
+            cuts,
+        };
+        let state = state.map(LoadedPattern::of);
+        let responses = Responses::recover(system, patterns, &[], state.as_ref(), model, check)?;
         Ok(Recovery {
-            history: self,
-            shape,
-            rows,
-            constant,
-            resultants: self
-                .patterns
-                .iter()
-                .map(|p| resultant(system, &p.force))
-                .collect::<EResult<_>>()?,
-            base,
+            sum: Superposition {
+                responses: Arc::new(responses),
+                coefficients: self.patterns.iter().map(|p| &p.coefficients[..]).collect(),
+                steps: self.steps,
+                divisions: self.divisions,
+            },
+            motions: &self.motions,
         })
-    }
-
-    /// `Σ_j values[j]` by the coefficients, at the record points.
-    fn series(&self, values: &[Real]) -> EResult<Vec<Real>> {
-        let mut sum = vec![0.0; (self.steps - 1) * self.divisions + 1];
-        accumulate(&mut sum, 0, values, &self.coefficients());
-        finite(&sum)?;
-        Ok(sum.into_iter().step_by(self.divisions).collect())
     }
 
     /// Absolute accelerations of a node in each step, `[Ux, Uy, Uz, Rx, Ry, Rz]`, in m/s²
@@ -572,90 +419,25 @@ impl TimeHistoryResults {
 }
 
 /// Responses of the whole model at any instant. All of them include the static state.
+///
+/// In a step they are in equilibrium with the inertia and damping of that instant.
 #[derive(Clone, Debug)]
 pub struct Recovery<'a> {
-    history: &'a TimeHistoryResults,
-    /// Its values are those of the static state.
-    shape: CaseResults,
-    rows: Vec<Real>,
-    constant: Vec<Real>,
-    /// Force on the ground of each pattern.
-    resultants: Vec<[Real; 3]>,
-    base: [Real; 3],
+    sum: Superposition<'a>,
+    motions: &'a [[Real; 3]],
+}
+
+impl<'a> std::ops::Deref for Recovery<'a> {
+    type Target = Superposition<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.sum
+    }
 }
 
 impl Recovery<'_> {
-    /// Names of the cases that [`Self::extremes`] returns.
-    pub const NAMES: [&'static str; 2] = ["maximum", "minimum"];
-
-    fn case(&self, name: &str, values: impl IntoIterator<Item = Real>) -> EResult<CaseResults> {
-        let mut case = patterns::fill(&self.shape, name, values)?;
-        for member in &mut case.members {
-            member.extremes = station_extremes(&member.stations)?;
-        }
-        Ok(case)
-    }
-
-    /// Greatest and least value in time of every response, in that order.
-    ///
-    /// Each value has its own instant: the values of a case do not act together.
-    ///
-    /// # Errors
-    ///
-    /// ENG-E-0008 for nonfinite values, and those of `check`.
-    pub fn extremes(&self, check: &mut dyn FnMut() -> EResult<()>) -> EResult<[CaseResults; 2]> {
-        let mut search = Search::new(self.history.coefficients());
-        let mut found = Vec::with_capacity(self.constant.len());
-        let rows = self.rows.chunks_exact(self.history.patterns.len());
-        for (i, (row, constant)) in rows.zip(&self.constant).enumerate() {
-            if i % BLOCK == 0 {
-                check()?;
-            }
-            found.push(search.extremes(row).map(|value| value + constant));
-        }
-        let side = |i: usize| self.case(Self::NAMES[i], found.iter().map(|f| f[i]));
-        Ok([side(0)?, side(1)?])
-    }
-
-    /// Every response at a record point: values that act together, in equilibrium with the
-    /// inertia and damping of that instant.
-    ///
-    /// # Errors
-    ///
-    /// ENG-E-0010 if the record does not have the step; ENG-E-0008 for nonfinite values.
-    pub fn at(&self, name: &str, step: usize) -> EResult<CaseResults> {
-        if step >= self.history.steps {
-            return Err(invalid("the record does not have that step."));
-        }
-        let coefficients: Vec<_> = self
-            .history
-            .patterns
-            .iter()
-            .map(|p| p.coefficients[step * self.history.divisions])
-            .collect();
-        let rows = self.rows.chunks_exact(coefficients.len());
-        let values = rows.zip(&self.constant).map(|(row, constant)| {
-            let moving: Real = row.iter().zip(&coefficients).map(|(a, b)| a * b).sum();
-            moving + constant
-        });
-        self.case(name, values)
-    }
-
-    /// Force on the ground in each step, global `[X, Y, Z]`, N.
-    ///
-    /// # Errors
-    ///
-    /// ENG-E-0008 for nonfinite values.
-    pub fn base_shear(&self) -> EResult<Vec<[Real; 3]>> {
-        let mut result = vec![self.base; self.history.steps];
-        for axis in 0..3 {
-            let values: Vec<_> = self.resultants.iter().map(|r| r[axis]).collect();
-            for (row, value) in result.iter_mut().zip(self.history.series(&values)?) {
-                row[axis] += value;
-            }
-        }
-        Ok(result)
-    }
+    /// Names of the cases that [`Superposition::extremes`] returns.
+    pub const NAMES: [&'static str; 2] = Superposition::NAMES;
 
     /// For each motion, the step with the greatest base shear along it, without the static
     /// state.
@@ -664,12 +446,14 @@ impl Recovery<'_> {
     ///
     /// ENG-E-0008 for nonfinite values.
     pub fn peak_steps(&self) -> EResult<Vec<usize>> {
-        let mut steps = Vec::with_capacity(self.history.motions.len());
-        for d in &self.history.motions {
-            let along = |r: &[Real; 3]| r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
-            let values: Vec<_> = self.resultants.iter().map(along).collect();
+        let mut steps = Vec::with_capacity(self.motions.len());
+        let [x, y, z] = [0, 1, 2].map(|axis| self.sum.responses.base(axis).0);
+        for d in self.motions {
+            let values: Vec<_> = (0..x.len())
+                .map(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2])
+                .collect();
             let mut peak = (0, 0.0);
-            for (step, value) in self.history.series(&values)?.into_iter().enumerate() {
+            for (step, value) in self.sum.series(&values)?.into_iter().enumerate() {
                 if value.abs() > peak.1 {
                     peak = (step, value.abs());
                 }
@@ -678,72 +462,4 @@ impl Recovery<'_> {
         }
         Ok(steps)
     }
-
-    /// Displacements of a node in each step relative to the ground,
-    /// `[Ux, Uy, Uz, Rx, Ry, Rz]`, in m and rad.
-    ///
-    /// # Errors
-    ///
-    /// ENG-E-0003 if the node does not exist.
-    pub fn displacements(&self, node: NodeId) -> EResult<Vec<[Real; 6]>> {
-        // Each node has 6 displacements and 6 reactions, before anything else.
-        let index = self
-            .shape
-            .nodes
-            .iter()
-            .position(|n| n.id == node)
-            .ok_or_else(|| missing(EntityRef::Node(node)))?;
-        let mut result = vec![[0.0; 6]; self.history.steps];
-        for k in 0..6 {
-            for (row, value) in result.iter_mut().zip(self.response(12 * index + k)?) {
-                row[k] = value;
-            }
-        }
-        Ok(result)
-    }
-
-    /// Local end actions of a member in each step, as in `MemberResult::end_forces_local`.
-    /// The values of a step act together.
-    ///
-    /// # Errors
-    ///
-    /// ENG-E-0003 if the member does not exist.
-    pub fn end_forces(&self, member: MemberId) -> EResult<Vec<Vec<Real>>> {
-        let mut first = 12 * self.shape.nodes.len();
-        for m in &self.shape.members {
-            let count = m.end_forces_local.len();
-            if m.id == member {
-                let mut result = vec![Vec::with_capacity(count); self.history.steps];
-                for k in 0..count {
-                    for (row, value) in result.iter_mut().zip(self.response(first + k)?) {
-                        row.push(value);
-                    }
-                }
-                return Ok(result);
-            }
-            first += count + 6 * m.stations.len();
-        }
-        Err(missing(EntityRef::Member(member)))
-    }
-
-    /// One response at the record points, by its position in [`responses`].
-    fn response(&self, index: usize) -> EResult<Vec<Real>> {
-        let columns = self.history.patterns.len();
-        let row = &self.rows[index * columns..][..columns];
-        let mut values = self.history.series(row)?;
-        for value in &mut values {
-            *value += self.constant[index];
-        }
-        finite(&values)?;
-        Ok(values)
-    }
-}
-
-fn missing(entity: EntityRef) -> EngineError {
-    let mut error = EngineError::new(
-        "ENG-E-0003",
-        "Time history: a requested node or member does not exist.",
-    );
-    error.entities.push(entity);
-    error
 }
