@@ -119,7 +119,8 @@ Cada campo de `engine-input/1` y `results/1` se escribe una sola vez, en su esqu
 - `bindings/python/python/mamut_engine/_schema_types.py`, los tipos de Python con sus
   explicaciones y unidades;
 - `crates/engine-cli/src/toml/core/analysis/schema_fields.rs`, los campos de los bloques TOML
-  iguales a su JSON: `concreteSections`, `concrete_design` y `foundations`.
+  iguales a su JSON: `concreteSections`, `concrete_design`,
+  `foundations` y `retainingWalls`.
 
 Después de cambiar un esquema:
 

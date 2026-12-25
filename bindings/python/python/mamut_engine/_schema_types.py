@@ -332,6 +332,10 @@ class ConcreteSectionsAnalysis(TypedDict):
     method: Literal['concreteSections']
     options: InputConcrete_sections_options
 
+class RetainingWallsAnalysis(TypedDict):
+    method: Literal['retainingWalls']
+    options: InputRetaining_walls
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -1456,6 +1460,205 @@ class InputTruss_demand(TypedDict):
     id: str
     forces: list[InputTruss_force]
 
+class InputRetaining_layerRequired(TypedDict):
+    thickness: float
+    unit_weight: float
+
+class InputRetaining_layer(InputRetaining_layerRequired, total=False):
+    """Layer of soil from the surface down, SI and rad. saturated_unit_weight, with the water, is
+    needed under the water table, and friction_angle by every method except coefficients.
+    overconsolidation_ratio is for at_rest, 1 unless given."""
+    saturated_unit_weight: float
+    friction_angle: float
+    cohesion: float
+    overconsolidation_ratio: float
+
+class InputRetaining_pressureRequired(TypedDict):
+    method: Literal['at_rest', 'rankine', 'coulomb', 'coefficients']
+
+class InputRetaining_pressure(InputRetaining_pressureRequired, total=False):
+    """Pressure of the soil on a face from its vertical stress. wall_friction, rad, is for coulomb.
+    coefficients has one value per layer, and inclination is the angle of their force from the
+    horizontal, rad, positive when it pushes the wall down. seismic_increments is what the
+    earthquake adds to the coefficient of each layer; without it, Mononobe-Okabe gives it to
+    rankine and coulomb. Only rankine on level ground takes cohesion."""
+    wall_friction: float
+    coefficients: list[float]
+    inclination: float
+    seismic_increments: list[float]
+
+class InputRetaining_backfillRequired(TypedDict):
+    height: float
+    layers: list[InputRetaining_layer]
+
+class InputRetaining_backfill(InputRetaining_backfillRequired, total=False):
+    """Soil behind the wall. height is that of its surface at the back of the stem above the base,
+    slope, rad, its rise away from the wall, and water_depth the depth of the level water table
+    there. The layers are parallel to the surface. surcharge is a uniform load on it, Pa.
+    crack_water fills with water the crack that cohesion opens."""
+    slope: float
+    water_depth: float
+    surcharge: float
+    crack_water: bool
+
+class InputRetaining_passiveRequired(TypedDict):
+    pressure: InputRetaining_pressure
+
+class InputRetaining_passive(InputRetaining_passiveRequired, total=False):
+    """Resistance of this soil in front of the base and of the key, for the sliding. ignored_depth,
+    from its surface, does not count. factor is the part that counts, 1 unless given: full passive
+    pressure needs a large movement."""
+    ignored_depth: float
+    factor: float
+
+class InputRetaining_frontRequired(TypedDict):
+    height: float
+    layers: list[InputRetaining_layer]
+
+class InputRetaining_front(InputRetaining_frontRequired, total=False):
+    """Level soil in front of the wall. height is that of its surface above the base. The layers go
+    down to the underside of the base, or of the key, if passive is given."""
+    water_depth: float
+    # Resistance of this soil in front of the base and of the key, for the sliding. ignored_depth,
+    # from its surface, does not count. factor is the part that counts, 1 unless given: full passive
+    # pressure needs a large movement.
+    passive: InputRetaining_passive
+
+class InputRetaining_seismicRequired(TypedDict):
+    horizontal: float
+    height_ratio: float
+
+class InputRetaining_seismic(InputRetaining_seismicRequired, total=False):
+    """Coefficients of the weight of the soil; vertical is positive when it lightens the soil, and
+    changes its push only: the factors of a case change the weights. The push that the earthquake
+    adds acts at height_ratio of the height of each face, from one to two thirds. inertia is the
+    horizontal coefficient of the wall and of the soil above its heel, horizontal unless given.
+    surcharge is the one that acts with the earthquake, Pa, that of the backfill unless given."""
+    vertical: float
+    inertia: float
+    surcharge: float
+
+class InputRetaining_cut(TypedDict, total=False):
+    """Section of the toe or the heel at the face of the stem, or of the key at the base. section is
+    one of concrete_design, 1 m wide or any other width along its y, with the thickness of the
+    wall along z. shear_distance is from there to where the shear is compared, m."""
+    section: str
+    shear_distance: float
+
+class InputRetaining_stem_cut(TypedDict, total=False):
+    """Section of the stem at a height above the base, 0 unless given. shear_distance is only for the
+    foot."""
+    height: float
+    section: str
+    shear_distance: float
+
+class InputRetaining_stemRequired(TypedDict):
+    height: float
+    top: float
+
+class InputRetaining_stem(InputRetaining_stemRequired, total=False):
+    """top is the thickness at the top, and front_batter and back_batter what each face adds to it at
+    the foot, m."""
+    front_batter: float
+    back_batter: float
+
+class InputRetaining_key(TypedDict):
+    from_toe: float
+    width: float
+    depth: float
+
+class InputRetaining_concreteRequired(TypedDict):
+    strength: list[str]
+
+class InputRetaining_concrete(InputRetaining_concreteRequired, total=False):
+    """Where the concrete is compared. strength and service name cases. shear_tension adds to the
+    bars the tension that the struts of shear give them, there where the shear is compared."""
+    service: list[str]
+    shear_tension: bool
+    stem: list[InputRetaining_stem_cut]
+    toe: InputRetaining_cut
+    heel: InputRetaining_cut
+    key: InputRetaining_cut
+
+class InputRetaining_wallRequired(TypedDict):
+    id: str
+    toe: float
+    heel: float
+    base_thickness: float
+    # top is the thickness at the top, and front_batter and back_batter what each face adds to it at
+    # the foot, m.
+    stem: InputRetaining_stem
+    unit_weight: float
+    backfill: InputRetaining_backfill
+    plane_pressure: InputRetaining_pressure
+
+class InputRetaining_wall(InputRetaining_wallRequired, total=False):
+    """Cantilever retaining wall per metre, SI. toe and heel are the lengths of the base in front of
+    the stem and behind it. uplift is the pressure of the water under their tips, Pa; it is needed
+    when there is water above the underside of the base. plane_pressure acts on the vertical plane
+    through the tip of the heel, for the stability and the base, and stem_pressure on the back of
+    the stem; without it, both take the same method. soil, one of soils, resists under the base in
+    the cases of strength. depth is that of the base below the ground in front, m, and overburden
+    the effective vertical stress there, Pa, both for bearing."""
+    key: InputRetaining_key
+    front: InputRetaining_front
+    water_unit_weight: float
+    uplift: list[float]
+    stem_pressure: InputRetaining_pressure
+    seismic: InputRetaining_seismic
+    soil: str
+    depth: float
+    overburden: float
+    strength: list[str]
+    # Where the concrete is compared. strength and service name cases. shear_tension adds to the
+    # bars the tension that the struts of shear give them, there where the shear is compared.
+    concrete: InputRetaining_concrete
+
+class InputRetaining_factors(TypedDict, total=False):
+    """Factor of each action. One that a wall has and the case lacks is an error; 0 leaves it out.
+    earth, surcharge, and water are pushes; heel_soil, toe_soil, and surcharge_weight, weights.
+    seismic is what the earthquake adds to the push, and inertia that of the concrete and of the
+    soil above the heel. passive is the pressure of the ground in front on the key, as a load that
+    bends it."""
+    concrete: float
+    heel_soil: float
+    toe_soil: float
+    surcharge_weight: float
+    earth: float
+    surcharge: float
+    water: float
+    seismic: float
+    inertia: float
+    uplift: float
+    passive: float
+
+class InputRetaining_case(TypedDict):
+    id: str
+    # Factor of each action. One that a wall has and the case lacks is an error; 0 leaves it out.
+    # earth, surcharge, and water are pushes; heel_soil, toe_soil, and surcharge_weight, weights.
+    # seismic is what the earthquake adds to the push, and inertia that of the concrete and of the
+    # soil above the heel. passive is the pressure of the ground in front on the key, as a load that
+    # bends it.
+    factors: InputRetaining_factors
+
+class InputRetaining_design(TypedDict, total=False):
+    concretes: list[InputDesign_concrete]
+    steels: list[InputDesign_steel]
+    sections: list[InputDesign_section]
+
+class InputRetaining_wallsRequired(TypedDict):
+    walls: list[InputRetaining_wall]
+    cases: list[InputRetaining_case]
+
+class InputRetaining_walls(InputRetaining_wallsRequired, total=False):
+    """Experimental. Cantilever retaining walls with their soil: stability, and bending and shear of
+    the stem, the toe, the heel, and the key. The structural model, cases, and combinations must
+    be empty. resistance_factors multiplies what the ground resists; each is 1 unless given. The
+    input gives every factor: the engine knows no code."""
+    soils: list[InputFoundation_soil]
+    resistance_factors: InputFoundation_resistance_factors
+    concrete_design: InputRetaining_design
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -1477,11 +1680,12 @@ class ModelDocument(ModelDocumentRequired, total=False):
     Experimental pending ENG-VAL-006 and require options.allow_experimental=true at the job root
     (Jonathan's decision via J0 2026-10-20). buckling.linear is Experimental while provenance/ENG-
     ANL-006.md stays unsigned and the Timoshenko-Gere page stays unknown; it requires the same
-    opt-in, and so do timeHistory, pDeltaCombinations and concreteSections, which checks sections
-    without a structure. One analysis per run; explicit dynamic options. Nodal masses or a mass
-    source from loads, without implicit summation; no suction tolerance (#86). Optional
-    extensions: Winkler, releases, springs, uniaxial laws, nonlinearStatic, soilProfile and
-    consolidation1d. Geotechnics: units with explicit prefixes kPa and kN/m³."""
+    opt-in, and so do timeHistory, pDeltaCombinations concreteSections, which checks sections
+    without a structure, and retainingWalls, which checks walls and their ground without one. One
+    analysis per run; explicit dynamic options. Nodal masses or a mass source from loads, without
+    implicit summation; no suction tolerance (#86). Optional extensions: Winkler, releases,
+    springs, uniaxial laws, nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units
+    with explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
 
@@ -1491,9 +1695,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -2658,11 +2862,132 @@ class ResultChosen_ties(TypedDict):
     volume: float
     enough: bool
 
+class ResultRetaining_stateRequired(TypedDict):
+    case: str
+    vertical: float
+    horizontal: float
+    passive: float
+
+class ResultRetaining_state(ResultRetaining_stateRequired, total=False):
+    """Wall in one case, per metre: factored forces on the base, N/m, horizontal positive toward the
+    toe, and passive, what the ground in front resists. from_toe is the place of the resultant, m,
+    pressures those under the tips of the toe and of the heel, Pa, and fraction the part of the
+    base in contact; none of them without equilibrium."""
+    from_toe: float
+    pressures: list[float]
+    fraction: float
+
+ResultRetaining_pressureRequired = TypedDict("ResultRetaining_pressureRequired", {
+    "from": "str",
+    "pressure": "float",
+    "from_toe": "float",
+})
+
+class ResultRetaining_pressure(ResultRetaining_pressureRequired, total=False):
+    """Largest contact pressure, Pa, and its distance from the tip of the toe, m. utilization
+    compares it with the pressure of its soil."""
+    utilization: float
+
+ResultRetaining_bendingRequired = TypedDict("ResultRetaining_bendingRequired", {
+    "face": "Literal['front', 'back', 'bottom', 'top']",
+    "from": "str",
+    "moment": "float",
+})
+
+class ResultRetaining_bending(ResultRetaining_bendingRequired, total=False):
+    """Moment, N·m/m, that asks most of the bars of the face that it stretches: that of the section,
+    or the one where the shear is compared, with the tension, N/m, of its struts. axial, N/m, is
+    negative in compression. resisted is the moment with that axial force and tension, and
+    utilization makes all of them grow together."""
+    axial: float
+    tension: float
+    resisted: float
+    utilization: float
+
+ResultRetaining_shearRequired = TypedDict("ResultRetaining_shearRequired", {
+    "from": "str",
+    "force": "float",
+})
+
+class ResultRetaining_shear(ResultRetaining_shearRequired, total=False):
+    """Largest shear, N/m."""
+    resisted: float
+    utilization: float
+
+ResultRetaining_stressRequired = TypedDict("ResultRetaining_stressRequired", {
+    "stress": "float",
+    "face": "Literal['front', 'back', 'bottom', 'top']",
+    "from": "str",
+    "moment": "float",
+})
+
+class ResultRetaining_stress(ResultRetaining_stressRequired, total=False):
+    """Largest stress in service, Pa, with its moment, N·m/m."""
+    axial: float
+
+ResultRetaining_crackRequired = TypedDict("ResultRetaining_crackRequired", {
+    "width": "float",
+    "face": "Literal['front', 'back', 'bottom', 'top']",
+    "from": "str",
+    "moment": "float",
+})
+
+class ResultRetaining_crack(ResultRetaining_crackRequired, total=False):
+    """Widest crack in service, m, with its moment, N·m/m."""
+    axial: float
+
+class ResultRetaining_partRequired(TypedDict):
+    part: Literal['stem', 'toe', 'heel', 'key']
+    bending: list[ResultRetaining_bending]
+
+class ResultRetaining_part(ResultRetaining_partRequired, total=False):
+    """Section of the concrete of a wall, each value in the case where it is worst. height, m, is
+    that of a section of the stem above the base."""
+    height: float
+    section: str
+    shear: ResultRetaining_shear
+    concrete_stress: ResultRetaining_stress
+    steel_stress: ResultRetaining_stress
+    crack_width: ResultRetaining_crack
+    chosen: ResultChosen_options
+
+class ResultRetaining_coefficientsRequired(TypedDict):
+    plane: list[float]
+    stem: list[float]
+
+class ResultRetaining_coefficients(ResultRetaining_coefficientsRequired, total=False):
+    """Of the pressure of each layer on the virtual plane, on the stem, and of the soil in front, and
+    what the earthquake adds to them."""
+    front: list[float]
+    plane_increments: list[float]
+    stem_increments: list[float]
+    front_increments: list[float]
+
+class ResultRetaining_wallRequired(TypedDict):
+    wall: str
+    # Of the pressure of each layer on the virtual plane, on the stem, and of the soil in front, and
+    # what the earthquake adds to them.
+    coefficients: ResultRetaining_coefficients
+
+class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
+    """Wall of retainingWalls, per metre, each value in the case where it is worst. unstable names
+    the cases that something in the ground cannot balance, which have no utilization there; the
+    toe and the heel do not count those without contact pressure."""
+    cases: list[ResultRetaining_state]
+    pressure: ResultRetaining_pressure
+    contact: ResultFooting_contact
+    overturning: ResultFooting_check
+    sliding: ResultFooting_check
+    uplift: ResultFooting_check
+    bearing: list[ResultFooting_bearing]
+    concrete: list[ResultRetaining_part]
+    unstable: list[str]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -2717,6 +3042,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     concrete_deflections: list[ResultConcrete_deflection]
     concrete_capacity_shears: list[ResultConcrete_capacity_shear]
     concrete_joints: list[ResultConcrete_joint]
+    retaining_walls: list[ResultRetaining_wall]
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

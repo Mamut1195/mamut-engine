@@ -18,6 +18,8 @@ use std::collections::BTreeSet;
 use serde_json::{json, Map, Value as Json};
 use toml::Value as Toml;
 
+use self::fields::{check_options, read_options, write_options};
+use self::schema_fields::{CONCRETE_SECTIONS_OPTIONS, RETAINING_WALLS};
 use super::Failure;
 
 const MASS_SOURCE: [&str; 6] = [
@@ -179,7 +181,8 @@ pub(super) fn from_toml(
         "nonlinearStatic" => newton_toml(table, cases)?,
         "soilProfile" => soil_toml(table)?,
         "consolidation1d" => consolidation_toml(table)?,
-        "concreteSections" => concrete_sections::parse(table)?,
+        "concreteSections" => read_options(table, method, CONCRETE_SECTIONS_OPTIONS)?,
+        "retainingWalls" => read_options(table, method, RETAINING_WALLS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -226,7 +229,8 @@ pub(super) fn from_json(
         "nonlinearStatic" => newton_json(analysis, cases)?,
         "soilProfile" => soil_json(analysis)?,
         "consolidation1d" => consolidation_json(analysis)?,
-        "concreteSections" => concrete_sections::check(analysis)?,
+        "concreteSections" => check_options(analysis, CONCRETE_SECTIONS_OPTIONS)?,
+        "retainingWalls" => check_options(analysis, RETAINING_WALLS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -258,7 +262,8 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "nonlinearStatic" => write_newton(out, analysis),
         "soilProfile" => write_soil(out, analysis),
         "consolidation1d" => write_consolidation(out, analysis),
-        "concreteSections" => concrete_sections::write(out, analysis),
+        "concreteSections" => write_options(out, analysis, CONCRETE_SECTIONS_OPTIONS),
+        "retainingWalls" => write_options(out, analysis, RETAINING_WALLS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -279,6 +284,7 @@ fn finish(
             | "soilProfile"
             | "consolidation1d"
             | "concreteSections"
+            | "retainingWalls"
             | "buckling.linear"
             | "timeHistory"
             | "pushover"
@@ -307,6 +313,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "An analysis of sections requires an empty structural model.",
+        ));
+    }
+    if method == "retainingWalls" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of retaining walls requires an empty structural model.",
         ));
     }
     Ok(MappedAnalysis { body, nonlinear })

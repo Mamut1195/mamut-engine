@@ -90,6 +90,14 @@
       "messageKey": "errors.API-W-MODES-ADDED"
     },
     {
+      "id": "API-W-PASSIVE-FRICTION",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "The passive pressure by Coulomb has too much wall friction, on the unsafe side.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-PASSIVE-FRICTION"
+    },
+    {
       "id": "API-W-PDELTA-INERTIA",
       "exitCode": 1,
       "outcome": "warning",
@@ -112,6 +120,14 @@
       "description": "Some shear or torsion has nothing in the section to resist it, so it is not checked.",
       "introduced": "1.0.0",
       "messageKey": "errors.API-W-UNCHECKED-SHEAR"
+    },
+    {
+      "id": "API-W-UNCHECKED-WALL",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "Something of a retaining wall is not compared, because it lacks its data.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-UNCHECKED-WALL"
     },
     {
       "id": "CLI-E-CANCELLED",

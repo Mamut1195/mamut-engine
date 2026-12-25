@@ -25,6 +25,10 @@ pub(crate) enum Analysis {
     ConcreteSections {
         options: Object<crate::concrete_sections::Options>,
     },
+    #[serde(rename = "retainingWalls")]
+    RetainingWalls {
+        options: Object<crate::retaining_walls::Options>,
+    },
     #[serde(rename = "pDelta")]
     PDelta { options: Object<PDelta> },
     #[serde(rename = "pDeltaCombinations")]
@@ -47,6 +51,7 @@ impl Analysis {
             Self::SoilProfile { .. } => "soilProfile",
             Self::Consolidation { .. } => "consolidation1d",
             Self::ConcreteSections { .. } => "concreteSections",
+            Self::RetainingWalls { .. } => "retainingWalls",
             Self::PDelta { .. } => "pDelta",
             Self::PDeltaCombinations { .. } => "pDeltaCombinations",
             Self::Modal { .. } => "modal",

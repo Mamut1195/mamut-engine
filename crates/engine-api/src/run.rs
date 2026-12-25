@@ -11,6 +11,7 @@ pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
 mod prepared;
 pub(crate) mod pushover;
+pub(crate) mod retaining_walls;
 mod scale;
 pub(crate) mod seismic;
 mod spectrum_combinations;
@@ -231,6 +232,7 @@ pub fn run_parsed(
                 object.remove("concrete_footings");
                 object.remove("concrete_straps");
                 object.remove("footings");
+                object.remove("retaining_walls");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -858,6 +860,8 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-PUSHOVER-STOPPED" => Some("The pushover curve ends before its last target because no equilibrium was found with smaller steps or farther ahead. The results up to there are valid. It is usually the collapse of the structure; otherwise, change step or give hardening to the steel."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
         "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, or a truss has forces out of its plane or torsion without a section, so the engine does not compare them. unresisted of concrete_members, outside of concrete_trusses, and shear of concrete_slabs and concrete_footings have the values. Give the web, or in shear.plain what the section resists without stirrups, or the section of the truss."),
+        "API-W-UNCHECKED-WALL" => Some("A wall of retainingWalls has something that the engine does not compare, because its input does not ask for it or lacks what resists it: sliding or bearing in its soil, a part of its concrete, a section, or shear along z in a section. The message lists what is left out. Give the data, or check it apart."),
+        "API-W-PASSIVE-FRICTION" => Some("The passive pressure in front of a wall comes from coulomb with a wall_friction above a third of the friction angle. Its flat wedge then resists more than the ground does, on the unsafe side. Lower wall_friction, or give in coefficients the value of a method with curved surfaces."),
         _ => None,
     }
 }
@@ -1015,6 +1019,17 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     if let Err(error) = crate::concrete_sections::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
+    }
+    match crate::retaining_walls::validate(e) {
+        Ok(warnings) => diagnostics.extend(
+            warnings
+                .into_iter()
+                .map(|(code, text)| diagnostic(code, "warning", text)),
+        ),
+        Err(error) => {
+            append_extension_error(&mut diagnostics, error);
+            return diagnostics;
+        }
     }
     if let Err(error) = crate::foundations::validate(e) {
         append_extension_error(&mut diagnostics, error);

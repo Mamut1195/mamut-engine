@@ -183,6 +183,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | consolidation_load | [[analysis.history]] | D | time_s obligatorio en esquema; delta_stress_kpa conserva geo_parameter. Sin incremento de tensión inventado. |
 | consolidation_options | [analysis], consolidation1d | R | Se aplana options; layers, drainage, history, output_times_s, theta, max_step_s obligatorios. water_unit_weight_kn_m3 mantiene geo_parameter. |
 | concrete_sections_options | [analysis], concreteSections | R | Se aplana options; sections, trusses o ambas; con solo trusses no hacen falta concretes. Lo demás conserva los nombres y el anidamiento de JSON: las listas de tablas llevan encabezado, como [[analysis.sections.strength.demands]], y las tablas sin listas van en línea. |
+| retaining_walls | [analysis], retainingWalls | R | Se aplana options; walls y cases obligatorios. Los campos de retaining_walls, con los nombres y el anidamiento de JSON: [[analysis.walls]], [[analysis.cases]] y, opcionales, [[analysis.soils]], [analysis.resistance_factors] y [analysis.concrete_design]. |
 | foundations | [foundations] | R | Tabla de la raíz, opcional, junto a un análisis de estructura en el espacio. Los campos de foundations, con los nombres y el anidamiento de JSON: [[foundations.footings]] y, opcionales, [[foundations.soils]], [[foundations.straps]], [[foundations.weight_factors]], resistance_factors y [foundations.settlement] con [[foundations.settlement.layers]]. |
 | concrete_design | [concrete_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de concrete_sections_options y al menos uno de members, walls, trusses, slabs, footings o straps; sin members ni walls, concretes y sections son opcionales; con los nombres y el anidamiento de JSON: [[concrete_design.members]], [[concrete_design.walls]], [[concrete_design.trusses]], [[concrete_design.slabs]], [[concrete_design.footings]], [[concrete_design.straps]] y, opcionales, [[concrete_design.deflections]], [[concrete_design.capacity_shears]] y [[concrete_design.joints]]. |
 | buckling_options | [analysis], buckling.linear | R | Se aplana options; mode_count y reference obligatorios. reference es {case,factor} de un caso existente. mode_count es entero 0..16384. No se inventa factor. member_parts es opcional. |
@@ -280,10 +281,11 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | soilProfile | method, layers, depths_m, groundwater_depth_m, water_unit_weight_kn_m3 | layers*, depths_m*. |
 | consolidation1d | method, layers, drainage, history, output_times_s, theta, max_step_s, water_unit_weight_kn_m3 | layers*, drainage*, history*, output_times_s*, theta*, max_step_s*. |
 | concreteSections | method, concretes, steels, sections, trusses | sections o trusses. |
+| retainingWalls | method, walls, cases, soils, resistance_factors, concrete_design | walls*, cases*. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, soilProfile, consolidation1d, concreteSections, retainingWalls y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -345,10 +347,10 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections y retainingWalls, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d y concreteSections, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections y retainingWalls, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

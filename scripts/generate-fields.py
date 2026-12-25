@@ -38,6 +38,7 @@ NAMES = {
         "analysis/timeHistory": "TimeHistoryAnalysis",
         "analysis/pushover": "PushoverAnalysis",
         "analysis/concreteSections": "ConcreteSectionsAnalysis",
+        "analysis/retainingWalls": "RetainingWallsAnalysis",
         "pushover_options/control": "InputPushoverControl",
         "slab_punching/perimeters": "InputSlab_perimeter",
         "slab_punching/perimeters/reinforcement": "InputSlab_reinforcement",
@@ -53,6 +54,13 @@ NAMES = {
         "foundations/weight_factors": "InputFoundation_weight_factor",
         "foundations/resistance_factors": "InputFoundation_resistance_factors",
         "foundations/settlement": "InputFoundation_settlement",
+        "retaining_walls/resistance_factors": "InputFoundation_resistance_factors",
+        "retaining_walls/concrete_design": "InputRetaining_design",
+        "retaining_wall/stem": "InputRetaining_stem",
+        "retaining_wall/key": "InputRetaining_key",
+        "retaining_wall/concrete": "InputRetaining_concrete",
+        "retaining_front/passive": "InputRetaining_passive",
+        "retaining_case/factors": "InputRetaining_factors",
     },
     "Result": {
         "shell/points": "ResultShellPoint",
@@ -61,10 +69,12 @@ NAMES = {
         "pushover_result/control": "InputPushoverControl",
         "concrete_slab/chosen": "ResultSlab_options",
         "concrete_footing/chosen": "ResultSlab_options",
+        "retaining_wall/coefficients": "ResultRetaining_coefficients",
     },
 }
 # TOML blocks that match JSON, by the definition that has their fields.
-BLOCKS = ("concrete_sections_options", "concrete_design", "foundations")
+BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
+          "retaining_walls")
 
 SCALARS = {"number": "float", "string": "str", "boolean": "bool", "integer": "int",
            "null": "None"}

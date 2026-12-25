@@ -280,11 +280,11 @@ fn missing(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0003", message)
 }
 
-fn positive(value: f64) -> bool {
+pub(crate) fn positive(value: f64) -> bool {
     value.is_finite() && value > 0.0
 }
 
-fn not_negative(value: f64) -> bool {
+pub(crate) fn not_negative(value: f64) -> bool {
     value.is_finite() && value >= 0.0
 }
 
@@ -561,7 +561,7 @@ impl Footing {
 }
 
 impl Soil {
-    fn check(&self, known: Option<&[&str]>) -> EResult<()> {
+    pub(crate) fn check(&self, known: Option<&[&str]>) -> EResult<()> {
         if self.pressure.is_some_and(|p| !positive(p)) {
             return Err(invalid("`pressure` must be strictly positive."));
         }

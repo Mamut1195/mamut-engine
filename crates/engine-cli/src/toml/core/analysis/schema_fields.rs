@@ -560,3 +560,139 @@ pub(super) const FOUNDATIONS: &[Field] = &[
     may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),
     may("settlement", Table(FOUNDATIONS_SETTLEMENT)),
 ];
+
+const RETAINING_WALL_STEM: &[Field] = &[
+    need("height", Number),
+    need("top", Number),
+    may("front_batter", Number),
+    may("back_batter", Number),
+];
+
+const RETAINING_WALL_KEY: &[Field] = &[
+    need("from_toe", Number),
+    need("width", Number),
+    need("depth", Number),
+];
+
+const RETAINING_LAYER: &[Field] = &[
+    need("thickness", Number),
+    need("unit_weight", Number),
+    may("saturated_unit_weight", Number),
+    may("friction_angle", Number),
+    may("cohesion", Number),
+    may("overconsolidation_ratio", Number),
+];
+
+const RETAINING_BACKFILL: &[Field] = &[
+    need("height", Number),
+    may("slope", Number),
+    need("layers", Tables(RETAINING_LAYER)),
+    may("water_depth", Number),
+    may("surcharge", Number),
+    may("crack_water", Flag),
+];
+
+const RETAINING_PRESSURE: &[Field] = &[
+    need("method", Text),
+    may("wall_friction", Number),
+    may("coefficients", Numbers),
+    may("inclination", Number),
+    may("seismic_increments", Numbers),
+];
+
+const RETAINING_FRONT_PASSIVE: &[Field] = &[
+    need("pressure", Table(RETAINING_PRESSURE)),
+    may("ignored_depth", Number),
+    may("factor", Number),
+];
+
+const RETAINING_FRONT: &[Field] = &[
+    need("height", Number),
+    need("layers", Tables(RETAINING_LAYER)),
+    may("water_depth", Number),
+    may("passive", Table(RETAINING_FRONT_PASSIVE)),
+];
+
+const RETAINING_SEISMIC: &[Field] = &[
+    need("horizontal", Number),
+    may("vertical", Number),
+    need("height_ratio", Number),
+    may("inertia", Number),
+    may("surcharge", Number),
+];
+
+const RETAINING_STEM_CUT: &[Field] = &[
+    may("height", Number),
+    may("section", Text),
+    may("shear_distance", Number),
+];
+
+const RETAINING_CUT: &[Field] = &[
+    may("section", Text),
+    may("shear_distance", Number),
+];
+
+const RETAINING_WALL_CONCRETE: &[Field] = &[
+    need("strength", Texts),
+    may("service", Texts),
+    may("shear_tension", Flag),
+    may("stem", Tables(RETAINING_STEM_CUT)),
+    may("toe", Table(RETAINING_CUT)),
+    may("heel", Table(RETAINING_CUT)),
+    may("key", Table(RETAINING_CUT)),
+];
+
+const RETAINING_WALL: &[Field] = &[
+    need("id", Text),
+    need("toe", Number),
+    need("heel", Number),
+    need("base_thickness", Number),
+    need("stem", Table(RETAINING_WALL_STEM)),
+    may("key", Table(RETAINING_WALL_KEY)),
+    need("unit_weight", Number),
+    need("backfill", Table(RETAINING_BACKFILL)),
+    may("front", Table(RETAINING_FRONT)),
+    may("water_unit_weight", Number),
+    may("uplift", Numbers),
+    need("plane_pressure", Table(RETAINING_PRESSURE)),
+    may("stem_pressure", Table(RETAINING_PRESSURE)),
+    may("seismic", Table(RETAINING_SEISMIC)),
+    may("soil", Text),
+    may("depth", Number),
+    may("overburden", Number),
+    may("strength", Texts),
+    may("concrete", Table(RETAINING_WALL_CONCRETE)),
+];
+
+const RETAINING_CASE_FACTORS: &[Field] = &[
+    may("concrete", Number),
+    may("heel_soil", Number),
+    may("toe_soil", Number),
+    may("surcharge_weight", Number),
+    may("earth", Number),
+    may("surcharge", Number),
+    may("water", Number),
+    may("seismic", Number),
+    may("inertia", Number),
+    may("uplift", Number),
+    may("passive", Number),
+];
+
+const RETAINING_CASE: &[Field] = &[
+    need("id", Text),
+    need("factors", Table(RETAINING_CASE_FACTORS)),
+];
+
+const RETAINING_WALLS_CONCRETE_DESIGN: &[Field] = &[
+    may("concretes", Tables(DESIGN_CONCRETE)),
+    may("steels", Tables(DESIGN_STEEL)),
+    may("sections", Tables(DESIGN_SECTION)),
+];
+
+pub(super) const RETAINING_WALLS: &[Field] = &[
+    need("walls", Tables(RETAINING_WALL)),
+    need("cases", Tables(RETAINING_CASE)),
+    may("soils", Tables(FOUNDATION_SOIL)),
+    may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),
+    may("concrete_design", Table(RETAINING_WALLS_CONCRETE_DESIGN)),
+];

@@ -74,6 +74,40 @@ pub(super) fn write_block(
     write_table(out, block, fields, name)
 }
 
+/// The options of an analysis, flat in `[analysis]`.
+pub(super) fn read_options(
+    table: &toml::Table,
+    method: &str,
+    fields: &[Field],
+) -> Result<Json, Failure> {
+    let mut options = Map::new();
+    for (key, value) in table {
+        if key != "method" {
+            options.insert(key.clone(), plain(value, "/analysis")?);
+        }
+    }
+    check_table(&options, fields, "/analysis")?;
+    Ok(json!({"method": method, "options": options}))
+}
+
+pub(super) fn check_options(analysis: &Map<String, Json>, fields: &[Field]) -> Result<(), Failure> {
+    super::super::reject_json_keys(analysis, &["method", "options"], "/analyses/0")?;
+    let pointer = "/analyses/0/options";
+    let options = require_json(analysis, "options", "/analyses/0")?;
+    check_table(super::super::as_object(options, pointer)?, fields, pointer)
+}
+
+pub(super) fn write_options(
+    out: &mut super::super::Out,
+    analysis: &Map<String, Json>,
+    fields: &[Field],
+) -> Result<(), Failure> {
+    let pointer = "/analyses/0/options";
+    let options = require_json(analysis, "options", "/analyses/0")?;
+    let options = super::super::as_object(options, pointer)?;
+    write_table(out, options, fields, "analysis")
+}
+
 /// The same value in JSON.
 pub(super) fn plain(value: &Toml, pointer: &str) -> Result<Json, Failure> {
     Ok(match value {

@@ -80,6 +80,9 @@ pub struct Results {
     /// [`Structure::concrete_design`]: crate::Structure::concrete_design
     #[serde(default)]
     pub concrete_joints: Vec<ConcreteJoint>,
+    /// Walls of `retainingWalls`, in the order given.
+    #[serde(default)]
+    pub retaining_walls: Vec<RetainingWall>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -1098,6 +1101,200 @@ pub struct FootingCrack {
     pub moment: f64,
 }
 
+/// A wall of `retainingWalls`, per metre of length: each value in the case where it is worst.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingWall {
+    /// Wall ID.
+    pub wall: String,
+    /// Of the pressure of the soil on each face.
+    pub coefficients: RetainingCoefficients,
+    /// Each case compared with the ground, in the order given.
+    #[serde(default)]
+    pub cases: Vec<RetainingState>,
+    /// Largest contact pressure.
+    #[serde(default)]
+    pub pressure: Option<RetainingPressure>,
+    /// Smallest part of the base in contact.
+    #[serde(default)]
+    pub contact: Option<FootingContact>,
+    /// About the tip where it is closest to tip, as moments per length.
+    #[serde(default)]
+    pub overturning: Option<FootingCheck>,
+    /// Horizontal force per length.
+    #[serde(default)]
+    pub sliding: Option<FootingCheck>,
+    /// Water against the weight, per length.
+    #[serde(default)]
+    pub uplift: Option<FootingCheck>,
+    /// Vertical force per length against each method asked for; `area` is the effective width.
+    #[serde(default)]
+    pub bearing: Vec<FootingBearing>,
+    /// Sections of its concrete, in the order stem, toe, heel, key.
+    #[serde(default)]
+    pub concrete: Vec<RetainingPart>,
+    /// Cases that something in the ground cannot balance: they have no utilization there.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
+/// Coefficients of a [`RetainingWall`], one per layer.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingCoefficients {
+    /// On the vertical plane through the tip of the heel.
+    pub plane: Vec<f64>,
+    /// On the back of the stem.
+    pub stem: Vec<f64>,
+    /// Passive, of the soil in front.
+    #[serde(default)]
+    pub front: Vec<f64>,
+    /// What the earthquake adds to `plane`.
+    #[serde(default)]
+    pub plane_increments: Vec<f64>,
+    /// What the earthquake adds to `stem`.
+    #[serde(default)]
+    pub stem_increments: Vec<f64>,
+    /// What the earthquake adds to `front`.
+    #[serde(default)]
+    pub front_increments: Vec<f64>,
+}
+
+/// A [`RetainingWall`] in one case, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingState {
+    /// Case.
+    pub case: String,
+    /// Factored vertical force on the base.
+    pub vertical: f64,
+    /// Factored horizontal force, positive toward the toe.
+    pub horizontal: f64,
+    /// That the ground in front resists, in `sliding`.
+    pub passive: f64,
+    /// Place of the resultant from the tip of the toe; `None` without equilibrium.
+    #[serde(default)]
+    pub from_toe: Option<f64>,
+    /// Contact pressure under the tips of the toe and of the heel.
+    #[serde(default)]
+    pub pressures: Option<[f64; 2]>,
+    /// Part of the base in contact.
+    #[serde(default)]
+    pub fraction: Option<f64>,
+}
+
+/// Largest pressure under a [`RetainingWall`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingPressure {
+    /// Case.
+    pub from: String,
+    /// Pressure.
+    pub pressure: f64,
+    /// Where it is, from the tip of the toe.
+    pub from_toe: f64,
+    /// Over the `pressure` of its soil: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Section of the concrete of a [`RetainingWall`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingPart {
+    /// `stem`, `toe`, `heel`, or `key`.
+    pub part: String,
+    /// Of a section of the stem, above the base.
+    #[serde(default)]
+    pub height: Option<f64>,
+    /// ID of its section.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// One for each face that needs bars.
+    pub bending: Vec<RetainingBending>,
+    /// Largest shear.
+    #[serde(default)]
+    pub shear: Option<RetainingShear>,
+    /// Largest compression of the concrete in service.
+    #[serde(default)]
+    pub concrete_stress: Option<RetainingStress>,
+    /// Largest tension of the bars in service.
+    #[serde(default)]
+    pub steel_stress: Option<RetainingStress>,
+    /// Widest crack in service.
+    #[serde(default)]
+    pub crack_width: Option<RetainingCrack>,
+    /// Options that its section took.
+    #[serde(default)]
+    pub chosen: Option<ChosenOptions>,
+}
+
+/// Bending of a [`RetainingPart`], per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingBending {
+    /// Face that it stretches: `front` or `back` in the stem and the key, and `bottom` or `top`
+    /// in the toe and the heel.
+    pub face: String,
+    /// Case.
+    pub from: String,
+    /// Moment.
+    pub moment: f64,
+    /// Axial force, negative in compression.
+    #[serde(default)]
+    pub axial: f64,
+    /// That the struts of shear give to the bars there, with `shear_tension`.
+    #[serde(default)]
+    pub tension: f64,
+    /// Moment that the section resists with that axial force and tension.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Demand over strength when the three grow together: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Shear of a [`RetainingPart`], per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingShear {
+    /// Case.
+    pub from: String,
+    /// Force.
+    pub force: f64,
+    /// By the section, if it gives a strength.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Demand over strength: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Stress of a [`RetainingPart`] in service.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingStress {
+    /// Stress.
+    pub stress: f64,
+    /// Face that the moment stretches.
+    pub face: String,
+    /// Case.
+    pub from: String,
+    /// Per length.
+    pub moment: f64,
+    /// Axial force per length, negative in compression.
+    #[serde(default)]
+    pub axial: f64,
+}
+
+/// Crack of a [`RetainingPart`] in service.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingCrack {
+    /// Width.
+    pub width: f64,
+    /// Face that the moment stretches.
+    pub face: String,
+    /// Case.
+    pub from: String,
+    /// Per length.
+    pub moment: f64,
+    /// Axial force per length, negative in compression.
+    #[serde(default)]
+    pub axial: f64,
+}
+
 /// A truss of struts and ties compared with the loads of a strip, in the case that loads it
 /// most, or with a demand of `concreteSections`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -1829,6 +2026,62 @@ impl Scale {
         self.chosen(&mut footing.chosen.across);
     }
 
+    fn retaining_wall(&self, wall: &mut RetainingWall) {
+        for case in &mut wall.cases {
+            for force in [&mut case.vertical, &mut case.horizontal, &mut case.passive] {
+                *force = self.per_length.from_si(*force);
+            }
+            case.from_toe = case.from_toe.map(|v| self.length.from_si(v));
+            case.pressures = case.pressures.map(|p| p.map(|v| self.stress.from_si(v)));
+        }
+        if let Some(p) = &mut wall.pressure {
+            p.pressure = self.stress.from_si(p.pressure);
+            p.from_toe = self.length.from_si(p.from_toe);
+        }
+        // A moment per length is a force.
+        for (check, unit) in [
+            (&mut wall.overturning, self.force),
+            (&mut wall.sliding, self.per_length),
+            (&mut wall.uplift, self.per_length),
+        ] {
+            if let Some(c) = check {
+                c.demand = unit.from_si(c.demand);
+                c.resisted = unit.from_si(c.resisted);
+            }
+        }
+        for b in &mut wall.bearing {
+            b.pressure = self.stress.from_si(b.pressure);
+            b.area = self.length.from_si(b.area);
+            b.demand = self.per_length.from_si(b.demand);
+            b.resisted = self.per_length.from_si(b.resisted);
+        }
+        for part in &mut wall.concrete {
+            part.height = part.height.map(|v| self.length.from_si(v));
+            for b in &mut part.bending {
+                b.moment = self.force.from_si(b.moment);
+                b.axial = self.per_length.from_si(b.axial);
+                b.tension = self.per_length.from_si(b.tension);
+                b.resisted = b.resisted.map(|v| self.force.from_si(v));
+            }
+            if let Some(s) = &mut part.shear {
+                s.force = self.per_length.from_si(s.force);
+                s.resisted = s.resisted.map(|v| self.per_length.from_si(v));
+            }
+            let stresses = [&mut part.concrete_stress, &mut part.steel_stress];
+            for s in stresses.into_iter().flatten() {
+                s.stress = self.stress.from_si(s.stress);
+                s.moment = self.force.from_si(s.moment);
+                s.axial = self.per_length.from_si(s.axial);
+            }
+            if let Some(c) = &mut part.crack_width {
+                c.width = self.length.from_si(c.width);
+                c.moment = self.force.from_si(c.moment);
+                c.axial = self.per_length.from_si(c.axial);
+            }
+            self.chosen(&mut part.chosen);
+        }
+    }
+
     fn slab(&self, at: &mut SlabService) {
         // A moment per length is a force.
         at.moment = self.force.from_si(at.moment);
@@ -2161,6 +2414,9 @@ impl Results {
         }
         for strap in &mut self.concrete_straps {
             scale.concrete_strap(strap);
+        }
+        for wall in &mut self.retaining_walls {
+            scale.retaining_wall(wall);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

@@ -451,7 +451,7 @@ pub(super) fn strip(parts: &Built, tension: bool) -> Result<StripStrength, Engin
 }
 
 /// Shear per width that a section resists, or `None` if nothing in it does.
-pub(super) fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> {
+pub(in crate::run) fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> {
     let Some(shear) = &parts.shear else {
         return Ok(None);
     };
@@ -459,7 +459,7 @@ pub(super) fn shear_strength(parts: &Built) -> Result<Option<f64>, EngineError> 
     Ok(whole.map(|whole| whole / width(parts)))
 }
 
-pub(super) fn resists_shear(parts: &Built, shear: f64) -> Result<bool, EngineError> {
+pub(in crate::run) fn resists_shear(parts: &Built, shear: f64) -> Result<bool, EngineError> {
     Ok(shear_strength(parts)?.is_none_or(|strength| shear <= strength))
 }
 
@@ -521,7 +521,7 @@ fn required(fronts: &Fronts<'_>, strips: Option<&[StripStrength; 2]>) -> Vec<Val
 }
 
 /// Tension per width that the struts of a shear per width give to the bars; none without a web.
-pub(super) fn pull(parts: &Built, shear: f64) -> Result<f64, EngineError> {
+pub(in crate::run) fn pull(parts: &Built, shear: f64) -> Result<f64, EngineError> {
     let Some(web) = &parts.shear else {
         return Ok(0.0);
     };
@@ -530,7 +530,7 @@ pub(super) fn pull(parts: &Built, shear: f64) -> Result<f64, EngineError> {
 }
 
 /// Width of a section, across its bars.
-pub(super) fn width(parts: &Built) -> f64 {
+pub(in crate::run) fn width(parts: &Built) -> f64 {
     parts.strength.as_ref().map_or(0.0, |s| s.height(0.0))
 }
 

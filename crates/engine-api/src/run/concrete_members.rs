@@ -9,7 +9,7 @@ mod capacity;
 mod deflections;
 mod footings;
 pub(super) mod forces;
-mod slabs;
+pub(super) mod slabs;
 mod slenderness;
 mod straps;
 mod trusses;

@@ -91,6 +91,8 @@ que piden las barras de una losa de láminas, con la torsión, y lo compara con 
 `concrete_footings`. Admite varias columnas en una zapata (`more_nodes`) y vigas de enlace (`straps`,
 con `concrete_straps`). Es experimental; véanse [ENG-GEO-010](../../provenance/ENG-GEO-010.md) y
 [ENG-GEO-019](../../provenance/ENG-GEO-019.md).
+`retainingWalls` es `Experimental`: comprueba muros de contención con su terreno y su hormigón,
+sin modelo, y escribe `retaining_walls`; véase [ENG-GEO-016](../../provenance/ENG-GEO-016.md).
 `nonlinearStatic`, `soilProfile` y `consolidation1d` son `Experimental` hasta
 que ENG-VAL-006 cubra su validación (decisión de Jonathan vía J0 2026-10-20).
 `buckling.linear` es `Experimental` mientras `provenance/ENG-ANL-006.md` siga
@@ -388,6 +390,10 @@ warning y salida 1, y no cambian los resultados:
 - `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión
   sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor, y en las
   losas, `shear`.
+- `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
+  o faltan sus datos. El mensaje dice qué.
+- `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un
+  tercio del ángulo de rozamiento, y resiste más que el terreno.
 - `API-W-MODES-ADDED`: `modal`, `responseSpectrum` y `timeHistory` dan más modos que los
   pedidos, porque el último tiene otros con la misma frecuencia. Con una tabla por modo,
   los añadidos usan la última.

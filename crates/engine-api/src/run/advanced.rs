@@ -446,6 +446,7 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
             | Analysis::PDeltaCombinations { .. }
             | Analysis::SoilProfile { .. }
             | Analysis::ConcreteSections { .. }
+            | Analysis::RetainingWalls { .. }
             | Analysis::Consolidation { .. }
             | Analysis::Modal { .. }
             | Analysis::Spectrum { .. }

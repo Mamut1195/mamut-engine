@@ -118,6 +118,7 @@ La consulta local durante esta tarea informa:
 | `soilProfile` | **Experimental** |
 | `consolidation1d` | **Experimental** |
 | `concreteSections` | **Experimental** |
+| `retainingWalls` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `pushover` | **Experimental** |
 

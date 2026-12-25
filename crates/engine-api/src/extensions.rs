@@ -371,6 +371,7 @@ fn result_rows(e: &Execution) -> usize {
             case.saturating_mul(e.model.cases.len() + e.model.combinations.len())
         }
         Some(Analysis::ConcreteSections { options }) => options.0.rows(),
+        Some(Analysis::RetainingWalls { options }) => options.0.rows(),
         // The lateral case has no members; the second one has everything.
         Some(Analysis::PDelta { .. }) => nodes + case,
         Some(Analysis::PDeltaCombinations { .. }) => {

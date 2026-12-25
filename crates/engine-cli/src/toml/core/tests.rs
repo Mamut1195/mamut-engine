@@ -1191,6 +1191,23 @@ fn analysis_branch_rules_stay_closed() {
             cause("[options]\nallow_experimental = true\n[analysis]\nmethod = \"soilProfile\"\ndepths_m = [0]\n[[analysis.layers]]\nthickness_m = 1\ngamma_kn_m3 = 18\n"),
             "A value must be a table."
         );
+    let wall = |more: &str| {
+        cause(&format!(
+            "[options]\nallow_experimental = true\n{more}[analysis]\nmethod = \"retainingWalls\"\nwalls = []\ncases = []\n"
+        ))
+    };
+    assert_eq!(
+        wall("[[nodes]]\nid = 1\nx = 0\ny = 0\nz = 0\ndim = \"D2\"\ndofs = [\"Ux\"]\n"),
+        "An analysis of retaining walls requires an empty structural model."
+    );
+    assert_eq!(
+        cause("[options]\nallow_experimental = true\n[analysis]\nmethod = \"retainingWalls\"\nwalls = [{ id = \"W\", heigth = 4 }]\ncases = []\n"),
+        "The document contains an unknown key."
+    );
+    assert_eq!(
+        cause("[options]\nallow_experimental = true\n[analysis]\nmethod = \"retainingWalls\"\nwalls = []\n"),
+        "A required field is missing."
+    );
     let two = r#"{"schema":"engine-input/1","units":"SI","options":{},"model":{"axes":"Z-up","nodes":[],"members":[],"sections":[],"laws":[],"supports":[],"masses":[]},"cases":[],"combinations":[],"analyses":[{"method":"linearStatic"},{"method":"linearStatic"}]}"#;
     assert_eq!(
         json_to_toml(two).unwrap_err().cause,
@@ -1219,6 +1236,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "concrete-slabs.json",
         "foundations.json",
         "combined-foundations.json",
+        "retaining-walls.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

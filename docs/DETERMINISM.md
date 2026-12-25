@@ -472,8 +472,9 @@ Same versions and checks as MAM-67, now with 38 cases.
 MAM-1055, 2026-12-24: `foundations` integrates an almost even pressure without losing digits, which changes its
 rounding. The other 37 hashes remain identical.
 
-MAM-1055, 2026-12-25: `combined-foundations` is added. The other 38 hashes remain identical.
-Same versions and checks as MAM-67, now with 39 cases.
+MAM-1055, 2026-12-25: `combined-foundations` is added. `retaining-walls` is also added.
+The other 38 hashes remain identical.
+Same versions and checks as MAM-67, now with 40 cases.
 
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
@@ -515,6 +516,7 @@ native/wasm and debug/release:
 | concrete-slabs | `60e52976d52f8fdb5755f767a10ec3e9f28dd10801617807710cb0548db61019` |
 | foundations | `99d2ac02d115588a132e8460fc69c070e62f3a38f2f258e6b2ea4cf73bbd8c3f` |
 | combined-foundations | `acb12b445a026f9f1fb4b5859ff0ad0c8cb5703a822b0c031a1a8363a7838739` |
+| retaining-walls | `dfcecf0a1df77c9e04c2d5707d67b3419b723035145039e5ceb94efb4fe943ca` |
 | scalar-trig | `99dd07ae2d88c8d218ab3b7c029b87c23cb3c7b952164f1327ffe46c7b7a7667` |
 | scalar-exp-log | `aabcfc5827b7eb9c7ad318f728959f09f54ff44d20aa596d09ef41d2656e3ceb` |
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |

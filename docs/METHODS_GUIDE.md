@@ -1198,6 +1198,66 @@ Derivation and limits: [ENG-GEO-010](../provenance/ENG-GEO-010.md),
 [ENG-GEO-019](../provenance/ENG-GEO-019.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
 [ENG-GEO-008](../provenance/ENG-GEO-008.md), and [ENG-GEO-009](../provenance/ENG-GEO-009.md).
 
+### 7.6.1. Retaining walls
+
+`retainingWalls` checks cantilever walls with their soil, per metre, without a structure: the
+model, cases, and combinations must be empty. In TOML:
+
+```toml
+[analysis]
+method = "retainingWalls"
+[[analysis.walls]]
+id = "road"
+toe = 1.1
+heel = 2.4
+base_thickness = 0.6
+unit_weight = 24e3
+stem = { height = 4.6, top = 0.3, back_batter = 0.25 }
+backfill = { height = 4.6, layers = [{ thickness = 6, unit_weight = 18e3, friction_angle = 0.55 }] }
+plane_pressure = { method = "rankine" }
+stem_pressure = { method = "coulomb", wall_friction = 0.35 }
+soil = "sand"
+strength = ["basic"]
+[[analysis.cases]]
+id = "basic"
+factors = { concrete = 1, heel_soil = 1, earth = 1 }
+[[analysis.soils]]
+id = "sand"
+sliding = { friction = 0.6 }
+```
+
+**Pressures.** `plane_pressure` acts on the vertical plane through the tip of the heel, for the
+stability and the base, and `stem_pressure` on the back of the stem. Each takes `at_rest`,
+`rankine`, `coulomb`, or `coefficients`, one per layer. `seismic` adds the push of an earthquake,
+by Mononobe-Okabe or with `seismic_increments`, at the height that `height_ratio` says.
+
+**Cases.** Each one has a factor for every action that the wall has. A missing one is an error, and
+0 leaves the action out. The pushes are `earth`, `surcharge`, `water`, and `seismic`; the weights,
+`concrete`, `heel_soil`, `toe_soil`, and `surcharge_weight`. `uplift`, `inertia`, and `passive`
+complete them. For the vertical earthquake, factor the weights.
+
+**In front.** `front` gives the soil over the toe and its water. With `passive` it also resists the
+sliding, on the base and on the key; its `factor` is the part that counts. The factor `passive` of a
+case is something else: that pressure as a load, which bends the key and tips the wall. The moment
+of the passive pressure on the base, which helps, is left out.
+
+**Water.** With water above the underside of the base, `uplift` is required. `[0, 0]` says that
+nothing lifts the wall.
+
+**Concrete.** `concrete` names the cases of `strength` and `service` and the sections: `stem`, a list
+of heights, `toe`, `heel`, and `key`. The sections are those of 7.4, 1 m wide or of any width along
+y, with the thickness along z. Local +z is the back of the stem and of the key, and the top of the
+base. A section with `options` takes the least bars that resist. At the foot of the stem and in the
+base, `shear_distance` is where the shear is compared. In `utilization` the moment, the axial force,
+and the tension of `shear_tension` grow together.
+
+`API-W-UNCHECKED-WALL` lists what the input leaves without a check. `API-W-PASSIVE-FRICTION` says
+that a passive Coulomb pressure has a wall friction above a third of the friction angle: it resists
+more than the ground does. `unstable` names the cases that something in the ground cannot balance.
+
+[Example](../crates/engine-api/fixtures/input/valid/retaining-walls.json). Derivation and limits:
+[ENG-GEO-016](../provenance/ENG-GEO-016.md) and [ENG-GEO-014](../provenance/ENG-GEO-014.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

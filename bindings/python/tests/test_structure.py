@@ -805,6 +805,34 @@ class ConcreteDesign(unittest.TestCase):
         self.assertLess(strap.strength.utilization, 1.0)
         self.assertEqual(strap.strength.source, "dead+quake")
 
+    def test_retaining_walls(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "retaining-walls.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).retaining_walls
+        same = engine.run(document).retaining_walls
+        self.assertEqual([w.wall for w in found], ["road", "canal", "clay"])
+        wall, si = found[0], same[0]
+        assert wall.sliding and si.sliding and wall.pressure and si.pressure
+        self.assertAlmostEqual(wall.sliding.demand * 1e3, si.sliding.demand, places=4)
+        self.assertAlmostEqual(wall.pressure.pressure * 1e6, si.pressure.pressure, places=4)
+        self.assertAlmostEqual(wall.bearing[0].area / 1e3, si.bearing[0].area)
+        case, plain = wall.cases[1], si.cases[1]
+        assert case.from_toe and plain.from_toe and case.pressures
+        self.assertAlmostEqual(case.from_toe / 1e3, plain.from_toe)
+        self.assertEqual((wall.unstable, found[2].concrete), ([], []))
+        parts = {(p.part, p.height) for p in wall.concrete}
+        self.assertEqual(parts, {("stem", 0.0), ("stem", 2000.0), ("toe", None),
+                                 ("heel", None), ("key", None)})
+        stem, bare = wall.concrete[0], si.concrete[0]
+        assert stem.chosen and stem.shear and stem.steel_stress and bare.steel_stress
+        self.assertTrue(stem.chosen.enough and (stem.shear.utilization or 9) <= 1)
+        self.assertEqual(stem.bending[0].face, "back")
+        self.assertAlmostEqual(stem.bending[0].moment, bare.bending[0].moment, places=4)
+        self.assertAlmostEqual(stem.bending[0].axial * 1e3, bare.bending[0].axial, places=4)
+        self.assertAlmostEqual(stem.steel_stress.value * 1e6, bare.steel_stress.value, places=2)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

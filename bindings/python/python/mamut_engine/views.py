@@ -8,7 +8,7 @@ import math
 from typing import Any, Generic, Literal, Sequence, TypeVar, cast
 
 from .types import (
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -1823,6 +1823,225 @@ class ConcreteFooting(_View[ResultConcrete_footing]):
     @property
     def unstable(self) -> list[str]:
         """Casos sin equilibrio con el suelo, que no se comparan."""
+        return list(self.data.get("unstable", []))
+
+
+@dataclass(frozen=True)
+class RetainingState:
+    """Muro en un caso, por metro. horizontal: positiva hacia la puntera. passive: lo que resiste
+    el terreno de delante. from_toe: lugar de la resultante desde la punta de la puntera.
+    pressures: bajo las puntas de puntera y talón. None sin equilibrio."""
+
+    case: str
+    vertical: float
+    horizontal: float
+    passive: float
+    from_toe: float | None = None
+    pressures: tuple[float, float] | None = None
+    fraction: float | None = None
+
+
+@dataclass(frozen=True)
+class RetainingPressure:
+    """Mayor presión de contacto y su distancia a la punta de la puntera."""
+
+    pressure: float
+    from_toe: float
+    source: str
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class RetainingBending:
+    """Momento por metro que más pide a las barras de la cara que estira.
+
+    axial: negativo en compresión. tension: la que dan las bielas del cortante. resisted: momento
+    con ese axil y esa tracción; None sin sección."""
+
+    face: Literal["front", "back", "bottom", "top"]
+    moment: float
+    source: str
+    axial: float = 0.0
+    tension: float = 0.0
+    resisted: float | None = None
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class RetainingShear:
+    """Mayor cortante por metro. resisted: None si la sección no da resistencia."""
+
+    force: float
+    source: str
+    resisted: float | None = None
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class RetainingService:
+    """Mayor tensión, o ancho de fisura, en servicio, con el momento y el axil por metro."""
+
+    value: float
+    face: Literal["front", "back", "bottom", "top"]
+    moment: float
+    axial: float
+    source: str
+
+
+class RetainingPart(_View[ResultRetaining_part]):
+    """Sección del hormigón de un muro: cada valor, en el caso donde es peor."""
+
+    __slots__ = ()
+
+    @property
+    def part(self) -> Literal["stem", "toe", "heel", "key"]:
+        return self.data["part"]
+
+    @property
+    def height(self) -> float | None:
+        """Altura sobre la base de una sección del alzado."""
+        found = self.data.get("height")
+        return None if found is None else self._value(found, "length")
+
+    @property
+    def section(self) -> str | None:
+        return self.data.get("section")
+
+    def _strength(self, value: float | None, unit: Quantity) -> float | None:
+        return None if value is None else self._value(value, unit)
+
+    @property
+    def bending(self) -> list[RetainingBending]:
+        """Una entrada por cara que necesita barras."""
+        return [RetainingBending(b["face"], self._value(b["moment"], "force"), b["from"],
+                                 self._value(b.get("axial", 0.0), "force_per_length"),
+                                 self._value(b.get("tension", 0.0), "force_per_length"),
+                                 self._strength(b.get("resisted"), "force"),
+                                 b.get("utilization")) for b in self.data["bending"]]
+
+    @property
+    def shear(self) -> RetainingShear | None:
+        found = self.data.get("shear")
+        if found is None:
+            return None
+        return RetainingShear(self._value(found["force"], "force_per_length"), found["from"],
+                              self._strength(found.get("resisted"), "force_per_length"),
+                              found.get("utilization"))
+
+    def _service(self, value: float,
+                 at: ResultRetaining_stress | ResultRetaining_crack) -> RetainingService:
+        return RetainingService(value, at["face"], self._value(at["moment"], "force"),
+                                self._value(at.get("axial", 0.0), "force_per_length"),
+                                at["from"])
+
+    @property
+    def concrete_stress(self) -> RetainingService | None:
+        """Mayor compresión del hormigón en servicio."""
+        found = self.data.get("concrete_stress")
+        return None if found is None else self._service(
+            self._value(found["stress"], "stress"), found)
+
+    @property
+    def steel_stress(self) -> RetainingService | None:
+        """Mayor tracción de las barras en servicio."""
+        found = self.data.get("steel_stress")
+        return None if found is None else self._service(
+            self._value(found["stress"], "stress"), found)
+
+    @property
+    def crack_width(self) -> RetainingService | None:
+        """Fisura más ancha en servicio."""
+        found = self.data.get("crack_width")
+        return None if found is None else self._service(
+            self._value(found["width"], "length"), found)
+
+    @property
+    def chosen(self) -> ChosenOptions | None:
+        """Barras elegidas, si su sección tiene opciones."""
+        found = self.data.get("chosen")
+        return None if found is None else self._options(found)
+
+
+class RetainingWall(_View[ResultRetaining_wall]):
+    """Muro de contención de retainingWalls, por metro: cada valor, en el caso donde es peor.
+
+    Lo que no se pidió o no actúa es None."""
+
+    __slots__ = ()
+
+    @property
+    def wall(self) -> str:
+        return self.data["wall"]
+
+    @property
+    def cases(self) -> list[RetainingState]:
+        """Cada caso comparado con el suelo, en el orden pedido."""
+        found = []
+        for c in self.data.get("cases", []):
+            at, p = c.get("from_toe"), c.get("pressures")
+            found.append(RetainingState(
+                c["case"], self._value(c["vertical"], "force_per_length"),
+                self._value(c["horizontal"], "force_per_length"),
+                self._value(c["passive"], "force_per_length"),
+                None if at is None else self._value(at, "length"),
+                None if p is None else (self._value(p[0], "stress"),
+                                        self._value(p[1], "stress")), c.get("fraction")))
+        return found
+
+    @property
+    def pressure(self) -> RetainingPressure | None:
+        found = self.data.get("pressure")
+        if found is None:
+            return None
+        return RetainingPressure(self._value(found["pressure"], "stress"),
+                                 self._value(found["from_toe"], "length"), found["from"],
+                                 found.get("utilization"))
+
+    @property
+    def contact(self) -> FootingContact | None:
+        found = self.data.get("contact")
+        return None if found is None else FootingContact(found["fraction"], found["from"])
+
+    def _check(self, found: ResultFooting_check | None, unit: Quantity) -> FootingCheck | None:
+        if found is None:
+            return None
+        return FootingCheck(self._value(found["demand"], unit),
+                            self._value(found["resisted"], unit), found["utilization"],
+                            found["from"])
+
+    @property
+    def overturning(self) -> FootingCheck | None:
+        """Momentos por metro en la punta donde está más cerca de volcar."""
+        return self._check(self.data.get("overturning"), "force")
+
+    @property
+    def sliding(self) -> FootingCheck | None:
+        """Fuerza horizontal por metro; None si su suelo no da sliding."""
+        return self._check(self.data.get("sliding"), "force_per_length")
+
+    @property
+    def uplift(self) -> FootingCheck | None:
+        """Agua bajo la base frente al peso, por metro."""
+        return self._check(self.data.get("uplift"), "force_per_length")
+
+    @property
+    def bearing(self) -> list[FootingBearing]:
+        """Una entrada por método pedido, por metro. area: el ancho efectivo."""
+        return [FootingBearing(b["method"], self._value(b["pressure"], "stress"),
+                               self._value(b["area"], "length"),
+                               self._value(b["demand"], "force_per_length"),
+                               self._value(b["resisted"], "force_per_length"),
+                               b["utilization"], b["from"])
+                for b in self.data.get("bearing", [])]
+
+    @property
+    def concrete(self) -> list[RetainingPart]:
+        """Secciones del alzado, la puntera, el talón y la llave, en ese orden."""
+        return [RetainingPart(p, self._scale) for p in self.data.get("concrete", [])]
+
+    @property
+    def unstable(self) -> list[str]:
+        """Casos que algo del suelo no puede equilibrar; ahí no hay utilization."""
         return list(self.data.get("unstable", []))
 
 

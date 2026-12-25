@@ -400,7 +400,7 @@ impl<'e> Site<'e> {
 }
 
 /// Compares a demand with what resists it, unless there is none. False if nothing does.
-fn compare(worst: &mut Worst, from: &str, demand: f64, resisted: f64) -> bool {
+pub(super) fn compare(worst: &mut Worst, from: &str, demand: f64, resisted: f64) -> bool {
     if demand > 0.0 && resisted > 0.0 {
         let share = demand / resisted;
         worst.add(
