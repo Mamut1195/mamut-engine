@@ -120,6 +120,30 @@ impl Distribution {
         }])
     }
 
+    /// One straight line from the surface down to `height`, m, with this resultant, N/m, at
+    /// `arm`, m, above the lowest point. A triangle has it at a third of the height, and an even
+    /// pressure, at half.
+    ///
+    /// # Errors
+    /// Those of [`Self::new`], and `ENG-E-0010` for an arm outside the middle third of the
+    /// height, where a line would change its sign.
+    pub fn with_resultant(height: Real, force: Real, arm: Real) -> EResult<Self> {
+        finite(force, "force (N/m)")?;
+        let share = finite(arm / height, "height of the resultant")?;
+        let within = 1.0 / 3.0 - DEPTH_TOLERANCE..=2.0 / 3.0 + DEPTH_TOLERANCE;
+        if !within.contains(&share) {
+            return Err(invalid(
+                "Earth pressure: the resultant must be between one and two thirds of the height.",
+            ));
+        }
+        let mean = force / height;
+        Self::linear(
+            height,
+            2.0 * mean * (3.0 * share - 1.0),
+            2.0 * mean * (2.0 - 3.0 * share),
+        )
+    }
+
     /// The pieces, from the surface down.
     pub fn segments(&self) -> &[Segment] {
         &self.segments

@@ -24,6 +24,8 @@
 //!    [`Wall::slab_actions`] gives what loads them and [`Wall::slab_contact`] the ground pressure
 //!    found in step 2.
 //!
+//! 4. [`Passive`] gives what the ground in front resists, for the sliding, and what bends the key.
+//!
 //! The lateral pressures come from the caller, one set for the virtual plane and another for the
 //! back of the stem, so any method of [`crate::earth_pressure`] serves.
 //!
@@ -98,9 +100,8 @@ pub struct Stem {
     pub back_batter: Real,
 }
 
-/// Rectangular key under the base. It adds weight; the passive pressure in front of it is a
-/// [`Distribution`](crate::earth_pressure::Distribution) that the caller gives to
-/// [`sliding`](crate::footing::sliding).
+/// Rectangular key under the base. It adds weight, and [`Passive`] gives what the ground in front
+/// of it resists.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key {
     /// Distance from the tip of the toe to its near face, m.
@@ -124,13 +125,13 @@ pub struct Fill<'a> {
     pub slope: Real,
 }
 
-/// Soil above the toe.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Cover {
+/// Soil above the toe, level.
+#[derive(Clone, Copy, Debug)]
+pub struct Cover<'a> {
+    /// Layers and water below its surface. Only its weights count, without the surcharge.
+    pub ground: &'a Ground,
     /// Height above the base, m, up to the height of the stem.
     pub height: Real,
-    /// Total unit weight, N/m³.
-    pub unit_weight: Real,
 }
 
 /// Where a lateral pressure comes from.
@@ -164,7 +165,7 @@ pub struct Loading<'a> {
     /// Soil above the heel, with the surcharge on it.
     pub fill: Fill<'a>,
     /// Soil above the toe, if it counts.
-    pub cover: Option<Cover>,
+    pub cover: Option<Cover<'a>>,
     /// Pressures on the virtual plane, down to the underside of the base: see
     /// [`Wall::plane_height`].
     pub plane: &'a [Push<'a>],
@@ -176,6 +177,69 @@ pub struct Loading<'a> {
     /// Horizontal seismic coefficient of the concrete and of the soil above the heel, toward the
     /// toe; 0 without an earthquake. For a vertical one, factor the weights.
     pub inertia: Real,
+}
+
+/// Passive pressure of the ground in front of the base and of the key, on the vertical plane
+/// through the tip of the toe and on the near face of the key.
+///
+/// Both get the pressure of the ground at their depth below the surface in front: what the base
+/// adds to the stress of the ground under the toe is left out, which is on the safe side.
+#[derive(Clone, Copy)]
+pub struct Passive<'a> {
+    /// The pressure. Its depth starts at the surface in front.
+    pub thrust: &'a dyn Thrust,
+    /// Depth of the underside of the base below that surface, m.
+    pub depth: Real,
+    /// Depth from the surface down to which the ground does not count, m, not negative.
+    pub ignored: Real,
+}
+
+impl Passive<'_> {
+    /// Force above the underside of the base, N/m.
+    ///
+    /// # Errors
+    /// Those of the [`Thrust`], and `ENG-E-0010` for a negative depth.
+    pub fn on_base(&self) -> EResult<Real> {
+        Ok(self.between(0.0, self.depth)?.force)
+    }
+
+    /// Force on the part of a key below a section at `from_root`, m, from the underside of the
+    /// base, and its moment there. It pushes the key toward the heel and stretches its face on
+    /// the side of the toe.
+    ///
+    /// # Errors
+    /// Those of [`Self::on_base`], and `ENG-E-0010` for a section outside the key.
+    pub fn on_key(&self, key: &Key, from_root: Real) -> EResult<CutLoad> {
+        if not_negative(from_root, "distance from the root of the key (m)")? > key.depth {
+            return Err(invalid(
+                "Retaining wall: the section is below the bottom of the key.",
+            ));
+        }
+        self.between(self.depth + from_root, self.depth + key.depth)
+    }
+
+    /// Force between two depths and its moment about the upper one.
+    fn between(&self, from: Real, to: Real) -> EResult<CutLoad> {
+        not_negative(
+            self.depth,
+            "depth of the base below the surface in front (m)",
+        )?;
+        let start = from.max(not_negative(self.ignored, "depth that does not count (m)")?);
+        if start >= to {
+            return Ok(CutLoad {
+                force: 0.0,
+                moment: 0.0,
+            });
+        }
+        let (above, below) = (self.thrust.above(start)?, self.thrust.above(to)?);
+        let force = below.force - above.force;
+        // About the lower depth, and from there to the upper one.
+        let about_end = below.moment - above.moment - above.force * (to - start);
+        Ok(CutLoad {
+            force,
+            moment: force * (to - from) - about_end,
+        })
+    }
 }
 
 /// An action, to give it its factor.
@@ -528,6 +592,29 @@ impl Wall {
         Ok(actions)
     }
 
+    /// Moment in a section of the toe or the heel of a moment `from_key`, N·m/m, that
+    /// [`Passive::on_key`] gives at the root of the key. A key counts whole in the part that has
+    /// its middle.
+    ///
+    /// On the base, the same moment tips the wall over its toe.
+    ///
+    /// # Errors
+    /// Those of [`Self::plan`], and `ENG-E-0010` for a section outside the slab.
+    pub fn slab_key_moment(&self, slab: Slab, from_face: Real, from_key: Real) -> EResult<Real> {
+        self.check()?;
+        let section = self.section(slab, from_face)?;
+        let side = slab.side();
+        let beyond = self
+            .key
+            .is_some_and(|k| side * (k.from_toe + k.width / 2.0 - section) > 0.0);
+        Ok(if beyond { side * from_key } else { 0.0 })
+    }
+
+    /// Thickness of the stem at a height above the base, m.
+    pub fn stem_thickness(&self, height: Real) -> Real {
+        self.back_at(height) - self.front_at(height)
+    }
+
     /// Contact pressure on the same part, from the plane that [`Plan::contact`] gives for the
     /// factored actions. Its sum with the factored [`Self::slab_actions`] is the design force.
     ///
@@ -632,59 +719,39 @@ impl Wall {
         ];
         if let Some(cover) = loading.cover {
             self.check_height(cover.height, "soil above the toe")?;
-            let unit_weight = positive(cover.unit_weight, "unit weight of the soil above the toe")?;
-            let shape = vec![
+            let surface = t + cover.height;
+            let whole = [
                 [0.0, t],
                 [self.toe, t],
-                [self.front_at(cover.height), t + cover.height],
-                [0.0, t + cover.height],
+                [self.front_at(cover.height), surface],
+                [0.0, surface],
             ];
-            bodies.push((Action::ToeSoil, vec![Body { shape, unit_weight }]));
+            reaches(cover.ground, cover.height, "above the toe")?;
+            let bodies_of_cover = layered(&whole, cover.ground, surface, surface, 0.0);
+            bodies.push((Action::ToeSoil, bodies_of_cover));
         }
         Ok(bodies)
     }
 
     /// The fill above the heel and the back batter, cut by layers and by the water table.
     fn fill_bodies(&self, fill: &Fill) -> EResult<Vec<Body>> {
-        let ground = fill.ground;
         let surface = self.plane_height(fill)?;
-        let needed = surface - self.base_thickness;
-        let thickness = ground.check()?;
-        if thickness < needed * (1.0 - DEPTH_TOLERANCE) {
-            return Err(invalid(format!(
-                "Retaining wall: the layers are {thickness} m thick and the fill at the virtual \
-                 plane is {needed} m high; extend them."
-            )));
-        }
         let (b, t) = (self.width(), self.base_thickness);
-        let whole = vec![
+        reaches(fill.ground, surface - t, "at the virtual plane")?;
+        let whole = [
             [self.back(), t],
             [b, t],
             [b, surface],
             [self.back_at(fill.height), t + fill.height],
         ];
         let tan = math::tan(fill.slope);
-        // `y` at x = 0 of the surface, extended.
-        let origin = surface - tan * b;
-        // Without water, any level below the fill.
-        let table = ground.water.map_or(-1.0, |w| surface - w.depth);
-        let mut bodies = Vec::new();
-        let mut top = 0.0;
-        for layer in &ground.layers {
-            let bottom = top + layer.thickness;
-            let part = clip(&whole, [origin - top, tan, -1.0]);
-            let part = clip(&part, [bottom - origin, -tan, 1.0]);
-            bodies.push(Body {
-                shape: clip(&part, [-table, 0.0, 1.0]),
-                unit_weight: layer.unit_weight,
-            });
-            bodies.push(Body {
-                shape: clip(&part, [table, 0.0, -1.0]),
-                unit_weight: layer.saturated_unit_weight,
-            });
-            top = bottom;
-        }
-        Ok(bodies)
+        Ok(layered(
+            &whole,
+            fill.ground,
+            surface,
+            surface - tan * b,
+            tan,
+        ))
     }
 
     /// Weights with their first moments, the surcharge included.
@@ -748,6 +815,42 @@ impl Push<'_> {
         let (sin, cos) = math::sin_cos(self.inclination);
         Ok((self.thrust.above(depth)?, sin, cos))
     }
+}
+
+/// Checks that the layers of a ground reach the base, `needed` below the surface.
+fn reaches(ground: &Ground, needed: Real, place: &str) -> EResult<()> {
+    let thickness = ground.check()?;
+    if thickness < needed * (1.0 - DEPTH_TOLERANCE) {
+        return Err(invalid(format!(
+            "Retaining wall: the layers are {thickness} m thick and the soil {place} is {needed} m \
+             high; extend them."
+        )));
+    }
+    Ok(())
+}
+
+/// A convex shape of soil cut by the layers of a ground and by its water table, whose depth
+/// starts at the level `surface`. The surface of the soil is `origin + tan·x`.
+fn layered(whole: &[Point], ground: &Ground, surface: Real, origin: Real, tan: Real) -> Vec<Body> {
+    // Without water, any level below the soil.
+    let table = ground.water.map_or(-1.0, |w| surface - w.depth);
+    let mut bodies = Vec::new();
+    let mut top = 0.0;
+    for layer in &ground.layers {
+        let bottom = top + layer.thickness;
+        let part = clip(whole, [origin - top, tan, -1.0]);
+        let part = clip(&part, [bottom - origin, -tan, 1.0]);
+        bodies.push(Body {
+            shape: clip(&part, [-table, 0.0, 1.0]),
+            unit_weight: layer.unit_weight,
+        });
+        bodies.push(Body {
+            shape: clip(&part, [table, 0.0, -1.0]),
+            unit_weight: layer.saturated_unit_weight,
+        });
+        top = bottom;
+    }
+    bodies
 }
 
 fn inertia(loading: &Loading) -> EResult<Real> {

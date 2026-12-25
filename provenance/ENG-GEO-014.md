@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, empujes de tierra y muros de contención en voladizo. Sin PR.
 - Autor: Amp, subagente · 2026-12-24.
 - Rol: implementador.
-- Contrato implementado: módulos `earth_pressure` y `retaining` de `engine-geo`. Sin conexión todavía con los formatos de entrada.
+- Contrato implementado: módulos `earth_pressure` y `retaining` de `engine-geo`. La conexión con los formatos de entrada está en [ENG-GEO-016](ENG-GEO-016.md).
 - Fuentes permitidas usadas: las de la tabla. Todas son informes públicos de USACE o FHWA.
 - Derivaciones propias: las de las secciones 2 a 5.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -110,4 +110,4 @@ El recorte de polígonos es propio (`retaining/shape.rs`): el de `footing` es pr
 - No hay empujes de compactación, ni reposo con talud, ni superficies quebradas, ni suelo más alto que el alzado.
 - La inercia cuenta hormigón y suelo del talón; no la sobrecarga ni el suelo de la puntera. `kv` se aplica factorizando los pesos.
 - En puntera y talón no se cuenta el momento de las fuerzas horizontales en su canto. La parte vertical del empuje del plano actúa en la punta del talón.
-- La llave solo pesa. La presión pasiva delante de ella, y su flexión, las pone quien llama.
+- La presión pasiva delante de la base y de la llave, la flexión de la llave, el agua delante y las capas sobre la puntera están resueltas en [ENG-GEO-016](ENG-GEO-016.md).

@@ -257,6 +257,20 @@ struct Case {
 
 const FILL: f64 = 3.6;
 
+/// Dry soil in front of the wall, down to 0.8 m.
+fn cover(unit_weight: f64) -> Ground {
+    Ground {
+        layers: vec![Layer {
+            thickness: 0.8,
+            unit_weight,
+            saturated_unit_weight: 20e3,
+            lateral: Lateral::cohesionless(0.0),
+        }],
+        water: None,
+        surcharge: 0.0,
+    }
+}
+
 impl Case {
     fn new() -> Self {
         let slope = rad(11.0);
@@ -357,8 +371,8 @@ impl Case {
                 slope: self.slope,
             },
             cover: Some(Cover {
+                ground: &cover(17.5e3),
                 height: 0.8,
-                unit_weight: 17.5e3,
             }),
             plane: &plane,
             stem: &stem,
@@ -660,8 +674,8 @@ fn the_wall_is_in_equilibrium() {
             slope: 0.0,
         },
         cover: Some(Cover {
+            ground: &cover(17.5e3),
             height: 0.8,
-            unit_weight: 17.5e3,
         }),
         plane: &push,
         stem: &push,
@@ -843,26 +857,16 @@ fn errors() {
         bad(&|l| l.fill.height = -1.0, "ENG-E-0010", "negative");
         bad(&|l| l.fill.slope = -0.1, "ENG-E-0010", "slope");
         bad(&|l| l.fill.slope = 1.6, "ENG-E-0010", "radians");
-        bad(
-            &|l| {
-                l.cover = Some(Cover {
-                    height: 4.1,
-                    unit_weight: 1.0,
-                })
-            },
-            "ENG-E-0010",
-            "above the toe",
-        );
-        bad(
-            &|l| {
-                l.cover = Some(Cover {
-                    height: 1.0,
-                    unit_weight: 0.0,
-                })
-            },
-            "ENG-E-0010",
-            "above the toe",
-        );
+        for (unit_weight, height, text) in [
+            (17e3, 4.1, "above the toe must not be higher"),
+            (17e3, 0.9, "above the toe is 0.9 m high; extend"),
+            (0.0, 0.8, "unit weight of a layer"),
+        ] {
+            let ground = &cover(unit_weight);
+            let cover = Some(Cover { ground, height });
+            let loading = Loading { cover, ..*loading };
+            fails(wall.base_actions(&loading), "ENG-E-0010", text);
+        }
         bad(
             &|l| l.uplift = Some([-1.0, 0.0]),
             "ENG-E-0010",
@@ -938,4 +942,127 @@ fn errors() {
             "negative",
         );
     });
+}
+
+/// Two layers over the toe with the water in the second one, each a rectangle and the triangle
+/// that the front batter leaves.
+#[test]
+fn soil_and_water_above_the_toe() {
+    let case = Case::new();
+    let mut front = cover(16e3);
+    front.layers[0].thickness = 0.3;
+    front.layers.push(Layer {
+        thickness: 2.0,
+        unit_weight: 18e3,
+        saturated_unit_weight: 21e3,
+        lateral: Lateral::cohesionless(0.0),
+    });
+    front.water = Some(Water {
+        depth: 0.5,
+        unit_weight: 9.81e3,
+    });
+    case.with(|wall, loading| {
+        let loading = Loading {
+            cover: Some(Cover {
+                ground: &front,
+                height: 0.8,
+            }),
+            ..*loading
+        };
+        let actions = wall.base_actions(&loading).unwrap();
+        let toe = base(&actions, Action::ToeSoil);
+        // The front face is at 0.9 + 0.03·h.
+        let [w, m] = integrate(0.0, 0.8, 40_000, |h| {
+            let unit = match h {
+                _ if h > 0.5 => 16e3,
+                _ if h > 0.3 => 18e3,
+                _ => 21e3,
+            };
+            let x = 0.9 + 0.03 * h;
+            [unit * x, unit * x * x / 2.0]
+        });
+        close(toe.vertical, w, 1e-4);
+        close(toe.restoring, m, 1e-4);
+    });
+}
+
+/// Passive pressure 5 + 60·z kPa: on the base, on the key and below a section of the key.
+#[test]
+fn passive_on_the_base_and_on_the_key() {
+    let thrust = Distribution::linear(3.0, 5e3, 185e3).unwrap();
+    let key = Key {
+        from_toe: 1.0,
+        width: 0.4,
+        depth: 0.6,
+    };
+    let passive = |ignored| Passive {
+        thrust: &thrust,
+        depth: 1.2,
+        ignored,
+    };
+    let by_hand = |from: f64, to: f64, about: f64| {
+        integrate(from, to, 20_000, |z| {
+            let p = 5e3 + 60e3 * z;
+            [p, p * (z - about)]
+        })
+    };
+    close(
+        passive(0.0).on_base().unwrap(),
+        by_hand(0.0, 1.2, 0.0)[0],
+        1e-8,
+    );
+    close(
+        passive(0.5).on_base().unwrap(),
+        by_hand(0.5, 1.2, 0.0)[0],
+        1e-8,
+    );
+    for (ignored, from_root) in [(0.0, 0.0), (0.5, 0.25), (1.4, 0.0), (1.4, 0.3)] {
+        let root: f64 = 1.2 + from_root;
+        let [f, m] = by_hand(root.max(ignored), 1.8, root);
+        let found = passive(ignored).on_key(&key, from_root).unwrap();
+        close(found.force, f, 1e-8);
+        close(found.moment, m, 1e-8);
+    }
+    let none = passive(2.0).on_key(&key, 0.0).unwrap();
+    assert_eq!((none.force, none.moment), (0.0, 0.0));
+    fails(
+        passive(0.0).on_key(&key, 0.7),
+        "ENG-E-0010",
+        "below the bottom",
+    );
+    fails(passive(-1.0).on_base(), "ENG-E-0010", "does not count");
+}
+
+/// The force on a key turns the slab that has it: down in the toe and up in the heel.
+#[test]
+fn a_key_turns_its_slab() {
+    let mut case = Case::new();
+    let key = |from_toe| {
+        Some(Key {
+            from_toe,
+            width: 0.4,
+            depth: 0.5,
+        })
+    };
+    // The faces of the stem are at 0.9 and 1.52.
+    for (from_toe, toe, heel) in [(0.2, -7.0, 0.0), (1.0, 0.0, 0.0), (2.0, 0.0, 7.0)] {
+        case.wall.key = key(from_toe);
+        let at = |slab, d| case.wall.slab_key_moment(slab, d, 7.0).unwrap();
+        assert_eq!((at(Slab::Toe, 0.0), at(Slab::Heel, 0.0)), (toe, heel));
+        assert_eq!(at(Slab::Heel, 1.5), 0.0);
+    }
+}
+
+#[test]
+fn a_line_with_its_resultant() {
+    for (arm, top, bottom) in [(1.0, 0.0, 20e3), (1.5, 10e3, 10e3), (1.8, 16e3, 4e3)] {
+        let line = Distribution::with_resultant(3.0, 30e3, arm).unwrap();
+        close(line.segments()[0].at_top, top, 1e-12);
+        close(line.segments()[0].at_bottom, bottom, 1e-12);
+        let whole = line.resultant().unwrap();
+        close(whole.force, 30e3, 1e-12);
+        close(whole.arm().unwrap(), arm, 1e-12);
+    }
+    let high = Distribution::with_resultant(3.0, 30e3, 2.1);
+    fails(high, "ENG-E-0010", "two thirds");
 }
