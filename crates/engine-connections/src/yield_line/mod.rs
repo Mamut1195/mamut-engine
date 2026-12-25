@@ -19,7 +19,7 @@ pub use bolt::HeldBolt;
 pub use end_plate::EndPlate;
 pub use mechanism::{Mechanism, Node};
 pub use minimum::least;
-pub use tube::TubeFace;
+pub use tube::{TubeFace, TubeStrength};
 
 use crate::positive;
 use engine_core::{EResult, Real};

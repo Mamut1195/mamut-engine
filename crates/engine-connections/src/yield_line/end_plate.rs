@@ -62,7 +62,11 @@ impl EndPlate {
         })
     }
 
-    fn check(&self) -> EResult<()> {
+    /// Checks the sizes without searching.
+    ///
+    /// # Errors
+    /// As [`Self::moment`].
+    pub fn check(&self) -> EResult<()> {
         positive(self.width, "width of the end plate (m)")?;
         if positive(self.gage, "distance between columns of bolts (m)")? >= self.width {
             return Err(invalid("The columns of bolts must fit in the end plate."));

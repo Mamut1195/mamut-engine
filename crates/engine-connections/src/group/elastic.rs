@@ -170,6 +170,17 @@ impl Elastic {
         })
     }
 
+    /// Point through which a force along z does not turn the group, m.
+    ///
+    /// # Errors
+    /// `ENG-E-0010` for a group without connectors.
+    pub fn centroid(&self) -> EResult<Point> {
+        if self.bolts.is_empty() && self.welds.is_empty() {
+            return Err(invalid("The group needs at least one bolt or weld."));
+        }
+        Ok(self.center(|k| k.axial).1)
+    }
+
     fn center(&self, weight: fn(&Stiffness) -> Real) -> (Real, Point) {
         let mut sum = [0.0; 3];
         for (p, k) in self.springs() {

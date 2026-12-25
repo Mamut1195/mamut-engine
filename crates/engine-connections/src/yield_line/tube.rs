@@ -22,6 +22,45 @@ pub struct TubeFace {
     pub offset: Real,
 }
 
+/// Strengths of a tube face, each one alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TubeStrength {
+    /// Normal to the face, N.
+    pub force: Real,
+    /// Along the tube, N·m; `None` for a plate across it.
+    pub moment_along: Option<Real>,
+    /// Across the tube, N·m; `None` for a plate along it.
+    pub moment_across: Option<Real>,
+}
+
+impl TubeStrength {
+    /// Share of the strength that a force and both moments use together: up to 1 the face
+    /// resists.
+    ///
+    /// The shares add up. The plastic limit is a convex surface through the three strengths, so
+    /// the plane between them is inside it, and the sum is safe with these patterns.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite, and `ENG-E-0010` for a moment that the plate
+    /// has no size to take.
+    pub fn used(&self, force: Real, moments: [Real; 2]) -> EResult<Real> {
+        let mut used = finite(force, "force on the face (N)")?.abs() / self.force;
+        for (moment, strength) in moments.iter().zip([self.moment_along, self.moment_across]) {
+            let moment = finite(*moment, "moment on the face (N·m)")?.abs();
+            match strength {
+                Some(strength) => used += moment / strength,
+                None if moment == 0.0 => {}
+                None => {
+                    return Err(invalid(
+                        "A plate has no size to take the moment across its own line.",
+                    ))
+                }
+            }
+        }
+        Ok(used)
+    }
+}
+
 /// How the rectangle moves.
 #[derive(Clone, Copy, PartialEq)]
 enum Move {
@@ -68,7 +107,28 @@ impl TubeFace {
         self.search(Move::TurnAcross)
     }
 
-    fn search(&self, how: Move) -> EResult<Pattern> {
+    /// The strengths for a plastic moment per width, N·m/m.
+    ///
+    /// # Errors
+    /// As [`Self::force`].
+    pub fn strength(&self, plastic_moment: Real) -> EResult<TubeStrength> {
+        positive(plastic_moment, "plastic moment per width (N·m/m)")?;
+        let moment = |size: Real, how: Move| match size > 0.0 {
+            true => Ok(Some(self.search(how)?.work * plastic_moment)),
+            false => Ok(None),
+        };
+        Ok(TubeStrength {
+            force: self.force()?.work * plastic_moment,
+            moment_along: moment(self.patch[1], Move::TurnAlong)?,
+            moment_across: moment(self.patch[0], Move::TurnAcross)?,
+        })
+    }
+
+    /// Checks the sizes without searching.
+    ///
+    /// # Errors
+    /// As [`Self::force`].
+    pub fn check(&self) -> EResult<()> {
         positive(self.width, "width of the face (m)")?;
         not_negative(self.patch[0], "rectangle across the tube (m)")?;
         not_negative(self.patch[1], "rectangle along the tube (m)")?;
@@ -78,6 +138,11 @@ impl TubeFace {
                 "The rectangle must fit between the walls; check its width and offset.",
             ));
         }
+        Ok(())
+    }
+
+    fn search(&self, how: Move) -> EResult<Pattern> {
+        self.check()?;
         let reach = [1e-3 * self.width, 3.0 * self.width];
         let mut best: Option<Pattern> = None;
         // A side that turns is folded in more strips when the rectangle is long.

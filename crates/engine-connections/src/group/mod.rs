@@ -8,8 +8,10 @@
 
 mod curve;
 mod elastic;
+mod strength;
 mod ultimate;
 
 pub use curve::{ByAngle, Exponential, Polyline, Response};
 pub use elastic::{Elastic, ElasticState, Stiffness};
+pub use strength::{weld_used, BoltStrength};
 pub use ultimate::{Ultimate, UltimateState};

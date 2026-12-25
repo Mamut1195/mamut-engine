@@ -124,6 +124,25 @@ impl Law {
         }
     }
 
+    /// The same law up to a smaller strength, N, where it yields.
+    fn capped(&self, strength: Real) -> Self {
+        if strength >= self.strength() {
+            return self.clone();
+        }
+        let mut line = vec![[0.0, 0.0]];
+        if strength > 0.0 {
+            let below = self.line[1..].iter().take_while(|p| p[1] < strength);
+            line.extend(below);
+            line.push([self.deformation(strength), strength]);
+        } else {
+            line.push([self.line[1][0], 0.0]);
+        }
+        Self {
+            line,
+            capacity: self.capacity,
+        }
+    }
+
     fn end(&self) -> [Real; 2] {
         self.line[self.line.len() - 1]
     }
@@ -251,6 +270,94 @@ impl Joint {
             finite(row.height, "height of a row (m)")?;
         }
         Ok(Self { rows })
+    }
+
+    /// Joint whose groups of rows limit their strengths, as [`limit_rows`] does from the highest
+    /// row down. A row with nothing left takes no force.
+    ///
+    /// # Errors
+    /// As [`Self::new`] and [`limit_rows`].
+    pub fn with_groups(mut rows: Vec<Row>, groups: &[RowGroup]) -> EResult<Self> {
+        for row in &rows {
+            finite(row.height, "height of a row (m)")?;
+        }
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by(|a, b| rows[*b].height.total_cmp(&rows[*a].height));
+        let alone: Vec<Real> = order.iter().map(|i| rows[*i].law.strength()).collect();
+        let place = |row: &usize| {
+            let found = order.iter().position(|i| i == row);
+            found.ok_or_else(|| invalid(format!("Row {row} of a group does not exist.")))
+        };
+        let sorted = groups.iter().map(|group| {
+            Ok(RowGroup {
+                rows: group.rows.iter().map(place).collect::<EResult<_>>()?,
+                strength: group.strength,
+            })
+        });
+        let limited = limit_rows(&alone, &sorted.collect::<EResult<Vec<_>>>()?)?;
+        for (i, strength) in order.into_iter().zip(limited) {
+            rows[i].law = rows[i].law.capped(strength);
+        }
+        Self::new(rows)
+    }
+
+    /// The rows, in the order given.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// Largest compression, negative, and tension that the rows take, N.
+    pub fn axial_range(&self) -> [Real; 2] {
+        let total = |side: Side| {
+            let rows = self.rows.iter().filter(|r| r.side == side);
+            rows.map(|r| r.law.strength()).sum::<Real>()
+        };
+        [-total(Side::Compression), total(Side::Tension)]
+    }
+
+    /// Moment that the joint reaches with an axial force, N·m, toward positive moments: the
+    /// plastic one, or that at the rotation where a row breaks, if it comes first. Zero when the
+    /// axial force alone breaks a row.
+    ///
+    /// # Errors
+    /// As [`Self::at`].
+    pub fn strength(&self, axial: Real) -> EResult<Real> {
+        let plastic = self.moment_strength(axial)?;
+        Ok(match self.rotation_capacity(axial)? {
+            None => plastic,
+            Some(0.0) => 0.0,
+            Some(rotation) => plastic.min(self.at(rotation, axial)?.moment),
+        })
+    }
+
+    /// Rotation under a moment, N·m, with an axial force, N; `None` for a moment that no rotation
+    /// reaches.
+    ///
+    /// # Errors
+    /// As [`Self::at`].
+    pub fn rotation(&self, moment: Real, axial: Real) -> EResult<Option<Real>> {
+        finite(moment, "moment (N·m)")?;
+        // The plastic moment itself is reached but for rounding.
+        let enough = moment - 1e-12 * moment.abs();
+        let below = |rotation: Real| Ok(self.at(rotation, axial)?.moment < enough);
+        // The moment never falls when the rotation grows.
+        let mut reach = 1e-6;
+        while !below(-reach)? || below(reach)? {
+            reach *= 2.0;
+            if reach > 1e3 {
+                return Ok(None);
+            }
+        }
+        let (mut low, mut high) = (-reach, reach);
+        for _ in 0..100 {
+            let middle = low + (high - low) / 2.0;
+            if below(middle)? {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        Ok(Some(high))
     }
 
     /// State at a rotation, rad, with an axial force, N, that is tension when positive.
@@ -382,15 +489,10 @@ impl Joint {
 
     fn check_axial(&self, axial: Real) -> EResult<()> {
         finite(axial, "axial force (N)")?;
-        let total = |side: Side| {
-            let rows = self.rows.iter().filter(|r| r.side == side);
-            rows.map(|r| r.law.strength()).sum::<Real>()
-        };
-        let (tension, compression) = (total(Side::Tension), total(Side::Compression));
-        if axial > tension || axial < -compression {
+        let [compression, tension] = self.axial_range();
+        if axial > tension || axial < compression {
             return Err(invalid(format!(
-                "The rows take an axial force from {} to {tension} N.",
-                -compression
+                "The rows take an axial force from {compression} to {tension} N."
             )));
         }
         Ok(())

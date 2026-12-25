@@ -28,6 +28,18 @@ impl HeldBolt {
         4.0 * PI
     }
 
+    /// Force that bends the plate, N, for a plastic moment per width, N·m/m, and whether the
+    /// fan governs.
+    ///
+    /// # Errors
+    /// As [`Self::straight`], and for a moment that is not positive.
+    pub fn strength(&self, plastic_moment: Real) -> EResult<(Real, bool)> {
+        positive(plastic_moment, "plastic moment per width (N·m/m)")?;
+        let straight = self.straight()?.work;
+        let fan = Self::fan();
+        Ok((straight.min(fan) * plastic_moment, fan < straight))
+    }
+
     /// Best pattern of straight lines from the fixed line to the free edge. The least of its
     /// work and of [`Self::fan`] governs.
     ///

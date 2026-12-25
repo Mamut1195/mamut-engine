@@ -1,5 +1,6 @@
 //! What reaches each piece of a member end, and the piece that governs a connection.
 use crate::{finite, invalid, not_negative, positive};
+use engine_core::math;
 use engine_core::{EResult, Real};
 
 /// Axial force, shear, and moment at the end of a member.
@@ -64,18 +65,31 @@ impl Flanged {
     /// `ENG-E-0008` or `ENG-E-0010` for sizes that are not positive or flanges thicker than
     /// half the depth.
     pub fn symmetric(depth: Real, width: Real, flange: Real, web: Real) -> EResult<Self> {
-        positive(width, "flange width (m)")?;
-        positive(flange, "flange thickness (m)")?;
+        Self::plates(depth, [width; 2], [flange; 2], web)
+    }
+
+    /// Section of total `depth` whose flanges may differ: `widths` and thicknesses `flanges` of
+    /// the top and the bottom one, with the origin at the middle of the depth.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for sizes that are not positive or flanges that leave no web.
+    pub fn plates(depth: Real, widths: [Real; 2], flanges: [Real; 2], web: Real) -> EResult<Self> {
+        let [mut areas, mut heights] = [[0.0; 2]; 2];
+        for (i, side) in [1.0, -1.0].into_iter().enumerate() {
+            positive(widths[i], "flange width (m)")?;
+            positive(flanges[i], "flange thickness (m)")?;
+            areas[i] = widths[i] * flanges[i];
+            heights[i] = side * (depth - flanges[i]) / 2.0;
+        }
         positive(web, "web thickness (m)")?;
-        let clear = positive(depth, "depth (m)")? - 2.0 * flange;
+        let clear = positive(depth, "depth (m)")? - flanges[0] - flanges[1];
         positive(clear, "web height between flanges (m)")?;
-        let arm = (depth - flange) / 2.0;
         Ok(Self {
-            flanges: [width * flange; 2],
-            heights: [arm, -arm],
+            flanges: areas,
+            heights,
             web: web * clear,
             web_height: clear,
-            web_center: 0.0,
+            web_center: (flanges[1] - flanges[0]) / 2.0,
         })
     }
 
@@ -170,4 +184,26 @@ pub fn governing(checks: &[Check]) -> EResult<(&Check, Real)> {
         }
     }
     worst.ok_or_else(|| invalid("Give at least one check."))
+}
+
+/// Use of a piece that takes several effects at once, from the share of its strength that each
+/// one uses alone: `(Σ shareᵉ)^(1/e)`. It grows in proportion to the load. With an exponent of 1
+/// the shares add up, which is safe for any convex interaction; 2 is a circle.
+///
+/// # Errors
+/// `ENG-E-0008` or `ENG-E-0010` for a negative share or an exponent below 1.
+pub fn combined(shares: &[Real], exponent: Real) -> EResult<Real> {
+    if finite(exponent, "exponent of the interaction")? < 1.0 {
+        return Err(invalid("The exponent of the interaction is at least 1."));
+    }
+    let mut most: Real = 0.0;
+    for share in shares {
+        most = most.max(not_negative(*share, "share of a strength")?);
+    }
+    if most == 0.0 {
+        return Ok(0.0);
+    }
+    // Over the largest one, so that no power overflows.
+    let sum: Real = shares.iter().map(|s| math::powf(s / most, exponent)).sum();
+    Ok(most * math::powf(sum, 1.0 / exponent))
 }

@@ -153,6 +153,26 @@ pub struct ElasticTee {
 }
 
 impl ElasticTee {
+    /// T-stub with a flange of a `thickness` and a `length` per bolt, m, and a `modulus`, Pa.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values of the flange that are not positive.
+    pub fn flange(
+        [arm, overhang]: [Real; 2],
+        [length, thickness]: [Real; 2],
+        modulus: Real,
+        bolt: Real,
+    ) -> EResult<Self> {
+        let t = positive(thickness, "flange thickness (m)")?;
+        let inertia = positive(length, "length of flange per bolt (m)")? * t * t * t / 12.0;
+        Ok(Self {
+            arm,
+            overhang,
+            bending: positive(modulus, "modulus of the flange (Pa)")? * inertia,
+            bolt,
+        })
+    }
+
     /// Forces under a load, N, and how much the stem opens, m.
     ///
     /// Prying is zero when the bolt stretches more than the edge would sink; so it is for a

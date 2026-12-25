@@ -358,3 +358,58 @@ fn the_worst_check_governs() {
     close(used, 0.8, 1e-15);
     assert!(governing(&[]).is_err());
 }
+
+#[test]
+fn a_brittle_row_stops_the_joint_and_a_group_takes_from_the_lower_row() {
+    let row = |height, side, strength, capacity| Row {
+        height,
+        side,
+        law: Law::elastic_plastic(1e8, strength, capacity).unwrap(),
+    };
+    // Two rows of bolts over a stiff support at the bottom; the lower one is given first.
+    let rows = |capacity| {
+        vec![
+            row(0.2, Side::Tension, 100e3, None),
+            row(0.4, Side::Tension, 100e3, capacity),
+            row(0.0, Side::Compression, 1e9, None),
+        ]
+    };
+    let ductile = Joint::new(rows(None)).unwrap();
+    close(ductile.strength(0.0).unwrap(), 100e3 * 0.6, 1e-3);
+    // The upper row breaks when it yields, at 1 mm. The openings go in a straight line and add up
+    // to zero: 1, 0, and −1 mm.
+    let brittle = Joint::new(rows(Some(1e-3))).unwrap();
+    let strength = brittle.strength(0.0).unwrap();
+    close(strength, 100e3 * 0.4, 1.0);
+    let rotation = brittle.rotation(0.5 * strength, 0.0).unwrap().unwrap();
+    close(
+        brittle.at(rotation, 0.0).unwrap().moment,
+        0.5 * strength,
+        1e-5,
+    );
+    assert!(ductile.rotation(61e3, 0.0).unwrap().is_none());
+
+    // Both rows resist 150 kN together: the upper one keeps its 100.
+    let group = RowGroup {
+        rows: vec![0, 1],
+        strength: 150e3,
+    };
+    let limited = Joint::with_groups(rows(None), &[group]).unwrap();
+    close(limited.rows()[0].law.strength(), 50e3, 1e-9);
+    close(
+        limited.strength(0.0).unwrap(),
+        100e3 * 0.4 + 50e3 * 0.2,
+        1e-3,
+    );
+}
+
+#[test]
+fn different_flanges_and_interactions() {
+    let uneven = Flanged::plates(0.5, [0.2, 0.3], [0.01, 0.02], 0.008).unwrap();
+    let area = 0.002 + 0.006 + 0.008 * 0.47;
+    let first = 0.002 * 0.495 + 0.006 * 0.01 + 0.008 * 0.47 * 0.255;
+    close(uneven.centroid() + 0.25, first / area, 1e-12);
+    close(combined(&[0.6, 0.8], 2.0).unwrap(), 1.0, 1e-15);
+    close(combined(&[0.6, 0.8], 1.0).unwrap(), 1.4, 1e-15);
+    assert!(combined(&[0.6], 0.5).is_err());
+}

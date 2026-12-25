@@ -3,7 +3,7 @@
 //! The force spreads from each bolt or weld at an angle, usually 30°, up to the last row. The
 //! method gives the peak stress of a gusset plate well, but not where the plate buckles.
 use crate::model::{Plate, Point};
-use crate::{finite, invalid, unit};
+use crate::{finite, invalid, positive, unit};
 use engine_core::math;
 use engine_core::{EResult, Real};
 use std::f64::consts::FRAC_PI_2;
@@ -17,6 +17,16 @@ pub struct Whitmore {
     pub spread: Real,
     /// Ends of the section inside the plate.
     pub ends: [Point; 2],
+}
+
+impl Whitmore {
+    /// Force on the section at a uniform stress, N.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for a stress that is not positive.
+    pub fn strength(&self, plate: &Plate, stress: Real) -> EResult<Real> {
+        Ok(self.width * plate.thickness() * positive(stress, "stress on the section (Pa)")?)
+    }
 }
 
 /// Whitmore section of a joint.

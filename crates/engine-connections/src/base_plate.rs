@@ -55,6 +55,18 @@ impl Bending {
         (self.pressure + self.anchors) / self.width
     }
 
+    /// Largest moment per width, N·m/m, with that of the anchors spread over their own width, m;
+    /// without it, over the whole line. The pressure and the anchors bend the plate to opposite
+    /// sides, so the larger of both covers their sum.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for a width that is not positive.
+    pub fn most_per_width(&self, anchors: Option<Real>) -> EResult<Real> {
+        let own = anchors.unwrap_or(self.width);
+        let own = positive(own, "width that the anchors bend (m)")?.min(self.width);
+        Ok((self.pressure / self.width).max(-self.anchors / own))
+    }
+
     /// Thickness whose plastic moment equals the bending over a width, m.
     ///
     /// Anchors far apart do not bend the whole line: give the width that each code spreads
