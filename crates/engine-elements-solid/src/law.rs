@@ -13,6 +13,8 @@ pub struct LawResponse {
     /// Derivative of the stress with respect to the total strain, consistent with the
     /// integration of the law. Nonsymmetric if the plastic flow is not associated.
     pub tangent: Tangent,
+    /// Accumulated size of the plastic strain, `Σ √(2/3 Δεp:Δεp)`; zero while elastic.
+    pub plastic_strain: Real,
 }
 
 /// Pure, thread-safe law of a solid, `solid_law/1`: the counterpart of
@@ -86,7 +88,7 @@ impl SolidMaterial {
 }
 
 /// What an element needs to evaluate a law at its points.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct PointLaw {
     law: Arc<dyn SolidLaw>,
     plane_stress: bool,
@@ -129,6 +131,13 @@ impl PointLaw {
     pub fn initial_state(&self) -> Vec<Real> {
         self.law.initial_state()
     }
+    /// The same with the strength divided by a factor; None if the law has none.
+    pub fn weakened(&self, factor: Real) -> EResult<Option<Self>> {
+        Ok(self.law.with_strength_divided_by(factor)?.map(|law| Self {
+            law,
+            ..self.clone()
+        }))
+    }
     /// Elastic strain of an effective stress.
     pub fn elastic_strain(&self, stress: &Voigt) -> Voigt {
         times(&self.compliance, stress)
@@ -162,6 +171,7 @@ impl PointLaw {
                 return Ok(LawResponse {
                     stress,
                     tangent: condensed(&response.tangent),
+                    ..response
                 });
             }
             if zz > 0.0 {

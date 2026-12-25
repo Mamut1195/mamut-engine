@@ -30,6 +30,8 @@ pub struct PointState {
     pub strain: Voigt,
     /// Effective stress, Pa, tension positive.
     pub stress: Voigt,
+    /// Accumulated plastic strain: where it is not zero the material has yielded.
+    pub plastic_strain: Real,
 }
 
 /// Answer of an element to a trial displacement.
@@ -49,7 +51,7 @@ pub struct Response {
 /// [`crate::SolidProblem`]. Small displacements.
 ///
 /// Vectors have [`Cell::dim`] components per node: node 1 X, node 1 Y, node 2 X...
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SolidElement {
     cell: Cell,
     domain: Domain,
@@ -125,6 +127,14 @@ impl SolidElement {
     /// Integration points with their interpolation.
     pub(crate) fn samples(&self) -> &[Point] {
         &self.points
+    }
+    /// The same element with the strength of its material divided by a factor; None if the
+    /// material has none.
+    pub(crate) fn weakened(&self, factor: Real) -> EResult<Option<Self>> {
+        Ok(self.law.weakened(factor)?.map(|law| Self {
+            law,
+            ..self.clone()
+        }))
     }
     /// Elastic strain of an effective stress, for energies.
     pub(crate) fn elastic_strain(&self, stress: &Voigt) -> Voigt {
@@ -286,6 +296,7 @@ impl SolidElement {
             trial.points.push(PointState {
                 strain: std::array::from_fn(|c| strain[c] + free[c]),
                 stress: response.stress,
+                plastic_strain: response.plastic_strain,
             });
             trial.tangents.push(response.tangent);
         }
@@ -350,69 +361,72 @@ impl SolidElement {
                 .fold(0.0, Real::max)
         };
         let mut error = measure(&trial);
-        let mut only_elastic = false;
-        for _ in 0..200 {
-            if error <= 1e-12 {
+        // Share of the elastic stiffness added to the tangent. A perfectly plastic element may
+        // leave a mode without stiffness: a trace keeps the step defined and does not move
+        // the solution. It grows while the search goes around in circles.
+        let mut share = STABILIZER;
+        let (mut lowest, mut stalled) = (error, 0);
+        for _ in 0..MODE_ITERATIONS {
+            if error <= 1e-12 || (error <= 1e-9 && stalled > 0) {
                 return Ok(trial);
             }
-            // A perfectly plastic element may leave a mode without stiffness; a trace of
-            // the elastic one keeps the step defined and does not move the solution.
-            let mut matrix = self.elastic_modes.clone();
-            if !only_elastic {
-                let current = self.modes_matrix(&trial.tangents);
-                for (m, c) in matrix.iter_mut().zip(current) {
-                    *m = c + STABILIZER * *m;
-                }
-            }
+            let current = self.modes_matrix(&trial.tangents);
+            let mut matrix: Vec<Real> = current
+                .iter()
+                .zip(&self.elastic_modes)
+                .map(|(c, e)| c + share * e)
+                .collect();
             let mut step = trial.residual.clone();
             if !dense::solve(&mut matrix, m, &mut step, 1) {
-                only_elastic = true;
+                share = (10.0 * share).max(0.01);
                 continue;
             }
-            let mut best: Option<(Real, Trial)> = None;
+            // Negative where the flow, not being associated, lets the strain localize: only
+            // the bare tangent leads to the balance there, and the elastic share away from it.
+            let work = work_of(&step, &trial.residual);
+            // Along the step the work of the residual falls and changes sign at the balance;
+            // its size may grow on the way, so it does not decide.
             let mut fraction = 1.0;
-            for _ in 0..8 {
+            let mut next;
+            loop {
                 let modes = trial
                     .modes
                     .iter()
                     .zip(&step)
                     .map(|(a, s)| a - fraction * s)
                     .collect();
-                let next = self.evaluate(compatible, sources, modes, committed)?;
-                let next_error = measure(&next);
-                if best.as_ref().is_none_or(|(e, _)| next_error < *e) {
-                    best = Some((next_error, next));
-                }
-                if best.as_ref().is_some_and(|(e, _)| *e < error) {
+                next = self.evaluate(compatible, sources, modes, committed)?;
+                let now = work_of(&step, &next.residual);
+                if work <= 0.0 || now >= -0.5 * work || fraction < 1e-2 {
                     break;
                 }
-                fraction *= 0.5;
+                fraction *= (work / (work - now)).clamp(0.1, 0.7);
             }
-            match best {
-                Some((next_error, next)) if next_error < error => {
-                    only_elastic = false;
-                    error = next_error;
-                    trial = next;
+            if fraction < 1e-2 && share < LEAST_SHARE {
+                // Almost no stiffness: the step is too long to learn anything from it.
+                share = LEAST_SHARE;
+                continue;
+            }
+            trial = next;
+            error = measure(&trial);
+            if error < 0.5 * lowest {
+                (lowest, stalled) = (error, 0);
+                share = (0.1 * share).max(STABILIZER);
+            } else {
+                stalled += 1;
+                if stalled % 6 == 0 {
+                    share = match share {
+                        s if s < 0.01 => 0.01,
+                        s if s < 0.5 => 10.0 * s,
+                        _ => LEAST_SHARE,
+                    };
                 }
-                // Rounding stops the decrease a little above the target.
-                _ if error <= 1e-9 => return Ok(trial),
-                Some((next_error, next)) if !only_elastic || next_error < 2.0 * error => {
-                    only_elastic = true;
-                    if next_error < 2.0 * error {
-                        error = next_error;
-                        trial = next;
-                    }
-                }
-                _ => break,
             }
         }
         if error <= 1e-7 {
             return Ok(trial);
         }
-        Err(EngineError::new(
-            "ENG-E-0007",
-            "Solid element: its internal modes do not converge; apply the load in more steps.",
-        ))
+        Err(unbalanced())
     }
 
     /// `Σ modesᵀ D modes`, row-major.
@@ -549,6 +563,11 @@ impl SolidElement {
 
 /// Share of the elastic stiffness added to that of the internal modes.
 const STABILIZER: Real = 1e-9;
+/// Least share of the elastic stiffness once a search of the modes has had trouble: it bounds the
+/// step where the tangent is zero.
+const LEAST_SHARE: Real = 1e-5;
+/// Iterations allowed to balance the internal modes.
+const MODE_ITERATIONS: usize = 200;
 
 /// Laws evaluated for some amounts of the internal modes.
 struct Trial {
@@ -560,6 +579,15 @@ struct Trial {
     tangents: Vec<Tangent>,
 }
 
+fn unbalanced() -> EngineError {
+    EngineError::new(
+        "ENG-E-0007",
+        "Solid element: its internal modes do not converge; apply the load in more steps.",
+    )
+}
+fn work_of(step: &[Real], residual: &[Real]) -> Real {
+    step.iter().zip(residual).map(|(s, r)| s * r).sum()
+}
 fn combine(columns: &[Voigt], amounts: &[Real]) -> Voigt {
     let mut out = [0.0; 6];
     for (column, amount) in columns.iter().zip(amounts) {

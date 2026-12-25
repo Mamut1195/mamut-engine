@@ -4,9 +4,11 @@
 //! - [`SolidElement`] is one element, usable alone: stiffness, internal force with history,
 //!   mass, and loads. [`Cell`] lists the shapes and says when each one is right.
 //! - [`SolidLaw`] is the contract of the materials; [`Elastic`] is linear, isotropic or
-//!   orthotropic.
+//!   orthotropic; [`MohrCoulomb`] and [`DruckerPrager`] yield by friction and cohesion.
 //! - [`Mesh`] and [`SolidProblem`] assemble a body, find its equilibrium in stages, its
 //!   vibration modes, and smooth stresses with an estimate of their error.
+//! - [`SolidProblem::strength_reduction`] gives the safety factor of a slope or any body held
+//!   by the strength of its material.
 //! - [`seepage`] and [`heat`] solve the head of the water and the temperature on the same
 //!   meshes; their pore pressure and temperature change load the solid.
 //!
@@ -44,6 +46,7 @@
 
 mod cell;
 mod dense;
+mod drucker_prager;
 mod elastic;
 mod element;
 mod enhanced;
@@ -52,14 +55,19 @@ mod krylov;
 mod law;
 mod load;
 mod mesh;
+mod mohr_coulomb;
+mod plastic;
+mod principal;
 mod problem;
 mod quadrature;
 mod recovery;
 mod scalar;
+mod strength_reduction;
 mod system;
 mod voigt;
 
 pub use cell::Cell;
+pub use drucker_prager::{Cone, DruckerPrager};
 pub use elastic::{Elastic, Orthotropic};
 pub use element::{Fields, PointState, Response, SolidElement};
 pub use engine_contracts::MassKind;
@@ -67,11 +75,14 @@ pub use geometry::Domain;
 pub use law::{LawResponse, SolidLaw, SolidMaterial};
 pub use load::FaceLoad;
 pub use mesh::{Mesh, MeshCell};
+pub use mohr_coulomb::MohrCoulomb;
+pub use plastic::Strength;
 pub use problem::{
     Advance, NewtonSettings, SolidLoads, SolidModes, SolidProblem, SolidState, Support,
 };
 pub use recovery::SmoothStress;
 pub use scalar::{heat, seepage, Conductivity, FlowPoint};
+pub use strength_reduction::{ReductionSettings, StrengthReduction, Trial};
 pub use voigt::{Tangent, Voigt};
 
 use engine_core::{EResult, EngineError, Real};

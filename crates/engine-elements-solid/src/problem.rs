@@ -68,6 +68,14 @@ impl Default for NewtonSettings {
     }
 }
 
+/// Residual, relative to the unbalanced force, at which each linear system is left: closer
+/// brings no fewer Newton iterations.
+const LINEAR_TOLERANCE: Real = 1e-3;
+
+/// Iterations without halving the unbalanced force after which a step is given up: enough to
+/// have tried every share of the elastic stiffness.
+const STALLED_ITERATIONS: usize = 12;
+
 /// Loads in force: external forces, given displacements, and fields.
 #[derive(Clone, Debug, PartialEq)]
 struct Level {
@@ -118,7 +126,9 @@ pub struct Advance {
     /// Last equilibrium found.
     pub state: SolidState,
     /// Fraction of the change of loads reached: 1 if complete. Less means that no
-    /// equilibrium was found beyond it, usually because the body collapses.
+    /// equilibrium was found beyond it, because the body collapses or because a material with
+    /// less dilatancy than friction stops the search early: see
+    /// [`crate::Strength::associated`].
     pub reached: Real,
     /// Iterations made, failed attempts included.
     pub iterations: usize,
@@ -149,6 +159,8 @@ pub struct SolidProblem {
     unknowns: Unknowns,
     /// Final value of each given displacement; zero elsewhere.
     given: Vec<Real>,
+    /// Elastic stiffness of each element, and their sum factorized.
+    stiffness: Vec<DMat>,
     factor: Box<dyn SymFactorization>,
 }
 
@@ -224,6 +236,7 @@ impl SolidProblem {
             elements,
             unknowns,
             given,
+            stiffness,
             factor,
         })
     }
@@ -250,6 +263,7 @@ impl SolidProblem {
                     let zero = PointState {
                         strain: [0.0; 6],
                         stress: [0.0; 6],
+                        plastic_strain: 0.0,
                     };
                     vec![zero; e.samples().len()]
                 })
@@ -342,6 +356,16 @@ impl SolidProblem {
         loads: &SolidLoads,
         settings: &NewtonSettings,
     ) -> EResult<Advance> {
+        self.advance_with(&self.elements, from, loads, settings)
+    }
+    /// [`Self::advance`] with other elements on the same mesh, of the same elastic stiffness.
+    pub(crate) fn advance_with(
+        &self,
+        elements: &[SolidElement],
+        from: &SolidState,
+        loads: &SolidLoads,
+        settings: &NewtonSettings,
+    ) -> EResult<Advance> {
         finite(&[settings.tolerance, settings.smallest_step], "Settings")?;
         let valid = |v: Real| v > 0.0 && v <= 1.0;
         if settings.steps == 0
@@ -371,7 +395,8 @@ impl SolidProblem {
                 outcome.reached + step
             };
             let level = from.level.between(&target, t);
-            let (found, iterations) = self.equilibrium(&outcome.state, level, settings)?;
+            let (found, iterations) =
+                self.equilibrium(elements, &outcome.state, level, settings)?;
             outcome.iterations += iterations;
             match found {
                 Some(state) => {
@@ -392,6 +417,7 @@ impl SolidProblem {
     /// Newton iteration at one level. None if it does not converge.
     fn equilibrium(
         &self,
+        elements: &[SolidElement],
         from: &SolidState,
         level: Level,
         settings: &NewtonSettings,
@@ -405,7 +431,7 @@ impl SolidProblem {
             .zip(&from.level.given)
             .map(|(a, b)| a - b)
             .collect();
-        let Some(mut now) = self.respond(&u, from, &level)? else {
+        let Some(mut now) = self.respond(elements, &u, from, &level)? else {
             return Ok((None, 0));
         };
         let mut residual = unknowns.reduce(&difference(&level.external, &now.internal));
@@ -429,36 +455,63 @@ impl SolidProblem {
         } else if self.balanced(&residual, &now, &level, settings.tolerance) {
             return Ok((Some(self.accept(u, now, level)), 0));
         }
-        let mut size = norm(&residual);
+        // Share of the elastic stiffness added to the tangent, as in the internal modes of
+        // the elements: it grows while the search goes around in circles.
+        let mut share = 0.0;
+        let (mut lowest, mut stalled) = (norm(&residual), 0);
         for iteration in 1..=settings.max_iterations {
-            let correction =
-                unknowns.solve(&now.tangents, self.factor.as_ref(), &residual, 1e-6)?;
-            let mut best: Option<(Real, Vec<Real>, Assembled, Vec<Real>)> = None;
+            let guided;
+            let matrices = if share > 0.0 {
+                guided = blend(&now.tangents, share, &self.stiffness)?;
+                &guided
+            } else {
+                &now.tangents
+            };
+            let step =
+                unknowns.solve(matrices, self.factor.as_ref(), &residual, LINEAR_TOLERANCE)?;
+            let work = dot(&step, &residual);
+            let start = u.clone();
             let mut fraction = 1.0;
-            for _ in 0..4 {
-                let mut next = u.clone();
-                for (&i, c) in unknowns.free.iter().zip(&correction) {
+            let mut found = None;
+            for _ in 0..8 {
+                let mut next = start.clone();
+                for (&i, c) in unknowns.free.iter().zip(&step) {
                     next[i] += fraction * c;
                 }
-                if let Some(state) = self.respond(&next, from, &level)? {
-                    let r = unknowns.reduce(&difference(&level.external, &state.internal));
-                    let r_size = norm(&r);
-                    let improves = r_size < size;
-                    if best.as_ref().is_none_or(|b| r_size < b.0) {
-                        best = Some((r_size, next, state, r));
-                    }
-                    if improves {
-                        break;
-                    }
+                let Some(state) = self.respond(elements, &next, from, &level)? else {
+                    fraction *= 0.5;
+                    continue;
+                };
+                let r = unknowns.reduce(&difference(&level.external, &state.internal));
+                // Along the step the work of the residual falls and changes sign at the
+                // equilibrium; its size may grow on the way, so it does not decide.
+                let left = dot(&step, &r);
+                let passed = work > 0.0 && left < -0.5 * work;
+                found = Some((next, state, r));
+                if !passed {
+                    break;
                 }
-                fraction *= 0.5;
+                fraction *= (work / (work - left)).clamp(0.1, 0.7);
             }
-            let Some((r_size, next, state, r)) = best else {
+            let Some(found) = found else {
                 return Ok((None, iteration));
             };
-            (size, u, now, residual) = (r_size, next, state, r);
+            (u, now, residual) = found;
             if self.balanced(&residual, &now, &level, settings.tolerance) {
                 return Ok((Some(self.accept(u, now, level)), iteration));
+            }
+            let size = norm(&residual);
+            if size < 0.5 * lowest {
+                (lowest, stalled) = (size, 0);
+                share = if share > 0.01 { 0.1 * share } else { 0.0 };
+            } else {
+                stalled += 1;
+                if stalled > STALLED_ITERATIONS {
+                    return Ok((None, iteration));
+                }
+                if stalled % 3 == 0 {
+                    share = (10.0 * share as Real).clamp(0.01, 1.0);
+                }
             }
         }
         Ok((None, settings.max_iterations))
@@ -483,7 +536,13 @@ impl SolidProblem {
     }
 
     /// Evaluates every element. None if one of them finds no internal equilibrium.
-    fn respond(&self, u: &[Real], from: &SolidState, level: &Level) -> EResult<Option<Assembled>> {
+    fn respond(
+        &self,
+        elements: &[SolidElement],
+        u: &[Real],
+        from: &SolidState,
+        level: &Level,
+    ) -> EResult<Option<Assembled>> {
         let count = self.unknowns.count();
         let mut out = Assembled {
             internal: vec![0.0; count],
@@ -492,7 +551,7 @@ impl SolidProblem {
             histories: Vec::with_capacity(self.elements.len()),
             points: Vec::with_capacity(self.elements.len()),
         };
-        for (i, element) in self.elements.iter().enumerate() {
+        for (i, element) in elements.iter().enumerate() {
             let temperature = self.mesh.gather(i, &level.temperature);
             let pore_pressure = self.mesh.gather(i, &level.pore_pressure);
             let initial_stress = self.mesh.gather(i, &level.initial_stress);
@@ -608,6 +667,25 @@ fn build_elements(mesh: &Mesh, materials: &[SolidMaterial]) -> EResult<Vec<Solid
         .collect()
 }
 
+/// Tangents with a share of the elastic stiffness.
+fn blend(tangents: &[DMat], share: Real, stiffness: &[DMat]) -> EResult<Vec<DMat>> {
+    tangents
+        .iter()
+        .zip(stiffness)
+        .map(|(t, k)| {
+            let mixed = t.values().iter().zip(k.values());
+            DMat::new(
+                t.rows(),
+                t.cols(),
+                mixed.map(|(t, k)| t + share * k).collect(),
+            )
+        })
+        .collect()
+}
+
+fn dot(a: &[Real], b: &[Real]) -> Real {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
 fn difference(a: &[Real], b: &[Real]) -> Vec<Real> {
     a.iter().zip(b).map(|(a, b)| a - b).collect()
 }

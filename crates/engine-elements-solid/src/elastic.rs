@@ -94,6 +94,7 @@ impl SolidLaw for Elastic {
         Ok(LawResponse {
             stress,
             tangent: self.d,
+            plastic_strain: 0.0,
         })
     }
 }

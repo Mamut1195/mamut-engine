@@ -20,8 +20,11 @@
 | Manual de Itasca, <http://docs.itascacg.com/pfc700/flac3d/zone/test3d/Fluid/FreeSurfaceSteadyStateFluidFlow/freesurfacesteadystatefluidflow.html>, por extracto | Que el caudal de Dupuit es exacto en la presa rectangular (Charny). |
 | arXiv 2601.19357, <https://arxiv.org/html/2601.19357>, por extracto | Salida de la superficie libre a 0,6624 m en la presa de 0,5 × 1 m con 0,5 m aguas abajo. |
 | Tutorial de DIANA de T4, <https://tutorials.dianafea.com/2DHeatTransferConvection.pdf>, y <https://badgermecx.com/software/benchmarks>, por extractos | Datos y objetivo de T4 (18,3 °C; 18,254 °C con malla fina) y objetivo de T3 (36,60 °C). Los datos de T3 son conocimiento general. |
+| Clausen, Damkilde y Andersen, <https://vbn.aau.dk/ws/files/5145833/ClausenDamkilde.pdf>, y Sysala y otros, <https://dml.cz/bitstream/handle/10338.dmlcz/703006/PANM_18-2016-1_18.pdf>, por extractos | Retorno exacto en tensiones principales a cara, arista y vértice, y su tangente. |
+| Sysala y otros, <https://arxiv.org/pdf/2101.01005>, por extractos amplios | Modificaciones A, B y C de Davis para la reducción de resistencia (ecuaciones 4.1 a 4.11) y por qué se usan. |
+| <https://opengeorock.org/docs/fem2d/tutorials/02-slope-strength-reduction.html>, <https://opengeorock.org/docs/fem2d/theory/strength-reduction.html> y <https://xslope.org/en/latest/verification/ssrm>, solo la documentación, por extractos | Datos y factores publicados del talud 1 de Griffiths y Lane (1999): 1,4, y 1,380 de Bishop y Morgenstern. El artículo no se pudo abrir. |
 
-Son conocimiento general, sin leer su fuente: las funciones de forma, Gauss, Lamé, Kirsch, la membrana de Cook y su referencia 23,96, la masa diagonal proporcional a la consistente y la recuperación por parches de Zienkiewicz y Zhu. También la presión extendida de Brezis, Kinderlehrer y Stampacchia, la parábola de Kozeny, Thiem, la madurez de Arrhenius y el esquema SDIRK2. Las soluciones exactas se comprueban solas: las pruebas convergen a ellas.
+Son conocimiento general, sin leer su fuente: las funciones de forma, Gauss, Lamé, Kirsch, la membrana de Cook y su referencia 23,96, la masa diagonal proporcional a la consistente y la recuperación por parches de Zienkiewicz y Zhu. También la presión extendida de Brezis, Kinderlehrer y Stampacchia, la parábola de Kozeny, Thiem, la madurez de Arrhenius y el esquema SDIRK2, las cargas de colapso de Prandtl y Reissner, y los conos de Drucker-Prager que pasan por Mohr-Coulomb. Las soluciones exactas se comprueban solas: las pruebas convergen a ellas.
 
 ## 1. Elementos planos
 
@@ -78,3 +81,22 @@ El caudal de una presa rectangular sale exacto en cualquier malla: `x/L` está e
 - T3: 36,60 °C a 0,02. T4: 18,25 °C a 0,1.
 - Hidratación sin pérdidas: el calor de la curva a 1e-7 K con cualquier paso. Con madurez, contra la ecuación diferencial integrada aparte.
 - Tubo con temperatura logarítmica, tensiones termoelásticas exactas: 0,2 %.
+
+## 6. Plasticidad
+
+Mohr-Coulomb y Drucker-Prager sin endurecimiento. La tensión de prueba se lleva a tensiones principales y vuelve a la superficie en forma cerrada. En Mohr-Coulomb, a la cara, a una de las dos aristas o al vértice; en el cono, a la superficie lateral o al vértice. La tangente es la derivada exacta de ese retorno, con el giro de los ejes principales incluido. Con dilatancia nula ningún flujo de la teoría trae una tensión desde más allá del vértice: se deja en él.
+
+**Equilibrio.** El tamaño del residuo puede crecer camino de la solución y no sirve para decidir la longitud del paso. Se mira el trabajo del residuo sobre el paso, que baja y cambia de signo en el equilibrio. Si la búsqueda da vueltas, se añade a la tangente una parte de la elástica, y se quita cuando avanza. El mismo criterio resuelve los modos internos del elemento de 4 nudos. Antes se exigía que el residuo bajara: el talud de abajo se cortaba con un factor de 0,94 y desplazamientos todavía elásticos.
+
+**Flujo no asociado.** Con mucha menos dilatancia que rozamiento, las ecuaciones de la plasticidad perfecta pueden no tener equilibrio, o tener varios, antes del colapso. Es de la teoría y no del elemento: aparece con los cuatro. `Advance::reached` lo dice. `Strength::associated` da la resistencia asociada de Davis, con la que siempre se encuentra el colapso.
+
+**Reducción de resistencia.** Se aplica la carga completa desde cero con la resistencia dividida por factores crecientes, hasta cercar el que no tiene equilibrio. Si la dilatancia es menor que el rozamiento, cada intento usa la variante B de Davis. El factor que se devuelve es el mayor con equilibrio.
+
+## 7. Comprobaciones de la plasticidad
+
+- 600 deformaciones por ley y siete leyes, desde una historia no virgen: repetir la deformación no cambia la tensión, y la tangente coincide con la derivada numérica a 2e-4·E.
+- Los puntos quedan sobre la pirámide a 1e-5 en caras, las dos aristas y el vértice, y el volumen plástico es sen ψ por el corte.
+- El retorno asociado coincide a 1e-7 con el punto más cercano de la superficie, buscado aparte.
+- Tangente de los cuatro elementos en los tres dominios contra la derivada de su fuerza: 1e-5.
+- Zapata rugosa sobre terreno sin peso, media zapata de 1 m en 6 × 3 m, con 2, 4 y 8 elementos bajo ella y ν = 0,3. Para φ = 0, el error frente a 2 + π con la más fina es 5,1 % (4 nudos), 4,1 % (8 y 2×2), 3,5 % (triángulo) y 5,4 % (8 y 3×3), siempre por arriba. Para φ = ψ = 20° (Reissner, 14,83) pasa de 20,7 % a 9,2 % al partir los elementos, y extrapolado queda a menos de 3 %. El error es de primer orden porque el borde de la zapata es singular.
+- Talud 1 de Griffiths y Lane, con φ = 20° y dilatancia nula: 1,361 con 16×10 elementos de 4 nudos, 1,337 con 32×20 y 1,349 con 16×10 de 8 nudos. Publicado: 1,380 y 1,4. Davis queda por debajo a propósito.
