@@ -159,6 +159,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-elements-cable"
+version = "0.1.0"
+dependencies = [
+ "engine-analysis",
+ "engine-assembly",
+ "engine-contracts",
+ "engine-core",
+ "engine-linalg",
+ "engine-model",
+]
+
+[[package]]
 name = "engine-elements-frame"
 version = "0.1.0"
 dependencies = [
