@@ -8,7 +8,10 @@
 //!   [`ThinBar`] solves it for any diagram and supports.
 //! - [`PlateField`] gives the critical stress of a wall, and [`strip_buckling`] that of the
 //!   whole profile.
+//! - [`PlasticSection`] is the plastic strength under the six forces.
 //! - [`ColumnEnds`] gives the effective length of a column in a frame.
+//! - [`member_strength`], [`effective_section`], [`Compactness`], and [`interaction`] turn
+//!   those into strengths with the [`Curve`], limits, and factors of the caller.
 //!
 //! Axes and signs are those of the analysis, as in [`crate::section`]: y is the height, z the
 //! width, tension is positive, `My = ∫ zσ dA`, and `Mz = −∫ yσ dA`.
@@ -22,29 +25,41 @@
 //! let p = profile.properties();
 //! let lengths = Lengths { strong: 6.0, weak: 3.0, torsion: 3.0 };
 //! let critical = column_buckling(steel, p, lengths)?.critical;
-//! assert!(critical < 200e9 * p.gross.principal[1] * 10.0 / 9.0);
+//! let curve = Curve::Perry { imperfection: 0.3, plateau: 0.1, weight: 1.0 };
+//! let safety = Safety { strength: 0.9, ..Safety::none() };
+//! let column = member_strength(p.gross.area * 350e6, critical, &curve, safety)?;
+//! assert!(column.strength < 0.9 * p.gross.area * 350e6);
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 
 mod bar;
 mod column;
+mod effective;
 mod end_restraint;
 mod joint;
 mod lateral;
 mod midline;
 mod pencil;
+mod plastic;
 mod plate;
 mod profile;
 mod properties;
 mod region;
+mod strength;
 mod strips;
 
 pub use bar::{BarBuckling, Diagrams, Hold, Support, ThinBar};
 pub use column::{column_buckling, ColumnBuckling, Lengths};
+pub use effective::{effective_section, EffectiveSection, EffectiveWidth};
 pub use end_restraint::{beam_end_stiffness, ColumnEnds, FarEnd};
 pub use lateral::LateralBuckling;
 pub use midline::Plate;
+pub use plastic::{PlasticSection, Shear};
 pub use plate::{Edge, PlateBuckling, PlateField, PlateStress};
 pub use profile::{Flange, Flat, Profile};
 pub use properties::{Elasticity, Properties};
+pub use strength::{
+    amplification, interaction, member_strength, Compactness, Curve, Interaction, MemberStrength,
+    Safety,
+};
 pub use strips::{strip_buckling, strip_minima, StripBuckling};
