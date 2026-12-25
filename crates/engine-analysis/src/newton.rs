@@ -51,12 +51,12 @@
 //! ```
 
 use crate::finite;
-use engine_assembly::{assemble::assemble_vector, LinearSystem};
+use engine_assembly::{assemble::assemble_vector, LinearSystem, TangentPlan};
 use engine_contracts::{
     CaseRef, Element, ElementCtx, ElementParams, ElementResponse, MemberLoad, Status, SystemView,
 };
 use engine_core::{ContractId, Dim, DofIndex, EResult, EngineError, Real};
-use engine_linalg::{LinAlgBackend, SymMatrix};
+use engine_linalg::{DMat, LinAlgBackend, SymMatrix};
 use std::sync::Arc;
 
 /// Times that one correction is shortened.
@@ -179,10 +179,12 @@ pub struct NewtonSystem<B> {
     elements: Vec<NewtonElement>,
     pub(crate) accepted_states: Vec<Vec<Real>>,
     accepted_factor: Option<Real>,
+    plan: TangentPlan,
 }
 
 pub(crate) struct Evaluation {
-    pub tangent: SymMatrix,
+    /// Tangent of each element.
+    pub tangents: Vec<DMat>,
     pub internal: Vec<Real>,
     /// Derivative of `internal` along the loads of `rate`.
     pub rate: Vec<Real>,
@@ -218,7 +220,10 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
             finite(&state)?;
             states.push(state);
         }
+        let locations: Vec<_> = elements.iter().map(|e| e.location.as_slice()).collect();
+        let plan = TangentPlan::new(&linear, &locations)?;
         let mut result = Self {
+            plan,
             linear,
             elements,
             accepted_states: states,
@@ -254,34 +259,28 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         check()?;
         let global = self.linear.constraints().expand(free)?;
         let mut internal = self.linear.global_internal_force(free)?;
-        let responses = self
-            .elements
-            .iter()
-            .zip(&self.accepted_states)
-            .map(|(e, state)| {
-                check()?;
-                e.respond(&global, state, cases, rate)
-            })
-            .collect::<EResult<Vec<_>>>()?;
         let mut change = vec![0.0; internal.len()];
-        for (e, (response, rate)) in self.elements.iter().zip(&responses) {
+        let mut tangents = Vec::with_capacity(self.elements.len());
+        let mut states = Vec::with_capacity(self.elements.len());
+        for (e, state) in self.elements.iter().zip(&self.accepted_states) {
             check()?;
+            let (response, rate) = e.respond(&global, state, cases, rate)?;
             assemble_vector(&mut internal, &e.location, &response.internal_force)?;
-            assemble_vector(&mut change, &e.location, rate)?;
+            assemble_vector(&mut change, &e.location, &rate)?;
+            tangents.push(response.tangent);
+            states.push(response.trial_state);
         }
-        let blocks = self
-            .elements
-            .iter()
-            .zip(&responses)
-            .map(|(e, (r, _))| (e.location.as_slice(), &r.tangent))
-            .collect::<Vec<_>>();
-        let tangent = self.linear.tangent_with_blocks(&blocks)?;
         Ok(Evaluation {
-            tangent,
+            tangents,
             internal,
             rate: change,
-            states: responses.into_iter().map(|(r, _)| r.trial_state).collect(),
+            states,
         })
+    }
+
+    /// Reduced tangent of an evaluation.
+    pub(crate) fn tangent(&self, evaluation: &Evaluation) -> EResult<SymMatrix> {
+        self.plan.assemble(1.0, None, evaluation.tangents.iter())
     }
 }
 
@@ -456,11 +455,10 @@ impl StaticNewton {
             let mut residual = free_residual(system, &force, &evaluation.internal)?;
             for iteration in 1..=options.max_iterations {
                 check()?;
-                let mut delta = system.linear.solve_correction_with_check(
-                    &evaluation.tangent,
-                    &residual,
-                    check,
-                )?;
+                let tangent = system.tangent(&evaluation)?;
+                let mut delta = system
+                    .linear
+                    .solve_correction_with_check(&tangent, &residual, check)?;
                 let first = work(&delta, &residual)?.abs();
                 let (from, full, mut part) = (u.clone(), delta.clone(), 1.0);
                 for cut in 0..=MAX_CUTS {
@@ -521,13 +519,9 @@ pub(crate) fn free_residual<B: LinAlgBackend>(
     force: &[Real],
     internal: &[Real],
 ) -> EResult<Vec<Real>> {
-    let result = system
-        .linear
-        .constraints()
-        .free_dofs()
-        .iter()
-        .map(|i| force[i.0 as usize] - internal[i.0 as usize])
-        .collect::<Vec<_>>();
+    let left: Vec<_> = force.iter().zip(internal).map(|(f, i)| f - i).collect();
+    // The dependent displacements of a diaphragm bring their forces to its master.
+    let result = system.linear.constraints().project_force(&left)?;
     finite(&result)?;
     Ok(result)
 }

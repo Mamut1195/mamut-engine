@@ -9,8 +9,8 @@ use crate::{
 use engine_contracts::{CaseRef, MassKind, SystemView};
 use engine_core::{Dof, DofIndex, EResult, EngineError, EntityRef, NodeId, Real};
 use engine_linalg::{
-    DMat, LinAlgBackend, ModeCount, SparseMatrix, SparsityPattern, SymFactorization, SymMatrix,
-    Triplet,
+    DMat, FactorPlan, LinAlgBackend, ModeCount, SparseMatrix, SparsityPattern, SymFactorization,
+    SymMatrix, Triplet,
 };
 use engine_model::Model;
 use std::collections::{BTreeMap, BTreeSet};
@@ -97,6 +97,8 @@ pub struct LinearSystem<B> {
     has_geometric: bool,
     geometric_elements: Vec<GeometricBlock>,
     geometric_producers: Vec<GeometricProducer>,
+    /// Order of the last tangent factorized, for the next one with the same pattern.
+    plan: FactorPlan,
 }
 
 fn reduced<B: LinAlgBackend>(
@@ -207,6 +209,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 .map(|e| (e.location.clone(), e.geometric.clone()))
                 .collect(),
             geometric_producers: Vec::new(),
+            plan: FactorPlan::default(),
         })
     }
 
@@ -520,6 +523,19 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             .map_err(|e| self.translate_solver_error(e))
     }
 
+    /// [`Self::factorize_reduced_with_check`] that keeps the order of the elimination for the
+    /// next tangent with the same pattern. The result does not change.
+    pub fn factorize_tangent(
+        &mut self,
+        tangent: &SymMatrix,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Box<dyn SymFactorization>> {
+        size(tangent.order(), self.n_free_dofs())?;
+        self.backend
+            .factorize_planned(tangent, &mut self.plan, check)
+            .map_err(|e| self.translate_solver_error(e))
+    }
+
     /// Factorizes the stored reduced stiffness `K_ff` once.
     ///
     /// Later solves reuse the factor. Maps mechanisms as [`Self::solve`].
@@ -684,10 +700,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         }
         let rows = (0..n).flat_map(|row| residuals.map(|residual| residual[row]));
         let rhs = DMat::new(n, N, rows.collect())?;
-        let factorization = self
-            .backend
-            .factorize_with_check(tangent, check)
-            .map_err(|e| self.translate_solver_error(e))?;
+        let factorization = self.factorize_tangent(tangent, check)?;
         let solution = factorization
             .solve_with_check(&rhs, check)
             .map_err(|e| self.translate_solver_error(e))?;

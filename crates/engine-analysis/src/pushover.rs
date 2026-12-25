@@ -329,8 +329,6 @@ impl<B: LinAlgBackend> Path<'_, B> {
                 u[control] = target;
             }
         }
-        let free = self.system.linear.constraints().free_dofs();
-        let free: Vec<usize> = free.iter().map(|i| i.0 as usize).collect();
         // Span loads change the interior of an element, so its force depends on λ.
         let rate = [(self.options.lateral.clone(), 1.0)];
         let cases = |factor: Real| {
@@ -349,14 +347,12 @@ impl<B: LinAlgBackend> Path<'_, B> {
         for _ in 0..self.options.max_iterations {
             (self.check)()?;
             *iterations = iterations.saturating_add(1);
-            let pattern: Vec<Real> = free
-                .iter()
-                .map(|&i| self.lateral[i] - evaluation.rate[i])
-                .collect();
+            let pattern = free_residual(self.system, &self.lateral, &evaluation.rate)?;
+            let tangent = self.system.tangent(&evaluation)?;
             let linear = &mut self.system.linear;
             let (change, correction) = if let Some((control, target)) = goal.control {
                 let [mut from_residual, from_pattern] = linear.solve_corrections_with_check(
-                    &evaluation.tangent,
+                    &tangent,
                     [&residual, &pattern],
                     self.check,
                 )?;
@@ -373,11 +369,8 @@ impl<B: LinAlgBackend> Path<'_, B> {
                 }
                 (change, from_residual)
             } else {
-                let correction = linear.solve_correction_with_check(
-                    &evaluation.tangent,
-                    &residual,
-                    self.check,
-                )?;
+                let correction =
+                    linear.solve_correction_with_check(&tangent, &residual, self.check)?;
                 (0.0, correction)
             };
             let (from, start) = (u.clone(), factor);

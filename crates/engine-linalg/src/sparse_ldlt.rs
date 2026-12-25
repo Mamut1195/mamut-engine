@@ -26,6 +26,7 @@ pub(crate) const MAX_GROWTH: Real = 100.0;
 /// Right-hand sides solved in one pass over L.
 const LANES: usize = 4;
 
+#[derive(Clone)]
 struct Block {
     /// First eliminated unknown, in the new order; the block owns `width` of them.
     first: usize,
@@ -79,6 +80,38 @@ fn equilibrate(lower: &SparseMatrix) -> Vec<Real> {
         }
     }
     s
+}
+
+/// Order and blocks of the last pattern factorized, to use them again with other values.
+/// It never changes the result: another pattern makes another plan.
+#[derive(Default)]
+pub struct FactorPlan(Option<Plan>);
+
+struct Plan {
+    offsets: Vec<usize>,
+    columns: Vec<usize>,
+    permutation: Vec<usize>,
+    blocks: Vec<Block>,
+}
+
+impl FactorPlan {
+    fn blocks(&mut self, lower: &SparseMatrix) -> (Vec<usize>, Vec<Block>) {
+        let known = self.0.take().filter(|plan| {
+            plan.offsets == lower.row_offsets() && plan.columns == lower.column_indices()
+        });
+        let plan = known.unwrap_or_else(|| {
+            let (permutation, blocks) = plan_blocks(lower);
+            Plan {
+                offsets: lower.row_offsets().to_vec(),
+                columns: lower.column_indices().to_vec(),
+                permutation,
+                blocks,
+            }
+        });
+        let found = (plan.permutation.clone(), plan.blocks.clone());
+        self.0 = Some(plan);
+        found
+    }
 }
 
 /// Fill-reducing order and block structure, from the pattern alone.
@@ -315,6 +348,7 @@ fn eliminate_panel(
 /// with the original index of a numerically zero pivot, or `None` for growth.
 pub(crate) fn factorize(
     lower: &SparseMatrix,
+    plan: &mut FactorPlan,
     max_growth: Real,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<Result<SparseLdlt, Option<usize>>> {
@@ -331,7 +365,7 @@ pub(crate) fn factorize(
     matrix.values.iter_mut().for_each(|v| *v /= scale);
     finite(matrix.values())?;
 
-    let (permutation, mut blocks) = plan_blocks(lower);
+    let (permutation, mut blocks) = plan.blocks(lower);
     let mut position = vec![0; n];
     for (new, &old) in permutation.iter().enumerate() {
         position[old] = new;

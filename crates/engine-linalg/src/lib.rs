@@ -39,6 +39,7 @@ pub use matrix::{DMat, SparsityPattern, SymMatrix};
 pub use modes::{lowest_modes, sturm_count, LowestModes, ModeCount};
 pub use reference::ReferenceBackend;
 pub use sparse::{SparseMatrix, Triplet};
+pub use sparse_ldlt::FactorPlan;
 #[cfg(feature = "faer")]
 mod faer_backend;
 #[cfg(feature = "faer")]
@@ -183,6 +184,17 @@ pub trait LinAlgBackend {
     ) -> EResult<Box<dyn SymFactorization>> {
         check()?;
         self.factorize(a)
+    }
+    /// [`Self::factorize_with_check`] that keeps in `plan` what depends only on the pattern,
+    /// for matrices that share it, as those of the iterations of a nonlinear analysis. The
+    /// result is the same. By default nothing is kept.
+    fn factorize_planned(
+        &mut self,
+        a: &SymMatrix,
+        _plan: &mut FactorPlan,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Box<dyn SymFactorization>> {
+        self.factorize_with_check(a, check)
     }
     /// Inertia (positive, negative, zero) by LDLᵀ congruence.
     ///

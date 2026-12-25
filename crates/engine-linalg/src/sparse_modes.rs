@@ -116,8 +116,10 @@ fn definite(
             offsets.push(columns.len());
         }
         let block = SparseMatrix::from_parts(massive.len(), offsets, columns, values);
-        return Ok(factorize(&block, MAX_GROWTH, check)?
-            .is_ok_and(|f| f.info().inertia == Some((massive.len(), 0, 0))));
+        return Ok(
+            factorize(&block, &mut crate::FactorPlan::default(), MAX_GROWTH, check)?
+                .is_ok_and(|f| f.info().inertia == Some((massive.len(), 0, 0))),
+        );
     }
     Ok(true)
 }
@@ -363,7 +365,12 @@ impl Slices<'_> {
             for fraction in [1e-3, 2e-3, 5e-3, 1e-2, 2e-2] {
                 let sigma = target * (1.0 + fraction);
                 let matrix = shifted(self.k, self.m, sigma)?;
-                if let Ok(factor) = factorize(&matrix, SHIFTED_GROWTH, check)? {
+                if let Ok(factor) = factorize(
+                    &matrix,
+                    &mut crate::FactorPlan::default(),
+                    SHIFTED_GROWTH,
+                    check,
+                )? {
                     if let Some((_, below, 0)) = factor.info().inertia {
                         found = Some((sigma, factor, below));
                         break;
@@ -450,7 +457,7 @@ pub(crate) fn lowest_modes(
     if metric == Metric::Mass && !definite(m, &massive, check)? {
         return Ok(None);
     }
-    let Ok(factor) = factorize(k, MAX_GROWTH, check)? else {
+    let Ok(factor) = factorize(k, &mut crate::FactorPlan::default(), MAX_GROWTH, check)? else {
         return Ok(None);
     };
     if factor.info().inertia != Some((n, 0, 0)) {
@@ -524,7 +531,12 @@ pub(crate) fn lowest_modes(
                 for fraction in [0.9, 0.7, 0.4] {
                     let sigma = fraction / theta;
                     let matrix = shifted(k, m, sigma)?;
-                    if let Ok(f) = factorize(&matrix, MAX_GROWTH, check)? {
+                    if let Ok(f) = factorize(
+                        &matrix,
+                        &mut crate::FactorPlan::default(),
+                        MAX_GROWTH,
+                        check,
+                    )? {
                         if f.info().inertia == Some((n, 0, 0)) {
                             factor = f;
                             moved = Some((sigma, matrix));
@@ -603,7 +615,12 @@ pub(crate) fn lowest_modes(
                 // that moves λ by less than a tenth of the distance to the cut.
                 let distance = (sigma - last).min(next - sigma);
                 let limit = 0.1 * distance / (n as Real * Real::EPSILON * sensitivity);
-                if let Ok(shift) = factorize(&shifted(k, m, sigma)?, limit, check)? {
+                if let Ok(shift) = factorize(
+                    &shifted(k, m, sigma)?,
+                    &mut crate::FactorPlan::default(),
+                    limit,
+                    check,
+                )? {
                     found = shift.info().inertia.map(|inertia| inertia.1);
                     break;
                 }

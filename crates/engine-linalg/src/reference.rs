@@ -151,8 +151,16 @@ impl LinAlgBackend for ReferenceBackend {
         a: &SymMatrix,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Box<dyn SymFactorization>> {
+        self.factorize_planned(a, &mut FactorPlan::default(), check)
+    }
+    fn factorize_planned(
+        &mut self,
+        a: &SymMatrix,
+        plan: &mut FactorPlan,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Box<dyn SymFactorization>> {
         if let Some(lower) = sparse_ldlt::candidate(a) {
-            match sparse_ldlt::factorize(lower, accepted_growth(a), check)? {
+            match sparse_ldlt::factorize(lower, plan, accepted_growth(a), check)? {
                 Ok(factor) => return Ok(Box::new(factor)),
                 // The dense path refines this diagnosis; beyond its limit, a zero
                 // pivot is still the useful answer: it names the DOF.
@@ -173,9 +181,14 @@ impl LinAlgBackend for ReferenceBackend {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<(usize, usize, usize)> {
         if let Some(lower) = sparse_ldlt::candidate(a) {
-            if let Some(inertia) = sparse_ldlt::factorize(lower, accepted_growth(a), check)?
-                .ok()
-                .and_then(|f| f.info().inertia)
+            if let Some(inertia) = sparse_ldlt::factorize(
+                lower,
+                &mut FactorPlan::default(),
+                accepted_growth(a),
+                check,
+            )?
+            .ok()
+            .and_then(|f| f.info().inertia)
             {
                 return Ok(inertia);
             }

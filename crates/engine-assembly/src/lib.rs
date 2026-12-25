@@ -69,6 +69,7 @@ pub mod diaphragm;
 pub mod dofmap;
 pub mod reactions;
 pub mod system;
+pub mod tangent;
 
 pub use assemble::{ElementContribution, ElementLoad};
 pub use constraints::{Constraints, PrescribedDof};
@@ -76,6 +77,7 @@ pub use diaphragm::{DiaphragmForces, DiaphragmNodalForce, RigidDiaphragm};
 pub use dofmap::DofMap;
 pub use reactions::Reaction;
 pub use system::{GeometricEval, GeometricProducer, LinearSystem};
+pub use tangent::TangentPlan;
 
 use engine_core::{EResult, EngineError, Real};
 

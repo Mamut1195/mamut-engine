@@ -84,6 +84,18 @@ impl SparseMatrix {
             values,
         }
     }
+    /// Same pattern with other values, in storage order. ENG-E-0010 for another length;
+    /// ENG-E-0008 for nonfinite values.
+    pub fn with_values(&self, values: Vec<Real>) -> EResult<Self> {
+        size(values.len(), self.values.len())?;
+        finite(&values)?;
+        Ok(Self {
+            values,
+            offsets: self.offsets.clone(),
+            columns: self.columns.clone(),
+            ..*self
+        })
+    }
     /// Number of rows.
     pub fn rows(&self) -> usize {
         self.rows
