@@ -9,6 +9,7 @@
 //! | [`pier`] | Shear in the plane, by mode of failure. |
 //! | [`stiffness`] | Stiffness in the plane, solid or with openings. |
 //! | [`floors`] | Which part of the lateral load each wall of a building takes. |
+//! | [`building`] | Whether each wall of a whole building resists, and how it fails. |
 //! | [`infill`] | Diagonal strut of an infill and what it does to its frame. |
 //! | [`arching`] | Pressure that a wall resists as an arch between supports. |
 //! | [`yield_line`] | Pressure that a panel held on one to four sides resists. |
@@ -43,6 +44,7 @@
 //! ```
 pub mod arching;
 pub mod bending;
+pub mod building;
 pub mod floors;
 pub mod infill;
 pub mod mechanism;

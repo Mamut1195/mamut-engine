@@ -286,6 +286,22 @@ impl Infill {
 }
 
 impl StrutModes {
+    /// Each mode times its factor, in the order compression, corner, sliding, and diagonal.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for factors that are not finite and positive.
+    pub fn scaled(&self, factors: [Real; 4]) -> EResult<Self> {
+        for factor in factors {
+            positive(factor, "factor of a mode")?;
+        }
+        Ok(Self {
+            compression: self.compression * factors[0],
+            corner: self.corner * factors[1],
+            sliding: self.sliding.map(|force| force * factors[2]),
+            diagonal: self.diagonal * factors[3],
+        })
+    }
+
     /// The mode with the least force, and that force along the diagonal, N.
     pub fn governing(&self) -> (StrutMode, Real) {
         let mut least = (StrutMode::Compression, self.compression);

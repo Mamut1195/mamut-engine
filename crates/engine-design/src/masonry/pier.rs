@@ -31,7 +31,8 @@
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 use super::magnitude;
-use crate::{invalid, positive};
+use crate::section::SectionStrength;
+use crate::{finite, invalid, positive};
 use engine_core::math;
 use engine_core::{EResult, Real};
 
@@ -41,7 +42,8 @@ pub enum Ends {
     /// Both ends keep their rotation: the wall fails with both at their strength.
     Fixed,
     /// Distance from the base to where the moment is zero, m: the height of a cantilever, less
-    /// with some restraint at the top, and more in the lower story of a tall wall.
+    /// with some restraint at the top, and more in the lower story of a tall wall. It is
+    /// negative when the moment from above opposes the shear and leaves that place below.
     Span(Real),
 }
 
@@ -61,7 +63,7 @@ pub struct Pier {
 /// Compression of a wall, N, centered in its length.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Axial {
-    /// At its top.
+    /// At its top; negative when something lifts it.
     pub top: Real,
     /// Own weight, which adds to it down to the base.
     pub weight: Real,
@@ -148,6 +150,43 @@ pub struct ReinforcedModes {
     pub flexure: Real,
 }
 
+/// What ties and bars add to a wall whose bending strength changes with its compression.
+#[derive(Clone, Copy, Debug)]
+pub struct Strengthening<'a> {
+    /// Section of the wall, with its length along local y and its own reduction; without it the
+    /// masonry bends alone.
+    pub section: Option<&'a SectionStrength>,
+    /// As in [`Reinforcement`].
+    pub ties: Real,
+    /// As in [`Reinforcement`].
+    pub horizontal: Real,
+    /// As in [`Reinforcement`].
+    pub dowels: Real,
+    /// As in [`Reinforcement`].
+    pub limit: Option<Real>,
+}
+
+/// Shear of a wall by mode, with the factor of each one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Strengths {
+    /// Each mode that the wall has, and its strength, N.
+    pub modes: Vec<(Mode, Real)>,
+    /// Shear that cracks the masonry along its diagonal, without help or factor, N.
+    pub cracking: Real,
+}
+
+impl Strengths {
+    /// The mode with the least strength, and that strength, N.
+    pub fn governing(&self) -> (Mode, Real) {
+        let first = (Mode::Sliding, Real::INFINITY);
+        let modes = self.modes.iter();
+        modes.fold(
+            first,
+            |least, mode| if mode.1 < least.1 { *mode } else { least },
+        )
+    }
+}
+
 impl Joint {
     /// The same joint for a crack in steps, of Mann and Müller: bed joints slide while head
     /// joints open, and the units turn between them. `interlock` is twice the height of a unit
@@ -177,9 +216,10 @@ impl Joint {
     /// distance `span`.
     fn strength(&self, pier: &Pier, compression: Real, span: Real) -> Real {
         let slides = pier.shear_on_compressed(self.cohesion, self.friction, compression, span);
-        self.limit.map_or(slides, |stress| {
+        let least = self.limit.map_or(slides, |stress| {
             slides.min(pier.shear_on_compressed(stress, 0.0, compression, span))
-        })
+        });
+        least.max(0.0)
     }
 }
 
@@ -199,13 +239,14 @@ impl Pier {
     /// Shear of each mode with a compression.
     ///
     /// Bending and sliding are checked at both ends, and cracking in the middle of the height.
-    /// A wall with more compression than it resists has no strength in bending.
+    /// A wall with more compression than it resists has no strength in bending, and one that
+    /// is lifted only keeps what is left of its diagonal strength.
     ///
     /// # Errors
     /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
     pub fn modes(&self, axial: &Axial, masonry: &Masonry) -> EResult<Modes> {
         self.check()?;
-        magnitude(axial.top, "compression at the top (N)")?;
+        finite(axial.top, "compression at the top (N)")?;
         magnitude(axial.weight, "weight of the wall (N)")?;
         masonry.joint.check()?;
         positive(masonry.tension, "diagonal tension strength (Pa)")?;
@@ -219,6 +260,7 @@ impl Pier {
         let area = self.length * self.thickness;
         let mean = (forces[0] + forces[1]) / 2.0 / area;
         let toe = |n: Real| {
+            let n = n.max(0.0);
             let block = n / (masonry.crushing * self.thickness);
             (n * (self.length - block) / 2.0).max(0.0)
         };
@@ -230,9 +272,9 @@ impl Pier {
         Ok(Modes {
             sliding: sliding.fold(Real::INFINITY, Real::min),
             diagonal: area * masonry.tension / masonry.shape_factor
-                * math::sqrt(1.0 + mean / masonry.tension),
+                * math::sqrt((1.0 + mean / masonry.tension).max(0.0)),
             toe_crushing: self.shear(forces.map(toe)),
-            rocking: self.shear(forces.map(|n| n * self.length / 2.0)),
+            rocking: self.shear(forces.map(|n| n.max(0.0) * self.length / 2.0)),
         })
     }
 
@@ -265,13 +307,67 @@ impl Pier {
         })
     }
 
+    /// Shear of each mode with its factor, plain or strengthened.
+    ///
+    /// `factors` are those of [`Modes::scaled`]. With a section, its bending takes the place of
+    /// toe crushing and rocking, in the direction where it is weaker and without another
+    /// factor, because the section has its own.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
+    pub fn strengths(
+        &self,
+        axial: &Axial,
+        masonry: &Masonry,
+        factors: [Real; 4],
+        added: Option<&Strengthening<'_>>,
+    ) -> EResult<Strengths> {
+        let plain = self.modes(axial, masonry)?;
+        let scaled = plain.scaled(factors)?;
+        let mut modes = vec![
+            (Mode::Sliding, scaled.sliding),
+            (Mode::Diagonal, scaled.diagonal),
+            (Mode::ToeCrushing, scaled.toe_crushing),
+            (Mode::Rocking, scaled.rocking),
+        ];
+        if let Some(added) = added {
+            let mut moments = [0.0; 2];
+            if let Some(section) = added.section {
+                for (moment, n) in moments
+                    .iter_mut()
+                    .zip([axial.top + axial.weight, axial.top])
+                {
+                    *moment = weaker(section, n)?;
+                }
+            }
+            let all = Reinforcement {
+                moments,
+                ties: added.ties,
+                horizontal: added.horizontal,
+                dowels: added.dowels,
+                limit: added.limit,
+            };
+            let all = self.reinforced(&plain, &all)?;
+            modes[0].1 = all.sliding * factors[0];
+            modes[1].1 = all.diagonal * factors[1];
+            if added.section.is_some() {
+                modes.truncate(2);
+                modes.push((Mode::Flexure, all.flexure));
+            }
+        }
+        Ok(Strengths {
+            modes,
+            cracking: plain.diagonal,
+        })
+    }
+
     fn check(&self) -> EResult<()> {
         positive(self.length, "wall length (m)")?;
         positive(self.thickness, "wall thickness (m)")?;
         positive(self.height, "wall height (m)")?;
         match self.ends {
             Ends::Fixed => Ok(()),
-            Ends::Span(span) => positive(span, "shear span (m)").map(|_| ()),
+            Ends::Span(span) => finite(span, "shear span (m)").map(|_| ()),
         }
     }
 
@@ -279,7 +375,7 @@ impl Pier {
     fn spans(&self) -> [Real; 2] {
         match self.ends {
             Ends::Fixed => [self.height / 2.0; 2],
-            Ends::Span(span) => [span, (self.height - span).abs()],
+            Ends::Span(span) => [span.abs(), (self.height - span).abs()],
         }
     }
 
@@ -289,12 +385,14 @@ impl Pier {
             Ends::Fixed => (base + top) / self.height,
             Ends::Span(_) => {
                 let [low, high] = self.spans();
-                let at_top = if high > 0.0 {
-                    top / high
-                } else {
-                    Real::INFINITY
+                let at = |moment: Real, span: Real| {
+                    if span > 0.0 {
+                        moment / span
+                    } else {
+                        Real::INFINITY
+                    }
                 };
-                (base / low).min(at_top)
+                at(base, low).min(at(top, high))
             }
         }
     }
@@ -314,6 +412,17 @@ impl Pier {
             friction * n
         }
     }
+}
+
+/// Moment that a section resists in the plane of the wall with a compression, toward the end
+/// where it is less.
+fn weaker(section: &SectionStrength, compression: Real) -> EResult<Real> {
+    let mut least = Real::INFINITY;
+    for toward in [1.0, -1.0] {
+        let point = section.moment_strength(-compression, [0.0, toward])?;
+        least = least.min(point.map_or(0.0, |p| (toward * p.force[2]).max(0.0)));
+    }
+    Ok(least)
 }
 
 /// The least strength; the first of two equal ones.

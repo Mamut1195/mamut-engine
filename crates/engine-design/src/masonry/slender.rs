@@ -55,6 +55,14 @@ pub struct StripState {
 }
 
 impl Strip {
+    /// The same wall seen from its other side, for a pressure from there.
+    pub fn mirrored(&self) -> Self {
+        Self {
+            eccentricities: self.eccentricities.map(|e| -e),
+            ..*self
+        }
+    }
+
     /// Equilibrium with a `compression`, N/m, and a `pressure` toward the positive side, Pa.
     /// `None` when there is none: the wall buckles or overturns.
     ///

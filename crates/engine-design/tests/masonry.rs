@@ -4,8 +4,12 @@ use engine_core::math;
 use engine_core::Real;
 use engine_design::masonry::pier::{self, Axial, Ends, Joint, Masonry, Mode, Pier, Reinforcement};
 
-use engine_design::masonry::stiffness::{replace_bands, Band, Elastic, Opening, Perforated, Wall};
-use engine_design::masonry::{arching, bending, floors, infill, mechanism, slender, yield_line};
+use engine_design::masonry::stiffness::{
+    replace_bands, Band, Elastic, Opening, Perforated, PierShare, Wall,
+};
+use engine_design::masonry::{
+    arching, bending, building, floors, infill, mechanism, slender, yield_line,
+};
 use engine_design::section::{Concrete, Section, Shape, StrainLimits};
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -590,18 +594,24 @@ fn piers_joined_by_lintels_balance_the_load() {
         ],
     };
     let joined = wall.joined(&masonry).unwrap();
-    let sum = |f: &dyn Fn(&engine_design::masonry::stiffness::PierShare) -> Real| {
-        joined.piers.iter().map(f).sum::<Real>()
-    };
+    let sum = |f: &dyn Fn(&PierShare) -> Real| joined.piers.iter().map(f).sum::<Real>();
     close(sum(&|p| p.shear), 1.0, 1e-9);
     assert!(sum(&|p| p.compression).abs() < 1e-9);
     // Overturning about the base: moments at the base plus the couple of the compressions.
     let base = sum(&|p| p.moments[0] + p.shear * p.between[0] + p.compression * p.center);
     close(base, 2.8, 1e-9);
-    for pier in &joined.piers {
+    for pier in joined.piers.iter().chain(&joined.tipped) {
         let height = pier.between[1] - pier.between[0];
-        close(pier.moments[0] + pier.moments[1], pier.shear * height, 1e-9);
+        let bent = pier.moments[0] + pier.moments[1];
+        assert!((bent - pier.shear * height).abs() < 1e-9);
     }
+    // The moment of the story above arrives whole at the base, without shear.
+    let sum = |f: &dyn Fn(&PierShare) -> Real| joined.tipped.iter().map(f).sum::<Real>();
+    assert!(sum(&|p| p.shear).abs() < 1e-9 && sum(&|p| p.compression).abs() < 1e-9);
+    let base = sum(&|p| p.moments[0] + p.shear * p.between[0] + p.compression * p.center);
+    close(base, 1.0, 1e-9);
+    // Its last pier is compressed, and the first one is lifted.
+    assert!(joined.tipped[2].compression > 0.1 && joined.tipped[0].compression < -0.1);
     close(joined.piers[1].between[0], 0.45, 1e-12);
     close(joined.piers[1].between[1], 2.15, 1e-12);
     // The opening order matters, and one cannot touch the end.
@@ -611,6 +621,157 @@ fn piers_joined_by_lintels_balance_the_load() {
     let mut wrong = wall;
     wrong.openings[1].to = 7.0;
     assert!(wrong.joined(&masonry).is_err());
+}
+
+// ---------------------------------------------------------------- whole building
+
+const BUILDING: building::Material = building::Material {
+    joint: Joint {
+        cohesion: 0.2e6,
+        friction: 0.4,
+        limit: None,
+    },
+    tension: 0.12e6,
+    crushing: 2.5e6,
+    shape_factor: Some(1.5),
+    elastic: Some(Elastic {
+        young: 1.5e9,
+        shear: 0.6e9,
+    }),
+    unit_weight: 15e3,
+    factors: [0.6, 0.7, 0.8, 0.9],
+};
+
+fn building_wall(name: &str, start: [Real; 2], end: [Real; 2]) -> building::Wall<'_> {
+    building::Wall {
+        name,
+        start,
+        end,
+        thickness: 0.15,
+        material: BUILDING,
+        openings: vec![],
+        stiffness: None,
+        loads: [30e3, 8e3],
+        carries: vec![],
+        transferred: false,
+        strengthening: vec![],
+    }
+}
+
+/// Two stories; the west wall has a door below, and goes backwards above.
+fn two_stories(diaphragm: building::Diaphragm) -> building::Building<'static> {
+    let story = |walls| building::Story {
+        height: 2.6,
+        area: 48.0,
+        extent: Some([[8.0, 0.0], [0.0, 6.0]]),
+        walls,
+    };
+    let mut low = vec![
+        building_wall("west", [0.0, 0.0], [0.0, 5.0]),
+        building_wall("east", [8.0, 2.0], [8.0, 5.0]),
+        building_wall("south", [0.0, 0.0], [6.0, 0.0]),
+        building_wall("north", [1.0, 6.0], [4.0, 6.0]),
+    ];
+    let mut high = low.clone();
+    for (i, wall) in low.iter_mut().enumerate() {
+        wall.carries = vec![i];
+    }
+    low[0].openings = vec![Opening {
+        from: 1.0,
+        to: 1.9,
+        sill: 0.0,
+        head: 2.1,
+    }];
+    (high[0].start, high[0].end) = (high[0].end, high[0].start);
+    building::Building {
+        diaphragm,
+        torsion_helps: true,
+        stories: vec![story(low), story(high)],
+    }
+}
+
+#[test]
+fn building_brings_every_load_to_its_base() {
+    for diaphragm in [building::Diaphragm::Rigid, building::Diaphragm::Flexible] {
+        let house = two_stories(diaphragm);
+        let ready = house.prepare().unwrap();
+        let force = |x, y| building::Lateral {
+            force: [x, y],
+            at: [4.5, 2.7],
+            torque: 0.0,
+        };
+        let case = building::LoadCase {
+            gravity: [1.2, 0.5],
+            lateral: vec![force(10e3, 40e3), force(-20e3, 60e3)],
+        };
+        let states = ready.forces(&case).unwrap();
+        let low = &states[0].walls;
+        close(low[0].shear + low[1].shear, 100e3, 1e-9);
+        close(low[2].shear + low[3].shear, -10e3, 1e-9);
+        let along_y = low[0].moment + low[1].moment;
+        close(along_y, 60e3 * 5.2 + 40e3 * 2.6, 1e-9);
+        // The west wall above goes from north to south, and passes its moment all the same.
+        assert!(states[1].walls[0].shear < 0.0 && low[0].moment_above > 0.0);
+        close(low[0].moment_above, -states[1].walls[0].moment, 1e-12);
+        // Gravity of the west wall: two floors, the wall above, and this one without its door.
+        let floors = 2.0 * (1.2 * 30e3 + 0.5 * 8e3);
+        let above = 1.2 * 15e3 * 0.15 * 5.0 * 2.6;
+        close(low[0].compression, floors + above, 1e-12);
+        let own = 1.2 * 15e3 * 0.15 * (5.0 * 2.6 - 0.9 * 2.1);
+        let piers = ready.compare(0, 0, &low[0]).unwrap();
+        // Each one takes the direction that is worse for it, so the sums are of one by one.
+        let gravity: Real = [1.0, 3.1]
+            .iter()
+            .map(|l| (l + 0.45) / 5.0 * (floors + above) + 1.2 * 15e3 * 0.15 * (l * 2.6 + 0.225))
+            .sum();
+        close(gravity, floors + above + own, 1e-12);
+        assert_eq!(piers.len(), 2);
+        for pier in &piers {
+            close(pier.moments[0] + pier.moments[1], pier.shear * 2.1, 1e-9);
+        }
+        // A solid wall by hand: V times the height plus the moment above, over V.
+        let east = &ready.compare(0, 1, &low[1]).unwrap()[0];
+        let alone = Pier {
+            length: 3.0,
+            thickness: 0.15,
+            height: 2.6,
+            ends: Ends::Span(low[1].moment / low[1].shear),
+        };
+        let axial = Axial {
+            top: low[1].compression,
+            weight: low[1].weight,
+        };
+        let material = Masonry {
+            joint: BUILDING.joint,
+            tension: 0.12e6,
+            shape_factor: 1.5,
+            crushing: 2.5e6,
+        };
+        let modes = alone.modes(&axial, &material).unwrap();
+        let (mode, strength) = modes.scaled(BUILDING.factors).unwrap().governing();
+        assert_eq!(east.mode, mode);
+        close(east.utilization, low[1].shear / strength, 1e-9);
+    }
+}
+
+#[test]
+fn building_refuses_what_would_lose_a_load() {
+    let house = two_stories(building::Diaphragm::Rigid);
+    let refused = |change: &dyn Fn(&mut building::Building<'_>)| {
+        let mut house = house.clone();
+        change(&mut house);
+        house.prepare().err().map(|e| e.message)
+    };
+    assert_eq!(refused(&|_| ()), None);
+    let lost = refused(&|h| h.stories[0].walls[1].carries.clear()).unwrap();
+    assert!(lost.contains("story 1, wall east"), "{lost}");
+    let twice = refused(&|h| h.stories[0].walls[0].carries.push(1)).unwrap();
+    assert!(twice.contains("already rests"), "{twice}");
+    let across = refused(&|h| {
+        h.stories[0].walls[0].carries = vec![2];
+        h.stories[0].walls[2].carries = vec![0];
+    });
+    assert!(across.unwrap().contains("another direction"));
 }
 
 // ---------------------------------------------------------------- floors
@@ -1130,6 +1291,39 @@ fn overturning_examples_of_vinci_and_marche() {
         ],
     };
     close(upper.start().unwrap().multiplier, 0.209, 3e-3);
+    // The same facade given by its courses, whole and above its floor.
+    let course = |between, faces, weight| Course {
+        between,
+        faces,
+        weight,
+    };
+    let facade = Facade {
+        courses: vec![
+            course([0.0, 3.4], [0.0, 0.8], 179.6),
+            course([3.4, 6.0], [0.15, 0.8], 148.8),
+        ],
+        loads: vec![
+            Load::weight([0.25, 6.2], 22.0),
+            Load::weight([0.0, 3.2], 67.0),
+        ],
+        inset: 0.05,
+    };
+    let part = 148.8 + 179.6 * 0.4 / 3.4;
+    let held = 148.8 * (0.75 - 0.475) + 179.6 * 0.4 / 3.4 * 0.35 + 22.0 * 0.5;
+    let pushed = 148.8 * 1.7 + 179.6 * 0.4 / 3.4 * 0.2 + 22.0 * 3.2;
+    let blocks = facade.overturning_at(3.0).unwrap();
+    close(
+        blocks.loads.iter().map(|l| l.inertia).sum(),
+        part + 22.0 + 67.0,
+        1e-12,
+    );
+    close(
+        blocks.start().unwrap().multiplier,
+        (held + 67.0 * 0.75) / (pushed + 67.0 * 0.2),
+        1e-12,
+    );
+    assert_eq!(facade.overturning_at(3.2).unwrap().loads.len(), 3);
+    assert!(facade.overturning_at(6.0).is_err() && facade.overturning_at(0.0).is_ok());
     let whole = Blocks {
         mechanism: Mechanism::Overturning { hinge: [0.8, 0.0] },
         loads: vec![
@@ -1355,12 +1549,15 @@ fn bad_data_are_errors_with_their_code() {
     };
     let modes = wall.modes(&axial, &masonry(PLAIN));
     assert_eq!(code(modes.unwrap_err()), "ENG-E-0008");
-    let pulled = Axial { top: -1e3, ..axial };
+    let light = Axial {
+        weight: -1e3,
+        ..axial
+    };
     let wall = Pier {
         thickness: 0.2,
         ..wall
     };
-    let modes = wall.modes(&pulled, &masonry(PLAIN));
+    let modes = wall.modes(&light, &masonry(PLAIN));
     assert_eq!(code(modes.unwrap_err()), "ENG-E-0010");
     let out = strip(3.0, [0.0, 0.1]).compression_strength(1e6);
     assert_eq!(code(out.unwrap_err()), "ENG-E-0010");

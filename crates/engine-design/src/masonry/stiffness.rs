@@ -69,7 +69,7 @@ pub struct Perforated {
     pub openings: Vec<Opening>,
 }
 
-/// Forces of a pier for a shear of 1 N in the whole wall.
+/// Forces of a pier for a unit load on the whole wall.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PierShare {
     /// Middle of the pier along the wall, m.
@@ -93,8 +93,20 @@ pub struct PierShare {
 pub struct Joined {
     /// Force that moves its top 1 m, N/m.
     pub stiffness: Real,
-    /// Its piers, in order.
+    /// Its piers, in order, for a shear of 1 N at its top.
     pub piers: Vec<PierShare>,
+    /// The same piers for a moment of 1 N·m at its top without shear, from the story above. It
+    /// arrives as stresses that change in a line along the wall.
+    pub tipped: Vec<PierShare>,
+}
+
+/// Gravity that goes down through a pier.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carried {
+    /// Part of a uniform load on the top of the wall: up to the middle of each opening.
+    pub share: Real,
+    /// Area of wall above the pier in that part, m².
+    pub above: Real,
 }
 
 /// Band of a wall that has openings: the stiffness of the solid band, and that of its piers
@@ -105,6 +117,22 @@ pub struct Band {
     pub solid: Real,
     /// Sum of its piers.
     pub piers: Real,
+}
+
+impl Joined {
+    /// Forces of each pier with this shear, N, and moment, N·m, at the top of the wall.
+    pub fn under(&self, shear: Real, moment: Real) -> Vec<PierShare> {
+        let sum = |a: Real, b: Real| shear * a + moment * b;
+        let piers = self.piers.iter().zip(&self.tipped);
+        piers
+            .map(|(one, two)| PierShare {
+                shear: sum(one.shear, two.shear),
+                compression: sum(one.compression, two.compression),
+                moments: [0, 1].map(|i| sum(one.moments[i], two.moments[i])),
+                ..*one
+            })
+            .collect()
+    }
 }
 
 impl Elastic {
@@ -175,6 +203,8 @@ struct Pier {
     /// Length of the wall below and above that goes with it: up to the middle of each opening
     /// at its sides, unless it is a door.
     wide: [Real; 2],
+    /// Ends along the wall of that length above.
+    top: [Real; 2],
 }
 
 /// Force of a bar per unit of displacement and rotation of its ends: `[d₀, s₀, d₁, s₁]`, with
@@ -300,39 +330,75 @@ impl Perforated {
                 matrix[slope - 1][slope - 1] = 1.0;
             }
         }
-        let mut load = vec![0.0; size];
-        load[0] = 1.0;
-        let moved = solve(matrix, load);
+        let mut shear = vec![0.0; size];
+        shear[0] = 1.0;
+        // 12 (x − L/2) / L³ per length, down, over the part of the top that each pier carries.
+        let mut moment = vec![0.0; size];
+        let middle = self.length / 2.0;
+        let cube = self.length * self.length * self.length;
+        for (i, pier) in piers.iter().enumerate() {
+            let [a, b] = pier.top.map(|x| x - middle);
+            let down = 6.0 * (b * b - a * a) / cube;
+            let own = 4.0 * (b * b * b - a * a * a) / cube;
+            moment[1 + i] = -down;
+            if let Some([_, slope]) = nodes[i].last() {
+                moment[*slope] = own + (middle - pier.center) * down;
+            }
+        }
+        let [moved, turned] = solve(matrix, [shear, moment]);
         if !(moved[0].is_finite() && moved[0] > 0.0) {
             return Err(invalid(
                 "The wall with openings has no stiffness: check its dimensions and moduli.",
             ));
         }
-        let shares = piers.iter().enumerate().map(|(i, pier)| {
-            let at = usize::from(pier.between[0] > 0.0);
-            let [u1, s1] = nodes[i][at].map(|dof| moved[dof]);
-            let [u0, s0] = if at == 0 {
-                [0.0; 2]
-            } else {
-                nodes[i][0].map(|dof| moved[dof])
+        let shares = |moved: &[Real]| -> Vec<PierShare> {
+            let share = |(i, pier): (usize, &Pier)| {
+                let at = usize::from(pier.between[0] > 0.0);
+                let [u1, s1] = nodes[i][at].map(|dof| moved[dof]);
+                let [u0, s0] = if at == 0 {
+                    [0.0; 2]
+                } else {
+                    nodes[i][0].map(|dof| moved[dof])
+                };
+                let ends = [u0, s0, u1, s1];
+                let [height, depth] = chains[i][at];
+                let force = bend(height, depth)
+                    .map(|row| row.iter().zip(ends).map(|(k, d)| k * d).sum::<Real>());
+                PierShare {
+                    center: pier.center,
+                    length: pier.length,
+                    between: pier.between,
+                    shear: force[2],
+                    compression: -axial[i] * moved[1 + i],
+                    moments: [-force[1], -force[3]],
+                }
             };
-            let ends = [u0, s0, u1, s1];
-            let [height, depth] = chains[i][at];
-            let force = bend(height, depth)
-                .map(|row| row.iter().zip(ends).map(|(k, d)| k * d).sum::<Real>());
-            PierShare {
-                center: pier.center,
-                length: pier.length,
-                between: pier.between,
-                shear: force[2],
-                compression: -axial[i] * moved[1 + i],
-                moments: [-force[1], -force[3]],
-            }
-        });
+            piers.iter().enumerate().map(share).collect()
+        };
         Ok(Joined {
             stiffness: 1.0 / moved[0],
-            piers: shares.collect(),
+            piers: shares(&moved),
+            tipped: shares(&turned),
         })
+    }
+
+    /// What each pier carries down, in order.
+    ///
+    /// # Errors
+    /// As [`Self::joined`].
+    pub fn carried(&self) -> EResult<Vec<Carried>> {
+        let above = |i: usize, pier: &Pier| {
+            let sides = [i.checked_sub(1), Some(i)].into_iter().flatten();
+            let holes = sides.filter_map(|side| self.openings.get(side));
+            let over = holes.map(|hole| (hole.to - hole.from) / 2.0 * (self.height - hole.head));
+            pier.length * (self.height - pier.between[1]) + over.sum::<Real>()
+        };
+        let piers = self.piers()?;
+        let carried = piers.iter().enumerate().map(|(i, pier)| Carried {
+            share: (pier.top[1] - pier.top[0]) / self.length,
+            above: above(i, pier),
+        });
+        Ok(carried.collect())
     }
 
     fn piers(&self) -> EResult<Vec<Pier>> {
@@ -362,6 +428,7 @@ impl Perforated {
                 length: self.length,
                 between: [0.0, self.height],
                 wide: [self.length; 2],
+                top: [0.0, self.length],
             }]);
         }
         let last = self.openings.len();
@@ -384,6 +451,10 @@ impl Perforated {
                         length + below.sum::<Real>(),
                         length + sides().map(half).sum::<Real>(),
                     ],
+                    top: [
+                        start - before.map_or(0.0, half),
+                        end + after.map_or(0.0, half),
+                    ],
                     center: (start + end) / 2.0,
                     length,
                     between: [mean(|hole| hole.sill), mean(|hole| hole.head)],
@@ -394,8 +465,8 @@ impl Perforated {
 }
 
 /// Solves a symmetric positive definite system by Cholesky; a matrix that is not gives NaN.
-fn solve(mut a: Vec<Vec<Real>>, mut b: Vec<Real>) -> Vec<Real> {
-    let n = b.len();
+fn solve<const M: usize>(mut a: Vec<Vec<Real>>, mut loads: [Vec<Real>; M]) -> [Vec<Real>; M] {
+    let n = a.len();
     for j in 0..n {
         for i in j..n {
             let used: Real = (0..j).map(|k| a[i][k] * a[j][k]).sum();
@@ -406,12 +477,16 @@ fn solve(mut a: Vec<Vec<Real>>, mut b: Vec<Real>) -> Vec<Real> {
                 left / a[j][j]
             };
         }
-        let used: Real = (0..j).map(|k| a[j][k] * b[k]).sum();
-        b[j] = (b[j] - used) / a[j][j];
     }
-    for j in (0..n).rev() {
-        let used: Real = (j + 1..n).map(|k| a[k][j] * b[k]).sum();
-        b[j] = (b[j] - used) / a[j][j];
+    for b in &mut loads {
+        for j in 0..n {
+            let used: Real = (0..j).map(|k| a[j][k] * b[k]).sum();
+            b[j] = (b[j] - used) / a[j][j];
+        }
+        for j in (0..n).rev() {
+            let used: Real = (j + 1..n).map(|k| a[k][j] * b[k]).sum();
+            b[j] = (b[j] - used) / a[j][j];
+        }
     }
-    b
+    loads
 }

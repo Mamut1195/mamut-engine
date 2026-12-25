@@ -403,6 +403,49 @@ impl Facade {
         Ok(Blocks { mechanism, loads })
     }
 
+    /// Blocks when the part above a height, m, turns outward as one, without anything that holds
+    /// its head. A load at that height stays below, and where the thickness changes the hinge is
+    /// at the edge that both parts share.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range or a height outside the facade.
+    pub fn overturning_at(&self, height: Real) -> EResult<Blocks> {
+        let [foot, head] = self.check()?;
+        if finite(height, "height of the hinge (m)")? < foot || height >= head {
+            return Err(invalid(
+                "The wall turns about its foot or a height above it.",
+            ));
+        }
+        let met = self
+            .courses
+            .iter()
+            .filter(|course| course.between[0] <= height && height <= course.between[1]);
+        let outer = met.fold(Real::INFINITY, |outer, course| outer.min(course.faces[1]));
+        let hinge = [outer - self.inset, height];
+        let above = self
+            .courses
+            .iter()
+            .filter(|course| course.between[1] > height);
+        let mut loads: Vec<Load> = above
+            .map(|course| {
+                let [low, high] = course.between;
+                let from = low.max(height);
+                let middle = (course.faces[0] + course.faces[1]) / 2.0;
+                let weight = course.weight * (high - from) / (high - low);
+                Load::weight([middle, (from + high) / 2.0], weight)
+            })
+            .collect();
+        let carried = self.loads.iter().filter(|load| load.at[1] > height);
+        loads.extend(carried.map(|load| Load {
+            upper: false,
+            ..*load
+        }));
+        Ok(Blocks {
+            mechanism: Mechanism::Overturning { hinge },
+            loads,
+        })
+    }
+
     /// Height where it breaks with the least multiplier, m, and its blocks.
     ///
     /// # Errors
