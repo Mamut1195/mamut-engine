@@ -4520,6 +4520,51 @@ class InputPile_head(InputPile_headRequired, total=False):
     resisted: InputPile_head_resisted
     shape: InputPile_shape
 
+class InputPile_concrete_piles(TypedDict):
+    """Section of the piles of one of heads. Its y goes along their plane 1, and z along plane 2.
+    With the curves of a pile it is compared all along it; with stiffness from numbers, only at
+    the head."""
+    head: str
+    section: str
+
+class InputPile_concrete_cutsRequired(TypedDict):
+    cut: str
+    section: str
+
+class InputPile_concrete_cuts(InputPile_concrete_cutsRequired, total=False):
+    """One of sections of the cap, with a strip whose y goes along the cut, and z up. The shear is
+    compared at shear_distance from it, m, toward its normal."""
+    shear_distance: float
+
+class InputPile_concrete_punchingRequired(TypedDict):
+    punching: InputSlab_punching
+
+class InputPile_concrete_punching(InputPile_concrete_punchingRequired, total=False):
+    """Perimeters around a column or a pile, which needs its shape. overhang and opening_distance do
+    not apply."""
+    column: str
+    pile: str
+
+class InputPile_concrete_ties(TypedDict):
+    """Bars of each tie of struts, m², and the stress that they resist, Pa, already with its factor."""
+    area: float
+    strength: float
+
+class InputPile_concreteRequired(TypedDict):
+    strength: list[str]
+
+class InputPile_concrete(InputPile_concreteRequired, total=False):
+    """Concrete of a group, with the materials and sections of concrete_design beside groups.
+    strength and service name loads of the group. shear_tension adds to the bars the tension of
+    the struts of shear, there where it is compared. It needs piles, cuts, punching, or ties."""
+    service: list[str]
+    shear_tension: bool
+    piles: list[InputPile_concrete_piles]
+    cuts: list[InputPile_concrete_cuts]
+    punching: list[InputPile_concrete_punching]
+    # Bars of each tie of struts, m², and the stress that they resist, Pa, already with its factor.
+    ties: InputPile_concrete_ties
+
 class InputPile_group_columnsRequired(TypedDict):
     id: str
     at: list[float]
@@ -4633,6 +4678,7 @@ class InputPile_group(InputPile_groupRequired, total=False):
     struts: InputPile_group_struts
     # The piles and the ground between them as one, from top to depth.
     block: InputPile_group_block
+    concrete: InputPile_concrete
 
 class InputPile_group_load_loads_forcesRequired(TypedDict):
     force: list[float]
@@ -4675,6 +4721,11 @@ class InputPile_group_support(InputPile_group_supportRequired, total=False):
     those of the loads of the group."""
     along: list[float]
 
+class InputFoundation_piles_concrete_design(TypedDict, total=False):
+    concretes: list[InputDesign_concrete]
+    steels: list[InputDesign_steel]
+    sections: list[InputDesign_section]
+
 class InputFoundation_pilesRequired(TypedDict):
     groups: list[InputPile_group]
     group_supports: list[InputPile_group_support]
@@ -4689,6 +4740,12 @@ class InputFoundation_piles(InputFoundation_pilesRequired, total=False):
     anything else is an error. The group does not change the stiffness of the supports."""
     soils: list[InputPile_soil]
     piles: list[InputPile]
+    concrete_design: InputFoundation_piles_concrete_design
+
+class InputPiles_concrete_design(TypedDict, total=False):
+    concretes: list[InputDesign_concrete]
+    steels: list[InputDesign_steel]
+    sections: list[InputDesign_section]
 
 class InputPiles(TypedDict, total=False):
     """Experimental. Single piles and groups under a rigid cap: capacity, drag force, settlement,
@@ -4699,6 +4756,7 @@ class InputPiles(TypedDict, total=False):
     piles: list[InputPile]
     groups: list[InputPile_group]
     group_loads: list[InputPile_group_load]
+    concrete_design: InputPiles_concrete_design
 
 class InputRayleigh(TypedDict, total=False):
     """Damping proportional to mass, 1/s, and stiffness, s: either both factors, 0 for a missing one,
@@ -8128,6 +8186,72 @@ class ResultPile_block(TypedDict, total=False):
     # Largest settlement, m, with its vertical load, N.
     settlement: ResultPile_block_settlement
 
+class ResultPile_concreteRequired(TypedDict):
+    pile: str
+    section: str
+
+class ResultPile_concrete(ResultPile_concreteRequired, total=False):
+    """Section of a pile compared all along it, and where each value is largest. position goes from 0
+    at the head to 1 at the toe."""
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    crack_width: ResultMember_crack
+    plain: ResultMember_shear
+    chosen: ResultChosen_options
+
+class ResultCap_cutRequired(TypedDict):
+    cut: str
+    section: str
+    bending: list[ResultRetaining_bending]
+
+class ResultCap_cut(ResultCap_cutRequired, total=False):
+    """Section of the cap compared per metre, each value in the load where it is worst."""
+    shear: ResultRetaining_shear
+    concrete_stress: ResultRetaining_stress
+    steel_stress: ResultRetaining_stress
+    crack_width: ResultRetaining_crack
+    chosen: ResultChosen_options
+
+ResultCap_perimeterRequired = TypedDict("ResultCap_perimeterRequired", {
+    "distance": "float",
+    "length": "float",
+    "from": "str",
+    "shear": "float",
+    "moments": "list[float]",
+    "stress": "float",
+    "point": "list[float]",
+    "resisted": "float",
+    "utilization": "float",
+})
+
+class ResultCap_perimeter(ResultCap_perimeterRequired, total=False):
+    """Shear stress, Pa, on a perimeter around a column or a pile, in the load that loads it most.
+    shear, N, is positive upward, and moments, N·m, act about x and y at the center; what the
+    piles and the weight take inside is already off. point is from the center."""
+    column: str
+    pile: str
+
+ResultCap_tie_use = TypedDict("ResultCap_tie_use", {
+    "piles": "list[str]",
+    "from": "str",
+    "demand": "float",
+    "resisted": "float",
+    "utilization": "float",
+})
+
+class ResultGroup_concrete(TypedDict, total=False):
+    """Concrete of a group, up to a utilization of 1 it resists. unstable names the loads that
+    nothing holds, which are not compared."""
+    piles: list[ResultPile_concrete]
+    cuts: list[ResultCap_cut]
+    punching: list[ResultCap_perimeter]
+    ties: list[ResultCap_tie_use]
+    unstable: list[str]
+
 ResultPile_group_struts_failures = TypedDict("ResultPile_group_struts_failures", {
     "from": "str",
     "failure": "str",
@@ -8149,6 +8273,7 @@ class ResultPile_group(ResultPile_groupRequired, total=False):
     ties: list[ResultCap_tie]
     struts_failures: list[ResultPile_group_struts_failures]
     block: ResultPile_block
+    concrete: ResultGroup_concrete
 
 class ResultWave_rows(TypedDict):
     """One row per frequency. The value in time is amplitude times cos(2π f t + phase), phase in rad."""

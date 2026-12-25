@@ -1,4 +1,4 @@
-//! Sections of the concrete of a wall, per metre: bending with its axial force, shear, and
+//! Sections of the concrete of a wall, or of a pile cap, per metre: bending with its axial force, shear, and
 //! service. Forces are those of [`crate::concrete_sections`]: a tension is positive.
 use super::*;
 use crate::concrete_sections::{Built, Input};
@@ -13,12 +13,12 @@ const LEAST: f64 = 1e-6;
 
 /// Forces on a section in one case.
 #[derive(Clone, Copy)]
-struct Cut<'a> {
-    from: &'a str,
-    axial: f64,
+pub(in crate::run) struct Cut<'a> {
+    pub from: &'a str,
+    pub axial: f64,
     /// Positive when it stretches the face on the −z side.
-    moment: f64,
-    shear: f64,
+    pub moment: f64,
+    pub shear: f64,
 }
 
 /// Bending to compare, with the shear that pulls the bars there, if any.
@@ -28,7 +28,7 @@ struct Bending<'a> {
     pulls: bool,
 }
 
-struct Demands<'a> {
+pub(in crate::run) struct Demands<'a> {
     bending: Vec<Bending<'a>>,
     /// Where the shear is compared.
     shear: Vec<Cut<'a>>,
@@ -101,7 +101,17 @@ pub(super) fn execute<'a>(
         cancel.check()?;
         let demands = demands(model, &part, asked.shear_tension, &strength, &service);
         let demands = demands.map_err(place)?;
-        parts.push(compare(options, &part, &demands, place, cancel)?);
+        let mut record = json!({"part": part.place.name()});
+        if let Place::Stem(height) = part.place {
+            record["height"] = json!(height);
+        }
+        let compared = Compared {
+            name: part.place.name(),
+            section: part.section(options).map_err(place)?,
+            faces: part.place.faces(),
+        };
+        compare(&mut record, compared, &demands, place, cancel)?;
+        parts.push(record);
     }
     let all = strength.iter().chain(&service);
     let fallen = all.filter(|s| s.contact.is_none()).map(|s| s.from);
@@ -179,13 +189,23 @@ fn demands<'a>(
             .collect::<Result<Vec<_>, _>>()
     };
     let shear = cuts(strength, part.shear_distance)?;
+    let bending = cuts(strength, 0.0)?;
+    Ok(gather(bending, shear, cuts(service, 0.0)?, shear_tension))
+}
+
+/// `shear` has the forces where the shear is compared.
+pub(in crate::run) fn gather<'a>(
+    bending: Vec<Cut<'a>>,
+    shear: Vec<Cut<'a>>,
+    mut service: Vec<Cut<'a>>,
+    shear_tension: bool,
+) -> Demands<'a> {
     let still = |cut| Bending { cut, pulls: false };
-    let mut bending: Vec<_> = cuts(strength, 0.0)?.into_iter().map(still).collect();
+    let mut bending: Vec<_> = bending.into_iter().map(still).collect();
     if shear_tension {
         let pulled = shear.iter().filter(|cut| cut.shear != 0.0);
         bending.extend(pulled.map(|&cut| Bending { cut, pulls: true }));
     }
-    let mut service = cuts(service, 0.0)?;
     let most = |cuts: &mut dyn Iterator<Item = &Cut<'_>>| {
         LEAST * cuts.fold(0.0, |most: f64, cut| most.max(cut.moment.abs()))
     };
@@ -195,31 +215,35 @@ fn demands<'a>(
     );
     bending.retain(|b| b.pulls || b.cut.moment.abs() > least);
     service.retain(|cut| cut.moment.abs() > in_service);
-    Ok(Demands {
+    Demands {
         bending,
         shear,
         service,
-    })
+    }
 }
 
-fn compare(
-    options: &Options,
-    part: &Part<'_>,
+/// A section, called `name`, and its faces on the −z and the +z side.
+#[derive(Clone, Copy)]
+pub(in crate::run) struct Compared<'a> {
+    pub name: &'a str,
+    pub section: Option<(&'a Input, &'a crate::concrete_sections::Options)>,
+    pub faces: [&'a str; 2],
+}
+
+/// Adds to a record what the section resists of each demand.
+pub(in crate::run) fn compare(
+    record: &mut Value,
+    part: Compared<'_>,
     demands: &Demands<'_>,
     place: &dyn Fn(EngineError) -> EngineError,
     cancel: &CancelToken,
-) -> Result<Value, Failure> {
-    let mut record = json!({"part": part.place.name()});
-    if let Place::Stem(height) = part.place {
-        record["height"] = json!(height);
-    }
+) -> Result<(), Failure> {
     let sheared = demands.shear.iter().max_by(|a, b| {
         // The first of two equal ones, as in the other checks.
         let order = a.shear.abs().total_cmp(&b.shear.abs());
         order.then(std::cmp::Ordering::Greater)
     });
-    let section = part.section(options).map_err(place)?;
-    let chosen = match section {
+    let chosen = match part.section {
         Some((input, design)) => {
             record["section"] = json!(input.id);
             let shear = sheared.map_or(0.0, |cut| cut.shear.abs());
@@ -238,7 +262,7 @@ fn compare(
         record["chosen"] = options.clone();
     }
     let parts = chosen.as_ref().map(|(_, chosen)| &chosen.parts);
-    let faces = part.place.faces();
+    let faces = part.faces;
     let mut bent = <[Worst; 2]>::default();
     for bending in &demands.bending {
         let cut = &bending.cut;
@@ -264,7 +288,7 @@ fn compare(
         if resisted <= 0.0 && cut.moment != 0.0 && !bending.pulls {
             let text = format!(
                 "{}: its section resists nothing with its {} face stretched.",
-                part.place.name(),
+                part.name,
                 faces[cut.face()]
             );
             return Err(place(EngineError::new("ENG-E-0010", text)).into());
@@ -285,9 +309,9 @@ fn compare(
         }
     }
     if let Some((input, chosen)) = &chosen {
-        service(&mut record, input, &chosen.parts, demands, faces).map_err(place)?;
+        service(record, input, &chosen.parts, demands, faces).map_err(place)?;
     }
-    Ok(record)
+    Ok(())
 }
 
 fn service(

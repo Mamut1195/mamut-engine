@@ -26,13 +26,13 @@ use crate::input::Object;
 use engine_core::math;
 
 /// Forces that a section has to resist, and those of service.
-struct Demands<'a> {
-    strength: Vec<Forces<'a>>,
-    service: Vec<Forces<'a>>,
+pub(super) struct Demands<'a> {
+    pub strength: Vec<Forces<'a>>,
+    pub service: Vec<Forces<'a>>,
 }
 
 /// Forces without anything to resist them.
-struct Unchecked {
+pub(super) struct Unchecked {
     place: String,
     /// The largest of them.
     size: f64,
@@ -181,7 +181,7 @@ fn hide_joints(e: &input::Execution, document: &mut Value) -> Result<(), Failure
 }
 
 /// The section with the options that all the demands need, if it has any.
-fn reinforce(
+pub(super) fn reinforce(
     options: &Options,
     asked: &Asked<'_>,
     all: &[Demands<'_>],
@@ -303,7 +303,7 @@ fn pulled(
 }
 
 /// Adds to a record where each value is largest. `part` is what the section belongs to.
-fn compare(
+pub(super) fn compare(
     part: &str,
     result: &mut Value,
     asked: &Asked<'_>,
@@ -403,7 +403,7 @@ fn compare(
 }
 
 /// What nothing in the section resists, unless it is rounding beside the other forces.
-fn left_out(
+pub(super) fn left_out(
     place: String,
     asked: &Asked<'_>,
     record: &Value,
@@ -431,7 +431,7 @@ fn size(demands: &Demands<'_>) -> f64 {
 }
 
 /// One warning for all the checks, with the one that leaves out most.
-fn warn(document: &mut Value, unchecked: &[Unchecked]) {
+pub(super) fn warn(document: &mut Value, unchecked: &[Unchecked]) {
     let Some(worst) = unchecked.iter().max_by(|a, b| a.size.total_cmp(&b.size)) else {
         return;
     };

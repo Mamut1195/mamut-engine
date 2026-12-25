@@ -1,6 +1,6 @@
 //! Runs `retainingWalls`: finds the state of each wall in each case, and compares it with the
 //! ground. [`concrete`] compares the sections.
-mod concrete;
+pub(super) mod concrete;
 
 use super::concrete_members::Worst;
 use super::foundations::compare;

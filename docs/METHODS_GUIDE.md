@@ -1970,7 +1970,36 @@ compression, tension, shear, and moment of each pile, each with the load that go
 **Cap.** `sections` gives moment, shear, and axial force of whole vertical sections, `punching`, the
 force inside a perimeter around a column or a pile, and `struts`, the struts and ties of caps of two,
 three, or four piles. The vertical reactions of `struts` include the weight of the cap, as if it came
-down the column, which is on the safe side. The engine does not compare them with the concrete.
+down the column, which is on the safe side.
+
+**Concrete.** `concrete` in a group compares its loads with sections of `concrete_design`, a list of
+materials and sections beside `groups` as that of a structure:
+
+```toml
+[analysis.groups.concrete]
+strength = ["dead", "wind"]
+service = ["dead"]
+piles = [{ head = "h", section = "pile" }]
+cuts = [{ cut = "x", section = "cap", shear_distance = 0.4 }]
+ties = { area = 1.2e-3, strength = 315e6 }
+[[analysis.groups.concrete.punching]]
+column = "C"
+punching = { corners = "square", moment_shares = [0.4, 0.4], perimeters = [{ distance = 0.4, depth = 0.8, strength = 1.2e6 }] }
+```
+
+| Key | What it compares |
+|---|---|
+| `piles` | The section of the piles of a head: axial force, both moments, shear, and torsion. Its y goes along plane 1 of the pile, and its z along plane 2 |
+| `cuts` | A section of the cap, per metre. The y of the strip goes along the cut, and its z up. `shear_distance` moves where the shear is compared toward the `normal` |
+| `punching` | Perimeters around a `column` or a `pile` with a `shape`, less what the piles and the weight take inside |
+| `ties` | The largest tension of `struts` against `area` times `strength` |
+
+With the curves of a pile, its section is compared all along it; with stiffnesses from numbers, only at
+the head, because nothing is known of the moment below. The shaft takes the axial force little by
+little, so below the head the section is compared with that of the head and with none. The moments of
+`cuts` are the mean over the whole width of the cap. The slenderness of a pile that stands out of the
+ground does not count here. The results are in `concrete` of each group, and a load that nothing holds
+is in its `unstable`, not among the largest values.
 
 **Block.** `block.capacity` is that of the piles and the ground between them, in clay, and
 `block.settlement`, the consolidation under an equivalent footing.
@@ -2190,6 +2219,10 @@ are linear, and none is larger between the extremes. Those cases are not in `loa
 in the largest values. It is an error, and not a guess, to ask for a spectrum with stiffness from the
 curves of a pile, with `struts`, with several columns, or when a head that is not `tension = "same"`
 pulls at some extreme.
+
+The `concrete` of a group works here too, with `foundations.piles.concrete_design`. With a spectrum,
+`service` is an error, and so is a section of a pile or of the cap whose `factors` change with the
+strain: between the extremes it could be worse.
 
 The group does not change the stiffness of the supports of the model.
 

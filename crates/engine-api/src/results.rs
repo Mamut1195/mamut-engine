@@ -2677,6 +2677,136 @@ pub struct PileGroup {
     /// The group as a block.
     #[serde(default)]
     pub block: Option<PileBlock>,
+    /// Its concrete.
+    #[serde(default)]
+    pub concrete: Option<GroupConcrete>,
+}
+
+/// Concrete of a [`PileGroup`] against its loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GroupConcrete {
+    /// Those whose head has a section.
+    #[serde(default)]
+    pub piles: Vec<PileConcrete>,
+    /// Vertical sections of the cap.
+    #[serde(default)]
+    pub cuts: Vec<CapCut>,
+    /// Perimeters around the columns and the piles.
+    #[serde(default)]
+    pub punching: Vec<CapPerimeter>,
+    /// Between the piles.
+    #[serde(default)]
+    pub ties: Vec<CapTieUse>,
+    /// Loads that nothing holds, which are not compared.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
+/// A reinforced concrete section compared all along a pile of a [`PileGroup`], as in
+/// [`ConcreteMember`]. Positions go from 0 at the head to 1 at the toe.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileConcrete {
+    /// Pile ID.
+    pub pile: String,
+    /// Section ID.
+    pub section: String,
+    /// Axial force and moments.
+    #[serde(default)]
+    pub strength: Option<ConcreteBending>,
+    /// Stirrups, with shear and torsion together.
+    #[serde(default)]
+    pub stirrups: Option<ConcreteShear>,
+    /// Concrete struts, with shear and torsion together.
+    #[serde(default)]
+    pub struts: Option<ConcreteShear>,
+    /// Shear and torsion that the section resists without stirrups.
+    #[serde(default)]
+    pub plain: Option<ConcreteShear>,
+    /// Shear and torsion that nothing in the section resists, so they are not checked.
+    #[serde(default)]
+    pub unresisted: Option<Unresisted>,
+    /// Compression of the concrete under service loads.
+    #[serde(default)]
+    pub concrete_stress: Option<ServiceStress>,
+    /// Tension of the bars under service loads.
+    #[serde(default)]
+    pub steel_stress: Option<ServiceStress>,
+    /// Widest crack.
+    #[serde(default)]
+    pub crack_width: Option<ServiceCrack>,
+    /// Bars and stirrups taken, when the section has options.
+    #[serde(default)]
+    pub chosen: Option<ChosenOptions>,
+}
+
+/// A section of the cap of a [`PileGroup`], per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapCut {
+    /// One of the sections of the cap.
+    pub cut: String,
+    /// Section ID.
+    pub section: String,
+    /// One for each face that needs bars.
+    pub bending: Vec<RetainingBending>,
+    /// Largest shear.
+    #[serde(default)]
+    pub shear: Option<RetainingShear>,
+    /// Largest compression of the concrete in service.
+    #[serde(default)]
+    pub concrete_stress: Option<RetainingStress>,
+    /// Largest tension of the bars in service.
+    #[serde(default)]
+    pub steel_stress: Option<RetainingStress>,
+    /// Widest crack in service.
+    #[serde(default)]
+    pub crack_width: Option<RetainingCrack>,
+    /// Options that its section took.
+    #[serde(default)]
+    pub chosen: Option<ChosenOptions>,
+}
+
+/// Shear around a column or a pile in the cap of a [`PileGroup`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapPerimeter {
+    /// Its column.
+    #[serde(default)]
+    pub column: Option<String>,
+    /// Its pile.
+    #[serde(default)]
+    pub pile: Option<String>,
+    /// From the faces of the column or pile to the perimeter.
+    pub distance: f64,
+    /// Of the perimeter.
+    pub length: f64,
+    /// Load.
+    pub from: String,
+    /// Through the perimeter, positive upward: what the piles and the weight take inside is already off.
+    pub shear: f64,
+    /// About x and y at the center, by the right-hand rule.
+    pub moments: [f64; 2],
+    /// Largest stress, in magnitude.
+    pub stress: f64,
+    /// Where it is, from the center.
+    pub point: [f64; 2],
+    /// Stress that the concrete and its reinforcement resist.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+}
+
+/// Largest tension of a tie of a [`PileGroup`] against its bars.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CapTieUse {
+    /// Piles that it joins.
+    pub piles: [String; 2],
+    /// Load.
+    pub from: String,
+    /// Tension.
+    pub demand: f64,
+    /// What its bars resist.
+    pub resisted: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
 }
 
 /// A [`PileGroup`] under one load.
@@ -3675,28 +3805,82 @@ impl Scale {
         }
         for part in &mut wall.concrete {
             part.height = part.height.map(|v| self.length.from_si(v));
-            for b in &mut part.bending {
-                b.moment = self.force.from_si(b.moment);
-                b.axial = self.per_length.from_si(b.axial);
-                b.tension = self.per_length.from_si(b.tension);
-                b.resisted = b.resisted.map(|v| self.force.from_si(v));
-            }
-            if let Some(s) = &mut part.shear {
-                s.force = self.per_length.from_si(s.force);
-                s.resisted = s.resisted.map(|v| self.per_length.from_si(v));
-            }
-            let stresses = [&mut part.concrete_stress, &mut part.steel_stress];
-            for s in stresses.into_iter().flatten() {
-                s.stress = self.stress.from_si(s.stress);
-                s.moment = self.force.from_si(s.moment);
-                s.axial = self.per_length.from_si(s.axial);
-            }
-            if let Some(c) = &mut part.crack_width {
-                c.width = self.length.from_si(c.width);
-                c.moment = self.force.from_si(c.moment);
-                c.axial = self.per_length.from_si(c.axial);
-            }
+            self.per_metre(
+                &mut part.bending,
+                &mut part.shear,
+                [&mut part.concrete_stress, &mut part.steel_stress],
+                &mut part.crack_width,
+            );
             self.chosen(&mut part.chosen);
+        }
+    }
+
+    /// Section of a wall or a cap. A moment per length is a force.
+    fn per_metre(
+        &self,
+        bending: &mut [RetainingBending],
+        shear: &mut Option<RetainingShear>,
+        stresses: [&mut Option<RetainingStress>; 2],
+        crack: &mut Option<RetainingCrack>,
+    ) {
+        for b in bending {
+            b.moment = self.force.from_si(b.moment);
+            b.axial = self.per_length.from_si(b.axial);
+            b.tension = self.per_length.from_si(b.tension);
+            b.resisted = b.resisted.map(|v| self.force.from_si(v));
+        }
+        if let Some(s) = shear {
+            s.force = self.per_length.from_si(s.force);
+            s.resisted = s.resisted.map(|v| self.per_length.from_si(v));
+        }
+        for s in stresses.into_iter().flatten() {
+            s.stress = self.stress.from_si(s.stress);
+            s.moment = self.force.from_si(s.moment);
+            s.axial = self.per_length.from_si(s.axial);
+        }
+        if let Some(c) = crack {
+            c.width = self.length.from_si(c.width);
+            c.moment = self.force.from_si(c.moment);
+            c.axial = self.per_length.from_si(c.axial);
+        }
+    }
+
+    fn group_concrete(&self, concrete: &mut GroupConcrete) {
+        for p in &mut concrete.piles {
+            self.bending(&mut p.strength);
+            self.sheared(
+                [&mut p.stirrups, &mut p.struts, &mut p.plain],
+                &mut p.unresisted,
+            );
+            self.stressed(&mut p.concrete_stress);
+            self.stressed(&mut p.steel_stress);
+            self.cracked(&mut p.crack_width);
+            self.chosen(&mut p.chosen);
+        }
+        for c in &mut concrete.cuts {
+            self.per_metre(
+                &mut c.bending,
+                &mut c.shear,
+                [&mut c.concrete_stress, &mut c.steel_stress],
+                &mut c.crack_width,
+            );
+            self.chosen(&mut c.chosen);
+        }
+        for p in &mut concrete.punching {
+            for value in [&mut p.distance, &mut p.length]
+                .into_iter()
+                .chain(&mut p.point)
+            {
+                *value = self.length.from_si(*value);
+            }
+            p.shear = self.force.from_si(p.shear);
+            p.moments = p.moments.map(|v| self.moment.from_si(v));
+            p.stress = self.stress.from_si(p.stress);
+            p.resisted = self.stress.from_si(p.resisted);
+        }
+        for t in &mut concrete.ties {
+            t.demand = self.force.from_si(t.demand);
+            t.resisted = self.force.from_si(t.resisted);
         }
     }
 
@@ -4085,6 +4269,9 @@ impl Scale {
         }
         for t in &mut group.ties {
             t.force = force.from_si(t.force);
+        }
+        if let Some(concrete) = &mut group.concrete {
+            self.group_concrete(concrete);
         }
         if let Some(b) = &mut group.block {
             b.piles = b.piles.map(|v| force.from_si(v));

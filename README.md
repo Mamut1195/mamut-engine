@@ -216,7 +216,10 @@ soil shaken from the rock ([example](crates/engine-api/fixtures/input/valid/site
 
 **Piles.** The method `piles` finds the capacity, drag force, settlement, and lateral response of
 single piles, and the forces of each pile and of the cap in a group, in `results.piles` and
-`results.pile_groups` ([example](crates/engine-api/fixtures/input/valid/piles.json)).
+`results.pile_groups` ([example](crates/engine-api/fixtures/input/valid/piles.json)). With
+`foundations.piles` the groups stand under the supports of a structure, and `concrete` in a group
+compares its piles and its cap with their sections
+([example](crates/engine-api/fixtures/input/valid/pile-foundations.json)).
 
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each

@@ -301,7 +301,7 @@
         {
           "id": "ground",
           "water_depth": 3,
-            "water_unit_weight": 9810,
+          "water_unit_weight": 9810,
           "layers": [
             {
               "thickness": 6,
@@ -530,6 +530,70 @@
           },
           "struts": {
             "height": 0.75
+          },
+          "concrete": {
+            "strength": [
+              "dead",
+              "lateral"
+            ],
+            "piles": [
+              {
+                "head": "bored",
+                "section": "bored"
+              }
+            ],
+            "cuts": [
+              {
+                "cut": "x",
+                "section": "cap",
+                "shear_distance": 0.4
+              },
+              {
+                "cut": "y",
+                "section": "cap",
+                "shear_distance": 0.4
+              }
+            ],
+            "punching": [
+              {
+                "column": "column",
+                "punching": {
+                  "corners": "square",
+                  "moment_shares": [
+                    0.4,
+                    0.4
+                  ],
+                  "perimeters": [
+                    {
+                      "distance": 0.4,
+                      "depth": 0.8,
+                      "strength": 1200000
+                    }
+                  ]
+                }
+              },
+              {
+                "pile": "1",
+                "punching": {
+                  "corners": "square",
+                  "moment_shares": [
+                    0.4,
+                    0.4
+                  ],
+                  "perimeters": [
+                    {
+                      "distance": 0.4,
+                      "depth": 0.8,
+                      "strength": 1200000
+                    }
+                  ]
+                }
+              }
+            ],
+            "ties": {
+              "area": 0.0012,
+              "strength": 315000000
+            }
           }
         },
         {
@@ -628,6 +692,21 @@
                 ]
               }
             ]
+          },
+          "concrete": {
+            "strength": [
+              "dead",
+              "lateral"
+            ],
+            "service": [
+              "dead"
+            ],
+            "cuts": [
+              {
+                "cut": "x",
+                "section": "cap"
+              }
+            ]
           }
         }
       ],
@@ -661,7 +740,139 @@
             "lateral"
           ]
         }
-      ]
+      ],
+      "concrete_design": {
+        "concretes": [
+          {
+            "id": "c28",
+            "curve": {
+              "kind": "block",
+              "stress": 23800000,
+              "depth_ratio": 0.85
+            },
+            "service_modulus": 25000000000
+          }
+        ],
+        "steels": [
+          {
+            "id": "b",
+            "curve": {
+              "kind": "elastic_plastic",
+              "modulus": 200000000000,
+              "yield_stress": 420000000
+            },
+            "service_modulus": 200000000000
+          }
+        ],
+        "sections": [
+          {
+            "id": "bored",
+            "concrete": "c28",
+            "shape": {
+              "kind": "circle",
+              "diameter": 0.6
+            },
+            "bars": [
+              {
+                "steel": "b",
+                "area": 0.00031,
+                "layout": {
+                  "kind": "circle",
+                  "count": 8,
+                  "radius": 0.21
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.003,
+              "factors": [
+                [
+                  0,
+                  0.65
+                ]
+              ],
+              "compression_cap": 0.8
+            },
+            "shear": {
+              "plain": {
+                "y": 140000,
+                "z": 140000
+              }
+            }
+          },
+          {
+            "id": "cap",
+            "concrete": "c28",
+            "shape": {
+              "kind": "rectangle",
+              "width": 0.9,
+              "height": 1
+            },
+            "bars": [
+              {
+                "steel": "b",
+                "area": 0.00031,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.4,
+                      -0.36
+                    ],
+                    [
+                      -0.2,
+                      -0.36
+                    ],
+                    [
+                      0,
+                      -0.36
+                    ],
+                    [
+                      0.2,
+                      -0.36
+                    ],
+                    [
+                      0.4,
+                      -0.36
+                    ],
+                    [
+                      -0.33,
+                      0.36
+                    ],
+                    [
+                      0,
+                      0.36
+                    ],
+                    [
+                      0.33,
+                      0.36
+                    ]
+                  ]
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.003,
+              "factors": [
+                [
+                  0.002,
+                  0.65
+                ],
+                [
+                  0.005,
+                  0.9
+                ]
+              ]
+            },
+            "service": {},
+            "shear": {
+              "plain": {
+                "z": 600000
+              }
+            }
+          }
+        ]
+      }
     }
   }
 }

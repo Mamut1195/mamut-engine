@@ -863,6 +863,16 @@ class ConcreteDesign(unittest.TestCase):
         governing = right.piles[0].compression
         assert governing
         self.assertEqual(governing.source, "lateral")
+        concrete = left.concrete
+        assert concrete and concrete.piles[0].strength
+        self.assertEqual([p.pile for p in concrete.piles], ["1", "2", "3", "4"])
+        cut, section = concrete.cuts[0], left.sections[0]
+        assert section.bottom
+        self.assertAlmostEqual(cut.bending[0].moment, section.bottom.moment / 2.8, delta=1e-6)
+        self.assertEqual([(p.column, p.pile) for p in concrete.punching],
+                         [("column", None), (None, "1")])
+        self.assertAlmostEqual(concrete.ties[0].utilization, left.ties[0].force / 378e3)
+        self.assertEqual(concrete.unstable, [])
 
     def test_combined_foundations(self):
         """Una zapata con dos columnas y otras dos con viga de enlace, con espectro."""

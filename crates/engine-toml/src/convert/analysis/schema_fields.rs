@@ -810,6 +810,38 @@ const PILE_GROUP_BLOCK: &[Field] = &[
     may("settlement", Table(PILE_GROUP_BLOCK_SETTLEMENT)),
 ];
 
+const PILE_CONCRETE_PILES: &[Field] = &[
+    need("head", Text),
+    need("section", Text),
+];
+
+const PILE_CONCRETE_CUTS: &[Field] = &[
+    need("cut", Text),
+    need("section", Text),
+    may("shear_distance", Number),
+];
+
+const PILE_CONCRETE_PUNCHING: &[Field] = &[
+    may("column", Text),
+    may("pile", Text),
+    need("punching", Table(SLAB_PUNCHING)),
+];
+
+const PILE_CONCRETE_TIES: &[Field] = &[
+    need("area", Number),
+    need("strength", Number),
+];
+
+const PILE_CONCRETE: &[Field] = &[
+    need("strength", Texts),
+    may("service", Texts),
+    may("shear_tension", Flag),
+    may("piles", Tables(PILE_CONCRETE_PILES)),
+    may("cuts", Tables(PILE_CONCRETE_CUTS)),
+    may("punching", Tables(PILE_CONCRETE_PUNCHING)),
+    may("ties", Table(PILE_CONCRETE_TIES)),
+];
+
 const PILE_GROUP: &[Field] = &[
     need("id", Text),
     need("columns", Tables(PILE_GROUP_COLUMNS)),
@@ -818,6 +850,7 @@ const PILE_GROUP: &[Field] = &[
     may("cap", Table(PILE_GROUP_CAP)),
     may("struts", Table(PILE_GROUP_STRUTS)),
     may("block", Table(PILE_GROUP_BLOCK)),
+    may("concrete", Table(PILE_CONCRETE)),
 ];
 
 const PILE_GROUP_SUPPORT_COLUMNS: &[Field] = &[
@@ -832,11 +865,18 @@ const PILE_GROUP_SUPPORT: &[Field] = &[
     need("loads", Texts),
 ];
 
+const FOUNDATION_PILES_CONCRETE_DESIGN: &[Field] = &[
+    may("concretes", Tables(DESIGN_CONCRETE)),
+    may("steels", Tables(DESIGN_STEEL)),
+    may("sections", Tables(DESIGN_SECTION)),
+];
+
 const FOUNDATION_PILES: &[Field] = &[
     may("soils", Tables(PILE_SOIL)),
     may("piles", Tables(PILE)),
     need("groups", Tables(PILE_GROUP)),
     need("group_supports", Tables(PILE_GROUP_SUPPORT)),
+    may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
 ];
 
 pub(super) const FOUNDATIONS: &[Field] = &[
@@ -971,18 +1011,12 @@ const RETAINING_CASE: &[Field] = &[
     need("factors", Table(RETAINING_CASE_FACTORS)),
 ];
 
-const RETAINING_WALLS_CONCRETE_DESIGN: &[Field] = &[
-    may("concretes", Tables(DESIGN_CONCRETE)),
-    may("steels", Tables(DESIGN_STEEL)),
-    may("sections", Tables(DESIGN_SECTION)),
-];
-
 pub(super) const RETAINING_WALLS: &[Field] = &[
     need("walls", Tables(RETAINING_WALL)),
     need("cases", Tables(RETAINING_CASE)),
     may("soils", Tables(FOUNDATION_SOIL)),
     may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),
-    may("concrete_design", Table(RETAINING_WALLS_CONCRETE_DESIGN)),
+    may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
 ];
 
 const CONNECTION_GRID: &[Field] = &[
@@ -2017,7 +2051,7 @@ pub(super) const MASONRY_OPTIONS: &[Field] = &[
     may("panels", Tables(MASONRY_PANEL)),
     may("slender_walls", Tables(MASONRY_SLENDER_WALL)),
     may("facades", Tables(MASONRY_FACADE)),
-    may("concrete_design", Table(RETAINING_WALLS_CONCRETE_DESIGN)),
+    may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
 ];
 
 const STEEL_PLATE: &[Field] = &[
@@ -2594,6 +2628,7 @@ pub(super) const PILES: &[Field] = &[
     may("piles", Tables(PILE)),
     may("groups", Tables(PILE_GROUP)),
     may("group_loads", Tables(PILE_GROUP_LOAD)),
+    may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
 ];
 
 const RAYLEIGH: &[Field] = &[

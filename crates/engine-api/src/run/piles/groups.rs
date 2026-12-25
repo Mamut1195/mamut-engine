@@ -1,9 +1,10 @@
 //! Groups of `piles`: the forces of each load in every pile, and the worst of them.
+use super::concrete::{self, Held};
 use super::{held, used};
 use crate::concrete_sections::within;
 use crate::input::Object;
 use crate::piles::{BlockInput, Group, GroupLoad, Model, Options};
-use crate::run::concrete_members::Worst;
+use crate::run::concrete_members::{Unchecked, Worst};
 use crate::run::Failure;
 use crate::CancelToken;
 use engine_core::math;
@@ -16,11 +17,11 @@ const TOLERANCE: f64 = 1e-6;
 const MOST_ROUNDS: usize = 500;
 
 /// A group in equilibrium under one load.
-struct State<'a> {
-    load: &'a GroupLoad,
+pub(super) struct State<'a> {
+    pub load: &'a GroupLoad,
     /// Pushing down on the piles, N.
     vertical: f64,
-    found: Equilibrium,
+    pub found: Equilibrium,
 }
 
 /// Largest values of a pile, each with its load.
@@ -39,6 +40,7 @@ pub(super) fn execute(
     group: &Group,
     cases: &[&[Object<GroupLoad>]],
     cancel: &CancelToken,
+    unchecked: &mut Vec<Unchecked>,
 ) -> Result<Value, Failure> {
     let place = within(format!("In group {}", group.id));
     let grounds = group.grounds(options).map_err(&place)?;
@@ -105,6 +107,25 @@ pub(super) fn execute(
     }
     if group.struts.is_some() {
         struts(&mut record, group, &states).map_err(&place)?;
+    }
+    if let Some(Object(asked)) = &group.concrete {
+        let spectra = cases.iter().filter(|case| case.len() > 1);
+        let spectra: Vec<_> = spectra.map(|case| case[0].0.id.as_str()).collect();
+        let held = Held {
+            options,
+            group,
+            models: &own,
+            states: &states,
+            spectra: &spectra,
+            cancel,
+        };
+        record["concrete"] =
+            concrete::execute(&held, asked, unchecked).map_err(|mut failure| {
+                for d in &mut failure.1 {
+                    d.cause = format!("In group {}, concrete: {}", group.id, d.cause);
+                }
+                failure
+            })?;
     }
     if let Some(Object(asked)) = &group.block {
         record["block"] = block(options, group, asked, &models, &states).map_err(&place)?;

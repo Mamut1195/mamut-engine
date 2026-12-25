@@ -11,7 +11,7 @@ from .types import (
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
-    ResultCap_force, ResultCap_punching_force, ResultPile, ResultPile_group, ResultPile_use,
+    ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultGround, ResultGround_pressure,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
@@ -27,7 +27,8 @@ from .units import Quantity, Units
 _D = TypeVar("_D")
 _B = TypeVar("_B", ResultMember, ResultStrip)
 _P = TypeVar("_P", ResultPile, ResultPile_group)
-_C = TypeVar("_C", ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strip,
+_S = TypeVar("_S", ResultRetaining_part, ResultCap_cut)
+_C = TypeVar("_C", ResultPile_concrete, ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strip,
              ResultConcrete_wall)
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 _MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
@@ -2355,20 +2356,10 @@ class RetainingService:
     source: str
 
 
-class RetainingPart(_View[ResultRetaining_part]):
-    """Sección del hormigón de un muro: cada valor, en el caso donde es peor."""
+class _PerMetre(_View[_S]):
+    """Sección por metro del hormigón de un muro o de un encepado."""
 
     __slots__ = ()
-
-    @property
-    def part(self) -> Literal["stem", "toe", "heel", "key"]:
-        return self.data["part"]
-
-    @property
-    def height(self) -> float | None:
-        """Altura sobre la base de una sección del alzado."""
-        found = self.data.get("height")
-        return None if found is None else self._value(found, "length")
 
     @property
     def section(self) -> str | None:
@@ -2427,6 +2418,22 @@ class RetainingPart(_View[ResultRetaining_part]):
         """Barras elegidas, si su sección tiene opciones."""
         found = self.data.get("chosen")
         return None if found is None else self._options(found)
+
+
+class RetainingPart(_PerMetre[ResultRetaining_part]):
+    """Sección del hormigón de un muro: cada valor, en el caso donde es peor."""
+
+    __slots__ = ()
+
+    @property
+    def part(self) -> Literal["stem", "toe", "heel", "key"]:
+        return self.data["part"]
+
+    @property
+    def height(self) -> float | None:
+        """Altura sobre la base de una sección del alzado."""
+        found = self.data.get("height")
+        return None if found is None else self._value(found, "length")
 
 
 class RetainingWall(_View[ResultRetaining_wall]):
@@ -4721,6 +4728,96 @@ class PileBlock:
     source: str | None = None
 
 
+class PileConcrete(_Checks[ResultPile_concrete]):
+    """Sección de hormigón comparada a lo largo de un pilote de un grupo. position va de 0 en la
+    cabeza a 1 en la punta."""
+
+    __slots__ = ()
+
+    @property
+    def pile(self) -> str:
+        return self.data["pile"]
+
+
+class CapCut(_PerMetre[ResultCap_cut]):
+    """Sección del encepado comparada por metro: cada valor, en la carga donde es peor."""
+
+    __slots__ = ()
+
+    @property
+    def cut(self) -> str:
+        """Una de las sections del encepado."""
+        return self.data["cut"]
+
+
+@dataclass(frozen=True)
+class CapPerimeter:
+    """Cortante alrededor de un pilar (column) o de un pilote (pile), en la carga que más carga el
+    perímetro.
+
+    shear: positivo hacia arriba, sin lo que toman dentro los pilotes y el peso. moments: en X e Y
+    en el centro. point: dónde está la mayor tensión desde el centro."""
+
+    distance: float
+    length: float
+    source: str
+    shear: float
+    moments: tuple[float, float]
+    stress: float
+    point: tuple[float, float]
+    resisted: float
+    utilization: float
+    column: str | None = None
+    pile: str | None = None
+
+
+@dataclass(frozen=True)
+class CapTieUse:
+    """Mayor tracción entre dos pilotes frente a sus barras."""
+
+    piles: tuple[str, str]
+    demand: float
+    resisted: float
+    utilization: float
+    source: str
+
+
+class GroupConcrete(_View[ResultGroup_concrete]):
+    """Hormigón de un grupo de pilotes. Hasta 1 de utilization, resiste."""
+
+    __slots__ = ()
+
+    @property
+    def piles(self) -> list[PileConcrete]:
+        return [PileConcrete(p, self._scale) for p in self.data.get("piles", [])]
+
+    @property
+    def cuts(self) -> list[CapCut]:
+        return [CapCut(c, self._scale) for c in self.data.get("cuts", [])]
+
+    @property
+    def punching(self) -> list[CapPerimeter]:
+        return [CapPerimeter(
+            self._value(p["distance"], "length"), self._value(p["length"], "length"), p["from"],
+            self._value(p["shear"], "force"),
+            (self._value(p["moments"][0], "moment"), self._value(p["moments"][1], "moment")),
+            self._value(p["stress"], "stress"),
+            (self._value(p["point"][0], "length"), self._value(p["point"][1], "length")),
+            self._value(p["resisted"], "stress"), p["utilization"], p.get("column"),
+            p.get("pile")) for p in self.data.get("punching", [])]
+
+    @property
+    def ties(self) -> list[CapTieUse]:
+        return [CapTieUse((t["piles"][0], t["piles"][1]), self._value(t["demand"], "force"),
+                          self._value(t["resisted"], "force"), t["utilization"], t["from"])
+                for t in self.data.get("ties", [])]
+
+    @property
+    def unstable(self) -> list[str]:
+        """Cargas que nada sujeta, que no se comparan."""
+        return self.data.get("unstable", [])
+
+
 class PileGroup(_Piles[ResultPile_group]):
     """Grupo de piles: cada carga, y los mayores esfuerzos entre las que están en equilibrio."""
 
@@ -4806,6 +4903,12 @@ class PileGroup(_Piles[ResultPile_group]):
     def struts_failures(self) -> dict[str, str]:
         """Cargas que las bielas desde el pilar no pueden llevar, y por qué."""
         return {f["from"]: f["failure"] for f in self.data.get("struts_failures", [])}
+
+    @property
+    def concrete(self) -> GroupConcrete | None:
+        """Hormigón de los pilotes y del encepado; None si no se pidió."""
+        found = self.data.get("concrete")
+        return None if found is None else GroupConcrete(found, self._scale)
 
     @property
     def block(self) -> PileBlock | None:

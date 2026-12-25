@@ -4,6 +4,7 @@
 //! [`single`] one pile, and [`group`] the cap. [`crate::run`] finds the results. The method needs
 //! no structure. The loads of a group are apart from it, in `group_loads`; as `piles` of
 //! [`crate::foundations`], the reactions of the structure take their place, by [`supports`].
+mod concrete;
 mod group;
 mod single;
 mod soil;
@@ -11,10 +12,12 @@ mod supports;
 
 use crate::analysis_input::Analysis;
 use crate::concrete_sections::{unique, within};
+use crate::extensions::optional;
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
 use serde::Deserialize;
 
+pub(crate) use concrete::Concrete;
 pub(crate) use group::{BlockInput, Group, GroupLoad, Model};
 pub(crate) use single::{Pile, PileLoad};
 pub(crate) use soil::{Estimate, Soil};
@@ -29,6 +32,9 @@ pub(crate) struct Options {
     pub piles: Vec<Object<Pile>>,
     #[serde(default)]
     pub groups: Vec<Object<Group>>,
+    /// Materials and sections for the `concrete` of the groups.
+    #[serde(default, deserialize_with = "optional")]
+    pub concrete_design: Option<Object<crate::concrete_sections::Options>>,
     /// Only in the method.
     #[serde(default)]
     pub group_loads: Vec<Object<GroupLoads>>,
@@ -132,6 +138,10 @@ impl Options {
             "loads of group",
             self.group_loads.iter().map(|l| &l.0.group),
         )?;
+        if let Some(Object(design)) = &self.concrete_design {
+            crate::retaining_walls::check_design(design)
+                .map_err(within("concrete_design".into()))?;
+        }
         for Object(soil) in &self.soils {
             soil.check().map_err(within(format!("soil {}", soil.id)))?;
         }

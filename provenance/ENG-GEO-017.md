@@ -157,17 +157,36 @@ Espectro: las seis reacciones de una columna están en una caja `[mín, máx]⁶
 
 Pruebas en `tests/pile_foundations.rs`, a mano y con tolerancia de 1e-7: `V/4 ± M/(4·x)` con el momento llevado al pie del encepado y dos direcciones `along`; dos columnas sobre cuatro pilotes; con espectro, `V/4 + M_y/4 + M_x/3.2` con los extremos de cada reacción, y los errores de despegue y de bielas.
 
-## 11. Límites
+## 11. Hormigón del grupo
+
+`concrete` compara las fuerzas de un grupo con secciones de `concrete_design`. No hay comprobaciones nuevas: el pilote usa las de las barras, la sección del encepado las de los muros, y el punzonamiento las de las zapatas.
+
+- Signos. En la sección una tracción es positiva, `y` es la dirección del plano 1 del pilote y `z` la del plano 2. Con el momento positivo del pilote, el de una fuerza lateral positiva sobre la cabeza, `Mz = −M₁` y `My = M₂`.
+- Axil bajo la cabeza. El fuste lo toma poco a poco, así que está entre el de la cabeza y cero. El conjunto de fuerzas que resiste una sección es convexo: si resiste en los dos extremos con un momento, resiste entre ellos.
+- El momento de una sección del encepado se reparte en todo su ancho. Es la media, no el pico junto al pilar.
+- El perímetro descuenta lo que los pilotes y el peso toman dentro. Uno que rodea todo el encepado no existe y se omite.
+
+Espectro. Los vértices del apartado 10 bastan si lo que se compara es convexo en las reacciones.
+
+- La utilización de una sección es la escala a la que la fuerza sale de un cuerpo convexo que contiene el origen: es convexa. Con `factors` que cambian con la deformación el cuerpo puede no serlo: error.
+- Con `shear_tension`, la tracción `c·|V|` se suma al axil. En un punto interior, `|V|` no pasa de la media de los vértices, así que el punto cae entre los vértices con su tracción y los vértices sin ella. Se comparan los dos juegos, en el pilote y en el encepado.
+- La tensión de un perímetro en cada punto es lineal, y su valor absoluto, convexo.
+- `service` y las bielas piden fuerzas que actúan a la vez: error.
+
+Pruebas, a mano: bloque rectangular y barras en una sección del encepado, `V/(u·d)` en dos perímetros, tirante, pilote a tracción pura `N/(A·fy)`, cortante de dos direcciones, y con espectro la suma de los dos cortantes extremos.
+
+## 12. Límites
 
 - α, β, K, Nq, Cs y los factores de grupo los da quien llama. Los gráficos de α, los de Ks y el método de Nordlund no se programan: son figuras leídas a ojo.
 - El pilote lateral es elástico; no hay sección que se agriete ni rótulas. La compresión es constante a lo largo del pilote.
 - Las curvas p-y, t-z y q-z no tienen memoria: ni ciclos ni descarga.
 - El encepado es rígido. Los pilotes no interactúan salvo por los factores de quien llama.
 - `Separates` puede no hallar un equilibrio que existe; da error, nunca un resultado falso. `Tension::Stiffness` no tiene ese problema.
-- Las bielas son para una sola columna, sin pilotes a tracción y solo con cargas verticales. No se comprueban nudos, armaduras ni anclajes.
+- Las bielas son para una sola columna, sin pilotes a tracción y solo con cargas verticales.
 - `inside` admite solo perímetros convexos.
 - Torres: no hay interacción entre conos vecinos, succión ni carga inclinada. Los métodos de Meyerhof y Adams y de EPRI no están porque no se pudieron leer.
-- `piles` no compara el hormigón del pilote ni del encepado: da las fuerzas.
+- El hormigón del pilote no cuenta la esbeltez del tramo fuera del terreno. Con rigideces en números solo se compara la cabeza, porque no se conoce el momento más abajo.
+- No se comprueban las bielas, los nudos ni el anclaje de los tirantes: `concrete.ties` compara solo la tracción de sus barras.
 - Bajo una estructura, el grupo no cambia la rigidez de los apoyos del modelo: si importa, hay que darla en el modelo.
 - En `piles` la sección del pilote es una sola, `beta` y `alpha` no eligen su coeficiente, y el efecto de un pilote inclinado en sus curvas p-y no se cuenta.
 - La capacidad del bloque es solo de arcilla y a compresión; el bloque a tracción está en `uplift`, solo en Rust.

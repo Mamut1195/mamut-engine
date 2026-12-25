@@ -192,6 +192,51 @@ fn a_spectrum_takes_every_combination_or_is_an_error() {
     );
 }
 
+/// The extremes are enough only when the forces that a section resists make a convex body.
+#[test]
+fn a_spectrum_on_the_concrete_of_a_pile() {
+    let concrete = |factors: Value| {
+        let mut piles = group();
+        piles["group_supports"][0]["loads"] = json!(["E"]);
+        piles["concrete_design"] = json!({
+            "concretes": [{"id": "c", "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.85}}],
+            "steels": [{"id": "s", "curve": {"kind": "elastic_plastic", "modulus": 200e9,
+                "yield_stress": 420e6}}],
+            "sections": [{"id": "pile", "concrete": "c",
+                "shape": {"kind": "rectangle", "width": 0.4, "height": 0.4},
+                "bars": [{"steel": "s", "area": 3e-4, "layout": {"kind": "points",
+                    "points": [[-0.14, -0.14], [0.14, -0.14], [0.14, 0.14], [-0.14, 0.14]]}}],
+                "strength": {"crushing": 0.003, "factors": factors},
+                "shear": {"plain": {"y": 50e3, "z": 40e3}}}]});
+        piles["groups"][0]["concrete"] = json!({"strength": ["E"],
+            "piles": [{"head": "h", "section": "pile"}]});
+        piles
+    };
+    let results = shaken(concrete(json!([[0, 0.65]])), 2e4).unwrap();
+    let base = &results.seismic_combinations[0].maximum;
+    let push = base.node(1).unwrap().reactions;
+    let found = &results.pile_groups[0];
+    let pile = &found.concrete.as_ref().unwrap().piles[0];
+    let share = (push[0].abs() / 50e3 + push[1].abs() / 40e3) / 4.0;
+    near(pile.plain.as_ref().unwrap().utilization, share);
+    assert!(pile.strength.as_ref().unwrap().utilization > 0.0);
+    let error = shaken(concrete(json!([[0.002, 0.65], [0.005, 0.9]])), 2e4).unwrap_err();
+    assert!(
+        error.contains("`factors` of section pile change"),
+        "{error}"
+    );
+    let mut service = concrete(json!([]));
+    service["groups"][0]["concrete"]["service"] = json!(["E"]);
+    service["concrete_design"]["concretes"][0]["service_modulus"] = json!(25e9);
+    service["concrete_design"]["steels"][0]["service_modulus"] = json!(200e9);
+    service["concrete_design"]["sections"][0]["service"] = json!({});
+    let error = shaken(service, 2e4).unwrap_err();
+    assert!(
+        error.contains("`service` needs forces that act together"),
+        "{error}"
+    );
+}
+
 #[test]
 fn wrong_groups_say_what_is_wrong() {
     for (path, value, words) in [

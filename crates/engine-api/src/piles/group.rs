@@ -34,6 +34,8 @@ pub(crate) struct Group {
     pub struts: Option<Object<Struts>>,
     #[serde(default, deserialize_with = "optional")]
     pub block: Option<Object<BlockInput>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub concrete: Option<Object<super::Concrete>>,
 }
 
 /// Where the loads act.
@@ -52,11 +54,11 @@ pub(crate) struct Column {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Shape {
     #[serde(default, deserialize_with = "optional")]
-    diameter: Option<f64>,
+    pub diameter: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
-    size: Option<[f64; 2]>,
+    pub size: Option<[f64; 2]>,
     #[serde(default)]
-    angle: f64,
+    pub angle: f64,
 }
 
 /// Head that several piles share: stiffness, from numbers or from one of `piles`, and strength.
@@ -130,7 +132,7 @@ pub(crate) struct Member {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CapInput {
-    outline: Vec<Point>,
+    pub outline: Vec<Point>,
     /// Of the cap and of the ground on it, Pa.
     #[serde(default)]
     weight: f64,
@@ -270,7 +272,7 @@ struct ColumnForce {
 }
 
 impl Shape {
-    fn build(&self) -> EResult<cap::Shape> {
+    pub fn build(&self) -> EResult<cap::Shape> {
         let shape = match (self.diameter, self.size) {
             (Some(diameter), None) => cap::Shape::Circle { diameter },
             (None, Some(size)) => cap::Shape::Rectangle {
@@ -512,12 +514,19 @@ impl Model<'_> {
         Ok([state(0)?, state(1)?])
     }
 
-    /// Largest moment along the pile with both planes together; `None` without curves.
-    pub fn deepest(&self, at: &PileForces) -> EResult<Deepest> {
+    /// The pile bent in both planes; `None` without curves.
+    pub fn bent(&self, at: &PileForces) -> EResult<Option<[bending::Bending; 2]>> {
         if matches!(self.lateral, Lateral::Numbers(_)) || at.separated {
             return Ok(None);
         }
-        let [(first, _), (second, _)] = self.states(Some(at))?;
+        Ok(Some(self.states(Some(at))?.map(|(state, _)| state)))
+    }
+
+    /// Largest moment along the pile with both planes together; `None` without curves.
+    pub fn deepest(&self, at: &PileForces) -> EResult<Deepest> {
+        let Some([first, second]) = self.bent(at)? else {
+            return Ok(None);
+        };
         let mut largest = (0.0, 0.0);
         for (a, b) in first.stations.iter().zip(&second.stations) {
             let moment = math::hypot(a.moment, b.moment);
@@ -639,22 +648,31 @@ impl Group {
         bare.with_loads(load.weight_factor * weight, &loads)
     }
 
-    /// Control perimeter, and the point about which its moments go.
-    pub fn perimeter(&self, asked: &Punching) -> EResult<(Vec<Point>, [f64; 3])> {
-        let (at, shape) = match (&asked.column, &asked.pile) {
+    /// Place and shape of what a perimeter goes around.
+    pub fn surrounded(
+        &self,
+        column: Option<&str>,
+        pile: Option<&str>,
+    ) -> EResult<([f64; 3], Option<&Object<Shape>>)> {
+        Ok(match (column, pile) {
             (Some(id), None) => {
                 let column = &self.columns[self.column(Some(id))?].0;
                 (column.at, column.shape.as_ref())
             }
             (None, Some(id)) => {
-                let found = self.piles.iter().find(|p| p.0.id == *id);
+                let found = self.piles.iter().find(|p| p.0.id == id);
                 let found =
                     found.ok_or_else(|| missing(format!("pile {id} is not in the group.")))?;
                 let head = &self.heads[self.head(&found.0)?].0;
                 (found.0.at, head.shape.as_ref())
             }
             _ => return Err(invalid("it goes around a `column` or a `pile`.")),
-        };
+        })
+    }
+
+    /// Control perimeter, and the point about which its moments go.
+    pub fn perimeter(&self, asked: &Punching) -> EResult<(Vec<Point>, [f64; 3])> {
+        let (at, shape) = self.surrounded(asked.column.as_deref(), asked.pile.as_deref())?;
         let outline = match (&asked.perimeter, asked.distance) {
             (Some(points), None) => points.clone(),
             (None, Some(distance)) => self.shape(shape, "a `distance`")?.outline(
@@ -708,6 +726,12 @@ impl Group {
             }
             let equal = vec![1.0; self.piles.len()];
             self.struts(struts, &equal).map_err(place)?;
+        }
+        if let Some(Object(concrete)) = &self.concrete {
+            let names: Vec<_> = loads.iter().map(|l| l.0.id.as_str()).collect();
+            concrete
+                .check(options, self, &names)
+                .map_err(within("concrete".into()))?;
         }
         if let Some(Object(block)) = &self.block {
             let place = within("block".into());

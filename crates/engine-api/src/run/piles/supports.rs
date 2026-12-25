@@ -5,6 +5,7 @@ use crate::foundations;
 use crate::input::Object;
 use crate::piles::{turned, GroupLoad, GroupSupport, Options};
 use crate::run::concrete_members::forces::{number, results};
+use crate::run::concrete_members::warn;
 use crate::run::Failure;
 use crate::CancelToken;
 use engine_core::EngineError;
@@ -21,6 +22,7 @@ pub(in crate::run) fn execute(
     document: &mut Value,
 ) -> Result<(), Failure> {
     let mut found = Vec::with_capacity(options.groups.len());
+    let mut unchecked = Vec::new();
     for Object(group) in &options.groups {
         cancel.check()?;
         let support = options.support(&group.id)?;
@@ -30,10 +32,17 @@ pub(in crate::run) fn execute(
             cases.push(loads(document, support, from, weight)?);
         }
         let cases: Vec<_> = cases.iter().map(Vec::as_slice).collect();
-        found.push(groups::execute(options, group, &cases, cancel)?);
+        found.push(groups::execute(
+            options,
+            group,
+            &cases,
+            cancel,
+            &mut unchecked,
+        )?);
     }
     super::singles(options, cancel, document)?;
     document["pile_groups"] = json!(found);
+    warn(document, &unchecked);
     Ok(())
 }
 

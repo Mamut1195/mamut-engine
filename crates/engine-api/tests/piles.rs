@@ -440,3 +440,128 @@ fn units_of_the_facade() {
         &plain["piles"][0]["compression"]["resisted"],
     );
 }
+
+/// Block of 20 MPa and bars of 420 MPa: a pile of 0.4 m with 4 bars of 300 mm², and a metre of
+/// cap of 0.8 m with 2000 mm² at 0.72 m from the top.
+fn materials() -> Value {
+    let strength = json!({"crushing": 0.003});
+    json!({
+        "concretes": [{"id": "c", "service_modulus": 25e9,
+            "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.85}}],
+        "steels": [{"id": "s", "service_modulus": 200e9,
+            "curve": {"kind": "elastic_plastic", "modulus": 200e9, "yield_stress": 420e6}}],
+        "sections": [
+            {"id": "pile", "concrete": "c", "shape": {"kind": "rectangle", "width": 0.4, "height": 0.4},
+                "bars": [{"steel": "s", "area": 3e-4, "layout": {"kind": "points",
+                    "points": [[-0.14, -0.14], [0.14, -0.14], [0.14, 0.14], [-0.14, 0.14]]}}],
+                "strength": strength, "shear": {"plain": {"y": 50e3, "z": 50e3}}},
+            {"id": "cap", "concrete": "c", "shape": {"kind": "rectangle", "width": 0.8, "height": 1},
+                "bars": [{"steel": "s", "area": 5e-4, "layout": {"kind": "points",
+                    "points": [[-0.36, -0.32], [-0.12, -0.32], [0.12, -0.32], [0.36, -0.32]]}}],
+                "strength": strength, "service": {}, "shear": {"plain": {"z": 500e3}}}]
+    })
+}
+
+#[test]
+fn the_concrete_of_a_group_against_its_loads() {
+    let mut options = group();
+    options["concrete_design"] = materials();
+    let g = &mut options["groups"][0];
+    g["heads"][0]["tension"] = json!("same");
+    let around = |what: &str, id: &str| {
+        json!({what: id, "punching": {"corners": "square", "moment_shares": [0, 0],
+            "perimeters": [{"distance": 0.35, "depth": 0.7, "strength": 1e6}]}})
+    };
+    g["concrete"] = json!({"strength": ["even", "wind", "over"], "service": ["even"],
+        "cuts": [{"cut": "x", "section": "cap", "shear_distance": 0.3}],
+        "punching": [around("column", "C"), around("pile", "1")],
+        "ties": {"area": 0.002, "strength": 420e6}});
+    // The section of a pile has nothing for service.
+    let error = outcome(
+        &document(&{
+            let mut wrong = options.clone();
+            wrong["groups"][0]["concrete"]["piles"] = json!([{"head": "h", "section": "pile"}]);
+            wrong
+        }),
+        Status::Invalid,
+    );
+    let text = "group G: concrete: section of head h: section pile has nothing for `service`";
+    assert!(error.to_string().contains(text), "{error}");
+
+    options["groups"][0]["concrete"]["strength"] = json!(["even"]);
+    let result = found(&options)["pile_groups"][0]["concrete"].take();
+    let cut = &result["cuts"][0];
+    let moment = 2.0 * 500e3 * 0.75 / 2.6;
+    let bending = &cut["bending"][0];
+    assert_eq!(bending["face"], "bottom");
+    close(&bending["moment"], moment);
+    let steel = 0.002 * 420e6;
+    let resisted = steel * (0.72 - steel / 20e6 / 2.0);
+    near(&bending["resisted"], resisted, 1e-6);
+    near(&bending["utilization"], moment / resisted, 1e-6);
+    close(&cut["shear"]["utilization"], 1000e3 / 2.6 / 500e3);
+    assert!(cut["steel_stress"]["stress"].as_f64().unwrap() > moment / (0.002 * 0.72));
+
+    let [column, pile] = [0, 1].map(|i| &result["punching"][i]);
+    close(&column["length"], 4.8);
+    close(&column["shear"], -2000e3);
+    close(&column["utilization"], 2000e3 / (4.8 * 0.7) / 1e6);
+    assert_eq!(pile["pile"], "1");
+    close(&pile["shear"], 500e3);
+    let tie = &result["ties"][0];
+    close(&tie["demand"], 625e3);
+    close(&tie["utilization"], 625e3 / 840e3);
+
+    let mut piles = |load: &str| {
+        options["groups"][0]["concrete"] = json!({"strength": [load],
+            "piles": [{"head": "h", "section": "pile"}]});
+        found(&options)["pile_groups"][0]["concrete"]["piles"].take()
+    };
+    // V/4 ± M/4 leaves two piles pulling 75 kN, and the bars take them.
+    let over = piles("over");
+    for i in [0, 3] {
+        close(&over[i]["strength"]["force"][0], 75e3);
+        near(
+            &over[i]["strength"]["utilization"],
+            75e3 / (1.2e-3 * 420e6),
+            1e-6,
+        );
+    }
+    // 10 kN and 7.5 kN.
+    close(&piles("wind")[0]["plain"]["utilization"], 17.5 / 50.0);
+}
+
+/// With the curves of a pile, the section is compared at the largest moment along it.
+#[test]
+fn the_concrete_is_compared_along_the_pile() {
+    let mut options = fixture()["analyses"][0]["options"].take();
+    options["concrete_design"] = materials();
+    let head = options["groups"][0]["heads"][0]["id"].clone();
+    options["groups"][0]["concrete"] = json!({"strength": ["wind-x"],
+        "piles": [{"head": head, "section": "pile"}]});
+    let input = document(&options);
+    let result = outcome(&input, Status::Ok)["pile_groups"][0].take();
+    let value = |v: &Value| v.as_f64().unwrap();
+    let (mut deep, state) = (0, &result["loads"][1]);
+    for (i, pile) in result["concrete"]["piles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let worst = &pile["strength"];
+        let [n, my, mz] = [0, 1, 2].map(|k| value(&worst["force"][k]));
+        // Below the head, with the axial force of the head or without it.
+        let axial = value(&state["piles"][i]["axial"]);
+        assert!(
+            n == 0.0 || (n + axial).abs() < 1e-6 * axial.abs(),
+            "{n} {axial}"
+        );
+        let moment = math::hypot(my, mz);
+        assert!(
+            moment > 0.0 && moment <= value(&result["piles"][i]["moment"]["demand"]) * 1.000001
+        );
+        deep += usize::from(value(&worst["position"]) > 0.0);
+    }
+    assert!(deep > 0);
+}

@@ -640,6 +640,13 @@ impl Input {
         Ok([p.iy, p.iz])
     }
 
+    /// Whether what reduces its strength is the same for any strain, so that the forces that it
+    /// resists make a convex body.
+    pub fn is_convex(&self) -> bool {
+        let factors = self.strength.as_ref().map_or(&[][..], |s| &s.0.factors);
+        factors.windows(2).all(|pair| pair[0].1 == pair[1].1)
+    }
+
     /// How many options each group of bars has; one that is fixed has one.
     pub fn bar_options(&self) -> Vec<usize> {
         let count = |b: &Object<Bars>| b.0.options.len().max(1);
