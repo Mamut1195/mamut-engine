@@ -16,6 +16,7 @@ from .types import (
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
+    ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
 )
 from .units import Quantity, Units
 
@@ -790,6 +791,13 @@ class NodeHistory(_View[ResultNode_history]):
         """Aceleraciones absolutas (longitud/s², rad/s²)."""
         return [_values(self._scale, row, _ACCELERATION) for row in self.data["accelerations"]]
 
+    @property
+    def velocities(self) -> list[tuple[float, ...]]:
+        """Velocidades relativas al suelo (longitud/s, rad/s).
+
+        Vacía si el análisis solo tiene acelerogramas."""
+        return [_values(self._scale, row, _MOTION) for row in self.data.get("velocities", [])]
+
 
 class MemberHistory(_View[ResultMember_history]):
     """Fuerzas de extremo de una barra o un resorte en cada paso, en sus ejes locales."""
@@ -835,10 +843,33 @@ class TimeHistory(_View[ResultTime_history_result]):
 
     @property
     def peaks(self) -> list[ResultHistory_peak]:
-        """Por acelerograma, instante (s) de su mayor cortante basal, sin static_loads.
+        """Por acelerograma, instante (s) de su mayor cortante basal, sin static_loads. Con
+        fuerzas o un estado inicial, también el de la mayor fuerza según cada eje global.
 
         case da el nombre del caso con todos los valores de ese instante."""
         return self.data["peaks"]
+
+    @property
+    def damping_ratios(self) -> list[float]:
+        """Amortiguamiento de cada modo; vacía si solo hay acelerogramas."""
+        return self.data.get("damping_ratios", [])
+
+    @property
+    def initial_energy(self) -> list[float | None] | None:
+        """Partes de la energía inicial, de deformación y cinética, que dan los modos."""
+        return self.data.get("initial_energy")
+
+    @property
+    def energy(self) -> list[tuple[float, ...]]:
+        """Energía cinética, de deformación, disipada y aportada en cada paso (fuerza por
+        longitud); solo en la integración directa."""
+        return [_values(self._scale, row, ("moment",) * 4) for row in self.data.get("energy", [])]
+
+    @property
+    def dampers(self) -> dict[str, list[float]]:
+        """Fuerza de cada amortiguador en cada paso, positiva en tracción."""
+        return {damper["id"]: [self._value(force, "force") for force in damper["forces"]]
+                for damper in self.data.get("dampers", [])}
 
     @property
     def nodes(self) -> list[NodeHistory]:
@@ -863,6 +894,124 @@ class TimeHistory(_View[ResultTime_history_result]):
             if member["id"] == id:
                 return MemberHistory(member, self._scale)
         raise KeyError(f"no hay historia de la barra {id!r}; pídala en members")
+
+
+@dataclass(frozen=True)
+class Waves:
+    """Amplitud y fase de varios valores, con una fila por frecuencia.
+
+    En el tiempo, cada valor es amplitude·cos(2π f t + phase)."""
+
+    amplitude: list[tuple[float, ...]]
+    phase: list[tuple[float, ...]]
+    """Ángulo por delante del coseno, rad."""
+
+
+def _waves(scale: Scale | None, rows: ResultWave_rows, quantities: Sequence[Quantity]) -> Waves:
+    return Waves([_values(scale, row, quantities) for row in rows["amplitude"]],
+                 [tuple(row) for row in rows["phase"]])
+
+
+class HarmonicNode(_View[ResultWave_node]):
+    """Vibración de un nudo: (Ux, Uy, Uz, Rx, Ry, Rz) en ejes globales."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    @property
+    def displacements(self) -> Waves:
+        """Relativos al suelo (longitud, rad)."""
+        return _waves(self._scale, self.data["displacements"], _MOTION)
+
+    @property
+    def accelerations(self) -> Waves:
+        """Absolutas (longitud/s², rad/s²)."""
+        return _waves(self._scale, self.data["accelerations"], _ACCELERATION)
+
+    @property
+    def reactions(self) -> Waves:
+        """Reacciones elásticas (fuerza, momento)."""
+        return _waves(self._scale, self.data["reactions"], _ACTION)
+
+
+class HarmonicMember(_View[ResultWave_member]):
+    """Vibración de una barra o un resorte, en sus ejes locales."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    @property
+    def end_forces(self) -> Waves:
+        """Fuerzas de extremo, en el orden de MemberResults.end_forces."""
+        rows = self.data["end_forces_local"]
+        count = len(rows["amplitude"][0])
+        quantities = () if self._scale is None else self._scale.end_forces(self.id, count)
+        return _waves(self._scale, rows, quantities)
+
+
+class Harmonic(_View[ResultHarmonic_result]):
+    """Vibración permanente en cada frecuencia, sin static_loads."""
+
+    __slots__ = ()
+
+    @property
+    def frequencies(self) -> list[float]:
+        """Frecuencias, Hz."""
+        return self.data["frequencies"]
+
+    @property
+    def natural_frequencies(self) -> list[float]:
+        """Frecuencias de los modos, Hz; vacía en la solución directa."""
+        return self.data["natural_frequencies"]
+
+    @property
+    def base_force(self) -> Waves:
+        """Fuerza elástica sobre el suelo, (X, Y, Z) globales; los amortiguadores que llegan
+        a él suman la suya."""
+        return _waves(self._scale, self.data["base_force"], ("force",) * 3)
+
+    @property
+    def peaks(self) -> list[ResultHarmonic_peak]:
+        """Frecuencia de la mayor fuerza sobre el suelo según cada eje global que la tiene.
+
+        case y opposite nombran los casos de los dos extremos de ese ciclo."""
+        return self.data["peaks"]
+
+    @property
+    def nodes(self) -> list[HarmonicNode]:
+        """Los nudos pedidos."""
+        return [HarmonicNode(node, self._scale) for node in self.data["nodes"]]
+
+    def node(self, id: int) -> HarmonicNode:
+        """Vibración de un nudo; KeyError si no se pidió."""
+        for node in self.data["nodes"]:
+            if node["id"] == id:
+                return HarmonicNode(node, self._scale)
+        raise KeyError(f"no hay respuesta del nudo {id!r}; pídala en nodes")
+
+    @property
+    def members(self) -> list[HarmonicMember]:
+        """Las barras y los resortes pedidos."""
+        return [HarmonicMember(member, self._scale) for member in self.data["members"]]
+
+    def member(self, id: int) -> HarmonicMember:
+        """Vibración de una barra o un resorte; KeyError si no se pidió."""
+        for member in self.data["members"]:
+            if member["id"] == id:
+                return HarmonicMember(member, self._scale)
+        raise KeyError(f"no hay respuesta de la barra {id!r}; pídala en members")
+
+    @property
+    def dampers(self) -> dict[str, tuple[list[float], list[float]]]:
+        """Amplitud y fase de la fuerza de cada amortiguador, positiva en tracción."""
+        return {damper["id"]: ([self._value(force, "force") for force in damper["amplitude"]],
+                               damper["phase"]) for damper in self.data["dampers"]}
 
 
 @dataclass(frozen=True)

@@ -111,13 +111,18 @@ impl Asked<'_> {
 }
 
 /// Why [`bends_once`] matters.
-pub(crate) const BENDS_TWICE: &str = "`slenderness` needs linearStatic, responseSpectrum, or timeHistory: the others already bend the member, and it would count twice.";
+pub(crate) const BENDS_TWICE: &str = "`slenderness` needs linearStatic, responseSpectrum, timeHistory, or harmonic: the others already bend the member, and it would count twice.";
 
 /// Whether the analysis leaves out the bending of a compressed member between its ends.
 pub(crate) fn bends_once(e: &Execution) -> bool {
     matches!(
         e.analyses.first(),
-        Some(Analysis::LinearStatic {} | Analysis::TimeHistory { .. } | Analysis::Spectrum { .. })
+        Some(
+            Analysis::LinearStatic {}
+                | Analysis::TimeHistory { .. }
+                | Analysis::Harmonic { .. }
+                | Analysis::Spectrum { .. }
+        )
     )
 }
 
@@ -163,7 +168,7 @@ pub(crate) fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
             Some(ids.collect())
         }
         Some(Analysis::Nonlinear { .. } | Analysis::Pushover { .. }) => None,
-        Some(Analysis::TimeHistory { .. }) => None,
+        Some(Analysis::TimeHistory { .. } | Analysis::Harmonic { .. }) => None,
         _ => {
             return Err(invalid(
                 "`concrete_design`, `steel_design`, and `foundations` need an analysis that gives forces.",

@@ -60,6 +60,7 @@ mod stories;
 mod strips;
 mod structure;
 mod tanks;
+mod vibration;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
     MAX_MEMBERS, MAX_NODES, MAX_RESULT_ROWS,
@@ -103,10 +104,11 @@ pub use results::{
 };
 pub use results::{
     BinStation, CaseValue, ConvectiveMass, DamAction, DamCombination, DamCrack, DamGoverning,
-    DamSection, DamStress, ElevatedMode, ElevatedMotion, ElevatedTank, GravityDam, HopperState,
-    HopperStation, ImpulsiveMass, LiquidMotion, LiquidPressure, Silo, SiloHopper, SiloPeak,
-    SiloState, TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak, TankStation,
-    TankWall, TankWallCase, TankWave,
+    DamSection, DamStress, DamperHistory, DamperWave, ElevatedMode, ElevatedMotion, ElevatedTank,
+    GravityDam, Harmonic, HarmonicMember, HarmonicNode, HarmonicPeak, HopperState, HopperStation,
+    ImpulsiveMass, LiquidMotion, LiquidPressure, Silo, SiloHopper, SiloPeak, SiloState, TankCells,
+    TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak, TankStation, TankWall,
+    TankWallCase, TankWave, Waves,
 };
 pub use run::{
     exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
@@ -117,8 +119,10 @@ pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
 pub use engine_loads::seismic::TorsionAmplification;
 pub use structure::{
-    Directions, FiberBar, FiberPatch, GroundMotion, MemberOptions, PushoverOptions, SeismicLoad,
-    SeismicShear, Spectrum, SpectrumCombination, SpectrumOptions, Strip, Structure,
+    Damper, DirectIntegration, Directions, Excitation, FiberBar, FiberPatch, GroundMotion,
+    HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion, LocalDamping, MemberOptions,
+    PartDamping, PushoverOptions, Rayleigh, SeismicLoad, SeismicShear, Spectrum,
+    SpectrumCombination, SpectrumOptions, StepRule, Strip, Structure, TimeForce,
     TimeHistoryOptions,
 };
 

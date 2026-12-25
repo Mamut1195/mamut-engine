@@ -2575,3 +2575,127 @@ pub(super) const PILES: &[Field] = &[
     may("groups", Tables(PILE_GROUP)),
     may("group_loads", Tables(PILE_GROUP_LOAD)),
 ];
+
+const RAYLEIGH: &[Field] = &[
+    may("mass", Number),
+    may("stiffness", Number),
+    may("frequencies", Numbers),
+    may("ratios", Numbers),
+];
+
+const GROUND_MOTION: &[Field] = &[
+    need("direction", Numbers),
+    need("accelerations", Numbers),
+];
+
+const TIME_FUNCTION: &[Field] = &[
+    need("id", Text),
+    need("points", Pairs),
+];
+
+const TIME_FORCE: &[Field] = &[
+    need("case", Text),
+    need("function", Text),
+    need("factor", Number),
+    may("delay", Number),
+];
+
+const NODE_VALUE: &[Field] = &[
+    need("node", Integer),
+    need("dof", Text),
+    need("value", Number),
+];
+
+const TERM: &[Field] = &[
+    need("case", Text),
+    need("factor", Number),
+];
+
+const INITIAL_MOTION: &[Field] = &[
+    may("displacements", Tables(NODE_VALUE)),
+    may("velocities", Tables(NODE_VALUE)),
+    may("released", Tables(TERM)),
+];
+
+const DAMPER: &[Field] = &[
+    need("id", Text),
+    need("node", Integer),
+    may("other_node", Integer),
+    need("direction", Numbers),
+    need("coefficient", Number),
+];
+
+const PART_DAMPING: &[Field] = &[
+    may("members", Integers),
+    may("shells", Integers),
+    may("stiffness", Number),
+    may("loss_factor", Number),
+];
+
+const TIME_HISTORY_DIRECT: &[Field] = &[
+    need("rule", Text),
+    may("alpha", Number),
+    may("beta", Number),
+    may("gamma", Number),
+    may("substeps", Integer),
+    may("dampers", Tables(DAMPER)),
+    may("part_damping", Tables(PART_DAMPING)),
+];
+
+const MASSSOURCE: &[Field] = &[
+    need("method", Text),
+    need("case", Text),
+    need("factor", Number),
+    need("direction", Numbers),
+    need("gravity", Number),
+    may("additional_cases", Tables(TERM)),
+];
+
+pub(super) const TIME_HISTORY_OPTIONS: &[Field] = &[
+    may("mode_count", Integer),
+    need("mass_kind", Text),
+    may("damping", Number),
+    may("mode_damping", Numbers),
+    may("rayleigh", Table(RAYLEIGH)),
+    need("time_step", Number),
+    may("steps", Integer),
+    may("motions", Tables(GROUND_MOTION)),
+    may("functions", Tables(TIME_FUNCTION)),
+    may("forces", Tables(TIME_FORCE)),
+    may("initial", Table(INITIAL_MOTION)),
+    may("direct", Table(TIME_HISTORY_DIRECT)),
+    need("history_nodes", Integers),
+    may("history_members", Integers),
+    may("static_loads", Tables(TERM)),
+    may("mass_source", Table(MASSSOURCE)),
+];
+
+const HARMONIC_LOAD: &[Field] = &[
+    may("case", Text),
+    may("direction", Numbers),
+    may("factor", Number),
+    may("factors", Numbers),
+    may("unbalance", Number),
+    may("phase", Number),
+];
+
+const HARMONIC_DIRECT: &[Field] = &[
+    may("dampers", Tables(DAMPER)),
+    may("part_damping", Tables(PART_DAMPING)),
+];
+
+pub(super) const HARMONIC_OPTIONS: &[Field] = &[
+    may("mode_count", Integer),
+    need("mass_kind", Text),
+    may("damping", Number),
+    may("mode_damping", Numbers),
+    may("rayleigh", Table(RAYLEIGH)),
+    may("loss_factor", Number),
+    need("frequencies", Numbers),
+    need("loads", Tables(HARMONIC_LOAD)),
+    may("direct", Table(HARMONIC_DIRECT)),
+    may("history_nodes", Integers),
+    may("history_members", Integers),
+    may("static_loads", Tables(TERM)),
+    may("mass_source", Table(MASSSOURCE)),
+];

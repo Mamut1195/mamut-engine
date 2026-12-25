@@ -33,6 +33,7 @@ mod steel_design;
 pub(crate) mod steel_members;
 pub(crate) mod tanks;
 mod temperature;
+pub(crate) mod vibration;
 use crate::analysis_input::Analysis;
 use crate::{input, ApiError, CancelToken, Diagnostic, Progress};
 use engine_analysis::{
@@ -234,6 +235,7 @@ pub fn run_parsed(
                 object.remove("seismic_loads");
                 object.remove("seismic_combinations");
                 object.remove("time_history");
+                object.remove("harmonic");
                 object.remove("pushover");
                 object.remove("concrete_sections");
                 object.remove("concrete_members");
@@ -1060,6 +1062,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::concrete_sections::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::vibration::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

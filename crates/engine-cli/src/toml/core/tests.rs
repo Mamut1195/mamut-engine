@@ -1286,6 +1286,8 @@ fn published_analysis_fixtures_keep_their_branch() {
         "sheet-walls.json",
         "site-response.json",
         "piles.json",
+        "time-forces.json",
+        "harmonic.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {

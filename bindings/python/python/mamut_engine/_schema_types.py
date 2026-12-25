@@ -388,6 +388,10 @@ class PilesAnalysis(TypedDict):
     method: Literal['piles']
     options: InputPiles
 
+class HarmonicAnalysis(TypedDict):
+    method: Literal['harmonic']
+    options: InputHarmonic_options
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -613,19 +617,31 @@ class InputGround_motion(TypedDict):
     accelerations: list[float]
 
 class InputTime_history_optionsRequired(TypedDict):
-    mode_count: int
     mass_kind: Literal['lumped', 'consistent']
-    damping: float
     time_step: float
-    motions: list[InputGround_motion]
     history_nodes: list[InputId]
 
 class InputTime_history_options(InputTime_history_optionsRequired, total=False):
-    """Linear response from rest to motions acting together. The first mode_count modes respond
-    dynamically with the same damping ratio, integrated in closed form; the rest respond
-    statically. time_step in s. history_nodes lists the nodes whose motion is written in each
-    step, and history_members the members and springs whose end forces are. static_loads are
-    cases, such as gravity, each one with its factor: their linear response adds to every instant."""
+    """Linear response to motions of the ground, forces, and an initial motion acting together; it
+    needs one of them. The first mode_count modes respond dynamically with one of damping, below 1
+    with motions alone, mode_damping, and rayleigh, integrated in closed form; the rest respond
+    statically. With direct, the whole matrices are integrated step by step instead, without
+    mode_count, damping, or mode_damping. time_step in s. steps is the number of instants with t =
+    0, that of the longest motion unless given; forces and an initial motion alone need it.
+    history_nodes lists the nodes whose motion is written in each step, and history_members the
+    members and springs whose end forces are. static_loads are cases, such as gravity, each one
+    with its factor: their linear response adds to every instant."""
+    mode_count: int
+    damping: float
+    # One ratio per requested mode.
+    mode_damping: list[float]
+    rayleigh: InputRayleigh
+    steps: int
+    motions: list[InputGround_motion]
+    functions: list[InputTime_function]
+    forces: list[InputTime_force]
+    initial: InputInitial_motion
+    direct: InputTime_history_direct
     history_members: list[InputId]
     static_loads: list[InputTerm]
     mass_source: InputMassSource
@@ -4465,6 +4481,123 @@ class InputPiles(TypedDict, total=False):
     groups: list[InputPile_group]
     group_loads: list[InputPile_group_load]
 
+class InputRayleigh(TypedDict, total=False):
+    """Damping proportional to mass, 1/s, and stiffness, s: either both factors, 0 for a missing one,
+    or the ratios at two frequencies, Hz. It is less between them and more outside."""
+    mass: float
+    stiffness: float
+    frequencies: list[float]
+    ratios: list[float]
+
+class InputDamperRequired(TypedDict):
+    id: str
+    node: InputId
+    direction: list[float]
+    coefficient: float
+
+class InputDamper(InputDamperRequired, total=False):
+    """Viscous damper from a node to another, or to the ground without other_node, along a global
+    direction: coefficient in N·s/m."""
+    other_node: InputId
+
+class InputPart_damping(TypedDict, total=False):
+    """Damping of the material of some members, springs, and shells: viscous, stiffness times their
+    stiffness matrix, s, or hysteretic, only in harmonic, loss_factor times it."""
+    members: list[InputId]
+    shells: list[InputId]
+    stiffness: float
+    loss_factor: float
+
+class InputTime_function(TypedDict):
+    """Straight lines between points [t, value], t in s and in order, and zero before the first and
+    after the last. Two points at one instant are a jump."""
+    id: str
+    points: list[list[float]]
+
+class InputTime_forceRequired(TypedDict):
+    case: str
+    function: str
+    factor: float
+
+class InputTime_force(InputTime_forceRequired, total=False):
+    """All the loads of a case times factor times a function of time that starts delay seconds later,
+    0 unless given."""
+    delay: float
+
+class InputNode_value(TypedDict):
+    node: InputId
+    dof: InputDof
+    value: float
+
+class InputInitial_motion(TypedDict, total=False):
+    """Motion at t = 0, zero where it is not given: displacements, m or rad, and velocities, m/s or
+    rad/s, of some nodes, and cases whose static deformation is let go at that instant. By modes,
+    initial_energy of the results is the part that the modes represent."""
+    displacements: list[InputNode_value]
+    velocities: list[InputNode_value]
+    released: list[InputTerm]
+
+class InputTime_history_directRequired(TypedDict):
+    rule: Literal['average_acceleration', 'newmark', 'hht_alpha']
+
+class InputTime_history_direct(InputTime_history_directRequired, total=False):
+    """Integration of the whole matrices, with every mode of the model and damping anywhere.
+    average_acceleration has no numerical damping, newmark needs beta and gamma, and hht_alpha
+    needs alpha, from -1/3 to 0, and damps what the step cannot follow. substeps, 1 unless given,
+    divides time_step; a mode needs about 20 of them in its period for 1 % of error in it."""
+    alpha: float
+    beta: float
+    gamma: float
+    substeps: int
+    dampers: list[InputDamper]
+    part_damping: list[InputPart_damping]
+
+class InputHarmonic_load(TypedDict, total=False):
+    """factor times cos(2π f t + phase), phase in rad and 0 unless given, times all the loads of a
+    case, or as an acceleration of the ground along direction, m/s². factors has one factor per
+    frequency instead. unbalance is the mass by eccentricity of a rotor, kg·m, on a case with a
+    unit force: its factor is unbalance (2π f)². A force that turns is two loads a quarter of a
+    cycle apart."""
+    case: str
+    direction: list[float]
+    factor: float
+    factors: list[float]
+    unbalance: float
+    phase: float
+
+class InputHarmonic_direct(TypedDict, total=False):
+    """Solution of the whole matrices at every frequency, with every mode of the model and damping
+    anywhere."""
+    dampers: list[InputDamper]
+    part_damping: list[InputPart_damping]
+
+class InputHarmonic_optionsRequired(TypedDict):
+    mass_kind: Literal['lumped', 'consistent']
+    frequencies: list[float]
+    loads: list[InputHarmonic_load]
+
+class InputHarmonic_options(InputHarmonic_optionsRequired, total=False):
+    """Experimental. Steady vibration under loads that follow a cosine, at each of frequencies, Hz.
+    By modes, the first mode_count respond with damping, mode_damping, rayleigh, or loss_factor,
+    and the rest statically; with direct, the whole matrices do, and mode_count, damping, and
+    mode_damping are left out. Near a resonance the frequencies must be closer than the damping
+    ratio times its frequency. history_nodes and history_members get their amplitude and phase at
+    each frequency. static_loads are cases, such as gravity, around which the structure vibrates."""
+    mode_count: int
+    # Ratio of every mode.
+    damping: float
+    # One ratio per requested mode.
+    mode_damping: list[float]
+    rayleigh: InputRayleigh
+    # Hysteretic damping of the whole structure, 0 unless given. At a resonance it is twice a
+    # damping ratio.
+    loss_factor: float
+    direct: InputHarmonic_direct
+    history_nodes: list[InputId]
+    history_members: list[InputId]
+    static_loads: list[InputTerm]
+    mass_source: InputMassSource
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -4480,15 +4613,15 @@ class ModelDocumentRequired(TypedDict):
 
 class ModelDocument(ModelDocumentRequired, total=False):
     """SI: m, kg, s, N, Pa, rad; moments N·m. D2 in XY, Z=0; D3 with Z up. run: linearStatic, pDelta,
-    pDeltaCombinations, modal, responseSpectrum, timeHistory, pushover, buckling.linear and
-    combinations. pDelta is Stable and enabled by default (ENG-BENCH-002 (PR #132),
+    pDeltaCombinations, modal, responseSpectrum, timeHistory, harmonic, pushover, buckling.linear
+    and combinations. pDelta is Stable and enabled by default (ENG-BENCH-002 (PR #132),
     provenance/ENG-BENCH-002.md). nonlinearStatic, soilProfile and consolidation1d are
     Experimental pending ENG-VAL-006 and require options.allow_experimental=true at the job root
     (Jonathan's decision via J0 2026-10-20). buckling.linear is Experimental while provenance/ENG-
     ANL-006.md stays unsigned and the Timoshenko-Gere page stays unknown; it requires the same
-    opt-in, and so do timeHistory, pDeltaCombinations concreteSections, which checks sections
-    without a structure, retainingWalls, which checks walls and their ground without one, and
-    masonry, which checks masonry without one, and tanks, silos, and gravityDams, also without
+    opt-in, and so do timeHistory, harmonic, pDeltaCombinations concreteSections, which checks
+    sections without a structure, retainingWalls, which checks walls and their ground without one,
+    and masonry, which checks masonry without one, and tanks, silos, and gravityDams, also without
     one, and connections, which checks pieces of steel connections without one, and cableNetwork
     and powerLines, which have their own nodes and towers, and steelMembers, which checks steel
     members under given forces; slopes, liquefaction, sheetWalls, and siteResponse are
@@ -4507,9 +4640,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -4925,23 +5058,30 @@ class ResultBuckling_result(TypedDict):
     rigid_mode_count: int
     modes: list[ResultBuckling_mode]
 
-class ResultNode_history(TypedDict):
-    """One row per step. Displacements relative to the ground, m and rad; absolute accelerations,
-    m/s² and rad/s²."""
+class ResultNode_historyRequired(TypedDict):
     id: ResultId
     displacements: list[ResultVector6]
     accelerations: list[ResultVector6]
+
+class ResultNode_history(ResultNode_historyRequired, total=False):
+    """One row per step. Displacements relative to the ground, m and rad; velocities relative to the
+    ground, m/s and rad/s, in an analysis with forces, an initial motion, or direct; absolute
+    accelerations, m/s² and rad/s²."""
+    velocities: list[ResultVector6]
 
 class ResultMember_history(TypedDict):
     """One row per step, as end_forces_local of a case. The values of a row act together."""
     id: ResultId
     end_forces_local: list[list[float]]
 
-class ResultHistory_peak(TypedDict):
-    """Instant of the greatest base shear along a motion, without static_loads, s. The case has every
-    response at that instant."""
+class ResultHistory_peakRequired(TypedDict):
     case: str
     time: float
+
+class ResultHistory_peak(ResultHistory_peakRequired, total=False):
+    """Instant of the greatest force on the ground along direction, that of a motion or a global
+    axis, without static_loads, s. The case has every response at that instant."""
+    direction: list[float]
 
 class ResultStrainRange(TypedDict):
     law: str
@@ -4973,12 +5113,7 @@ class ResultPushover_result(TypedDict):
     steps: list[ResultPushover_step]
     stopped: str | None
 
-class ResultTime_history_result(TypedDict):
-    """The first row is t = 0. periods in s, of the modes that respond dynamically; mass_fractions
-    has the share of the free mass that they represent in each motion. base_shear is the force on
-    the ground, global X, Y, Z, N. cases has maximum and minimum, the extremes in time of each
-    value, which are not simultaneous, and one case per motion with the values that act together
-    at its peak. Everything includes static_loads."""
+class ResultTime_history_resultRequired(TypedDict):
     time_step: float
     periods: list[float]
     mass_fractions: list[float | None]
@@ -4986,6 +5121,21 @@ class ResultTime_history_result(TypedDict):
     peaks: list[ResultHistory_peak]
     nodes: list[ResultNode_history]
     members: list[ResultMember_history]
+
+class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
+    """The first row is t = 0. periods in s, of the modes that respond dynamically, with their
+    damping_ratios; mass_fractions has the share of the free mass that they represent in each
+    motion, and initial_energy those of the initial strain and kinetic energy, null for one that
+    is zero. The direct integration has no modes; energy has its kinetic, strain, damped, and
+    input energy in each step, J, and the first three add up to the initial one plus the last.
+    base_shear is the elastic force on the ground, global X, Y, Z, N; dampers that reach it add
+    theirs. cases has maximum and minimum, the extremes in time of each value, which are not
+    simultaneous, and those of peaks, with the values that act together: one per motion and, with
+    forces or an initial motion, one per global axis. Everything includes static_loads."""
+    damping_ratios: list[float]
+    initial_energy: list[float | None]
+    energy: list[list[float]]
+    dampers: list[ResultDamper_history]
 
 class ResultStrength_point(TypedDict):
     """Point of the strength surface; force has the factor."""
@@ -7585,11 +7735,62 @@ class ResultPile_group(ResultPile_groupRequired, total=False):
     struts_failures: list[ResultPile_group_struts_failures]
     block: ResultPile_block
 
+class ResultWave_rows(TypedDict):
+    """One row per frequency. The value in time is amplitude times cos(2π f t + phase), phase in rad."""
+    amplitude: list[list[float]]
+    phase: list[list[float]]
+
+class ResultWave_node(TypedDict):
+    """Displacements relative to the ground, m and rad; absolute accelerations, m/s² and rad/s²; and
+    elastic reactions, N and N·m."""
+    id: ResultId
+    displacements: ResultWave_rows
+    accelerations: ResultWave_rows
+    reactions: ResultWave_rows
+
+class ResultWave_member(TypedDict):
+    id: ResultId
+    end_forces_local: ResultWave_rows
+
+class ResultWave_damper(TypedDict):
+    """Force of a damper at each frequency, N, positive in tension."""
+    id: str
+    amplitude: list[float]
+    phase: list[float]
+
+class ResultHarmonic_peak(TypedDict):
+    """Frequency, Hz, of the greatest force on the ground along a global direction. case has every
+    response at that instant of the cycle, and opposite half a cycle later; the values of each one
+    act together."""
+    case: str
+    opposite: str
+    frequency: float
+    direction: list[float]
+
+class ResultHarmonic_result(TypedDict):
+    """Steady vibration at frequencies, Hz, without static_loads. natural_frequencies are those of
+    the modes, none in the direct solution. base_force is the elastic force on the ground, global
+    X, Y, Z, N; the dampers that reach it add theirs. cases has maximum and minimum, static_loads
+    plus and minus the greatest amplitude of each value over the frequencies, which do not act
+    together, and the two cases of each of peaks."""
+    frequencies: list[float]
+    natural_frequencies: list[float]
+    base_force: ResultWave_rows
+    peaks: list[ResultHarmonic_peak]
+    nodes: list[ResultWave_node]
+    members: list[ResultWave_member]
+    dampers: list[ResultWave_damper]
+
+class ResultDamper_history(TypedDict):
+    """Force of a damper in each step, N, positive in tension."""
+    id: str
+    forces: list[float]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -7668,6 +7869,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     site_response: list[ResultSite_column]
     piles: list[ResultPile]
     pile_groups: list[ResultPile_group]
+    harmonic: ResultHarmonic_result
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

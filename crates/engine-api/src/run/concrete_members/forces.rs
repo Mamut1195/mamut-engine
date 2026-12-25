@@ -112,8 +112,9 @@ pub(in crate::run) fn results<'d>(
         results.push((&c["maximum"], Some("maximum")));
         results.push((&c["minimum"], Some("minimum")));
     }
-    let method = &document["methods"][0];
-    let apart = method == "timeHistory" && matches!(name, "maximum" | "minimum");
+    let method = document["methods"][0].as_str();
+    let apart =
+        matches!(method, Some("timeHistory" | "harmonic")) && matches!(name, "maximum" | "minimum");
     if sources != 1 || apart {
         let why = if apart {
             "has extremes that do not act together; use peak1, peak2…"

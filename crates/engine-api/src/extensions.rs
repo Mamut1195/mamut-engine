@@ -409,10 +409,20 @@ fn result_rows(e: &Execution) -> usize {
         }
         Some(Analysis::TimeHistory { options }) => {
             let o = &options.0;
-            let steps = o.motions.first().map_or(0, |m| m.0.accelerations.len());
-            modes(o.mode_count)
-                .max((2 + o.motions.len()).saturating_mul(case))
+            let steps = o.step_count();
+            // With forces there can be one more peak per global axis.
+            let peaks = o.motions.len() + if o.extended() { 3 } else { 0 };
+            modes(o.mode_count.unwrap_or(0))
+                .max((2 + peaks).saturating_mul(case))
                 .max(steps.saturating_mul(o.history_nodes.len() + o.history_members.len()))
+        }
+        // The extremes, and both ends of the cycle of the greatest force along each axis.
+        Some(Analysis::Harmonic { options }) => {
+            let o = &options.0;
+            let histories = o.history_nodes.len() + o.history_members.len();
+            modes(o.mode_count.unwrap_or(0))
+                .max(8 * case)
+                .max(o.frequencies.len().saturating_mul(histories))
         }
         _ => 0,
     }

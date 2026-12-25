@@ -53,6 +53,7 @@ for (const required of [
   'steel-members', 'steel-design',
   'slopes', 'liquefaction', 'sheet-walls', 'site-response',
   'piles',
+  'time-forces', 'harmonic',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

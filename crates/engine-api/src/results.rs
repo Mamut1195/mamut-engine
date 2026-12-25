@@ -18,6 +18,11 @@ pub use hydro::{
 mod masonry;
 pub use masonry::*;
 
+mod vibration;
+pub use vibration::{
+    DamperHistory, DamperWave, Harmonic, HarmonicMember, HarmonicNode, HarmonicPeak, Waves,
+};
+
 /// Complete results of an analysis, in the units of the structure. Lists that the method
 /// does not produce are empty.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -172,6 +177,8 @@ pub struct Results {
     buckling: Option<Buckling>,
     #[serde(default)]
     time_history: Option<TimeHistory>,
+    #[serde(default)]
+    harmonic: Option<Harmonic>,
     #[serde(default)]
     pushover: Option<PushoverCurve>,
     /// Causes of the warnings.
@@ -3355,12 +3362,27 @@ pub struct TimeHistory {
     pub mass_fractions: Vec<Option<f64>>,
     /// Force on the ground in each step, global `[X, Y, Z]`.
     pub base_shear: Vec<[f64; 3]>,
-    /// For each motion, the instant of its greatest base shear.
+    /// For each motion, the instant of its greatest base shear. With forces or an initial
+    /// motion, also that of the greatest force on the ground along each global axis.
     pub peaks: Vec<HistoryPeak>,
     /// The requested nodes.
     pub nodes: Vec<NodeHistory>,
     /// The requested members and springs.
     pub members: Vec<MemberHistory>,
+    /// Damping ratio of each mode, if the analysis has more than ground motions.
+    #[serde(default)]
+    pub damping_ratios: Vec<f64>,
+    /// Parts of the initial strain and kinetic energy that the modes represent; `None` for
+    /// one that is zero.
+    #[serde(default)]
+    pub initial_energy: Option<[Option<f64>; 2]>,
+    /// Kinetic, strain, damped, and input energy in each step of a direct integration, force
+    /// by length.
+    #[serde(default)]
+    pub energy: Vec<[f64; 4]>,
+    /// Force of each damper of a direct integration.
+    #[serde(default)]
+    pub dampers: Vec<DamperHistory>,
 }
 
 /// Resistance curve of a pushover analysis, from the end of gravity.
@@ -3396,6 +3418,9 @@ pub struct HistoryPeak {
     pub case: String,
     /// Time, s.
     pub time: f64,
+    /// Direction of that force, if the analysis has more than ground motions.
+    #[serde(default)]
+    pub direction: Option<[f64; 3]>,
 }
 
 /// End forces of a member in each step, in the order of [`MemberResults::end_forces`].
@@ -3418,6 +3443,9 @@ pub struct NodeHistory {
     pub displacements: Vec<[f64; 6]>,
     /// Absolute accelerations: length per s² and rad/s².
     pub accelerations: Vec<[f64; 6]>,
+    /// Velocities relative to the ground, if the analysis has more than ground motions.
+    #[serde(default)]
+    pub velocities: Vec<[f64; 6]>,
 }
 
 impl TimeHistory {
@@ -4513,13 +4541,18 @@ impl Results {
             }
         }
         if let Some(history) = &mut self.time_history {
-            for value in history.base_shear.iter_mut().flatten() {
+            let dampers = history.dampers.iter_mut().flat_map(|d| &mut d.forces);
+            for value in history.base_shear.iter_mut().flatten().chain(dampers) {
                 *value = scale.force.from_si(*value);
+            }
+            for value in history.energy.iter_mut().flatten() {
+                *value = scale.moment.from_si(*value);
             }
             let radian = UnitSystem::Si.unit(Dimension::ANGLE);
             for node in &mut history.nodes {
                 // Seconds in every system: an acceleration scales as a length.
-                for row in node.displacements.iter_mut().chain(&mut node.accelerations) {
+                let rows = node.displacements.iter_mut().chain(&mut node.velocities);
+                for row in rows.chain(&mut node.accelerations) {
                     six(row, scale.length, radian);
                 }
             }
@@ -4528,6 +4561,9 @@ impl Results {
                     scale.end_forces(member.id, row, &self.identities);
                 }
             }
+        }
+        if let Some(found) = &mut self.harmonic {
+            scale.harmonic(found, &self.identities);
         }
         if let Some(curve) = &mut self.pushover {
             let turns = curve.control.dof.starts_with('R');
@@ -4592,6 +4628,11 @@ impl Results {
     /// Response in time, only after a time history analysis.
     pub fn time_history(&self) -> Option<&TimeHistory> {
         self.time_history.as_ref()
+    }
+
+    /// Steady vibration, only after a harmonic analysis.
+    pub fn harmonic(&self) -> Option<&Harmonic> {
+        self.harmonic.as_ref()
     }
 
     /// Resistance curve, only after a pushover analysis.

@@ -9,7 +9,7 @@ from copy import deepcopy
 from dataclasses import replace
 from operator import index
 import sys
-from typing import Any, Iterable, Literal, Mapping, Sequence, cast
+from typing import Any, Iterable, Literal, Mapping, Sequence, Union, cast
 import warnings
 
 from .facade import CancelToken, Model, Results, _execute_own
@@ -23,6 +23,14 @@ _SCALE_WARNINGS = ("API-W-INPUT-SCALE", "API-W-LARGE-DISPLACEMENT")
 
 Vector = Sequence[float]
 Values = Sequence[Value]
+# Un valor, uno por modo, o los campos de Rayleigh.
+Damping = Union[float, Sequence[float], Mapping[str, Any]]
+# (id, nudos, dirección, coeficiente)
+Damper = tuple[str, Sequence[int], Vector, Value]
+# (caso, puntos (t, valor)[, factor[, retraso]])
+TimeForce = Union[tuple[str, Sequence[Sequence[float]]],
+                  tuple[str, Sequence[Sequence[float]], float],
+                  tuple[str, Sequence[Sequence[float]], float, float]]
 
 
 def _vector(values: Vector) -> list[float]:
@@ -669,29 +677,148 @@ class Structure:
              "spectrum_factor": float(factor)} for id, cases, factor in combinations]
         return self._dynamic("responseSpectrum", options)
 
-    def time_history(self, modes: int, motions: Iterable[tuple[Vector, Sequence[Value]]], *,
-                     time_step: float, damping: float,
-                     static_loads: Iterable[str | tuple[str, float]] = (),
-                     nodes: Iterable[int] = (), members: Iterable[int] = ()) -> Results:
-        """Respuesta en el tiempo a acelerogramas simultáneos; exige allow_experimental().
+    def _vibration(self, modes: int | None, damping: Damping | None,
+                   static_loads: Iterable[str | tuple[str, float]]) -> dict[str, Any]:
+        options: dict[str, Any] = {"mass_kind": "lumped",
+                                   "static_loads": [_term(case) for case in static_loads]}
+        if modes is not None:
+            options["mode_count"] = index(modes)
+        if isinstance(damping, Mapping):
+            options["rayleigh"] = dict(damping)
+        elif isinstance(damping, Sequence):
+            options["mode_damping"] = [float(ratio) for ratio in damping]
+        elif damping is not None:
+            options["damping"] = float(damping)
+        return options
 
-        motions: pares (dirección, aceleraciones), todos con el mismo número de puntos,
-        separados time_step segundos. Los primeros modes modos responden dinámicamente con el
-        amortiguamiento damping, y el resto de forma estática. static_loads son casos, como la
-        gravedad, que se suman en todo instante; admiten factor, como en p_delta.
+    def _local_damping(self, dampers: Iterable[Damper],
+                       part_damping: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+        found = []
+        for id, nodes, direction, coefficient in dampers:
+            node, *other = _ids(nodes)
+            damper: dict[str, Any] = {"id": id, "node": node, "direction": _vector(direction),
+                                      "coefficient": self._si(coefficient, "force_per_length")}
+            if other:
+                damper["other_node"], = other
+            found.append(damper)
+        return {"dampers": found, "part_damping": [dict(part) for part in part_damping]}
+
+    def _motion(self, values: Mapping[tuple[int, InputDof], Value]) -> list[dict[str, Any]]:
+        return [{"node": index(node), "dof": dof,
+                 "value": self._si(value, "angle" if dof[0] == "R" else "length")}
+                for (node, dof), value in values.items()]
+
+    def time_history(self, modes: int | None = None,
+                     motions: Iterable[tuple[Vector, Sequence[Value]]] = (), *,
+                     time_step: float, damping: Damping | None = None,
+                     static_loads: Iterable[str | tuple[str, float]] = (),
+                     nodes: Iterable[int] = (), members: Iterable[int] = (),
+                     forces: Iterable[TimeForce] = (), steps: int | None = None,
+                     displacements: Mapping[tuple[int, InputDof], Value] | None = None,
+                     velocities: Mapping[tuple[int, InputDof], Value] | None = None,
+                     released: Iterable[str | tuple[str, float]] = (),
+                     direct: Mapping[str, Any] | None = None, dampers: Iterable[Damper] = (),
+                     part_damping: Iterable[Mapping[str, Any]] = ()) -> Results:
+        """Respuesta en el tiempo a acelerogramas y fuerzas simultáneos; exige
+        allow_experimental().
+
+        motions: pares (dirección, aceleraciones), separadas time_step segundos y, sin nada
+        más, todos con el mismo número de puntos. Los primeros modes modos responden
+        dinámicamente con el amortiguamiento damping, y el resto de forma estática. damping es
+        un valor, una lista con uno por modo, o el de Rayleigh: {"frequencies": [f1, f2],
+        "ratios": [z1, z2]}, en Hz, o {"mass": a, "stiffness": b}. static_loads son casos,
+        como la gravedad, que se suman en todo instante; admiten factor, como en p_delta.
+
+        forces: (caso, puntos (t, valor)), y si acaso factor y retraso en s. Multiplica las
+        cargas del caso por esa función, recta entre puntos y nula fuera de ellos. steps es el
+        número de instantes; sin él, los del acelerograma más largo. displacements y velocities
+        dan el estado inicial como {(nudo, gdl): valor}, y released, los casos cuya deformación
+        se suelta en t = 0.
+
+        direct integra las matrices completas, con todos los modos y sin modes: {} usa la
+        aceleración media, y {"rule": "hht_alpha", "alpha": -0.05, "substeps": 4} cambia el
+        método y divide el paso. Admite dampers, como (id, (nudo, nudo) o (nudo,), dirección,
+        coeficiente), y part_damping, como {"members": [1], "stiffness": 0.001}, en s.
 
         case("maximum") y case("minimum") tienen los extremos de cada valor, que no son
-        simultáneos. case("peak1"), case("peak2")… tienen los valores que actúan juntos
-        cuando el cortante basal de cada acelerograma es máximo. time_history tiene el
-        cortante basal, el movimiento de nodes y las fuerzas de members en cada paso."""
-        return self._dynamic("timeHistory", {
-            "mode_count": modes, "mass_kind": "lumped", "damping": float(damping),
+        simultáneos. case("peak1"), case("peak2")… tienen los valores que actúan juntos cuando
+        el cortante basal de cada acelerograma, o la fuerza según cada eje, es máximo.
+        time_history tiene el cortante basal, el movimiento de nodes y las fuerzas de members
+        en cada paso."""
+        options = self._vibration(modes, damping, static_loads)
+        options.update({
             "time_step": float(time_step), "motions": [
                 {"direction": _vector(direction),
                  "accelerations": [self._si(a, "acceleration") for a in record]}
                 for direction, record in motions],
-            "static_loads": [_term(case) for case in static_loads],
-            "history_nodes": list(nodes), "history_members": list(members)})
+            "history_nodes": _ids(nodes), "history_members": _ids(members)})
+        if steps is not None:
+            options["steps"] = index(steps)
+        functions = []
+        for number, (case, points, *rest) in enumerate(forces, 1):
+            factor, delay = (*rest, *(1.0, 0.0)[len(rest):])
+            functions.append(({"id": f"f{number}", "points": [[float(t), float(v)] for t, v in points]},
+                              {"case": case, "function": f"f{number}", "factor": float(factor),
+                               "delay": float(delay)}))
+        if functions:
+            options["functions"] = [function for function, _ in functions]
+            options["forces"] = [force for _, force in functions]
+        initial = {"displacements": self._motion(displacements or {}),
+                   "velocities": self._motion(velocities or {}),
+                   "released": [_term(case) for case in released]}
+        if any(initial.values()):
+            options["initial"] = initial
+        local = self._local_damping(dampers, part_damping)
+        if direct is not None:
+            options["direct"] = {"rule": "average_acceleration", **direct, **local}
+        elif any(local.values()):
+            raise ValueError("dampers y part_damping exigen direct, por ejemplo direct={}")
+        return self._dynamic("timeHistory", options)
+
+    def harmonic(self, modes: int | None, frequencies: Iterable[float],
+                 loads: Iterable[Mapping[str, Any]], *, damping: Damping | None = None,
+                 loss_factor: float = 0.0,
+                 static_loads: Iterable[str | tuple[str, float]] = (),
+                 nodes: Iterable[int] = (), members: Iterable[int] = (),
+                 dampers: Iterable[Damper] = (),
+                 part_damping: Iterable[Mapping[str, Any]] = ()) -> Results:
+        """Vibración permanente en cada frecuencia, en Hz; exige allow_experimental().
+
+        loads son {"case": caso} o, para el suelo, {"direction": dirección}, con "factor" (una
+        aceleración, si es el suelo), "factors", con uno por frecuencia, o "unbalance", la masa
+        por excentricidad de un rotor sobre un caso con una fuerza unidad, en las unidades de la
+        estructura. "phase", en rad, adelanta el coseno.
+
+        Los primeros modes modos responden dinámicamente con damping, como en time_history, o
+        con loss_factor, el amortiguamiento histerético: en una resonancia vale el doble que
+        damping. modes=None resuelve las matrices completas y admite dampers y part_damping, que
+        aquí puede llevar "loss_factor". Cerca de una resonancia, las frecuencias deben estar
+        más juntas que su amortiguamiento por ella.
+
+        case("maximum") y case("minimum") suman a static_loads la mayor amplitud de cada valor,
+        que no son simultáneas; case("peak1") y case("opposite1")… son los dos extremos del
+        ciclo con mayor fuerza sobre el suelo según cada eje. harmonic tiene la amplitud y la
+        fase en cada frecuencia."""
+        options = self._vibration(modes, damping, static_loads)
+        found = []
+        for load in loads:
+            load = dict(load)
+            if "direction" in load:
+                load["direction"] = _vector(load["direction"])
+                if "factor" in load:
+                    load["factor"] = self._si(load["factor"], "acceleration")
+                if "factors" in load:
+                    load["factors"] = [self._si(f, "acceleration") for f in load["factors"]]
+            found.append(load)
+        options.update({"frequencies": [float(f) for f in frequencies], "loads": found,
+                        "loss_factor": float(loss_factor),
+                        "history_nodes": _ids(nodes), "history_members": _ids(members)})
+        local = self._local_damping(dampers, part_damping)
+        if modes is None:
+            options["direct"] = local
+        elif any(local.values()):
+            raise ValueError("dampers y part_damping exigen modes=None")
+        return self._dynamic("harmonic", options)
 
     def pushover(self, lateral: str, control: tuple[int, InputDof], targets: Iterable[Value], *,
                  step: Value, gravity: Iterable[str | tuple[str, float]] = (),

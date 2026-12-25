@@ -242,6 +242,10 @@ from .views import (
     ShapePoint as ShapePoint,
     StoryTorsion as StoryTorsion,
     TimeHistory as TimeHistory,
+    Harmonic as Harmonic,
+    HarmonicMember as HarmonicMember,
+    HarmonicNode as HarmonicNode,
+    Waves as Waves,
 )
 from .types import (
     Capabilities as Capabilities,
@@ -277,6 +281,7 @@ __all__ = [
     "StoryPoints", "StoryResults", "StripResults", "StoryStiffness",
     "StoryTorsion", "MemberShape", "ShapePoint",
     "UnitsWarning",
+    "Harmonic", "HarmonicMember", "HarmonicNode", "Waves",
     "ArrayResults", "ResultBlock", "ResultMatrix", "MissingNumPyError",
     "AnalysisError", "Cancelled", "CancelledError", "CancelToken", "Engine",
     "EngineError", "InternalEngineError", "InvalidInputError", "NotConverged",

@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 27] = [
+    let factories: [MethodFactory<EngineMethod>; 28] = [
         linear_static,
         combinations,
         pdelta,
@@ -95,6 +95,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         site_response,
         piles,
         buckling,
+        harmonic,
     ];
     for factory in factories {
         let method = factory(&NumericParameters::new()).map_err(ApiError::InvalidInput)?;
@@ -328,6 +329,19 @@ fn time_history(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/time-history.json",
         "provenance/ENG-ANL-009.md · Oscilador con registro lineal por tramos e integral de Duhamel",
         "provenance/ENG-ANL-009.md",
+    )
+}
+
+fn harmonic(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "harmonic",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Structural(run::vibration::harmonic::execute),
+        run::vibration::budget,
+        "crates/engine-api/fixtures/input/valid/harmonic.json",
+        "provenance/ENG-ANL-015.md · Oscilador con fuerza armónica: amplitud y fase exactas",
+        "provenance/ENG-ANL-015.md",
     )
 }
 

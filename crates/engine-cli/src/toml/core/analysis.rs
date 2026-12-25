@@ -21,9 +21,10 @@ use toml::Value as Toml;
 
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
-    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, GRAVITY_DAMS, LIQUEFACTION_OPTIONS,
-    MASONRY_OPTIONS, PILES, POWER_LINES, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
-    SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS,
+    CABLE_NETWORK, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, GRAVITY_DAMS, HARMONIC_OPTIONS,
+    LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, PILES, POWER_LINES, RETAINING_WALLS,
+    SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS,
+    TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -105,17 +106,6 @@ const SOIL: [&str; 4] = [
     "groundwater_depth_m",
     "water_unit_weight_kn_m3",
 ];
-const TIME_HISTORY: [&str; 9] = [
-    "mode_count",
-    "mass_kind",
-    "damping",
-    "time_step",
-    "motions",
-    "history_nodes",
-    "history_members",
-    "static_loads",
-    "mass_source",
-];
 const PUSHOVER: [&str; 8] = [
     "gravity",
     "lateral",
@@ -181,7 +171,16 @@ pub(super) fn from_toml(
         "pDeltaCombinations" => p_delta_combinations_toml(table)?,
         "modal" => modal_toml(table, cases)?,
         "responseSpectrum" => spectrum_toml(table, cases)?,
-        "timeHistory" => time_history_toml(table, cases)?,
+        "timeHistory" => {
+            let body = read_options(table, method, TIME_HISTORY_OPTIONS)?;
+            time_history_values(&body["options"], cases, "/analysis")?;
+            body
+        }
+        "harmonic" => {
+            let body = read_options(table, method, HARMONIC_OPTIONS)?;
+            known_cases(&body, cases, "/analysis")?;
+            body
+        }
         "pushover" => pushover_toml(table, cases)?,
         "nonlinearStatic" => newton_toml(table, cases)?,
         "soilProfile" => soil_toml(table)?,
@@ -242,7 +241,14 @@ pub(super) fn from_json(
         "pDeltaCombinations" => p_delta_combinations_json(analysis)?,
         "modal" => modal_json(analysis, cases)?,
         "responseSpectrum" => spectrum_json(analysis, cases)?,
-        "timeHistory" => time_history_json(analysis, cases)?,
+        "timeHistory" => {
+            check_options(analysis, TIME_HISTORY_OPTIONS)?;
+            time_history_values(&items[0]["options"], cases, "/analyses/0/options")?;
+        }
+        "harmonic" => {
+            check_options(analysis, HARMONIC_OPTIONS)?;
+            known_cases(&items[0], cases, "/analyses/0/options")?;
+        }
         "pushover" => pushover_json(analysis, cases)?,
         "nonlinearStatic" => newton_json(analysis, cases)?,
         "soilProfile" => soil_json(analysis)?,
@@ -288,7 +294,8 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "pDeltaCombinations" => write_p_delta_combinations(out, analysis),
         "modal" => write_modal(out, analysis),
         "responseSpectrum" => write_spectrum(out, analysis),
-        "timeHistory" => write_time_history(out, analysis),
+        "timeHistory" => write_options(out, analysis, TIME_HISTORY_OPTIONS),
+        "harmonic" => write_options(out, analysis, HARMONIC_OPTIONS),
         "pushover" => write_pushover(out, analysis),
         "nonlinearStatic" => write_newton(out, analysis),
         "soilProfile" => write_soil(out, analysis),
@@ -344,6 +351,7 @@ fn finish(
             | "piles"
             | "buckling.linear"
             | "timeHistory"
+            | "harmonic"
             | "pushover"
             | "pDeltaCombinations"
     );
@@ -576,66 +584,35 @@ fn spectrum_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, 
     Ok(json!({"method": "responseSpectrum", "options": options}))
 }
 
-fn time_history_toml(table: &toml::Table, cases: &BTreeSet<String>) -> Result<Json, Failure> {
-    super::reject_toml_keys(table, &with_method(&TIME_HISTORY), "/analysis")?;
-    let items = array_of(table, "motions", "/analysis")?;
-    at_least(items.len(), 1, "/analysis/motions")?;
-    let mut motions = Vec::with_capacity(items.len());
-    for (index, item) in items.iter().enumerate() {
-        let child = format!("/analysis/motions/{index}");
-        let motion = super::as_table(item, &child)?;
-        super::reject_toml_keys(motion, &["direction", "accelerations"], &child)?;
-        motions.push(json!({
-            "direction": super::expect_vec3(required(motion, "direction", &child)?, &child)?,
-            "accelerations": number_list_toml(
-                required(motion, "accelerations", &child)?,
-                1,
-                Some(16_384),
-                |_| true,
-                &child,
-            )?,
-        }));
+/// What the types of the fields do not say.
+fn time_history_values(
+    options: &Json,
+    cases: &BTreeSet<String>,
+    pointer: &str,
+) -> Result<(), Failure> {
+    json_positive(&options["time_step"], pointer)?;
+    if let Some(damping) = options.get("damping") {
+        if !(0.0..1.0).contains(&super::json_f64(damping)?) {
+            return Err(invalid(pointer, "A value is outside the allowed range."));
+        }
     }
-    let ids = |key| {
-        let items = array_of(table, key, "/analysis")?;
-        items
+    known_cases(options, cases, pointer)
+}
+
+/// Every `case` inside a block must be one of the model.
+fn known_cases(value: &Json, cases: &BTreeSet<String>, pointer: &str) -> Result<(), Failure> {
+    match value {
+        Json::Array(items) => items
             .iter()
-            .map(|item| match item {
-                Toml::Integer(id) if (0..=i64::from(u32::MAX)).contains(id) => Ok(json!(id)),
-                Toml::Integer(_) => Err(invalid(
-                    "/analysis",
-                    "A value is outside the allowed range.",
-                )),
-                _ => Err(invalid("/analysis", "A value has the wrong type.")),
-            })
-            .collect::<Result<Vec<_>, Failure>>()
-    };
-    let (damping, damping_json) =
-        owned_number(required(table, "damping", "/analysis")?, "/analysis")?;
-    if !(0.0..1.0).contains(&damping) {
-        return Err(invalid(
-            "/analysis",
-            "A value is outside the allowed range.",
-        ));
+            .try_for_each(|item| known_cases(item, cases, pointer)),
+        Json::Object(fields) => fields.iter().try_for_each(|(key, item)| match item {
+            Json::String(name) if key == "case" && !cases.contains(name) => {
+                Err(invalid(pointer, "A reference does not exist."))
+            }
+            _ => known_cases(item, cases, pointer),
+        }),
+        _ => Ok(()),
     }
-    let mut options = json!({
-        "mode_count": int_toml(table, "mode_count", 1, 16_384, "/analysis")?,
-        "mass_kind": choice_toml(table, "mass_kind", &MASS_KINDS, "/analysis")?,
-        "damping": damping_json,
-        "time_step": positive_toml(table, "time_step", "/analysis")?,
-        "motions": motions,
-        "history_nodes": ids("history_nodes")?,
-    });
-    if table.contains_key("history_members") {
-        options["history_members"] = json!(ids("history_members")?);
-    }
-    if table.contains_key("static_loads") {
-        options["static_loads"] = terms_toml(table, "static_loads", cases)?;
-    }
-    if let Some(source) = optional_mass_source(table, cases)? {
-        options["mass_source"] = source;
-    }
-    Ok(json!({"method": "timeHistory", "options": options}))
 }
 
 /// Several `[[analysis.KEY]]`, each one a case and its factor.
@@ -931,50 +908,6 @@ fn secondary_factor(options: &Map<String, Json>, pointer: &str) -> Result<(), Fa
     }
 }
 
-fn time_history_json(
-    analysis: &Map<String, Json>,
-    cases: &BTreeSet<String>,
-) -> Result<(), Failure> {
-    let options = options_json(analysis, &TIME_HISTORY)?;
-    let pointer = "/analyses/0/options";
-    let count = require_json(options, "mode_count", pointer)?;
-    json_int(count, 1, 16_384, pointer)?;
-    let kind = require_json(options, "mass_kind", pointer)?;
-    json_choice(kind, &MASS_KINDS, pointer)?;
-    let damping = super::json_f64(require_json(options, "damping", pointer)?)?;
-    if !(0.0..1.0).contains(&damping) {
-        return Err(invalid(pointer, "A value is outside the allowed range."));
-    }
-    json_positive(require_json(options, "time_step", pointer)?, pointer)?;
-    let motions = json_items(options, "motions", pointer)?;
-    at_least(motions.len(), 1, pointer)?;
-    for (index, item) in motions.iter().enumerate() {
-        let child = format!("{pointer}/motions/{index}");
-        let motion = super::as_object(item, &child)?;
-        super::reject_json_keys(motion, &["direction", "accelerations"], &child)?;
-        super::json_vec3(require_json(motion, "direction", &child)?, &child)?;
-        let record = require_json(motion, "accelerations", &child)?;
-        json_number_list(record, 1, Some(16_384), |_| true, &child)?;
-    }
-    for key in ["history_nodes", "history_members"] {
-        if key == "history_members" && !options.contains_key(key) {
-            continue;
-        }
-        for id in json_items(options, key, pointer)? {
-            json_int(id, 0, i64::from(u32::MAX), pointer)?;
-        }
-    }
-    if options.contains_key("static_loads") {
-        for (i, term) in json_items(options, "static_loads", pointer)?
-            .iter()
-            .enumerate()
-        {
-            json_term(term, cases, &format!("{pointer}/static_loads/{i}"))?;
-        }
-    }
-    optional_mass_source_json(options, cases, pointer)
-}
-
 fn pushover_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result<(), Failure> {
     let options = options_json(analysis, &PUSHOVER)?;
     let pointer = "/analyses/0/options";
@@ -1235,40 +1168,6 @@ fn write_spectrum(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<
     }
     write_spectrum_directions(out, require_json(options, "directions", pointer)?)?;
     spectrum_combinations::write(out, options, pointer)
-}
-
-fn write_time_history(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {
-    let pointer = "/analyses/0/options";
-    let options = super::as_object(require_json(analysis, "options", "/analyses/0")?, pointer)?;
-    let field = |key| require_json(options, key, pointer);
-    emit_int(out, "mode_count", field("mode_count")?)?;
-    emit_text(out, "mass_kind", field("mass_kind")?)?;
-    emit_f64(out, "damping", field("damping")?)?;
-    emit_f64(out, "time_step", field("time_step")?)?;
-    for key in ["history_nodes", "history_members"] {
-        if options.contains_key(key) {
-            let ids = json_items(options, key, pointer)?;
-            let ids: Vec<_> = ids.iter().map(Json::to_string).collect();
-            out.entry(key, &format!("[{}]", ids.join(", ")));
-        }
-    }
-    if let Some(source) = options.get("mass_source") {
-        write_mass_source(out, source)?;
-    }
-    if options.contains_key("static_loads") {
-        for term in json_items(options, "static_loads", pointer)? {
-            write_term(out, "[[analysis.static_loads]]", term, pointer)?;
-        }
-    }
-    for motion in json_items(options, "motions", pointer)? {
-        let motion = super::as_object(motion, pointer)?;
-        out.header("[[analysis.motions]]");
-        let direction = super::json_vec3(require_json(motion, "direction", pointer)?, pointer)?;
-        out.entry("direction", &super::format_vec3_text(direction)?);
-        let record = require_json(motion, "accelerations", pointer)?;
-        out.entry("accelerations", &format_number_list(record)?);
-    }
-    Ok(())
 }
 
 fn write_pushover(out: &mut super::Out, analysis: &Map<String, Json>) -> Result<(), Failure> {

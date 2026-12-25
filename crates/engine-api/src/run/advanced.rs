@@ -13,10 +13,10 @@ use engine_core::{DofIndex, MemberId, NodeId};
 use engine_elements_truss::LinearTruss;
 use std::collections::BTreeSet;
 
-fn invalid(message: impl Into<String>) -> Failure {
+pub(super) fn invalid(message: impl Into<String>) -> Failure {
     ApiError::InvalidInput(message.into()).into()
 }
-fn mass_kind(kind: &str) -> Result<MassKind, Failure> {
+pub(super) fn mass_kind(kind: &str) -> Result<MassKind, Failure> {
     match kind {
         "lumped" => Ok(MassKind::Lumped),
         "consistent" => Ok(MassKind::Consistent),
@@ -51,7 +51,11 @@ pub(super) fn check_cancel(cancel: &CancelToken) -> engine_core::EResult<()> {
         .map_err(|_| EngineError::new("ENG-E-0012", "Cancellation requested by the facade"))
 }
 /// Warns if the modes of `document` are more than the `requested` ones.
-fn added_modes(document: &mut Value, requested: usize, modes: usize) -> Result<(), Failure> {
+pub(super) fn added_modes(
+    document: &mut Value,
+    requested: usize,
+    modes: usize,
+) -> Result<(), Failure> {
     bounded_steps(modes)?;
     if modes > requested {
         push_warning(document, "API-W-MODES-ADDED", format!(
@@ -60,7 +64,7 @@ fn added_modes(document: &mut Value, requested: usize, modes: usize) -> Result<(
     }
     Ok(())
 }
-fn prepare_mass(
+pub(super) fn prepare_mass(
     execution: &input::Execution,
     members: &[Member],
     contributions: &[ElementContribution],
@@ -174,7 +178,7 @@ fn mass_terms<'a>(
     Ok(terms)
 }
 
-fn reject_combinations(execution: &input::Execution) -> Result<(), Failure> {
+pub(super) fn reject_combinations(execution: &input::Execution) -> Result<(), Failure> {
     if !execution.model.combinations.is_empty() {
         return Err(invalid(
             "Load combinations require linearStatic or pDeltaCombinations",
@@ -260,7 +264,7 @@ pub(super) fn loaded_view<'a>(m: &'a Member, combined: &'a CombinedLoads) -> Mem
     }
 }
 
-fn unloaded_view(m: &Member) -> MemberRecovery<'_> {
+pub(super) fn unloaded_view(m: &Member) -> MemberRecovery<'_> {
     MemberRecovery {
         id: m.id,
         nodes: &m.nodes,
@@ -463,7 +467,8 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
             | Analysis::Consolidation { .. }
             | Analysis::Modal { .. }
             | Analysis::Spectrum { .. }
-            | Analysis::TimeHistory { .. },
+            | Analysis::TimeHistory { .. }
+            | Analysis::Harmonic { .. },
         )
         | None => return Ok(()),
     }
@@ -906,6 +911,11 @@ fn envelope_json(envelope: &spectrum::SpectrumEnvelope) -> Value {
 /// The cases `maximum` and `minimum` have the extremes in time, and `peak1`, `peak2`… the
 /// instant of the greatest base shear along each motion. `time_history` has the histories.
 pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
+    if let Analysis::TimeHistory { options } = &context.execution.analyses[0] {
+        if options.0.extended() {
+            return super::vibration::time_history::execute(context);
+        }
+    }
     let MethodContext {
         execution,
         members,
@@ -926,11 +936,11 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     else {
         return Err(invalid("Inconsistent analysis adapter"));
     };
-    bounded_steps(o.mode_count)?;
+    let mode_count = crate::vibration::mode_count(o.mode_count)?;
     let options = time_history::TimeHistoryOptions {
-        mode_count: o.mode_count,
+        mode_count,
         mass_kind: mass_kind(&o.mass_kind)?,
-        damping: o.damping,
+        damping: o.damping.unwrap_or(0.0),
         time_step: o.time_step,
     };
     for &id in &o.history_nodes {
@@ -962,7 +972,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     let result = TimeHistory::run_with_check(system, &motions, &options, &mut check);
     cancel.check()?;
     let result = result?;
-    added_modes(document, o.mode_count, result.periods.len())?;
+    added_modes(document, mode_count, result.periods.len())?;
     step(cancel, progress, "timeHistory", 4, total)?;
     // The ground moves; loads and temperature are in the static state.
     let views: Vec<_> = members.iter().map(unloaded_view).collect();
@@ -1016,7 +1026,7 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
     step(cancel, progress, "recovery", 5, total)
 }
 
-fn rows<const N: usize>(values: Vec<[f64; N]>) -> Vec<Value> {
+pub(super) fn rows<const N: usize>(values: Vec<[f64; N]>) -> Vec<Value> {
     values.into_iter().map(|row| row.to_vec().into()).collect()
 }
 

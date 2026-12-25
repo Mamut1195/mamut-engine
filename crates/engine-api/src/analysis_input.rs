@@ -93,6 +93,10 @@ pub(crate) enum Analysis {
     TimeHistory { options: Object<TimeHistory> },
     #[serde(rename = "buckling.linear")]
     Buckling { options: Object<BucklingOptions> },
+    #[serde(rename = "harmonic")]
+    Harmonic {
+        options: Object<crate::vibration::harmonic::Options>,
+    },
 }
 impl Analysis {
     pub fn method(&self) -> &'static str {
@@ -123,6 +127,7 @@ impl Analysis {
             Self::Spectrum { .. } => "responseSpectrum",
             Self::TimeHistory { .. } => "timeHistory",
             Self::Buckling { .. } => "buckling.linear",
+            Self::Harmonic { .. } => "harmonic",
         }
     }
     /// Equal parts in which the method divides every frame member; 1 leaves them whole.
@@ -268,15 +273,33 @@ pub(crate) struct Table {
     pub extrapolation: String,
 }
 /// Ground accelerations at equal steps from rest, together with `static_loads`, such as
-/// gravity. `history_nodes` and `history_members` get their history written.
+/// gravity. `history_nodes` and `history_members` get their history written. The rest is in
+/// [`crate::vibration::time_history`].
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TimeHistory {
-    pub mode_count: usize,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub mode_count: Option<usize>,
     pub mass_kind: String,
-    pub damping: f64,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub damping: Option<f64>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub mode_damping: Option<Vec<f64>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub rayleigh: Option<Object<crate::vibration::RayleighInput>>,
     pub time_step: f64,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub steps: Option<usize>,
+    #[serde(default)]
     pub motions: Vec<Object<GroundMotion>>,
+    #[serde(default)]
+    pub functions: Vec<Object<crate::vibration::time_history::Function>>,
+    #[serde(default)]
+    pub forces: Vec<Object<crate::vibration::time_history::TimeForce>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub initial: Option<Object<crate::vibration::time_history::Initial>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub direct: Option<Object<crate::vibration::time_history::Direct>>,
     pub history_nodes: Vec<u32>,
     #[serde(default)]
     pub history_members: Vec<u32>,
@@ -292,6 +315,8 @@ pub(crate) struct GroundMotion {
     pub accelerations: Vec<f64>,
 }
 
-fn mass_source<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Object<MassSource>>, D::Error> {
+pub(crate) fn mass_source<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Object<MassSource>>, D::Error> {
     Object::<MassSource>::deserialize(d).map(Some)
 }

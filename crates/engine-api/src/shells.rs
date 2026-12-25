@@ -179,6 +179,7 @@ pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
             | "modal"
             | "responseSpectrum"
             | "timeHistory"
+            | "harmonic"
             | "pDelta"
             | "pDeltaCombinations"
             | "buckling.linear"

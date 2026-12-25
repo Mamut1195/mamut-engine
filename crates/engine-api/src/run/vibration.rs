@@ -1,0 +1,147 @@
+//! What the analyses of vibration share: static states of the loads, damping of the whole
+//! matrices, and writing values that change in time or with the frequency.
+use super::advanced::{check_cancel, unloaded_view};
+use super::*;
+use crate::input::Object;
+use crate::vibration::{Damper, PartDamping, RayleighInput};
+use engine_analysis::dynamics::complex::Complex;
+use engine_analysis::dynamics::damping::{DampingBlock, Dashpot, StructuralDamping};
+use engine_analysis::static_state::StaticState;
+use engine_analysis::superposition::ModelParts;
+use engine_core::{EResult, MemberId, NodeId};
+use engine_linalg::DMat;
+
+pub(crate) mod harmonic;
+pub(crate) mod time_history;
+
+pub(crate) fn budget(_: &input::Execution) -> usize {
+    6
+}
+
+/// The model as every step of an analysis needs it.
+#[derive(Clone, Copy)]
+struct Site<'a> {
+    execution: &'a input::Execution,
+    members: &'a [Member],
+    shells: &'a [crate::shells::Built],
+    cuts: &'a Cuts,
+    contributions: &'a [ElementContribution],
+    cancel: &'a CancelToken,
+}
+
+impl Site<'_> {
+    /// The result, unless the user cancelled.
+    fn done<T>(&self, result: EResult<T>) -> Result<T, Failure> {
+        self.cancel.check()?;
+        Ok(result?)
+    }
+
+    /// State of each case with factor 1, and the constant one, all at the same sections.
+    fn states(
+        &self,
+        system: &mut LinearSystem<Backend>,
+        cases: &[CaseRef],
+        constant: Vec<(&str, f64)>,
+    ) -> Result<(Vec<StaticState>, Option<StaticState>), Failure> {
+        let units = cases.iter().map(|c| vec![(c.0.as_str(), 1.0)]);
+        let mut groups: Vec<Vec<(&str, f64)>> = units.collect();
+        let is_constant = !constant.is_empty();
+        if is_constant {
+            groups.push(constant);
+        }
+        let mut states = super::static_state::solve(
+            &groups,
+            system,
+            self.members,
+            (self.shells, self.cuts),
+            self.execution,
+            self.cancel,
+        )?;
+        let constant = if is_constant { states.pop() } else { None };
+        Ok((states, constant))
+    }
+
+    /// Runs `read` with the model without loads: those of each case are in its state.
+    fn recover<T>(&self, read: impl FnOnce(ModelParts<'_>) -> EResult<T>) -> Result<T, Failure> {
+        let members: Vec<_> = self.members.iter().map(unloaded_view).collect();
+        let shells = self.shells;
+        let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
+        self.done(read(ModelParts {
+            members: &members,
+            surfaces: &surfaces,
+            cuts: self.cuts,
+        }))
+    }
+
+    /// Damping of the whole matrices: the viscous one, and the hysteretic one of some parts.
+    fn damping(
+        &self,
+        rayleigh: Option<&Object<RayleighInput>>,
+        dampers: &[Object<Damper>],
+        parts: &[Object<PartDamping>],
+    ) -> EResult<(StructuralDamping, Vec<DampingBlock>)> {
+        let dashpots = dampers.iter().map(|Object(d)| Dashpot {
+            node: NodeId(d.node),
+            other: d.other_node.map(NodeId),
+            direction: d.direction,
+            coefficient: d.coefficient,
+        });
+        let mut damping = StructuralDamping {
+            rayleigh: rayleigh.map_or(Ok(Default::default()), |r| r.0.build())?,
+            dashpots: dashpots.collect(),
+            blocks: vec![],
+        };
+        let mut hysteretic = vec![];
+        for Object(part) in parts {
+            let members = self.members.iter().map(|m| (&part.members, m.id.0));
+            let shells = self.execution.shells.iter().map(|s| (&part.shells, s.id));
+            // The contributions are those of the members and then those of the shells.
+            let elements = members.chain(shells).zip(self.contributions);
+            for (_, element) in elements.filter(|((chosen, id), _)| chosen.contains(id)) {
+                let scaled = |factor: f64| {
+                    let stiffness = &element.stiffness;
+                    let values = stiffness.values().iter().map(|k| factor * k).collect();
+                    Ok(DampingBlock {
+                        location: element.location.clone(),
+                        matrix: DMat::new(stiffness.rows(), stiffness.cols(), values)?,
+                    })
+                };
+                if let Some(factor) = part.stiffness {
+                    damping.blocks.push(scaled(factor)?);
+                }
+                if let Some(factor) = part.loss_factor {
+                    hysteretic.push(scaled(factor)?);
+                }
+            }
+        }
+        Ok((damping, hysteretic))
+    }
+}
+
+/// Global axes along which the forces on the ground matter, from the greatest one of each.
+fn loaded_axes(forces: [f64; 3]) -> impl Iterator<Item = [f64; 3]> {
+    let most = forces.iter().fold(0.0, |a: f64, b| a.max(*b));
+    let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let loaded = axes.into_iter().zip(forces);
+    loaded
+        .filter(move |(_, force)| *force > 1e-6 * most)
+        .map(|(axis, _)| axis)
+}
+
+/// `{"amplitude": rows, "phase": rows}`, one row per frequency.
+fn waves<R: AsRef<[Complex]>>(values: &[R]) -> Value {
+    let part = |read: fn(Complex) -> f64| {
+        let rows = values.iter().map(|row| {
+            let row = row.as_ref().iter();
+            row.map(|v| read(*v)).collect::<Vec<_>>().into()
+        });
+        rows.collect()
+    };
+    with_arrays(
+        json!({}),
+        [
+            ("amplitude", part(Complex::amplitude)),
+            ("phase", part(Complex::phase)),
+        ],
+    )
+}

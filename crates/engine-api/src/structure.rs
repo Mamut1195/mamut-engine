@@ -9,6 +9,12 @@ use engine_loads::seismic::TorsionAmplification;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod vibration;
+pub use vibration::{
+    Damper, DirectIntegration, Excitation, HarmonicFactor, HarmonicLoad, HarmonicOptions,
+    InitialMotion, LocalDamping, PartDamping, Rayleigh, StepRule, TimeForce,
+};
+
 const TRANSLATIONS: [Dof; 3] = [Dof::Ux, Dof::Uy, Dof::Uz];
 const ALL: [Dof; 6] = [Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz];
 const PLANE: [Dof; 3] = [Dof::Ux, Dof::Uy, Dof::Rz];
@@ -154,14 +160,27 @@ pub struct GroundMotion {
 /// Options of [`Structure::time_history`]; `..Default::default()` leaves the rest empty.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TimeHistoryOptions {
-    /// Modes that respond dynamically; the rest respond statically.
+    /// Modes that respond dynamically; the rest respond statically. Unused with `direct`.
     pub modes: usize,
-    /// Ground motions acting together, all with the same number of points.
+    /// Ground motions acting together, all with the same number of points unless there is
+    /// something else.
     pub motions: Vec<GroundMotion>,
     /// Time between points, s.
     pub time_step: f64,
-    /// Damping ratio of every mode.
+    /// Number of points; 0 takes those of the longest motion.
+    pub steps: usize,
+    /// Damping ratio of every mode, unless `mode_damping` or `rayleigh` gives it.
     pub damping: f64,
+    /// Damping ratio of each mode.
+    pub mode_damping: Vec<f64>,
+    /// Damping of Rayleigh.
+    pub rayleigh: Option<Rayleigh>,
+    /// Loads that change in time.
+    pub forces: Vec<TimeForce>,
+    /// Motion at t = 0; `None` is rest.
+    pub initial: Option<InitialMotion>,
+    /// Integrates the whole matrices step by step instead of the modes.
+    pub direct: Option<DirectIntegration>,
     /// Cases, such as gravity, and factors whose linear response adds in every instant.
     pub static_loads: Vec<(String, f64)>,
     /// Nodes whose motion is given in each step.
@@ -1192,12 +1211,14 @@ impl Structure {
         self.dynamic(analysis)
     }
 
-    /// Response in time to recorded ground motions acting together, from rest.
+    /// Response in time to recorded ground motions and forces acting together, from rest or
+    /// from an initial motion.
     ///
     /// The cases `maximum` and `minimum` of the results have the extremes of every value,
     /// which are not simultaneous. `peak1`, `peak2`… have the values that act together when
     /// the base shear along each motion is greatest. [`Results::time_history`] has the base
-    /// shear and the requested histories. Needs [`Self::allow_experimental`].
+    /// shear and the requested histories. With forces or an initial motion there is also one
+    /// `peakN` per global axis. Needs [`Self::allow_experimental`].
     pub fn time_history(&self, options: &TimeHistoryOptions) -> Result<Results, AnalysisFault> {
         let acceleration = self.units.unit(Dimension::ACCELERATION);
         let motions: Vec<_> = options
@@ -1209,10 +1230,19 @@ impl Structure {
             })
             .collect();
         let static_loads = terms_json(&options.static_loads);
-        self.dynamic(json!({"method": "timeHistory", "options": {
-            "mode_count": options.modes, "mass_kind": "lumped", "damping": options.damping,
+        let mut fields = json!({"mass_kind": "lumped",
             "time_step": options.time_step, "motions": motions, "static_loads": static_loads,
-            "history_nodes": options.nodes, "history_members": options.members}}))
+            "history_nodes": options.nodes, "history_members": options.members});
+        let modes = options.direct.is_none().then_some(options.modes);
+        vibration::damping(
+            &mut fields,
+            modes,
+            options.damping,
+            &options.mode_damping,
+            options.rayleigh,
+        );
+        self.time_options(&mut fields, options);
+        self.dynamic(json!({"method": "timeHistory", "options": fields}))
     }
 
     /// Pushes the structure until the control DOF goes through `targets`, with constant

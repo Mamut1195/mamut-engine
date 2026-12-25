@@ -19,7 +19,7 @@ from .views import (
     AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
     SiteColumn, Slope,
     SeismicCombination,
-    SeismicForces, Story, TimeHistory,
+    SeismicForces, Story, TimeHistory, Harmonic,
 )
 from .errors import (
     AnalysisError, Cancelled, EngineError, InternalEngineError, InvalidInputError,
@@ -194,7 +194,7 @@ class Results:
     Los documentos incompletos pueden inspeccionarse desde EngineError.results,
     con partial=True, pero run nunca los devuelve como éxito.
 
-    case, combination, modes, buckling_modes, envelopes, time_history y pushover usan las
+    case, combination, modes, buckling_modes, envelopes, time_history, harmonic y pushover usan las
     unidades de units;
     data, to_json, to_dict, to_arrays y to_numpy dan el documento, siempre en SI.
     """
@@ -602,6 +602,13 @@ class Results:
         self.assert_current()
         history = self._data.get("time_history")
         return None if history is None else TimeHistory(history, self._scale)
+
+    @property
+    def harmonic(self) -> Harmonic | None:
+        """Vibración permanente; None si el análisis no fue Structure.harmonic."""
+        self.assert_current()
+        found = self._data.get("harmonic")
+        return None if found is None else Harmonic(found, self._scale)
 
     @property
     def pushover(self) -> PushoverCurve | None:
