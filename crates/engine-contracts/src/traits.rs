@@ -31,6 +31,25 @@ pub trait UniaxialLaw: Send + Sync {
     /// Evaluates TOTAL strain and COMMITTED state; returns a trial response.
     /// Does not implicitly commit history; errors and units as specified by this trait.
     fn respond(&self, strain: Real, committed: &[Real]) -> EResult<UniaxialResponse>;
+    /// [`Self::respond`] that writes the trial history, of length state_len, in `trial` and
+    /// returns `[stress, tangent]`. A section with many fibers calls it once per fiber, so a
+    /// law can avoid a memory request each time. By default it calls `respond`.
+    fn respond_into(
+        &self,
+        strain: Real,
+        committed: &[Real],
+        trial: &mut [Real],
+    ) -> EResult<[Real; 2]> {
+        let response = self.respond(strain, committed)?;
+        if response.trial_state.len() != trial.len() {
+            return Err(EngineError::new(
+                "ENG-E-0012",
+                "Fiber history changed its length.",
+            ));
+        }
+        trial.copy_from_slice(&response.trial_state);
+        Ok([response.stress, response.tangent])
+    }
     /// The same law for a point that stands for a length `1/ratio` times the one in which
     /// the material softens: the strain lost while softening is multiplied by `ratio`, so
     /// the shortening that crushes the material does not depend on the mesh.
@@ -207,6 +226,16 @@ pub trait Element: Send + Sync {
         loads: &[MemberLoad],
         stations: &[Real],
     ) -> EResult<ElementOutput>;
+    /// State of the plastic hinges of the element; empty if it has none.
+    fn hinge_states(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _u_e: &[Real],
+        _committed: &[Real],
+        _loads: &[MemberLoad],
+    ) -> EResult<Vec<HingeState>> {
+        Ok(Vec::new())
+    }
     /// State of the sections the element integrates; empty if it has none to show.
     fn section_states(
         &self,

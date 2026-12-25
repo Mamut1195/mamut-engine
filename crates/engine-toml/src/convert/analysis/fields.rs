@@ -31,7 +31,7 @@ use Kind::{
 };
 
 pub(super) struct Field {
-    key: &'static str,
+    pub key: &'static str,
     kind: Kind,
     required: bool,
 }

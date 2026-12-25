@@ -490,7 +490,7 @@ fn end_springs(e: &Execution, member: &engine_model::Member, beam: &Beam) -> ERe
     if springs.iter().flatten().all(Option::is_none) {
         return Ok(());
     }
-    if beam.kind.starts_with("truss") || beam.kind == crate::fibers::KIND {
+    if beam.kind.starts_with("truss") || crate::fibers::is(&beam.kind) {
         return Err(EngineError::new(
             "ENG-E-0013",
             "spring_i and spring_j need an elastic frame.",
@@ -580,17 +580,25 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         }
     }
     for (id, fibers) in &e.fibers {
-        fibers.bar(&e.laws, false, 1.0).map_err(|mut error| {
+        let mut members = e.model.members.iter().zip(&e.elements);
+        let space = members.any(|(m, b)| m.section == *id && b.kind == crate::fibers::SPACE);
+        let built = if space {
+            let bar = fibers.space(&e.laws, [0.0, 1.0, 0.0], false, 1.0);
+            bar.map(|_| ())
+        } else {
+            fibers.plane(&e.laws, false, 1.0).map(|_| ())
+        };
+        built.map_err(|mut error| {
             error.message = format!("Section {id}: {}", error.message);
             error
         })?;
     }
     for (member, beam) in e.model.members.iter().zip(&e.elements) {
-        if beam.kind == crate::fibers::KIND {
+        if crate::fibers::is(&beam.kind) {
             if !nonlinear {
                 return Err(EngineError::new(
                     "ENG-E-0013",
-                    "frame2d.fiber requires nonlinearStatic or pushover.",
+                    format!("{} requires nonlinearStatic or pushover.", beam.kind),
                 ));
             }
         } else if let Some(law) = e.laws.iter().find(|l| l.name == member.law) {

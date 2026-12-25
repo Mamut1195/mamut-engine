@@ -7,6 +7,7 @@
 //! or geotechnical value is invented. A key from another branch is rejected.
 
 pub(super) mod concrete_sections;
+pub(super) mod fibers;
 mod fields;
 pub(super) mod foundations;
 pub(super) mod lists;

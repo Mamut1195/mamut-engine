@@ -62,10 +62,10 @@ pub(crate) fn validate(e: &input::Execution, o: &analysis_input::Pushover) -> ER
         ));
     }
     // An elastic bar would leave its own axial load out of the overturning.
-    if o.second_order && e.elements.iter().any(|b| b.kind != crate::fibers::KIND) {
+    if o.second_order && e.elements.iter().any(|b| !crate::fibers::is(&b.kind)) {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Pushover: second_order needs every member to be frame2d.fiber; use a law of kind elastic for the elastic ones.",
+            "Pushover: second_order needs every member to be frame2d.fiber or frame3d.fiber; use a law of kind elastic for the elastic ones.",
         ));
     }
     Ok(())

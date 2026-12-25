@@ -2,6 +2,8 @@
 //!
 //! [`ElasticFrame`] is the homogeneous linear section `elastic_frame`.
 //! [`FiberSection`] is `fiber_section`, fibers with any uniaxial law.
+//! [`SpatialFiberSection`] is `fiber_section.spatial`, the same for D3 bars, and
+//! [`polygon`], [`circle`], and [`ring`] divide an area into its fibers.
 //! [`RectangleFiberBending`] is `rectangle.fiber_bending`, a rectangle of
 //! concrete and steel fibers used for moment-curvature at a constant axial
 //! force.
@@ -13,6 +15,10 @@
 
 mod fibers;
 pub use fibers::{Fiber, FiberSection, FIBER_SECTION};
+mod mesh;
+pub use mesh::{circle, polygon, ring, Cell};
+mod spatial_fibers;
+pub use spatial_fibers::{SpatialFiber, SpatialFiberSection, SPATIAL_FIBER_SECTION};
 mod rectangle_fiber;
 pub use rectangle_fiber::{
     CurvaturePoint, RectangleFiberBending, RectangleFiberBendingFactory,

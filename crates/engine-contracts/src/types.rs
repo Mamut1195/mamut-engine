@@ -283,8 +283,26 @@ pub struct SectionState {
     pub axial_force: Real,
     /// Moment about local z, N·m.
     pub moment: Real,
+    /// `[curvature, moment]` about local y of a spatial bar; `None` in the plane.
+    pub about_y: Option<[Real; 2]>,
     /// Least and greatest fiber strain per law, in the order of the section.
     pub strains: Vec<[Real; 2]>,
+}
+/// State of a plastic hinge at one end of a bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HingeState {
+    /// Dimensionless position x/L: 0 or 1.
+    pub position: Real,
+    /// Plastic rotation about local `[y, z]`, rad.
+    pub plastic_rotation: [Real; 2],
+    /// Rotation that the curve of the hinge has consumed, rad.
+    pub traveled: Real,
+    /// Axial force, N, positive in tension.
+    pub axial_force: Real,
+    /// Moment about local `[y, z]` on the positive face, N·m.
+    pub moment: [Real; 2],
+    /// Moment over what the hinge resists now with its axial force: 1 while it turns.
+    pub usage: Real,
 }
 /// Resultants of a surface element at one point, per meter of width.
 #[derive(Clone, Debug, PartialEq)]

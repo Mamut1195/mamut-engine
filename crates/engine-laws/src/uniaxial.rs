@@ -131,4 +131,15 @@ impl UniaxialLaw for Elastic {
             trial_state: Vec::new(),
         })
     }
+
+    fn respond_into(
+        &self,
+        strain: Real,
+        committed: &[Real],
+        _trial: &mut [Real],
+    ) -> EResult<[Real; 2]> {
+        vector(committed, 0, "Accepted history")?;
+        finite(strain, "ε")?;
+        Ok([finite(self.e * strain, "σ (Pa)")?, self.e])
+    }
 }

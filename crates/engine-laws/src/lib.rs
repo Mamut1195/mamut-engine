@@ -15,6 +15,7 @@
 //! the monotonic Kent–Park compression envelope (A.9)–(A.15).
 //! [`uniaxial::ParabolicConcrete`] implements `uniaxial/1`, kind `concrete.parabolic`, with
 //! unloading, and [`section::FiberSection`] implements `section/1` with any uniaxial law.
+//! [`hinge::InteractionHinge`] is a plastic hinge with axial force and both moments.
 //! Parameters and results use SI; there is no unit conversion, geometric
 //! calculation, or global registry. Typed factories construct
 //! `engine-contracts` trait objects without coupling the consumer to an
@@ -32,6 +33,7 @@
 
 use engine_core::{ContractId, EResult, EngineError, Real};
 
+pub mod hinge;
 pub mod section;
 pub mod uniaxial;
 

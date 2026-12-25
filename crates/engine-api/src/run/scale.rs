@@ -43,7 +43,7 @@ pub(super) fn inputs(e: &input::Execution) -> Vec<Diagnostic> {
         .collect();
     // The weight of a fiber section has its own density.
     let elastic = members.iter().zip(&e.elements);
-    let elastic = elastic.filter(|(_, beam)| beam.kind != crate::fibers::KIND);
+    let elastic = elastic.filter(|(_, beam)| !crate::fibers::is(&beam.kind));
     let weighed: BTreeSet<&str> = elastic
         .map(|(m, _)| m.law.as_str())
         .chain(e.shells.iter().map(|s| s.law.as_str()))

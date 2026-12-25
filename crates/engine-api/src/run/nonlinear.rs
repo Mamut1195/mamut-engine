@@ -379,9 +379,14 @@ fn sections_json(
             .iter()
             .zip(s.strains)
             .map(|(law, [min, max])| json!({"law": law, "min": min, "max": max}));
-        json!({"position": s.position, "axial_strain": s.axial_strain,
+        let mut row = json!({"position": s.position, "axial_strain": s.axial_strain,
             "curvature": s.curvature, "axial_force": s.axial_force, "moment": s.moment,
-            "strains": strains.collect::<Vec<_>>()})
+            "strains": strains.collect::<Vec<_>>()});
+        if let Some([curvature, moment]) = s.about_y {
+            row["curvature_y"] = json!(curvature);
+            row["moment_y"] = json!(moment);
+        }
+        row
     };
     sections.into_iter().map(row).collect()
 }

@@ -598,12 +598,18 @@ pub struct FiberState {
     pub position: f64,
     /// Strain at the member axis, positive in tension.
     pub axial_strain: f64,
-    /// Curvature, 1/length.
+    /// Curvature about local z, 1/length.
     pub curvature: f64,
     /// Axial force that the fibers resist.
     pub axial_force: f64,
     /// Moment about local z that the fibers resist.
     pub moment: f64,
+    /// Curvature about local y, 1/length; only in space.
+    #[serde(default)]
+    pub curvature_y: Option<f64>,
+    /// Moment about local y that the fibers resist; only in space.
+    #[serde(default)]
+    pub moment_y: Option<f64>,
     /// Least and greatest strain of each material.
     pub strains: Vec<StrainRange>,
 }
@@ -4491,6 +4497,8 @@ impl Scale {
                 section.curvature = self.length.to_si(section.curvature);
                 section.axial_force = self.force.from_si(section.axial_force);
                 section.moment = self.moment.from_si(section.moment);
+                section.curvature_y = section.curvature_y.map(|v| self.length.to_si(v));
+                section.moment_y = section.moment_y.map(|v| self.moment.from_si(v));
             }
             for extremes in &mut member.extremes {
                 let moment = matches!(extremes.field, Force::T | Force::My | Force::Mz);

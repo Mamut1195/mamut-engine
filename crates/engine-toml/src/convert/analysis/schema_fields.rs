@@ -3317,3 +3317,45 @@ pub(super) const MASONRY_DESIGN: &[Field] = &[
     may("struts", Tables(MASONRY_DESIGN_STRUT)),
     may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
 ];
+
+const FIBER_PATCH: &[Field] = &[
+    need("law", Text),
+    need("y", Numbers),
+    need("z", Numbers),
+    need("strips", Integer),
+    may("strips_z", Integer),
+];
+
+const FIBER_POLYGON: &[Field] = &[
+    need("law", Text),
+    need("points", Pairs),
+    may("holes", PairLists),
+    need("strips", Integer),
+    may("strips_z", Integer),
+];
+
+const FIBER_CIRCLE: &[Field] = &[
+    need("law", Text),
+    need("center", Numbers),
+    need("radius", Number),
+    may("inner_radius", Number),
+    need("rings", Integer),
+    need("sectors", Integer),
+];
+
+const FIBER_BAR: &[Field] = &[
+    need("law", Text),
+    need("area", Number),
+    need("y", Number),
+    may("z", Number),
+];
+
+pub(super) const FIBERS: &[Field] = &[
+    may("patches", Tables(FIBER_PATCH)),
+    may("polygons", Tables(FIBER_POLYGON)),
+    may("circles", Tables(FIBER_CIRCLE)),
+    may("bars", Tables(FIBER_BAR)),
+    may("crushing_length", Number),
+    may("torsion", Number),
+    may("density", Number),
+];

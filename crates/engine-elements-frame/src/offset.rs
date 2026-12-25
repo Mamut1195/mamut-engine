@@ -1,8 +1,8 @@
 //! Rigid arms between the nodes and the ends of a two-node frame member.
 use crate::{finite, invalid, vector};
 use engine_contracts::{
-    Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
-    SectionState,
+    Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, HingeState, MassKind,
+    MemberLoad, SectionState,
 };
 use engine_core::math;
 use engine_core::{ContractId, Dof, EResult, Real};
@@ -301,6 +301,21 @@ impl Element for RigidOffsets {
         };
         self.inner
             .recover(&ctx, &self.at_ends(u_e)?, committed, loads, stations)
+    }
+    fn hinge_states(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<HingeState>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        self.inner
+            .hinge_states(&ctx, &self.at_ends(u_e)?, committed, loads)
     }
     fn section_states(
         &self,

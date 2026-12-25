@@ -219,6 +219,60 @@ pub struct FiberPatch {
     pub strips: usize,
 }
 
+/// Area of a section of fibers for a member of space, about its local axes. Coordinates are
+/// `[y, z]` from the member axis, and `strips` divides along y and z.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FiberArea {
+    /// Rectangle.
+    Rectangle {
+        /// Name of the material.
+        material: String,
+        /// Least and greatest local y.
+        y: [f64; 2],
+        /// Least and greatest local z.
+        z: [f64; 2],
+        /// Strips along y and z.
+        strips: [usize; 2],
+    },
+    /// Polygon, concave or not, whose sides do not cross.
+    Polygon {
+        /// Name of the material.
+        material: String,
+        /// Corners in order.
+        points: Vec<[f64; 2]>,
+        /// Polygons inside it without material.
+        holes: Vec<Vec<[f64; 2]>>,
+        /// Strips of its bounding box along y and z.
+        strips: [usize; 2],
+    },
+    /// Circle or tube.
+    Circle {
+        /// Name of the material.
+        material: String,
+        /// Center.
+        center: [f64; 2],
+        /// Outer radius.
+        radius: f64,
+        /// Zero for a whole circle.
+        inner_radius: f64,
+        /// Rings of equal thickness.
+        rings: usize,
+        /// Equal angles.
+        sectors: usize,
+    },
+}
+
+/// Bar of reinforcement of a section of [`FiberArea`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpatialFiberBar {
+    /// Name of the material.
+    pub material: String,
+    /// Its area.
+    pub area: f64,
+    /// Local `[y, z]`, from the member axis.
+    pub at: [f64; 2],
+}
+
 /// Reinforcement at one local y of a fiber section.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FiberBar {
@@ -693,6 +747,72 @@ impl Structure {
         self
     }
 
+    /// Adds a section of fibers of any shape, for [`Self::fiber_member`] in space. Bars add to
+    /// the areas. `torsion` is the elastic GJ, force·length². `crushing_length` is as in
+    /// [`Self::fiber_section`]; without it, the lesser depth of the section.
+    pub fn spatial_fiber_section(
+        &mut self,
+        name: &str,
+        areas: &[FiberArea],
+        bars: &[SpatialFiberBar],
+        torsion: f64,
+        crushing_length: Option<f64>,
+    ) -> &mut Self {
+        let units = self.units;
+        let length = |v: [f64; 2]| si(units, v, Dimension::LENGTH);
+        let path = |points: &[[f64; 2]]| points.iter().map(|p| length(*p)).collect::<Vec<_>>();
+        let (mut patches, mut polygons, mut circles) = (vec![], vec![], vec![]);
+        for area in areas {
+            match area {
+                FiberArea::Rectangle {
+                    material,
+                    y,
+                    z,
+                    strips,
+                } => patches.push(json!({"law": material, "y": length(*y), "z": length(*z),
+                    "strips": strips[0], "strips_z": strips[1]})),
+                FiberArea::Polygon {
+                    material,
+                    points,
+                    holes,
+                    strips,
+                } => polygons.push(json!({"law": material, "points": path(points),
+                    "holes": holes.iter().map(|hole| path(hole)).collect::<Vec<_>>(),
+                    "strips": strips[0], "strips_z": strips[1]})),
+                FiberArea::Circle {
+                    material,
+                    center,
+                    radius,
+                    inner_radius,
+                    rings,
+                    sectors,
+                } => {
+                    let [radius, inner] = length([*radius, *inner_radius]);
+                    circles.push(json!({"law": material, "center": length(*center),
+                        "radius": radius, "inner_radius": inner, "rings": rings,
+                        "sectors": sectors}));
+                }
+            }
+        }
+        let area = units.unit(Dimension::AREA);
+        let bars = bars.iter().map(|b| {
+            let [y, z] = length(b.at);
+            json!({"law": b.material, "area": area.to_si(b.area), "y": y, "z": z})
+        });
+        // GJ is a moment by a length.
+        let torsion = units
+            .unit(Dimension::MOMENT)
+            .to_si(length([torsion, 0.0])[0]);
+        let mut fibers = json!({"patches": patches, "polygons": polygons, "circles": circles,
+            "bars": bars.collect::<Vec<_>>(), "torsion": torsion});
+        if let Some(value) = crushing_length {
+            fibers["crushing_length"] = json!(length([value, 0.0])[0]);
+        }
+        self.sections
+            .push(json!({"id": name, "properties": [], "fibers": fibers}));
+        self
+    }
+
     /// Gives a fiber section the density of its whole area, for [`Self::self_weight`].
     pub fn fiber_density(&mut self, section: &str, density: f64) -> &mut Self {
         let [density] = si(self.units, [density], Dimension::DENSITY);
@@ -702,11 +822,16 @@ impl Structure {
         self
     }
 
-    /// Adds a beam or column whose section can crack and yield anywhere along it. Only in
-    /// the plane, for [`Self::pushover`] and `nonlinearStatic`. It has no end releases.
+    /// Adds a beam or column whose section can crack and yield anywhere along it, for
+    /// [`Self::pushover`] and `nonlinearStatic`. Its section is a [`Self::fiber_section`] in
+    /// the plane and a [`Self::spatial_fiber_section`] in space. It has no end releases.
     pub fn fiber_member(&mut self, id: u32, nodes: [u32; 2], section: &str) -> MemberOptions<'_> {
+        let kind = match self.dim {
+            Dim::D2 => "frame2d.fiber",
+            Dim::D3 => "frame3d.fiber",
+        };
         let options = self.member(id, nodes, section, "");
-        options.0["element"] = json!("frame2d.fiber");
+        options.0["element"] = json!(kind);
         options
     }
 
@@ -1359,7 +1484,12 @@ impl Structure {
                     member[key] = released;
                 }
             }
-        } else if member.get("element").is_none() && member.get("orientation").is_none() {
+        } else if member.get("orientation").is_none()
+            && matches!(
+                member.get("element").and_then(Value::as_str),
+                None | Some("frame3d.fiber")
+            )
+        {
             let end = |i: usize| {
                 let id = member["nodes"][i]
                     .as_u64()

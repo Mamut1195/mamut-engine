@@ -132,6 +132,21 @@ impl UniaxialLaw for SteelBilinearKinematic {
     /// `ENG-E-0010` for length other than two; `ENG-E-0008` for nonfinite ε or
     /// history, or overflow of differences, increments, or results.
     fn respond(&self, strain: Real, committed: &[Real]) -> EResult<UniaxialResponse> {
+        let mut trial_state = vec![0.0; 2];
+        let [stress, tangent] = self.respond_into(strain, committed, &mut trial_state)?;
+        Ok(UniaxialResponse {
+            stress,
+            tangent,
+            trial_state,
+        })
+    }
+
+    fn respond_into(
+        &self,
+        strain: Real,
+        committed: &[Real],
+        trial: &mut [Real],
+    ) -> EResult<[Real; 2]> {
         vector(committed, 2, "Accepted history [ε_p, α]")?;
         finite(strain, "ε")?;
         let SteelBilinearKinematicParams { e, fy, b } = self.params;
@@ -142,11 +157,8 @@ impl UniaxialLaw for SteelBilinearKinematic {
         let xi = finite(stress_trial - alpha, "ξ (Pa)")?;
         let f = xi.abs() - fy;
         if f <= 0.0 {
-            return Ok(UniaxialResponse {
-                stress: stress_trial,
-                tangent: e,
-                trial_state: committed.to_vec(),
-            });
+            trial.copy_from_slice(committed);
+            return Ok([stress_trial, e]);
         }
         let sign = xi.signum();
         let stress_correction = (1.0 - b) * f;
@@ -154,10 +166,7 @@ impl UniaxialLaw for SteelBilinearKinematic {
         let plastic_trial = finite(plastic_strain + sign * gamma, "Trial ε_p")?;
         let alpha_trial = finite(alpha + sign * (b * f), "Trial α (Pa)")?;
         let stress = finite(alpha_trial + sign * fy, "σ (Pa)")?;
-        Ok(UniaxialResponse {
-            stress,
-            tangent: b * e,
-            trial_state: vec![plastic_trial, alpha_trial],
-        })
+        trial.copy_from_slice(&[plastic_trial, alpha_trial]);
+        Ok([stress, b * e])
     }
 }

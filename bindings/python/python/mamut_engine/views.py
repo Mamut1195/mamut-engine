@@ -163,7 +163,7 @@ class FiberState(_View[ResultSection_state]):
 
     @property
     def curvature(self) -> float:
-        """Curvatura, 1/longitud."""
+        """Curvatura según z local, 1/longitud."""
         value = self.data["curvature"]
         # De 1/m a 1/longitud: la inversa de una longitud.
         return value if self._scale is None else self._scale.units.to_si(value, "length")
@@ -177,6 +177,20 @@ class FiberState(_View[ResultSection_state]):
     def moment(self) -> float:
         """Momento según z local que resisten las fibras."""
         return self._value(self.data["moment"], "moment")
+
+    @property
+    def curvature_y(self) -> float | None:
+        """Curvatura según y local, 1/longitud; solo en el espacio."""
+        value = self.data.get("curvature_y")
+        if value is None or self._scale is None:
+            return value
+        return self._scale.units.to_si(value, "length")
+
+    @property
+    def moment_y(self) -> float | None:
+        """Momento según y local que resisten las fibras; solo en el espacio."""
+        value = self.data.get("moment_y")
+        return None if value is None else self._value(value, "moment")
 
     @property
     def strains(self) -> dict[str, tuple[float, float]]:

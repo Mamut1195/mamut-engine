@@ -2,6 +2,7 @@
 
 //! Sections and laws, each with a name and its values.
 
+use super::analysis::fibers;
 use super::*;
 
 const KINDS: [&str; 5] = [
@@ -33,7 +34,7 @@ pub(super) fn parse_sections(table: Option<&toml::Table>) -> Result<Vec<Named>, 
         let mut pairs = Vec::new();
         let fibers = fibers::parse(properties, &pointer)?;
         for (key, property) in properties {
-            if fibers::KEYWORDS.contains(&key.as_str()) {
+            if fibers::has(key) {
                 continue;
             }
             check_text_len(key, &pointer)?;
@@ -207,10 +208,7 @@ fn section_records(items: &[Json]) -> Result<Vec<SectionRecord<'_>>, Failure> {
             &pointer,
         )?;
         // Those names describe the fibers in TOML.
-        if pairs
-            .iter()
-            .any(|(name, _)| fibers::KEYWORDS.contains(&name.as_str()))
-        {
+        if pairs.iter().any(|(name, _)| fibers::has(name)) {
             return Err(Failure::validation(
                 Some(pointer),
                 "A value is not an allowed choice.",

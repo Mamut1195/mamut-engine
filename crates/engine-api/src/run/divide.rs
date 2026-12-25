@@ -14,7 +14,7 @@ const MAX_JOINTS: usize = 120_000;
 /// Whether a kind bends and has a geometric stiffness that improves with more parts.
 /// A bar in parts is a mechanism, and a fiber member already integrates its length.
 fn divides(kind: &str) -> bool {
-    kind.starts_with("frame") && kind != crate::fibers::KIND
+    kind.starts_with("frame") && !crate::fibers::is(kind)
 }
 
 /// Gives numbers to the joints, after every node of the user.

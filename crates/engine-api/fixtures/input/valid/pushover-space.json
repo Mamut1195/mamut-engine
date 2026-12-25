@@ -1,0 +1,269 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          3.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "L",
+        "law": "",
+        "element": "frame3d.fiber",
+        "orientation": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "L",
+        "properties": [],
+        "fibers": {
+          "polygons": [
+            {
+              "law": "hormigon",
+              "points": [
+                [
+                  -0.2,
+                  -0.2
+                ],
+                [
+                  0.4,
+                  -0.2
+                ],
+                [
+                  0.4,
+                  0.05
+                ],
+                [
+                  0.05,
+                  0.05
+                ],
+                [
+                  0.05,
+                  0.4
+                ],
+                [
+                  -0.2,
+                  0.4
+                ]
+              ],
+              "strips": 12,
+              "strips_z": 12
+            }
+          ],
+          "circles": [
+            {
+              "law": "acero",
+              "center": [
+                -0.075,
+                -0.075
+              ],
+              "radius": 0.05,
+              "inner_radius": 0.04,
+              "rings": 1,
+              "sectors": 12
+            }
+          ],
+          "bars": [
+            {
+              "law": "acero",
+              "area": 0.0005,
+              "y": -0.15,
+              "z": -0.15
+            },
+            {
+              "law": "acero",
+              "area": 0.0005,
+              "y": 0.35,
+              "z": -0.15
+            },
+            {
+              "law": "acero",
+              "area": 0.0005,
+              "y": 0.35,
+              "z": 0.0
+            },
+            {
+              "law": "acero",
+              "area": 0.0005,
+              "y": -0.15,
+              "z": 0.35
+            },
+            {
+              "law": "acero",
+              "area": 0.0005,
+              "y": 0.0,
+              "z": 0.35
+            }
+          ],
+          "crushing_length": 0.5,
+          "torsion": 20000000.0
+        }
+      }
+    ],
+    "laws": [
+      {
+        "name": "hormigon",
+        "kind": "concrete.parabolic",
+        "parameters": [
+          {
+            "name": "fc",
+            "value": 28000000.0
+          },
+          {
+            "name": "ec0",
+            "value": 0.002
+          },
+          {
+            "name": "fcu",
+            "value": 5600000.0
+          },
+          {
+            "name": "ecu",
+            "value": 0.008
+          }
+        ]
+      },
+      {
+        "name": "acero",
+        "kind": "steel.bilinear_kinematic",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000.0
+          },
+          {
+            "name": "fy",
+            "value": 420000000.0
+          },
+          {
+            "name": "b",
+            "value": 0.01
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "base",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "gravedad",
+      "loads": [
+        {
+          "node": 2,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -600000.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lateral",
+      "loads": [
+        {
+          "node": 2,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 600.0
+            },
+            {
+              "dof": "Uy",
+              "value": 800.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "pushover",
+      "options": {
+        "gravity": [
+          {
+            "case": "gravedad",
+            "factor": 1.0
+          }
+        ],
+        "lateral": "lateral",
+        "control": {
+          "node": 2,
+          "dof": "Uy"
+        },
+        "targets": [
+          0.03,
+          -0.03
+        ],
+        "step": 0.005,
+        "second_order": true,
+        "tolerance": 1e-08,
+        "max_iterations": 25
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

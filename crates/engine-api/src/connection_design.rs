@@ -230,7 +230,7 @@ impl Check {
                 "member {member} already has a spring or a release there: leave it to the joint."
             )));
         }
-        if element.kind.starts_with("truss") || element.kind == crate::fibers::KIND {
+        if element.kind.starts_with("truss") || crate::fibers::is(&element.kind) {
             return Err(EngineError::new(
                 "ENG-E-0013",
                 "`semi_rigid` needs an elastic frame.",

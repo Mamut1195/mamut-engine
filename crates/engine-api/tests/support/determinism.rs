@@ -93,6 +93,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/pushover-column.json"),
     ),
     (
+        "pushover-space",
+        include_str!("../../fixtures/input/valid/pushover-space.json"),
+    ),
+    (
         "stories-building",
         include_str!("../../fixtures/input/valid/stories-building.json"),
     ),

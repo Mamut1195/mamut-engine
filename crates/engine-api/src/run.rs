@@ -528,7 +528,7 @@ fn identities(document: &mut Value, execution: &input::Execution, members: &[Mem
     let model = &execution.model;
     // Identities/geometry above; numerical responses always within their case.
     document["nodes"] = json!(model.nodes.iter().map(|n| json!({"id": n.id.0, "dim": format!("{:?}", n.dim), "coordinates": n.coordinates, "dofs": n.dofs.iter().map(|d| format!("{d:?}")).collect::<Vec<_>>()})).collect::<Vec<_>>());
-    let mut identities: Vec<_> = model.members.iter().zip(members).map(|(m, built)| json!({"id": m.id.0, "nodes": m.nodes.map(|n| n.0), "section": m.section, "law": if built.element.kind() == crate::fibers::KIND { "" } else { m.law.as_str() }, "element": built.element.kind()})).collect();
+    let mut identities: Vec<_> = model.members.iter().zip(members).map(|(m, built)| json!({"id": m.id.0, "nodes": m.nodes.map(|n| n.0), "section": m.section, "law": if crate::fibers::is(built.element.kind()) { "" } else { m.law.as_str() }, "element": built.element.kind()})).collect();
     identities.extend(members.iter().skip(model.members.len()).zip(&execution.springs).map(|(m, s)| {
         let ends: &[&str] = if m.nodes.len() == 1 { &["j"] } else { &["i", "j"] };
         let labels: Vec<_> = ends.iter().flat_map(|end| m.element.dofs_per_node().iter().map(move |dof| format!("{end}.{dof:?}"))).collect();
@@ -573,7 +573,7 @@ pub(crate) fn element_kinds() -> Vec<&'static str> {
     MEMBER_ELEMENTS
         .iter()
         .map(|(kind, _)| *kind)
-        .chain([crate::fibers::KIND])
+        .chain([crate::fibers::PLANE, crate::fibers::SPACE])
         .chain(crate::extensions::SPRING_KINDS)
         .chain(crate::shells::KINDS)
         .collect()
@@ -713,20 +713,32 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                     }
                 }
                 let element: Box<dyn Element> = match execution.fibers.get(&m.section) {
-                    Some(_) if dim != Dim::D2 => {
+                    Some(_) if (kind == crate::fibers::PLANE) != (dim == Dim::D2) => {
                         return Err(EngineError::new(
                             "ENG-E-0010",
-                            "frame2d.fiber requires D2 nodes.",
+                            "frame2d.fiber requires D2 nodes, and frame3d.fiber, D3 nodes.",
                         ))
                     }
                     Some(fibers) => {
                         let ends = [0, 1].map(|end| {
                             let (node, arm) = (nodes[end].1, beam.offsets[end]);
-                            [node[0] + arm[0], node[1] + arm[1]]
+                            [0, 1, 2].map(|axis| node[axis] + arm[axis])
                         });
-                        let [dx, dy] = [0, 1].map(|axis| ends[1][axis] - ends[0][axis]);
-                        let length = engine_core::math::hypot(dx, dy);
-                        Box::new(fibers.bar(&execution.laws, second_order, length)?)
+                        let [dx, dy, dz] = [0, 1, 2].map(|axis| ends[1][axis] - ends[0][axis]);
+                        let laws = &execution.laws;
+                        if dim == Dim::D2 {
+                            let length = engine_core::math::hypot(dx, dy);
+                            Box::new(fibers.plane(laws, second_order, length)?)
+                        } else {
+                            let length = engine_core::math::sqrt(dx * dx + dy * dy + dz * dz);
+                            let orientation = orientation.ok_or_else(|| {
+                                EngineError::new(
+                                    "ENG-E-0010",
+                                    "frame3d.fiber requires orientation.",
+                                )
+                            })?;
+                            Box::new(fibers.space(laws, orientation, second_order, length)?)
+                        }
                     }
                     None => {
                         let factory = MEMBER_ELEMENTS
@@ -784,7 +796,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                     .chain(joints.iter().map(|n| n.id))
                     .collect(),
                 joints,
-                variable: element.kind() == crate::fibers::KIND,
+                variable: crate::fibers::is(element.kind()),
                 dim,
                 element: Arc::from(element),
                 params,
@@ -1234,7 +1246,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
                 || b.offsets != [[0.0; 3]; 2]
                 || b.release_i.is_some()
                 || b.release_j.is_some()
-                || b.kind == crate::fibers::KIND
+                || crate::fibers::is(&b.kind)
                 || matches!(b.kind.as_str(), "frame2d.winkler" | "frame3d.winkler")
         })
     {

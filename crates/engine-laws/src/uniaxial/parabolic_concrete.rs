@@ -132,6 +132,21 @@ impl UniaxialLaw for ParabolicConcrete {
     }
 
     fn respond(&self, strain: Real, committed: &[Real]) -> EResult<UniaxialResponse> {
+        let mut trial_state = vec![0.0];
+        let [stress, tangent] = self.respond_into(strain, committed, &mut trial_state)?;
+        Ok(UniaxialResponse {
+            stress,
+            tangent,
+            trial_state,
+        })
+    }
+
+    fn respond_into(
+        &self,
+        strain: Real,
+        committed: &[Real],
+        trial: &mut [Real],
+    ) -> EResult<[Real; 2]> {
         vector(committed, 1, "Accepted history [ε_min]")?;
         finite(strain, "ε")?;
         let reached = committed[0];
@@ -152,11 +167,8 @@ impl UniaxialLaw for ParabolicConcrete {
                 (0.0, 0.0)
             }
         };
-        Ok(UniaxialResponse {
-            stress: finite(stress, "σ (Pa)")?,
-            tangent,
-            trial_state: vec![strain.min(reached)],
-        })
+        trial.copy_from_slice(&[strain.min(reached)]);
+        Ok([finite(stress, "σ (Pa)")?, tangent])
     }
 
     fn over_length(&self, ratio: Real) -> EResult<Option<Arc<dyn UniaxialLaw>>> {

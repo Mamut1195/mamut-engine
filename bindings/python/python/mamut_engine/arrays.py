@@ -22,6 +22,7 @@ ELEMENT_DOFS = {
     "frame3d.euler_elastic": DOFS,
     "frame2d.winkler": ("Ux", "Uy", "Rz"),
     "frame2d.fiber": ("Ux", "Uy", "Rz"),
+    "frame3d.fiber": DOFS,
     "frame3d.winkler": DOFS,
     "truss2d.linear": ("Ux", "Uy"),
     "truss3d.linear": ("Ux", "Uy", "Uz"),
@@ -189,12 +190,15 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
             # row_indices: las siete secciones calculadas de cada barra de fibras.
             states = [(m["id"], index, s) for m in members
                       for index, s in enumerate(m.get("sections", []))]
+            space = any("moment_y" in s for _, _, s in states)
+            both = ("curvature_y", "moment_y") if space else ()
             matrices["fiber_sections"] = table(
                 [[s["position"], s["axial_strain"], s["curvature"], s["axial_force"],
-                  s["moment"]] for _, _, s in states],
+                  s["moment"], *(s[key] for key in both)] for _, _, s in states],
                 [i for i, _, _ in states], [index for _, index, _ in states],
-                ("x/L", "axial_strain", "curvature", "N", "Mz"),
-                ("1", "1", "1/m", "N", "N*m"), "local")
+                ("x/L", "axial_strain", "curvature", "N", "Mz",
+                 *(("curvature_y", "My") if space else ())),
+                ("1", "1", "1/m", "N", "N*m", *(("1/m", "N*m") if space else ())), "local")
         if "shells" in data:
             # row_indices: 0 es el centro y los demás las esquinas, en el orden de los nudos.
             points = [(shell["id"], index, point) for shell in data["shells"]

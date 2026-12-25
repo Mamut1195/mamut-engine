@@ -4,6 +4,9 @@
 
 use super::*;
 
+/// Members without a law of their own: those of their section act.
+const FIBER_KINDS: [&str; 2] = ["frame2d.fiber", "frame3d.fiber"];
+
 pub(super) struct MemberRec {
     pub(super) id: u64,
     pub(super) body: Json,
@@ -75,8 +78,7 @@ pub(super) fn parse_members(
         let to = required_u32(table, "to", &pointer)?;
         let section = required_text(table, "section", &pointer)?;
         // The laws of a fiber member are in its section.
-        let fiber =
-            matches!(table.get("element"), Some(Toml::String(kind)) if kind == fibers::KIND);
+        let fiber = matches!(table.get("element"), Some(Toml::String(kind)) if FIBER_KINDS.contains(&kind.as_str()));
         let law = if fiber && !table.contains_key("law") {
             String::new()
         } else {
@@ -297,7 +299,8 @@ pub(super) fn write_members(
         }
         let endpoints = member_nodes(member, &pointer)?;
         let section = json_text_field(member, "section", &pointer)?;
-        let fiber = member.get("element").and_then(Json::as_str) == Some(fibers::KIND);
+        let kind = member.get("element").and_then(Json::as_str);
+        let fiber = kind.is_some_and(|kind| FIBER_KINDS.contains(&kind));
         let law = match member.get("law").and_then(Json::as_str) {
             Some("") if fiber => String::new(),
             _ => json_text_field(member, "law", &pointer)?,

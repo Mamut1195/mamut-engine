@@ -526,6 +526,24 @@ class StructureTest(unittest.TestCase):
         self.assertEqual((forces.row_ids[50], forces.row_indices[50 + step]), (2, step))
         self.assertEqual(tuple(forces.values[step]), history.member(1).end_forces[step])
 
+    def test_round_steel_column_yields_along_any_direction(self):
+        # Círculo del todo plástico: M = 4/3 fy R³, sin axil.
+        s = engine.Structure(units="kN-m")
+        s.steel("m", E="200 GPa", fy="250 MPa", b=0)
+        s.fiber_section("s", circles=[("m", (0, 0), 0.1, 10, 36)], torsion=1e4)
+        s.node(0, (0, 0, 0))
+        s.fixed(0)
+        s.node(1, (0, 0, 3))
+        s.fiber_member(1, (0, 1), "s")
+        s.node_load("H", 1, fx=0.6, fy=0.8)
+        s.allow_experimental()
+        r = s.pushover("H", (1, "Uy"), [0.2], step=0.02, second_order=False)
+        section = r.case("final").member(1).sections[0]
+        self.assertAlmostEqual(math.hypot(section.moment, section.moment_y) / (1000 / 3), 1,
+                               delta=0.02)
+        table = r.to_arrays().blocks[0].matrices["fiber_sections"]
+        self.assertEqual(table.shape, (7, 7))
+
     def test_pushover_balances_the_overturning_and_reads_in_other_units(self):
         # Voladizo de acero totalmente plástico: H L + P d = fy b h²/4 - P²/(4 b fy).
         side, height, fy, axial, sway = 0.1, 3.0, 250e6, 2e5, 0.2

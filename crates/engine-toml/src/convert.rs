@@ -20,7 +20,6 @@
 mod analysis;
 mod areas;
 mod cases;
-mod fibers;
 mod idmap;
 mod json;
 mod members;

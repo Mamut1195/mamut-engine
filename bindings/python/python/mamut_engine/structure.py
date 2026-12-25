@@ -183,26 +183,59 @@ class Structure:
                         fy=self._si(fy, "stress"), b=float(b))
 
     def fiber_section(self, name: str, *,
-                      patches: Iterable[tuple[str, Values, Values, int]] = (),
-                      bars: Iterable[tuple[str, Value, Value]] = (),
+                      patches: Iterable[tuple[str, Values, Values, int | tuple[int, int]]] = (),
+                      polygons: Iterable[Sequence[Any]] = (),
+                      circles: Iterable[Sequence[Any]] = (),
+                      bars: Iterable[Sequence[Any]] = (),
+                      torsion: float | None = None,
                       crushing_length: Value | None = None,
                       density: Value | None = None) -> None:
-        """Sección de fibras para fiber_member, con y local medida desde el eje de la barra.
+        """Sección de fibras para fiber_member, con y y z locales medidas desde el eje.
 
-        patches: (material, (y menor, y mayor), (z menor, z mayor), franjas), rectángulos
-        divididos en franjas iguales según y. bars: (material, área, y), capas de armadura; no
-        descuentan el hormigón que ocupan. Los materiales son de concrete, steel o material.
+        Las franjas son un número, según y, o (según y, según z); en el espacio hacen falta
+        varias en cada dirección.
 
+        patches: (material, (y menor, y mayor), (z menor, z mayor), franjas), rectángulos.
+        polygons: (material, vértices (y, z), franjas) y si acaso una lista de huecos.
+        circles: (material, centro (y, z), radio, anillos, sectores) y si acaso el radio
+        interior. bars: (material, área, y) y si acaso z, la armadura; no descuentan el
+        hormigón que ocupan. Los materiales son de concrete, steel o material.
+
+        torsion: GJ elástico, fuerza por longitud al cuadrado; obligatorio en el espacio.
         crushing_length: longitud de barra en la que el hormigón se aplasta con las
-        deformaciones de su ley; por defecto, el canto. De ella depende la resistencia después
-        del máximo, y no de en cuántas barras se divida la columna. density: la de toda el área
-        de los patches, para self_weight."""
+        deformaciones de su ley; por defecto, el canto, y en el espacio el lado menor. De ella
+        depende la resistencia después del máximo, y no de en cuántas barras se divida la
+        columna. density: la de toda el área menos bars, para self_weight."""
+        def strips(count: int | tuple[int, int]) -> dict[str, int]:
+            if isinstance(count, tuple):
+                return {"strips": index(count[0]), "strips_z": index(count[1])}
+            return {"strips": index(count)}
+
+        def path(points: Iterable[Values]) -> list[list[float]]:
+            return [self._values(point, "length") for point in points]
+
         fibers: dict[str, Any] = {
-            "patches": [{"law": material, "y": [self._si(v, "length") for v in y],
-                         "z": [self._si(v, "length") for v in z], "strips": index(strips)}
-                        for material, y, z, strips in patches],
+            "patches": [{"law": material, "y": self._values(y, "length"),
+                         "z": self._values(z, "length"), **strips(count)}
+                        for material, y, z, count in patches],
             "bars": [{"law": material, "area": self._si(area, "area"),
-                      "y": self._si(y, "length")} for material, area, y in bars]}
+                      "y": self._si(y, "length"),
+                      **({"z": self._si(z[0], "length")} if z else {})}
+                     for material, area, y, *z in bars]}
+        found = [{"law": material, "points": path(points), **strips(count),
+                  **({"holes": [path(hole) for hole in holes[0]]} if holes else {})}
+                 for material, points, count, *holes in polygons]
+        if found:
+            fibers["polygons"] = found
+        found = [{"law": material, "center": self._values(center, "length"),
+                  "radius": self._si(radius, "length"), "rings": index(rings),
+                  "sectors": index(sectors),
+                  **({"inner_radius": self._si(inner[0], "length")} if inner else {})}
+                 for material, center, radius, rings, sectors, *inner in circles]
+        if found:
+            fibers["circles"] = found
+        if torsion is not None:
+            fibers["torsion"] = self._si(self._si(float(torsion), "length"), "moment")
         if crushing_length is not None:
             fibers["crushing_length"] = self._si(crushing_length, "length")
         if density is not None:
@@ -210,12 +243,14 @@ class Structure:
         self._sections.append({"id": name, "properties": [], "fibers": fibers})
 
     def fiber_member(self, id: int, nodes: Sequence[int], section: str, *,
+                     orientation: Vector | None = None,
                      offset_i: Values | None = None, offset_j: Values | None = None) -> None:
-        """Viga o columna que puede agrietarse y fluir en cualquier punto; solo en 2D.
+        """Viga o columna que puede agrietarse y fluir en cualquier punto.
 
-        La usan pushover y nonlinearStatic."""
-        self.member(id, nodes, section, "", offset_i=offset_i, offset_j=offset_j)
-        self._members[-1]["element"] = "frame2d.fiber"
+        La usan pushover y nonlinearStatic. orientation y los brazos son los de member."""
+        self.member(id, nodes, section, "", orientation=orientation, offset_i=offset_i,
+                    offset_j=offset_j)
+        self._members[-1]["element"] = f"frame{self.dim}d.fiber"
 
     def section(self, name: str, *, A: Value, I: Value | None = None,
                 J: Value | None = None, Iy: Value | None = None, Iz: Value | None = None,
@@ -699,7 +734,8 @@ class Structure:
         if self.dim == 3:
             members = []
             for member in self._members:
-                if "element" not in member and "orientation" not in member:
+                if ("orientation" not in member
+                        and member.get("element", "frame3d.fiber") == "frame3d.fiber"):
                     reference = self._orientation(member["nodes"], coordinates)
                     if reference is not None:
                         member = {**member, "orientation": reference}

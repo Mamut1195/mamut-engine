@@ -338,12 +338,13 @@ class InputMemberRequired(TypedDict):
     id: InputId
     nodes: list[InputId]
     section: str
-    # Empty in frame2d.fiber, whose laws are in the section.
+    # Empty in frame2d.fiber and frame3d.fiber, whose laws are in the section.
     law: str
 
 class InputMember(InputMemberRequired, total=False):
-    # If absent: frame2d.euler_elastic for D2, frame3d.euler_elastic for D3. frame2d.fiber takes a
-    # section with fibers and runs in nonlinearStatic and pushover. Unknown kind: Unsupported.
+    # If absent: frame2d.euler_elastic for D2, frame3d.euler_elastic for D3. frame2d.fiber and
+    # frame3d.fiber take a section with fibers and run in nonlinearStatic and pushover. Unknown
+    # kind: Unsupported.
     element: str
     orientation: list[float]
     # Local z moment in D2; local [T,My,Mz] in D3. Euler only.
@@ -370,30 +371,67 @@ class InputSection(InputSectionRequired, total=False):
     fibers: InputFibers
 
 class InputFibers(TypedDict, total=False):
-    """Section of frame2d.fiber, with at least one patch or bar and at most 1000 strips and bars.
-    Local y is measured from the member axis, wherever the centroid is. Bars add to the patches:
-    the area they displace is not removed. crushing_length is the length of member, m, over which
-    the concrete crushes with the strains of its law; by default, the depth of the section along
-    y. density, in kg/m³ over the area of the patches, is only for self_weight. The properties of
-    the section are not used."""
+    """Section of frame2d.fiber or frame3d.fiber, with at least one area or bar and at most 1000
+    fibers. Local y and z are measured from the member axis, wherever the centroid is. Bars add to
+    the other areas: the area they displace is not removed. crushing_length is the length of
+    member, m, over which the concrete crushes with the strains of its law; by default, the depth
+    of the section along y and, in frame3d.fiber, the lesser of its depths along y and z. torsion
+    is GJ in N·m2, elastic: frame3d.fiber requires it and frame2d.fiber does not use it. density,
+    in kg/m3 over the area without bars, is only for self_weight. The properties of the section
+    are not used."""
     patches: list[InputFiber_patch]
+    polygons: list[InputFiber_polygon]
+    circles: list[InputFiber_circle]
     bars: list[InputFiber_bar]
     crushing_length: float
+    torsion: float
     density: float
 
-class InputFiber_patch(TypedDict):
-    """Rectangle between two values of local y and two of local z, m, in ascending order. It is
-    divided into equal strips along y."""
+class InputFiber_patchRequired(TypedDict):
     law: str
     y: list[float]
     z: list[float]
     strips: int
 
-class InputFiber_bar(TypedDict):
-    """Area at one local y, m2 and m, such as a layer of reinforcement."""
+class InputFiber_patch(InputFiber_patchRequired, total=False):
+    """Rectangle between two values of local y and two of local z, m, in ascending order. It is
+    divided into equal strips along y and into strips_z along z, one by default: frame3d.fiber
+    needs several to bend about y."""
+    strips_z: int
+
+class InputFiber_polygonRequired(TypedDict):
+    law: str
+    points: list[list[float]]
+    strips: int
+
+class InputFiber_polygon(InputFiber_polygonRequired, total=False):
+    """Polygon with corners [y, z] in order, m, in either sense; it may be concave, but its sides
+    must not cross. holes are polygons inside it. A grid of strips along y and strips_z along z,
+    one by default, cuts its bounding box, and each fiber has the exact area and centroid of its
+    part."""
+    holes: list[list[list[float]]]
+    strips_z: int
+
+class InputFiber_circleRequired(TypedDict):
+    law: str
+    center: list[float]
+    radius: float
+    rings: int
+    sectors: int
+
+class InputFiber_circle(InputFiber_circleRequired, total=False):
+    """Circle about center [y, z], or a tube with inner_radius, m, divided into rings of equal
+    thickness and equal sectors. Each fiber has the exact area and centroid of its part."""
+    inner_radius: float
+
+class InputFiber_barRequired(TypedDict):
     law: str
     area: float
     y: float
+
+class InputFiber_bar(InputFiber_barRequired, total=False):
+    """Area at one point, m2 and m, such as a reinforcing bar. Without z, 0: a layer, in the plane."""
+    z: float
 
 class InputLawRequired(TypedDict):
     name: str
@@ -6393,15 +6431,21 @@ class ResultStrainRange(TypedDict):
     min: float
     max: float
 
-class ResultSection_state(TypedDict):
-    """Integrated section of a fiber member at x/L: strain at the member axis, curvature in 1/m, the
-    forces its fibers resist in N and N·m, and the least and greatest fiber strain of each law."""
+class ResultSection_stateRequired(TypedDict):
     position: float
     axial_strain: float
     curvature: float
     axial_force: float
     moment: float
     strains: list[ResultStrainRange]
+
+class ResultSection_state(ResultSection_stateRequired, total=False):
+    """Integrated section of a fiber member at x/L: strain at the member axis, curvature about local
+    z in 1/m, the axial force and the moment about local z its fibers resist in N and N·m, in
+    space curvature_y and moment_y about local y, and the least and greatest fiber strain of each
+    law."""
+    curvature_y: float
+    moment_y: float
 
 class ResultPushover_step(TypedDict):
     displacement: float

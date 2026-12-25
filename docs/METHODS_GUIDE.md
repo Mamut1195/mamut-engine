@@ -701,8 +701,8 @@ A member with `"element": "frame2d.fiber"` and `"law": ""` takes its laws from t
 ```
 
 Local y is measured from the member axis. The bars add to the patches: the concrete they
-displace is not removed. These members run in `nonlinearStatic` and `pushover`, only in
-the plane, and each result has `sections`: strain at the axis, curvature, axial force,
+displace is not removed. These members run in `nonlinearStatic` and `pushover`,
+and each result has `sections`: strain at the axis, curvature, axial force,
 moment, and the least and greatest strain of each law at seven points. One member per
 beam or column is enough: the strength does not depend on the mesh. With `second_order` it
 includes the moment of the axial force on its own deflection, so it needs no `member_parts`.
@@ -710,6 +710,24 @@ includes the moment of the axial force on its own deflection, so it needs no `me
 Where concrete crushes, the strain gathers in a short length. `crushing_length`, optional in
 `fibers`, is the length of member, m, that crushes with the strains of the law; by default,
 the depth of the section. It changes the curve past its peak more than the peak itself.
+
+In space the element is `frame3d.fiber`, with an `orientation`. It bends about both axes at
+once, with their interaction and that of the axial force, and `second_order` acts in both
+planes. Torsion is elastic and apart: `torsion` is GJ, N·m². `patches` need `strips_z`, bars
+take `z`, and a section of any shape can also have:
+
+```json
+"polygons": [{"law": "concrete", "strips": 12, "strips_z": 12,
+  "points": [[-0.2, -0.2], [0.4, -0.2], [0.4, 0.05], [0.05, 0.05], [0.05, 0.4], [-0.2, 0.4]]}],
+"circles": [{"law": "steel", "center": [0, 0], "radius": 0.1, "inner_radius": 0.09,
+  "rings": 2, "sectors": 36}]
+```
+
+Polygons may be concave and have `holes`. Each fiber has the exact area and centroid of its
+part, so N is exact in the elastic range with any division. The plane takes these shapes too. The
+results add `curvature_y` and `moment_y`, about local y. Without `crushing_length`, the zone is
+the lesser depth of the section. Measurements are in [ENG-ELM-016](../provenance/ENG-ELM-016.md).
+Example: [column with an L section](../crates/engine-api/fixtures/input/valid/pushover-space.json).
 
 ```json
 {"method": "pushover", "options": {

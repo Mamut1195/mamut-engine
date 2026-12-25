@@ -520,12 +520,13 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     }
     for Object(member) in &mut source.members {
         let found = fibers.get(&member.section);
-        let fiber = member.element == crate::fibers::KIND;
+        let fiber = crate::fibers::is(&member.element);
         if fiber != found.is_some() || (fiber && !member.law.is_empty()) {
             return Err(ApiError::InvalidInput(format!(
-                "Member {}: {} needs a section with fibers and an empty law, and no other element accepts such a section",
+                "Member {}: {} and {} need a section with fibers and an empty law, and no other element accepts such a section",
                 member.id,
-                crate::fibers::KIND
+                crate::fibers::PLANE,
+                crate::fibers::SPACE
             )));
         }
         // The domain model wants one law per member; the section has them all.

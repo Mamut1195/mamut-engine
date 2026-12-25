@@ -59,6 +59,7 @@ mod fiber_stations;
 mod geometric;
 mod geometry;
 mod loads;
+pub mod lobatto;
 mod mass;
 mod offset;
 mod recover;

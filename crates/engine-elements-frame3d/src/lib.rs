@@ -3,6 +3,8 @@
 //! [`WinklerFrame3D`] adds a consistent transverse foundation attached to ground;
 //! [`WinklerFactory`] constructs `frame3d.winkler` with SI properties.
 //!
+//! [`PlasticFrame3D`] is the nonlinear bar, of fibers or with plastic hinges.
+//!
 //! Homogeneous, infinitesimal Euler–Bernoulli, with Saint-Venant torsion.
 //! Right-handed global triad, horizontal X-Y and Z upward. Order per node
 //! `[Ux,Uy,Uz,Rx,Ry,Rz]`; local x points from i to j. Orientation is a
@@ -58,6 +60,7 @@ mod geometric;
 mod geometry;
 mod loads;
 mod mass;
+mod plastic;
 mod producer;
 mod recover;
 mod release;
@@ -71,6 +74,7 @@ use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_laws::uniaxial::Elastic;
 use engine_linalg::DMat;
 pub use factory::{FrameFactory, WinklerFactory};
+pub use plastic::PlasticFrame3D;
 pub use producer::geometric_producer;
 pub use release::MomentReleases;
 pub use winkler::WinklerFrame3D;

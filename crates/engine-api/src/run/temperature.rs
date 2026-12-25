@@ -53,10 +53,10 @@ pub(crate) fn for_member(
         }
         let mut change = None;
         if let Some(record) = found {
-            if kind == crate::fibers::KIND {
+            if crate::fibers::is(kind) {
                 return Err(EngineError::new(
                     "ENG-E-0013",
-                    "frame2d.fiber: temperature is not supported.",
+                    format!("{kind}: temperature is not supported."),
                 ));
             }
             let [y, z] = record.gradient_kelvin_per_m;

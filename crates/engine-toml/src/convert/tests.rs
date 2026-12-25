@@ -2297,6 +2297,21 @@ factor = 1.2
     assert!((resists(2) + resists(6)).abs() > 1e3);
 }
 #[test]
+fn fibers_of_any_shape_round_trip() {
+    let source = include_str!("../../../engine-api/fixtures/input/valid/pushover-space.json");
+    let toml = json_to_toml(source).unwrap();
+    assert!(toml.contains("[[sections.L.polygons]]"), "{toml}");
+    let first: Json = serde_json::from_str(source).unwrap();
+    let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
+    let fibers = |document: &Json| document["model"]["sections"][0]["fibers"].clone();
+    for key in ["polygons", "circles", "crushing_length"] {
+        assert_eq!(fibers(&first)[key], fibers(&second)[key], "{key}");
+    }
+    assert_eq!(fibers(&second)["bars"][1]["z"], json!(-0.15));
+    assert_eq!(fibers(&second)["torsion"].as_f64(), Some(2e7));
+    assert_eq!(second["model"]["members"][0]["element"], "frame3d.fiber");
+}
+#[test]
 fn uniform_temperature_round_trip_recovers_the_fixed_end_axial() {
     let json = toml_to_json(&restrained_truss()).unwrap();
     let value: Json = serde_json::from_str(json.trim()).unwrap();
