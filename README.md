@@ -42,9 +42,14 @@ engine-elements-shell = { git = "https://github.com/Mamut1195/mamut-engine", rev
 | --- | --- |
 | Sparse and dense solvers, vibration modes | `engine-linalg` |
 | One element | `engine-elements-truss`, `-frame`, `-frame3d`, `-spring`, `-shell` |
+| Cables, nets, power lines, and trusses with large displacements | `engine-elements-cable` |
 | Material and section laws | `engine-laws` |
 | Reinforced concrete sections: strength, cracking, shear, torsion, struts and ties | `engine-design` |
+| Steel members and masonry walls: buckling, strength by mode, openings, overturning | `engine-design` |
+| Steel connections: bolts, welds, prying, base plates, splices, joints | `engine-connections` |
+| Tanks, silos, and gravity dams | `engine-hydro` |
 | Soil profiles and consolidation | `engine-geo` |
+| Footings, rafts, piles, retaining walls, and settlement | `engine-geo` |
 | Assembly and supports | `engine-model`, `engine-assembly`, `engine-loads` |
 | Static, modal, spectrum, time history, P-Delta, buckling, pushover | `engine-analysis` |
 | Everything: models written with functions, or JSON input and output | `engine-api` |
