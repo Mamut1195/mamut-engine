@@ -26,6 +26,7 @@ use self::schema_fields::{
     HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS, PILES,
     POWER_LINES, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS,
     SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
+    SOLIDS,
 };
 use super::Failure;
 
@@ -202,6 +203,7 @@ pub(super) fn from_toml(
         "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
         "piles" => read_options(table, method, PILES)?,
         "raft" => read_options(table, method, RAFT_OPTIONS)?,
+        "solids" => read_options(table, method, SOLIDS)?,
         "buckling.linear" => buckling_toml(table, cases)?,
         _ => {
             return Err(invalid(
@@ -271,6 +273,7 @@ pub(super) fn from_json(
         "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
         "piles" => check_options(analysis, PILES)?,
         "raft" => check_options(analysis, RAFT_OPTIONS)?,
+        "solids" => check_options(analysis, SOLIDS)?,
         "buckling.linear" => buckling_json(analysis, cases)?,
         _ => {
             return Err(invalid(
@@ -321,6 +324,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
         "piles" => write_options(out, analysis, PILES),
         "raft" => write_options(out, analysis, RAFT_OPTIONS),
+        "solids" => write_options(out, analysis, SOLIDS),
         "buckling.linear" => write_buckling(out, analysis),
         _ => Err(invalid(
             "/analyses/0",
@@ -355,6 +359,7 @@ fn finish(
             | "sheetWalls"
             | "siteResponse"
             | "piles"
+            | "solids"
             | "buckling.linear"
             | "timeHistory"
             | "harmonic"
@@ -439,6 +444,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "An analysis of piles requires an empty structural model.",
+        ));
+    }
+    if method == "solids" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of solids requires an empty structural model.",
         ));
     }
     Ok(MappedAnalysis { body, nonlinear })

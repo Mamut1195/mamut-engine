@@ -138,6 +138,14 @@
       "messageKey": "errors.API-W-PUSHOVER-STOPPED"
     },
     {
+      "id": "API-W-STAGE-STOPPED",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "A stage of a solid body ends before its whole load.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-STAGE-STOPPED"
+    },
+    {
       "id": "API-W-UNCHECKED-SHEAR",
       "exitCode": 1,
       "outcome": "warning",

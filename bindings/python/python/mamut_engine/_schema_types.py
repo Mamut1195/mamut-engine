@@ -581,6 +581,10 @@ class RaftAnalysis(TypedDict):
     method: Literal['raft']
     options: InputRaft_options
 
+class SolidsAnalysis(TypedDict):
+    method: Literal['solids']
+    options: InputSolids
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -5147,6 +5151,304 @@ class InputRaft_options(InputRaft_optionsRequired, total=False):
     overburden: float
     friction: float
 
+class InputSolid_cells(TypedDict):
+    """Cells of one shape and material, each one by its nodes, counted from 0 in nodes of the mesh.
+    Corners go counterclockwise, and then the nodes in the middle of the sides 1-2, 2-3, and so
+    on. hex8 has a face counterclockwise seen from the opposite one, and then that one; tet10, the
+    corners 1 to 3 counterclockwise seen from 4, and the middles of 1-2, 2-3, 3-1, 1-4, 2-4, and
+    3-4. quad4 and hex8 serve for everything; quad8 is the most accurate in elasticity, and
+    quad8_reduced also in plasticity."""
+    shape: Literal['quad4', 'quad8', 'quad8_reduced', 'tri6', 'hex8', 'tet10']
+    material: str
+    nodes: list[list[int]]
+
+class InputSolid_block(TypedDict):
+    """Quadrilateral or hexahedron with straight edges, divided into equal parts. Four corners
+    counterclockwise, or eight as those of hex8, m. divisions are the cells from corner 1 to 2,
+    from 2 to 3, and in space from 1 to 5. Blocks that touch along a whole side join there, and
+    need the same divisions along it."""
+    id: str
+    shape: Literal['quad4', 'quad8', 'quad8_reduced', 'hex8']
+    material: str
+    corners: list[list[float]]
+    divisions: list[int]
+
+class InputSolid_placeRequired(TypedDict):
+    id: str
+
+class InputSolid_place(InputSolid_placeRequired, total=False):
+    """Part of the mesh with a name: its nodes counted from 0, those on a line between two points, or
+    those in a box between two opposite corners. What acts on sides takes those of the outline
+    with all their nodes in the place."""
+    nodes: list[int]
+    line: list[list[float]]
+    box: list[list[float]]
+
+class InputSolid_meshRequired(TypedDict):
+    domain: Literal['plane_stress', 'plane_strain', 'axisymmetric', 'solid']
+
+class InputSolid_mesh(InputSolid_meshRequired, total=False):
+    """Either nodes and cells, or blocks. Coordinates in m: [x, y] with y up, [r, y] in axisymmetric,
+    or [x, y, z] with z up in solid. thickness is required in plane_stress and 1 m in plane_strain
+    unless given. At most 50000 nodes in the plane and 16000 in space; a list written in the
+    document has at most 16384 entries."""
+    thickness: float
+    nodes: list[list[float]]
+    cells: list[InputSolid_cells]
+    blocks: list[InputSolid_block]
+    places: list[InputSolid_place]
+
+class InputSolid_groundRequired(TypedDict):
+    id: str
+
+class InputSolid_ground(InputSolid_groundRequired, total=False):
+    """Conductivity of a material of the mesh to water, m/s. conductivities are those along axis and
+    across it, and in space also across the plane of axis and in_plane. Those directions are x and
+    y unless given."""
+    conductivity: float
+    conductivities: list[float]
+    axis: list[float]
+    in_plane: list[float]
+
+class InputSolid_headRequired(TypedDict):
+    place: str
+    head: float
+
+class InputSolid_head(InputSolid_headRequired, total=False):
+    """Level of the water in contact with a place, m, measured as the height of the mesh. In the
+    stages that take the flow, that water also pushes on the sides of the place, unless pushes is
+    false."""
+    pushes: bool
+
+class InputSolid_flow_inflows(TypedDict):
+    place: str
+    rate: float
+
+class InputSolid_flowRequired(TypedDict):
+    id: str
+    free_surface: bool
+    heads: list[InputSolid_head]
+
+class InputSolid_flow(InputSolid_flowRequired, total=False):
+    """Steady seepage. Without free_surface, every pore is full of water. With it, the ground above
+    the surface is dry, and exits are the places open to the air, or drains, where water may come
+    out: give all that could be wet. inflows enter through sides, m/s, negative to pump. What is
+    not mentioned is impervious."""
+    inflows: list[InputSolid_flow_inflows]
+    exits: list[str]
+
+class InputSolid_seepageRequired(TypedDict):
+    materials: list[InputSolid_ground]
+    water_unit_weight: float
+    flows: list[InputSolid_flow]
+
+class InputSolid_seepage(InputSolid_seepageRequired, total=False):
+    """Seepage by Darcy's law. Every material of the mesh needs its conductivity. points asks for the
+    gradient and velocity at the integration points."""
+    points: bool
+
+class InputSolid_heat_material_releaseRequired(TypedDict):
+    curve: list[list[float]]
+
+class InputSolid_heat_material_release(InputSolid_heat_material_releaseRequired, total=False):
+    activation: float
+    reference: float
+    kelvin_offset: float
+
+class InputSolid_heat_materialRequired(TypedDict):
+    id: str
+    capacity: float
+
+class InputSolid_heat_material(InputSolid_heat_materialRequired, total=False):
+    """Conductivity to heat, W/(m·K), as that of solid_ground, and capacity, J/(m³·K), density times
+    specific heat. release is the heat of hydration: curve has points [age, heat], s and J/m³
+    given off until then, from [0, 0]. With activation, the activation energy over the gas
+    constant, K, the age advances faster above the reference temperature, K; kelvin_offset is what
+    to add to the temperatures to have kelvin, 273.15 for degrees Celsius."""
+    conductivity: float
+    conductivities: list[float]
+    axis: list[float]
+    in_plane: list[float]
+    release: InputSolid_heat_material_release
+
+class InputSolid_heat_run_intervals(TypedDict):
+    id: str
+    step: float
+    count: int
+
+class InputSolid_heat_run_temperaturesRequired(TypedDict):
+    place: str
+
+class InputSolid_heat_run_temperatures(InputSolid_heat_run_temperaturesRequired, total=False):
+    temperature: float
+    history: list[list[float]]
+
+class InputSolid_heat_run_exchangesRequired(TypedDict):
+    place: str
+    coefficient: float
+
+class InputSolid_heat_run_exchanges(InputSolid_heat_run_exchangesRequired, total=False):
+    temperature: float
+    history: list[list[float]]
+
+class InputSolid_heat_run_fluxesRequired(TypedDict):
+    place: str
+
+class InputSolid_heat_run_fluxes(InputSolid_heat_run_fluxesRequired, total=False):
+    flux: float
+    history: list[list[float]]
+
+class InputSolid_heat_run_generationRequired(TypedDict):
+    material: str
+
+class InputSolid_heat_run_generation(InputSolid_heat_run_generationRequired, total=False):
+    rate: float
+    history: list[list[float]]
+
+class InputSolid_heat_runRequired(TypedDict):
+    id: str
+
+class InputSolid_heat_run(InputSolid_heat_runRequired, total=False):
+    """Temperature of the body. With intervals it goes in time from initial, and each interval is
+    count equal steps, s, with a result at its end. Without them it is steady. temperatures are
+    given at places; exchanges are with air or water at a temperature, with coefficient, W/(m²·K);
+    fluxes enter through sides, W/m²; and generation, W/m³, is that of a material besides its
+    hydration. A value that changes has history instead, points [time, value]. What is not
+    mentioned is insulated."""
+    initial: float
+    intervals: list[InputSolid_heat_run_intervals]
+    temperatures: list[InputSolid_heat_run_temperatures]
+    exchanges: list[InputSolid_heat_run_exchanges]
+    fluxes: list[InputSolid_heat_run_fluxes]
+    generation: list[InputSolid_heat_run_generation]
+
+class InputSolid_heatRequired(TypedDict):
+    materials: list[InputSolid_heat_material]
+    runs: list[InputSolid_heat_run]
+
+class InputSolid_heat(InputSolid_heatRequired, total=False):
+    """Heat conduction. Every material of the mesh needs its data. points asks for the gradient and
+    flux at the integration points."""
+    points: bool
+
+class InputSolid_materialRequired(TypedDict):
+    id: str
+    law: Literal['elastic', 'orthotropic', 'mohr_coulomb', 'drucker_prager']
+
+class InputSolid_material(InputSolid_materialRequired, total=False):
+    """Material of the mesh, SI and rad. elastic, mohr_coulomb, and drucker_prager take modulus and
+    poisson; orthotropic takes moduli, poissons 12, 23, and 31, and shear_moduli 12, 23, and 31,
+    with axis 1 along axis and axis 2 in the plane of axis and in_plane, x and y unless given. The
+    last two laws also take cohesion, friction_angle, and dilatancy_angle, from 0 to the friction.
+    cone of drucker_prager is plane_strain, which collapses there as mohr_coulomb, compression,
+    which is unsafe for slopes and footings, or extension. density, kg/m³, that of the wet ground
+    with pore pressure, is required with acceleration, and expansion, 1/K, with temperature."""
+    modulus: float
+    poisson: float
+    moduli: list[float]
+    poissons: list[float]
+    shear_moduli: list[float]
+    axis: list[float]
+    in_plane: list[float]
+    cohesion: float
+    friction_angle: float
+    dilatancy_angle: float
+    cone: Literal['plane_strain', 'compression', 'extension']
+    density: float
+    expansion: float
+
+class InputSolid_supportRequired(TypedDict):
+    place: str
+    axes: list[Literal['x', 'y', 'z']]
+
+class InputSolid_support(InputSolid_supportRequired, total=False):
+    """Holds a place along some axes, at displacement, m, 0 unless given, from the end of the first
+    stage on."""
+    displacement: float
+
+class InputSolid_pressureRequired(TypedDict):
+    place: str
+
+class InputSolid_pressure(InputSolid_pressureRequired, total=False):
+    """Pressure that pushes the sides of a place inwards, Pa; or that of still water up to level, m,
+    with unit_weight, N/m³."""
+    pressure: float
+    level: float
+    unit_weight: float
+
+class InputSolid_temperature(TypedDict, total=False):
+    """Uniform change, K, or the temperatures of a heat run, at the end of interval unless it is
+    steady, less reference, the one without stress."""
+    change: float
+    run: str
+    interval: str
+    reference: float
+
+class InputSolid_stage_forces(TypedDict):
+    place: str
+    force: list[float]
+
+class InputSolid_stage_tractions(TypedDict):
+    place: str
+    traction: list[float]
+
+class InputSolid_stageRequired(TypedDict):
+    id: str
+
+class InputSolid_stage(InputSolid_stageRequired, total=False):
+    """Everything that acts at its end: it replaces what the stage before had, and does not add to
+    it. It goes on from the stage before, from the one that after names, or, with restart, from
+    the body without loads. acceleration, m/s², gives weight to the materials: [0, -9.81] in the
+    plane. force acts on each node of its place, N, that of the whole ring in axisymmetric;
+    traction, on its sides, Pa. seepage names a flow, whose pore pressure acts inside and whose
+    water pushes outside. steps are those of its change of load, 1 unless given; they are halved
+    where needed."""
+    after: str
+    restart: bool
+    acceleration: list[float]
+    forces: list[InputSolid_stage_forces]
+    pressures: list[InputSolid_pressure]
+    tractions: list[InputSolid_stage_tractions]
+    seepage: str
+    temperature: InputSolid_temperature
+    steps: int
+
+class InputSolid_reductionRequired(TypedDict):
+    stage: str
+
+class InputSolid_reduction(InputSolid_reductionRequired, total=False):
+    """Safety factor of the loads of a stage, applied at once on the body without loads: what divides
+    cohesion and tan of the friction until there is no equilibrium. The search starts at first, 1
+    unless given, between smallest, 0.1, and largest, 20, and ends within precision, 0.01,
+    relative."""
+    first: float
+    smallest: float
+    largest: float
+    precision: float
+
+class InputSolid_stressRequired(TypedDict):
+    materials: list[InputSolid_material]
+    supports: list[InputSolid_support]
+    stages: list[InputSolid_stage]
+
+class InputSolid_stress(InputSolid_stressRequired, total=False):
+    """Stresses and displacements in stages, and safety factors by strength_reductions. points asks
+    for the stresses at the integration points."""
+    strength_reductions: list[InputSolid_reduction]
+    points: bool
+
+class InputSolidsRequired(TypedDict):
+    mesh: InputSolid_mesh
+
+class InputSolids(InputSolidsRequired, total=False):
+    """Experimental. Bodies of finite elements: dams, massive concrete, and ground. It needs seepage,
+    heat, stress, or several, on the same mesh; the stages of stress take pore pressures and
+    temperatures from the other two by their id. The structural model, cases, and combinations
+    must be empty."""
+    seepage: InputSolid_seepage
+    heat: InputSolid_heat
+    stress: InputSolid_stress
+
 class InputOptions(TypedDict, total=False):
     # Explicitly enables Experimental methods for this job.
     allow_experimental: bool
@@ -5176,10 +5478,11 @@ class ModelDocument(ModelDocumentRequired, total=False):
     cableNetwork and powerLines, which have their own nodes and towers, and steelMembers, which
     checks steel members under given forces; slopes, liquefaction, sheetWalls, and siteResponse
     are geotechnical, in SI, without a structure either, and piles, for piles and their groups,
-    without one too. One analysis per run; explicit dynamic options. Nodal masses or a mass source
-    from loads, without implicit summation; no suction tolerance (#86). Optional extensions:
-    Winkler, releases, springs, uniaxial laws, nonlinearStatic, soilProfile and consolidation1d.
-    Geotechnics: units with explicit prefixes kPa and kN/m³."""
+    without one too, and solids, for bodies of finite elements with their own mesh. One analysis
+    per run; explicit dynamic options. Nodal masses or a mass source from loads, without implicit
+    summation; no suction tolerance (#86). Optional extensions: Winkler, releases, springs,
+    uniaxial laws, nonlinearStatic, soilProfile and consolidation1d. Geotechnics: units with
+    explicit prefixes kPa and kN/m³."""
     foundations: InputFoundations
     concrete_design: InputConcrete_design
     steel_design: InputSteel_design
@@ -5190,9 +5493,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'solids']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | SolidsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -8608,11 +8911,153 @@ class ResultRaft_result(TypedDict):
     # In the order of options.shells.
     shells: list[ResultRaft_shell]
 
+class ResultSolid_mesh(TypedDict):
+    """Nodes and cells that the blocks gave, in the order that every other list follows, counted from
+    0; m."""
+    nodes: list[list[float]]
+    cells: list[list[int]]
+
+class ResultSolid_flow_point(TypedDict):
+    """Integration point: change of head per length, and velocity of Darcy, m/s."""
+    cell: int
+    position: list[float]
+    gradient: list[float]
+    velocity: list[float]
+
+class ResultSolid_flow_discharges(TypedDict):
+    place: str
+    inflow: float
+
+class ResultSolid_flow_largest_gradient(TypedDict):
+    gradient: float
+    cell: int
+    position: list[float]
+
+class ResultSolid_flowRequired(TypedDict):
+    flow: str
+    heads: list[float]
+    pore_pressures: list[float]
+    discharges: list[ResultSolid_flow_discharges]
+    largest_gradient: ResultSolid_flow_largest_gradient
+
+class ResultSolid_flow(ResultSolid_flowRequired, total=False):
+    """Seepage: head, m, and pore pressure, Pa, at each node. inflow is the water that enters through
+    each place with a head, and through each exit, m³/s, negative where it leaves; that of the
+    whole ring in axisymmetric. A node in two places counts in both. largest_gradient is that of
+    an integration point; next to a sharp corner it grows with a finer mesh. free_surface has its
+    points on the sides of the cells, without order."""
+    free_surface: list[list[float]]
+    points: list[ResultSolid_flow_point]
+
+class ResultSolid_heat_point(TypedDict):
+    """Integration point: change of temperature per meter, K/m, and heat flux, W/m²."""
+    cell: int
+    position: list[float]
+    gradient: list[float]
+    flux: list[float]
+
+class ResultSolid_heat_stateRequired(TypedDict):
+    temperatures: list[float]
+
+class ResultSolid_heat_state(ResultSolid_heat_stateRequired, total=False):
+    """Temperature at each node, in the degrees of the input, at the end of an interval; without it,
+    the steady one."""
+    interval: str
+    time: float
+    points: list[ResultSolid_heat_point]
+
+class ResultSolid_heat_run_largest(TypedDict):
+    temperature: float
+    node: int
+    time: float
+
+class ResultSolid_heat_runRequired(TypedDict):
+    run: str
+    states: list[ResultSolid_heat_state]
+
+class ResultSolid_heat_run(ResultSolid_heat_runRequired, total=False):
+    """Heat run. largest is the highest temperature of all its steps, with its node and time, s."""
+    largest: ResultSolid_heat_run_largest
+
+class ResultSolid_stress_peak(TypedDict):
+    """Largest principal stress, Pa, positive, from the smooth stresses at the nodes."""
+    stress: float
+    node: int
+    material: str
+
+class ResultSolid_stress_point(TypedDict):
+    """Integration point: effective stress, Pa, xx, yy, zz, xy, and in space also yz and zx, and
+    accumulated plastic strain."""
+    cell: int
+    position: list[float]
+    stress: list[float]
+    plastic_strain: float
+
+class ResultSolid_stage_reactions(TypedDict):
+    place: str
+    force: list[float]
+
+class ResultSolid_stage_stresses(TypedDict):
+    material: str
+    nodes: list[int]
+    stresses: list[list[float]]
+
+class ResultSolid_stageRequired(TypedDict):
+    stage: str
+    reached: float
+
+class ResultSolid_stage(ResultSolid_stageRequired, total=False):
+    """State at the end of a stage. reached is the part of its change of load that found equilibrium:
+    under 1, the results are those of that load. With reason there are no results. reactions are
+    the forces of the ground on each support, N, along its axes; a node in two of them counts in
+    both, and total_reaction counts it once. stresses are the effective ones, Pa, tension
+    positive, xx, yy, zz, xy, and in space also yz and zx, smooth at the nodes of each material.
+    stress_error is their estimated error over the whole body, relative, and worst_cell, the cell
+    with most of it. plastic_strains has the largest accumulated one of each cell, if some yields."""
+    reason: str
+    displacements: list[list[float]]
+    reactions: list[ResultSolid_stage_reactions]
+    total_reaction: list[float]
+    stresses: list[ResultSolid_stage_stresses]
+    stress_error: float
+    worst_cell: int
+    largest_tension: ResultSolid_stress_peak
+    largest_compression: ResultSolid_stress_peak
+    plastic_strains: list[float]
+    points: list[ResultSolid_stress_point]
+
+class ResultSolid_reduction_trials(TypedDict):
+    factor: float
+    reached: float
+    largest_displacement: float
+
+class ResultSolid_reductionRequired(TypedDict):
+    stage: str
+    factor: float
+    trials: list[ResultSolid_reduction_trials]
+    displacements: list[list[float]]
+    plastic_strains: list[float]
+
+class ResultSolid_reduction(ResultSolid_reductionRequired, total=False):
+    """Safety factor of a stage: the largest one with equilibrium. collapse is the smallest one
+    without it; if it is missing, the body still held at the largest factor asked for.
+    displacements and the plastic strain of each cell are those with the strength over factor, and
+    draw the mechanism."""
+    collapse: float
+
+class ResultSolids_result(TypedDict, total=False):
+    """Results of solids. mesh appears when the engine made it from blocks."""
+    mesh: ResultSolid_mesh
+    seepage: list[ResultSolid_flow]
+    heat: list[ResultSolid_heat_run]
+    stages: list[ResultSolid_stage]
+    strength_reductions: list[ResultSolid_reduction]
+
 class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'solids']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -8695,6 +9140,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     random_vibration: ResultRandom_vibration_result
     moving_loads: ResultMoving_loads_result
     footfall: ResultFootfall_result
+    solids: ResultSolids_result
 
 ResultDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 

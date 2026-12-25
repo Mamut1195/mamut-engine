@@ -224,6 +224,12 @@ compares its piles and its cap with their sections
 bearing of a footing on two layers, its pull-out, and the springs and flexibility of its ground
 ([example](crates/engine-api/fixtures/input/valid/tower-foundations.json)).
 
+**Dams, massive concrete, and ground.** The method `solids` divides a body into finite elements, in the
+plane, of revolution, or in space, and solves seepage, heat of hydration, and stresses on the same
+mesh. Stages of loads take the pore pressures and temperatures by name, and a strength reduction
+gives the safety factor of a slope. Results are in `results.solids`
+([example](crates/engine-api/fixtures/input/valid/solids.json)).
+
 `Structure.concrete_design` compares sections with the beams and columns of a structure, in every
 station and combination that you name, and `results.concrete_members` has the worst place of each
 one ([example](crates/engine-api/fixtures/input/valid/concrete-design.json)). It also chooses bars

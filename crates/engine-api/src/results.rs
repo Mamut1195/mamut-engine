@@ -22,6 +22,9 @@ pub use masonry::*;
 mod raft;
 pub use raft::{RaftPressure, RaftResults, RaftSettlement, RaftShell};
 
+mod solids;
+pub use solids::*;
+
 mod vibration;
 pub use vibration::{
     ControlExtreme, ControlExtremes, DamperHistory, DamperWave, Footfall, FootfallMotion,
@@ -180,6 +183,9 @@ pub struct Results {
     /// Groups of `piles`, in the order given.
     #[serde(default)]
     pub pile_groups: Vec<PileGroup>,
+    /// What `solids` found.
+    #[serde(default)]
+    pub solids: Option<SolidResults>,
     #[serde(default)]
     buckling: Option<Buckling>,
     #[serde(default)]
@@ -4783,6 +4789,9 @@ impl Results {
         }
         for group in &mut self.pile_groups {
             scale.pile_group(group);
+        }
+        if let Some(solids) = &mut self.solids {
+            solids.scale(&scale);
         }
         for slab in &mut self.concrete_slabs {
             // A moment per length is a force.

@@ -132,6 +132,7 @@ La consulta local durante esta tarea informa:
 | `sheetWalls` | **Experimental** |
 | `siteResponse` | **Experimental** |
 | `piles` | **Experimental** |
+| `solids` | **Experimental** |
 | `timeHistory` | **Experimental** |
 | `harmonic` | **Experimental** |
 | `randomVibration` | **Experimental** |

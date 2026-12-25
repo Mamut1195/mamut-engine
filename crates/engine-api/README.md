@@ -120,6 +120,9 @@ Cada uno compara varios métodos o correlaciones en varios estados, sismos o reg
 demás: su resultado lleva `reason`. Véase [ENG-GEO-018](../../provenance/ENG-GEO-018.md).
 `piles` es `Experimental`: calcula pilotes solos y grupos con encepado rígido, sin modelo, y escribe
 `piles` y `pile_groups`; véase [ENG-GEO-017](../../provenance/ENG-GEO-017.md).
+`solids` es `Experimental`: cuerpos de elementos finitos con su propia malla, sin modelo, para
+filtración, calor y tensiones por etapas. Escribe `solids`; véase
+[ENG-ELM-014](../../provenance/ENG-ELM-014.md).
 `harmonic`, `randomVibration`, `movingLoads` y `footfall` son `Experimental`: vibración por
 máquinas, por viento o ruido, por trenes de fuerzas y por pisadas, en los bloques `harmonic`,
 `random_vibration`, `moving_loads` y `footfall`; véase
@@ -438,6 +441,8 @@ warning y salida 1, y no cambian los resultados:
 - `API-W-GROUND-TENSION`: el suelo de un `shell_beds` tendría que tirar en alguna combinación, o en
   algún caso si no hay combinaciones. La losa se despega y esos resultados no valen; use `raft`, o `compression_only` en `nonlinearStatic`. En los
   métodos de vibración solo se mira con `static_loads`, y en `movingLoads` no se mira.
+- `API-W-STAGE-STOPPED`: una etapa de `solids` solo encontró equilibrio con la parte `reached` de su
+  cambio de carga. Sus resultados son los de esa parte, y las etapas que siguen desde ella no tienen.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un

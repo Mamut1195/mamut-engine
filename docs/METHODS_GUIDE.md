@@ -2359,6 +2359,134 @@ what the ground does. That of the example with wind, rounded and with one shell 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 [slab with wind](../crates/engine-api/fixtures/input/valid/raft.json).
 
+### Dams, massive concrete, and ground by finite elements
+
+`solids` divides a body into finite elements and solves up to three problems on the same mesh, without a
+structure: the model, cases, and combinations must be empty.
+
+| Block | What it gives |
+|---|---|
+| `seepage` | Heads, pore pressures, discharges, and the free surface of steady flow. |
+| `heat` | Temperatures, steady or in time, with the heat of hydration. |
+| `stress` | Displacements, reactions, and stresses in stages, and the safety factor by strength reduction. |
+
+Write only the ones that you need. A dam that leaks and its stresses, in TOML:
+
+```toml
+[options]
+allow_experimental = true
+[analysis]
+method = "solids"
+[analysis.mesh]
+domain = "plane_strain"
+blocks = [{ id = "dam", shape = "quad4", material = "fill", corners = [[0, 0], [6, 0], [6, 10], [0, 10]], divisions = [12, 20] }]
+places = [
+  { id = "base", line = [[0, 0], [6, 0]] },
+  { id = "upstream", line = [[0, 0], [0, 8]] },
+  { id = "downstream", line = [[6, 0], [6, 10]] },
+]
+[analysis.seepage]
+materials = [{ id = "fill", conductivity = 1e-5 }]
+water_unit_weight = 9810
+flows = [{ id = "full", free_surface = true, heads = [{ place = "upstream", head = 8 }], exits = ["downstream"] }]
+[analysis.stress]
+materials = [{ id = "fill", law = "elastic", modulus = 5e7, poisson = 0.3, density = 2000 }]
+supports = [{ place = "base", axes = ["x", "y"] }]
+stages = [
+  { id = "built", acceleration = [0, -9.81] },
+  { id = "filled", acceleration = [0, -9.81], seepage = "full" },
+]
+```
+
+**Mesh.** `domain` is `plane_stress`, `plane_strain`, `axisymmetric`, or `solid`. Y goes up in the plane
+and Z in space; in `axisymmetric`, x is the radius, and forces and discharges are those of the whole ring.
+There are two ways to give it:
+
+- `blocks`: quadrilaterals or hexahedra with straight edges, each one with its `divisions`. Blocks that
+  touch along a whole side join there. If their divisions differ, or if they touch along part of a side,
+  it is an error that says where. The results then have `mesh`, with the nodes and cells.
+- `nodes`, as `[[x, y], ...]`, and `cells`, a list of nodes for each shape and material. Nodes are counted
+  from 0. Use it for curved sides, triangles (`tri6`), and tetrahedra (`tet10`).
+
+`places` name the parts where something acts: a `line`, a `box`, or a list of `nodes`. Pressures and other
+things that act on sides take those of the outline with all their nodes in the place.
+
+Use `quad4` and `hex8` for everything: they bend and keep their volume without locking. `quad8` is the most
+accurate in elasticity; with plastic or nearly incompressible materials use `quad8_reduced` instead.
+
+**Seepage.** Without `free_surface`, every pore is full of water, as under a dam. With it, the ground above
+the surface is dry, and `exits` are the places open to the air where water may come out: give all that could
+be wet, or the water piles up behind them. `head` is a level, in the height of the mesh. There is no suction.
+Each place gives its own `inflow`, and a node in two places counts in both: at the corner where two wet
+sides meet, do not add them.
+
+**Heat.** `intervals` are groups of equal steps, with a result at the end of each group; without them, the
+run is steady. The first steps after a sudden change must not be shorter than
+`0.6 · capacity · size² / conductivity`, with the size of the cells, or the temperature waves next to it.
+The heat of hydration is a curve of heat against age, and with `activation` the temperature hastens it.
+
+**Stages.** A stage has everything that acts at its end. It replaces what the one before had, so repeat the
+weight in each one. It goes on from the stage before, unless `after` names another one, or `restart` begins
+from the body without loads. That matters with plastic materials, which remember.
+
+- `seepage = "full"` takes the pore pressure of that flow. The water in contact with the places of its
+  `heads` also pushes on their sides: do not add it to `pressures`. Give the density of the wet ground.
+  `pushes = false` in a head leaves that push out. A place with a head must reach the level of
+  the water, with a node there: a `line` that ends between two nodes of a side is an error.
+- `temperature = { run = "pour", interval = "day30", reference = 20 }` takes that temperature less the one
+  at which the body has no stress.
+
+**Results.** Stresses are effective, positive in tension. They are smooth values at the nodes of each
+material, and `stress_error` is their estimated relative error: over 0.1, refine near `worst_cell`. The
+values at the integration points, which are many, come only with `points = true`.
+
+**When a stage does not reach its load.** `reached` is then under 1, `API-W-STAGE-STOPPED` warns, the
+results are those of that part of the load, and the stages that go on from it only have a `reason`. It is
+usually the collapse, but read the limits below.
+
+**Safety factor.** `strength_reductions` divides the strength of the materials until the loads of a stage
+find no equilibrium. `factor` is the largest value that holds and `collapse` the smallest one that does not.
+No slip surface is assumed: `plastic_strains` draws it. Give an elastic law to what must not fail.
+
+**Limits, with what was measured.**
+
+- A mesh is stronger than the body. The collapse load of a strip footing on clay was 3.5 to 5.4 % high with
+  eight elements under half of it; with a friction of 20°, 20.7 % and then 9.2 % when the elements were
+  halved. Always compare two meshes. If the second one lowers the load by some amount, the exact one is
+  about as much below that.
+- With much less dilatancy than friction, the load may stop long before the collapse. A footing on ground
+  of 30° without dilatancy stopped at 25 % of it. Take `reached` there as a lower bound, or set
+  `dilatancy_angle` equal to `friction_angle` and compare. `strength_reductions` avoids it for
+  `mohr_coulomb`, with the reduced strength of Davis, a little on the safe side: 1.34 to 1.36 for a slope
+  published with 1.38 to 1.4. `drucker_prager` keeps its own flow.
+- `tet10` with a Poisson ratio of 0.4999 had 5 % of error in displacements, and its stresses at the
+  integration points were useless. The same happens to `quad8`. Use `hex8` and `quad8_reduced`.
+- `mohr_coulomb` and `drucker_prager` resist tension, up to the cohesion over the tangent of the friction.
+  Look at `largest_tension`.
+- Stress at a sharp corner grows with a finer mesh, and so does `largest_gradient`.
+- Small displacements, no hardening, no consolidation: water loads the ground, and the ground does not
+  change the flow. The displacement of a support acts from the first stage on.
+
+**Size.** A mesh has at most 50 000 nodes in the plane and 16 000 in space. A list written in the document
+has at most 16 384 entries, so `nodes` stops there; `cells` too, for each of its groups. `blocks` have no
+such limit. The results have at most 250 000 rows: about a node in a stage each, and one more for each
+integration point with `points`. Time of one core and memory, in release:
+
+| Case | Nodes | Time | Memory |
+|---|---|---|---|
+| Elastic stage, 100 × 100 `quad4` | 10 201 | 1.0 s | 0.13 GB |
+| Elastic stage, 200 × 200 `quad4` | 40 401 | 8 s | 0.52 GB |
+| Free surface and two stages, 100 × 100 | 10 201 | 7 s | 0.14 GB |
+| Hydration with `activation`, 240 steps, 100 × 100 | 10 201 | 29 s | 0.08 GB |
+| Elastic stage, 16 × 16 × 16 `hex8` | 4 913 | 5 s | 0.33 GB |
+| Elastic stage, 24 × 24 × 24 `hex8` | 15 625 | 46 s | 1.2 GB |
+| Safety factor of a slope, 64 × 32 `quad4` | 2 145 | 74 s | 0.06 GB |
+
+Plastic analyses are the slow ones: find the factor with a coarse mesh first.
+
+[Example](../crates/engine-api/fixtures/input/valid/solids.json). Derivation, tests, and limits:
+[ENG-ELM-014](../provenance/ENG-ELM-014.md).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

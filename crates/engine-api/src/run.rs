@@ -26,6 +26,7 @@ pub(crate) mod sheet_walls;
 pub(crate) mod silos;
 pub(crate) mod site_response;
 pub(crate) mod slopes;
+pub(crate) mod solids;
 mod spectrum_combinations;
 pub(crate) mod static_linear;
 mod static_state;
@@ -277,6 +278,7 @@ pub fn run_parsed(
                 object.remove("site_response");
                 object.remove("piles");
                 object.remove("pile_groups");
+                object.remove("solids");
             }
             if !matches!(status, Status::NotConverged | Status::Unstable) {
                 document["convergence"] = Value::Null;
@@ -913,6 +915,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-MODES-ADDED" => Some("The last mode requested has others with the same frequency, as in a symmetric plan, where modes come in pairs. One of them alone has only part of their mass and depends on arbitrary axes, so the engine adds the rest of the group. Tables or damping given per mode use the last one for the added modes. Request that number of modes to avoid the warning."),
         "API-W-PUSHOVER-STOPPED" => Some("The pushover curve ends before its last target because no equilibrium was found with smaller steps or farther ahead. The results up to there are valid. It is usually the collapse of the structure; otherwise, change step or give hardening to the steel."),
         "API-W-PATH-STOPPED" => Some("A case of cableNetwork ends before the last factor, displacement, or step asked for, because no equilibrium was found with smaller steps. The points up to there are valid, and stopped says why. Near a limit point, use the control by arc_length, which passes it; with it, use a smaller step."),
+        "API-W-STAGE-STOPPED" => Some("A stage of solids found equilibrium only for a part of its change of load, reached, and its results are those of that part. The stages that go on from it have no results. It is usually the collapse of the body; repeat it with a finer mesh, which collapses sooner. With much less dilatancy than friction the search may also stop well before the collapse: compare it with a dilatancy_angle equal to the friction, use strength_reductions, or give more steps."),
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
         "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, or a truss has forces out of its plane or torsion without a section, so the engine does not compare them. unresisted of concrete_members, outside of concrete_trusses, and shear of concrete_slabs and concrete_footings have the values. Give the web, or in shear.plain what the section resists without stirrups, or the section of the truss."),
         "API-W-GROUND-SOLUTION" => Some("A method of the ground has a result that is missing or that should not be trusted. In slopes, doubts lists the forces that the ground cannot give: tension at the base or between slices, a line of thrust outside the mass, or a base too steep at the toe; add a crack at the upper end, or change the surface or the method. reason says why a slope has no factor, a wall no equilibrium, or a column no response."),
@@ -1151,6 +1154,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         }
     }
     if let Err(error) = crate::piles::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::solids::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

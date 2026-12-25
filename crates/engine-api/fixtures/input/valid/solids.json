@@ -1,0 +1,456 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "solids",
+      "options": {
+        "mesh": {
+          "domain": "plane_strain",
+          "blocks": [
+            {
+              "id": "upstream",
+              "shape": "quad4",
+              "material": "rock",
+              "corners": [
+                [
+                  -10,
+                  -10
+                ],
+                [
+                  0,
+                  -10
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  -10,
+                  0
+                ]
+              ],
+              "divisions": [
+                3,
+                3
+              ]
+            },
+            {
+              "id": "under",
+              "shape": "quad4",
+              "material": "rock",
+              "corners": [
+                [
+                  0,
+                  -10
+                ],
+                [
+                  8,
+                  -10
+                ],
+                [
+                  8,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "divisions": [
+                3,
+                3
+              ]
+            },
+            {
+              "id": "downstream",
+              "shape": "quad4",
+              "material": "rock",
+              "corners": [
+                [
+                  8,
+                  -10
+                ],
+                [
+                  18,
+                  -10
+                ],
+                [
+                  18,
+                  0
+                ],
+                [
+                  8,
+                  0
+                ]
+              ],
+              "divisions": [
+                3,
+                3
+              ]
+            },
+            {
+              "id": "dam",
+              "shape": "quad4",
+              "material": "concrete",
+              "corners": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  8,
+                  0
+                ],
+                [
+                  2,
+                  10
+                ],
+                [
+                  0,
+                  10
+                ]
+              ],
+              "divisions": [
+                3,
+                5
+              ]
+            }
+          ],
+          "places": [
+            {
+              "id": "base",
+              "line": [
+                [
+                  -10,
+                  -10
+                ],
+                [
+                  18,
+                  -10
+                ]
+              ]
+            },
+            {
+              "id": "left",
+              "line": [
+                [
+                  -10,
+                  -10
+                ],
+                [
+                  -10,
+                  0
+                ]
+              ]
+            },
+            {
+              "id": "right",
+              "line": [
+                [
+                  18,
+                  -10
+                ],
+                [
+                  18,
+                  0
+                ]
+              ]
+            },
+            {
+              "id": "bed",
+              "line": [
+                [
+                  -10,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "id": "face",
+              "line": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            {
+              "id": "tail",
+              "line": [
+                [
+                  8,
+                  0
+                ],
+                [
+                  18,
+                  0
+                ]
+              ]
+            },
+            {
+              "id": "back",
+              "line": [
+                [
+                  8,
+                  0
+                ],
+                [
+                  2,
+                  10
+                ]
+              ]
+            },
+            {
+              "id": "crest",
+              "box": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  2,
+                  10
+                ]
+              ]
+            }
+          ]
+        },
+        "seepage": {
+          "materials": [
+            {
+              "id": "rock",
+              "conductivities": [
+                2e-07,
+                1e-07
+              ],
+              "axis": [
+                1,
+                0
+              ]
+            },
+            {
+              "id": "concrete",
+              "conductivity": 1e-11
+            }
+          ],
+          "water_unit_weight": 9810,
+          "flows": [
+            {
+              "id": "full",
+              "free_surface": false,
+              "heads": [
+                {
+                  "place": "bed",
+                  "head": 8
+                },
+                {
+                  "place": "face",
+                  "head": 8
+                },
+                {
+                  "place": "tail",
+                  "head": 0
+                }
+              ]
+            }
+          ]
+        },
+        "heat": {
+          "materials": [
+            {
+              "id": "rock",
+              "conductivity": 2.5,
+              "capacity": 2200000
+            },
+            {
+              "id": "concrete",
+              "conductivity": 2.2,
+              "capacity": 2400000,
+              "release": {
+                "curve": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    86400,
+                    30000000
+                  ],
+                  [
+                    259200,
+                    60000000
+                  ],
+                  [
+                    864000,
+                    80000000
+                  ]
+                ],
+                "activation": 4000,
+                "reference": 293.15,
+                "kelvin_offset": 273.15
+              }
+            }
+          ],
+          "runs": [
+            {
+              "id": "pour",
+              "initial": 20,
+              "intervals": [
+                {
+                  "id": "day3",
+                  "step": 21600,
+                  "count": 12
+                },
+                {
+                  "id": "day30",
+                  "step": 86400,
+                  "count": 27
+                }
+              ],
+              "temperatures": [
+                {
+                  "place": "base",
+                  "temperature": 20
+                }
+              ],
+              "exchanges": [
+                {
+                  "place": "face",
+                  "coefficient": 10,
+                  "history": [
+                    [
+                      0,
+                      20
+                    ],
+                    [
+                      2592000,
+                      12
+                    ]
+                  ]
+                },
+                {
+                  "place": "back",
+                  "coefficient": 10,
+                  "temperature": 18
+                }
+              ]
+            }
+          ]
+        },
+        "stress": {
+          "materials": [
+            {
+              "id": "rock",
+              "law": "mohr_coulomb",
+              "modulus": 5000000000,
+              "poisson": 0.25,
+              "cohesion": 500000,
+              "friction_angle": 0.7,
+              "dilatancy_angle": 0.7,
+              "density": 2600,
+              "expansion": 1e-05
+            },
+            {
+              "id": "concrete",
+              "law": "elastic",
+              "modulus": 25000000000,
+              "poisson": 0.2,
+              "density": 2400,
+              "expansion": 1e-05
+            }
+          ],
+          "supports": [
+            {
+              "place": "base",
+              "axes": [
+                "x",
+                "y"
+              ]
+            },
+            {
+              "place": "left",
+              "axes": [
+                "x"
+              ]
+            },
+            {
+              "place": "right",
+              "axes": [
+                "x"
+              ]
+            }
+          ],
+          "stages": [
+            {
+              "id": "weight",
+              "acceleration": [
+                0,
+                -9.81
+              ]
+            },
+            {
+              "id": "filling",
+              "acceleration": [
+                0,
+                -9.81
+              ],
+              "seepage": "full"
+            },
+            {
+              "id": "cooling",
+              "acceleration": [
+                0,
+                -9.81
+              ],
+              "seepage": "full",
+              "temperature": {
+                "run": "pour",
+                "interval": "day30",
+                "reference": 30
+              },
+              "forces": [
+                {
+                  "place": "crest",
+                  "force": [
+                    1000,
+                    0
+                  ]
+                }
+              ]
+            }
+          ],
+          "strength_reductions": [
+            {
+              "stage": "filling",
+              "first": 12,
+              "largest": 12
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

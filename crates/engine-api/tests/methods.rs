@@ -92,48 +92,48 @@ fn ascii_keys(value: &Value) {
 fn capabilities_are_deterministic_compatible_and_backed_by_evidence() {
     let a = capabilities();
     let descriptors = method_descriptors().unwrap();
-    assert_eq!(descriptors.len(), 32);
+    assert_eq!(descriptors.len(), 33);
     let ids: Vec<_> = descriptors
         .iter()
         .map(|d| d.workflow.method_id.as_str())
         .collect();
     assert_eq!(
-        ids,
-        [
-            "buckling.linear",
-            "cableNetwork",
-            "combinations",
-            "concreteSections",
-            "connections",
-            "consolidation1d",
-            "footfall",
-            "gravityDams",
-            "harmonic",
-            "linearStatic",
-            "liquefaction",
-            "masonry",
-            "modal",
-            "movingLoads",
-            "nonlinearStatic",
-            "pDelta",
-            "pDeltaCombinations",
-            "piles",
-            "powerLines",
-            "pushover",
-            "raft",
-            "randomVibration",
-            "responseSpectrum",
-            "retainingWalls",
-            "sheetWalls",
-            "silos",
-            "siteResponse",
-            "slopes",
-            "soilProfile",
-            "steelMembers",
-            "tanks",
-            "timeHistory"
-        ]
-    );
+            ids,
+            [
+                "buckling.linear",
+                "cableNetwork",
+                "combinations",
+                "concreteSections",
+                "connections",
+                "consolidation1d",
+                "footfall",
+                "gravityDams",
+                "harmonic",
+                "linearStatic",
+                "liquefaction",
+                "masonry",
+                "modal",
+                "movingLoads",
+                "nonlinearStatic",
+                "pDelta",
+                "pDeltaCombinations",
+                "piles",
+                "powerLines",
+                "pushover",
+                "raft",
+                "randomVibration",
+                "responseSpectrum",
+                "retainingWalls",
+                "sheetWalls",
+                "silos",
+                "siteResponse",
+                "slopes",
+                "soilProfile",
+    solids            "steelMembers",
+                "tanks",
+                "timeHistory"
+            ]
+        );
     assert_eq!(a["method_descriptors"], json!(descriptors));
     let pdelta = descriptors
         .iter()

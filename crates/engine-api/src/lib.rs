@@ -57,6 +57,7 @@ mod shells;
 mod silos;
 mod site_response;
 mod slopes;
+mod solids;
 mod steel;
 mod steel_design;
 mod steel_members;
@@ -103,7 +104,10 @@ pub use results::{
     ShellPoint, ShellResults, SiteColumn, SiteLargest, SiteLayer, SiteMotion, SlabCrack,
     SlabMoment, SlabOptions, SlabPunching, SlabService, SlabShear, SlabStress, SlabTension,
     SlabUse, Slope, SlopeDisplacement, SlopeDoubt, SlopeLowest, SlopeSlice, SlopeSolution,
-    SoilPressures, Station, SteelCheck, SteelMember, SteelProfile, SteelSpan, Story, StoryForce,
+    SoilPressures, SolidDischarge, SolidFlow, SolidFlowPoint, SolidGradient, SolidHeatPeak,
+    SolidHeatPoint, SolidHeatRun, SolidHeatState, SolidMesh, SolidReaction, SolidReduction,
+    SolidResults, SolidStage, SolidState, SolidStressPeak, SolidStressPoint, SolidStresses,
+    SolidTrial, Station, SteelCheck, SteelMember, SteelProfile, SteelSpan, Story, StoryForce,
     StoryGroup, StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults,
     SupportForce, SupportPeak, TimeHistory, TrussBarForce, TrussNodeUse, TrussOutside, Unresisted,
     WallPoint, WallPressure, WallSection, WallSway,
@@ -273,7 +277,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, and piles are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, and solids are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

@@ -5,7 +5,7 @@
 
 use super::fields::{
     may, need, Field,
-    Kind::{Flag, Integer, Integers, Number, Numbers, PairLists, Pairs, Rows, Table, Tables, Text, Texts},
+    Kind::{Flag, Integer, IntegerRows, Integers, Number, Numbers, PairLists, Pairs, Rows, Table, Tables, Text, Texts},
 };
 
 const CONCRETE_HOOPS_CORE: &[Field] = &[
@@ -3016,4 +3016,216 @@ pub(super) const RAFT_OPTIONS: &[Field] = &[
     need("layers", Tables(FOUNDATION_LAYER)),
     may("overburden", Number),
     may("friction", Number),
+];
+
+const SOLID_CELLS: &[Field] = &[
+    need("shape", Text),
+    need("material", Text),
+    need("nodes", IntegerRows),
+];
+
+const SOLID_BLOCK: &[Field] = &[
+    need("id", Text),
+    need("shape", Text),
+    need("material", Text),
+    need("corners", Rows),
+    need("divisions", Integers),
+];
+
+const SOLID_PLACE: &[Field] = &[
+    need("id", Text),
+    may("nodes", Integers),
+    may("line", Rows),
+    may("box", Rows),
+];
+
+const SOLID_MESH: &[Field] = &[
+    need("domain", Text),
+    may("thickness", Number),
+    may("nodes", Rows),
+    may("cells", Tables(SOLID_CELLS)),
+    may("blocks", Tables(SOLID_BLOCK)),
+    may("places", Tables(SOLID_PLACE)),
+];
+
+const SOLID_GROUND: &[Field] = &[
+    need("id", Text),
+    may("conductivity", Number),
+    may("conductivities", Numbers),
+    may("axis", Numbers),
+    may("in_plane", Numbers),
+];
+
+const SOLID_HEAD: &[Field] = &[
+    need("place", Text),
+    need("head", Number),
+    may("pushes", Flag),
+];
+
+const SOLID_FLOW_INFLOWS: &[Field] = &[
+    need("place", Text),
+    need("rate", Number),
+];
+
+const SOLID_FLOW: &[Field] = &[
+    need("id", Text),
+    need("free_surface", Flag),
+    need("heads", Tables(SOLID_HEAD)),
+    may("inflows", Tables(SOLID_FLOW_INFLOWS)),
+    may("exits", Texts),
+];
+
+const SOLID_SEEPAGE: &[Field] = &[
+    need("materials", Tables(SOLID_GROUND)),
+    need("water_unit_weight", Number),
+    need("flows", Tables(SOLID_FLOW)),
+    may("points", Flag),
+];
+
+const SOLID_HEAT_MATERIAL_RELEASE: &[Field] = &[
+    need("curve", Pairs),
+    may("activation", Number),
+    may("reference", Number),
+    may("kelvin_offset", Number),
+];
+
+const SOLID_HEAT_MATERIAL: &[Field] = &[
+    need("id", Text),
+    may("conductivity", Number),
+    may("conductivities", Numbers),
+    may("axis", Numbers),
+    may("in_plane", Numbers),
+    need("capacity", Number),
+    may("release", Table(SOLID_HEAT_MATERIAL_RELEASE)),
+];
+
+const SOLID_HEAT_RUN_INTERVALS: &[Field] = &[
+    need("id", Text),
+    need("step", Number),
+    need("count", Integer),
+];
+
+const SOLID_HEAT_RUN_TEMPERATURES: &[Field] = &[
+    need("place", Text),
+    may("temperature", Number),
+    may("history", Pairs),
+];
+
+const SOLID_HEAT_RUN_EXCHANGES: &[Field] = &[
+    need("place", Text),
+    need("coefficient", Number),
+    may("temperature", Number),
+    may("history", Pairs),
+];
+
+const SOLID_HEAT_RUN_FLUXES: &[Field] = &[
+    need("place", Text),
+    may("flux", Number),
+    may("history", Pairs),
+];
+
+const SOLID_HEAT_RUN_GENERATION: &[Field] = &[
+    need("material", Text),
+    may("rate", Number),
+    may("history", Pairs),
+];
+
+const SOLID_HEAT_RUN: &[Field] = &[
+    need("id", Text),
+    may("initial", Number),
+    may("intervals", Tables(SOLID_HEAT_RUN_INTERVALS)),
+    may("temperatures", Tables(SOLID_HEAT_RUN_TEMPERATURES)),
+    may("exchanges", Tables(SOLID_HEAT_RUN_EXCHANGES)),
+    may("fluxes", Tables(SOLID_HEAT_RUN_FLUXES)),
+    may("generation", Tables(SOLID_HEAT_RUN_GENERATION)),
+];
+
+const SOLID_HEAT: &[Field] = &[
+    need("materials", Tables(SOLID_HEAT_MATERIAL)),
+    need("runs", Tables(SOLID_HEAT_RUN)),
+    may("points", Flag),
+];
+
+const SOLID_MATERIAL: &[Field] = &[
+    need("id", Text),
+    need("law", Text),
+    may("modulus", Number),
+    may("poisson", Number),
+    may("moduli", Numbers),
+    may("poissons", Numbers),
+    may("shear_moduli", Numbers),
+    may("axis", Numbers),
+    may("in_plane", Numbers),
+    may("cohesion", Number),
+    may("friction_angle", Number),
+    may("dilatancy_angle", Number),
+    may("cone", Text),
+    may("density", Number),
+    may("expansion", Number),
+];
+
+const SOLID_SUPPORT: &[Field] = &[
+    need("place", Text),
+    need("axes", Texts),
+    may("displacement", Number),
+];
+
+const SOLID_STAGE_FORCES: &[Field] = &[
+    need("place", Text),
+    need("force", Numbers),
+];
+
+const SOLID_PRESSURE: &[Field] = &[
+    need("place", Text),
+    may("pressure", Number),
+    may("level", Number),
+    may("unit_weight", Number),
+];
+
+const SOLID_STAGE_TRACTIONS: &[Field] = &[
+    need("place", Text),
+    need("traction", Numbers),
+];
+
+const SOLID_TEMPERATURE: &[Field] = &[
+    may("change", Number),
+    may("run", Text),
+    may("interval", Text),
+    may("reference", Number),
+];
+
+const SOLID_STAGE: &[Field] = &[
+    need("id", Text),
+    may("after", Text),
+    may("restart", Flag),
+    may("acceleration", Numbers),
+    may("forces", Tables(SOLID_STAGE_FORCES)),
+    may("pressures", Tables(SOLID_PRESSURE)),
+    may("tractions", Tables(SOLID_STAGE_TRACTIONS)),
+    may("seepage", Text),
+    may("temperature", Table(SOLID_TEMPERATURE)),
+    may("steps", Integer),
+];
+
+const SOLID_REDUCTION: &[Field] = &[
+    need("stage", Text),
+    may("first", Number),
+    may("smallest", Number),
+    may("largest", Number),
+    may("precision", Number),
+];
+
+const SOLID_STRESS: &[Field] = &[
+    need("materials", Tables(SOLID_MATERIAL)),
+    need("supports", Tables(SOLID_SUPPORT)),
+    need("stages", Tables(SOLID_STAGE)),
+    may("strength_reductions", Tables(SOLID_REDUCTION)),
+    may("points", Flag),
+];
+
+pub(super) const SOLIDS: &[Field] = &[
+    need("mesh", Table(SOLID_MESH)),
+    may("seepage", Table(SOLID_SEEPAGE)),
+    may("heat", Table(SOLID_HEAT)),
+    may("stress", Table(SOLID_STRESS)),
 ];

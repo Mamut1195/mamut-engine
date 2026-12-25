@@ -211,7 +211,8 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | liquefaction_options | [analysis], liquefaction | R | Se aplana options; earthquakes y profiles obligatorios: [[analysis.earthquakes]] y [[analysis.profiles]] con [[analysis.profiles.layers]]. |
 | sheet_walls_options | [analysis], sheetWalls | R | Se aplana options; al menos una de [[analysis.walls]], [[analysis.bottoms]], [[analysis.piping]] y [[analysis.anchors]]. Las fases van en [[analysis.walls.staged.stages]]. |
 | site_response_options | [analysis], siteResponse | R | Se aplana options; [[analysis.columns]] con [[analysis.columns.layers]] y [[analysis.records]] obligatorios; [[analysis.curves]], opcional. |
-| piles | [analysis], piles | R | Se aplana options; piles, groups o ambas. Los campos de piles, con los nombres y el anidamiento de JSON: [[analysis.soils]], [[analysis.piles]], [[analysis.groups]], [[analysis.group_loads]] y [analysis.concrete_design]. |
+| piles | [analysis], piles | R | Se aplana options; piles, groups o ambas. Los campos de piles, con los nombres y el anidamiento de JSON: [[analysis.soils]], [[analysis.piles]], [[analysis.groups]], [[analysis.group_loads]]. |
+| solids | [analysis], solids | R | Se aplana options; mesh obligatorio, y al menos uno de seepage, heat y stress. Los campos de solids, con los nombres y el anidamiento de JSON: [analysis.mesh] con [[analysis.mesh.blocks]] o [[analysis.mesh.cells]] y [[analysis.mesh.places]]; [analysis.seepage] con [[analysis.seepage.flows]]; [analysis.heat] con [[analysis.heat.runs]]; y [analysis.stress] con [[analysis.stress.stages]] y [analysis.concrete_design]. |
 | foundations | [foundations] | R | Tabla de la raíz, opcional, junto a un análisis de estructura en el espacio. Los campos de foundations, con los nombres y el anidamiento de JSON: [[foundations.footings]], [foundations.piles] con sus listas o ambos y, opcionales, [[foundations.soils]], [[foundations.straps]], [[foundations.weight_factors]], resistance_factors, [foundations.settlement] con [[foundations.settlement.layers]], [[foundations.base_springs]] y [[foundations.pullouts]]. |
 | concrete_design | [concrete_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de concrete_sections_options y al menos uno de members, walls, trusses, slabs, footings o straps; sin members ni walls, concretes y sections son opcionales; con los nombres y el anidamiento de JSON: [[concrete_design.members]], [[concrete_design.walls]], [[concrete_design.trusses]], [[concrete_design.slabs]], [[concrete_design.footings]], [[concrete_design.straps]] y, opcionales, [[concrete_design.deflections]], [[concrete_design.capacity_shears]] y [[concrete_design.joints]]. |
 | steel_design | [steel_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de steel_design, con los nombres y el anidamiento de JSON: [[steel_design.profiles]], [[steel_design.steels]], [[steel_design.rules]] y [[steel_design.members]], los cuatro obligatorios. |
@@ -333,10 +334,11 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | sheetWalls | method, walls, bottoms, piping, anchors | una de las cuatro listas. |
 | siteResponse | method, curves, columns, records, tolerance, max_iterations, frequencies, histories | columns*, records*. |
 | piles | method, soils, piles, groups, group_loads, concrete_design | piles o groups. |
+| solids | method, mesh, seepage, heat, stress | mesh*, y uno de los otros tres. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -398,10 +400,10 @@ water_unit_weight_kn_m3 explícitos con procedencia y conserva
 cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse y piles, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y solids, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

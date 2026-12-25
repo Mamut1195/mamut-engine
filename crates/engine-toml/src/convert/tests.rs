@@ -1243,6 +1243,10 @@ fn analysis_branch_rules_stay_closed() {
         cause("[options]\nallow_experimental = true\n[analysis]\nmethod = \"piles\"\ngroups = [{ id = \"G\", columns = [], heads = [] }]\n"),
         "A required field is missing."
     );
+    assert_eq!(
+        cause("[options]\nallow_experimental = true\n[analysis]\nmethod = \"solids\"\nmesh = { domain = \"solid\", cells = [{ shape = \"hex8\", material = \"rock\", nodes = [[0, 1.5]] }] }\n"),
+        "A value has the wrong type."
+    );
     let two = r#"{"schema":"engine-input/1","units":"SI","options":{},"model":{"axes":"Z-up","nodes":[],"members":[],"sections":[],"laws":[],"supports":[],"masses":[]},"cases":[],"combinations":[],"analyses":[{"method":"linearStatic"},{"method":"linearStatic"}]}"#;
     assert_eq!(
         json_to_toml(two).unwrap_err().cause,
@@ -1301,6 +1305,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "sheet-walls.json",
         "site-response.json",
         "piles.json",
+        "solids.json",
         "time-forces.json",
         "harmonic.json",
         "random-vibration.json",

@@ -13,6 +13,8 @@ pub(super) enum Kind {
     Text,
     Texts,
     Integers,
+    /// List of lists of integers.
+    IntegerRows,
     Numbers,
     /// List of lists of numbers.
     Rows,
@@ -24,7 +26,8 @@ pub(super) enum Kind {
     Tables(&'static [Field]),
 }
 use Kind::{
-    Flag, Integer, Integers, Number, Numbers, PairLists, Pairs, Rows, Table, Tables, Text, Texts,
+    Flag, Integer, IntegerRows, Integers, Number, Numbers, PairLists, Pairs, Rows, Table, Tables,
+    Text, Texts,
 };
 
 pub(super) struct Field {
@@ -159,6 +162,9 @@ fn check_value(value: &Json, kind: &Kind, pointer: &str) -> Result<(), Failure> 
         Integers => items()?
             .iter()
             .try_for_each(|item| check_value(item, &Integer, pointer)),
+        IntegerRows => items()?
+            .iter()
+            .try_for_each(|row| check_value(row, &Integers, pointer)),
         Texts => items()?
             .iter()
             .try_for_each(|item| check_value(item, &Text, pointer)),
@@ -236,8 +242,12 @@ fn inline(value: &Json, kind: &Kind) -> Result<Option<String>, Failure> {
         Number => super::super::format_f64(super::super::json_f64(value)?)?,
         Integer | Flag => value.to_string(),
         Text => super::super::quoted(value.as_str().unwrap_or_default()),
-        Texts | Integers => {
-            let kind = if matches!(kind, Texts) { Text } else { Integer };
+        Texts | Integers | IntegerRows => {
+            let kind = match kind {
+                Texts => Text,
+                Integers => Integer,
+                _ => Integers,
+            };
             let items = value.as_array().into_iter().flatten();
             let items = items.map(|item| Ok(inline(item, &kind)?.unwrap_or_default()));
             format!(

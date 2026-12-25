@@ -65,6 +65,22 @@ from .masonry_views import (
     MasonryFacade as MasonryFacade,
     Masonry as Masonry,
 )
+from .solid_views import (
+    SolidMesh as SolidMesh,
+    SolidGradient as SolidGradient,
+    SolidFlowPoint as SolidFlowPoint,
+    SolidFlow as SolidFlow,
+    SolidHeatPoint as SolidHeatPoint,
+    SolidHeatState as SolidHeatState,
+    SolidHeatPeak as SolidHeatPeak,
+    SolidHeatRun as SolidHeatRun,
+    SolidStressPeak as SolidStressPeak,
+    SolidStressPoint as SolidStressPoint,
+    SolidStage as SolidStage,
+    SolidTrial as SolidTrial,
+    SolidReduction as SolidReduction,
+    Solids as Solids,
+)
 from .views import (
     BucklingMode as BucklingMode,
     MemberShape as MemberShape,
@@ -292,7 +308,7 @@ __all__ = [
     "BinStation", "HopperStation", "HopperState", "SiloState", "SiloHopper", "Silo",
     "DamAction", "DamCombination", "DamStress", "DamCrack", "DamGoverning", "DamSection",
     "GravityDam",
-    "ConnectionLimit", "Connections", "MasonryWorst", "MasonryStrength", "MasonryPier", "MasonryPierSize", "MasonryPierForces", "MasonryPerforatedWall", "MasonryWallForces", "MasonryBuildingPier", "MasonryBuildingWall", "MasonryStoryCase", "MasonryGoverning", "MasonryStory", "MasonryBuilding", "MasonryEndForces", "MasonryInfillFrame", "MasonryInfill", "MasonryArch", "MasonryPiece", "MasonryPanel", "MasonrySlenderDemand", "MasonrySlenderWall", "MasonryCurvePoint", "MasonryMechanism", "MasonryFacade", "Masonry", "SteelCheck", "SteelMember", "SteelProfile", "SteelSpan",
+    "ConnectionLimit", "Connections", "MasonryWorst", "MasonryStrength", "MasonryPier", "MasonryPierSize", "MasonryPierForces", "MasonryPerforatedWall", "MasonryWallForces", "MasonryBuildingPier", "MasonryBuildingWall", "MasonryStoryCase", "MasonryGoverning", "MasonryStory", "MasonryBuilding", "MasonryEndForces", "MasonryInfillFrame", "MasonryInfill", "MasonryArch", "MasonryPiece", "MasonryPanel", "MasonrySlenderDemand", "MasonrySlenderWall", "MasonryCurvePoint", "MasonryMechanism", "MasonryFacade", "Masonry", "SolidMesh", "SolidGradient", "SolidFlowPoint", "SolidFlow", "SolidHeatPoint", "SolidHeatState", "SolidHeatPeak", "SolidHeatRun", "SolidStressPeak", "SolidStressPoint", "SolidStage", "SolidTrial", "SolidReduction", "Solids", "SteelCheck", "SteelMember", "SteelProfile", "SteelSpan",
     "SlopeDisplacement", "SlopeDoubt", "SlopeLowest", "SlopeSlice", "SlopeSolution", "Slope", "InfiniteSlope", "LiquefactionLayer", "LiquefactionLowest", "LiquefactionResult", "LiquefactionProfile", "WallSection", "WallPressure", "WallPoint", "SoilPressures", "SheetWallGoverning", "SupportPeak", "SheetWallPeaks", "SheetWallEquilibrium", "SheetWallStage", "SheetWall", "ExcavationBottom", "ExcavationPiping", "AnchorLength", "SiteLayer", "SiteMotion", "SiteColumn",
     "CapCut", "CapPerimeter", "CapTieUse", "GroupConcrete", "PileConcrete", "CapForce", "CapPunching", "CapPunchingForce", "CapSection", "CapStrut", "CapTie", "Pile", "PileAxialStation", "PileBlock", "PileBroms", "PileCapacity", "PileCurvePoint", "PileDrag", "PileExtremes", "PileForce", "PileGroup", "PileGroupLoad", "PileLateral", "PileMoment", "PileSettlement", "PileStation", "PileUse", "ConcreteFooting", "FootingPressure", "FootingContact", "FootingCheck", "FootingBearing", "FootingPullout", "FootingSprings", "FootingSettlement", "FootingDistortion", "FootingBending", "FootingShear", "FootingPunching", "FootingService", "Footing", "TrussOutside", "ConcreteWall", "CutConcurrent", "SeismicCombination", "Unresisted", "WallSway",
     "CableBranch", "CableCase", "CableCritical", "CableExtremes", "CableForm", "CableFormMember", "CableMember", "CableMode", "CableNetwork", "CableNode", "CablePeak", "CablePoint",

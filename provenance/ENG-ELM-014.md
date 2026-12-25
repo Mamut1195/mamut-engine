@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, elementos finitos sólidos para presas, macizos y suelo. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: crate nuevo `engine-elements-solid`, con el contrato propio `solid_law/1`. Sin conexión con el modelo de barras ni con los formatos de entrada (sección 9).
+- Contrato implementado: crate nuevo `engine-elements-solid`, con el contrato propio `solid_law/1`. Sin conexión con el modelo de barras (sección 9); por los formatos de entrada, el método `solids` (sección 11).
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de este documento.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -140,3 +140,30 @@ El crate no entra en `element/1`. No se han cambiado los contratos ni se han for
 - El `Quad8` de 3×3 puntos no sirve para material casi incompresible o plástico; su documentación lo dice.
 - La carga de colapso converge por arriba y con primer orden en presencia de esquinas: hay que comparar dos mallas.
 - LE11 no se comprobó: no se encontró su geometría escrita en una fuente abierta.
+
+## 11. Conexión con la API: método `solids`
+
+**Un método con tres bloques.** `mesh` es común, y `seepage`, `heat` y `stress` son opcionales, con al menos uno. Quien solo quiere filtración escribe la malla y `seepage`. Con métodos separados, la filtración y las tensiones irían en dos peticiones, y la presión de poros habría que copiarla de una a otra. Aquí la etapa nombra el flujo o el cálculo de calor, y los tres trabajan en los mismos nudos.
+
+**El agua empuja también por fuera.** La presión de poros sola deja el cuerpo en equilibrio con una presión igual en el contorno, así que falta la del agua libre. La etapa que toma un flujo la pone en los lados de sus `heads`, hasta su nivel, salvo con `pushes = false`.
+
+**Mallas.** `Mesh::from_blocks` (`blocks.rs`) divide cuadriláteros y hexaedros de lados rectos, con interpolación lineal de sus esquinas. Dos nudos a menos de una millonésima del lado menor de un elemento son el mismo. Después comprueba dos cosas: ninguna cara es de más de dos elementos, porque los bloques se solaparían, y ningún nudo del contorno está sobre una cara que no lo tiene, porque habría una grieta que nadie pidió. Un solape sin caras comunes no se detecta.
+
+**Etapas.** Una etapa incompleta no sigue: las que parten de ella llevan `reason`. Seguir desde un equilibrio parcial daría un camino de cargas que nadie pidió. `advance_with_check` y `strength_reduction_with_check` permiten cancelar antes de cada iteración.
+
+**Tensiones.** Se dan suavizadas por material y nudo, con el error estimado del cuerpo y la celda que más aporta. Las de los puntos de integración, solo con `points`.
+
+**Comprobaciones por la interfaz pública** (`crates/engine-api/tests/solids.rs`, `crates/engine-elements-solid/tests/blocks.rs`):
+
+- Tubo grueso de Lamé con los extremos sujetos, 16 elementos de 8 nudos: desplazamiento a 1e-5, tensión en los puntos a 2e-3 y fuerza en los extremos a 1e-6. Las mismas cifras en SI y en kN-m.
+- Presa rectangular con superficie libre: caudal de Dupuit a 1 %. En la etapa que toma ese flujo, la reacción horizontal es el empuje del agua de las dos caras, `γ(h1² − h2²)/2`, a 1e-9, y la vertical, el peso. Con `pushes = false`, la reacción horizontal es nula: es la prueba de que el empuje viene de fuera. Caudal y presión también en N-mm.
+- Terreno bajo agua quieta: la tensión efectiva en la base es la del peso sumergido, a 1e-9.
+- Muro que se enfría: su serie a 3e-3. Una temperatura lineal en un cuerpo libre no deja tensión.
+- Bloque de arcilla entre lados libres: se para en `2c`, con aviso, y el factor de seguridad es el exacto a 2e-3.
+- Columna de dos materiales con nudos y celdas dados, en el espacio: a mano, 1e-9.
+
+**Fallo del núcleo que encontró esta conexión.** Un bloque comprimido entre lados libres por encima de su resistencia se daba por equilibrado, con desplazamientos de 1e13 m y `reached = 1`; en una reducción de resistencia, ese intento contaría como estable, del lado inseguro. Todo el bloque fluye a la vez, así que nada frena el movimiento. La escala del redondeo se tomaba de la deformación total, y con esa deformación cualquier residuo parecía redondeo. Ahora se descuenta la deformación plástica, que no da tensión. Los casos anteriores no lo mostraban porque en ellos siempre queda terreno elástico alrededor. La prueba del bloque de arcilla lo vigila.
+
+**Paso de tiempo del calor.** La documentación pedía pasos no mucho menores que `c h²/(6k)`. El esquema usa en cada etapa una parte `γ = 0,293` del paso, así que el límite sin ondas es `c h²/(6γk) ≈ 0,6 c h²/k`. Con un paso de 1,2 veces el valor antiguo la temperatura se pasaba un 5 %. Corregido.
+
+**Tamaño.** Tiempo de un núcleo y memoria en release, con la máquina compartida: 100×100 elementos de 4 nudos, 1,0 s y 0,13 GB; 200×200, 8 s y 0,52 GB; hexaedros 16³, 5 s y 0,33 GB, y 24³, 46 s y 1,2 GB; superficie libre y dos etapas en 100×100, 7 s; hidratación con madurez en 100×100 y 240 pasos, 29 s; factor de seguridad de un talud con 2048 elementos, 74 s. De ahí salen los límites de 50 000 nudos en el plano y 16 000 en el espacio.

@@ -57,6 +57,7 @@ NAMES = {
         "analysis/movingLoads": "MovingLoadsAnalysis",
         "analysis/footfall": "FootfallAnalysis",
         "analysis/raft": "RaftAnalysis",
+        "analysis/solids": "SolidsAnalysis",
         "pushover_options/control": "InputPushoverControl",
         "slab_punching/perimeters": "InputSlab_perimeter",
         "slab_punching/perimeters/reinforcement": "InputSlab_reinforcement",
@@ -98,7 +99,7 @@ BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
           "site_response_options", "piles", "time_history_options", "harmonic_options",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "shell_material", "shell_section",
-          "shell_temperature", "varying_load", "edge_load", "raft_options")
+          "shell_temperature", "varying_load", "edge_load", "raft_options", "solids")
 
 SCALARS = {"number": "float", "string": "str", "boolean": "bool", "integer": "int",
            "null": "None"}
@@ -261,14 +262,14 @@ class Tables:
             inner, _ = self.resolve(value["items"], name)
             return "Pairs" if inner.get("minItems") == inner.get("maxItems") == 2 else "Rows"
         return {"Number": "Numbers", "Integer": "Integers", "Text": "Texts",
-                "Pairs": "PairLists"}[item]
+                "Integers": "IntegerRows", "Pairs": "PairLists"}[item]
 
 
 def rust_tables(schema):
     tables = Tables(schema["$defs"])
     for name in BLOCKS:
         tables.table(schema["$defs"][name], name)
-    kinds = ["Flag", "Integer", "Integers", "Number", "Numbers", "PairLists", "Pairs", "Rows",
+    kinds = ["Flag", "Integer", "IntegerRows", "Integers", "Number", "Numbers", "PairLists", "Pairs", "Rows",
              "Table", "Tables", "Text", "Texts"]
     head = ("// SPDX-License-Identifier: AGPL-3.0-only\n\n"
             "//! Fields of the TOML blocks that match JSON. Written by scripts/generate-fields.py:\n"

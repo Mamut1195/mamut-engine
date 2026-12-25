@@ -389,6 +389,7 @@ fn result_rows(e: &Execution) -> usize {
         Some(Analysis::SheetWalls { options }) => options.0.rows(),
         Some(Analysis::SiteResponse { options }) => options.0.rows(),
         Some(Analysis::Piles { options }) => options.0.rows(),
+        Some(Analysis::Solids { options }) => options.0.rows(),
         // The lateral case has no members; the second one has everything.
         Some(Analysis::PDelta { .. }) => nodes + case,
         Some(Analysis::PDeltaCombinations { .. }) => {

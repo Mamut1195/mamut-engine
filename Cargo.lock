@@ -83,6 +83,7 @@ dependencies = [
  "engine-elements-frame",
  "engine-elements-frame3d",
  "engine-elements-shell",
+ "engine-elements-solid",
  "engine-elements-spring",
  "engine-elements-truss",
  "engine-geo",

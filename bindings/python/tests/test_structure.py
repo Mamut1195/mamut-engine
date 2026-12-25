@@ -1367,6 +1367,37 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual((group.sections[0].width, group.block.source), (2.8, "gravity"))
         self.assertIsNone(found.pile_groups[1].block)
 
+    def test_solids(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "solids.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).solids
+        same = engine.run(document).solids
+        assert found.mesh and same.mesh
+        self.assertEqual(len(found.mesh.cells), 3 * 9 + 15)
+        self.assertAlmostEqual(found.mesh.nodes[-1][1] / 1e3, same.mesh.nodes[-1][1])
+        flow, si = found.seepage[0], same.seepage[0]
+        self.assertEqual(set(flow.discharges), {"bed", "face", "tail"})
+        self.assertAlmostEqual(flow.discharges["tail"] / 1e9, si.discharges["tail"])
+        self.assertAlmostEqual(si.discharges["bed"] + si.discharges["tail"], 0, places=9)
+        run = found.heat[0]
+        self.assertEqual([s.interval for s in run.states], ["day3", "day30"])
+        assert run.largest
+        self.assertGreater(run.largest.temperature, 20)
+        self.assertEqual([s.reached for s in found.stages], [1, 1, 1])
+        stage, plain = found.stages[2], same.stages[2]
+        self.assertEqual(set(stage.stresses), {"rock", "concrete"})
+        node = next(iter(stage.stresses["concrete"]))
+        self.assertAlmostEqual(stage.stresses["concrete"][node][1] * 1e6,
+                               plain.stresses["concrete"][node][1], places=3)
+        self.assertAlmostEqual(stage.total_reaction[1], plain.total_reaction[1], places=3)
+        self.assertEqual([r[0] for r in stage.reactions], ["base", "left", "right"])
+        reduction = found.strength_reductions[0]
+        self.assertEqual(reduction.stage, "filling")
+        self.assertEqual((reduction.factor, reduction.collapse), (12, None))
+        self.assertGreater(max(reduction.plastic_strains), 0)
+
     def test_trusses_without_structure(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         found = engine.run(json.loads((path / "concrete-sections.json").read_text()))

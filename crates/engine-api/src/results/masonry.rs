@@ -462,7 +462,7 @@ pub struct MasonryModes {
 }
 
 /// Changes a value, a pair, or a list of them from SI.
-trait Convert {
+pub(super) trait Convert {
     fn convert(&mut self, unit: UnitExpression);
 }
 
