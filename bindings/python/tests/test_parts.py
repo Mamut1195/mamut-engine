@@ -1,4 +1,5 @@
 """Partes del motor usadas sin crear un modelo, contra soluciones cerradas."""
+from copy import deepcopy
 import dataclasses
 import importlib
 import json
@@ -406,7 +407,7 @@ class AreasTest(unittest.TestCase):
         "slopes": ["slopes", "infinite_slopes"], "liquefaction": ["liquefaction"],
         "sheetWalls": ["sheet_walls", "excavation_bottoms", "excavation_piping", "anchor_lengths"],
         "siteResponse": ["site_response"], "piles": ["piles", "pile_groups"],
-        "concreteSections": ["concrete_sections", "concrete_trusses"]}
+        "concreteSections": ["concrete_sections", "concrete_trusses"], "solids": ["solids"]}
 
     def examples(self):
         found = {}
@@ -436,8 +437,19 @@ class AreasTest(unittest.TestCase):
                     continue  # Sus correlaciones llevan dentro la presión atmosférica.
                 for liquid in options.get("liquids", []):
                     liquid.setdefault("gravity", 9.80665)
+                heat = {}
+                if method == "solids":
+                    options["mesh"]["thickness"] = 1
+                    # El calor sigue en W y m. Un cuerpo 1000 veces menor tiene las mismas
+                    # temperaturas si k/L² y h/L no cambian.
+                    heat = deepcopy(options["heat"])
+                    for material in heat["materials"]:
+                        material["conductivity"] *= 1e-6
+                    for exchange in heat["runs"][0]["exchanges"]:
+                        exchange["coefficient"] *= 1e-3
+                    heat = {"heat": heat}
                 expected = self.values(run(**options), method)
-                found = self.values(run(**options, units="N-mm"), method)
+                found = self.values(run(**{**options, **heat}, units="N-mm"), method)
                 largest = {}
                 for path, value in expected.items():
                     if isinstance(value, float):

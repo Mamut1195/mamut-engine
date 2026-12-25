@@ -103,7 +103,11 @@ def _fill(unit: str, given: str) -> str:
 
 @lru_cache(maxsize=None)
 def _pair(unit: str, system: UnitSystem) -> tuple[str, str]:
-    """La unidad que ocupa el lugar de una del SI en un sistema, y la del SI."""
+    """La unidad que ocupa el lugar de una del SI en un sistema, y la del SI.
+
+    Las de calor, con W o J, son iguales en todos, como en los resultados."""
+    if unit[0] in "WJ":
+        return unit, unit
     names = table(system)
     own = {"N": names["force"], "m": names["length"], "Pa": names["stress"],
            "kg": names["mass"]}

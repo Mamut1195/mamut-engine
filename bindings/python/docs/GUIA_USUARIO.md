@@ -196,6 +196,7 @@ experimental y devuelve `Results`.
 | `tanks` | `tanks` | `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids`, `elevated_tanks` |
 | `silos` | `silos` | `silos` |
 | `dams` | `gravityDams` | `gravity_dams` |
+| `solids` | `solids` | `solids`: `seepage`, `heat`, `stages`, `strength_reductions` |
 | `cables` | `cableNetwork` | `cable_networks` |
 | `power_lines` | `powerLines` | `power_lines` |
 
@@ -388,6 +389,30 @@ found = dams.run(units="kN-m", dams=[{
                       "factors": {"weight": 1, "headwater": 1, "uplift": 1},
                       "limits": {"sliding": 1.5, "overturning": 1.2, "compression": 5000}}]}])
 print(found.gravity_dams[0].governs)
+```
+
+**Cuerpos por elementos finitos.** Una presa de tierra de caras verticales, de 8 m de ancho, con agua
+a 10 y a 2 m. `exits` es la cara por donde el agua puede salir al aire.
+
+```python
+from mamut_engine import solids
+
+found = solids.run(
+    units="kN-m",
+    mesh={"domain": "plane_strain", "thickness": 1,
+          "blocks": [{"id": "low", "shape": "quad4", "material": "silt", "divisions": [16, 4],
+                      "corners": [[0, 0], [8, 0], [8, 2], [0, 2]]},
+                     {"id": "high", "shape": "quad4", "material": "silt", "divisions": [16, 16],
+                      "corners": [[0, 2], [8, 2], [8, 10], [0, 10]]}],
+          "places": [{"id": "upstream", "line": [[0, 0], [0, 10]]},
+                     {"id": "downstream", "line": [[8, 0], [8, 2]]},
+                     {"id": "open", "line": [[8, 2], [8, 10]]}]},
+    seepage={"materials": [{"id": "silt", "conductivity": 1e-6}], "water_unit_weight": 9.81,
+             "flows": [{"id": "steady", "free_surface": True, "exits": ["open"],
+                        "heads": [{"place": "upstream", "head": 10},
+                                  {"place": "downstream", "head": 2}]}]})
+flow = found.solids.seepage[0]
+print(flow.discharges["upstream"])  # m³/s; Dupuit: k (10² − 2²) / (2 · 8) = 6e-6
 ```
 
 **Cables.**

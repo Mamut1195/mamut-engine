@@ -62,6 +62,10 @@ from .types import (
     InputSlope,
     InputSlope_soil,
     InputSoil_curve,
+    InputSolid_heat,
+    InputSolid_mesh,
+    InputSolid_seepage,
+    InputSolid_stress,
     InputSteel_grade,
     InputSteel_member,
     InputSteel_profile,
@@ -90,6 +94,7 @@ MODULES = {
     "siteResponse": "site_response",
     "piles": "piles",
     "concreteSections": "concrete",
+    "solids": "solids",
 }
 
 
@@ -528,3 +533,30 @@ def concrete_sections(
     return run_alone("concreteSections",
         {"concretes": concretes, "steels": steels, "sections": sections, "trusses":
          trusses}, units, cancel)
+
+
+def solids(
+        *, mesh: InputSolid_mesh,
+        seepage: InputSolid_seepage | None = None,
+        heat: InputSolid_heat | None = None,
+        stress: InputSolid_stress | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Bodies of finite elements: dams, massive concrete, and ground. It needs
+    seepage, heat, stress, or several, on the same mesh; the stages of stress take pore
+    pressures and temperatures from the other two by their id.
+
+    mesh: Either nodes and cells, or blocks.
+
+    seepage: Seepage by Darcy's law.
+
+    heat: Heat conduction.
+
+    stress: Stresses and displacements in stages, and safety factors by strength_reductions.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is. Those with W or J are the same in every system.
+    """
+    return run_alone("solids",
+        {"mesh": mesh, "seepage": seepage, "heat": heat, "stress": stress}, units,
+         cancel)

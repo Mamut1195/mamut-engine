@@ -23,8 +23,12 @@
 - La rigidez y la curva de una conexión son de un perno (N) o del área de garganta de una soldadura (Pa). La definición dice `given` y quien la usa pone la unidad junto a su `$ref`. Lo mismo hacen las longitudes de pandeo y sus factores.
 - La rigidez de un resorte de `steel_support` depende de `movement`: N/m, N·m/rad o N·m³.
 
+El calor de `solids` lleva W o J. Esas unidades son iguales en todos los sistemas, como ya lo eran en los resultados, así que esos números no se convierten.
+
 `scripts/generate-fields.py --check` falla si un número de un método de `AREAS` no tiene unidad, si cambia entre variantes con el mismo nombre o si las columnas no cuadran.
 
 Una unidad mal puesta daría un resultado falso sin error. Para encontrarla se usa la homogeneidad dimensional: en un sistema coherente, con masa = fuerza·tiempo²/longitud, los mismos números de entrada tienen que dar los mismos números de salida. Cada ejemplo se calculó en SI, kN-m, N-mm y kip-in, y además con variantes que usan los campos que los ejemplos no traen. La prueba cubre a la vez la entrada y las vistas de los resultados. Quedan fuera, porque su método lleva dentro una presión o una unidad: las correlaciones de licuefacción, que tienen una prueba propia, y la capacidad por el SPT.
+
+En `solids`, los números del calor se cambian a mano según las leyes de escala: con longitudes 1000 veces menores, las temperaturas son las mismas si la conductividad se divide por 10⁶ y el coeficiente de superficie y el flujo, por 10³. El espesor se da siempre, porque el de `plane_strain` sin dar es 1 m en cualquier sistema.
 
 Diferencias que no son de unidades: al convertir 0,5 m a pulgadas y volver, el redondeo puede añadir un tramo a la malla de una pantalla o de un pilote, y cambia el momento menos del 0,3 %; y la búsqueda del círculo crítico de un talud acaba en otro círculo, con el factor distinto en menos del 0,03 %.

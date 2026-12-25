@@ -5170,7 +5170,7 @@ class InputSolid_block(TypedDict):
     id: str
     shape: Literal['quad4', 'quad8', 'quad8_reduced', 'hex8']
     material: str
-    corners: list[list[float]]
+    corners: list[list[float]]  # m
     divisions: list[int]
 
 class InputSolid_placeRequired(TypedDict):
@@ -5181,8 +5181,8 @@ class InputSolid_place(InputSolid_placeRequired, total=False):
     those in a box between two opposite corners. What acts on sides takes those of the outline
     with all their nodes in the place."""
     nodes: list[int]
-    line: list[list[float]]
-    box: list[list[float]]
+    line: list[list[float]]  # m
+    box: list[list[float]]  # m
 
 class InputSolid_meshRequired(TypedDict):
     domain: Literal['plane_stress', 'plane_strain', 'axisymmetric', 'solid']
@@ -5192,8 +5192,8 @@ class InputSolid_mesh(InputSolid_meshRequired, total=False):
     or [x, y, z] with z up in solid. thickness is required in plane_stress and 1 m in plane_strain
     unless given. At most 50000 nodes in the plane and 16000 in space; a list written in the
     document has at most 16384 entries."""
-    thickness: float
-    nodes: list[list[float]]
+    thickness: float  # m
+    nodes: list[list[float]]  # m
     cells: list[InputSolid_cells]
     blocks: list[InputSolid_block]
     places: list[InputSolid_place]
@@ -5205,14 +5205,14 @@ class InputSolid_ground(InputSolid_groundRequired, total=False):
     """Conductivity of a material of the mesh to water, m/s. conductivities are those along axis and
     across it, and in space also across the plane of axis and in_plane. Those directions are x and
     y unless given."""
-    conductivity: float
-    conductivities: list[float]
+    conductivity: float  # m/s
+    conductivities: list[float]  # m/s
     axis: list[float]
     in_plane: list[float]
 
 class InputSolid_headRequired(TypedDict):
     place: str
-    head: float
+    head: float  # m
 
 class InputSolid_head(InputSolid_headRequired, total=False):
     """Level of the water in contact with a place, m, measured as the height of the mesh. In the
@@ -5222,7 +5222,7 @@ class InputSolid_head(InputSolid_headRequired, total=False):
 
 class InputSolid_flow_inflows(TypedDict):
     place: str
-    rate: float
+    rate: float  # m/s
 
 class InputSolid_flowRequired(TypedDict):
     id: str
@@ -5239,7 +5239,7 @@ class InputSolid_flow(InputSolid_flowRequired, total=False):
 
 class InputSolid_seepageRequired(TypedDict):
     materials: list[InputSolid_ground]
-    water_unit_weight: float
+    water_unit_weight: float  # N/m³
     flows: list[InputSolid_flow]
 
 class InputSolid_seepage(InputSolid_seepageRequired, total=False):
@@ -5248,16 +5248,16 @@ class InputSolid_seepage(InputSolid_seepageRequired, total=False):
     points: bool
 
 class InputSolid_heat_material_releaseRequired(TypedDict):
-    curve: list[list[float]]
+    curve: list[list[float]]  # [s, J/m³]
 
 class InputSolid_heat_material_release(InputSolid_heat_material_releaseRequired, total=False):
-    activation: float
-    reference: float
-    kelvin_offset: float
+    activation: float  # K
+    reference: float  # K
+    kelvin_offset: float  # K
 
 class InputSolid_heat_materialRequired(TypedDict):
     id: str
-    capacity: float
+    capacity: float  # J/m³/K
 
 class InputSolid_heat_material(InputSolid_heat_materialRequired, total=False):
     """Conductivity to heat, W/(m·K), as that of solid_ground, and capacity, J/(m³·K), density times
@@ -5265,45 +5265,45 @@ class InputSolid_heat_material(InputSolid_heat_materialRequired, total=False):
     given off until then, from [0, 0]. With activation, the activation energy over the gas
     constant, K, the age advances faster above the reference temperature, K; kelvin_offset is what
     to add to the temperatures to have kelvin, 273.15 for degrees Celsius."""
-    conductivity: float
-    conductivities: list[float]
+    conductivity: float  # W/m/K
+    conductivities: list[float]  # W/m/K
     axis: list[float]
     in_plane: list[float]
     release: InputSolid_heat_material_release
 
 class InputSolid_heat_run_intervals(TypedDict):
     id: str
-    step: float
+    step: float  # s
     count: int
 
 class InputSolid_heat_run_temperaturesRequired(TypedDict):
     place: str
 
 class InputSolid_heat_run_temperatures(InputSolid_heat_run_temperaturesRequired, total=False):
-    temperature: float
-    history: list[list[float]]
+    temperature: float  # K
+    history: list[list[float]]  # [s, K]
 
 class InputSolid_heat_run_exchangesRequired(TypedDict):
     place: str
-    coefficient: float
+    coefficient: float  # W/m²/K
 
 class InputSolid_heat_run_exchanges(InputSolid_heat_run_exchangesRequired, total=False):
-    temperature: float
-    history: list[list[float]]
+    temperature: float  # K
+    history: list[list[float]]  # [s, K]
 
 class InputSolid_heat_run_fluxesRequired(TypedDict):
     place: str
 
 class InputSolid_heat_run_fluxes(InputSolid_heat_run_fluxesRequired, total=False):
-    flux: float
-    history: list[list[float]]
+    flux: float  # W/m²
+    history: list[list[float]]  # [s, W/m²]
 
 class InputSolid_heat_run_generationRequired(TypedDict):
     material: str
 
 class InputSolid_heat_run_generation(InputSolid_heat_run_generationRequired, total=False):
-    rate: float
-    history: list[list[float]]
+    rate: float  # W/m³
+    history: list[list[float]]  # [s, W/m³]
 
 class InputSolid_heat_runRequired(TypedDict):
     id: str
@@ -5315,7 +5315,7 @@ class InputSolid_heat_run(InputSolid_heat_runRequired, total=False):
     fluxes enter through sides, W/m²; and generation, W/m³, is that of a material besides its
     hydration. A value that changes has history instead, points [time, value]. What is not
     mentioned is insulated."""
-    initial: float
+    initial: float  # K
     intervals: list[InputSolid_heat_run_intervals]
     temperatures: list[InputSolid_heat_run_temperatures]
     exchanges: list[InputSolid_heat_run_exchanges]
@@ -5327,8 +5327,9 @@ class InputSolid_heatRequired(TypedDict):
     runs: list[InputSolid_heat_run]
 
 class InputSolid_heat(InputSolid_heatRequired, total=False):
-    """Heat conduction. Every material of the mesh needs its data. points asks for the gradient and
-    flux at the integration points."""
+    """Heat conduction. Every material of the mesh needs its data. Temperatures may be in kelvin or
+    in degrees Celsius, all in the same. points asks for the gradient and flux at the integration
+    points."""
     points: bool
 
 class InputSolid_materialRequired(TypedDict):
@@ -5343,19 +5344,19 @@ class InputSolid_material(InputSolid_materialRequired, total=False):
     cone of drucker_prager is plane_strain, which collapses there as mohr_coulomb, compression,
     which is unsafe for slopes and footings, or extension. density, kg/m³, that of the wet ground
     with pore pressure, is required with acceleration, and expansion, 1/K, with temperature."""
-    modulus: float
+    modulus: float  # Pa
     poisson: float
-    moduli: list[float]
+    moduli: list[float]  # Pa
     poissons: list[float]
-    shear_moduli: list[float]
+    shear_moduli: list[float]  # Pa
     axis: list[float]
     in_plane: list[float]
-    cohesion: float
-    friction_angle: float
-    dilatancy_angle: float
+    cohesion: float  # Pa
+    friction_angle: float  # rad
+    dilatancy_angle: float  # rad
     cone: Literal['plane_strain', 'compression', 'extension']
-    density: float
-    expansion: float
+    density: float  # kg/m³
+    expansion: float  # 1/K
 
 class InputSolid_supportRequired(TypedDict):
     place: str
@@ -5364,7 +5365,7 @@ class InputSolid_supportRequired(TypedDict):
 class InputSolid_support(InputSolid_supportRequired, total=False):
     """Holds a place along some axes, at displacement, m, 0 unless given, from the end of the first
     stage on."""
-    displacement: float
+    displacement: float  # m
 
 class InputSolid_pressureRequired(TypedDict):
     place: str
@@ -5372,25 +5373,25 @@ class InputSolid_pressureRequired(TypedDict):
 class InputSolid_pressure(InputSolid_pressureRequired, total=False):
     """Pressure that pushes the sides of a place inwards, Pa; or that of still water up to level, m,
     with unit_weight, N/m³."""
-    pressure: float
-    level: float
-    unit_weight: float
+    pressure: float  # Pa
+    level: float  # m
+    unit_weight: float  # N/m³
 
 class InputSolid_temperature(TypedDict, total=False):
     """Uniform change, K, or the temperatures of a heat run, at the end of interval unless it is
     steady, less reference, the one without stress."""
-    change: float
+    change: float  # K
     run: str
     interval: str
-    reference: float
+    reference: float  # K
 
 class InputSolid_stage_forces(TypedDict):
     place: str
-    force: list[float]
+    force: list[float]  # N
 
 class InputSolid_stage_tractions(TypedDict):
     place: str
-    traction: list[float]
+    traction: list[float]  # Pa
 
 class InputSolid_stageRequired(TypedDict):
     id: str
@@ -5405,7 +5406,7 @@ class InputSolid_stage(InputSolid_stageRequired, total=False):
     where needed."""
     after: str
     restart: bool
-    acceleration: list[float]
+    acceleration: list[float]  # m/s²
     forces: list[InputSolid_stage_forces]
     pressures: list[InputSolid_pressure]
     tractions: list[InputSolid_stage_tractions]

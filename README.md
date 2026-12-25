@@ -143,7 +143,7 @@ Parts that work without a model: `mamut_engine.elements`, `.materials`, `.sectio
 `.linalg`, and `.units`. Whole areas work without one too, each with a typed `run` that takes and
 gives any system of `units`: `.piles`, `.steel`, `.connections`, `.concrete`, `.masonry`,
 `.retaining_walls`, `.sheet_walls`, `.slopes`, `.liquefaction`, `.site_response`, `.tanks`,
-`.silos`, `.dams`, `.cables`, and `.power_lines`. They come in the same package, with
+`.silos`, `.dams`, `.solids`, `.cables`, and `.power_lines`. They come in the same package, with
 [an example of each](bindings/python/docs/GUIA_USUARIO.md#áreas-sin-estructura).
 
 ```python

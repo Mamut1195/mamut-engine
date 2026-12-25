@@ -10,7 +10,8 @@ schemas/engine-input/1.json and schemas/results/1.json say each field once. From
 
 "unit" is the SI unit of a number in the schema, and "1" that of a number without one. A list has
 the unit of each column. {"field": {"value": unit}} chooses it by the value of a field beside it.
-"given" is the unit written beside the $ref that leads there. Every number of AREAS needs its unit.
+"given" is the unit written beside the $ref that leads there. Units with W or J, those of heat, are
+the same in every system. Every number of AREAS needs its unit.
 
 After changing a schema, run it with --write. --check says whether a file is out of date.
 """
@@ -126,6 +127,7 @@ AREAS = {
     "siteResponse": "site_response",
     "piles": "piles",
     "concreteSections": "concrete",
+    "solids": "solids",
 }
 
 SCALARS = {"number": "float", "string": "str", "boolean": "bool", "integer": "int",
@@ -232,7 +234,7 @@ def unit_note(field):
     return f"  # {unit if isinstance(unit, str) else '[' + ', '.join(unit) + ']'}"
 
 
-UNIT = re.compile(r"(1|given|Pa|kg|(N|m|s|K|rad)([²³⁴]|\^6)?)([·/](N|m|s|K|rad)[²³⁴]?)*")
+UNIT = re.compile(r"(1|given|Pa|kg|W|J|(N|m|s|K|rad)([²³⁴]|\^6)?)([·/](N|m|s|K|rad)[²³⁴]?)*")
 
 
 def object_fields(defs, value):
@@ -306,7 +308,9 @@ def python_areas(schema):
             "The structural model, cases, and combinations must be empty. ", "").replace(
             " The structural model, cases, and combinations must be empty.", "")
         docs.append("The numbers go in units, and so do the results; an SI unit in these texts says "
-                    "which quantity a number is.")
+                    "which quantity a number is."
+                    + (" Those with W or J are the same in every system."
+                       if method == "solids" else ""))
         doc = "\n\n".join("\n".join(textwrap.wrap(t, 94, initial_indent="    ",
                                                  subsequent_indent="    ")) for t in [text, *docs])
         arguments = [a for _, a in sorted(arguments, key=lambda a: a[0])]
