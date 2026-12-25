@@ -452,6 +452,7 @@ dependencies = [
 name = "mamut-engine-py"
 version = "0.1.0"
 dependencies = [
+ "engine-analysis",
  "engine-api",
  "engine-contracts",
  "engine-core",

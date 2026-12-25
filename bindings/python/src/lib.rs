@@ -19,6 +19,8 @@ mod shear;
 mod slabs;
 #[cfg(not(target_arch = "wasm32"))]
 mod struts;
+#[cfg(not(target_arch = "wasm32"))]
+mod vibration;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod python {
@@ -424,6 +426,7 @@ mod python {
         super::shear::register(module)?;
         super::slabs::register(module)?;
         super::struts::register(module)?;
+        super::vibration::register(module)?;
         Ok(())
     }
 }

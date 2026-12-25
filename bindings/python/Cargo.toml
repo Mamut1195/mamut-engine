@@ -13,6 +13,7 @@ test = false
 doctest = false
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+engine-analysis = { path = "../../crates/engine-analysis" }
 engine-api = { path = "../../crates/engine-api", version = "0.1.0" }
 engine-contracts = { path = "../../crates/engine-contracts" }
 engine-core = { path = "../../crates/engine-core" }
