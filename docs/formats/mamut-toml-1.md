@@ -84,7 +84,7 @@ distinto de esas opciones de análisis.
 Las colecciones omitidas se convierten en colecciones vacías: nodes,
 members, sections, laws, supports, masses, cases y combinations satisfacen
 así los campos obligatorios del JSON. Las extensiones prescribed,
-diaphragms, springs, shells, shell_beds, stories, groups y strips también admiten vacío. [options] omitido produce {};
+diaphragms, springs, shells, shell_beds, shell_materials, shell_sections, stories, groups y strips también admiten vacío. [options] omitido produce {};
 allow_experimental ausente mantiene false. El export DEBE omitir
 colecciones vacías. No se inventan propiedades materiales ni opciones
 numéricas de análisis.
@@ -162,7 +162,15 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | spring | [[springs]] | D | Mismas claves del esquema, más name opcional y fuera del JSON. id, nodes, kind, dof obligatorios; condiciones de k/law y direction/rotation en sección 4. |
 | shell_bed | [[shell_beds]] | D | id, shells y modulus obligatorios; friction, shear_stiffness, beyond y toward opcionales. Los nudos con otro módulo van en [[shell_beds.node_moduli]]. |
 | node_modulus | [[shell_beds.node_moduli]] | D | node y modulus obligatorios. |
-| shell | [[shells]] | D | id, nodes, thickness y law obligatorios; axis opcional. Tres o cuatro nudos distintos y espesor > 0. |
+| shell | [[shells]] | D | id y nodes obligatorios, con thickness y law o con section; axis opcional. Tres o cuatro nudos distintos y espesor > 0. |
+| shell_material | [[shell_materials]] | D | id y modulus obligatorios. |
+| shell_section | [[shell_sections]] | D | id y uno de layers, ribbed o stiffness. bottom opcional, solo con layers. |
+| shell_layer | [[shell_sections.layers]], y slab en [shell_sections.ribbed] | D | material y thickness obligatorios; angle opcional. |
+| shell_ribbed, shell_ribs, shell_deck | [shell_sections.ribbed] | D | slab obligatorio; ribs_x, ribs_y, deck, middle y ribs_above opcionales. |
+| shell_stiffness | [shell_sections.stiffness] | D | thickness, membrane, bending y shear obligatorios. |
+| shell_temperature | [[cases.shell_temperatures]] | D | shells y delta_t_kelvin obligatorios; alpha_per_kelvin, sin section. |
+| varying_load | [[cases.varying_loads]] | D | shell y uno de force_per_area o pressure, con un valor por nudo. |
+| edge_load | [[cases.edge_loads]] | D | shell, nodes y force_per_length obligatorios. |
 | winkler | winkler en [[members]] | D | Exactamente {k} para D2 o {ky,kz} para D3, valores ≥ 0. Sin mezclar ramas; conserva restricciones del motor sobre liberaciones. |
 | analysis | [analysis] | R | analyses, de longitud uno, se representa por una tabla. method selecciona rama; options se aplana. Opciones de otra rama: error. |
 | massSource | [analysis.mass_source] | D | method, case, factor, direction, gravity obligatorios; additional_cases opcional, en [[analysis.mass_source.additional_cases]] con case y factor. Opcional solo en modal, responseSpectrum, timeHistory, harmonic, randomVibration, movingLoads y footfall. Sin suma implícita con masas nodales. |
@@ -231,7 +239,7 @@ rotación tiene tres filas de tres números.
 
 | Tabla o ubicación | ALLOWED | Obligatorias y condiciones |
 | --- | --- | --- |
-| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, shells, shell_beds, prescribed, diaphragms, stories, groups, strips, cases, combinations, analysis, foundations, concrete_design, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
+| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, shells, shell_beds, shell_materials, shell_sections, prescribed, diaphragms, stories, groups, strips, cases, combinations, analysis, foundations, concrete_design, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
 | [defaults] | dim, dofs | Ninguna; solo aporta valores a nudos que los omiten. dim: D2 o D3. |
 | [[nodes]] | id, name, x, y, z, dim, dofs | id, x, y; name opcional. dim y dofs deben resultar de la tabla o de defaults. z ausente: 0. |
 | [sections] | Nombres de sección dinámicos | Cada valor es tabla de sección. "" permitido. |
@@ -245,7 +253,9 @@ rotación tiene tres filas de tres números.
 | [[supports]] | id, node, restrained, type | node y exactamente una forma de restricción. id autoasignado si falta. |
 | [[masses]] | id, node, Ux, Uy, Uz, Rx, Ry, Rz | id, node; values se construye incluso si queda vacío. |
 | [[springs]] | id, name, nodes, kind, dof, k, law, direction, rotation | id, nodes, kind, dof; name opcional. Condiciones debajo de la tabla. |
-| [[shells]] | id, nodes, thickness, law, axis | id, nodes, thickness, law. axis: tres números. |
+| [[shells]] | id, nodes, thickness, law, section, axis | id, nodes, y thickness y law, o section. axis: tres números. |
+| [[shell_materials]] | id, modulus, modulus_across, poisson, shear_modulus, transverse_shear, density, expansion | id, modulus. |
+| [[shell_sections]] | id, layers, bottom, ribbed, stiffness | id y uno de layers, ribbed, stiffness. |
 | [[prescribed]] | node, dof, value | Todas. |
 | [[diaphragms]] | master, slaves | Todas. |
 | [[stories]] | id, bottom, top | Todas. |
@@ -253,7 +263,7 @@ rotación tiene tres filas de tres números.
 | [[shell_beds]] | id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward | id, shells, modulus. beyond, con shear_stiffness. |
 | [[shell_beds.node_moduli]] | node, modulus | Todas. |
 | [[strips]] | id, members, shells, from, to, orientation, positions | id, from, to; members admite barras y resortes. |
-| [[cases]] | name, self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads | name; loads omitido: []. |
+| [[cases]] | name, self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads, shell_temperatures, varying_loads, edge_loads | name; loads omitido: []. |
 | [[cases.loads]] | node, Fx, Fy, Fz, Mx, My, Mz | node; values se construye con las componentes presentes. |
 | [[cases.member_loads]] | member, force_per_length, moment_per_length | member; vectores omitidos: [0,0,0]. |
 | [[cases.member_trapezoidal_loads]] | member, start, end, force_per_length_start, force_per_length_end | member, start, end; vectores omitidos: [0,0,0]. |
@@ -445,7 +455,7 @@ sigue siendo 64 y el control sigue siendo justo después de parsear.
 El export DEBE emitir las secciones de primer nivel en este orden:
 
 format, units, defaults, nodes, sections, laws, members, supports,
-masses, springs, shells, shell_beds, prescribed, diaphragms, stories, groups, strips, cases,
+masses, springs, shells, shell_beds, shell_materials, shell_sections, prescribed, diaphragms, stories, groups, strips, cases,
 combinations, analysis, foundations, concrete_design, options.
 
 Las cargas de cada caso se escriben dentro de ese caso, en el orden

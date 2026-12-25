@@ -228,6 +228,24 @@ pub trait SurfaceElement: Element {
     /// Resultants for TOTAL global displacements `u_e`: the center first, then the
     /// corners in node order.
     fn recover_surface(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<SurfacePoint>>;
+
+    /// [`Self::recover_surface`] with the loads of the element: a [`MemberLoad::SurfaceStrain`]
+    /// causes no resultants by itself. ENG-E-0013 if the element does not take one.
+    fn recover_loaded_surface(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<SurfacePoint>> {
+        let strain = |load: &MemberLoad| matches!(load, MemberLoad::SurfaceStrain { .. });
+        if loads.iter().any(strain) {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "This element does not take strains without stress.",
+            ));
+        }
+        self.recover_surface(ctx, u_e)
+    }
 }
 
 /// Thread-safe element factory, without assembly or backend access.

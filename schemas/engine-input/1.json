@@ -100,12 +100,13 @@
     "shell": {
       "type": "object", "additionalProperties": false,
       "description": "Elastic element of three or four nodes for walls and slabs, with membrane and bending. Every analysis of members except nonlinearStatic and pushover. Its law is elastic with E and G; nu = E/(2G) - 1. rho counts only for self_weight: mass comes from nodes or from load cases. Ids share one sequence with members and springs.",
-      "required": ["id", "nodes", "thickness", "law"],
+      "required": ["id", "nodes"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "nodes": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 3, "maxItems": 4, "description": "Distinct D3 nodes with six DOFs, in order around a triangle or a convex quadrilateral. The normal z follows the right-hand rule."},
-        "thickness": {"type": "number", "exclusiveMinimum": 0, "description": "Constant thickness, m."},
+        "thickness": {"type": "number", "exclusiveMinimum": 0, "description": "Constant thickness, m. Required, with law, unless there is a section."},
         "law": {"type": "string"},
+        "section": {"type": "string", "description": "Id in shell_sections, instead of thickness and law. Its axes x and y are the local ones, so axis is required unless the section is the same in every direction."},
         "axis": {"$ref": "#/$defs/vector3", "description": "Global direction whose projection on the shell is local x. Absent: from the middle of side 4-1 to the middle of side 2-3, or along side 1-2 of a triangle."}
       }
     },
@@ -129,6 +130,111 @@
       "properties": {
         "node": {"$ref": "#/$defs/id"},
         "modulus": {"type": "number", "minimum": 0, "description": "N/m³; 0 is a hole in the ground."}
+      }
+    },
+    "shell_material": {
+      "type": "object", "additionalProperties": false,
+      "description": "Material of a layer, a rib, or a deck of shell_sections. Isotropic without modulus_across.",
+      "required": ["id", "modulus"],
+      "properties": {
+        "id": {"type": "string"},
+        "modulus": {"type": "number", "description": "Young's modulus along direction 1, positive, Pa. In the direction 3, normal to the shell, there is no stress."},
+        "modulus_across": {"type": "number", "description": "Along direction 2, Pa. With it, shear_modulus and transverse_shear are required."},
+        "poisson": {"type": "number", "default": 0, "description": "Strain along 2 over the one of a stress along 1, with its sign changed."},
+        "shear_modulus": {"type": "number", "description": "In the plane, Pa. Isotropic: E/(2(1 + poisson)) by default."},
+        "transverse_shear": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "[G13, G23], Pa. G23 is the rolling shear of timber. Isotropic: shear_modulus by default."},
+        "density": {"type": "number", "minimum": 0, "default": 0, "description": "kg/m³, for self_weight."},
+        "expansion": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Along 1 and 2, 1/K. Required to heat a shell of this material."}
+      }
+    },
+    "shell_section": {
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "description": "What a wall or slab is made of: exactly one of layers, ribbed, and stiffness. Without slip between its parts.",
+      "properties": {
+        "id": {"type": "string"},
+        "layers": {"type": "array", "items": {"$ref": "#/$defs/shell_layer"}, "description": "From the -z face to the +z one. Cross-laminated timber has layers at 0 and pi/2."},
+        "bottom": {"type": "number", "description": "Height of the -z face over the plane of the nodes, m, only with layers. By default they are centered on the nodes."},
+        "ribbed": {"$ref": "#/$defs/shell_ribbed"},
+        "stiffness": {"$ref": "#/$defs/shell_stiffness"}
+      }
+    },
+    "shell_layer": {
+      "type": "object", "additionalProperties": false, "required": ["material", "thickness"],
+      "properties": {
+        "material": {"type": "string", "description": "Id in shell_materials."},
+        "thickness": {"type": "number", "description": "Positive, m."},
+        "angle": {"type": "number", "default": 0, "description": "From local x to direction 1, about local z, rad."}
+      }
+    },
+    "shell_ribbed": {
+      "type": "object", "additionalProperties": false, "required": ["slab"],
+      "description": "Solid slab with ribs in one or two directions, spread over their spacing, and a deck that helps along x. The bending between ribs is not in the results.",
+      "properties": {
+        "slab": {"$ref": "#/$defs/shell_layer"},
+        "ribs_x": {"$ref": "#/$defs/shell_ribs", "description": "Ribs that go along local x."},
+        "ribs_y": {"$ref": "#/$defs/shell_ribs"},
+        "deck": {"$ref": "#/$defs/shell_deck"},
+        "middle": {"type": "number", "default": 0, "description": "Height of the middle of the solid slab over the plane of the nodes, m."},
+        "ribs_above": {"type": "boolean", "default": false, "description": "Ribs on the +z face instead of the -z one."}
+      }
+    },
+    "shell_ribs": {
+      "type": "object", "additionalProperties": false, "required": ["material", "width", "depth", "spacing"],
+      "properties": {
+        "material": {"type": "string", "description": "Id in shell_materials. Its modulus acts along the rib."},
+        "width": {"type": "number", "description": "m."},
+        "depth": {"type": "number", "description": "From the face of the solid slab, m."},
+        "spacing": {"type": "number", "description": "Between the middles of the ribs, m."}
+      }
+    },
+    "shell_deck": {
+      "type": "object", "additionalProperties": false, "required": ["material", "area", "inertia", "depth"],
+      "properties": {
+        "material": {"type": "string", "description": "Id in shell_materials."},
+        "area": {"type": "number", "description": "Per width, m²/m."},
+        "inertia": {"type": "number", "description": "About its own centroid, per width, m⁴/m."},
+        "depth": {"type": "number", "description": "From the face of the solid slab to the centroid, m."}
+      }
+    },
+    "shell_stiffness": {
+      "type": "object", "additionalProperties": false, "required": ["thickness", "membrane", "bending", "shear"],
+      "description": "Known matrices, in local axes and with strains exx, eyy, gxy and curvatures kxx, kyy, kxy.",
+      "properties": {
+        "thickness": {"type": "number", "description": "Distance between the faces, positive, m. It places what acts on them and spreads the temperature."},
+        "membrane": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3, "description": "A, N/m."},
+        "bending": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3, "description": "D, N·m."},
+        "coupling": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3, "description": "B, N. By default zero."},
+        "shear": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, "minItems": 2, "maxItems": 2, "description": "Transverse, with its correction already in it, N/m."},
+        "mass_per_area": {"type": "number", "minimum": 0, "default": 0, "description": "kg/m², for self_weight."},
+        "expansion": {"type": "number", "description": "1/K, as a homogeneous shell. Required to heat it."}
+      }
+    },
+    "shell_temperature": {
+      "type": "object", "additionalProperties": false, "required": ["shells", "delta_t_kelvin"],
+      "description": "Change of temperature of walls and slabs. Free ones deform without forces.",
+      "properties": {
+        "shells": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "delta_t_kelvin": {"type": "number", "description": "At the middle between the faces, K."},
+        "gradient_kelvin_per_m": {"type": "number", "default": 0, "description": "Linear change along local z, K/m."},
+        "alpha_per_kelvin": {"type": "number", "description": "Linear expansion coefficient, 1/K. Required for shells with thickness and law; those with a section take it from their materials."}
+      }
+    },
+    "varying_load": {
+      "type": "object", "additionalProperties": false, "required": ["shell"],
+      "description": "Force per area of one shell with a value at each node, in their order, interpolated with its shapes. Exactly one of force_per_area and pressure.",
+      "properties": {
+        "shell": {"$ref": "#/$defs/id"},
+        "force_per_area": {"type": "array", "items": {"$ref": "#/$defs/vector3"}, "description": "Global, N/m²."},
+        "pressure": {"type": "array", "items": {"type": "number"}, "description": "Along the local +z, N/m²."}
+      }
+    },
+    "edge_load": {
+      "type": "object", "additionalProperties": false, "required": ["shell", "nodes", "force_per_length"],
+      "description": "Force along one side of a shell, linear between its ends. On a side that two shells share, load only one.",
+      "properties": {
+        "shell": {"$ref": "#/$defs/id"},
+        "nodes": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 2, "maxItems": 2, "description": "Ends of the side."},
+        "force_per_length": {"type": "array", "items": {"$ref": "#/$defs/vector3"}, "minItems": 2, "maxItems": 2, "description": "At each of the nodes, global, N/m."}
       }
     },
     "uniform_temperature": {
@@ -243,6 +349,9 @@
         "temperature_loads": {"type": "array", "maxItems": 200000, "description": "Temperature change of one member, constant along its length: linear expansion coefficient per kelvin, change at the centroid in kelvin, and on frames an optional linear gradient over the section. At most one record per member and case.", "items": {"$ref": "#/$defs/uniform_temperature"}},
         "surface_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/surface_load"}},
         "pressure_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/pressure_load"}},
+        "shell_temperatures": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/shell_temperature"}},
+        "varying_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/varying_load"}},
+        "edge_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/edge_load"}},
         "area_loads": {"type": "array", "maxItems": 200000, "items": {"$ref": "#/$defs/area_load"}},
         "seismic_load": {"$ref": "#/$defs/seismic_load"},
         "self_weight": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Gravity in global axes, m/s², such as [0, 0, -9.80665], or [0, -9.80665, 0] in the plane. It weighs all members and shells with their density, besides the loads of the case. Springs do not weigh, and rigid arms do not either. A truss passes half of its weight to each node, and its results have the shear and moment of a bar on two hinges."}
@@ -278,6 +387,8 @@
         "springs": {"type": "array", "items": {"$ref": "#/$defs/spring"}, "minItems": 0, "maxItems": 16384},
         "shells": {"type": "array", "maxItems": 40000, "items": {"$ref": "#/$defs/shell"}},
         "shell_beds": {"type": "array", "items": {"$ref": "#/$defs/shell_bed"}},
+        "shell_materials": {"type": "array", "items": {"$ref": "#/$defs/shell_material"}},
+        "shell_sections": {"type": "array", "items": {"$ref": "#/$defs/shell_section"}},
         "stories": {"type": "array", "items": {"$ref": "#/$defs/story"}},
         "groups": {"type": "array", "items": {"$ref": "#/$defs/group"}}, "strips": {"type": "array", "items": {"$ref": "#/$defs/strip"}}
       }

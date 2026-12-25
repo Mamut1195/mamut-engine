@@ -102,15 +102,18 @@ class InputShellRequired(TypedDict):
     # Distinct D3 nodes with six DOFs, in order around a triangle or a convex quadrilateral. The
     # normal z follows the right-hand rule.
     nodes: list[InputId]
-    # Constant thickness, m.
-    thickness: float
-    law: str
 
 class InputShell(InputShellRequired, total=False):
     """Elastic element of three or four nodes for walls and slabs, with membrane and bending. Every
     analysis of members except nonlinearStatic and pushover. Its law is elastic with E and G; nu =
     E/(2G) - 1. rho counts only for self_weight: mass comes from nodes or from load cases. Ids
     share one sequence with members and springs."""
+    # Constant thickness, m. Required, with law, unless there is a section.
+    thickness: float
+    law: str
+    # Id in shell_sections, instead of thickness and law. Its axes x and y are the local ones, so
+    # axis is required unless the section is the same in every direction.
+    section: str
     # Global direction whose projection on the shell is local x. Absent: from the middle of side 4-1
     # to the middle of side 2-3, or along side 1-2 of a triangle.
     axis: InputVector3
@@ -145,6 +148,139 @@ class InputNode_modulus(TypedDict):
     node: InputId
     # N/m³; 0 is a hole in the ground.
     modulus: float
+
+class InputShell_materialRequired(TypedDict):
+    id: str
+    # Young's modulus along direction 1, positive, Pa. In the direction 3, normal to the shell,
+    # there is no stress.
+    modulus: float
+
+class InputShell_material(InputShell_materialRequired, total=False):
+    """Material of a layer, a rib, or a deck of shell_sections. Isotropic without modulus_across."""
+    # Along direction 2, Pa. With it, shear_modulus and transverse_shear are required.
+    modulus_across: float
+    # Strain along 2 over the one of a stress along 1, with its sign changed.
+    poisson: float
+    # In the plane, Pa. Isotropic: E/(2(1 + poisson)) by default.
+    shear_modulus: float
+    # [G13, G23], Pa. G23 is the rolling shear of timber. Isotropic: shear_modulus by default.
+    transverse_shear: list[float]
+    # kg/m³, for self_weight.
+    density: float
+    # Along 1 and 2, 1/K. Required to heat a shell of this material.
+    expansion: list[float]
+
+class InputShell_sectionRequired(TypedDict):
+    id: str
+
+class InputShell_section(InputShell_sectionRequired, total=False):
+    """What a wall or slab is made of: exactly one of layers, ribbed, and stiffness. Without slip
+    between its parts."""
+    # From the -z face to the +z one. Cross-laminated timber has layers at 0 and pi/2.
+    layers: list[InputShell_layer]
+    # Height of the -z face over the plane of the nodes, m, only with layers. By default they are
+    # centered on the nodes.
+    bottom: float
+    ribbed: InputShell_ribbed
+    stiffness: InputShell_stiffness
+
+class InputShell_layerRequired(TypedDict):
+    # Id in shell_materials.
+    material: str
+    # Positive, m.
+    thickness: float
+
+class InputShell_layer(InputShell_layerRequired, total=False):
+    # From local x to direction 1, about local z, rad.
+    angle: float
+
+class InputShell_ribbedRequired(TypedDict):
+    slab: InputShell_layer
+
+class InputShell_ribbed(InputShell_ribbedRequired, total=False):
+    """Solid slab with ribs in one or two directions, spread over their spacing, and a deck that
+    helps along x. The bending between ribs is not in the results."""
+    # Ribs that go along local x.
+    ribs_x: InputShell_ribs
+    ribs_y: InputShell_ribs
+    deck: InputShell_deck
+    # Height of the middle of the solid slab over the plane of the nodes, m.
+    middle: float
+    # Ribs on the +z face instead of the -z one.
+    ribs_above: bool
+
+class InputShell_ribs(TypedDict):
+    # Id in shell_materials. Its modulus acts along the rib.
+    material: str
+    # m.
+    width: float
+    # From the face of the solid slab, m.
+    depth: float
+    # Between the middles of the ribs, m.
+    spacing: float
+
+class InputShell_deck(TypedDict):
+    # Id in shell_materials.
+    material: str
+    # Per width, m²/m.
+    area: float
+    # About its own centroid, per width, m⁴/m.
+    inertia: float
+    # From the face of the solid slab to the centroid, m.
+    depth: float
+
+class InputShell_stiffnessRequired(TypedDict):
+    # Distance between the faces, positive, m. It places what acts on them and spreads the
+    # temperature.
+    thickness: float
+    # A, N/m.
+    membrane: list[list[float]]
+    # D, N·m.
+    bending: list[list[float]]
+    # Transverse, with its correction already in it, N/m.
+    shear: list[list[float]]
+
+class InputShell_stiffness(InputShell_stiffnessRequired, total=False):
+    """Known matrices, in local axes and with strains exx, eyy, gxy and curvatures kxx, kyy, kxy."""
+    # B, N. By default zero.
+    coupling: list[list[float]]
+    # kg/m², for self_weight.
+    mass_per_area: float
+    # 1/K, as a homogeneous shell. Required to heat it.
+    expansion: float
+
+class InputShell_temperatureRequired(TypedDict):
+    shells: list[InputId]
+    # At the middle between the faces, K.
+    delta_t_kelvin: float
+
+class InputShell_temperature(InputShell_temperatureRequired, total=False):
+    """Change of temperature of walls and slabs. Free ones deform without forces."""
+    # Linear change along local z, K/m.
+    gradient_kelvin_per_m: float
+    # Linear expansion coefficient, 1/K. Required for shells with thickness and law; those with a
+    # section take it from their materials.
+    alpha_per_kelvin: float
+
+class InputVarying_loadRequired(TypedDict):
+    shell: InputId
+
+class InputVarying_load(InputVarying_loadRequired, total=False):
+    """Force per area of one shell with a value at each node, in their order, interpolated with its
+    shapes. Exactly one of force_per_area and pressure."""
+    # Global, N/m².
+    force_per_area: list[InputVector3]
+    # Along the local +z, N/m².
+    pressure: list[float]
+
+class InputEdge_load(TypedDict):
+    """Force along one side of a shell, linear between its ends. On a side that two shells share,
+    load only one."""
+    shell: InputId
+    # Ends of the side.
+    nodes: list[InputId]
+    # At each of the nodes, global, N/m.
+    force_per_length: list[InputVector3]
 
 class InputUniform_temperatureRequired(TypedDict):
     member: InputId
@@ -300,6 +436,9 @@ class InputCase(InputCaseRequired, total=False):
     temperature_loads: list[InputUniform_temperature]
     surface_loads: list[InputSurface_load]
     pressure_loads: list[InputPressure_load]
+    shell_temperatures: list[InputShell_temperature]
+    varying_loads: list[InputVarying_load]
+    edge_loads: list[InputEdge_load]
     area_loads: list[InputArea_load]
     seismic_load: InputSeismic_load
     # Gravity in global axes, m/s², such as [0, 0, -9.80665], or [0, -9.80665, 0] in the plane. It
@@ -450,6 +589,8 @@ class InputModel(InputModelRequired, total=False):
     springs: list[InputSpring]
     shells: list[InputShell]
     shell_beds: list[InputShell_bed]
+    shell_materials: list[InputShell_material]
+    shell_sections: list[InputShell_section]
     stories: list[InputStory]
     groups: list[InputGroup]
     strips: list[InputStrip]
@@ -4887,8 +5028,7 @@ class ResultMemberIdentity(ResultMemberIdentityRequired, total=False):
     # Optional; absent from historical members.
     end_dofs: list[str]
 
-class ResultShell_identity(TypedDict):
-    """Walls and slabs of the model. Present only when it has shells."""
+class ResultShell_identityRequired(TypedDict):
     id: ResultId
     nodes: list[ResultId]
     thickness: float
@@ -4896,6 +5036,11 @@ class ResultShell_identity(TypedDict):
     kind: str
     # Global directions of local x, y and the normal z.
     axes: list[list[float]]
+
+class ResultShell_identity(ResultShell_identityRequired, total=False):
+    """Walls and slabs of the model. Present only when it has shells. With a section, law is empty
+    and thickness is the distance between the faces."""
+    section: str
 
 class ResultShellPoint(TypedDict):
     # Natural coordinates of the point: from -1 to 1 with four nodes; with three, the shapes of the

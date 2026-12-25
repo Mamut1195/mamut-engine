@@ -67,7 +67,10 @@ fn child_role(parent: Option<&Frame>, array: bool) -> Role {
                 | "temperature_loads"
                 | "surface_loads"
                 | "pressure_loads"
-                | "area_loads",
+                | "area_loads"
+                | "shell_temperatures"
+                | "varying_loads"
+                | "edge_loads",
                 true,
             ) => Role::Loads,
             _ => Role::Other,

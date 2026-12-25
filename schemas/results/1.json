@@ -78,11 +78,12 @@
     "memberIdentity": {"type": "object", "additionalProperties": false, "required": ["id", "nodes", "element", "section", "law"], "properties": {"id": {"$ref": "#/$defs/id"}, "nodes": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "maxItems": 2}, "element": {"type": "string"}, "section": {"type": "string"}, "law": {"type": "string"}, "end_dofs": {"type": "array", "items": {"type": "string"}, "description": "Local end_forces_local labels for springs, including moving end j connected to ground. Optional; absent from historical members."}}},
     "shell_identity": {
       "type": "object", "additionalProperties": false,
-      "description": "Walls and slabs of the model. Present only when it has shells.",
+      "description": "Walls and slabs of the model. Present only when it has shells. With a section, law is empty and thickness is the distance between the faces.",
       "required": ["id", "nodes", "thickness", "law", "kind", "axes"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "nodes": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 3, "maxItems": 4},
+        "section": {"type": "string"},
         "thickness": {"type": "number"},
         "law": {"type": "string"},
         "kind": {"type": "string"},

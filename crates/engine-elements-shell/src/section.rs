@@ -7,10 +7,12 @@
 //! not on the plane of the nodes couples forces and moments.
 //!
 //! Derivations in `provenance/ENG-ELM-015.md`.
+mod faced;
 mod layered;
 mod profile;
 mod ribbed;
 
+pub use faced::Faced;
 pub use layered::{Laminate, Orthotropic, Ply, PlyStress};
 pub use ribbed::{Deck, Rib, RibbedSlab};
 

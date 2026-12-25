@@ -148,8 +148,8 @@ impl Element for Shell {
         finite(kg.as_flattened())?;
         Self::matrix(&kg).map(Some)
     }
-    /// The membrane forces come from the displacements alone: a load on the surface only
-    /// changes them through the mesh.
+    /// The membrane forces come from the displacements and the strains without stress: a load
+    /// on the surface only changes them through the mesh.
     fn loaded_geometric_stiffness(
         &self,
         ctx: &ElementCtx<'_>,
@@ -157,15 +157,23 @@ impl Element for Shell {
         committed: &[Real],
         loads: &[MemberLoad],
     ) -> EResult<Option<DMat>> {
-        if loads
-            .iter()
-            .any(|l| !matches!(l, MemberLoad::Surface { .. } | MemberLoad::Pressure { .. }))
-        {
-            return Err(unsupported_load());
+        match loads::strain_of(loads)? {
+            Some(free) => {
+                size(committed, 0)?;
+                self.geometric_stiffness_with(ctx, u_e, &free).map(Some)
+            }
+            None => self.geometric_stiffness(ctx, u_e, committed),
         }
-        self.geometric_stiffness(ctx, u_e, committed)
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
+        match load {
+            MemberLoad::SurfaceNodal { forces } => return loads::nodal(forces, self.n_nodes()),
+            MemberLoad::SurfaceStrain { .. } => {
+                let free = loads::strain_of(std::slice::from_ref(load))?.unwrap_or_default();
+                return self.free_strain_load(ctx, &free);
+            }
+            _ => {}
+        }
         let g = self.geometry(ctx)?;
         let mut f = [0.0; 24];
         match *load {
@@ -217,6 +225,17 @@ impl Element for Shell {
 impl SurfaceElement for Shell {
     fn axes(&self, ctx: &ElementCtx<'_>) -> EResult<[[Real; 3]; 3]> {
         Ok(self.geometry(ctx)?.axes)
+    }
+    fn recover_loaded_surface(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<SurfacePoint>> {
+        match loads::strain_of(loads)? {
+            Some(free) => self.recover_with(ctx, u_e, &free),
+            None => self.recover_surface(ctx, u_e),
+        }
     }
     fn recover_surface(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<SurfacePoint>> {
         size(u_e, 24)?;

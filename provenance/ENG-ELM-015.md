@@ -156,6 +156,8 @@ Losa de Navier de 6×4 m, error en el centro con los momentos promediados en el 
 
 **Límite: triángulos en un borde libre con torsión.** Placa libre de 2×2 m, de 0,02 y 0,2 m de espesor, con una fuerza en una esquina que da una torsión de 3000 N·m/m. Con 8, 16 y 32 celdas por lado, la primera fila de triángulos da `Mx` y `My` de 5800 a 6400 N·m/m, que no existen y no bajan al refinar. En la placa delgada bajan a unos 200 en la segunda fila, y los cuadriláteros no pasan de 160 en ninguna. La media de la torsión es exacta en todas. La causa probable, sin demostrar, es que la malla no resuelve la capa del borde, de ancho parecido al espesor. Remedio: cuadriláteros a lo largo de los bordes libres.
 
+**Límite: triángulos en un borde apoyado en su plano.** Una lámina de 8×4 m, sujeta en X en sus dos lados cortos y calentada, tiene `Nx` uniforme. Con triángulos y el giro normal libre en los apoyos, `Nx` va de 0,02 a 1,6 veces el exacto en los elementos del extremo, igual con 2, 4 y 8 celdas en el lado. La reacción repartida pide los momentos ±qℓ²/8 y un nudo libre no los da. Con el giro normal fijo es exacto.
+
 **Suelo bajo las láminas.** `model.shell_beds`. `Founded` es la lámina con su suelo en un solo elemento: así su matriz, sus fuerzas en los nudos, los cortes por piso y las bandas cuentan el empuje del suelo, y el equilibrio cierra. Los bordes y esquinas exteriores van en la lámina que los toca.
 
 La presión y la resultante son sumas de desplazamientos con factores constantes (`engine-analysis::ground`). Combinaciones, modos y pasos de tiempo las tratan como cualquier otra respuesta. En un nudo, la presión es la media de las láminas que se juntan en él, ponderada con su área. Con segundo parámetro, los nudos del borde dan solo `k w`: la fuerza a lo largo del borde no es una presión y está en la resultante.
@@ -163,3 +165,9 @@ La presión y la resultante son sumas de desplazamientos con factores constantes
 `beyond` es obligatorio con segundo parámetro, porque ninguna de las dos respuestas es segura por defecto. Una lámina descansa en un solo suelo. Dos suelos contiguos con terreno exterior se rechazan: contaría dos veces el lado común.
 
 El suelo tira donde la losa se levanta. `min` negativo lo dice y no hay más aviso. El despegue de la sección 4 necesita iterar y los análisis no lineales no aceptan láminas.
+
+**Secciones.** `model.shell_materials` y `model.shell_sections`. `Faced` añade a la sección la altura de sus dos caras y su deformación libre por grado en cada una, así que temperatura media y gradiente son lo mismo en capas, nervios y matrices dadas. La altura de la cara sitúa el rozamiento del suelo. Una lámina con `section` no lleva espesor ni ley; su espesor en los resultados es la distancia entre caras. `concrete_design.slabs` la rechaza: el diseño supone una losa maciza de un material.
+
+**Cargas.** Dos variantes nuevas de `MemberLoad`. `SurfaceNodal` lleva las fuerzas en los nudos que calculó el propio elemento, para la presión variable y el borde. `SurfaceStrain` es la deformación sin tensión. Al recuperar y al formar Kg se resta, por lo que una lámina sujeta y caliente pandea. Kg recibe las cargas de los casos de referencia; antes recibía una lista vacía. Sin temperatura, la operación es la misma y los bits también.
+
+La temperatura no es peso: un caso con ella no sirve de masa. `masses_from_case` rechaza la presión variable y la carga de borde, que no lee; `system_case` las cuenta. El peso propio actúa en el plano de los nudos: en un muro con la sección fuera de él falta un momento.

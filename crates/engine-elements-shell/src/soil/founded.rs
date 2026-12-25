@@ -157,6 +157,14 @@ impl SurfaceElement for Founded {
     fn recover_surface(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<SurfacePoint>> {
         self.slab.recover_surface(ctx, u_e)
     }
+    fn recover_loaded_surface(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<SurfacePoint>> {
+        self.slab.recover_loaded_surface(ctx, u_e, loads)
+    }
 }
 
 impl ShellElement for Founded {

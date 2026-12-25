@@ -82,6 +82,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             || !e.temperature[index].is_empty()
             || !e.surface_loads[index].is_empty()
             || !e.pressure_loads[index].is_empty()
+            || !e.shell_loads[index].is_empty()
             || e.has_area_loads[index]
             || e.self_weight[index].is_some()
         {
@@ -133,7 +134,9 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             if !term.factor.is_finite() || term.factor < 0.0 {
                 return Err(invalid(name, "the factors of weight must be nonnegative."));
             }
-            if e.seismic[case].is_some() || !e.temperature[case].is_empty() {
+            let heated =
+                !e.temperature[case].is_empty() || !e.shell_loads[case].temperatures.is_empty();
+            if e.seismic[case].is_some() || heated {
                 return Err(invalid(
                     name,
                     "a case of weight has a seismic load or temperature, which are not weight.",

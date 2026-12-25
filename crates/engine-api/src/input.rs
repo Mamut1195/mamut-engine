@@ -177,6 +177,10 @@ struct Model {
     #[serde(default)]
     shell_beds: Vec<Object<crate::shell_beds::Bed>>,
     #[serde(default)]
+    shell_materials: Vec<Object<crate::shell_sections::Material>>,
+    #[serde(default)]
+    shell_sections: Vec<Object<crate::shell_sections::Section>>,
+    #[serde(default)]
     stories: Vec<Object<crate::stories::Story>>,
     #[serde(default)]
     groups: Vec<Object<crate::stories::Group>>,
@@ -310,6 +314,12 @@ struct Case {
     #[serde(default)]
     pressure_loads: Vec<Object<crate::shells::PressureLoad>>,
     #[serde(default)]
+    shell_temperatures: Vec<Object<crate::shell_loads::Temperature>>,
+    #[serde(default)]
+    varying_loads: Vec<Object<crate::shell_loads::Varying>>,
+    #[serde(default)]
+    edge_loads: Vec<Object<crate::shell_loads::Edge>>,
+    #[serde(default)]
     area_loads: Vec<Object<crate::areas::AreaLoad>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     self_weight: Option<[f64; 3]>,
@@ -410,10 +420,13 @@ pub(crate) struct Execution {
     pub springs: Vec<crate::extensions::Spring>,
     pub shells: Vec<crate::shells::Input>,
     pub shell_beds: Vec<crate::shell_beds::Bed>,
+    pub shell_materials: Vec<crate::shell_sections::Material>,
+    pub shell_sections: Vec<crate::shell_sections::Section>,
     pub stories: crate::stories::Input,
     pub strips: Vec<crate::strips::Strip>,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
     pub pressure_loads: Vec<Vec<crate::shells::PressureLoad>>,
+    pub shell_loads: Vec<crate::shell_loads::Case>,
     /// By case; [`crate::areas::expand`] already put them in `loads` and in the nodes.
     pub has_area_loads: Vec<bool>,
     pub laws: Vec<crate::extensions::Law>,
@@ -450,7 +463,9 @@ impl Execution {
             && self.diaphragms.is_empty()
             && self.springs.is_empty()
             && self.shells.is_empty()
-            && self.shell_beds.is_empty())
+            && self.shell_beds.is_empty()
+            && self.shell_materials.is_empty()
+            && self.shell_sections.is_empty())
     }
 
     /// Error of a method that needs no structure when there is one.
@@ -607,6 +622,10 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     let springs = source.springs.into_iter().map(|Object(s)| s).collect();
     let shells: Vec<_> = source.shells.into_iter().map(|Object(s)| s).collect();
     let shell_beds = source.shell_beds.into_iter().map(|Object(b)| b).collect();
+    let materials = source.shell_materials.into_iter();
+    let shell_materials = materials.map(|Object(m)| m).collect();
+    let sections = source.shell_sections.into_iter();
+    let shell_sections = sections.map(|Object(s)| s).collect();
     let stories = crate::stories::Input::new(source.stories, source.groups);
     let strips = source.strips.into_iter().map(|Object(s)| s).collect();
     let surface_loads: Vec<Vec<_>> = input
@@ -630,7 +649,21 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         .iter()
         .map(|Object(c)| c.area_loads.iter().map(|Object(l)| l.clone()).collect())
         .collect();
+    let shell_loads: Vec<_> = input
+        .cases
+        .iter()
+        .map(|Object(c)| crate::shell_loads::Case {
+            temperatures: c
+                .shell_temperatures
+                .iter()
+                .map(|Object(l)| l.clone())
+                .collect(),
+            varying: c.varying_loads.iter().map(|Object(l)| l.clone()).collect(),
+            edges: c.edge_loads.iter().map(|Object(l)| l.clone()).collect(),
+        })
+        .collect();
     let pressed = pressure_loads.iter().flatten().flat_map(|l| &l.shells);
+    let pressed = pressed.chain(shell_loads.iter().flat_map(|c| c.shells()));
     if pressed.clone().count() > crate::limits::MAX_LOADS {
         return Err(crate::limits::exceeded(
             "MAX_LOADS",
@@ -774,10 +807,13 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         springs,
         shells,
         shell_beds,
+        shell_materials,
+        shell_sections,
         stories,
         strips,
         surface_loads,
         pressure_loads,
+        shell_loads,
         has_area_loads: area_loads.iter().map(|l| !l.is_empty()).collect(),
         laws,
         fibers,

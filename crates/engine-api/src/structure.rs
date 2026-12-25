@@ -281,6 +281,8 @@ pub struct Structure {
     springs: Vec<Value>,
     shells: Vec<Value>,
     shell_beds: Vec<Value>,
+    shell_materials: Vec<Value>,
+    shell_sections: Vec<Value>,
     stories: Vec<Value>,
     groups: Vec<Value>,
     strips: Vec<Value>,
@@ -405,6 +407,96 @@ fn components(values: [f64; 6]) -> Vec<Value> {
 const P_DELTA_PARTS: usize = 2;
 const BUCKLING_PARTS: usize = 4;
 
+/// Material of a layer, a rib, or a deck, for [`Structure::shell_material`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShellMaterial {
+    /// Young's modulus along direction 1, or in every one without `modulus_across`.
+    pub modulus: f64,
+    /// Along direction 2; with it, `shear_modulus` and `transverse_shear` are required.
+    pub modulus_across: Option<f64>,
+    /// Strain along 2 over the one of a stress along 1, with its sign changed.
+    pub poisson: f64,
+    /// In the plane; by default that of an isotropic material.
+    pub shear_modulus: Option<f64>,
+    /// `[G13, G23]`; by default `shear_modulus`.
+    pub transverse_shear: Option<[f64; 2]>,
+    /// Mass per volume, for the self-weight.
+    pub density: f64,
+    /// Linear expansion along 1 and 2, 1/K; needed for temperatures.
+    pub expansion: Option<[f64; 2]>,
+}
+
+/// Layer of a [`Structure::layered_section`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShellLayer {
+    /// Id of a [`Structure::shell_material`].
+    pub material: String,
+    /// Thickness of the layer.
+    pub thickness: f64,
+    /// From local x to its direction 1, rad.
+    pub angle: f64,
+}
+
+/// Ribs of a [`RibbedSection`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShellRibs {
+    /// Id of a [`Structure::shell_material`].
+    pub material: String,
+    /// Width of a rib.
+    pub width: f64,
+    /// From the face of the solid slab.
+    pub depth: f64,
+    /// Between the middles of the ribs.
+    pub spacing: f64,
+}
+
+/// Steel deck of a [`RibbedSection`], which helps along local x.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShellDeck {
+    /// Id of a [`Structure::shell_material`].
+    pub material: String,
+    /// Area per width.
+    pub area: f64,
+    /// Second moment per width about its own centroid.
+    pub inertia: f64,
+    /// From the face of the solid slab to the centroid.
+    pub depth: f64,
+}
+
+/// Solid slab with ribs, for [`Structure::ribbed_section`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct RibbedSection {
+    /// Solid slab.
+    pub slab: ShellLayer,
+    /// Ribs along local x and along local y.
+    pub ribs: [Option<ShellRibs>; 2],
+    /// Deck on the side of the ribs.
+    pub deck: Option<ShellDeck>,
+    /// Height of the middle of the solid slab over the nodes.
+    pub middle: f64,
+    /// Ribs on the +z face instead of the −z one.
+    pub ribs_above: bool,
+}
+
+/// Known matrices in local axes, for [`Structure::stiffness_section`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StiffnessSection {
+    /// Distance between the faces.
+    pub thickness: f64,
+    /// Force per length.
+    pub membrane: [[f64; 3]; 3],
+    /// Force.
+    pub coupling: [[f64; 3]; 3],
+    /// Moment.
+    pub bending: [[f64; 3]; 3],
+    /// Force per length.
+    pub shear: [[f64; 2]; 2],
+    /// Mass per area.
+    pub mass_per_area: f64,
+    /// 1/K; needed for temperatures.
+    pub expansion: Option<f64>,
+}
+
 impl Structure {
     fn new(dim: Dim) -> Self {
         Self {
@@ -422,6 +514,8 @@ impl Structure {
             springs: vec![],
             shells: vec![],
             shell_beds: vec![],
+            shell_materials: vec![],
+            shell_sections: vec![],
             stories: vec![],
             groups: vec![],
             strips: vec![],
@@ -629,6 +723,116 @@ impl Structure {
             shell["axis"] = json!(axis);
         }
         self.shells.push(shell);
+        self
+    }
+
+    /// Adds a wall or slab element of a section instead of a thickness and a material. `axis`
+    /// is needed unless the section is the same in every direction.
+    pub fn section_shell(
+        &mut self,
+        id: u32,
+        nodes: impl AsRef<[u32]>,
+        section: &str,
+        axis: Option<[f64; 3]>,
+    ) -> &mut Self {
+        let nodes = nodes.as_ref();
+        self.activate(nodes, &ALL);
+        let mut shell = json!({"id": id, "nodes": nodes, "section": section});
+        if let Some(axis) = axis {
+            shell["axis"] = json!(axis);
+        }
+        self.shells.push(shell);
+        self
+    }
+
+    /// Adds a material for the sections of walls and slabs.
+    pub fn shell_material(&mut self, id: &str, material: &ShellMaterial) -> &mut Self {
+        let stress = |v: f64| si(self.units, [v], Dimension::STRESS)[0];
+        let [density] = si(self.units, [material.density], Dimension::DENSITY);
+        let mut value = json!({"id": id, "modulus": stress(material.modulus),
+            "poisson": material.poisson, "density": density});
+        for (key, modulus) in [
+            ("modulus_across", material.modulus_across),
+            ("shear_modulus", material.shear_modulus),
+        ] {
+            if let Some(modulus) = modulus {
+                value[key] = json!(stress(modulus));
+            }
+        }
+        if let Some(shear) = material.transverse_shear {
+            value["transverse_shear"] = json!(shear.map(stress));
+        }
+        if let Some(expansion) = material.expansion {
+            value["expansion"] = json!(expansion);
+        }
+        self.shell_materials.push(value);
+        self
+    }
+
+    fn layer(&self, layer: &ShellLayer) -> Value {
+        let [thickness] = si(self.units, [layer.thickness], Dimension::LENGTH);
+        json!({"material": layer.material, "thickness": thickness, "angle": layer.angle})
+    }
+
+    /// Adds a section of layers, from the −z face to the +z one, such as cross-laminated
+    /// timber. `bottom` is the height of the −z face over the nodes; without it, the layers
+    /// are centered on them.
+    pub fn layered_section(
+        &mut self,
+        id: &str,
+        layers: &[ShellLayer],
+        bottom: Option<f64>,
+    ) -> &mut Self {
+        let layers: Vec<_> = layers.iter().map(|l| self.layer(l)).collect();
+        let mut value = json!({"id": id, "layers": layers});
+        if let Some(bottom) = bottom {
+            value["bottom"] = json!(si(self.units, [bottom], Dimension::LENGTH)[0]);
+        }
+        self.shell_sections.push(value);
+        self
+    }
+
+    /// Adds the section of a slab with ribs, a deck, or both.
+    pub fn ribbed_section(&mut self, id: &str, section: &RibbedSection) -> &mut Self {
+        let length = |v: f64| si(self.units, [v], Dimension::LENGTH)[0];
+        let mut ribbed = json!({"slab": self.layer(&section.slab),
+            "middle": length(section.middle), "ribs_above": section.ribs_above});
+        for (key, ribs) in ["ribs_x", "ribs_y"].iter().zip(&section.ribs) {
+            if let Some(ribs) = ribs {
+                ribbed[*key] = json!({"material": ribs.material, "width": length(ribs.width),
+                    "depth": length(ribs.depth), "spacing": length(ribs.spacing)});
+            }
+        }
+        if let Some(deck) = &section.deck {
+            // Per width: a length and its cube.
+            let inertia = length(1.0) * length(1.0) * length(deck.inertia);
+            ribbed["deck"] = json!({"material": deck.material, "area": length(deck.area),
+                "inertia": inertia, "depth": length(deck.depth)});
+        }
+        self.shell_sections
+            .push(json!({"id": id, "ribbed": ribbed}));
+        self
+    }
+
+    /// Adds a section by its known matrices.
+    pub fn stiffness_section(&mut self, id: &str, section: &StiffnessSection) -> &mut Self {
+        let units = self.units;
+        let plane = |m: [[f64; 3]; 3], quantity| m.map(|row| si(units, row, quantity));
+        let shear = section
+            .shear
+            .map(|row| si(units, row, Dimension::FORCE_PER_LENGTH));
+        let [thickness, length] = si(units, [section.thickness, 1.0], Dimension::LENGTH);
+        let [mass] = si(units, [section.mass_per_area], Dimension::DENSITY);
+        let mut stiffness = json!({"thickness": thickness, "shear": shear,
+            "membrane": plane(section.membrane, Dimension::FORCE_PER_LENGTH),
+            "coupling": plane(section.coupling, Dimension::FORCE),
+            "bending": plane(section.bending, Dimension::MOMENT),
+            "mass_per_area": mass * length});
+        if let Some(expansion) = section.expansion {
+            stiffness["expansion"] = json!(expansion);
+        }
+        self.shell_sections
+            .push(json!({"id": id, "stiffness": stiffness}));
         self
     }
 
@@ -946,6 +1150,68 @@ impl Structure {
         )
     }
 
+    /// Loads a shell with a global force per area at each of its nodes, in their order.
+    pub fn varying_load(&mut self, case: &str, shell: u32, forces: &[[f64; 3]]) -> &mut Self {
+        let units = self.units;
+        let forces: Vec<_> = forces
+            .iter()
+            .map(|f| si(units, *f, Dimension::STRESS))
+            .collect();
+        self.load(
+            case,
+            "varying_loads",
+            json!({"shell": shell, "force_per_area": forces}),
+        )
+    }
+
+    /// Pushes a shell along its local +z with a pressure at each of its nodes, in their order.
+    pub fn varying_pressure(&mut self, case: &str, shell: u32, pressures: &[f64]) -> &mut Self {
+        let unit = self.units.unit(Dimension::STRESS);
+        let pressures: Vec<_> = pressures.iter().map(|p| unit.to_si(*p)).collect();
+        self.load(
+            case,
+            "varying_loads",
+            json!({"shell": shell, "pressure": pressures}),
+        )
+    }
+
+    /// Loads the side of a shell between two of its nodes with a global force per length at
+    /// each of them. On a side that two shells share, load only one.
+    pub fn edge_load(
+        &mut self,
+        case: &str,
+        shell: u32,
+        nodes: [u32; 2],
+        forces: [[f64; 3]; 2],
+    ) -> &mut Self {
+        let forces = forces.map(|f| si(self.units, f, Dimension::FORCE_PER_LENGTH));
+        self.load(
+            case,
+            "edge_loads",
+            json!({"shell": shell, "nodes": nodes, "force_per_length": forces}),
+        )
+    }
+
+    /// Heats shells by `change` kelvin at the middle between their faces, with `gradient` in
+    /// K per length along local z. `expansion`, in 1/K, is only for shells of a thickness and
+    /// a material: a section has that of its materials.
+    pub fn shell_temperature(
+        &mut self,
+        case: &str,
+        shells: &[u32],
+        change: f64,
+        gradient: f64,
+        expansion: Option<f64>,
+    ) -> &mut Self {
+        let [gradient] = si(self.units, [gradient], Dimension::TEMPERATURE_GRADIENT);
+        let mut load = json!({"shells": shells, "delta_t_kelvin": change,
+            "gradient_kelvin_per_m": gradient});
+        if let Some(expansion) = expansion {
+            load["alpha_per_kelvin"] = json!(expansion);
+        }
+        self.load(case, "shell_temperatures", load)
+    }
+
     /// Pushes shells along their local +z with the pressure of a fluid or a soil: `pressure`
     /// at the height `level` plus `unit_weight` by the depth, and zero above. `level` is a
     /// global Z and may cut a shell. Negative values push along −z.
@@ -1109,6 +1375,8 @@ impl Structure {
             ("springs", &self.springs),
             ("shells", &self.shells),
             ("shell_beds", &self.shell_beds),
+            ("shell_materials", &self.shell_materials),
+            ("shell_sections", &self.shell_sections),
             ("stories", &self.stories),
             ("groups", &self.groups),
             ("strips", &self.strips),

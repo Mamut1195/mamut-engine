@@ -65,6 +65,8 @@ pub struct SurfaceRecovery<'a> {
     pub element: &'a dyn SurfaceElement,
     /// Surface loads of this case, UNSCALED.
     pub loads: &'a [MemberLoad],
+    /// Loads that form its Kg, as given to `pdelta::geometric_producer`; empty without Kg.
+    pub reference: &'a [MemberLoad],
 }
 
 /// Solved second-order state: load cases acting together on `K + Kg`.
@@ -683,19 +685,23 @@ fn recover_surface(
         coords: &coords,
         params: &ElementParams::default(),
     };
-    let points = s.element.recover_surface(&ctx, &u)?;
+    let loads = s
+        .loads
+        .iter()
+        .map(|load| load.scaled(factor))
+        .collect::<EResult<Vec<_>>>()?;
+    let points = s.element.recover_loaded_surface(&ctx, &u, &loads)?;
     let mut internal = s.element.respond(&ctx, &u, &[])?.internal_force;
     if reference.is_some() {
         let kg = s
             .element
-            .geometric_stiffness(&ctx, &u_ref, &[])?
+            .loaded_geometric_stiffness(&ctx, &u_ref, &[], s.reference)?
             .ok_or_else(no_geometric)?;
         add_product(&mut internal, &kg, &u)?;
     }
-    let loads = s
-        .loads
+    let loads = loads
         .iter()
-        .map(|load| s.element.load_vector(&ctx, &load.scaled(factor)?))
+        .map(|load| s.element.load_vector(&ctx, load))
         .collect::<EResult<Vec<_>>>()?;
     let dofs = s.element.dofs_per_node();
     balance.add_element(map, s.nodes, dofs, &internal, &loads)?;
@@ -1212,7 +1218,9 @@ fn turning_stations(
             | MemberLoad::Weight { .. }
             | MemberLoad::InitialStrain { .. }
             | MemberLoad::Surface { .. }
-            | MemberLoad::Pressure { .. } => {}
+            | MemberLoad::Pressure { .. }
+            | MemberLoad::SurfaceNodal { .. }
+            | MemberLoad::SurfaceStrain { .. } => {}
             MemberLoad::Trapezoidal { start, end, .. } => breaks.extend([start, end]),
             // Next f64: a point load is strictly inside, so its position is positive.
             MemberLoad::Point { position, .. } => {

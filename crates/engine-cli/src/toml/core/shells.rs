@@ -5,7 +5,7 @@
 
 use super::*;
 
-const KEYS: [&str; 5] = ["id", "nodes", "thickness", "law", "axis"];
+const KEYS: [&str; 6] = ["id", "nodes", "thickness", "law", "section", "axis"];
 const LOAD_KEYS: [&str; 2] = ["shell", "force_per_area"];
 
 fn failure(pointer: &str, message: &'static str) -> Failure {
@@ -24,8 +24,7 @@ impl Checks {
         &mut self,
         id: u64,
         nodes: &[u64],
-        thickness: f64,
-        law: &str,
+        plain: Option<(f64, &str)>,
         pointer: &str,
     ) -> Result<(), Failure> {
         if !self.used.insert(id) {
@@ -39,10 +38,12 @@ impl Checks {
                 "A shell requires three or four distinct nodes.",
             ));
         }
-        if nodes.iter().any(|node| !self.nodes.contains(node)) || !self.laws.contains(law) {
+        if nodes.iter().any(|node| !self.nodes.contains(node))
+            || plain.is_some_and(|(_, law)| !self.laws.contains(law))
+        {
             return Err(failure(pointer, "A reference does not exist."));
         }
-        if thickness <= 0.0 {
+        if plain.is_some_and(|(thickness, _)| thickness <= 0.0) {
             return Err(failure(pointer, "A value is outside the allowed range."));
         }
         Ok(())
@@ -81,11 +82,24 @@ pub(super) fn parse(
         reject_toml_keys(table, &KEYS, &pointer)?;
         let id = required_u32(table, "id", &pointer)?;
         let nodes = id_list(table.get("nodes"), &pointer, &checks.nodes)?;
-        let thickness = required_scalar(table, "thickness", &pointer)?;
-        let law = required_text(table, "law", &pointer)?;
-        checks.shell(id, &nodes, scalar_f64(thickness), &law, &pointer)?;
-        let mut body =
-            json!({"id": id, "nodes": nodes, "thickness": json_scalar(thickness)?, "law": law});
+        let mut body = json!({"id": id, "nodes": nodes});
+        if table.contains_key("section") {
+            checks.shell(id, &nodes, None, &pointer)?;
+            body["section"] = json!(required_text(table, "section", &pointer)?);
+            // The engine rejects thickness and law beside it.
+            if table.contains_key("thickness") {
+                body["thickness"] = json_scalar(required_scalar(table, "thickness", &pointer)?)?;
+            }
+            if table.contains_key("law") {
+                body["law"] = json!(required_text(table, "law", &pointer)?);
+            }
+        } else {
+            let thickness = required_scalar(table, "thickness", &pointer)?;
+            let law = required_text(table, "law", &pointer)?;
+            checks.shell(id, &nodes, Some((scalar_f64(thickness), &law)), &pointer)?;
+            body["thickness"] = json_scalar(thickness)?;
+            body["law"] = json!(law);
+        }
         if table.contains_key("axis") {
             body["axis"] = optional_vec3(table, "axis", &pointer)?;
         }
@@ -132,14 +146,34 @@ pub(super) fn write(
                     .ok_or_else(|| failure(&pointer, "A value has the wrong type."))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let thickness = json_f64(field("thickness")?)?;
-        let law = json_text_field(shell, "law", &pointer)?;
-        checks.shell(id, &nodes, thickness, &law, &pointer)?;
+        let thickness = shell.get("thickness").map(json_f64).transpose()?;
+        let law = match shell.get("law") {
+            Some(_) => Some(json_text_field(shell, "law", &pointer)?),
+            None => None,
+        };
+        let section = match (shell.get("section"), thickness, &law) {
+            // The engine rejects thickness and law beside it.
+            (Some(_), ..) => {
+                checks.shell(id, &nodes, None, &pointer)?;
+                Some(json_text_field(shell, "section", &pointer)?)
+            }
+            (None, Some(thickness), Some(law)) => {
+                checks.shell(id, &nodes, Some((thickness, law)), &pointer)?;
+                None
+            }
+            _ => return Err(failure(&pointer, "A required field is missing.")),
+        };
         out.header("[[shells]]");
         out.entry("id", &id.to_string());
         out.entry("nodes", &format_id_list(&nodes));
-        out.entry("thickness", &format_f64(thickness)?);
-        out.entry("law", &quoted(&law));
+        if let Some(thickness) = thickness {
+            out.entry("thickness", &format_f64(thickness)?);
+        }
+        for (key, text) in [("law", law), ("section", section)] {
+            if let Some(text) = text {
+                out.entry(key, &quoted(&text));
+            }
+        }
         if let Some(axis) = optional_json_vec3(shell, "axis", &pointer)? {
             out.entry("axis", &format_vec3_text(axis)?);
         }

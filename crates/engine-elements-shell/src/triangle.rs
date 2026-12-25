@@ -3,7 +3,9 @@ mod loads;
 mod plane;
 mod strain;
 
-use crate::{finite, invalid, matrices, section::Section, size, unsupported_load, Shell};
+use crate::{
+    finite, invalid, matrices, section::Section, size, unsupported_load, Shell, ShellElement,
+};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad, SurfaceElement,
     SurfacePoint,
@@ -165,7 +167,7 @@ impl Element for Triangle {
         finite(kg.as_flattened())?;
         Self::matrix(&kg).map(Some)
     }
-    /// The membrane forces come from the displacements alone, as in [`Shell`].
+    /// The membrane forces come from the same as in [`Shell`].
     fn loaded_geometric_stiffness(
         &self,
         ctx: &ElementCtx<'_>,
@@ -173,15 +175,25 @@ impl Element for Triangle {
         committed: &[Real],
         loads: &[MemberLoad],
     ) -> EResult<Option<DMat>> {
-        if loads
-            .iter()
-            .any(|l| !matches!(l, MemberLoad::Surface { .. } | MemberLoad::Pressure { .. }))
-        {
-            return Err(unsupported_load());
+        match crate::loads::strain_of(loads)? {
+            Some(free) => {
+                size(committed, 0)?;
+                self.geometric_stiffness_with(ctx, u_e, &free).map(Some)
+            }
+            None => self.geometric_stiffness(ctx, u_e, committed),
         }
-        self.geometric_stiffness(ctx, u_e, committed)
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
+        match load {
+            MemberLoad::SurfaceNodal { forces } => {
+                return crate::loads::nodal(forces, self.n_nodes())
+            }
+            MemberLoad::SurfaceStrain { .. } => {
+                let free = crate::loads::strain_of(std::slice::from_ref(load))?.unwrap_or_default();
+                return self.free_strain_load(ctx, &free);
+            }
+            _ => {}
+        }
         let plane = self.plane(ctx)?;
         let mut f = [0.0; 18];
         match *load {
@@ -229,6 +241,17 @@ impl Element for Triangle {
 impl SurfaceElement for Triangle {
     fn axes(&self, ctx: &ElementCtx<'_>) -> EResult<[[Real; 3]; 3]> {
         Ok(self.plane(ctx)?.axes)
+    }
+    fn recover_loaded_surface(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<SurfacePoint>> {
+        match crate::loads::strain_of(loads)? {
+            Some(free) => self.recover_with(ctx, u_e, &free),
+            None => self.recover_surface(ctx, u_e),
+        }
     }
     fn recover_surface(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<SurfacePoint>> {
         size(u_e, 18)?;

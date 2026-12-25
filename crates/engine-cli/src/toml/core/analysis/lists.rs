@@ -4,7 +4,9 @@
 //! The engine checks values and references.
 
 use super::fields::{check_table, plain, write_table, Field};
-use super::schema_fields::SHELL_BED;
+use super::schema_fields::{
+    EDGE_LOAD, SHELL_BED, SHELL_MATERIAL, SHELL_SECTION, SHELL_TEMPERATURE, VARYING_LOAD,
+};
 use super::*;
 
 /// A list and the fields of its items.
@@ -20,6 +22,35 @@ pub(in super::super) const SHELL_BEDS: List = List {
     path: "shell_beds",
     fields: SHELL_BED,
 };
+
+pub(in super::super) const SHELL_MATERIALS: List = List {
+    key: "shell_materials",
+    path: "shell_materials",
+    fields: SHELL_MATERIAL,
+};
+pub(in super::super) const SHELL_SECTIONS: List = List {
+    key: "shell_sections",
+    path: "shell_sections",
+    fields: SHELL_SECTION,
+};
+/// Loads of a case on walls and slabs.
+pub(in super::super) const SHELL_LOADS: [List; 3] = [
+    List {
+        key: "shell_temperatures",
+        path: "cases.shell_temperatures",
+        fields: SHELL_TEMPERATURE,
+    },
+    List {
+        key: "varying_loads",
+        path: "cases.varying_loads",
+        fields: VARYING_LOAD,
+    },
+    List {
+        key: "edge_loads",
+        path: "cases.edge_loads",
+        fields: EDGE_LOAD,
+    },
+];
 
 impl List {
     /// The items of a table that may have the list; `parent` is the pointer of the table.

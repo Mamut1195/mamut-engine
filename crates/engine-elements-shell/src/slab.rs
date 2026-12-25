@@ -93,6 +93,14 @@ impl SurfaceElement for Slab {
     fn recover_surface(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<SurfacePoint>> {
         self.shell().recover_surface(ctx, u_e)
     }
+    fn recover_loaded_surface(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<SurfacePoint>> {
+        self.shell().recover_loaded_surface(ctx, u_e, loads)
+    }
 }
 
 impl ShellElement for Slab {

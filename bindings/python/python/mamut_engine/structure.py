@@ -115,6 +115,8 @@ class Structure:
         self._groups: list[dict[str, Any]] = []
         self._strips: list[dict[str, Any]] = []
         self._shell_beds: list[dict[str, Any]] = []
+        self._shell_materials: list[dict[str, Any]] = []
+        self._shell_sections: list[dict[str, Any]] = []
         self._cases: dict[str, dict[str, Any]] = {}
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
@@ -259,6 +261,98 @@ class Structure:
         if axis is not None:
             shell["axis"] = _vector(axis)
         self._shells.append(shell)
+
+    def section_shell(self, id: int, nodes: Sequence[int], section: str, *,
+                      axis: Vector | None = None) -> None:
+        """Añade un elemento de muro o losa con una sección en vez de espesor y material.
+
+        axis hace falta si la sección no es igual en todas las direcciones."""
+        shell: dict[str, Any] = {"id": index(id), "nodes": self._activate(nodes, _ALL),
+                                 "section": section}
+        if axis is not None:
+            shell["axis"] = _vector(axis)
+        self._shells.append(shell)
+
+    def shell_material(self, id: str, modulus: Value, *, modulus_across: Value | None = None,
+                       poisson: float = 0.0, shear_modulus: Value | None = None,
+                       transverse_shear: Values | None = None, density: Value = 0.0,
+                       expansion: Sequence[float] | None = None) -> None:
+        """Material para capas, nervios y chapas. Isótropo sin modulus_across.
+
+        Con él hacen falta shear_modulus y transverse_shear, (G13, G23); G23 es el cortante de
+        rodadura de la madera. expansion: dilatación en 1 y 2, 1/K."""
+        material: dict[str, Any] = {"id": id, "modulus": self._si(modulus, "stress"),
+                                    "poisson": float(poisson),
+                                    "density": self._si(density, "density")}
+        for key, value in (("modulus_across", modulus_across), ("shear_modulus", shear_modulus)):
+            if value is not None:
+                material[key] = self._si(value, "stress")
+        if transverse_shear is not None:
+            material["transverse_shear"] = [self._si(v, "stress") for v in transverse_shear]
+        if expansion is not None:
+            material["expansion"] = [float(v) for v in expansion]
+        self._shell_materials.append(material)
+
+    def layered_section(self, id: str, layers: Iterable[tuple[str, Value, float]], *,
+                        bottom: Value | None = None) -> None:
+        """Sección por capas (material, espesor, ángulo en rad), de la cara -z a la +z.
+
+        bottom: altura de la cara -z sobre los nudos; sin ella, la sección va centrada."""
+        section: dict[str, Any] = {"id": id, "layers": [self._layer(layer) for layer in layers]}
+        if bottom is not None:
+            section["bottom"] = self._si(bottom, "length")
+        self._shell_sections.append(section)
+
+    def _layer(self, layer: tuple[str, Value, float]) -> dict[str, Any]:
+        material, thickness, angle = layer
+        return {"material": material, "thickness": self._si(thickness, "length"),
+                "angle": float(angle)}
+
+    def ribbed_section(self, id: str, slab: tuple[str, Value, float], *,
+                       ribs_x: tuple[str, Value, Value, Value] | None = None,
+                       ribs_y: tuple[str, Value, Value, Value] | None = None,
+                       deck: tuple[str, float, float, float] | None = None,
+                       middle: Value = 0.0, ribs_above: bool = False) -> None:
+        """Losa maciza con nervios, chapa o las dos cosas.
+
+        slab: (material, espesor, ángulo). ribs_x y ribs_y, según x e y locales: (material, ancho,
+        canto desde la cara de la losa, separación). deck ayuda según x: (material, área por
+        ancho, inercia por ancho, distancia de la cara a su centroide). middle: altura del
+        centro de la losa sobre los nudos."""
+        ribbed: dict[str, Any] = {"slab": self._layer(slab), "ribs_above": ribs_above,
+                                  "middle": self._si(middle, "length")}
+        for key, ribs in (("ribs_x", ribs_x), ("ribs_y", ribs_y)):
+            if ribs is not None:
+                material, width, depth, spacing = ribs
+                ribbed[key] = {"material": material, "width": self._si(width, "length"),
+                               "depth": self._si(depth, "length"),
+                               "spacing": self._si(spacing, "length")}
+        if deck is not None:
+            material, area, inertia, depth = deck
+            meter = self._si(1.0, "length")
+            ribbed["deck"] = {"material": material, "area": self._si(area, "length"),
+                              "inertia": inertia * meter * meter * meter,
+                              "depth": self._si(depth, "length")}
+        self._shell_sections.append({"id": id, "ribbed": ribbed})
+
+    def stiffness_section(self, id: str, *, thickness: Value, membrane: Sequence[Values],
+                          bending: Sequence[Values], shear: Sequence[Values],
+                          coupling: Sequence[Values] | None = None,
+                          mass_per_area: float = 0.0, expansion: float | None = None) -> None:
+        """Sección por sus matrices, en ejes locales: membrana A y cortante, fuerza por
+        longitud; flexión D, momento; acoplamiento B, fuerza. Masa por área, en kg y m."""
+        def matrix(rows: Sequence[Values], quantity: Quantity) -> list[list[float]]:
+            return [[self._si(v, quantity) for v in row] for row in rows]
+        stiffness: dict[str, Any] = {
+            "thickness": self._si(thickness, "length"),
+            "membrane": matrix(membrane, "force_per_length"),
+            "bending": matrix(bending, "moment"), "shear": matrix(shear, "force_per_length"),
+            "mass_per_area": float(mass_per_area)}
+        if coupling is not None:
+            stiffness["coupling"] = matrix(coupling, "force")
+        if expansion is not None:
+            stiffness["expansion"] = float(expansion)
+        self._shell_sections.append({"id": id, "stiffness": stiffness})
 
     def shell_bed(self, id: str, shells: Iterable[int], modulus: Value, *,
                   node_moduli: Mapping[int, Value] | None = None, friction: Value = 0.0,
@@ -456,6 +550,37 @@ class Structure:
         self._load(case, "surface_loads",
                    {"shell": index(shell), "force_per_area": self._values(force, "stress")})
 
+    def varying_load(self, case: str, shell: int, forces: Sequence[Values]) -> None:
+        """Carga una lámina con una fuerza global por área en cada nudo, en su orden."""
+        self._load(case, "varying_loads", {
+            "shell": index(shell), "force_per_area": [self._values(f, "stress") for f in forces]})
+
+    def varying_pressure(self, case: str, shell: int, pressures: Values) -> None:
+        """Empuja una lámina según su +z local con una presión en cada nudo, en su orden."""
+        self._load(case, "varying_loads", {
+            "shell": index(shell), "pressure": [self._si(p, "stress") for p in pressures]})
+
+    def edge_load(self, case: str, shell: int, nodes: Sequence[int],
+                  forces: Sequence[Values]) -> None:
+        """Carga el lado de una lámina entre dos nudos, con la fuerza global por longitud en cada
+        uno. En un lado que comparten dos láminas, cargue solo una."""
+        self._load(case, "edge_loads", {
+            "shell": index(shell), "nodes": [index(n) for n in nodes],
+            "force_per_length": [self._values(f, "force_per_length") for f in forces]})
+
+    def shell_temperature(self, case: str, shells: Iterable[int], change: Value, *,
+                          gradient: Value = 0.0, expansion: Value | None = None) -> None:
+        """Calienta láminas change kelvin en el medio entre sus caras.
+
+        gradient: K por longitud según z local. expansion, en 1/K, solo en láminas de espesor y
+        material: una sección tiene la de sus materiales."""
+        load: dict[str, Any] = {
+            "shells": _ids(shells), "delta_t_kelvin": self._si(change, "temperature"),
+            "gradient_kelvin_per_m": self._si(gradient, "temperature_gradient")}
+        if expansion is not None:
+            load["alpha_per_kelvin"] = self._si(expansion, "expansion")
+        self._load(case, "shell_temperatures", load)
+
     def pressure_load(self, case: str, shells: Iterable[int], *, level: Value,
                       unit_weight: Value = 0.0, pressure: Value = 0.0) -> None:
         """Empuja muros o losas según su +z local con la presión de agua o tierra.
@@ -570,7 +695,9 @@ class Structure:
         for key, items in (("prescribed", self._prescribed), ("diaphragms", self._diaphragms),
                            ("springs", self._springs), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),
-                           ("strips", self._strips), ("shell_beds", self._shell_beds)):
+                           ("strips", self._strips), ("shell_beds", self._shell_beds),
+                           ("shell_materials", self._shell_materials),
+                           ("shell_sections", self._shell_sections)):
             if items:
                 model[key] = items
         combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations")

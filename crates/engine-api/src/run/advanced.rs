@@ -161,6 +161,14 @@ fn mass_terms<'a>(
                 "Mass from loads: case {name} has area_loads, which masses_from_case leaves out; use system_case"
             )));
         }
+        let mut cases = execution.model.cases.iter().zip(&execution.shell_loads);
+        if source.method == "masses_from_case"
+            && cases.any(|(case, loads)| case.name == *name && !loads.is_empty())
+        {
+            return Err(invalid(format!(
+                "Mass from loads: case {name} has varying_loads or edge_loads, which masses_from_case leaves out; use system_case"
+            )));
+        }
         let mut cases = execution.model.cases.iter().zip(&execution.self_weight);
         if cases.any(|(case, own)| case.name == *name && own.is_some()) {
             if source.method == "masses_from_case" {
@@ -189,12 +197,15 @@ pub(super) fn reject_combinations(execution: &input::Execution) -> Result<(), Fa
 
 /// `true` when `case` carries a non-empty temperature list.
 fn case_has_temperature(execution: &input::Execution, case: &str) -> bool {
-    execution
-        .model
-        .cases
-        .iter()
-        .zip(&execution.temperature)
-        .any(|(item, loads)| item.name == case && !loads.is_empty())
+    let cases = execution.model.cases.iter();
+    let heated = execution.temperature.iter().map(|loads| !loads.is_empty());
+    let shells = execution.shell_loads.iter();
+    let heated = heated
+        .zip(shells)
+        .map(|(member, s)| member || !s.temperatures.is_empty());
+    cases
+        .zip(heated)
+        .any(|(item, heated)| item.name == case && heated)
 }
 
 /// Span loads and temperature of `case`, multiplied by its `factor`.
@@ -309,7 +320,8 @@ pub(super) fn geometric_producers(
         )?);
     }
     let rest = &contributions[members.len()..];
-    producers.extend(crate::shells::geometric_producers(shells, rest)?);
+    let loads = crate::shells::scaled_loads(shells, &execution.model.cases, reference)?;
+    producers.extend(crate::shells::geometric_producers(shells, rest, loads)?);
     Ok(producers)
 }
 
@@ -344,7 +356,11 @@ pub(super) fn second_order_results(
         })
         .collect();
     let surface_loads = crate::shells::scaled_loads(shells, &execution.model.cases, &terms)?;
-    let surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
+    let shell_reference = crate::shells::scaled_loads(shells, &execution.model.cases, reference)?;
+    let mut surfaces = crate::shells::views_with(shells, surface_loads.iter().map(Vec::as_slice));
+    for (surface, reference) in surfaces.iter_mut().zip(&shell_reference) {
+        surface.reference = reference;
+    }
     let recovered =
         CaseResults::recover_second_order(state, system, &views, &surfaces, cuts, &mut || {
             check_cancel(cancel)

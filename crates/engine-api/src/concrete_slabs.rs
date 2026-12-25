@@ -251,6 +251,12 @@ impl Slab {
             let &index = places
                 .get(&id)
                 .ok_or_else(|| EngineError::new("ENG-E-0003", format!("shell {id} is missing.")))?;
+            if let Some(section) = &e.shells[index].section {
+                return Err(invalid(format!(
+                    "shell {id} has the section {section}; design needs shells of one material, \
+                     with `thickness` and `law`."
+                )));
+            }
             let [x, y, z] = all[index];
             let flat = |v: [f64; 3], name: &str| {
                 let v = [dot(v, x), dot(v, y)];

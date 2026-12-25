@@ -369,7 +369,9 @@ Every analysis of members accepts shells except `nonlinearStatic` and `pushover`
 plans, openings, and changes of mesh size; they mix with quadrilaterals that share their nodes
 ([ENG-ELM-012](../provenance/ENG-ELM-012.md)). Along a free edge with torsion use quadrilaterals:
 the first row of triangles shows bending moments that do not exist, up to twice the torsion, with any
-mesh size. Model slender beams with frames: a thin strip meshed with trapezoids is too
+mesh size. Where a side of triangles rests on supports that hold it in its plane, such as the base of a wall,
+restrain the rotation about its normal too: without it the membrane forces next to the supports are wrong
+with any mesh. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
 `cases[].pressure_loads` pushes shells with water or soil, along the local +z of each one:
@@ -380,6 +382,25 @@ stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-
 
 The pressure is `pressure + unit_weight · (level − Z)` below the global height `level` and
 zero above it. The level may cut a shell. Negative values push along −z.
+
+`cases[].varying_loads` takes one value per node of a shell, as `pressure` along its local +z or as a
+global `force_per_area`, and `cases[].edge_loads` loads one side, linear between its two nodes:
+
+```json
+{"shell": 31, "pressure": [-4000, -3000, -3500, -5000]}
+{"shell": 31, "nodes": [2, 6], "force_per_length": [[0, 0, -3000], [0, 0, -1500]]}
+```
+
+Give in-plane loads on triangles as `edge_loads`, not as nodal forces: their sides bend, and without the
+moments that this load adds the forces near it are wrong by up to a fourth with any mesh.
+
+`cases[].shell_temperatures` heats shells, `delta_t_kelvin` at the middle between their faces and
+`gradient_kelvin_per_m` more per meter along local z. A free shell deforms without forces, and a held one
+may buckle, also in `pDeltaCombinations` and `buckling.linear`:
+
+```json
+{"shells": [31, 32], "delta_t_kelvin": 18, "gradient_kelvin_per_m": 60, "alpha_per_kelvin": 1e-5}
+```
 
 `cases[].area_loads` loads a floor, a roof, or a facade that has no shells:
 
@@ -2087,6 +2108,60 @@ with one node of its twenty:
 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 [raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json).
+
+### Shells of layers, with ribs, or of known stiffness
+
+A shell takes `section` instead of `thickness` and `law`. It serves for cross-laminated timber, ribbed and
+waffle slabs, composite decks, and orthotropic plates, in every analysis that takes shells:
+
+```toml
+[[shells]]
+  id = 10
+  nodes = [1, 2, 7, 6]
+  section = "clt"
+  axis = [1, 0, 0]               # local x: the direction 1 of a layer at angle 0
+
+[[shell_materials]]
+  id = "timber"
+  modulus = 11e9
+  modulus_across = 0.37e9
+  poisson = 0.35
+  shear_modulus = 0.69e9
+  transverse_shear = [0.69e9, 0.05e9]   # G13 and the rolling shear G23
+  density = 450
+  expansion = [5e-6, 35e-6]
+
+[[shell_sections]]
+  id = "clt"
+
+  [[shell_sections.layers]]      # from the -z face to the +z one
+    material = "timber"
+    thickness = 0.04
+  [[shell_sections.layers]]
+    material = "timber"
+    thickness = 0.03
+    angle = 1.5707963267948966
+  [[shell_sections.layers]]
+    material = "timber"
+    thickness = 0.05
+```
+
+Instead of `layers`, `ribbed` has a solid `slab`, `ribs_x`, `ribs_y`, and a `deck`; `stiffness` has the
+matrices A, B, D, and of shear. The shear stiffness of layers and ribs comes out of their equilibrium, so it
+needs no correction factor.
+
+- Resultants are about the plane of the nodes. In a section that is not symmetric about it, membrane forces
+  and moments are coupled: a slab with ribs that bends without membrane force has Nx = 0, not zero strain.
+- There is no slip between layers, nor between slab and deck. A connection that slips makes the section less
+  stiff than this.
+- Ribs are spread over their spacing. The bending of the slab between them is not in the results, and near a
+  concentrated load the ribs next to it take more.
+- Concrete ribs and slabs are not cracked. Give the cracked stiffness with `stiffness` or lower moduli.
+- The weight acts at the plane of the nodes. A wall whose section is off it has a moment that is not counted.
+- `concrete_design.slabs` rejects them, and the stresses of each layer are not in the results.
+
+Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
+[timber, ribs, and deck](../crates/engine-api/fixtures/input/valid/shell-sections.json).
 
 ### 7.7. Layered profile and consolidation
 

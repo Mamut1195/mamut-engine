@@ -1,4 +1,6 @@
 //! Walls and slabs (`model.shells`): input, construction, assembly, and results.
+use crate::shell_loads::ByShell;
+use crate::shell_sections::{self, Body};
 use crate::{extensions, input::Execution};
 use engine_analysis::pdelta::geometric_producer;
 use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
@@ -20,8 +22,13 @@ pub(crate) struct Input {
     pub id: u32,
     /// Three or four, in order around it.
     pub nodes: Vec<u32>,
+    /// Zero, and `law` empty, with `section`.
+    #[serde(default)]
     pub thickness: f64,
+    #[serde(default)]
     pub law: String,
+    #[serde(default, deserialize_with = "extensions::optional")]
+    pub section: Option<String>,
     #[serde(default, deserialize_with = "extensions::optional")]
     pub axis: Option<[f64; 3]>,
 }
@@ -54,6 +61,7 @@ pub(crate) struct Built {
     nodes: Vec<NodeId>,
     coords: Vec<[f64; 3]>,
     element: Founded,
+    thickness: f64,
     /// Per case, without scaling.
     loads: Vec<Vec<MemberLoad>>,
 }
@@ -111,8 +119,59 @@ fn sorted([a, b]: [u32; 2]) -> [u32; 2] {
     [a.min(b), a.max(b)]
 }
 
+/// Whether the model has nothing about shells.
+fn none(e: &Execution) -> bool {
+    e.shells.is_empty()
+        && e.shell_beds.is_empty()
+        && e.shell_sections.is_empty()
+        && e.shell_materials.is_empty()
+}
+
+/// Homogeneous element of the law and the thickness of a shell.
+fn plain(
+    s: &Input,
+    laws: &BTreeMap<&str, &extensions::Law>,
+    beside: impl Fn() -> [bool; 3],
+) -> EResult<Slab> {
+    let law = laws
+        .get(s.law.as_str())
+        .ok_or_else(|| EngineError::new("ENG-E-0003", "Shell: missing law."))?;
+    if !matches!(law.kind.as_str(), "" | "elastic") {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "Shells require an elastic law.",
+        ));
+    }
+    // Rejects parameters that the law does not have.
+    law.build()?;
+    let (modulus, shear) = (law.number("E")?, law.number("G")?);
+    if modulus <= 0.0 || 3.0 * shear <= modulus {
+        return Err(EngineError::new(
+            "ENG-E-0010",
+            "Shell: the law requires E > 0 and G > E/3, with G = E/(2(1+nu)).",
+        ));
+    }
+    let density = law.number("rho").unwrap_or(0.0);
+    let nu = modulus / (2.0 * shear) - 1.0;
+    match s.nodes.len() {
+        4 => Shell::new(modulus, nu, s.thickness, density, s.axis).map(Slab::Quad),
+        3 => {
+            let triangle = Triangle::new(modulus, nu, s.thickness, density, s.axis)?;
+            Ok(Slab::Triangle(triangle.beside_quads(beside())))
+        }
+        _ => Err(wrong_count()),
+    }
+}
+
+fn wrong_count() -> EngineError {
+    EngineError::new(
+        "ENG-E-0010",
+        "Shell: `nodes` needs three or four nodes, in order around it.",
+    )
+}
+
 pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
-    if e.shells.is_empty() && e.shell_beds.is_empty() {
+    if none(e) {
         return Ok(vec![]);
     }
     let nodes: BTreeMap<_, _> = e.model.nodes.iter().map(|n| (n.id.0, n)).collect();
@@ -120,7 +179,9 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     let mut loads: BTreeMap<u32, Vec<Vec<MemberLoad>>> = BTreeMap::new();
     let cases = e.surface_loads.len();
     let sides = QuadSides::new(&e.shells);
-    let mut grounds = crate::shell_beds::grounds(e)?;
+    let sections = shell_sections::build(e)?;
+    let mut grounds = crate::shell_beds::grounds(e, &sections)?;
+    let more = ByShell::new(e);
     let mut add = |shell, case: usize, load| {
         loads.entry(shell).or_insert_with(|| vec![vec![]; cases])[case].push(load);
     };
@@ -162,38 +223,18 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                     }
                     coords.push(node.coordinates);
                 }
-                let law = laws
-                    .get(s.law.as_str())
-                    .ok_or_else(|| EngineError::new("ENG-E-0003", "Shell: missing law."))?;
-                if !matches!(law.kind.as_str(), "" | "elastic") {
-                    return Err(EngineError::new(
-                        "ENG-E-0013",
-                        "Shells require an elastic law.",
-                    ));
-                }
-                // Rejects parameters that the law does not have.
-                law.build()?;
-                let (modulus, shear) = (law.number("E")?, law.number("G")?);
-                if modulus <= 0.0 || 3.0 * shear <= modulus {
-                    return Err(EngineError::new(
-                        "ENG-E-0010",
-                        "Shell: the law requires E > 0 and G > E/3, with G = E/(2(1+nu)).",
-                    ));
-                }
-                let density = law.number("rho").unwrap_or(0.0);
-                let nu = modulus / (2.0 * shear) - 1.0;
-                let element = match s.nodes.len() {
-                    4 => Slab::Quad(Shell::new(modulus, nu, s.thickness, density, s.axis)?),
-                    3 => {
-                        let triangle = Triangle::new(modulus, nu, s.thickness, density, s.axis)?;
-                        Slab::Triangle(triangle.beside_quads(sides.beside(&s.nodes)))
+                let body = Body::of(s, &sections)?;
+                let beside = || sides.beside(&s.nodes);
+                let element = match (&body, s.nodes.len()) {
+                    (Body::Plain(_), _) => plain(s, &laws, beside)?,
+                    (Body::Section(ready), 4) => {
+                        Slab::Quad(Shell::with_section(*ready.faced.section(), s.axis)?)
                     }
-                    _ => {
-                        return Err(EngineError::new(
-                            "ENG-E-0010",
-                            "Shell: `nodes` needs three or four nodes, in order around it.",
-                        ))
+                    (Body::Section(ready), 3) => {
+                        let triangle = Triangle::with_section(*ready.faced.section(), s.axis)?;
+                        Slab::Triangle(triangle.beside_quads(beside()))
                     }
+                    _ => return Err(wrong_count()),
                 };
                 let mut element = Founded::new(element);
                 if let Some(ground) = grounds.remove(&s.id) {
@@ -204,11 +245,18 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                         loads.push(element.self_weight(acceleration)?);
                     }
                 }
+                let ctx = ElementCtx {
+                    dim: Dim::D3,
+                    coords: &coords,
+                    params: &ElementParams::default(),
+                };
+                more.add_to(&mut loads, s, &body, &element, &ctx)?;
                 Ok(Built {
                     id: MemberId(s.id),
                     nodes: s.nodes.iter().copied().map(NodeId).collect(),
                     coords,
                     element,
+                    thickness: body.thickness(),
                     loads: std::mem::take(&mut loads),
                 })
             };
@@ -225,7 +273,7 @@ pub(crate) fn axes(e: &Execution) -> EResult<Vec<[[f64; 3]; 3]>> {
 }
 
 pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
-    if e.shells.is_empty() && e.shell_beds.is_empty() {
+    if none(e) {
         return Ok(());
     }
     let method = e.methods.first().copied().unwrap_or("");
@@ -301,18 +349,20 @@ pub(crate) fn contributions(
         .collect()
 }
 
-/// Kg producers, in the order of [`contributions`].
+/// Kg producers, in the order of [`contributions`], with the loads of the reference cases.
 pub(crate) fn geometric_producers(
     shells: &[Built],
     contributions: &[ElementContribution],
+    loads: Vec<Vec<MemberLoad>>,
 ) -> EResult<Vec<GeometricProducer>> {
     shells
         .iter()
         .zip(contributions)
-        .map(|(s, contribution)| {
+        .zip(loads)
+        .map(|((s, contribution), loads)| {
             s.with_ctx(|ctx| {
                 let location = contribution.location.clone();
-                geometric_producer(Arc::new(s.element.clone()), ctx, location, vec![], vec![])
+                geometric_producer(Arc::new(s.element.clone()), ctx, location, vec![], loads)
             })
         })
         .collect()
@@ -334,6 +384,7 @@ pub(crate) fn views_with<'a>(
             nodes: &s.nodes,
             element: &s.element,
             loads,
+            reference: &[],
         })
         .collect()
 }
@@ -365,10 +416,12 @@ pub(crate) fn scaled_loads(
 pub(crate) fn identities(inputs: &[Input], shells: &[Built]) -> EResult<Value> {
     let rows = inputs.iter().zip(shells).map(|(s, built)| {
         let axes = built.with_ctx(|ctx| built.element.axes(ctx))?;
-        Ok(
-            json!({"id": s.id, "nodes": s.nodes, "thickness": s.thickness, "law": s.law,
-            "kind": built.element.kind(), "axes": axes}),
-        )
+        let mut row = json!({"id": s.id, "nodes": s.nodes, "thickness": built.thickness,
+            "law": s.law, "kind": built.element.kind(), "axes": axes});
+        if let Some(section) = &s.section {
+            row["section"] = json!(section);
+        }
+        Ok(row)
     });
     Ok(Value::Array(rows.collect::<EResult<_>>()?))
 }

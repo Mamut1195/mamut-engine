@@ -152,6 +152,19 @@ pub enum MemberLoad {
         /// Increase per meter of depth, N/m³.
         gradient: Real,
     },
+    /// Forces at the nodes that a surface element has already found for a load along a side or
+    /// that changes inside it. Only for the element that found them.
+    SurfaceNodal {
+        /// `[Fx, Fy, Fz, Mx, My, Mz]` of each node, global axes, N and N·m.
+        forces: Vec<[Real; 6]>,
+    },
+    /// Strain without stress of a surface element, in LOCAL axes.
+    SurfaceStrain {
+        /// `[εx, εy, γxy]` in the plane of the nodes.
+        membrane: [Real; 3],
+        /// `[κx, κy, κxy]`, 1/m; positive when the +z face stretches.
+        curvature: [Real; 3],
+    },
 }
 impl MemberLoad {
     /// Uniform intensities, for elements without other span loads.
@@ -186,7 +199,9 @@ impl MemberLoad {
             | Self::Weight { .. }
             | Self::InitialStrain { .. }
             | Self::Surface { .. }
-            | Self::Pressure { .. } => return Ok(()),
+            | Self::Pressure { .. }
+            | Self::SurfaceNodal { .. }
+            | Self::SurfaceStrain { .. } => return Ok(()),
         };
         finite(&values)?;
         if !valid {
@@ -213,6 +228,11 @@ impl MemberLoad {
                 moment: b,
                 ..
             } => a.iter_mut().chain(b).collect(),
+            Self::SurfaceNodal { forces } => forces.iter_mut().flatten().collect(),
+            Self::SurfaceStrain {
+                membrane,
+                curvature,
+            } => membrane.iter_mut().chain(curvature).collect(),
             Self::InitialStrain { axial, curvature } => {
                 std::iter::once(axial).chain(curvature).collect()
             }

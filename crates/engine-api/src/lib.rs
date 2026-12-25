@@ -50,6 +50,8 @@ mod retaining_walls;
 mod run;
 mod sheet_walls;
 mod shell_beds;
+mod shell_loads;
+mod shell_sections;
 mod shells;
 mod silos;
 mod site_response;
@@ -127,9 +129,10 @@ pub use structure::{
     Excitation, FiberBar, FiberPatch, FootfallOptions, GroundMotion, Gust, Gusts, HarmonicFactor,
     HarmonicLoad, HarmonicOptions, InitialMotion, LocalDamping, MemberOptions, MovingLoadsOptions,
     PartDamping, PushoverOptions, RandomCorrelation, RandomSource, RandomVibrationOptions,
-    Rayleigh, SeismicLoad, SeismicShear, ShellBed, Spectrum, SpectrumCombination, SpectrumOptions,
-    StepHarmonic, StepImpulse, StepRule, Strip, Structure, TimeForce, TimeHistoryOptions, Train,
-    Walk,
+    Rayleigh, RibbedSection, SeismicLoad, SeismicShear, ShellBed, ShellDeck, ShellLayer,
+    ShellMaterial, ShellRibs, Spectrum, SpectrumCombination, SpectrumOptions, StepHarmonic,
+    StepImpulse, StepRule, StiffnessSection, Strip, Structure, TimeForce, TimeHistoryOptions,
+    Train, Walk,
 };
 
 use engine_core::{EntityRef, Severity};

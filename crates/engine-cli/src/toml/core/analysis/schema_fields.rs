@@ -2829,3 +2829,80 @@ pub(super) const SHELL_BED: &[Field] = &[
     may("beyond", Flag),
     may("toward", Numbers),
 ];
+
+pub(super) const SHELL_MATERIAL: &[Field] = &[
+    need("id", Text),
+    need("modulus", Number),
+    may("modulus_across", Number),
+    may("poisson", Number),
+    may("shear_modulus", Number),
+    may("transverse_shear", Numbers),
+    may("density", Number),
+    may("expansion", Numbers),
+];
+
+const SHELL_LAYER: &[Field] = &[
+    need("material", Text),
+    need("thickness", Number),
+    may("angle", Number),
+];
+
+const SHELL_RIBS: &[Field] = &[
+    need("material", Text),
+    need("width", Number),
+    need("depth", Number),
+    need("spacing", Number),
+];
+
+const SHELL_DECK: &[Field] = &[
+    need("material", Text),
+    need("area", Number),
+    need("inertia", Number),
+    need("depth", Number),
+];
+
+const SHELL_RIBBED: &[Field] = &[
+    need("slab", Table(SHELL_LAYER)),
+    may("ribs_x", Table(SHELL_RIBS)),
+    may("ribs_y", Table(SHELL_RIBS)),
+    may("deck", Table(SHELL_DECK)),
+    may("middle", Number),
+    may("ribs_above", Flag),
+];
+
+const SHELL_STIFFNESS: &[Field] = &[
+    need("thickness", Number),
+    need("membrane", Rows),
+    need("bending", Rows),
+    may("coupling", Rows),
+    need("shear", Pairs),
+    may("mass_per_area", Number),
+    may("expansion", Number),
+];
+
+pub(super) const SHELL_SECTION: &[Field] = &[
+    need("id", Text),
+    may("layers", Tables(SHELL_LAYER)),
+    may("bottom", Number),
+    may("ribbed", Table(SHELL_RIBBED)),
+    may("stiffness", Table(SHELL_STIFFNESS)),
+];
+
+pub(super) const SHELL_TEMPERATURE: &[Field] = &[
+    need("shells", Integers),
+    need("delta_t_kelvin", Number),
+    may("gradient_kelvin_per_m", Number),
+    may("alpha_per_kelvin", Number),
+];
+
+pub(super) const VARYING_LOAD: &[Field] = &[
+    need("shell", Integer),
+    may("force_per_area", Rows),
+    may("pressure", Numbers),
+];
+
+pub(super) const EDGE_LOAD: &[Field] = &[
+    need("shell", Integer),
+    need("nodes", Integers),
+    need("force_per_length", Rows),
+];

@@ -333,6 +333,11 @@ y `model.groups`, `[{id, members, shells}]`, la parte de un muro o de unos pórt
 del espectro también lo traen. El modal y el pandeo solo dan la raíz.
 Véase `provenance/ENG-ANL-011.md`. Con `along`, un grupo da sus fuerzas en ejes propios.
 
+`model.shell_sections`, `[{id, layers, bottom, ribbed, stiffness}]`, con `model.shell_materials`, da a una
+lámina una sección por capas, nervada o por sus matrices, con `section` en vez de `thickness` y `law`.
+`shell_temperatures`, `varying_loads` y `edge_loads`, opcionales en cada caso, la calientan, la cargan con un
+valor por nudo o cargan un lado. Ver [guía](../../docs/METHODS_GUIDE.md).
+
 `model.shell_beds`, `[{id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward}]`,
 apoya láminas en suelo elástico. `ground` de cada caso trae la presión en cada nudo, la mayor y la
 menor, y la fuerza del suelo. Ver [guía](../../docs/METHODS_GUIDE.md).

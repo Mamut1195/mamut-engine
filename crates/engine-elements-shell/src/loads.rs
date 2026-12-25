@@ -1,7 +1,7 @@
 //! Temperature and loads that change inside an element or act on its sides.
 use crate::section::{FreeStrain, Section};
 use crate::{finite, invalid, matrices, size, Condensed, Geometry, Shell};
-use engine_contracts::{ElementCtx, SurfaceElement, SurfacePoint};
+use engine_contracts::{ElementCtx, MemberLoad, SurfaceElement, SurfacePoint};
 use engine_core::math;
 use engine_core::{EResult, Real};
 use engine_linalg::DMat;
@@ -101,6 +101,37 @@ pub trait ShellElement: SurfaceElement {
         u_e: &[Real],
         free: &FreeStrain,
     ) -> EResult<DMat>;
+}
+
+/// Sum of the strains without stress among the loads, if there are any. ENG-E-0013 for loads
+/// that are not of a surface.
+pub(crate) fn strain_of(loads: &[MemberLoad]) -> EResult<Option<FreeStrain>> {
+    let mut sum: Option<[Real; 6]> = None;
+    for load in loads {
+        match load {
+            MemberLoad::Surface { .. }
+            | MemberLoad::Pressure { .. }
+            | MemberLoad::SurfaceNodal { .. } => {}
+            MemberLoad::SurfaceStrain {
+                membrane,
+                curvature,
+            } => {
+                let sum = sum.get_or_insert([0.0; 6]);
+                for (sum, value) in sum.iter_mut().zip(membrane.iter().chain(curvature)) {
+                    *sum += value;
+                }
+            }
+            _ => return Err(crate::unsupported_load()),
+        }
+    }
+    Ok(sum.map(FreeStrain::of))
+}
+
+/// The forces of [`MemberLoad::SurfaceNodal`] as an element vector.
+pub(crate) fn nodal(forces: &[[Real; 6]], nodes: usize) -> EResult<Vec<Real>> {
+    per_node(forces, nodes)?;
+    finite(forces.as_flattened())?;
+    Ok(forces.concat())
 }
 
 /// Checks one value per node.

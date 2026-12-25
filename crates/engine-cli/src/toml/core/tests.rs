@@ -1293,6 +1293,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "footfall.json",
         "shell-triangles.json",
         "shell-raft.json",
+        "shell-sections.json",
         "sfc010-cubic.json",
         "sfc010-spring3d.json",
     ] {
@@ -1311,8 +1312,13 @@ fn published_analysis_fixtures_keep_their_branch() {
         let back: Json = serde_json::from_str(json.trim()).unwrap();
         assert_eq!(back["analyses"], source["analyses"], "{name}");
         assert_eq!(back["options"], source["options"], "{name}");
-        for list in ["shells", "shell_beds"] {
+        for list in ["shells", "shell_beds", "shell_materials", "shell_sections"] {
             assert_eq!(back["model"][list], source["model"][list], "{name}");
+        }
+        for (index, case) in source["cases"].as_array().into_iter().flatten().enumerate() {
+            for list in ["shell_temperatures", "varying_loads", "edge_loads"] {
+                assert_eq!(back["cases"][index][list], case[list], "{name}");
+            }
         }
         assert_eq!(back["foundations"], source["foundations"], "{name}");
         assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");

@@ -2,6 +2,7 @@
 
 //! Load cases and their combinations.
 
+use super::analysis::lists;
 use super::*;
 
 const LOAD_PAIRS: [(&str, &str); 6] = [
@@ -104,6 +105,12 @@ pub(super) fn parse_cases(
             &pointer,
             &node_ids,
         )?;
+        let mut shell_loads = Vec::with_capacity(lists::SHELL_LOADS.len());
+        for list in &lists::SHELL_LOADS {
+            let items = list.parse(table, &pointer)?;
+            load_count = load_count.saturating_add(items.len());
+            shell_loads.push((list.key, items));
+        }
         load_count = load_count
             .saturating_add(loads.len())
             .saturating_add(member_loads.len())
@@ -141,7 +148,10 @@ pub(super) fn parse_cases(
         for (key, items) in [
             ("pressure_loads", pressure_loads),
             ("area_loads", area_loads),
-        ] {
+        ]
+        .into_iter()
+        .chain(shell_loads)
+        {
             if !items.is_empty() {
                 body[key] = Json::Array(items);
             }
@@ -181,7 +191,7 @@ fn parse_loads(
     Ok(loads)
 }
 
-const CASE_KEYS: [&str; 11] = [
+const CASE_KEYS: [&str; 14] = [
     "name",
     "self_weight",
     seismic::KEY,
@@ -193,6 +203,9 @@ const CASE_KEYS: [&str; 11] = [
     "surface_loads",
     "pressure_loads",
     "area_loads",
+    "shell_temperatures",
+    "varying_loads",
+    "edge_loads",
 ];
 
 /// Collection, required numbers, and vectors that default to zero.
@@ -501,6 +514,12 @@ pub(super) fn write_cases(
         let pressure_loads =
             json_items(case, "pressure_loads", &format!("{pointer}/pressure_loads"))?;
         let area_loads = json_items(case, "area_loads", &format!("{pointer}/area_loads"))?;
+        let mut shell_loads = Vec::with_capacity(lists::SHELL_LOADS.len());
+        for list in &lists::SHELL_LOADS {
+            let items = json_items(case, list.key, &format!("{pointer}/{}", list.key))?;
+            load_count = load_count.saturating_add(items.len());
+            shell_loads.push(items);
+        }
         load_count = load_count
             .saturating_add(loads.len())
             .saturating_add(member_loads.len())
@@ -620,6 +639,9 @@ pub(super) fn write_cases(
         shells::write_loads(out, surface_loads, &pointer, &shell_ids)?;
         areas::write(out, &areas::PRESSURE, pressure_loads, &pointer, &shell_ids)?;
         areas::write(out, &areas::AREA, area_loads, &pointer, &panel_nodes)?;
+        for (list, items) in lists::SHELL_LOADS.iter().zip(shell_loads) {
+            list.write(out, items, &pointer)?;
+        }
     }
     Ok(names)
 }

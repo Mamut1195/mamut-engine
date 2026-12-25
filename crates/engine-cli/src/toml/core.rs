@@ -87,7 +87,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 23] = [
+const ROOT_KEYS: [&str; 25] = [
     "format",
     "units",
     "defaults",
@@ -100,6 +100,8 @@ const ROOT_KEYS: [&str; 23] = [
     "springs",
     "shells",
     "shell_beds",
+    "shell_materials",
+    "shell_sections",
     "prescribed",
     "diaphragms",
     "stories",
@@ -296,6 +298,8 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         used.clone(),
     )?;
     let shell_beds = analysis::lists::SHELL_BEDS.parse(table, "")?;
+    let shell_materials = analysis::lists::SHELL_MATERIALS.parse(table, "")?;
+    let shell_sections = analysis::lists::SHELL_SECTIONS.parse(table, "")?;
     let known = stories::Known {
         members: used,
         shells: shells.iter().map(|shell| shell.id).collect(),
@@ -324,6 +328,8 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && springs_empty
                 && shells.is_empty()
                 && shell_beds.is_empty()
+                && shell_materials.is_empty()
+                && shell_sections.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -353,6 +359,8 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         springs,
         shells,
         shell_beds,
+        shell_materials,
+        shell_sections,
         prescribed,
         diaphragms,
         stories,
@@ -454,6 +462,8 @@ struct ModelParts {
     springs: Vec<SpringRec>,
     shells: Vec<shells::ShellRec>,
     shell_beds: Vec<Json>,
+    shell_materials: Vec<Json>,
+    shell_sections: Vec<Json>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
     stories: Vec<Json>,
@@ -480,6 +490,8 @@ fn assemble(parts: ModelParts) -> Json {
         springs,
         shells,
         shell_beds,
+        shell_materials,
+        shell_sections,
         prescribed,
         diaphragms,
         stories,
@@ -514,6 +526,12 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !shell_beds.is_empty() {
         model["shell_beds"] = Json::Array(shell_beds);
+    }
+    if !shell_materials.is_empty() {
+        model["shell_materials"] = Json::Array(shell_materials);
+    }
+    if !shell_sections.is_empty() {
+        model["shell_sections"] = Json::Array(shell_sections);
     }
     if !prescribed.is_empty() {
         model["prescribed"] = Json::Array(prescribed);
@@ -619,6 +637,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "springs",
             "shells",
             "shell_beds",
+            "shell_materials",
+            "shell_sections",
             "stories",
             "groups",
             "strips",
@@ -649,6 +669,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let springs = json_items(model, "springs", "/model/springs")?;
     let shells = json_items(model, "shells", "/model/shells")?;
     let shell_beds = json_items(model, "shell_beds", "/model/shell_beds")?;
+    let shell_materials = json_items(model, "shell_materials", "/model/shell_materials")?;
+    let shell_sections = json_items(model, "shell_sections", "/model/shell_sections")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
     let stories = json_items(model, "stories", "/model/stories")?;
@@ -671,6 +693,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && springs.is_empty()
                 && shells.is_empty()
                 && shell_beds.is_empty()
+                && shell_materials.is_empty()
+                && shell_sections.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -696,6 +720,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     used.extend(ids_at(springs, "/model/springs")?);
     shells::write(&mut out, shells, nodes, laws, used.clone())?;
     analysis::lists::SHELL_BEDS.write(&mut out, shell_beds, "/model")?;
+    analysis::lists::SHELL_MATERIALS.write(&mut out, shell_materials, "/model")?;
+    analysis::lists::SHELL_SECTIONS.write(&mut out, shell_sections, "/model")?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;
     let known = stories::Known {

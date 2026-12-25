@@ -108,10 +108,11 @@ pub(crate) fn build(e: &Execution) -> EResult<Stories> {
         nodes: s.nodes.iter().copied().map(NodeId).collect(),
         area: CutArea::Line(0.0),
     });
-    let shells = e.shells.iter().map(|s| StoryPart {
+    let thicknesses = crate::shell_sections::thicknesses(e)?;
+    let shells = e.shells.iter().zip(thicknesses).map(|(s, t)| StoryPart {
         id: MemberId(s.id),
         nodes: s.nodes.iter().copied().map(NodeId).collect(),
-        area: CutArea::Surface(s.thickness),
+        area: CutArea::Surface(t),
     });
     let parts: Vec<_> = members.chain(springs).chain(shells).collect();
     for group in &input.groups {

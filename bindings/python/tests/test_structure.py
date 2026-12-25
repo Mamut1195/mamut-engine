@@ -743,6 +743,29 @@ class ConcreteDesign(unittest.TestCase):
                                    1.2 * dead.pressures[node] + 1.6 * wind.pressures[node], 5)
         self.assertLess(dead.min[1], dead.max[1])
 
+    def test_shell_sections(self):
+        """Voladizo de madera por capas en kN-m, con peso, calor, presión y carga en el borde."""
+        s = engine.Structure(units="kN-m")
+        s.shell_material("timber", 11e6, modulus_across=0.4e6, shear_modulus=0.69e6,
+                         transverse_shear=(0.69e6, 0.05e6), expansion=(5e-6, 35e-6))
+        s.layered_section("clt", [("timber", 0.04, 0), ("timber", 0.02, math.pi / 2),
+                                  ("timber", 0.04, 0)])
+        for i, (x, y) in enumerate([(0, 0), (2, 0), (2, 1), (0, 1)], 1):
+            s.node(i, (x, y, 0))
+        s.section_shell(1, (1, 2, 3, 4), "clt", axis=(1, 0, 0))
+        s.fixed(1, 4)
+        s.varying_pressure("wind", 1, (0, 3, 3, 0))
+        s.edge_load("rail", 1, (2, 3), ((0, 0, -2), (0, 0, -4)))
+        s.shell_temperature("sun", [1], 0, gradient=100)
+        found = s.static_linear()
+        for name, force in (("wind", -3), ("rail", 3), ("sun", 0)):
+            self.assertAlmostEqual(sum(n.reactions[2] for n in found.case(name).nodes), force, 8)
+        # La cara de arriba se alarga: el extremo baja.
+        self.assertLess(found.case("sun").node(2).uz, 0)
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        shells = engine.run(json.loads((path / "shell-sections.json").read_text())).to_dict()["shells"]
+        self.assertAlmostEqual(shells[0]["thickness"], 0.12)
+
     def test_slabs(self):
         """Losa sobre cuatro columnas, con barras elegidas, y su voladizo, sin secciones."""
         from mamut_engine import slabs

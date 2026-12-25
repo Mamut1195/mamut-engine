@@ -1,5 +1,6 @@
 //! Ground under walls and slabs (`model.shell_beds`): input, elements, and readings.
 use crate::input::{Execution, Object};
+use crate::shell_sections::{self, Body, Ready};
 use crate::shells::{Built, Input as Shell};
 use engine_analysis::ground::{Bed as Readings, Reading};
 use engine_core::{EResult, EngineError, NodeId};
@@ -177,7 +178,7 @@ impl<'a> Plan<'a> {
         Ok((normal, face))
     }
 
-    fn grounds(&self) -> EResult<BTreeMap<u32, Ground>> {
+    fn grounds(&self, sections: &BTreeMap<&str, Ready>) -> EResult<BTreeMap<u32, Ground>> {
         let bed = self.bed;
         let mut all = Vec::with_capacity(self.shells.len());
         for shell in &self.shells {
@@ -193,7 +194,7 @@ impl<'a> Plan<'a> {
                 normal,
                 shear: bed.shear_stiffness,
                 face,
-                depth: shell.thickness / 2.0,
+                depth: Body::of(shell, sections)?.reach(face == Face::Positive)?,
                 contact: Contact::Bonded,
                 spread: Spread::Pointwise,
             };
@@ -295,8 +296,11 @@ fn plans<T>(e: &Execution, mut each: impl FnMut(Plan<'_>) -> EResult<T>) -> ERes
 }
 
 /// The ground of every shell that has it.
-pub(crate) fn grounds(e: &Execution) -> EResult<BTreeMap<u32, Ground>> {
-    Ok(plans(e, |plan| plan.grounds())?
+pub(crate) fn grounds(
+    e: &Execution,
+    sections: &BTreeMap<&str, Ready>,
+) -> EResult<BTreeMap<u32, Ground>> {
+    Ok(plans(e, |plan| plan.grounds(sections))?
         .into_iter()
         .flatten()
         .collect())
@@ -308,7 +312,7 @@ pub(crate) fn readings(e: &Execution, shells: &[Built]) -> EResult<Vec<Readings>
         return Ok(vec![]);
     }
     let built: BTreeMap<u32, &Built> = shells.iter().map(|s| (s.id().0, s)).collect();
-    let mut grounds = grounds(e)?;
+    let mut grounds = grounds(e, &shell_sections::build(e)?)?;
     plans(e, |plan| {
         let border: BTreeSet<usize> = plan
             .border

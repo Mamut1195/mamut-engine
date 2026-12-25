@@ -60,7 +60,10 @@ impl LocalLoad {
                     "A beam takes its weight as a uniform load.",
                 ))
             }
-            MemberLoad::Surface { .. } | MemberLoad::Pressure { .. } => {
+            MemberLoad::Surface { .. }
+            | MemberLoad::Pressure { .. }
+            | MemberLoad::SurfaceNodal { .. }
+            | MemberLoad::SurfaceStrain { .. } => {
                 return Err(crate::unsupported("A beam does not take surface loads."))
             }
             MemberLoad::Trapezoidal {
