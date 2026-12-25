@@ -49,6 +49,7 @@ mod results;
 mod retaining_walls;
 mod run;
 mod sheet_walls;
+mod shell_beds;
 mod shells;
 mod silos;
 mod site_response;
@@ -106,11 +107,12 @@ pub use results::{
     BinStation, CaseValue, ControlExtreme, ControlExtremes, ConvectiveMass, DamAction,
     DamCombination, DamCrack, DamGoverning, DamSection, DamStress, DamperHistory, DamperWave,
     ElevatedMode, ElevatedMotion, ElevatedTank, Footfall, FootfallMotion, FootfallNode,
-    FootfallPace, FootfallWorst, GravityDam, Harmonic, HarmonicMember, HarmonicNode, HarmonicPeak,
-    HopperState, HopperStation, ImpulsiveMass, InfluenceLine, LiquidMotion, LiquidPressure,
-    MovingLoads, RandomNode, RandomValues, RandomVibration, Silo, SiloHopper, SiloPeak, SiloState,
-    TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak, TankStation, TankWall,
-    TankWallCase, TankWave, TrainCrossing, Waves,
+    FootfallPace, FootfallWorst, GravityDam, GroundPressure, GroundResults, Harmonic,
+    HarmonicMember, HarmonicNode, HarmonicPeak, HopperState, HopperStation, ImpulsiveMass,
+    InfluenceLine, LiquidMotion, LiquidPressure, MovingLoads, RandomNode, RandomValues,
+    RandomVibration, Silo, SiloHopper, SiloPeak, SiloState, TankCells, TankFilling, TankFlotation,
+    TankLiquid, TankPanel, TankPeak, TankStation, TankWall, TankWallCase, TankWave, TrainCrossing,
+    Waves,
 };
 pub use run::{
     exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
@@ -125,7 +127,7 @@ pub use structure::{
     Excitation, FiberBar, FiberPatch, FootfallOptions, GroundMotion, Gust, Gusts, HarmonicFactor,
     HarmonicLoad, HarmonicOptions, InitialMotion, LocalDamping, MemberOptions, MovingLoadsOptions,
     PartDamping, PushoverOptions, RandomCorrelation, RandomSource, RandomVibrationOptions,
-    Rayleigh, SeismicLoad, SeismicShear, Spectrum, SpectrumCombination, SpectrumOptions,
+    Rayleigh, SeismicLoad, SeismicShear, ShellBed, Spectrum, SpectrumCombination, SpectrumOptions,
     StepHarmonic, StepImpulse, StepRule, Strip, Structure, TimeForce, TimeHistoryOptions, Train,
     Walk,
 };

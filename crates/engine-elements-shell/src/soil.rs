@@ -5,6 +5,7 @@
 //!   (Pasternak, Vlasov), or without tension.
 //! - [`SoilEdge`] and [`SoilCorner`]: with shear stiffness, the ground beyond the border of the
 //!   slab also resists. [`border`] finds the sides and corners of a mesh that need them.
+//! - [`Founded`]: a slab and its ground as one element.
 //!
 //! Moduli are pressures per displacement, N/m³. The shear stiffness `G` of the second
 //! parameter is in N/m: the ground presses with `k w − G ∇²w`. Pressures are positive in
@@ -14,10 +15,12 @@
 mod bed;
 mod border;
 mod contact;
+mod founded;
 mod outside;
 
-pub use bed::{Contact, Face, Soil, SoilBed, SoilReaction, Spread};
+pub use bed::{Contact, Face, PressureRow, Soil, SoilBed, SoilReaction, Spread};
 pub use border::{border, Border, BorderSide, Corner};
+pub use founded::Founded;
 pub use outside::{SoilCorner, SoilEdge};
 
 use crate::invalid;

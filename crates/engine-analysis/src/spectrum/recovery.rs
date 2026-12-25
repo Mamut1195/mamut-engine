@@ -174,6 +174,8 @@ fn matches(a: &CaseResults, b: &CaseResults) -> bool {
         && a.stories.iter().zip(&b.stories).all(|(a, b)| a.matches(b))
         && a.strips.len() == b.strips.len()
         && a.strips.iter().zip(&b.strips).all(|(a, b)| a.matches(b))
+        && a.beds.len() == b.beds.len()
+        && a.beds.iter().zip(&b.beds).all(|(a, b)| a.matches(b))
 }
 
 /// Components of a station that a section resists together.

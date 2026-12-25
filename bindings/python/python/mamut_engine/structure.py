@@ -114,6 +114,7 @@ class Structure:
         self._stories: list[dict[str, Any]] = []
         self._groups: list[dict[str, Any]] = []
         self._strips: list[dict[str, Any]] = []
+        self._shell_beds: list[dict[str, Any]] = []
         self._cases: dict[str, dict[str, Any]] = {}
         self._combinations: list[dict[str, Any]] = []
         self._mass_source: dict[str, Any] | None = None
@@ -258,6 +259,31 @@ class Structure:
         if axis is not None:
             shell["axis"] = _vector(axis)
         self._shells.append(shell)
+
+    def shell_bed(self, id: str, shells: Iterable[int], modulus: Value, *,
+                  node_moduli: Mapping[int, Value] | None = None, friction: Value = 0.0,
+                  shear_stiffness: Value = 0.0, beyond: bool | None = None,
+                  toward: Vector | None = None) -> None:
+        """Apoya láminas en un suelo elástico, que empuja y tira.
+
+        modulus: módulo de balasto, presión por asiento. node_moduli: nudos con otro módulo.
+        friction: tensión tangencial por deslizamiento; sin ella, otra cosa debe sujetar la losa
+        en su plano. shear_stiffness: segundo parámetro de Pasternak y Vlasov, fuerza por
+        longitud; pide decir en beyond si el terreno sigue fuera de la losa y ayuda allí.
+        toward: dirección global hacia el suelo; por defecto, abajo. case(...).ground(id) da las
+        presiones, negativas donde el suelo tendría que tirar."""
+        bed: dict[str, Any] = {"id": id, "shells": _ids(shells),
+                               "modulus": self._si(modulus, "unit_weight"),
+                               "friction": self._si(friction, "unit_weight"),
+                               "shear_stiffness": self._si(shear_stiffness, "force_per_length")}
+        if node_moduli:
+            bed["node_moduli"] = [{"node": index(node), "modulus": self._si(k, "unit_weight")}
+                                  for node, k in node_moduli.items()]
+        if beyond is not None:
+            bed["beyond"] = beyond
+        if toward is not None:
+            bed["toward"] = _vector(toward)
+        self._shell_beds.append(bed)
 
     def spring(self, id: int, nodes: Sequence[int], dof: InputDof, stiffness: Value) -> None:
         """Resorte lineal en un GDL global: a tierra con un nudo, o entre dos.
@@ -544,7 +570,7 @@ class Structure:
         for key, items in (("prescribed", self._prescribed), ("diaphragms", self._diaphragms),
                            ("springs", self._springs), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),
-                           ("strips", self._strips)):
+                           ("strips", self._strips), ("shell_beds", self._shell_beds)):
             if items:
                 model[key] = items
         combined = analysis.get("method") in ("linearStatic", "pDeltaCombinations")

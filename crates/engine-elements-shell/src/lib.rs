@@ -37,6 +37,7 @@ pub use loads::ShellElement;
 use matrices::{Condensed, Vector};
 use section::Section;
 pub use slab::Slab;
+pub use soil::Founded;
 pub use triangle::Triangle;
 
 /// Four-node shell of constant section, SI properties.

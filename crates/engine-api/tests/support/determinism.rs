@@ -248,6 +248,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "shell-triangles",
         include_str!("../../fixtures/input/valid/shell-triangles.json"),
     ),
+    (
+        "shell-raft",
+        include_str!("../../fixtures/input/valid/shell-raft.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

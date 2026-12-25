@@ -84,7 +84,7 @@ distinto de esas opciones de análisis.
 Las colecciones omitidas se convierten en colecciones vacías: nodes,
 members, sections, laws, supports, masses, cases y combinations satisfacen
 así los campos obligatorios del JSON. Las extensiones prescribed,
-diaphragms, springs, shells, stories, groups y strips también admiten vacío. [options] omitido produce {};
+diaphragms, springs, shells, shell_beds, stories, groups y strips también admiten vacío. [options] omitido produce {};
 allow_experimental ausente mantiene false. El export DEBE omitir
 colecciones vacías. No se inventan propiedades materiales ni opciones
 numéricas de análisis.
@@ -160,6 +160,8 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | group | [[groups]] | D | id obligatorio y al menos una barra, resorte o lámina en members y shells, que conservan su orden. along opcional, vector horizontal. id único. |
 | strip | [[strips]] | D | id, from y to obligatorios; al menos una barra, resorte o lámina en members y shells. orientation, vector, y positions, lista creciente de 0 a 1, opcionales. id único. |
 | spring | [[springs]] | D | Mismas claves del esquema, más name opcional y fuera del JSON. id, nodes, kind, dof obligatorios; condiciones de k/law y direction/rotation en sección 4. |
+| shell_bed | [[shell_beds]] | D | id, shells y modulus obligatorios; friction, shear_stiffness, beyond y toward opcionales. Los nudos con otro módulo van en [[shell_beds.node_moduli]]. |
+| node_modulus | [[shell_beds.node_moduli]] | D | node y modulus obligatorios. |
 | shell | [[shells]] | D | id, nodes, thickness y law obligatorios; axis opcional. Tres o cuatro nudos distintos y espesor > 0. |
 | winkler | winkler en [[members]] | D | Exactamente {k} para D2 o {ky,kz} para D3, valores ≥ 0. Sin mezclar ramas; conserva restricciones del motor sobre liberaciones. |
 | analysis | [analysis] | R | analyses, de longitud uno, se representa por una tabla. method selecciona rama; options se aplana. Opciones de otra rama: error. |
@@ -229,7 +231,7 @@ rotación tiene tres filas de tres números.
 
 | Tabla o ubicación | ALLOWED | Obligatorias y condiciones |
 | --- | --- | --- |
-| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, shells, prescribed, diaphragms, stories, groups, strips, cases, combinations, analysis, foundations, concrete_design, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
+| Raíz | format, units, defaults, nodes, sections, laws, members, supports, masses, springs, shells, shell_beds, prescribed, diaphragms, stories, groups, strips, cases, combinations, analysis, foundations, concrete_design, options | format, units, analysis. Las demás colecciones admiten omisión según sección 2. |
 | [defaults] | dim, dofs | Ninguna; solo aporta valores a nudos que los omiten. dim: D2 o D3. |
 | [[nodes]] | id, name, x, y, z, dim, dofs | id, x, y; name opcional. dim y dofs deben resultar de la tabla o de defaults. z ausente: 0. |
 | [sections] | Nombres de sección dinámicos | Cada valor es tabla de sección. "" permitido. |
@@ -248,6 +250,8 @@ rotación tiene tres filas de tres números.
 | [[diaphragms]] | master, slaves | Todas. |
 | [[stories]] | id, bottom, top | Todas. |
 | [[groups]] | id, members, shells, along | id; members admite barras y resortes. |
+| [[shell_beds]] | id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward | id, shells, modulus. beyond, con shear_stiffness. |
+| [[shell_beds.node_moduli]] | node, modulus | Todas. |
 | [[strips]] | id, members, shells, from, to, orientation, positions | id, from, to; members admite barras y resortes. |
 | [[cases]] | name, self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads | name; loads omitido: []. |
 | [[cases.loads]] | node, Fx, Fy, Fz, Mx, My, Mz | node; values se construye con las componentes presentes. |
@@ -441,7 +445,7 @@ sigue siendo 64 y el control sigue siendo justo después de parsear.
 El export DEBE emitir las secciones de primer nivel en este orden:
 
 format, units, defaults, nodes, sections, laws, members, supports,
-masses, springs, shells, prescribed, diaphragms, stories, groups, strips, cases,
+masses, springs, shells, shell_beds, prescribed, diaphragms, stories, groups, strips, cases,
 combinations, analysis, foundations, concrete_design, options.
 
 Las cargas de cada caso se escriben dentro de ese caso, en el orden

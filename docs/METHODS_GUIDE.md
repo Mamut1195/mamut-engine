@@ -2041,6 +2041,53 @@ Examples: [forces in time](../crates/engine-api/fixtures/input/valid/time-forces
 [steps](../crates/engine-api/fixtures/input/valid/footfall.json). Derivation and limits:
 [ENG-ANL-015](../provenance/ENG-ANL-015.md).
 
+### Mat foundations and slabs on the ground
+
+`model.shell_beds` rests walls and slabs on elastic ground in every analysis that takes shells. It is
+data of the model, not a method:
+
+```toml
+[[shell_beds]]
+  id = "raft"
+  shells = [201, 202, 203, 204]
+  modulus = 30e6                 # of subgrade reaction, pressure over settlement, N/m³
+  friction = 6e6                 # shear stress over sliding, N/m³
+  shear_stiffness = 15e6         # second parameter of Pasternak and Vlasov, N/m
+  beyond = true                  # the ground goes on outside the border
+
+  [[shell_beds.node_moduli]]     # stiffer at a corner
+    node = 1
+    modulus = 45e6
+```
+
+`ground` of each case has the pressure at every node, `max` and `min` with their nodes, and the force of
+the ground on the shells. With the reactions it balances the loads. The dead load of the example, rounded and
+with one node of its twenty:
+
+```json
+{"id": "raft", "force": [0, 0, 1615475], "max": {"node": 8, "pressure": 70455},
+ "min": {"node": 20, "pressure": 37131}, "pressures": [{"node": 8, "pressure": 70455}]}
+```
+
+- The ground pushes and pulls, so the response is linear. A negative `min` is ground that would have to
+  pull: the slab lifts there and the results are not valid for that case. Combinations add pressures with
+  their factors: read `min` in the combination, not in the wind alone.
+- Without `friction`, supports or walls must hold the slab in its plane; without them the analysis says
+  that the structure is unstable.
+- A constant modulus gives an even pressure under an even load, whatever the thickness. Real ground is
+  stiffer at the borders. `node_moduli` or `shear_stiffness` with `beyond` represent it.
+- With `beyond`, the ground outside holds the border and the corners. It needs free ground for a few times
+  √(G/k): it does not serve for a narrow gap between two slabs, a small opening, or an axis of symmetry
+  where the model stops.
+- With `shear_stiffness` the pressure is k w − G ∇²w inside and k w at the nodes of the border. The border
+  also has a force along its line, which is only in `force`.
+- In an envelope of a spectrum the pressures are the combined ones, without sign; `seismic_combinations`
+  adds and subtracts them from the static loads.
+- `nonlinearStatic` and `pushover` reject shells.
+
+Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
+[raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json).
+
 ### 7.7. Layered profile and consolidation
 
 The `soilProfile` and `consolidation1d` methods use `analyses[0].options` and require

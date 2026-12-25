@@ -13,6 +13,7 @@ from .types import (
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_force, ResultCap_punching_force, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
+    ResultGround, ResultGround_pressure,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
     ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -261,6 +262,39 @@ class ShellResults(_View[ResultShell]):
         """(Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy) en el centro y en las esquinas."""
         return [_values(self._scale, point["resultants"], _SHELL)
                 for point in self.data["points"]]
+
+
+class GroundResults(_View[ResultGround]):
+    """Suelo de un apoyo de láminas."""
+
+    __slots__ = ()
+
+    def _pressure(self, point: ResultGround_pressure) -> tuple[int, float]:
+        return point["node"], self._value(point["pressure"], "stress")
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def force(self) -> tuple[float, ...]:
+        """(Fx, Fy, Fz) del suelo sobre las láminas, con rozamiento y terreno de fuera."""
+        return _values(self._scale, self.data["force"], ("force",) * 3)
+
+    @property
+    def max(self) -> tuple[int, float]:
+        """(nudo, presión) de la mayor presión."""
+        return self._pressure(self.data["max"])
+
+    @property
+    def min(self) -> tuple[int, float]:
+        """(nudo, presión) de la menor; negativa donde el suelo tendría que tirar."""
+        return self._pressure(self.data["min"])
+
+    @property
+    def pressures(self) -> dict[int, float]:
+        """Presión en cada nudo."""
+        return dict(self._pressure(point) for point in self.data["pressures"])
 
 
 @dataclass(frozen=True)
@@ -524,7 +558,8 @@ class Story(StoryPoints):
         return _by_id(self.groups, id, "grupo")
 
 
-_I = TypeVar("_I", GroupResults, StoryResults, StoryPoints, Story, StripResults)
+_I = TypeVar("_I", GroupResults, StoryResults, StoryPoints, Story, StripResults,
+             GroundResults)
 
 
 def _by_id(items: Sequence[_I], id: str, what: str) -> _I:
@@ -596,6 +631,15 @@ class _Responses(Generic[_R]):
     def strip(self, id: str) -> StripResults:
         """Fuerzas de una banda; KeyError si no existe."""
         return _by_id(self.strips, id, "banda")
+
+    @property
+    def grounds(self) -> list[GroundResults]:
+        """El suelo de cada apoyo de láminas, en el orden en que se declararon."""
+        return [GroundResults(bed, self._scale) for bed in self.data.get("ground", [])]
+
+    def ground(self, id: str) -> GroundResults:
+        """El suelo de un apoyo de láminas; KeyError si no existe."""
+        return _by_id(self.grounds, id, "suelo")
 
 
 class CaseResults(_Responses[ResultCase]):

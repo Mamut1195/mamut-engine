@@ -1,0 +1,404 @@
+//! Ground under walls and slabs (`model.shell_beds`): input, elements, and readings.
+use crate::input::{Execution, Object};
+use crate::shells::{Built, Input as Shell};
+use engine_analysis::ground::{Bed as Readings, Reading};
+use engine_core::{EResult, EngineError, NodeId};
+use engine_elements_shell::soil::{
+    border, Border, Contact, Face, Soil, SoilBed, SoilCorner, SoilEdge, Spread,
+};
+use engine_elements_shell::Founded;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Bed {
+    pub id: String,
+    pub shells: Vec<u32>,
+    /// Pressure per settlement, N/m³.
+    pub modulus: f64,
+    /// Nodes with another modulus.
+    #[serde(default)]
+    node_moduli: Vec<Object<NodeModulus>>,
+    /// Shear stress per sliding, N/m³.
+    #[serde(default)]
+    friction: f64,
+    /// Second parameter, N/m.
+    #[serde(default)]
+    shear_stiffness: f64,
+    /// Whether the ground goes on beyond the border of the shells.
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    beyond: Option<bool>,
+    /// Global direction from the shells to the ground.
+    #[serde(default = "down")]
+    toward: [f64; 3],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NodeModulus {
+    node: u32,
+    modulus: f64,
+}
+
+fn down() -> [f64; 3] {
+    [0.0, 0.0, -1.0]
+}
+
+fn invalid(text: String) -> EngineError {
+    EngineError::new("ENG-E-0010", text)
+}
+
+/// Ground of one shell, on the nodes given by their place in it.
+#[derive(Default)]
+pub(crate) struct Ground {
+    bed: Option<SoilBed>,
+    edges: Vec<(Vec<usize>, SoilEdge)>,
+    corners: Vec<(Vec<usize>, SoilCorner)>,
+}
+
+impl Ground {
+    pub fn under(self, slab: Founded, nodes: usize) -> Founded {
+        let mut slab = slab;
+        if let Some(bed) = self.bed {
+            slab = slab.on((0..nodes).collect(), bed);
+        }
+        for (nodes, edge) in self.edges {
+            slab = slab.on(nodes, edge);
+        }
+        for (nodes, corner) in self.corners {
+            slab = slab.on(nodes, corner);
+        }
+        slab
+    }
+}
+
+/// A bed with its shells and the nodes of all of them.
+struct Plan<'a> {
+    bed: &'a Bed,
+    shells: Vec<&'a Shell>,
+    /// In ascending order.
+    nodes: Vec<u32>,
+    points: Vec<[f64; 3]>,
+    moduli: Vec<f64>,
+    /// With shear stiffness.
+    border: Option<Border>,
+}
+
+impl<'a> Plan<'a> {
+    fn new(
+        bed: &'a Bed,
+        shells: &BTreeMap<u32, &'a Shell>,
+        points: &BTreeMap<u32, [f64; 3]>,
+    ) -> EResult<Self> {
+        let name = &bed.id;
+        let mut own = Vec::with_capacity(bed.shells.len());
+        for id in &bed.shells {
+            let missing = || {
+                let text = format!("Bed {name}: shell {id} is missing.");
+                EngineError::new("ENG-E-0003", text)
+            };
+            own.push(*shells.get(id).ok_or_else(missing)?);
+        }
+        let nodes: BTreeSet<u32> = own.iter().flat_map(|s| s.nodes.iter().copied()).collect();
+        let nodes: Vec<_> = nodes.into_iter().collect();
+        let mut at = Vec::with_capacity(nodes.len());
+        for id in &nodes {
+            let missing = || {
+                let text = format!("Bed {name}: node {id} is missing.");
+                EngineError::new("ENG-E-0003", text)
+            };
+            at.push(*points.get(id).ok_or_else(missing)?);
+        }
+        let mut moduli = vec![bed.modulus; nodes.len()];
+        let mut seen = BTreeSet::new();
+        for Object(own) in &bed.node_moduli {
+            let place = nodes.binary_search(&own.node).map_err(|_| {
+                invalid(format!(
+                    "Bed {name}: node {} of `node_moduli` is not in its shells.",
+                    own.node
+                ))
+            })?;
+            if !seen.insert(own.node) {
+                return Err(invalid(format!(
+                    "Bed {name}: node {} is twice in `node_moduli`.",
+                    own.node
+                )));
+            }
+            moduli[place] = own.modulus;
+        }
+        let mut plan = Self {
+            bed,
+            shells: own,
+            nodes,
+            points: at,
+            moduli,
+            border: None,
+        };
+        if bed.shear_stiffness > 0.0 {
+            let slabs: Vec<_> = plan.shells.iter().map(|s| plan.places(s)).collect();
+            plan.border = Some(border(&plan.points, &slabs)?);
+        }
+        Ok(plan)
+    }
+
+    /// The nodes of a shell as indices of `nodes`.
+    fn places(&self, shell: &Shell) -> Vec<usize> {
+        let found = |id: &u32| self.nodes.binary_search(id).unwrap_or(usize::MAX);
+        shell.nodes.iter().map(found).collect()
+    }
+
+    /// Normal of a shell, by the order of its nodes, and the face that looks to the ground.
+    fn face(&self, places: &[usize], shell: u32) -> EResult<([f64; 3], Face)> {
+        let at = |i: usize| self.points[places[i]];
+        let between = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|i| b[i] - a[i]);
+        let [a, b] = [between(at(0), at(2)), between(at(1), at(places.len() - 1))];
+        let normal = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        let toward = self.bed.toward;
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let along = dot(normal, toward);
+        // Less than about 6 degrees out of the plane of the shell.
+        if along * along <= 0.01 * dot(normal, normal) * dot(toward, toward) {
+            return Err(invalid(format!(
+                "Bed {}: `toward` lies in the plane of shell {shell}; give the direction that \
+                 goes from the shell to the ground.",
+                self.bed.id
+            )));
+        }
+        let face = if along > 0.0 {
+            Face::Positive
+        } else {
+            Face::Negative
+        };
+        Ok((normal, face))
+    }
+
+    fn grounds(&self) -> EResult<BTreeMap<u32, Ground>> {
+        let bed = self.bed;
+        let mut all = Vec::with_capacity(self.shells.len());
+        for shell in &self.shells {
+            let places = self.places(shell);
+            let normal: Vec<_> = places.iter().map(|i| self.moduli[*i]).collect();
+            let (direction, face) = self.face(&places, shell.id)?;
+            let soil = Soil {
+                tangential: if bed.friction == 0.0 {
+                    vec![]
+                } else {
+                    vec![bed.friction; places.len()]
+                },
+                normal,
+                shear: bed.shear_stiffness,
+                face,
+                depth: shell.thickness / 2.0,
+                contact: Contact::Bonded,
+                spread: Spread::Pointwise,
+            };
+            let ground = Ground {
+                bed: Some(SoilBed::new(soil)?),
+                ..Ground::default()
+            };
+            all.push((shell.id, places, direction, ground));
+        }
+        if let (Some(border), Some(true)) = (&self.border, bed.beyond) {
+            for side in &border.sides {
+                let (_, places, direction, ground) = &mut all[side.slab];
+                let moduli = side.nodes.map(|n| self.moduli[n]);
+                let edge = SoilEdge::new(moduli, bed.shear_stiffness, *direction)?;
+                ground
+                    .edges
+                    .push((vec![side.side, (side.side + 1) % places.len()], edge));
+            }
+            for corner in &border.corners {
+                let holder = all.iter_mut().find_map(|(_, places, _, ground)| {
+                    let place = places.iter().position(|n| *n == corner.node)?;
+                    Some((place, ground))
+                });
+                if let Some((place, ground)) = holder {
+                    let found = SoilCorner::new(bed.shear_stiffness, corner.turn, corner.normal)?;
+                    ground.corners.push((vec![place], found));
+                }
+            }
+        }
+        Ok(all.into_iter().map(|(id, _, _, g)| (id, g)).collect())
+    }
+}
+
+/// Checks what concerns more than one bed, and calls `each` with every one.
+fn plans<T>(e: &Execution, mut each: impl FnMut(Plan<'_>) -> EResult<T>) -> EResult<Vec<T>> {
+    let shells: BTreeMap<_, _> = e.shells.iter().map(|s| (s.id, s)).collect();
+    let nodes = e.model.nodes.iter();
+    let points: BTreeMap<_, _> = nodes.map(|n| (n.id.0, n.coordinates)).collect();
+    let mut names = BTreeSet::new();
+    let mut taken = BTreeSet::new();
+    let mut borders: BTreeMap<[u32; 2], &str> = BTreeMap::new();
+    let mut out = Vec::with_capacity(e.shell_beds.len());
+    for bed in &e.shell_beds {
+        let name = &bed.id;
+        let fail = |text: String| Err(invalid(format!("Bed {name}: {text}")));
+        if !names.insert(name) {
+            return Err(EngineError::new(
+                "ENG-E-0002",
+                format!("Bed {name}: another bed has that id."),
+            ));
+        }
+        if bed.shells.is_empty() {
+            return fail("list its `shells`.".into());
+        }
+        if let Some(id) = bed.shells.iter().find(|id| !taken.insert(**id)) {
+            return fail(format!(
+                "shell {id} already rests on a bed; for ground that changes, use one bed with \
+                 `node_moduli`."
+            ));
+        }
+        if !(bed.modulus.is_finite() && bed.modulus > 0.0) {
+            return fail("`modulus` must be positive, in N/m³.".into());
+        }
+        if bed.shear_stiffness > 0.0 && bed.beyond.is_none() {
+            return fail(
+                "with `shear_stiffness`, say in `beyond` whether the ground goes on outside the \
+                 shells."
+                    .into(),
+            );
+        }
+        if bed.shear_stiffness == 0.0 && bed.beyond == Some(true) {
+            return fail(
+                "`beyond` needs `shear_stiffness`: separate springs do not hold the ground \
+                 outside."
+                    .into(),
+            );
+        }
+        let named = |mut error: EngineError| {
+            if !error.message.starts_with("Bed ") {
+                error.message = format!("Bed {name}: {}", error.message);
+            }
+            error
+        };
+        let plan = Plan::new(bed, &shells, &points).map_err(named)?;
+        if let (Some(border), Some(true)) = (&plan.border, bed.beyond) {
+            for side in &border.sides {
+                let [a, b] = side.nodes.map(|n| plan.nodes[n]);
+                if let Some(other) = borders.insert([a.min(b), a.max(b)], name) {
+                    return fail(format!(
+                        "it shares the side of nodes {a} and {b} with the bed {other}, and the \
+                         ground beyond would count twice; join them, with `node_moduli`."
+                    ));
+                }
+            }
+        }
+        out.push(each(plan).map_err(named)?);
+    }
+    Ok(out)
+}
+
+/// The ground of every shell that has it.
+pub(crate) fn grounds(e: &Execution) -> EResult<BTreeMap<u32, Ground>> {
+    Ok(plans(e, |plan| plan.grounds())?
+        .into_iter()
+        .flatten()
+        .collect())
+}
+
+/// What every case reads, in the order of the input.
+pub(crate) fn readings(e: &Execution, shells: &[Built]) -> EResult<Vec<Readings>> {
+    if e.shell_beds.is_empty() {
+        return Ok(vec![]);
+    }
+    let built: BTreeMap<u32, &Built> = shells.iter().map(|s| (s.id().0, s)).collect();
+    let mut grounds = grounds(e)?;
+    plans(e, |plan| {
+        let border: BTreeSet<usize> = plan
+            .border
+            .iter()
+            .flat_map(|b| &b.sides)
+            .flat_map(|s| s.nodes)
+            .collect();
+        let mut pressures = vec![(Sum::default(), 0.0); plan.nodes.len()];
+        let mut force: [Sum; 3] = Default::default();
+        for shell in &plan.shells {
+            let (Some(built), Some(bed)) = (
+                built.get(&shell.id),
+                grounds.remove(&shell.id).and_then(|g| g.bed),
+            ) else {
+                continue;
+            };
+            let rows = built.with_ctx(|ctx| bed.pressure_rows(ctx))?;
+            for (place, row) in plan.places(shell).into_iter().zip(rows) {
+                // The shear stiffness puts a force along the border, which is no pressure.
+                let own = if plan.border.is_none() || border.contains(&place) {
+                    &row.springs
+                } else {
+                    &row.ground
+                };
+                add(&mut pressures[place].0, &shell.nodes, own, 1.0);
+                pressures[place].1 += row.area;
+            }
+            let stiffness = built.with_ctx(|ctx| built.element().ground_stiffness(ctx))?;
+            let size = 6 * shell.nodes.len();
+            for (i, row) in stiffness.values().chunks_exact(size).enumerate() {
+                if i % 6 < 3 {
+                    add(&mut force[i % 6], &shell.nodes, row, -1.0);
+                }
+            }
+        }
+        let reading = |sum: Sum, factor: f64| -> Reading {
+            let rows = sum
+                .into_iter()
+                .filter(|(_, row)| row.iter().any(|v| *v != 0.0));
+            rows.map(|(node, row)| (NodeId(node), row.map(|v| v * factor)))
+                .collect()
+        };
+        Ok(Readings {
+            id: plan.bed.id.clone(),
+            pressures: plan
+                .nodes
+                .iter()
+                .zip(pressures)
+                .map(|(node, (sum, area))| (NodeId(*node), reading(sum, 1.0 / area)))
+                .collect(),
+            force: force.map(|sum| reading(sum, 1.0)),
+        })
+    })
+}
+
+/// Factors of the displacements of each node.
+type Sum = BTreeMap<u32, [f64; 6]>;
+
+fn add(sum: &mut Sum, nodes: &[u32], row: &[f64], factor: f64) {
+    for (node, own) in nodes.iter().zip(row.chunks_exact(6)) {
+        let target = sum.entry(*node).or_default();
+        for (target, value) in target.iter_mut().zip(own) {
+            *target += factor * value;
+        }
+    }
+}
+
+/// Nodes in the results of each case.
+pub(crate) fn rows(e: &Execution) -> usize {
+    // Repeated nodes only make the limit a little stricter.
+    e.shell_beds.iter().map(|b| 4 * b.shells.len()).sum()
+}
+
+pub(crate) fn results(beds: &[engine_analysis::ground::BedResult]) -> serde_json::Value {
+    use serde_json::json;
+    let extreme = |bed: &engine_analysis::ground::BedResult, sign: f64| {
+        let mut found: Option<(NodeId, f64)> = None;
+        for (node, pressure) in &bed.pressures {
+            if found.is_none_or(|(_, best)| sign * pressure > sign * best) {
+                found = Some((*node, *pressure));
+            }
+        }
+        found.map(|(node, pressure)| json!({"node": node.0, "pressure": pressure}))
+    };
+    beds.iter()
+        .map(|bed| {
+            let nodes = bed.pressures.iter();
+            let nodes = nodes.map(|(node, p)| json!({"node": node.0, "pressure": p}));
+            json!({"id": bed.id, "force": bed.force, "max": extreme(bed, 1.0),
+                "min": extreme(bed, -1.0), "pressures": nodes.collect::<Vec<_>>()})
+        })
+        .collect()
+}

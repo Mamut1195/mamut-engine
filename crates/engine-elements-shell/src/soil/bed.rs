@@ -92,6 +92,20 @@ pub struct SoilReaction {
     pub contact_area: Real,
 }
 
+/// Pressure at a node of an element times the area that goes with the node, as factors of the
+/// displacements of the element. The sum over the elements around a node, divided by the sum
+/// of their areas, is the pressure there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PressureRow {
+    /// Of the springs alone, `k w`.
+    pub springs: Vec<Real>,
+    /// Of the whole ground, `k w − G ∇²w`. At the border of the slab it also has the force
+    /// along the line that the shear stiffness puts there, which is not a pressure.
+    pub ground: Vec<Real>,
+    /// Area that goes with the node, m².
+    pub area: Real,
+}
+
 /// Elastic ground under a [`Shell`](crate::Shell) or a [`Triangle`](crate::Triangle), with
 /// the same nodes in the same order.
 ///
@@ -363,6 +377,45 @@ impl SoilBed {
             nodal_areas: shares[..nodes].to_vec(),
             contact_area,
         })
+    }
+
+    /// Pressure at each node of the element, positive in compression, for ground that pushes
+    /// and pulls at each point.
+    ///
+    /// # Errors
+    /// `ENG-E-0013` for ground without tension or that presses evenly; otherwise as
+    /// `Element::respond`.
+    pub fn pressure_rows(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<PressureRow>> {
+        if (self.soil.contact, self.soil.spread) != (Contact::Bonded, Spread::Pointwise) {
+            return Err(engine_core::EngineError::new(
+                "ENG-E-0013",
+                "Soil: only ground that pushes and pulls at each point has constant factors.",
+            ));
+        }
+        let size = 6 * self.soil.normal.len();
+        let shape = self.shape(ctx)?;
+        let stiffness = self.matrix(&shape, &vec![0.0; size])?;
+        let (_, _, areas) = self.totals(&shape.whole());
+        let normal = match &shape {
+            Shape::Quad(g) => g.axes[2],
+            Shape::Triangle(p) => p.axes[2],
+        };
+        let nodes = self.soil.normal.iter().zip(areas).enumerate();
+        let rows = nodes.map(|(node, (modulus, area))| {
+            let mut row = [0.0; 24];
+            row[6 * node + 2] = self.sign() * modulus * area;
+            let force = |j: usize| -> Real {
+                let along =
+                    (0..3).map(|i| normal[i] * stiffness.values()[size * (6 * node + i) + j]);
+                self.sign() * along.sum::<Real>()
+            };
+            PressureRow {
+                springs: shape.global(&row),
+                ground: (0..size).map(force).collect(),
+                area,
+            }
+        });
+        Ok(rows.collect())
     }
 
     /// `[∫w² dA, ∫|∇w|² dA]` of the settlement under the element, m⁴ and m²; with those of

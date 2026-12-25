@@ -33,6 +33,9 @@ pub(crate) fn responses(case: &mut CaseResults, mut visit: impl FnMut(&mut Real)
     for strip in &mut case.strips {
         strip.visit(&mut visit);
     }
+    for bed in &mut case.beds {
+        bed.visit(&mut visit);
+    }
 }
 
 /// Recovers every pattern, given as free displacements and global force. Returns a case with

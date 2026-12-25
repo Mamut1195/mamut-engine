@@ -280,6 +280,7 @@ pub struct Structure {
     diaphragms: Vec<Value>,
     springs: Vec<Value>,
     shells: Vec<Value>,
+    shell_beds: Vec<Value>,
     stories: Vec<Value>,
     groups: Vec<Value>,
     strips: Vec<Value>,
@@ -307,6 +308,27 @@ pub struct Strip {
     pub orientation: Option<[f64; 3]>,
     /// Where to cut, x/L in increasing order. Empty: at both ends and at every line of nodes.
     pub positions: Vec<f64>,
+}
+
+/// Elastic ground under walls and slabs, for [`Structure::shell_bed`]. Moduli are pressures per
+/// displacement.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShellBed {
+    /// Walls and slabs that rest on it.
+    pub shells: Vec<u32>,
+    /// Modulus of subgrade reaction.
+    pub modulus: f64,
+    /// Nodes with another modulus.
+    pub node_moduli: Vec<(u32, f64)>,
+    /// Shear stress over the sliding on the ground; zero without friction.
+    pub friction: f64,
+    /// Second parameter of Pasternak and Vlasov, a force per length; zero without it.
+    pub shear_stiffness: f64,
+    /// Whether the ground goes on outside the border of the shells and helps there. Needed
+    /// with `shear_stiffness`.
+    pub beyond: Option<bool>,
+    /// Global direction from the shells to the ground; by default −Z.
+    pub toward: Option<[f64; 3]>,
 }
 
 /// Options of the member just added. The defaults are none of them.
@@ -399,6 +421,7 @@ impl Structure {
             diaphragms: vec![],
             springs: vec![],
             shells: vec![],
+            shell_beds: vec![],
             stories: vec![],
             groups: vec![],
             strips: vec![],
@@ -606,6 +629,35 @@ impl Structure {
             shell["axis"] = json!(axis);
         }
         self.shells.push(shell);
+        self
+    }
+
+    /// Rests walls and slabs on elastic ground, which pushes and pulls.
+    /// [`CaseResults::ground`] has its pressures.
+    ///
+    /// [`CaseResults::ground`]: crate::CaseResults::ground
+    pub fn shell_bed(&mut self, id: &str, bed: &ShellBed) -> &mut Self {
+        let modulus = |k: f64| si(self.units, [k], Dimension::UNIT_WEIGHT)[0];
+        let [shear] = si(
+            self.units,
+            [bed.shear_stiffness],
+            Dimension::FORCE_PER_LENGTH,
+        );
+        let mut value = json!({"id": id, "shells": bed.shells, "modulus": modulus(bed.modulus),
+            "friction": modulus(bed.friction), "shear_stiffness": shear});
+        if !bed.node_moduli.is_empty() {
+            let nodes = bed.node_moduli.iter();
+            value["node_moduli"] = nodes
+                .map(|(node, k)| json!({"node": node, "modulus": modulus(*k)}))
+                .collect();
+        }
+        if let Some(beyond) = bed.beyond {
+            value["beyond"] = json!(beyond);
+        }
+        if let Some(toward) = bed.toward {
+            value["toward"] = json!(toward);
+        }
+        self.shell_beds.push(value);
         self
     }
 
@@ -1056,6 +1108,7 @@ impl Structure {
             ("diaphragms", &self.diaphragms),
             ("springs", &self.springs),
             ("shells", &self.shells),
+            ("shell_beds", &self.shell_beds),
             ("stories", &self.stories),
             ("groups", &self.groups),
             ("strips", &self.strips),

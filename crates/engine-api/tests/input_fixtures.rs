@@ -51,7 +51,9 @@ fn valid_fixtures_validate_and_run() {
         // #85: supports are published as zero prescribed displacements. The combination
         // is solved, but ENG-API-001 retains this warning and exit code 1.
         // pDeltaCombinations solves each one, without adding results.
-        if combined && input["analyses"][0]["method"] == "linearStatic" {
+        // A raft on the ground may have no supports.
+        let supported = !input["model"]["supports"].as_array().unwrap().is_empty();
+        if combined && supported && input["analyses"][0]["method"] == "linearStatic" {
             expected.push("API-W-COMBINED-PRESCRIBED");
         }
         let (status, exit_code) = if expected.is_empty() {

@@ -428,6 +428,7 @@ fn execute(
     let cuts = Cuts {
         stories: crate::stories::build(&execution)?,
         strips: crate::strips::build(&execution)?,
+        beds: crate::shell_beds::readings(&execution, &shells)?,
     };
     let contributions = assemble_elements(&divided, &members, &shells)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
@@ -860,6 +861,9 @@ fn case_json(case: &CaseResults) -> Value {
     );
     if !case.surfaces.is_empty() {
         object["shells"] = crate::shells::results(&case.surfaces);
+    }
+    if !case.beds.is_empty() {
+        object["ground"] = crate::shell_beds::results(&case.beds);
     }
     add_cuts(&mut object, &case.stories, &case.strips);
     object

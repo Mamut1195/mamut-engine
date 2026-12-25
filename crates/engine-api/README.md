@@ -333,6 +333,10 @@ y `model.groups`, `[{id, members, shells}]`, la parte de un muro o de unos pórt
 del espectro también lo traen. El modal y el pandeo solo dan la raíz.
 Véase `provenance/ENG-ANL-011.md`. Con `along`, un grupo da sus fuerzas en ejes propios.
 
+`model.shell_beds`, `[{id, shells, modulus, node_moduli, friction, shear_stiffness, beyond, toward}]`,
+apoya láminas en suelo elástico. `ground` de cada caso trae la presión en cada nudo, la mayor y la
+menor, y la fuerza del suelo. Ver [guía](../../docs/METHODS_GUIDE.md).
+
 `model.strips`, `[{id, members, shells, from, to, orientation, positions}]`, lee barras y láminas
 como una sola barra: vigas de acople, muros o franjas de losa. `strips` de cada caso trae sus
 fuerzas en ejes locales. Véase `provenance/ENG-ANL-014.md`.

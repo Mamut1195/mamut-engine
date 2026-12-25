@@ -720,6 +720,29 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual([len(case.shell(i).points) for i in (1, 2, 3)], [5, 4, 4])
         self.assertAlmostEqual(sum(n.reactions[2] for n in case.nodes), 10e3, 5)
 
+    def test_slab_on_ground(self):
+        """Una carga igual asienta igual; en kN-m, y el ejemplo de losa con cuatro columnas."""
+        s = engine.Structure(units="kN-m")
+        s.material("c", E=30e6, G=12.5e6)
+        for i, (x, y) in enumerate([(0, 0), (2, 0), (2, 1), (0, 1)], 1):
+            s.node(i, (x, y, 0))
+        s.shell(1, (1, 2, 3, 4), 0.4, "c")
+        s.shell_bed("raft", [1], 30e3, friction=5e3)
+        s.surface_load("live", 1, (0, 0, -20))
+        ground = s.static_linear().case("live").ground("raft")
+        self.assertEqual(set(ground.pressures), {1, 2, 3, 4})
+        for pressure in (*ground.pressures.values(), ground.max[1], ground.min[1]):
+            self.assertAlmostEqual(pressure, 20, 6)
+        self.assertAlmostEqual(ground.force[2], 40, 6)
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "shell-raft.json").read_text()))
+        dead, wind = (found.case(name).ground("raft") for name in ("dead", "wind"))
+        both = found.combination("1.2D+1.6W").ground("raft")
+        for node, pressure in both.pressures.items():
+            self.assertAlmostEqual(pressure,
+                                   1.2 * dead.pressures[node] + 1.6 * wind.pressures[node], 5)
+        self.assertLess(dead.min[1], dead.max[1])
+
     def test_slabs(self):
         """Losa sobre cuatro columnas, con barras elegidas, y su voladizo, sin secciones."""
         from mamut_engine import slabs

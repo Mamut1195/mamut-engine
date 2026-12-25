@@ -115,6 +115,37 @@ class InputShell(InputShellRequired, total=False):
     # to the middle of side 2-3, or along side 1-2 of a triangle.
     axis: InputVector3
 
+class InputShell_bedRequired(TypedDict):
+    id: str
+    shells: list[InputId]
+    # Modulus of subgrade reaction, positive: pressure over settlement, N/m³.
+    modulus: float
+
+class InputShell_bed(InputShell_bedRequired, total=False):
+    """Elastic ground under walls and slabs, consistent with their shapes: springs along the normal,
+    with friction and the shear stiffness of the ground if given. It pushes and pulls, so the
+    response is linear; a negative pressure in the results is ground that would have to pull. Each
+    shell rests on one bed at most."""
+    # Nodes with another modulus, which varies between nodes with the shapes of the shell: stiffer
+    # borders, or zones of the ground.
+    node_moduli: list[InputNode_modulus]
+    # Shear stress over the sliding of the face on the ground, equal in every direction, N/m³. It
+    # acts at half the thickness from the nodes. Without it, supports or walls must hold the slab in
+    # its plane.
+    friction: float
+    # Second parameter G of Pasternak and Vlasov, N/m: the ground presses with k w - G lap(w).
+    shear_stiffness: float
+    # Required with shear_stiffness. Whether the ground goes on outside the border of the shells and
+    # helps there, openings included. It needs free ground for a few times sqrt(G/k).
+    beyond: bool
+    # Global direction from the shells to the ground. By default [0, 0, -1], below.
+    toward: InputVector3
+
+class InputNode_modulus(TypedDict):
+    node: InputId
+    # N/m³; 0 is a hole in the ground.
+    modulus: float
+
 class InputUniform_temperatureRequired(TypedDict):
     member: InputId
     # Linear expansion coefficient, 1/K.
@@ -418,6 +449,7 @@ class InputModel(InputModelRequired, total=False):
     diaphragms: list[InputDiaphragm]
     springs: list[InputSpring]
     shells: list[InputShell]
+    shell_beds: list[InputShell_bed]
     stories: list[InputStory]
     groups: list[InputGroup]
     strips: list[InputStrip]
@@ -4878,6 +4910,25 @@ class ResultShell(TypedDict):
     id: ResultId
     points: list[ResultShellPoint]
 
+class ResultGround(TypedDict):
+    """Ground of a bed of model.shell_beds. In the extremes of a spectrum or of a time history, each
+    value is the extreme of its own."""
+    id: str
+    # Force of the ground on the shells, global axes, N, with friction and the ground beyond the
+    # border.
+    force: list[float]
+    max: ResultGround_pressure
+    # Negative where the ground would have to pull.
+    min: ResultGround_pressure
+    # At each node, in ascending order.
+    pressures: list[ResultGround_pressure]
+
+class ResultGround_pressure(TypedDict):
+    node: ResultId
+    # Pa, positive where the ground pushes. With shear stiffness it is k w - G lap(w) inside and k w
+    # at the nodes of the border, where the ground also has a force along the line, only in force.
+    pressure: float
+
 class ResultCombination(TypedDict):
     id: str
     results: ResultCase
@@ -4926,6 +4977,8 @@ class ResultCase(ResultCaseRequired, total=False):
     shells: list[ResultShell]
     stories: list[ResultStory]
     strips: list[ResultStrip]
+    # Only with model.shell_beds, in its order.
+    ground: list[ResultGround]
 
 class ResultEntity(TypedDict):
     kind: Literal['node', 'member', 'dof', 'case', 'law']
@@ -4990,6 +5043,8 @@ class ResultEnvelope(ResultEnvelopeRequired, total=False):
     shells: list[ResultShell]
     stories: list[ResultStory]
     strips: list[ResultStrip]
+    # Only with model.shell_beds, in its order.
+    ground: list[ResultGround]
 
 class ResultCaseFactor(TypedDict):
     case: str

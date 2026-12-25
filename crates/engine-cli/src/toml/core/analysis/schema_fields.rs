@@ -2813,3 +2813,19 @@ pub(super) const FOOTFALL_OPTIONS: &[Field] = &[
     need("history_nodes", Integers),
     may("mass_source", Table(MASSSOURCE)),
 ];
+
+const NODE_MODULUS: &[Field] = &[
+    need("node", Integer),
+    need("modulus", Number),
+];
+
+pub(super) const SHELL_BED: &[Field] = &[
+    need("id", Text),
+    need("shells", Integers),
+    need("modulus", Number),
+    may("node_moduli", Tables(NODE_MODULUS)),
+    may("friction", Number),
+    may("shear_stiffness", Number),
+    may("beyond", Flag),
+    may("toward", Numbers),
+];

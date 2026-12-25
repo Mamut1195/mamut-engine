@@ -14,6 +14,7 @@
 //! on the member, stations on the positive face `[N,Vy,Vz,T,My,Mz]`.
 
 use crate::cuts::{CutResults, Cuts};
+use crate::ground::BedResult;
 use crate::pdelta::PDeltaTotal;
 use crate::stories::StoryResult;
 use crate::strips::StripResult;
@@ -203,6 +204,8 @@ pub struct CaseResults {
     pub stories: Vec<StoryResult>,
     /// Resultants by strip, in the order of [`crate::strips::Strips`].
     pub strips: Vec<StripResult>,
+    /// Ground under slabs, in the order of [`Cuts::beds`].
+    pub beds: Vec<BedResult>,
 }
 
 /// Nodal projection of a query; `None` means an excluded field.
@@ -636,6 +639,7 @@ impl Recovered<'_> {
             surfaces: recovered_surfaces.into_values().collect(),
             stories: cuts.1.stories,
             strips: cuts.1.strips,
+            beds: cuts.1.beds,
         })
     }
 }

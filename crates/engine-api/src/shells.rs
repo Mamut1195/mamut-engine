@@ -5,7 +5,7 @@ use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, GeometricProducer};
 use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
 use engine_core::{Dim, Dof, EResult, EngineError, EntityRef, MemberId, NodeId};
-use engine_elements_shell::{Shell, Slab, Triangle};
+use engine_elements_shell::{Founded, Shell, Slab, Triangle};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,13 +53,21 @@ pub(crate) struct Built {
     id: MemberId,
     nodes: Vec<NodeId>,
     coords: Vec<[f64; 3]>,
-    element: Slab,
+    element: Founded,
     /// Per case, without scaling.
     loads: Vec<Vec<MemberLoad>>,
 }
 
 impl Built {
-    fn with_ctx<T>(&self, run: impl FnOnce(&ElementCtx<'_>) -> EResult<T>) -> EResult<T> {
+    pub fn id(&self) -> MemberId {
+        self.id
+    }
+
+    pub fn element(&self) -> &Founded {
+        &self.element
+    }
+
+    pub fn with_ctx<T>(&self, run: impl FnOnce(&ElementCtx<'_>) -> EResult<T>) -> EResult<T> {
         run(&ElementCtx {
             dim: Dim::D3,
             coords: &self.coords,
@@ -104,7 +112,7 @@ fn sorted([a, b]: [u32; 2]) -> [u32; 2] {
 }
 
 pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
-    if e.shells.is_empty() {
+    if e.shells.is_empty() && e.shell_beds.is_empty() {
         return Ok(vec![]);
     }
     let nodes: BTreeMap<_, _> = e.model.nodes.iter().map(|n| (n.id.0, n)).collect();
@@ -112,6 +120,7 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
     let mut loads: BTreeMap<u32, Vec<Vec<MemberLoad>>> = BTreeMap::new();
     let cases = e.surface_loads.len();
     let sides = QuadSides::new(&e.shells);
+    let mut grounds = crate::shell_beds::grounds(e)?;
     let mut add = |shell, case: usize, load| {
         loads.entry(shell).or_insert_with(|| vec![vec![]; cases])[case].push(load);
     };
@@ -186,6 +195,10 @@ pub(crate) fn build(e: &Execution) -> EResult<Vec<Built>> {
                         ))
                     }
                 };
+                let mut element = Founded::new(element);
+                if let Some(ground) = grounds.remove(&s.id) {
+                    element = ground.under(element, s.nodes.len());
+                }
                 for (loads, acceleration) in loads.iter_mut().zip(&e.self_weight) {
                     if let Some(acceleration) = *acceleration {
                         loads.push(element.self_weight(acceleration)?);
@@ -212,7 +225,7 @@ pub(crate) fn axes(e: &Execution) -> EResult<Vec<[[f64; 3]; 3]>> {
 }
 
 pub(crate) fn validate(e: &Execution, ids: &mut BTreeSet<u32>) -> EResult<()> {
-    if e.shells.is_empty() {
+    if e.shells.is_empty() && e.shell_beds.is_empty() {
         return Ok(());
     }
     let method = e.methods.first().copied().unwrap_or("");
@@ -299,7 +312,7 @@ pub(crate) fn geometric_producers(
         .map(|(s, contribution)| {
             s.with_ctx(|ctx| {
                 let location = contribution.location.clone();
-                geometric_producer(Arc::new(s.element), ctx, location, vec![], vec![])
+                geometric_producer(Arc::new(s.element.clone()), ctx, location, vec![], vec![])
             })
         })
         .collect()

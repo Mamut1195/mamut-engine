@@ -252,6 +252,9 @@ pub struct CaseResults {
     /// Forces of the strips.
     #[serde(default)]
     pub strips: Vec<StripResults>,
+    /// Ground under walls and slabs, one per bed.
+    #[serde(default)]
+    pub ground: Vec<GroundResults>,
 }
 
 /// Story of the model. The centers do not depend on the case.
@@ -297,6 +300,31 @@ pub struct StripResults {
     pub id: String,
     /// A cut inside the strip has two: before and after the loads and supports at its nodes.
     pub stations: Vec<Station>,
+}
+
+/// Ground of a bed of the model under its walls and slabs.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GroundResults {
+    /// Bed identifier.
+    pub id: String,
+    /// Force of the ground on the shells, global axes, with friction and the ground beyond
+    /// their border.
+    pub force: [f64; 3],
+    /// The greatest pressure.
+    pub max: GroundPressure,
+    /// The least one; negative where the ground would have to pull.
+    pub min: GroundPressure,
+    /// At each node.
+    pub pressures: Vec<GroundPressure>,
+}
+
+/// Pressure of the ground at a node, positive where it pushes.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct GroundPressure {
+    /// The node.
+    pub node: u32,
+    /// Force per area.
+    pub pressure: f64,
 }
 
 /// Response of a story: what the part above applies on the part below at both levels, in
@@ -3307,6 +3335,9 @@ pub struct Envelope {
     /// Forces of the strips.
     #[serde(default)]
     pub strips: Vec<StripResults>,
+    /// Ground under walls and slabs, one per bed.
+    #[serde(default)]
+    pub ground: Vec<GroundResults>,
 }
 
 impl Envelope {
@@ -3329,6 +3360,10 @@ impl Envelope {
     /// Finds a strip.
     pub fn strip(&self, id: &str) -> Option<&StripResults> {
         self.strips.iter().find(|s| s.id == id)
+    }
+    /// Finds the ground of a bed.
+    pub fn ground(&self, id: &str) -> Option<&GroundResults> {
+        self.ground.iter().find(|g| g.id == id)
     }
 }
 
@@ -3496,6 +3531,10 @@ impl CaseResults {
     /// Finds a strip.
     pub fn strip(&self, id: &str) -> Option<&StripResults> {
         self.strips.iter().find(|s| s.id == id)
+    }
+    /// Finds the ground of a bed.
+    pub fn ground(&self, id: &str) -> Option<&GroundResults> {
+        self.ground.iter().find(|g| g.id == id)
     }
 }
 
@@ -4246,6 +4285,18 @@ impl Scale {
         }
     }
 
+    fn ground(&self, beds: &mut [GroundResults]) {
+        for bed in beds {
+            let ends = [&mut bed.max, &mut bed.min];
+            for point in ends.into_iter().chain(&mut bed.pressures) {
+                point.pressure = self.stress.from_si(point.pressure);
+            }
+            for force in &mut bed.force {
+                *force = self.force.from_si(*force);
+            }
+        }
+    }
+
     fn stories(&self, stories: &mut [StoryResults]) {
         for story in stories {
             let groups = story
@@ -4340,6 +4391,7 @@ impl Results {
             scale.nodes(&mut case.nodes);
             scale.members(&mut case.members, &self.identities);
             scale.shells(&mut case.shells);
+            scale.ground(&mut case.ground);
             scale.stories(&mut case.stories);
             case.strips
                 .iter_mut()
@@ -4591,6 +4643,7 @@ impl Results {
             scale.nodes(&mut envelope.nodes);
             scale.members(&mut envelope.members, &self.identities);
             scale.shells(&mut envelope.shells);
+            scale.ground(&mut envelope.ground);
             scale.stories(&mut envelope.stories);
             let strips = envelope.strips.iter_mut();
             strips.for_each(|s| scale.stations(&mut s.stations));

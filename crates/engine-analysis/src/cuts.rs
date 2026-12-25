@@ -4,6 +4,7 @@
 //! of cut chooses its elements and presents their forces is in [`crate::stories`] and
 //! [`crate::strips`]; here is only the mechanics that they share.
 
+use crate::ground::{Bed, BedResult};
 use crate::stories::{Stories, StoryResult};
 use crate::strips::{StripResult, Strips};
 use engine_core::{Dof, EResult, MemberId, NodeId, Real};
@@ -15,6 +16,8 @@ pub struct Cuts {
     pub stories: Stories,
     /// Along any direction.
     pub strips: Strips,
+    /// Ground under slabs. It is read from the displacements, not from the elements.
+    pub beds: Vec<Bed>,
 }
 
 /// What the cuts read in one case.
@@ -24,12 +27,19 @@ pub struct CutResults {
     pub stories: Vec<StoryResult>,
     /// In the order of [`Strips`].
     pub strips: Vec<StripResult>,
+    /// In the order of [`Cuts::beds`].
+    pub beds: Vec<BedResult>,
 }
 
 impl Cuts {
-    /// Results with the drifts and no forces yet, from `[Ux, Uy, Uz, …]` of each node.
+    /// Results with the drifts and the ground, and no forces yet, from `[Ux, Uy, Uz, …]` of each node.
     pub fn start(&self, displacement: impl Fn(NodeId) -> Option<[Real; 6]>) -> EResult<CutResults> {
         Ok(CutResults {
+            beds: self
+                .beds
+                .iter()
+                .map(|bed| bed.read(&displacement))
+                .collect::<EResult<_>>()?,
             stories: self.stories.drifts(displacement)?,
             strips: self.strips.start(),
         })

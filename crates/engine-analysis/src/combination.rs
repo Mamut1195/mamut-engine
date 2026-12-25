@@ -28,6 +28,7 @@
 //! the first station (smallest x/L). Cases and combinations have distinct
 //! identities even with the same name. An envelope is not an equilibrium case.
 
+use crate::ground::BedResult;
 use crate::results::{
     station_extremes, CaseResults, Extreme, Field, MemberResult, NodeResult, SurfaceResult,
 };
@@ -252,6 +253,7 @@ pub fn combine_with_check(
         surfaces: first.surfaces.values().map(|s| (*s).clone()).collect(),
         stories: first.stories.to_vec(),
         strips: first.strips.to_vec(),
+        beds: first.beds.to_vec(),
     };
     for n in &mut output.nodes {
         n.displacements.fill(0.0);
@@ -272,6 +274,9 @@ pub fn combine_with_check(
     }
     for strip in &mut output.strips {
         strip.visit(&mut |value| *value = 0.0);
+    }
+    for bed in &mut output.beds {
+        bed.visit(&mut |value| *value = 0.0);
     }
     for (factor, input) in &terms {
         check()?;
@@ -304,6 +309,13 @@ pub fn combine_with_check(
             for (s, source) in s.stations.iter_mut().zip(&source.stations) {
                 add(&mut s.forces_local, &source.forces_local, *factor)?;
             }
+        }
+        for (s, source) in output.beds.iter_mut().zip(input.beds) {
+            check()?;
+            for ((_, sum), (_, value)) in s.pressures.iter_mut().zip(&source.pressures) {
+                add(std::slice::from_mut(sum), &[*value], *factor)?;
+            }
+            add(&mut s.force, &source.force, *factor)?;
         }
     }
     for m in &mut output.members {
@@ -439,6 +451,7 @@ struct Layout<'a> {
     surfaces: BTreeMap<MemberId, &'a SurfaceResult>,
     stories: &'a [StoryResult],
     strips: &'a [StripResult],
+    beds: &'a [BedResult],
 }
 
 fn values(story: &StoryResult) -> Vec<Real> {
@@ -527,6 +540,7 @@ fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
         surfaces,
         stories: &results.stories,
         strips: &results.strips,
+        beds: &results.beds,
     })
 }
 
@@ -545,6 +559,9 @@ fn compatible(a: &Layout<'_>, b: &Layout<'_>) -> EResult<()> {
     if a.strips.len() != b.strips.len() || !a.strips.iter().zip(b.strips).all(|(a, b)| a.matches(b))
     {
         return Err(invalid("Incompatible strips."));
+    }
+    if a.beds.len() != b.beds.len() || !a.beds.iter().zip(b.beds).all(|(a, b)| a.matches(b)) {
+        return Err(invalid("Incompatible ground."));
     }
     for (a, b) in a.members.values().zip(b.members.values()) {
         if a.end_forces_local.len() != b.end_forces_local.len()

@@ -54,7 +54,7 @@ for (const required of [
   'slopes', 'liquefaction', 'sheet-walls', 'site-response',
   'piles',
   'time-forces', 'harmonic', 'random-vibration', 'moving-loads', 'footfall',
-  'shell-triangles',
+  'shell-triangles', 'shell-raft',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

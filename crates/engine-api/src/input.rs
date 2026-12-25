@@ -175,6 +175,8 @@ struct Model {
     #[serde(default)]
     shells: Vec<Object<crate::shells::Input>>,
     #[serde(default)]
+    shell_beds: Vec<Object<crate::shell_beds::Bed>>,
+    #[serde(default)]
     stories: Vec<Object<crate::stories::Story>>,
     #[serde(default)]
     groups: Vec<Object<crate::stories::Group>>,
@@ -407,6 +409,7 @@ pub(crate) struct Execution {
     pub elements: Vec<crate::extensions::Beam>,
     pub springs: Vec<crate::extensions::Spring>,
     pub shells: Vec<crate::shells::Input>,
+    pub shell_beds: Vec<crate::shell_beds::Bed>,
     pub stories: crate::stories::Input,
     pub strips: Vec<crate::strips::Strip>,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
@@ -446,7 +449,8 @@ impl Execution {
             && self.prescribed.is_empty()
             && self.diaphragms.is_empty()
             && self.springs.is_empty()
-            && self.shells.is_empty())
+            && self.shells.is_empty()
+            && self.shell_beds.is_empty())
     }
 
     /// Error of a method that needs no structure when there is one.
@@ -602,6 +606,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         .collect();
     let springs = source.springs.into_iter().map(|Object(s)| s).collect();
     let shells: Vec<_> = source.shells.into_iter().map(|Object(s)| s).collect();
+    let shell_beds = source.shell_beds.into_iter().map(|Object(b)| b).collect();
     let stories = crate::stories::Input::new(source.stories, source.groups);
     let strips = source.strips.into_iter().map(|Object(s)| s).collect();
     let surface_loads: Vec<Vec<_>> = input
@@ -768,6 +773,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         elements,
         springs,
         shells,
+        shell_beds,
         stories,
         strips,
         surface_loads,
