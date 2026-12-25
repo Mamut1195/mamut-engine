@@ -1284,7 +1284,7 @@ more than the ground does. `unstable` names the cases that something in the grou
 [Example](../crates/engine-api/fixtures/input/valid/retaining-walls.json). Derivation and limits:
 [ENG-GEO-016](../provenance/ENG-GEO-016.md) and [ENG-GEO-014](../provenance/ENG-GEO-014.md).
 
-### Steel connections and base plates
+### 7.6.2. Steel connections and base plates
 
 `connections` checks pieces of steel connections, without a structure: the model, cases, and
 combinations must be empty. Each type of piece has its own list, each piece its own `actions`, and an
@@ -1355,7 +1355,7 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 [Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).
 
-### Nets of cables and bars
+### 7.6.3. Nets of cables and bars
 
 `cableNetwork` solves nets of cables and bars in space, with large displacements and small strains,
 without a structure: each net has its own `nodes` and `members`. In TOML:
@@ -1436,7 +1436,7 @@ between its nodes: put it in `compression_resistance`.
 [Example](../crates/engine-api/fixtures/input/valid/cable-network.json). Derivation and limits:
 [ENG-ELM-013](../provenance/ENG-ELM-013.md).
 
-### Power lines
+### 7.6.4. Power lines
 
 `powerLines` hangs conductors over towers and finds their tension and sag in each state of weather. In
 TOML:
@@ -1486,7 +1486,7 @@ includes the drag and acts across each span; `permanent_strain` is the creep sin
 [Example](../crates/engine-api/fixtures/input/valid/power-lines.json). Derivation and limits:
 [ENG-ELM-013](../provenance/ENG-ELM-013.md).
 
-### Tanks and pools
+### 7.6.5. Tanks and pools
 
 `tanks` needs no structure: the model, cases, and combinations must be empty. It takes five lists,
 at least one of `walls`, `cells`, `flotation`, and `liquids`, and `elevated`. In TOML:
@@ -1542,7 +1542,7 @@ the moment at the base of the support.
 [Example](../crates/engine-api/fixtures/input/valid/tanks.json). Derivation and limits:
 [ENG-HYD-001](../provenance/ENG-HYD-001.md).
 
-### Silos
+### 7.6.6. Silos
 
 `silos` gives the pressures of a bulk solid on a bin, by Janssen, and on its hopper, by Walker. It
 needs no structure.
@@ -1575,7 +1575,7 @@ a code.
 [Example](../crates/engine-api/fixtures/input/valid/silos.json). Derivation and limits:
 [ENG-HYD-001](../provenance/ENG-HYD-001.md).
 
-### Gravity dams
+### 7.6.7. Gravity dams
 
 `gravityDams` compares sections of concrete gravity dams, per metre and without a structure, with
 the limits of each combination, and says which one governs.
@@ -1623,7 +1623,7 @@ earthquake, factor the weight and the water.
 [Example](../crates/engine-api/fixtures/input/valid/gravity-dams.json). Derivation and limits:
 [ENG-HYD-001](../provenance/ENG-HYD-001.md).
 
-### Masonry walls and buildings
+### 7.6.8. Masonry walls and buildings
 
 `masonry` checks masonry without a structure: the model, cases, and combinations must be empty. It
 takes one or more of these lists, each independent of the others:
@@ -1728,7 +1728,7 @@ height, and `bending` for one held there.
 [Example](../crates/engine-api/fixtures/input/valid/masonry.json). Derivation, tests, and limits:
 [ENG-MPO-001](../provenance/ENG-MPO-001.md).
 
-### Steel members
+### 7.6.9. Steel members
 
 `steelMembers` takes steel profiles and members with their forces, without a structure: the model,
 cases, and combinations must be empty. With `profiles` alone it gives their properties. In TOML,
@@ -1833,7 +1833,7 @@ Examples: [members alone](../crates/engine-api/fixtures/input/valid/steel-member
 [in a structure](../crates/engine-api/fixtures/input/valid/steel-design.json). Derivation and limits:
 [ENG-STL-001](../provenance/ENG-STL-001.md).
 
-### Slopes, liquefaction, embedded walls, and site response
+### 7.6.10. Slopes, liquefaction, embedded walls, and site response
 
 Four methods of the ground without a structure: the model, cases, and combinations must be empty.
 Everything is in SI, per metre where it applies, and nothing is factored. Each one takes several
@@ -1898,7 +1898,7 @@ Examples: [slopes](../crates/engine-api/fixtures/input/valid/slopes.json),
 [site response](../crates/engine-api/fixtures/input/valid/site-response.json). Derivation, checks,
 and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md).
 
-### Piles and pile caps
+### 7.6.11. Piles and pile caps
 
 `piles` takes single piles and groups under a rigid cap, without a structure: the model, cases, and
 combinations must be empty. It has four lists: `soils`, `piles`, `groups`, and `group_loads`. In
@@ -1985,7 +1985,7 @@ as that of a positive lateral force above its head.
 [Example](../crates/engine-api/fixtures/input/valid/piles.json). Derivation, sources, and limits:
 [ENG-GEO-017](../provenance/ENG-GEO-017.md).
 
-### Vibration, wind, moving loads, and steps
+### 7.6.12. Vibration, wind, moving loads, and steps
 
 Five methods make a linear structure vibrate. All are `Experimental`: they need
 `allow_experimental`. The damping is `damping`, one ratio for every mode, `mode_damping`, one per
@@ -2062,7 +2062,7 @@ Examples: [forces in time](../crates/engine-api/fixtures/input/valid/time-forces
 [steps](../crates/engine-api/fixtures/input/valid/footfall.json). Derivation and limits:
 [ENG-ANL-015](../provenance/ENG-ANL-015.md).
 
-### Mat foundations and slabs on the ground
+### 7.6.13. Mat foundations and slabs on the ground
 
 `model.shell_beds` rests walls and slabs on elastic ground in every analysis that takes shells. It is
 data of the model, not a method:
@@ -2109,7 +2109,7 @@ with one node of its twenty:
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 [raft with four columns](../crates/engine-api/fixtures/input/valid/shell-raft.json).
 
-### Shells of layers, with ribs, or of known stiffness
+### 7.6.14. Shells of layers, with ribs, or of known stiffness
 
 A shell takes `section` instead of `thickness` and `law`. It serves for cross-laminated timber, ribbed and
 waffle slabs, composite decks, and orthotropic plates, in every analysis that takes shells:

@@ -87,7 +87,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 25] = [
+const ROOT_KEYS: [&str; 26] = [
     "format",
     "units",
     "defaults",
