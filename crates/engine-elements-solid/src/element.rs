@@ -145,13 +145,16 @@ impl SolidElement {
         self.points.iter().map(|p| p.volume).sum()
     }
     /// Forces at the nodes if no two terms of [`Response::internal_force`] cancelled: a
-    /// residual much smaller than this is rounding.
+    /// residual much smaller than this is rounding. Plastic strain does not count: in a
+    /// collapse it grows without end, and its rounding would pass for equilibrium.
     pub(crate) fn uncancelled(&self, points: &[PointState]) -> Vec<Real> {
         let largest = |v: &Voigt| v.iter().fold(0.0, |m: Real, x| m.max(x.abs()));
         let modulus = (0..6).fold(0.0, |m: Real, i| m.max(self.law.elastic[i][i]));
         let mut out = vec![0.0; self.n_dofs()];
         for ((columns, p), state) in self.strain.iter().zip(&self.points).zip(points) {
-            let stress = largest(&state.stress).max(modulus * largest(&state.strain));
+            // A shear strain is up to √3 times the accumulated one.
+            let elastic = largest(&state.strain) - 2.0 * state.plastic_strain;
+            let stress = largest(&state.stress).max(modulus * elastic);
             for (o, column) in out.iter_mut().zip(columns) {
                 *o += largest(column) * stress * p.volume;
             }

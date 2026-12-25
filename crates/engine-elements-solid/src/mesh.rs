@@ -104,22 +104,23 @@ impl Mesh {
             .map(|&n| c.nodes[n])
             .collect())
     }
-    /// Faces that belong to one element only, as `(element, face)`: the outline of the
-    /// body, holes included.
-    pub fn boundary_faces(&self) -> Vec<(usize, usize)> {
-        let mut found: BTreeMap<Vec<usize>, (usize, usize, usize)> = BTreeMap::new();
+    /// Every face of the mesh by its nodes, sorted, with the `(element, face)` that have it.
+    pub(crate) fn shared_faces(&self) -> BTreeMap<Vec<usize>, Vec<(usize, usize)>> {
+        let mut found: BTreeMap<Vec<usize>, Vec<(usize, usize)>> = BTreeMap::new();
         for (c, cell) in self.cells.iter().enumerate() {
             for (f, face) in cell.cell.faces().iter().enumerate() {
                 let mut key: Vec<usize> = face.iter().map(|&n| cell.nodes[n]).collect();
                 key.sort_unstable();
-                found.entry(key).or_insert((c, f, 0)).2 += 1;
+                found.entry(key).or_default().push((c, f));
             }
         }
-        let mut faces: Vec<_> = found
-            .into_values()
-            .filter(|f| f.2 == 1)
-            .map(|(c, f, _)| (c, f))
-            .collect();
+        found
+    }
+    /// Faces that belong to one element only, as `(element, face)`: the outline of the
+    /// body, holes included.
+    pub fn boundary_faces(&self) -> Vec<(usize, usize)> {
+        let owners = self.shared_faces().into_values();
+        let mut faces: Vec<_> = owners.filter(|f| f.len() == 1).map(|f| f[0]).collect();
         faces.sort_unstable();
         faces
     }

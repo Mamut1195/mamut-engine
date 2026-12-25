@@ -48,7 +48,8 @@ pub struct Maturity {
 }
 
 impl HeatRelease {
-    fn check(&self) -> EResult<()> {
+    /// ENG-E-0010 for a curve or a maturity that means nothing.
+    pub fn check(&self) -> EResult<()> {
         let flat: Vec<Real> = self.curve.iter().flat_map(|&(t, q)| [t, q]).collect();
         finite(&flat, "Heat curve")?;
         let rises = self
@@ -295,8 +296,8 @@ impl HeatProblem {
     }
 
     /// Advances one step in s. `conditions` gives those of any time in the step; it is called
-    /// for two of them. A step much shorter than `capacity · size² / (6 · conductivity)`,
-    /// with the size of the elements, makes the temperature wave next to a sudden change.
+    /// for two of them. A step shorter than `0.6 · capacity · size² / conductivity`, with the
+    /// size of the elements, makes the temperature wave next to a sudden change.
     pub fn advance(
         &mut self,
         from: &HeatState,

@@ -80,6 +80,16 @@ impl SolidProblem {
         loads: &SolidLoads,
         settings: &ReductionSettings,
     ) -> EResult<StrengthReduction> {
+        self.strength_reduction_with_check(loads, settings, &mut || Ok(()))
+    }
+    /// [`Self::strength_reduction`] that calls `check` before each iteration and stops at its
+    /// error, to cancel a long search.
+    pub fn strength_reduction_with_check(
+        &self,
+        loads: &SolidLoads,
+        settings: &ReductionSettings,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<StrengthReduction> {
         let ReductionSettings {
             first,
             range: [low, high],
@@ -96,7 +106,7 @@ impl SolidProblem {
         let mut trials = Vec::new();
         let mut holds = |factor: Real| -> EResult<Option<SolidState>> {
             let elements = weaken(self.elements(), factor)?;
-            let done = self.advance_with(&elements, &start, loads, &newton)?;
+            let done = self.advance_with(&elements, &start, loads, &newton, check)?;
             trials.push(Trial {
                 factor,
                 reached: done.reached,

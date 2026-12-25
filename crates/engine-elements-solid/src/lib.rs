@@ -5,6 +5,7 @@
 //!   mass, and loads. [`Cell`] lists the shapes and says when each one is right.
 //! - [`SolidLaw`] is the contract of the materials; [`Elastic`] is linear, isotropic or
 //!   orthotropic; [`MohrCoulomb`] and [`DruckerPrager`] yield by friction and cohesion.
+//! - [`Mesh::from_blocks`] divides rectangles and other straight [`Block`]s into elements.
 //! - [`Mesh`] and [`SolidProblem`] assemble a body, find its equilibrium in stages, its
 //!   vibration modes, and smooth stresses with an estimate of their error.
 //! - [`SolidProblem::strength_reduction`] gives the safety factor of a slope or any body held
@@ -44,6 +45,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod blocks;
 mod cell;
 mod dense;
 mod drucker_prager;
@@ -66,6 +68,7 @@ mod strength_reduction;
 mod system;
 mod voigt;
 
+pub use blocks::Block;
 pub use cell::Cell;
 pub use drucker_prager::{Cone, DruckerPrager};
 pub use elastic::{Elastic, Orthotropic};
@@ -77,6 +80,7 @@ pub use load::FaceLoad;
 pub use mesh::{Mesh, MeshCell};
 pub use mohr_coulomb::MohrCoulomb;
 pub use plastic::Strength;
+pub use principal::principal_stresses;
 pub use problem::{
     Advance, NewtonSettings, SolidLoads, SolidModes, SolidProblem, SolidState, Support,
 };

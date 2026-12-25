@@ -14,6 +14,11 @@ pub(crate) struct Principal {
     axes: [[Real; 3]; 3],
 }
 
+/// Principal stresses from the largest to the smallest, tension positive.
+pub fn principal_stresses(stress: &Voigt) -> [Real; 3] {
+    Principal::of(stress).values
+}
+
 /// What a law gives in principal axes.
 pub(crate) struct PrincipalResponse {
     pub stress: [Real; 3],

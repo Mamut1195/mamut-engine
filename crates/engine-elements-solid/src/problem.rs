@@ -356,7 +356,18 @@ impl SolidProblem {
         loads: &SolidLoads,
         settings: &NewtonSettings,
     ) -> EResult<Advance> {
-        self.advance_with(&self.elements, from, loads, settings)
+        self.advance_with_check(from, loads, settings, &mut || Ok(()))
+    }
+    /// [`Self::advance`] that calls `check` before each iteration and stops at its error, to
+    /// cancel a long search.
+    pub fn advance_with_check(
+        &self,
+        from: &SolidState,
+        loads: &SolidLoads,
+        settings: &NewtonSettings,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Advance> {
+        self.advance_with(&self.elements, from, loads, settings, check)
     }
     /// [`Self::advance`] with other elements on the same mesh, of the same elastic stiffness.
     pub(crate) fn advance_with(
@@ -365,6 +376,7 @@ impl SolidProblem {
         from: &SolidState,
         loads: &SolidLoads,
         settings: &NewtonSettings,
+        check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Advance> {
         finite(&[settings.tolerance, settings.smallest_step], "Settings")?;
         let valid = |v: Real| v > 0.0 && v <= 1.0;
@@ -396,7 +408,7 @@ impl SolidProblem {
             };
             let level = from.level.between(&target, t);
             let (found, iterations) =
-                self.equilibrium(elements, &outcome.state, level, settings)?;
+                self.equilibrium(elements, &outcome.state, level, settings, check)?;
             outcome.iterations += iterations;
             match found {
                 Some(state) => {
@@ -421,6 +433,7 @@ impl SolidProblem {
         from: &SolidState,
         level: Level,
         settings: &NewtonSettings,
+        check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<(Option<SolidState>, usize)> {
         let unknowns = &self.unknowns;
         let mut u = from.displacements.clone();
@@ -460,6 +473,7 @@ impl SolidProblem {
         let mut share = 0.0;
         let (mut lowest, mut stalled) = (norm(&residual), 0);
         for iteration in 1..=settings.max_iterations {
+            check()?;
             let guided;
             let matrices = if share > 0.0 {
                 guided = blend(&now.tangents, share, &self.stiffness)?;
