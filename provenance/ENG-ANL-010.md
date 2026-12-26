@@ -64,6 +64,43 @@ Pórtico de 4 pisos y 3 vanos hasta 0,40 m, con una parte por barra: máximo de 
 
 Pórtico de 10 pisos y 5 vanos: la curva termina en 0,155 m, al empezar a aplastarse una columna de la base con 3,8 MN. Aplastada solo resistiría `0,16 · 5,6 + 2 · 1,2e-3 · 420 = 1,9 MN`, así que no puede sostener la gravedad. Es el colapso.
 
-## 5. Límites
+## 5. Hormigón que se ablanda
+
+Donde el hormigón se fisura la tangente es negativa y la corrección no baja la energía. Los elementos que se ablandan dan además su rigidez sin ablandamiento (ENG-MAT-005), con la que cada corrección la baja, pero que cerca del equilibrio solo reduce el error en una proporción fija. Por eso:
+
+1. Se empieza con la tangente. Si una corrección deja más de la mitad del desequilibrio, sigue la rigidez sin ablandamiento.
+2. La tangente vuelve cuando el desequilibrio baja a la décima parte del que dejó al fallar. En un paso que ya empieza con la rigidez sin ablandamiento, cuando baja de 1e-3 de la mayor fuerza. No se mezclan iteraciones anteriores, salvo que haya rótulas: con fisuras distintas empeoran la corrección.
+3. Una fila de fisuras se abre una tras otra sin equilibrio intermedio, y dividir el paso no ayuda. El intento desde el último equilibrio puede usar ocho veces `max_iterations`, y también cada paso de `timeHistory`.
+
+Está en `engine-analysis/src/softening.rs` y lo usan `pushover`, `nonlinearStatic` y la historia no lineal. Los vectores de Ritz siguen con la tangente. Sin elementos que se ablanden nada cambia: 78 de los 79 ejemplos de entrada dan los mismos números, y el otro es `pushover-wall`.
+
+Muro de 3 × 6 m y 1500 kN, empujado en su plano. «Antes» es la versión sin este apartado; las iteraciones son las de toda la curva:
+
+| Elementos | Recorrido y paso, mm | Antes | Ahora |
+| --- | --- | --- | --- |
+| 3 × 6 | 30; 1 | se detiene en 3,3 | llega, 917,9 kN |
+| 3 × 6 | 30; 0,25 | se detiene en 3,8 | llega, 917,8 kN |
+| 6 × 12 | 30; 1 | se detiene en 6,5 | llega, 858,1 kN |
+| 6 × 12 | 30; 0,25 | se detiene en 4,4 | llega, 858,5 kN |
+| 6 × 12 | 12, −12 y 20; 0,4 | se detiene en 5,6 | llega, 733,7 kN |
+
+Edificio de 5 pisos, 255 barras con rótulas y cuatro muros, hasta 0,10 m en pasos de 5 mm:
+
+| Láminas por muro y piso | Antes | Ahora |
+| --- | --- | --- |
+| 2 × 2 | 2034 iteraciones, 52,6 s | 257 iteraciones, 4,3 s; la fuerza final cambia 1,4e-5 |
+| 4 × 4 | se detiene en 5 mm tras 88 s | llega en 30 s, y en 50 s con segundo orden |
+
+`pushover-wall`, con pasos de 1 a 0,02 mm: la versión anterior solo terminaba con el de 1 mm. Ahora terminan todos, la fuerza a 4 mm varía menos de 1e-5, y la reacción leída del último estado es la de la curva.
+
+El mismo muro de 3 × 6 con una masa de 150 t y un seno de 6 m/s² recorre los 400 instantes; antes terminaba en el 58. Ese movimiento lo lleva a su resistencia: pide unas 30 iteraciones por instante, y el cortante máximo cambia hasta un 3 % según el camino de las iteraciones.
+
+El muro empujado fuera de su plano hasta 0,35 m, con 600 kN y segundo orden, llega con 3 × 6, 4 × 12 y 6 × 24 elementos en los dos sentidos. El de 4 × 12 se detenía en 0,04 m. Donde antes ya llegaba, da los mismos números con casi las mismas iteraciones, de 57 a 58 en el de 6 × 24.
+
+Los modos internos de cada lámina se equilibran con el mismo criterio: 20 iteraciones con la tangente y las siguientes con la rigidez sin ablandamiento. Con `nonlinearStatic`, el muro de 6 × 12 llega a 700 kN, el 82 % de su resistencia, con `max_iterations` de 400; un escalón usa 108.
+
+Mientras se abre una fila de fisuras la fuerza depende del paso: en el muro de 3 × 6 con ciclos, a 6 mm salen 433 kN con pasos de 0,4 mm y 417 kN con 0,1 mm. Los máximos difieren menos de 1e-3.
+
+## 6. Límites
 
 No acepta diafragmas, temperatura, láminas ni combinaciones. `second_order` exige que todas las barras sean `frame2d.fiber`, porque una elástica dejaría fuera su propio efecto P-Delta. El patrón lateral es fijo.

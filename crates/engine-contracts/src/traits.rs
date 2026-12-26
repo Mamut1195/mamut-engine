@@ -226,8 +226,24 @@ pub trait Element: Send + Sync {
         loads: &[MemberLoad],
         stations: &[Real],
     ) -> EResult<ElementOutput>;
+    /// Whether the force can fall while the displacements grow; then [`Self::steady_tangent`]
+    /// gives a stiffness.
+    fn softens(&self) -> bool {
+        false
+    }
+    /// Stiffness without the softening of the tangent, for corrections that must lower the
+    /// energy where the tangent does not lead anywhere. `None` for elements that never soften.
+    fn steady_tangent(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _u_e: &[Real],
+        _committed: &[Real],
+    ) -> EResult<Option<DMat>> {
+        Ok(None)
+    }
     /// Whether the tangent is the symmetric part of the derivative of the force, or leaves out
-    /// some of it, so that Newton alone converges by a constant factor.
+    /// some of it, so that Newton alone converges by a constant factor. Not where that part only
+    /// counts now and then, as in concrete that cracks in two directions at once.
     fn symmetrized(&self) -> bool {
         false
     }

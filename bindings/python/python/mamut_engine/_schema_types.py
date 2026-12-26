@@ -1019,8 +1019,9 @@ class InputPushover_options(InputPushover_optionsRequired, total=False):
     displacement goes through targets, m or rad, in increments of at most step; several targets
     make cycles. The pattern is one of lateral, a case; lateral_cases, a sum of cases with
     factors, such as an earthquake along X and part of another along Y; and lateral_pattern, in
-    proportion to the mass. A step that does not converge is halved up to five times. second_order
-    adds P-Delta, with moderate rotations, to members and shells, and needs every member to be
+    proportion to the mass. A step that does not converge is halved up to five times; where
+    concrete of reinforced shells cracks it may take eight times max_iterations. second_order adds
+    P-Delta, with moderate rotations, to members and shells, and needs every member to be
     frame2d.fiber, frame3d.fiber, or frame3d.euler_elastic; a wall needs several shells along its
     height. tolerance is the greatest residual over the greatest internal force. states are
     displacements of the control whose results are given, in cases state1, state2, and so on.
@@ -5360,15 +5361,15 @@ class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=Fal
     """The members, springs, shells, and beds that are not linear yield, crack, or slide while the
     structure moves, from the equilibrium with static_loads, which stay. It needs direct and no
     initial. Each step ends when the greatest unbalanced force is tolerance times the greatest
-    force; one that does not in max_iterations is halved, up to 10 times, and then the response
-    ends there and stopped says why. Rayleigh damping takes the stiffness at rest. mode_count with
-    damping or mode_damping adds damping to the first modes at rest. second_order is that of
-    pushover, false unless given. dampers add to those of direct. ritz_vectors is the fast
-    nonlinear analysis: the structure moves as a sum of that many Ritz vectors, first what the
-    loads, the motions, and the forces of the isolators, nonlinear springs, and dampers do
-    statically, and then the slowest modes. Only those can be nonlinear then. An error says the
-    least number, which is not enough for good results: a warning says when it needs more, from
-    ritz_residual of time_history."""
+    force; one that does not in max_iterations, or eight times as many where concrete of
+    reinforced shells cracks, is halved, up to 10 times, and then the response ends there and
+    stopped says why. Rayleigh damping takes the stiffness at rest. mode_count with damping or
+    mode_damping adds damping to the first modes at rest. second_order is that of pushover, false
+    unless given. dampers add to those of direct. ritz_vectors is the fast nonlinear analysis: the
+    structure moves as a sum of that many Ritz vectors, first what the loads, the motions, and the
+    forces of the isolators, nonlinear springs, and dampers do statically, and then the slowest
+    modes. Only those can be nonlinear then. An error says the least number, which is not enough
+    for good results: a warning says when it needs more, from ritz_residual of time_history."""
     second_order: bool
     dampers: list[InputPower_damper]
     ritz_vectors: int

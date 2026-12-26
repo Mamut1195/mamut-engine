@@ -40,6 +40,7 @@ pub mod pile;
 pub mod pushover;
 pub mod results;
 mod secants;
+mod softening;
 pub mod spectrum;
 pub mod stages;
 pub mod static_state;

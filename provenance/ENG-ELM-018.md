@@ -16,7 +16,7 @@
 
 Los desplazamientos son los de la lámina elástica de cuatro nudos (ENG-ELM-008), con sus dos modos incompatibles por componente. En cada punto de Gauss el espesor se divide en franjas con dos puntos cada una, a `±h/(2√3)`, de modo que la flexión en reposo es exacta. Cada punto lleva `CrackedConcrete` (ENG-MAT-005) y cada capa de barras una ley de un eje según `[c², s², sc]`.
 
-Las amplitudes de los modos se hallan dentro del elemento: su fuerza debe ser cero. Newton con la tangente, o con la rigidez en reposo si la tangente no es definida positiva, y la corrección se acorta donde el trabajo de la fuerza desequilibrada cambia de signo. Las amplitudes aceptadas son parte de la historia, para que la deformación de cada punto se pueda recuperar. La tangente se condensa; donde el hormigón se ablanda, los modos conservan una parte de su rigidez en reposo solo en la tangente, no en la fuerza.
+Las amplitudes de los modos se hallan dentro del elemento: su fuerza debe ser cero. Newton con la tangente; si no es definida positiva, con la rigidez sin ablandamiento de ENG-MAT-005, y si no, con la de reposo; y la corrección se acorta donde el trabajo de la fuerza desequilibrada cambia de signo. Las amplitudes aceptadas son parte de la historia, para que la deformación de cada punto se pueda recuperar. La tangente se condensa; donde el hormigón se ablanda, los modos conservan una parte de su rigidez en reposo solo en la tangente, no en la fuerza.
 
 El cortante transversal y la unión del giro normal son elásticos.
 
@@ -44,14 +44,14 @@ Supone giros moderados: las curvaturas, el cortante transversal, las cargas y lo
 
 ## 4. Comprobaciones
 
-- Cuadrilátero alabeado y sin ángulos rectos: igual a la lámina elástica en reposo, a 1e-6; tangente contra diferencias finitas con fisuras, fluencia e historia previa, a 2e-5 de la mayor rigidez; un movimiento de sólido no da fuerza.
+- Cuadrilátero alabeado y sin ángulos rectos: igual a la lámina elástica en reposo, a 1e-6; tangente contra diferencias finitas con fisuras, fluencia e historia previa, a 1e-4 de la mayor rigidez, con la parte simétrica de las diferencias; un movimiento de sólido no da fuerza.
 - **Panel** con `ax/ay = 2,4`, en los dos sentidos: `fy·√(ax·ay)`, a menos del 1 %, del que 0,5 % es el endurecimiento del acero.
 - **Franja de losa** con armadura distinta en cada cara, en los dos sentidos, hasta 25 veces la curvatura de fluencia: momento contra una integración propia de 4000 franjas, a 5e-3.
 - **Muro** de 1,5 × 6 m, 900 kN y armadura asimétrica, contra una barra de fibras: resistencia 7,6 % mayor con 8 × 3 elementos, 5,2 % con 12 × 3 y 0,9 % con 24 × 6. Converge.
 
 Con segundo orden:
 
-- Tangente contra diferencias centradas, a 1e-8 de la mayor rigidez en láminas elásticas ortótropas con acoplamiento, de cuatro nudos alabeados y de tres, y a 2e-5 en `reinforced` con fisuras, fluencia e historia.
+- Tangente contra diferencias centradas, a 1e-8 de la mayor rigidez en láminas elásticas ortótropas con acoplamiento, de cuatro nudos alabeados y de tres, y a 1e-4 en `reinforced` con fisuras, fluencia e historia.
 - Giro de 0,3 y −0,7 rad, en el plano y fuera de él, sin fuerza de membrana; con estiramiento, la exacta `D(λ² − 1)/2`.
 - **Muro en voladizo** de 12 m con axil y fuerza lateral, en su plano y fuera de él, contra la viga-columna exacta con cortante, a 0,5 y 0,95 de la carga crítica: la rigidez lateral que queda difiere menos de 4e-3 de la inicial, con cuadriláteros y triángulos. A 0,1, 0,5 y 0,8 coincide con `pDelta` del motor a 1e-4, 1,2e-3 y 5,5e-3. La diferencia es la deformación axial de la gravedad, que `pDelta` no lleva a la rigidez.
 - **Losa** apoyada en sus cuatro lados, comprimida o estirada a ±0,7 de `4π²D/a²`: la flecha cambia en `1/(1 − N/Nc)`, con error de 0,025 en la rigidez que queda.
@@ -64,7 +64,6 @@ Con segundo orden:
 
 - `reinforced`, solo con cuatro nudos. Sin temperatura en `pushover`, en la historia ni con `second_order`.
 - La flecha entre nudos no cuenta: un muro necesita varias láminas por piso. Fuera de su plano, con 6 en un voladizo la carga crítica sale un 1 % alta, y con 12, un 0,3 %.
-- Tras aceptar un estado con tracción en las dos direcciones principales, la ley de ENG-MAT-005 descarga la menor con la historia de la mayor. Leído otra vez, el mismo estado puede dar una fuerza algo menor: hasta 4e-3 de la lateral en un muro muy fisurado. No depende del segundo orden, y no se ha tocado porque cambiaría los resultados ya publicados.
-- Cuando muchas fisuras se abren o se cierran a la vez no hay equilibrio cerca y el paso se divide muchas veces: en un muro de 2 × 3 elementos llevado a 15 mm, dos pasos de 38 pidieron 447 y 935 iteraciones, y los demás de 2 a 8.
+- Cuando muchas fisuras se abren a la vez no hay equilibrio hasta que se abre la última, y ese paso pide muchas iteraciones (ENG-ANL-010, sección 5). `nonlinearStatic` no pasa de `max_iterations`: cerca de la resistencia conviene `pushover`.
 - No ve el cortante de una losa. El punzonamiento se compara aparte en cada punto (ENG-ANL-016, sección 6), sin que la conexión pierda su resistencia.
 - Con barras del todo plásticas (`b = 0`) en dos direcciones, el panel es un mecanismo de más de un grado de libertad y la curva se detiene con aviso.

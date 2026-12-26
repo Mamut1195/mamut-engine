@@ -31,28 +31,37 @@ fn stresses_turn_with_the_strains_and_the_tangent_is_their_derivative() {
             [-1e-3, -2.6e-3, 1.1e-3],
             [6e-4, -4e-4, -2.2e-3],
             [2e-4, 9e-4, -3e-4],
-            [-4e-4, -4e-4, 0.0],
+            [1.6e-4, 5e-5, 6e-5],
+            [4e-5, 4e-5, 0.0],
         ] {
             let mut trial = [0.0; 2];
-            let (stress, tangent) = law.respond(strain, &reached, &mut trial).unwrap();
+            let found = law.respond(strain, &reached, &mut trial).unwrap();
+            let (stress, tangent) = (found.stress, found.tangent);
             // Stress has the same rule as strain with half the engineering shear.
             let angle = 0.7;
-            let (other, _) = law
-                .respond(turned(strain, angle), &reached, &mut trial)
-                .unwrap();
+            let other = law
+                .respond(turned(strain, angle), &reached, &mut [0.0; 2])
+                .unwrap()
+                .stress;
             let [x, y, xy] = turned([stress[0], stress[1], 2.0 * stress[2]], angle);
             for (a, b) in other.into_iter().zip([x, y, xy / 2.0]) {
                 assert!((a - b).abs() < 1e-3, "{a} {b}");
             }
+            let mut slopes = [[0.0; 3]; 3];
             for j in 0..3 {
                 let at = |step: f64| {
                     let mut moved = strain;
                     moved[j] += step;
-                    law.respond(moved, &reached, &mut [0.0; 2]).unwrap().0
+                    law.respond(moved, &reached, &mut [0.0; 2]).unwrap().stress
                 };
                 let (up, down) = (at(1e-9), at(-1e-9));
                 for i in 0..3 {
-                    let slope = (up[i] - down[i]) / 2e-9;
+                    slopes[i][j] = (up[i] - down[i]) / 2e-9;
+                }
+            }
+            for (i, row) in slopes.iter().enumerate() {
+                for (j, slope) in row.iter().enumerate() {
+                    let slope = (slope + slopes[j][i]) / 2.0;
                     let error = (slope - tangent[i][j]).abs();
                     assert!(error < 1e-3 * law.modulus(), "{slope} {}", tangent[i][j]);
                     assert!((tangent[i][j] - tangent[j][i]).abs() < 1e-3);
@@ -72,18 +81,62 @@ fn a_crack_takes_its_energy_in_any_element_and_closes_without_a_gap() {
         for i in 1..=steps {
             let strain = 1.01 * end * f64::from(i) / f64::from(steps);
             let mut trial = [0.0; 2];
-            let (stress, _) = law.respond([0.0, strain, 0.0], &state, &mut trial).unwrap();
+            let stress = law
+                .respond([0.0, strain, 0.0], &state, &mut trial)
+                .unwrap()
+                .stress;
             energy += 0.5 * (strain - before[0]) * (stress[1] + before[1]) * size;
             (state, before) = (trial, [strain, stress[1]]);
         }
         assert!((energy / 100.0 - 1.0).abs() < 1e-4, "{energy}");
         // Closed, it resists compression again along the virgin curve: x = 1/2 gives 3/4 fc.
-        let (stress, _) = law
+        let stress = law
             .respond([0.0, -0.001, 0.0], &state, &mut [0.0; 2])
-            .unwrap();
+            .unwrap()
+            .stress;
         assert!((stress[1] + 0.75 * 30e6).abs() < 1.0, "{}", stress[1]);
     }
     // 2 Gf E/ft² = 0.96 m.
     assert!(CrackedConcrete::new(PARAMS, 0.2, 0.95).is_ok());
     assert!(CrackedConcrete::new(PARAMS, 0.2, 0.97).is_err());
+}
+
+#[test]
+fn accepted_strains_give_the_same_stress_again_whatever_the_steps() {
+    let law = CrackedConcrete::new(PARAMS, 0.2, 0.4).unwrap();
+    // Tension or compression that grows in both principal directions, past the greatest stress.
+    for end in [[1.5e-4, 6e-5, 4e-5], [-3e-3, -1.2e-3, 8e-4]] {
+        let stress = |steps: u32| {
+            let mut state = [0.0; 2];
+            let mut last = [0.0; 3];
+            for i in 1..=steps {
+                let strain = end.map(|e| e * f64::from(i) / f64::from(steps));
+                let mut trial = [0.0; 2];
+                last = law.respond(strain, &state, &mut trial).unwrap().stress;
+                state = trial;
+            }
+            (last, law.respond(end, &state, &mut [0.0; 2]).unwrap())
+        };
+        let (once, again) = stress(1);
+        let (many, _) = stress(50);
+        for i in 0..3 {
+            assert!(
+                (once[i] - again.stress[i]).abs() < 1.0,
+                "{once:?} {again:?}"
+            );
+            assert!((once[i] - many[i]).abs() < 1.0, "{once:?} {many:?}");
+        }
+        // The steady stiffness opposes any strain, though the curve softens.
+        for strain in [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, -1.0, 0.5],
+            [0.3, 1.0, -2.0],
+        ] {
+            let work: f64 = (0..9)
+                .map(|k| strain[k / 3] * again.steady[k / 3][k % 3] * strain[k % 3])
+                .sum();
+            assert!(work > 0.0, "{strain:?} {work}");
+        }
+    }
 }

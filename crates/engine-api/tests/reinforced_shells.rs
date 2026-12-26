@@ -290,3 +290,69 @@ fn slender_wall_resists_as_a_fiber_member_in_each_sense() -> Checked {
     assert!((peaks[0] / peaks[1] - 1.0).abs() > 0.1, "{peaks:?}");
     Ok(())
 }
+
+#[test]
+fn a_wall_that_cracks_reaches_its_target_with_any_step() -> Checked {
+    // Its cracks open one row after another, without equilibrium between them, and close
+    // when it goes back.
+    let section = ReinforcedSection {
+        thickness: THICKNESS,
+        strips: 1,
+        concrete: concrete(1.5e3),
+        crushing_length: Some(1.0),
+        bars: vec![bars(8e-4, 0.0, 0.0), bars(2.4e-3, 0.0, FRAC_PI_2)],
+    };
+    let (rows, columns) = (6_u32, 3_u32);
+    let mut s = structure(&section, 0.01);
+    let id = |i: u32, j: u32| 1 + i + j * (columns + 1);
+    for j in 0..=rows {
+        for i in 0..=columns {
+            s.node(id(i, j), [f64::from(i), 0.0, f64::from(j)]);
+            if j == 0 {
+                s.fixed(id(i, j));
+                continue;
+            }
+            s.support(id(i, j), &[Dof::Uy, Dof::Rx, Dof::Rz]);
+            if i < columns {
+                let nodes = [id(i, j - 1), id(i + 1, j - 1), id(i + 1, j), id(i, j)];
+                s.section_shell(i + j * columns, nodes, "wall", Some([1.0, 0.0, 0.0]));
+            }
+        }
+    }
+    for i in 0..=columns {
+        let share = if i == 0 || i == columns { 0.5 } else { 1.0 } / f64::from(columns);
+        s.node_load("P", id(i, rows), [0.0, 0.0, -1500.0 * share, 0.0, 0.0, 0.0]);
+        s.node_load("H", id(i, rows), [share, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+    let mut ends = vec![];
+    for step in [1e-3, 3e-4] {
+        let found = s.pushover(&PushoverOptions {
+            gravity: vec![("P".into(), 1.0)],
+            lateral: "H".into(),
+            control: (id(1, rows), Dof::Ux),
+            targets: vec![0.012, -0.012],
+            step,
+            second_order: false,
+            states: vec![],
+            performance: None,
+        })?;
+        let curve = found.pushover().ok_or("curve")?;
+        assert_eq!(curve.stopped, None);
+        let force = |at: f64| {
+            let near = curve
+                .steps
+                .iter()
+                .find(|p| (p.displacement - at).abs() < 1e-9);
+            near.map(|p| p.lateral_force).ok_or("point")
+        };
+        // The structure is symmetric, but its damage is not.
+        ends.push([force(0.012)?, force(-0.012)?]);
+    }
+    let [[a, b], [c, d]] = [ends[0], ends[1]];
+    assert!(
+        (a / c - 1.0).abs() < 0.01 && (b / d - 1.0).abs() < 0.01,
+        "{ends:?}"
+    );
+    assert!(a > 400.0 && b < -400.0, "{ends:?}");
+    Ok(())
+}

@@ -23,6 +23,7 @@ use crate::{
     finite,
     newton::{free_residual, Evaluation, NewtonSystem},
     secants::Secants,
+    softening::{Softening, PATIENCE},
 };
 use engine_contracts::{CaseRef, SystemView};
 use engine_core::{DofIndex, EResult, EngineError, Real};
@@ -125,20 +126,25 @@ struct Attempt {
     ahead: bool,
     /// Fits the length of the corrections to the least energy along them.
     search: bool,
+    /// Starts with the steady stiffness of the elements that soften.
+    steady: bool,
 }
 
 const ATTEMPTS: [Attempt; 3] = [
     Attempt {
         ahead: true,
         search: true,
+        steady: false,
     },
     Attempt {
         ahead: false,
         search: true,
+        steady: true,
     },
     Attempt {
         ahead: false,
         search: false,
+        steady: true,
     },
 ];
 
@@ -431,10 +437,18 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
         let (mut residual, _) = self.residual(goal, factor, &evaluation)?;
         let mut imposes = true;
         let mut secants = self.system.symmetrized().then(Secants::default);
-        for _ in 0..self.options.max_iterations {
+        let mut softening = Softening::of(self.system, attempt.steady);
+        let patience = match softening.is_some() && attempt.steady && attempt.search {
+            true => PATIENCE,
+            false => 1,
+        };
+        for _ in 0..self.options.max_iterations.saturating_mul(patience) {
             (self.check)()?;
             *iterations = iterations.saturating_add(1);
             let pattern = free_residual(self.system, &self.lateral, &evaluation.rate)?;
+            if softening.as_ref().is_some_and(Softening::steady) {
+                self.system.steady_tangents(&u, &mut evaluation.tangents)?;
+            }
             let tangent = self.system.tangent(&evaluation)?;
             let linear = &mut self.system.linear;
             let (mut change, mut correction) = if let Some((control, target)) = goal.control {
@@ -520,6 +534,9 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
                 secants.moved(moved.chain([factor - start]).collect());
             }
             imposes = false;
+            if let Some(softening) = &mut softening {
+                softening.learn(magnitude(&residual) / scale);
+            }
             if magnitude(&residual) <= self.options.tolerance * scale {
                 (self.check)()?;
                 let accepted = self.system.linear.accepted_displacement().to_vec();

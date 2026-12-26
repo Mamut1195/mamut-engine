@@ -5,7 +5,7 @@
 //! Each evaluation uses total u (including constant prescribed displacements) and the history
 //! of the last accepted step. trial_state is committed only upon convergence.
 //! There is no bisection, regularization, or retry. Corrections are complete unless
-//! [`NewtonOptions::shorten`] asks to cut the ones that overshoot.
+//! [`NewtonOptions::shorten`] asks to cut the ones that overshoot, or an element softens.
 //!
 //! R = λ F − F_int is measured AFTER applying each correction. Δu is the last
 //! applied correction and energy is |ΔuᵀR| with that updated residual.
@@ -52,6 +52,7 @@
 
 use crate::finite;
 use crate::secants::Secants;
+use crate::softening::Softening;
 use engine_assembly::{assemble::assemble_vector, LinearSystem, TangentPlan};
 use engine_contracts::{
     CaseRef, Element, ElementCtx, ElementParams, ElementResponse, MemberLoad, Status, SystemView,
@@ -139,6 +140,14 @@ impl NewtonElement {
         Ok(out)
     }
 
+    fn ctx(&self) -> ElementCtx<'_> {
+        ElementCtx {
+            dim: self.dim,
+            coords: &self.coords,
+            params: &self.params,
+        }
+    }
+
     /// Response and derivative of its force along the loads of `rate`.
     fn respond(
         &self,
@@ -148,11 +157,7 @@ impl NewtonElement {
         rate: &[(CaseRef, Real)],
     ) -> EResult<(ElementResponse, Vec<Real>)> {
         let (response, rate) = self.element.respond_loaded(
-            &ElementCtx {
-                dim: self.dim,
-                coords: &self.coords,
-                params: &self.params,
-            },
+            &self.ctx(),
             u,
             state,
             &self.acting(cases)?,
@@ -294,6 +299,27 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
     /// Whether the tangent of some element is not the whole derivative of its force.
     pub(crate) fn symmetrized(&self) -> bool {
         self.elements.iter().any(|e| e.element.symmetrized())
+    }
+
+    /// Whether some element softens.
+    pub(crate) fn softens(&self) -> bool {
+        self.elements.iter().any(|e| e.element.softens())
+    }
+
+    /// Changes the tangents of the elements that soften for their steady stiffness at `free`.
+    pub(crate) fn steady_tangents(&self, free: &[Real], tangents: &mut [DMat]) -> EResult<()> {
+        let global = self.linear.constraints().expand(free)?;
+        let parts = self.elements.iter().zip(&self.accepted_states);
+        for ((e, state), tangent) in parts.zip(tangents) {
+            if !e.element.softens() {
+                continue;
+            }
+            let u: Vec<_> = e.location.iter().map(|i| global[i.0 as usize]).collect();
+            if let Some(steady) = e.element.steady_tangent(&e.ctx(), &u, state)? {
+                *tangent = steady;
+            }
+        }
+        Ok(())
     }
 
     /// Reduced tangent of an evaluation.
@@ -472,8 +498,12 @@ impl StaticNewton {
             let mut evaluation = system.evaluate(&u, &cases, &[], check)?;
             let mut residual = free_residual(system, &force, &evaluation.internal)?;
             let mut secants = system.symmetrized().then(Secants::default);
+            let mut softening = Softening::of(system, false);
             for iteration in 1..=options.max_iterations {
                 check()?;
+                if softening.as_ref().is_some_and(Softening::steady) {
+                    system.steady_tangents(&u, &mut evaluation.tangents)?;
+                }
                 let tangent = system.tangent(&evaluation)?;
                 let mut delta = system
                     .linear
@@ -490,7 +520,7 @@ impl StaticNewton {
                     finite(&u)?;
                     evaluation = system.evaluate(&u, &cases, &[], check)?;
                     residual = free_residual(system, &force, &evaluation.internal)?;
-                    if !options.shorten || cut == MAX_CUTS {
+                    if !(options.shorten || softening.is_some()) || cut == MAX_CUTS {
                         break;
                     }
                     let after = work(&full, &residual)?;
@@ -505,6 +535,9 @@ impl StaticNewton {
                     secants.moved(delta.clone());
                 }
                 let report = report(factor, iteration, &residual, &delta, options)?;
+                if let Some(softening) = &mut softening {
+                    softening.learn(report.relative_force_norm);
+                }
                 if report.converged {
                     check()?;
                     // The entire response and history were validated at exactly u.

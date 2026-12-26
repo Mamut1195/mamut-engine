@@ -23,6 +23,20 @@ pub struct CrackedConcreteParams {
     pub fracture_energy: Real,
 }
 
+/// Response of a law of plane stress, for `[εx, εy, γxy]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaneResponse {
+    /// Stresses `[σx, σy, τxy]`, Pa.
+    pub stress: [Real; 3],
+    /// The symmetric part of their derivatives, Pa. All of it, unless the loss grows with
+    /// strains of the same sign in both principal directions.
+    pub tangent: [[Real; 3]; 3],
+    /// The same with the slope of the line to the origin where the curve softens, so it is never
+    /// negative. The stress over the strain never grows along the curve, so a correction with it
+    /// does not go past where the energy falls.
+    pub steady: [[Real; 3]; 3],
+}
+
 /// Concrete that cracks across the greatest strain and crushes along the least one: a rotating
 /// smeared crack.
 ///
@@ -140,7 +154,8 @@ impl CrackedConcrete {
         }
     }
 
-    /// Stress and slope along one principal direction.
+    /// Stress and slope along one principal direction, with the greatest strains `reached`,
+    /// which include this one.
     fn along(&self, strain: Real, reached: [Real; 2]) -> [Real; 2] {
         let (reached, sense) = if strain > 0.0 {
             (reached[0], 1.0)
@@ -154,8 +169,8 @@ impl CrackedConcrete {
         [slope * strain, slope]
     }
 
-    /// Stresses `[σx, σy, τxy]`, Pa, and their symmetric derivatives for strains
-    /// `[εx, εy, γxy]` with engineering shear strain. Writes the new history in `trial`.
+    /// Response to strains `[εx, εy, γxy]` with engineering shear strain. Writes the new
+    /// history in `trial`; read again from it, the same strains give the same stress.
     ///
     /// ENG-E-0010 for a history of another size or negative; ENG-E-0008 for nonfinite values.
     pub fn respond(
@@ -163,7 +178,7 @@ impl CrackedConcrete {
         [ex, ey, gamma]: [Real; 3],
         committed: &[Real],
         trial: &mut [Real],
-    ) -> EResult<([Real; 3], [[Real; 3]; 3])> {
+    ) -> EResult<PlaneResponse> {
         vector(committed, Self::STATE_LEN, "Accepted history of concrete")?;
         finite(ex + ey + gamma, "Strain")?;
         let reached = [committed[0], committed[1]];
@@ -182,30 +197,56 @@ impl CrackedConcrete {
         } else {
             (1.0, 0.0)
         };
+        // The greatest strains include those of now: both directions share one loss, whether
+        // the point is on its way or accepted.
+        trial[0] = reached[0].max(e1);
+        trial[1] = reached[1].max(-e2);
+        let reached = [trial[0], trial[1]];
         let ([s1, t1], [s2_, t2]) = (self.along(e1, reached), self.along(e2, reached));
         let (half, across) = (0.5 * (s1 + s2_), 0.5 * (s1 - s2_));
         let stress = [half + across * c2, half - across * c2, across * s2];
-        // Directions 1 and 2 keep their slopes; the shear between them turns the stress.
-        let turning = if radius > 1e-12 * (e1.abs() + e2.abs()) {
-            across / (2.0 * radius)
-        } else {
-            0.25 * (t1 + t2)
-        };
         let first = [0.5 * (1.0 + c2), 0.5 * (1.0 - c2), 0.5 * s2];
         let second = [0.5 * (1.0 - c2), 0.5 * (1.0 + c2), -0.5 * s2];
         let shear = [-s2, s2, c2];
-        let tangent = std::array::from_fn(|i| {
-            std::array::from_fn(|j| {
-                t1 * first[i] * first[j]
-                    + t2 * second[i] * second[j]
-                    + turning * shear[i] * shear[j]
+        // Half of what the greater strain takes from the stress of the other as it grows.
+        let taken = |greater: Real, [stress, slope]: [Real; 2], other: Real, reached: Real| {
+            if greater * other > 0.0 && greater.abs() > reached {
+                0.5 * other * (slope - stress / greater) / greater
+            } else {
+                0.0
+            }
+        };
+        let shared = taken(e1, [s1, t1], e2, committed[0]) + taken(e2, [s2_, t2], e1, committed[1]);
+        // Directions 1 and 2 keep their slopes; the shear between them turns the stress.
+        let turned = |t1: Real, t2: Real, shared: Real| {
+            let turning = if radius > 1e-12 * (e1.abs() + e2.abs()) {
+                across / (2.0 * radius)
+            } else {
+                0.25 * (t1 + t2)
+            };
+            std::array::from_fn(|i| {
+                std::array::from_fn(|j| {
+                    t1 * first[i] * first[j]
+                        + t2 * second[i] * second[j]
+                        + shared * (first[i] * second[j] + second[i] * first[j])
+                        + turning * shear[i] * shear[j]
+                })
             })
-        });
-        trial[0] = reached[0].max(e1);
-        trial[1] = reached[1].max(-e2);
+        };
+        let steady = |stress: Real, slope: Real, strain: Real| {
+            if slope < 0.0 {
+                stress / strain
+            } else {
+                slope
+            }
+        };
         for value in stress {
             finite(value, "Stress of concrete (Pa)")?;
         }
-        Ok((stress, tangent))
+        Ok(PlaneResponse {
+            stress,
+            tangent: turned(t1, t2, shared),
+            steady: turned(steady(s1, t1, e1), steady(s2_, t2, e2), 0.0),
+        })
     }
 }

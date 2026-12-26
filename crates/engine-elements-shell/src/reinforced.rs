@@ -21,7 +21,7 @@ use engine_contracts::{
 };
 use engine_core::math;
 use engine_core::{ContractId, Dof, EResult, Real};
-use engine_laws::plane::{CrackedConcrete, CrackedConcreteParams};
+use engine_laws::plane::{CrackedConcrete, CrackedConcreteParams, PlaneResponse};
 use engine_linalg::DMat;
 use std::sync::Arc;
 
@@ -268,18 +268,20 @@ impl ReinforcedSection {
         trial: &mut [Real],
     ) -> EResult<Point> {
         let mut force = [0.0; 6];
-        let mut tangent = [[0.0; 6]; 6];
+        let (mut tangent, mut steady) = ([[0.0; 6]; 6], [[0.0; 6]; 6]);
         let at = |z: Real| -> [Real; 3] { std::array::from_fn(|i| strain[i] + z * strain[3 + i]) };
-        let mut add = |z: Real, area: Real, stress: [Real; 3], slope: [[Real; 3]; 3]| {
+        let mut add = |z: Real, area: Real, layer: PlaneResponse| {
             for i in 0..3 {
-                force[i] += area * stress[i];
-                force[3 + i] += area * z * stress[i];
-                for j in 0..3 {
-                    let k = area * slope[i][j];
-                    tangent[i][j] += k;
-                    tangent[i][3 + j] += z * k;
-                    tangent[3 + i][j] += z * k;
-                    tangent[3 + i][3 + j] += z * z * k;
+                force[i] += area * layer.stress[i];
+                force[3 + i] += area * z * layer.stress[i];
+                for (sum, slope) in [(&mut tangent, &layer.tangent), (&mut steady, &layer.steady)] {
+                    for j in 0..3 {
+                        let k = area * slope[i][j];
+                        sum[i][j] += k;
+                        sum[i][3 + j] += z * k;
+                        sum[3 + i][j] += z * k;
+                        sum[3 + i][3 + j] += z * z * k;
+                    }
                 }
             }
         };
@@ -290,20 +292,33 @@ impl ReinforcedSection {
         let histories = strips.chunks_exact(CrackedConcrete::STATE_LEN);
         let trials = new_strips.chunks_exact_mut(CrackedConcrete::STATE_LEN);
         for ((z, history), trial) in self.heights().zip(histories).zip(trials) {
-            let (stress, slope) = concrete.respond(at(z), history, trial)?;
-            add(z, part, stress, slope);
+            add(z, part, concrete.respond(at(z), history, trial)?);
         }
         for bar in &self.bars {
             let row = bar.row();
             let (history, rest) = bars.split_at(bar.law.state_len());
             let (trial, rest_trial) = std::mem::take(&mut new_bars).split_at_mut(history.len());
             (bars, new_bars) = (rest, rest_trial);
-            let along = at(bar.z).iter().zip(row).map(|(e, r)| e * r).sum();
+            let along: Real = at(bar.z).iter().zip(row).map(|(e, r)| e * r).sum();
             let [stress, slope] = bar.law.respond_into(along, history, trial)?;
-            let slopes = row.map(|a| row.map(|b| slope * a * b));
-            add(bar.z, bar.area, row.map(|a| stress * a), slopes);
+            let turned = |slope: Real| row.map(|a| row.map(|b| slope * a * b));
+            let steady = if slope < 0.0 {
+                (stress / along).max(0.0)
+            } else {
+                slope
+            };
+            let layer = PlaneResponse {
+                stress: row.map(|a| stress * a),
+                tangent: turned(slope),
+                steady: turned(steady),
+            };
+            add(bar.z, bar.area, layer);
         }
-        Ok(Point { force, tangent })
+        Ok(Point {
+            force,
+            tangent,
+            steady,
+        })
     }
 }
 
@@ -336,6 +351,18 @@ impl Element for ReinforcedShell {
         committed: &[Real],
     ) -> EResult<ElementResponse> {
         self.quad(ctx)?.respond(u_e, committed)
+    }
+    fn softens(&self) -> bool {
+        true
+    }
+    /// The concrete and the bars that soften follow the line to their origin.
+    fn steady_tangent(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+    ) -> EResult<Option<DMat>> {
+        self.quad(ctx)?.steady_tangent(u_e, committed).map(Some)
     }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
         self.at_rest.mass(ctx, kind)

@@ -517,8 +517,8 @@
     },
     {
       "name": "input-pushover-wall-run",
-      "bytes": 34345,
-      "sha256": "4ad940053aad13dffd2b02d2fae5e024f343dd9e5a8ad66223c996ea00c0267a"
+      "bytes": 34427,
+      "sha256": "7141e94132b2a62f90560f92719a08a50b7968de57f8fb863bd7a561ba061657"
     },
     {
       "name": "input-pushover-wall-validate",
@@ -776,6 +776,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-slender-steel-sections-run",
+      "bytes": 4665,
+      "sha256": "0899fcd880b6f146c5a5e887890c2c74f98f59c21e8856852132a0ec13fabd13"
+    },
+    {
+      "name": "input-slender-steel-sections-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-slopes-run",
       "bytes": 11039,
       "sha256": "072cd9363bb5a71376b60972b9b8ce09be402e8e920f21e8732319d6f2568ebf"
@@ -832,6 +842,16 @@
     },
     {
       "name": "input-staged-construction-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-staged-second-order-run",
+      "bytes": 34761,
+      "sha256": "2fe75def6d6c64f752563098525c206b4b95082e37597f68f4c788147e9dd6be"
+    },
+    {
+      "name": "input-staged-second-order-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },

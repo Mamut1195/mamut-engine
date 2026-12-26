@@ -7,10 +7,14 @@ use crate::matrices::{dot, mode_gradients, solve, Matrix, Modes, Rows, Vector};
 use crate::{finite, size, spread, Shell};
 use engine_contracts::{ElementResponse, SurfacePoint};
 use engine_core::{EResult, EngineError, Real};
+use engine_linalg::DMat;
 use std::borrow::Cow;
 
 /// Iterations of the internal modes of one element.
-const MAX_ITERATIONS: usize = 100;
+const MAX_ITERATIONS: usize = 200;
+/// Those that try the tangent. Later ones only take the steady stiffness, which cannot go round
+/// the same cracks.
+const WITH_TANGENT: usize = 20;
 /// Changes of length of one correction of them.
 const MAX_CUTS: usize = 8;
 /// Unbalanced force of the modes over the sum of what balances.
@@ -23,6 +27,8 @@ const ROUNDING: Real = 1e-14;
 pub(crate) struct Point {
     pub force: [Real; 6],
     pub tangent: [[Real; 6]; 6],
+    /// Never negative: the tangent, or what follows the section where it softens.
+    pub steady: [[Real; 6]; 6],
 }
 
 /// Law of forces and moments per width.
@@ -94,9 +100,9 @@ impl Slopes {
 #[derive(Default)]
 struct Balance {
     stresses: [[Real; 9]; 4],
-    tangents: [[[Real; 9]; 9]; 4],
-    /// Stiffness of the modes.
-    internal: [[Real; 4]; 4],
+    /// Tangent and steady moduli of each point, and the stiffness of the modes with each.
+    moduli: [[[[Real; 9]; 9]; 4]; 2],
+    internal: [[[Real; 4]; 4]; 2],
     /// Unbalanced force of the modes, and the sum of what balances.
     left: Modes,
     scale: Real,
@@ -207,7 +213,27 @@ impl<'a, S: PointSection> Quad<'a, S> {
         (6..9).map(|j| self.moduli[row][j] * strain[j]).sum()
     }
 
+    /// Force, tangent, and history with the internal modes in balance.
     pub fn respond(&self, u_e: &[Real], committed: &[Real]) -> EResult<ElementResponse> {
+        let (force, tangent, trial_state) = self.condensed(u_e, committed, false)?;
+        Ok(ElementResponse {
+            internal_force: force,
+            tangent,
+            trial_state,
+        })
+    }
+
+    /// Stiffness with the steady moduli of the points in the same balance.
+    pub fn steady_tangent(&self, u_e: &[Real], committed: &[Real]) -> EResult<DMat> {
+        Ok(self.condensed(u_e, committed, true)?.1)
+    }
+
+    fn condensed(
+        &self,
+        u_e: &[Real],
+        committed: &[Real],
+        steady: bool,
+    ) -> EResult<(Vec<Real>, DMat, Vec<Real>)> {
         size(u_e, 24)?;
         let g = &self.g;
         let u = g.local_vector(u_e);
@@ -222,19 +248,23 @@ impl<'a, S: PointSection> Quad<'a, S> {
             (0..9).map(|i| rows.modes[i][m] * stress[i]).sum()
         };
         let rest = |out: &mut [[Real; 4]; 4], d: &[[Real; 9]; 9], rows: &Rows, area: Real| {
-            for (m, line) in out.iter_mut().enumerate() {
-                for (n, sum) in line.iter_mut().enumerate() {
-                    for (left, d) in rows.modes.iter().zip(d) {
-                        for (right, d) in rows.modes.iter().zip(d) {
-                            *sum += area * left[m] * d * right[n];
-                        }
+            for (left, d) in rows.modes.iter().zip(d) {
+                let mut right = [0.0; 4];
+                for (row, d) in rows.modes.iter().zip(d) {
+                    for (sum, v) in right.iter_mut().zip(row) {
+                        *sum += d * v;
+                    }
+                }
+                for (line, left) in out.iter_mut().zip(left) {
+                    for (sum, right) in line.iter_mut().zip(right) {
+                        *sum += area * left * right;
                     }
                 }
             }
         };
-        let mut steady = [[0.0; 4]; 4];
+        let mut at_rest = [[0.0; 4]; 4];
         for (p, rows) in gauss.iter().zip(&rows) {
-            rest(&mut steady, self.moduli, rows, p.area);
+            rest(&mut at_rest, self.moduli, rows, p.area);
         }
         let mut balance = |modes: &Modes| -> EResult<Balance> {
             let mut out = Balance::default();
@@ -245,14 +275,18 @@ impl<'a, S: PointSection> Quad<'a, S> {
                 let history = &histories[i * width..][..width];
                 let trial = &mut trial[i * width..][..width];
                 let point = self.section.respond(&own, history, trial)?;
-                let (stress, tangent) = (&mut out.stresses[i], &mut out.tangents[i]);
+                let stress = &mut out.stresses[i];
                 stress[..6].copy_from_slice(&point.force);
-                for (row, own) in tangent.iter_mut().zip(&point.tangent) {
-                    row[..6].copy_from_slice(own);
+                for (k, stress) in stress.iter_mut().enumerate().skip(6) {
+                    *stress = self.elastic(k, &strain);
                 }
-                for k in 6..9 {
-                    tangent[k][6..].copy_from_slice(&self.moduli[k][6..]);
-                    stress[k] = self.elastic(k, &strain);
+                for (moduli, own) in out.moduli.iter_mut().zip([point.tangent, point.steady]) {
+                    for (row, own) in moduli[i].iter_mut().zip(&own) {
+                        row[..6].copy_from_slice(own);
+                    }
+                    for (row, own) in moduli[i].iter_mut().zip(self.moduli).skip(6) {
+                        row[6..].copy_from_slice(&own[6..]);
+                    }
                 }
                 // Of the strains that the displacements give before they cancel.
                 let mut noise = [0.0; 3];
@@ -274,13 +308,17 @@ impl<'a, S: PointSection> Quad<'a, S> {
                     let parts = parts.map(|(noise, row)| noise * row[m].abs());
                     out.scale += p.area / TOLERANCE * parts.sum::<Real>();
                 }
-                rest(&mut out.internal, tangent, &rows, p.area);
+                for (internal, moduli) in out.internal.iter_mut().zip(&out.moduli) {
+                    rest(internal, &moduli[i], &rows, p.area);
+                }
                 if let Some(slopes) = slopes(i) {
                     for m in 0..2 {
                         for n in 0..2 {
                             let own = p.area * work(stress, slopes.modes[m], slopes.modes[n]);
-                            for axis in 0..2 {
-                                out.internal[2 * m + axis][2 * n + axis] += own;
+                            for internal in &mut out.internal {
+                                for axis in 0..2 {
+                                    internal[2 * m + axis][2 * n + axis] += own;
+                                }
                             }
                         }
                     }
@@ -300,10 +338,13 @@ impl<'a, S: PointSection> Quad<'a, S> {
                 ));
             }
             let right = found.left.map(|v| [v]);
-            let change = match solve(found.internal, right) {
-                Ok(change) => change,
-                Err(_) => solve(steady, right)?,
-            };
+            let [mut tangent, steady] = found.internal;
+            if iteration > WITH_TANGENT {
+                tangent = steady;
+            }
+            let change = solve(tangent, right)
+                .or_else(|_| solve(steady, right))
+                .or_else(|_| solve(at_rest, right))?;
             let change = change.map(|row| row[0]);
             // The work of the unbalanced force along the correction must fall: where cracks
             // close or open it is cut to where that work vanishes.
@@ -322,10 +363,12 @@ impl<'a, S: PointSection> Quad<'a, S> {
         }
         let Balance {
             stresses,
-            tangents,
+            moduli,
             internal,
             ..
         } = found;
+        let kind = usize::from(steady);
+        let (moduli, internal) = (moduli[kind], internal[kind]);
         trial[4 * width..].copy_from_slice(&modes);
 
         let mut force = [0.0; 24];
@@ -335,7 +378,7 @@ impl<'a, S: PointSection> Quad<'a, S> {
             .iter()
             .zip(&rows)
             .zip(&stresses)
-            .zip(&tangents)
+            .zip(&moduli)
             .enumerate()
         {
             let (_, rows) = Self::strain(rows, slopes(i), &u, &modes);
@@ -383,7 +426,7 @@ impl<'a, S: PointSection> Quad<'a, S> {
                 break;
             }
             let mut held = internal;
-            for (row, steady) in held.iter_mut().zip(&steady) {
+            for (row, steady) in held.iter_mut().zip(&at_rest) {
                 for (v, s) in row.iter_mut().zip(steady) {
                     *v += share * s;
                 }
@@ -400,10 +443,6 @@ impl<'a, S: PointSection> Quad<'a, S> {
         }
         let force = g.global_vector(&force).to_vec();
         finite(&force)?;
-        Ok(ElementResponse {
-            internal_force: force,
-            tangent: Shell::matrix(&g.global_matrix(&stiffness))?,
-            trial_state: trial,
-        })
+        Ok((force, Shell::matrix(&g.global_matrix(&stiffness))?, trial))
     }
 }

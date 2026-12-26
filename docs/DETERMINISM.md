@@ -555,7 +555,7 @@ native/wasm and debug/release:
 | pushover-space | `f621eb32305619c38a2acccd9e23faecb02b9668845ceb8328271b99161fbcfe` |
 | pushover-hinges | `87687ecca8a497f7552c8147561fe996487184c3f92c5214bb0eb922ddec812c` |
 | pushover-building | `7f4391a638d06c7051202d382a01344f0c9ec20239dec5dacabd6d439ee3a521` |
-| pushover-wall | `d9d2c64728a27ab42ea7a38c1b9119dd41a2a17030113d50572531bb3f6f18ff` |
+| pushover-wall | `4bdc445a06166b80e98d99921de237a885a273e33acc8b7332f2cb04bd1d38fa` |
 | nonlinear-history | `1174e2a418dd13a272c12a1988e1c54aea5c8bf5e1e20d78b1dac33fc92e8fbf` |
 | isolated-building | `d5127ed796cde4bb67b0296dbcdde72435689f4c8ad2a96fe34887bc4b185ec2` |
 | load-envelopes | `c1245150cdcbd24f24032ff0b72fdc5287d836d51dba23ecea2f73de3045f26d` |
@@ -566,6 +566,8 @@ native/wasm and debug/release:
 | composite-sections | `0ad86560185659c2ae1dff279dcce612d4c298e67c7d1923116fe160c5164da3` |
 | composite-beams | `2a350aec7420c91ed6c86ba34702bce651702f126d8df08f9a689678f20182fa` |
 | prestressed-design | `84ae1113c863661552db54d7f98d61b6ee48d989b6e4da29290953ddfdaae97a` |
+| staged-second-order | `cd7ca9c66fbf7000706205837e12b61266f748c5b21d71a9c5b62a94eb6c6da7` |
+| slender-steel-sections | `d5ab14da97c4f02bf8a79038a106f0e327ff60c44c6679782b7eae627389da94` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare

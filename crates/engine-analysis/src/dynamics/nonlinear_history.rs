@@ -24,6 +24,7 @@ use super::modes::{dot, solve};
 use crate::finite;
 use crate::newton::NewtonSystem;
 use crate::secants::Secants;
+use crate::softening::{Softening, PATIENCE as CRACKS};
 use engine_contracts::{CaseRef, MassKind, SystemView};
 use engine_core::math;
 use engine_core::{EResult, EngineError, NodeId, Real};
@@ -217,6 +218,12 @@ pub(super) trait Space<B: LinAlgBackend> {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Forces>;
 
+    /// Changes the tangents of the elements that soften for their steady stiffness, if the
+    /// coordinates allow it.
+    fn steady(&self, _u: &[Real], _tangents: &mut [DMat]) -> EResult<()> {
+        Ok(())
+    }
+
     /// Factorizes `K + m·M + c·C`, with the dampers of the motion and their `slopes` in C.
     fn factorize(
         &mut self,
@@ -306,6 +313,10 @@ impl<B: LinAlgBackend> Space<B> for Whole<'_, B> {
             tangents: found.tangents,
             states: found.states,
         })
+    }
+
+    fn steady(&self, u: &[Real], tangents: &mut [DMat]) -> EResult<()> {
+        self.system.steady_tangents(u, tangents)
     }
 
     fn factorize(
@@ -749,9 +760,17 @@ impl<B: LinAlgBackend> Run<'_, B> {
         let mut a = from.a.clone();
         let (mut now, mut evaluation, mut left, mut scale) =
             self.motion_at(&ahead, &faster, &kept, &a, goal, h, check)?;
-        let mut secants = Secants::default();
+        let system = self.space.system();
+        let mut softening = Softening::of(system, false);
+        // Mixing iterations with different cracks makes them worse.
+        let mixes = softening.is_none() || system.symmetrized();
+        let mut secants = mixes.then(Secants::default);
+        let most = match softening.is_some() {
+            true => self.max_iterations.saturating_mul(CRACKS),
+            false => self.max_iterations,
+        };
         let mut best = (0, Real::INFINITY);
-        for iteration in 0..=self.max_iterations {
+        for iteration in 0..=most {
             if greatest(&left) <= self.tolerance * scale.max(self.scale) {
                 self.scale = self.scale.max(scale);
                 self.space.accept(&now.u, evaluation.states)?;
@@ -761,14 +780,24 @@ impl<B: LinAlgBackend> Run<'_, B> {
             if size < best.1 {
                 best = (iteration, size);
             }
+            // While cracks open the unbalanced force goes up and down.
             let stuck = iteration >= best.0 + PATIENCE && self.halvings < MAX_HALVINGS;
-            if iteration == self.max_iterations || stuck {
+            if iteration == most || stuck && softening.is_none() {
                 break;
             }
             check()?;
             self.iterations += 1;
+            if let Some(softening) = &mut softening {
+                softening.learn(size);
+                if softening.steady() {
+                    self.space.steady(&now.u, &mut evaluation.tangents)?;
+                }
+            }
             let plain = self.solve(&now, evaluation, &left, h, check)?;
-            let correction = secants.improve(&plain, &left);
+            let correction = match &mut secants {
+                Some(secants) => secants.improve(&plain, &left),
+                None => plain,
+            };
             let work = dot(&left, &correction);
             let first = a.clone();
             let mut part = 1.0;
@@ -788,7 +817,9 @@ impl<B: LinAlgBackend> Run<'_, B> {
                 part *= (work / (work - after)).clamp(0.1, 0.9);
                 cuts += 1;
             }
-            secants.moved(correction.iter().map(|c| part * c).collect());
+            if let Some(secants) = &mut secants {
+                secants.moved(correction.iter().map(|c| part * c).collect());
+            }
         }
         Err(EngineError::new(
             "ENG-E-0007",

@@ -34,7 +34,11 @@ impl PointSection for Elastic<'_> {
     fn respond(&self, strain: &[Real; 6], _: &[Real], _: &mut [Real]) -> EResult<Point> {
         let tangent = std::array::from_fn(|i| std::array::from_fn(|j| self.0.moduli[i][j]));
         let force = std::array::from_fn(|i| crate::matrices::dot(&tangent[i], strain));
-        Ok(Point { force, tangent })
+        Ok(Point {
+            force,
+            tangent,
+            steady: tangent,
+        })
     }
 }
 

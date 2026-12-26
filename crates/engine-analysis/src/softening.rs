@@ -1,0 +1,58 @@
+//! Which stiffness corrects a step of a structure that softens, as concrete that cracks.
+//!
+//! Where a material softens its tangent is negative, and a correction with it leads anywhere.
+//! The steady stiffness of [`Element::steady_tangent`] always leads to less energy, but only nears
+//! the answer by a constant factor. So the tangent goes first, the steady stiffness follows when
+//! it does not help, and the tangent comes back near the answer. Derivation in
+//! `provenance/ENG-ANL-010.md`.
+//!
+//! [`Element::steady_tangent`]: engine_contracts::Element::steady_tangent
+
+use crate::newton::NewtonSystem;
+use engine_core::Real;
+use engine_linalg::LinAlgBackend;
+
+/// Times the iterations of a step that cracks which open one after another may take: there is no
+/// equilibrium before the last one, so a shorter step does not help.
+pub(crate) const PATIENCE: u32 = 8;
+/// Unbalanced force over the greatest one below which a step that starts with the steady
+/// stiffness tries the tangent.
+const NEAR: Real = 1e-3;
+/// The same, over what the tangent left when it failed.
+const CLOSER: Real = 0.1;
+/// Part of the unbalanced force that a correction with the tangent may leave.
+const ENOUGH: Real = 0.5;
+
+/// Choice along the iterations of one step.
+pub(crate) struct Softening {
+    steady: bool,
+    near: Real,
+    left: Real,
+}
+
+impl Softening {
+    /// `None` for a system without elements that soften. `steady` tells how the step starts.
+    pub fn of<B: LinAlgBackend>(system: &NewtonSystem<B>, steady: bool) -> Option<Self> {
+        system.softens().then_some(Self {
+            steady,
+            near: NEAR,
+            left: Real::INFINITY,
+        })
+    }
+
+    /// Whether the next correction takes the steady stiffness.
+    pub fn steady(&self) -> bool {
+        self.steady
+    }
+
+    /// Learns from the unbalanced force that a correction left, over the greatest force.
+    pub fn learn(&mut self, left: Real) {
+        if self.steady && left <= self.near {
+            self.steady = false;
+        } else if !self.steady && left > ENOUGH * self.left {
+            self.steady = true;
+            self.near = CLOSER * left;
+        }
+        self.left = left;
+    }
+}
