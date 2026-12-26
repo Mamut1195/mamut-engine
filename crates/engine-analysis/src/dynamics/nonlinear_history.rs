@@ -30,6 +30,10 @@ use engine_core::{EResult, EngineError, NodeId, Real};
 use engine_linalg::{DMat, LinAlgBackend, SparseMatrix, SymFactorization, SymMatrix};
 use engine_loads::mass::rigid_translation;
 
+/// [`NonlinearHistoryResults::ritz_residual`] from which more vectors are needed. Up to it, in
+/// the models of `provenance/ENG-ANL-018.md`, displacements and base shear had errors under
+/// 2 %, and accelerations under 6 %.
+pub const MAX_RITZ_RESIDUAL: Real = 2e-3;
 /// Halvings of one step before the analysis ends.
 pub const MAX_HALVINGS: u32 = 10;
 /// Iterations without a smaller unbalanced force before halving a step.
@@ -126,6 +130,12 @@ pub struct NonlinearHistoryResults {
     pub factorizations: usize,
     /// Steps that were halved.
     pub halved: usize,
+    /// With [`NonlinearHistoryOptions::ritz_vectors`], the motion that the vectors leave out over
+    /// the motion that they give: the greatest of each in the instants read, as the square root
+    /// of its strain energy with the stiffness after gravity. What is left out is what the
+    /// unbalanced forces of the whole structure would move it statically. See
+    /// [`MAX_RITZ_RESIDUAL`].
+    pub ritz_residual: Option<Real>,
     /// Why the response ends before the last step.
     pub stopped: Option<EngineError>,
 }
@@ -145,7 +155,7 @@ pub(super) struct Motion {
 
 impl Motion {
     /// Force of the damping.
-    fn damping(&self, v: &[Real]) -> EResult<Vec<Real>> {
+    pub fn damping(&self, v: &[Real]) -> EResult<Vec<Real>> {
         let mut force = times(&self.viscous, v)?;
         for (rate, shape) in &self.modes {
             let part = rate * dot(shape, v);
@@ -226,6 +236,17 @@ pub(super) trait Space<B: LinAlgBackend> {
         cases: &[(CaseRef, Real)],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<State>;
+
+    /// Twice the strain energy of what the coordinates leave out of a state from
+    /// [`Self::whole`], and of its motion `u` in the coordinates. `None` if they leave nothing.
+    fn unrepresented(
+        &self,
+        _whole: &State,
+        _u: &[Real],
+        _check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Option<[Real; 2]>> {
+        Ok(None)
+    }
 
     fn system(&self) -> &NewtonSystem<B>;
 }
@@ -474,8 +495,8 @@ impl NonlinearHistory {
         let space: Box<dyn Space<B> + '_> = match options.ritz_vectors {
             None => Box::new(Whole::new(system, &motion)?),
             Some(count) => {
-                let space = Reduced::new(system, &motion, &reduced, count, check)?;
-                motion = space.motion(&motion)?;
+                let space = Reduced::new(system, motion, &reduced, count, check)?;
+                motion = space.motion()?;
                 constant = space.project(&constant);
                 elements = space.project(&elements);
                 reduced = reduced.iter().map(|f| space.project(f)).collect();
@@ -532,9 +553,11 @@ impl NonlinearHistory {
             iterations: 0,
             factorizations: 0,
             halved: 0,
+            ritz_residual: None,
             stopped: None,
         };
         let mut total = EnergyBalance::default();
+        let mut energies: Option<[Real; 2]> = None;
         for i in 0..count {
             if i > 0 {
                 let next = load(i);
@@ -554,6 +577,11 @@ impl NonlinearHistory {
             finite(&[total.kinetic, total.strain, total.damped, total.input])?;
             out.energy.push(total);
             let whole = run.space.whole(&state, &before.cases, check)?;
+            if let Some(found) = run.space.unrepresented(&whole, &state.u, check)? {
+                finite(&found)?;
+                let most = energies.get_or_insert([0.0; 2]);
+                most.iter_mut().zip(found).for_each(|(m, e)| *m = m.max(e));
+            }
             let base_force = std::array::from_fn(|axis| dot(&rigid[axis], &whole.elements));
             out.base_force.push(base_force);
             for (forces, (exponent, damper)) in
@@ -577,6 +605,10 @@ impl NonlinearHistory {
                 },
             )?;
         }
+        out.ritz_residual = energies.map(|[left, moved]| match moved > 0.0 {
+            true => math::sqrt(left / moved),
+            false => 0.0,
+        });
         out.iterations = run.iterations;
         out.factorizations = run.factorizations;
         Ok(out)

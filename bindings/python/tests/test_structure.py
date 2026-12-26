@@ -1195,6 +1195,8 @@ class ConcreteDesign(unittest.TestCase):
                                        static_loads=["W"], direct={}, nonlinear=own).time_history
                         for own in ({"ritz_vectors": 20}, {}))
         assert fast and direct
+        assert fast.ritz_residual is not None and fast.ritz_residual < 1e-9
+        self.assertIsNone(direct.ritz_residual)
         for a, b in zip(fast.node(1).displacements, direct.node(1).displacements):
             self.assertAlmostEqual(a[0], b[0], delta=1e-8)
 

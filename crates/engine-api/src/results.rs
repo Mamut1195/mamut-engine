@@ -3828,6 +3828,11 @@ pub struct TimeHistory {
     /// Why a nonlinear response ends before the last step, if it does.
     #[serde(default)]
     pub stopped: Option<String>,
+    /// With `ritz_vectors`, the motion that the vectors leave out over that of the structure,
+    /// as square roots of strain energy. The error of the results is usually several times
+    /// greater. Above 0.002 there is a warning, `API-W-RITZ-VECTORS`.
+    #[serde(default)]
+    pub ritz_residual: Option<f64>,
 }
 
 /// Resistance curve of a pushover analysis, from the end of gravity.

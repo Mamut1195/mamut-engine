@@ -9,7 +9,7 @@ use crate::analysis_input::TimeHistory;
 use crate::vibration::mode_count;
 use crate::vibration::time_history::Nonlinear;
 use engine_analysis::dynamics::nonlinear_history::{
-    DampedMode, NonlinearHistory, NonlinearHistoryOptions,
+    DampedMode, NonlinearHistory, NonlinearHistoryOptions, MAX_RITZ_RESIDUAL,
 };
 use engine_analysis::modal::Modal;
 
@@ -241,6 +241,15 @@ pub(super) fn execute(
         .into_iter()
         .map(|(id, forces)| with_arrays(json!({"id": id}), [("end_forces_local", forces)]))
         .collect();
+    if let Some(residual) = found.ritz_residual {
+        history["ritz_residual"] = json!(residual);
+        if residual > MAX_RITZ_RESIDUAL {
+            push_warning(document, "API-W-RITZ-VECTORS", format!(
+                "The {} Ritz vectors leave out {residual:.1e} of the motion, above {MAX_RITZ_RESIDUAL:.0e}. The error of the results is usually several times greater, most of all in shears and accelerations. Repeat it with more ritz_vectors.",
+                own.ritz_vectors.unwrap_or(0)
+            ));
+        }
+    }
     if let Some(cause) = &stopped {
         let last = found.energy.len().saturating_sub(1) as f64 * o.time_step;
         push_warning(document, "API-W-HISTORY-STOPPED", format!(

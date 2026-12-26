@@ -1096,6 +1096,13 @@ class TimeHistory(_View[ResultTime_history_result]):
         return self.data.get("stopped")
 
     @property
+    def ritz_residual(self) -> float | None:
+        """Con ritz_vectors, lo que los vectores dejan fuera del movimiento, entre el total. El
+        error de los resultados suele ser varias veces mayor; por encima de 0.002 hay un aviso,
+        API-W-RITZ-VECTORS. None en la integración directa."""
+        return self.data.get("ritz_residual")
+
+    @property
     def nodes(self) -> list[NodeHistory]:
         """Los nudos pedidos."""
         return [NodeHistory(node, self._scale) for node in self.data["nodes"]]

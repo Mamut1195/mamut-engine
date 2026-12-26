@@ -183,6 +183,15 @@
       "messageKey": "errors.API-W-PUSHOVER-STOPPED"
     },
     {
+      "id": "API-W-RITZ-VECTORS",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "The fast nonlinear analysis has too few Ritz vectors.",
+      "status": "active",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-RITZ-VECTORS"
+    },
+    {
       "id": "API-W-STAGE-STOPPED",
       "exitCode": 1,
       "outcome": "warning",

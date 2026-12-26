@@ -104,8 +104,8 @@ pub struct NonlinearHistory {
     /// Besides those of [`DirectIntegration::damping`].
     pub dampers: Vec<PowerDamper>,
     /// Fast nonlinear analysis: the structure moves as a sum of this number of shapes. Only
-    /// isolators, nonlinear springs, and dampers can be nonlinear. Repeat it with more until the
-    /// results stop changing.
+    /// isolators, nonlinear springs, and dampers can be nonlinear. With too few there is a
+    /// warning: see [`crate::TimeHistory::ritz_residual`].
     pub ritz_vectors: Option<usize>,
 }
 

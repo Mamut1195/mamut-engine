@@ -5367,8 +5367,8 @@ class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=Fal
     nonlinear analysis: the structure moves as a sum of that many Ritz vectors, first what the
     loads, the motions, and the forces of the isolators, nonlinear springs, and dampers do
     statically, and then the slowest modes. Only those can be nonlinear then. An error says the
-    least number, which is not enough for good results: repeat it with more until they stop
-    changing."""
+    least number, which is not enough for good results: a warning says when it needs more, from
+    ritz_residual of time_history."""
     second_order: bool
     dampers: list[InputPower_damper]
     ritz_vectors: int
@@ -7151,13 +7151,16 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     and stopped are only of a nonlinear analysis: the iterations of all the steps, and why the
     response ends before the last one, null if it does not. There strain is the work of the
     elements, recoverable or not, from the equilibrium with static_loads, and input includes the
-    work of those loads."""
+    work of those loads. ritz_residual is only with ritz_vectors: the motion that the vectors
+    leave out over that of the structure, as square roots of strain energy; above 0.002 the
+    vectors are too few, and API-W-RITZ-VECTORS says it."""
     damping_ratios: list[float]
     initial_energy: list[float | None]
     energy: list[list[float]]
     dampers: list[ResultDamper_history]
     iterations: int
     stopped: str | None
+    ritz_residual: float
 
 class ResultStrength_point(TypedDict):
     """Point of the strength surface; force has the factor."""

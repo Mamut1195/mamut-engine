@@ -2389,8 +2389,12 @@ moment_at_bottom = 1             # the dish is below
 - `ritz_vectors = 40` in `nonlinear` is the fast nonlinear analysis: the structure moves as a sum of that
   many shapes: what the loads, the motions, and the forces of the isolators, nonlinear springs, and
   dampers do statically, and then the slowest modes. Only those can be nonlinear then. An error gives the
-  least number, **which is not enough**: start with 20 or 30 more, and repeat it with more until the
-  results stop changing. With every shape it is the direct integration. It saves time with many `substeps`;
+  least number, **which is not enough**: start with 20 or 30 more. `ritz_residual` in `time_history` is the
+  motion that the shapes leave out over that of the structure, from the unbalanced forces of the whole
+  structure, and above 0.002 `API-W-RITZ-VECTORS` asks for more shapes. The errors are greater than it:
+  in 21 buildings, up to about 20 times in the base shear and 70 or more in the accelerations. Without the
+  warning, displacements and base shear were within 2 %, and accelerations within 6 %. With every
+  shape it is the direct integration. It saves time with many `substeps`;
   reading the whole model at each instant costs the same.
 
 Derivation and checks are in [ENG-ANL-018](../provenance/ENG-ANL-018.md). Example:

@@ -301,9 +301,24 @@ fn the_fast_analysis_tends_to_the_direct_one() -> Checked {
         ])
     };
     // The masses, loads, and forces reach 26 shapes; asking for more gives those.
-    for (count, most) in [(24, 5e-3), (60, 1e-6)] {
-        let found = error(&run(Some(count))?)?;
-        assert!(found.iter().all(|e| *e < most), "{count}: {found:?}");
+    // The warning has to be there when the error is large, and only then.
+    assert_eq!(exact.ritz_residual, None);
+    for (count, least, most, warns) in [
+        (18, 0.03, 0.05, true),
+        (24, 0.0, 5e-3, false),
+        (60, 0.0, 1e-6, false),
+    ] {
+        let results = run(Some(count))?;
+        let found = error(&results)?;
+        let worst = found.iter().fold(0.0_f64, |m, e| m.max(*e));
+        assert!(least <= worst && worst < most, "{count}: {found:?}");
+        let residual = results.time_history().and_then(|h| h.ritz_residual);
+        let residual = residual.ok_or("residual")?;
+        // Less than the error, but not than a twentieth of it.
+        assert!(residual < worst.max(1e-9), "{count}: {residual}");
+        assert!(20.0 * residual + 1e-6 > worst, "{count}: {residual}");
+        let warned = results.to_json().contains("API-W-RITZ-VECTORS");
+        assert_eq!(warned, warns, "{count}: {residual}");
     }
     let few = run(Some(2)).err().ok_or("few")?.to_string();
     assert!(few.contains("Ritz vectors or more"), "{few}");

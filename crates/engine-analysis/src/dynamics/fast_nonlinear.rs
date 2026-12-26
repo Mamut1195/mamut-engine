@@ -10,6 +10,9 @@
 //! make: what they do statically is exact. Then come the slowest modes and, if there is still
 //! room, `K⁻¹ M` times the previous ones, up to the number given. They satisfy `φᵢᵀ K φⱼ = δᵢⱼ`, which does not need a mass in every node.
 //! With as many vectors as displacements it is the direct integration.
+//!
+//! The rest of the equations, those that the vectors do not see, say how far the motion is from
+//! it: [`Space::unrepresented`].
 //! Derivation in `provenance/ENG-ANL-018.md`.
 
 use super::basis::{energy_norm, Basis};
@@ -47,8 +50,13 @@ pub(super) struct Reduced<'a, B> {
     vectors: Vec<Vec<Real>>,
     /// `K φ`, to read the coordinates of a displacement.
     forces: Vec<Vec<Real>>,
-    /// Free displacements with gravity.
+    /// Free displacements with gravity, and the forces of the elements there.
     start: Vec<Real>,
+    held: Vec<Real>,
+    /// The stiffness after gravity, factorized.
+    factor: Box<dyn SymFactorization>,
+    /// Mass and damping over the free displacements.
+    whole: Motion,
     /// Forces and stiffness of what is linear.
     constant: Vec<Real>,
     stiffness: SparseMatrix,
@@ -59,7 +67,7 @@ impl<'a, B: LinAlgBackend> Reduced<'a, B> {
     /// From the accepted equilibrium, for these forces over the free displacements.
     pub fn new(
         system: &'a mut NewtonSystem<B>,
-        motion: &Motion,
+        motion: Motion,
         loads: &[Vec<Real>],
         count: usize,
         check: &mut dyn FnMut() -> EResult<()>,
@@ -150,12 +158,16 @@ impl<'a, B: LinAlgBackend> Reduced<'a, B> {
         }
         let constant = constraints.project_force(&system.linear.global_internal_force(&start)?)?;
         let constant = project(&basis.vectors, &constant);
+        let held = constraints.project_force(&evaluation.internal)?;
         let linear = lower(system.linear.reduced_stiffness())?;
         Ok(Self {
             stiffness: congruent(&linear, &basis.vectors)?,
             constant,
             parts,
             start,
+            held,
+            factor,
+            whole: motion,
             vectors: basis.vectors,
             forces: basis.forces,
             system,
@@ -176,8 +188,9 @@ impl<'a, B: LinAlgBackend> Reduced<'a, B> {
         project(&self.forces, free)
     }
 
-    /// The same mass and damping for the coordinates.
-    pub fn motion(&self, whole: &Motion) -> EResult<Motion> {
+    /// The mass and the damping for the coordinates.
+    pub fn motion(&self) -> EResult<Motion> {
+        let whole = &self.whole;
         let modes = whole.modes.iter();
         let dampers = whole.dampers.iter();
         Ok(Motion {
@@ -500,6 +513,32 @@ impl<B: LinAlgBackend> Space<B> for Reduced<'_, B> {
             load: vec![],
             u,
         })
+    }
+
+    /// With `r = −(M a + D(v) + P(u) − P(u₀))`, the static displacements `K⁻¹ r` without their
+    /// part along the vectors. The loads are not in `r` because the vectors have all of them.
+    /// If it is zero in all instants the motion satisfies the whole equations.
+    fn unrepresented(
+        &self,
+        whole: &State,
+        q: &[Real],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Option<[Real; 2]>> {
+        let inertia = times(&self.whole.mass, &whole.a)?;
+        let damping = self.whole.damping(&whole.v)?;
+        let mut rest: Vec<_> = (0..inertia.len())
+            .map(|i| self.held[i] - whole.elements[i] - inertia[i] - damping[i])
+            .collect();
+        let known = self.project(&rest);
+        for (force, known) in self.forces.iter().zip(&known) {
+            rest.iter_mut()
+                .zip(force)
+                .for_each(|(r, f)| *r -= known * f);
+        }
+        let left = solve(self.factor.as_ref(), &[rest.clone()], check)?;
+        let left = left.iter().map(|u| dot(u, &rest)).sum::<Real>();
+        // The vectors have a unit energy.
+        Ok(Some([left.max(0.0), dot(q, q)]))
     }
 
     fn system(&self) -> &NewtonSystem<B> {

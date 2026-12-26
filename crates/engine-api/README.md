@@ -455,6 +455,8 @@ warning y salida 1, y no cambian los resultados:
   instante, porque un paso no encontró equilibrio ni dividido 1024 veces. Lo anterior es válido.
 - `API-W-PUNCHING`: el cortante alrededor de una columna supera la resistencia de `punching` en algún punto
   de un cálculo no lineal. Dice cuál es el primero; el cálculo conserva la conexión, así que lo que sigue no vale.
+- `API-W-RITZ-VECTORS`: el análisis no lineal rápido tiene pocos `ritz_vectors`. `ritz_residual`, en
+  `time_history`, mide lo que dejan fuera; por encima de 0,002 hay que repetirlo con más.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un
