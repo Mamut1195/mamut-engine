@@ -29,6 +29,7 @@ const FROZEN_DEFINITIONS: &[&str] = &[
     r#"{"id":"API-W-PASSIVE-FRICTION","exitCode":1,"outcome":"warning","description":"The passive pressure by Coulomb has too much wall friction, on the unsafe side.","introduced":"1.0.0","messageKey":"errors.API-W-PASSIVE-FRICTION"}"#,
     r#"{"id":"API-W-PATH-STOPPED","exitCode":1,"outcome":"warning","description":"A path of a net of cables ends before what was asked.","introduced":"1.0.0","messageKey":"errors.API-W-PATH-STOPPED"}"#,
     r#"{"id":"API-W-PDELTA-INERTIA","exitCode":1,"outcome":"warning","description":"P-Delta block inertia stability diagnostics require review.","introduced":"1.0.0","messageKey":"errors.API-W-PDELTA-INERTIA"}"#,
+    r#"{"id":"API-W-PUNCHING","exitCode":1,"outcome":"warning","description":"A slab punches at some point of a nonlinear analysis.","introduced":"1.0.0","messageKey":"errors.API-W-PUNCHING"}"#,
     r#"{"id":"API-W-PUSHOVER-STOPPED","exitCode":1,"outcome":"warning","description":"The pushover curve ends before its last target.","introduced":"1.0.0","messageKey":"errors.API-W-PUSHOVER-STOPPED"}"#,
     r#"{"id":"API-W-STAGE-STOPPED","exitCode":1,"outcome":"warning","description":"A stage of a solid body ends before its whole load.","introduced":"1.0.0","messageKey":"errors.API-W-STAGE-STOPPED"}"#,
     r#"{"id":"API-W-UNCHECKED-SHEAR","exitCode":1,"outcome":"warning","description":"Some shear or torsion has nothing in the section to resist it, so it is not checked.","introduced":"1.0.0","messageKey":"errors.API-W-UNCHECKED-SHEAR"}"#,

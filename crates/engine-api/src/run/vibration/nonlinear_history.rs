@@ -1,5 +1,6 @@
 //! `timeHistory` where the elements can yield, crack, or slide.
 use super::super::advanced::{invalid, mass_kind, prepare_mass, rows};
+use super::super::concrete_members::slabs::punching::Watch;
 use super::super::nonlinear;
 use super::extremes::Extremes;
 use super::time_history::{excitations, Term};
@@ -124,6 +125,7 @@ pub(super) fn execute(
     let mut actions: Vec<(u32, Vec<Value>)> =
         o.history_members.iter().map(|id| (*id, vec![])).collect();
     let mut start = [0.0; 3];
+    let mut watch = Watch::new(e)?;
     let mut broken = None;
     let found = NonlinearHistory::run_with_check(
         &mut system,
@@ -149,6 +151,9 @@ pub(super) fn execute(
                     },
                 )?;
                 extremes.add(&case, cuts)?;
+                if let Some(watch) = &mut watch {
+                    watch.look(&case, "time", now.index as f64 * o.time_step, json!({}))?;
+                }
                 Ok(case)
             };
             let case = match read() {
@@ -243,5 +248,6 @@ pub(super) fn execute(
         ));
     }
     document["time_history"] = history;
+    Watch::finish(watch, document);
     step(cancel, progress, "recovery", 5, total)
 }

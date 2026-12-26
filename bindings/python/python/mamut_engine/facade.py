@@ -395,7 +395,10 @@ class Results:
         """Losas de Structure.concrete_design, en el orden pedido."""
         self.assert_current()
         items = self._data.get("concrete_slabs", [])
-        return [ConcreteSlab(item, self._scale) for item in items]
+        # El control de un pushover puede ser un giro.
+        curve = self._data.get("pushover")
+        turns = curve is not None and curve["control"]["dof"][0] == "R"
+        return [ConcreteSlab(item, self._scale, turns) for item in items]
 
     @property
     def footings(self) -> list[Footing]:

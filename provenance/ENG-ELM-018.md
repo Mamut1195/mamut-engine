@@ -66,5 +66,5 @@ Con segundo orden:
 - La flecha entre nudos no cuenta: un muro necesita varias láminas por piso. Fuera de su plano, con 6 en un voladizo la carga crítica sale un 1 % alta, y con 12, un 0,3 %.
 - Tras aceptar un estado con tracción en las dos direcciones principales, la ley de ENG-MAT-005 descarga la menor con la historia de la mayor. Leído otra vez, el mismo estado puede dar una fuerza algo menor: hasta 4e-3 de la lateral en un muro muy fisurado. No depende del segundo orden, y no se ha tocado porque cambiaría los resultados ya publicados.
 - Cuando muchas fisuras se abren o se cierran a la vez no hay equilibrio cerca y el paso se divide muchas veces: en un muro de 2 × 3 elementos llevado a 15 mm, dos pasos de 38 pidieron 447 y 935 iteraciones, y los demás de 2 a 8.
-- No ve el punzonamiento ni el cortante de una losa.
+- No ve el cortante de una losa. El punzonamiento se compara aparte en cada punto (ENG-ANL-016, sección 6), sin que la conexión pierda su resistencia.
 - Con barras del todo plásticas (`b = 0`) en dos direcciones, el panel es un mecanismo de más de un grado de libertad y la curva se detiene con aviso.

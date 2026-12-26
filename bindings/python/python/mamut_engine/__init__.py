@@ -132,6 +132,7 @@ from .views import (
     ConcreteTruss as ConcreteTruss,
     ConcreteSlab as ConcreteSlab,
     SlabMoment as SlabMoment,
+    PunchingPoint as PunchingPoint,
     SlabPunching as SlabPunching,
     SlabService as SlabService,
     SlabShear as SlabShear,

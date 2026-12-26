@@ -16,7 +16,7 @@ from .types import (
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultRaft_result,
-    ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation,
+    ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
     ResultHinge_state, ResultIsolator_state, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
     ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
@@ -2140,13 +2140,39 @@ class SlabShear:
 
 
 @dataclass(frozen=True)
+class PunchingPoint:
+    """Punzonamiento en un punto de un cálculo no lineal, con las fuerzas simultáneas de ahí.
+
+    shear, moments, stress, point y utilization, como en SlabPunching. displacement: el del
+    control del pushover, longitud o rad. load_factor: el del pushover o el de static_nonlinear.
+    time: instante de la historia, s. mode: el de una combinación modal. previous: desplazamiento,
+    instante o factor del punto anterior al primero que supera la resistencia, que está entre
+    los dos."""
+
+    shear: float
+    moments: tuple[float, float]
+    stress: float
+    point: tuple[float, float]
+    utilization: float
+    displacement: float | None = None
+    load_factor: float | None = None
+    time: float | None = None
+    mode: int | None = None
+    previous: float | None = None
+
+
+@dataclass(frozen=True)
 class SlabPunching:
     """Cortante de una losa alrededor de una columna, en el caso que más carga el perímetro.
 
     distance: de las caras al perímetro. length: su largo, sin lo que quitan bordes y huecos.
     shear: fuerza de la columna sobre la losa, positiva hacia su cara superior. moments: según
     along y su perpendicular en el nudo, con la mano derecha. point: dónde está la mayor tensión
-    desde el nudo, en esas direcciones. utilization: hasta 1 resiste."""
+    desde el nudo, en esas direcciones. utilization: hasta 1 resiste.
+
+    En un cálculo no lineal, worst es el peor punto de toda la curva o la historia, y
+    first_exceeded el primero que supera la resistencia, o None. El cálculo conserva la
+    conexión, así que sus resultados desde ese punto no son válidos."""
 
     column: str
     distance: float
@@ -2158,6 +2184,8 @@ class SlabPunching:
     point: tuple[float, float]
     resisted: float
     utilization: float
+    worst: PunchingPoint | None = None
+    first_exceeded: PunchingPoint | None = None
 
 
 @dataclass(frozen=True)
@@ -2179,7 +2207,12 @@ class SlabService:
 class ConcreteSlab(_View[ResultConcrete_slab]):
     """Láminas de una losa con lo que piden sus barras en dos direcciones."""
 
-    __slots__ = ()
+    __slots__ = ("_turns",)
+
+    def __init__(self, data: ResultConcrete_slab, scale: Scale | None = None,
+                 turns: bool = False) -> None:
+        super().__init__(data, scale)
+        self._turns = turns
 
     @property
     def slab(self) -> str:
@@ -2236,8 +2269,27 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
             (self._value(p["moments"][0], "moment"), self._value(p["moments"][1], "moment")),
             self._value(p["stress"], "stress"),
             (self._value(p["point"][0], "length"), self._value(p["point"][1], "length")),
-            self._value(p["resisted"], "stress"), p["utilization"])
+            self._value(p["resisted"], "stress"), p["utilization"],
+            self._punching_point(p["path"]["worst"] if "path" in p else None),
+            self._punching_point(p["path"].get("first_exceeded") if "path" in p else None))
             for p in self.data.get("punching", [])]
+
+    def _punching_point(self, at: ResultPunching_point | None) -> PunchingPoint | None:
+        if at is None:
+            return None
+        moved = at.get("displacement")
+        motion: Quantity = "angle" if self._turns else "length"
+        previous = at.get("previous")
+        if moved is not None:
+            moved = self._value(moved, motion)
+            previous = None if previous is None else self._value(previous, motion)
+        return PunchingPoint(
+            self._value(at["shear"], "force"),
+            (self._value(at["moments"][0], "moment"), self._value(at["moments"][1], "moment")),
+            self._value(at["stress"], "stress"),
+            (self._value(at["point"][0], "length"), self._value(at["point"][1], "length")),
+            at["utilization"], moved, at.get("load_factor"), at.get("time"), at.get("mode"),
+            previous)
 
     def _service(self, value: float, at: ResultSlab_stress | ResultSlab_crack) -> SlabService:
         return SlabService(value, at["face"], at["direction"],

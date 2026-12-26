@@ -453,6 +453,8 @@ warning y salida 1, y no cambian los resultados:
   cambio de carga. Sus resultados son los de esa parte, y las etapas que siguen desde ella no tienen.
 - `API-W-HISTORY-STOPPED`: la respuesta de `timeHistory` con `nonlinear` acaba antes del último
   instante, porque un paso no encontró equilibrio ni dividido 1024 veces. Lo anterior es válido.
+- `API-W-PUNCHING`: el cortante alrededor de una columna supera la resistencia de `punching` en algún punto
+  de un cálculo no lineal. Dice cuál es el primero; el cálculo conserva la conexión, así que lo que sigue no vale.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un

@@ -1,4 +1,5 @@
 //! Boundary of `pushover`: options, curves, and their states.
+use super::concrete_members::slabs::punching::Watch;
 use super::*;
 use crate::{analysis_input, input::Object};
 use engine_analysis::modal::Modal;
@@ -322,6 +323,23 @@ struct Job<'a> {
     massive: Option<(LinearSystem<Backend>, engine_contracts::MassKind)>,
 }
 
+/// Point of the curve to read.
+struct State<'a> {
+    load_factor: f64,
+    free_displacements: &'a [f64],
+    element_states: &'a [Vec<f64>],
+}
+
+impl<'a> From<&'a PushoverState> for State<'a> {
+    fn from(state: &'a PushoverState) -> Self {
+        Self {
+            load_factor: state.load_factor,
+            free_displacements: &state.free_displacements,
+            element_states: &state.element_states,
+        }
+    }
+}
+
 /// Curve of a pattern, its states with their names, and the greatest factor of performance.
 struct Pushed {
     curve: Value,
@@ -329,6 +347,8 @@ struct Pushed {
     stopped: Option<String>,
     /// Performance point: its state, if the curve reaches it.
     point: Option<Value>,
+    /// Punching along the curve.
+    watched: Option<Watch>,
 }
 
 impl Job<'_> {
@@ -382,25 +402,59 @@ impl Job<'_> {
             tolerance: o.tolerance,
             max_iterations: o.max_iterations,
         };
-        let run = |system: &mut _, options: &PushoverOptions| -> Result<_, Failure> {
-            let result = Pushover::run_with_check(system, options, &mut || {
-                cancel.check().map_err(|_| {
-                    EngineError::new("ENG-E-0012", "Cancellation requested by the facade")
-                })
-            });
+        // Punching is looked for all along the curve; in a modal combination, up to each
+        // performance point.
+        let mut watch = Watch::new(e)?;
+        let watch = &mut watch;
+        let mut run = |job: &Self, system: &mut _, options: &PushoverOptions, watched: bool| {
+            let mut broken = None;
+            let result = Pushover::run_with_record(
+                system,
+                options,
+                &mut |system, step| {
+                    let Some(watch) = watch.as_mut().filter(|_| watched) else {
+                        return Ok(());
+                    };
+                    let mut look = || -> Result<(), Failure> {
+                        let state = State {
+                            load_factor: step.load_factor,
+                            free_displacements: system.linear_system().accepted_displacement(),
+                            element_states: system.accepted_element_states(),
+                        };
+                        let case = job.case("", &state, options, system)?;
+                        let mut at = json!({"load_factor": step.load_factor});
+                        if let Some(mode) = mode.filter(|_| !states) {
+                            at["mode"] = json!(mode);
+                        }
+                        watch.look(&case, "displacement", step.displacement, at)
+                    };
+                    look().map_err(|failure| {
+                        broken = Some(failure);
+                        EngineError::new("ENG-E-0012", "Unreadable point of the curve.")
+                    })
+                },
+                &mut || {
+                    cancel.check().map_err(|_| {
+                        EngineError::new("ENG-E-0012", "Cancellation requested by the facade")
+                    })
+                },
+            );
             cancel.check()?;
-            Ok(result?)
+            match broken {
+                Some(failure) => Err(failure),
+                None => Ok::<_, Failure>(result?),
+            }
         };
-        let result = run(&mut system, &options)?;
+        let result = run(self, &mut system, &options, states)?;
         let mut cases = Vec::with_capacity(3 + o.states.len());
-        cases.push(self.case("gravity", &result.gravity, &options, &system)?);
+        cases.push(self.case("gravity", &(&result.gravity).into(), &options, &system)?);
         if states {
-            cases.push(self.case("peak", &result.peak, &options, &system)?);
-            cases.push(self.case("final", &result.last, &options, &system)?);
+            cases.push(self.case("peak", &(&result.peak).into(), &options, &system)?);
+            cases.push(self.case("final", &(&result.last).into(), &options, &system)?);
             for (i, state) in result.states.iter().enumerate() {
                 if let Some(state) = state {
                     let name = format!("state{}", i + 1);
-                    cases.push(self.case(&name, state, &options, &system)?);
+                    cases.push(self.case(&name, &state.into(), &options, &system)?);
                 }
             }
         }
@@ -444,7 +498,7 @@ impl Job<'_> {
                 again.targets = vec![from + sense * found.control_displacement];
                 again.states = vec![];
                 let mut system = start(self)?;
-                let end = run(&mut system, &again)?;
+                let end = run(self, &mut system, &again, !states)?;
                 stopped = stopped.or(end
                     .stopped
                     .as_ref()
@@ -454,23 +508,25 @@ impl Job<'_> {
                         Some(mode) if !states => format!("mode{mode}"),
                         _ => "performance".into(),
                     };
-                    point = Some(self.case(&name, &end.last, &again, &system)?);
+                    point = Some(self.case(&name, &(&end.last).into(), &again, &system)?);
                 }
             }
         }
         curve["stopped"] = json!(stopped);
+        let watched = watch.take();
         Ok(Pushed {
             curve,
             cases,
             stopped,
             point,
+            watched,
         })
     }
 
     fn case(
         &self,
         name: &str,
-        state: &PushoverState,
+        state: &State<'_>,
         options: &PushoverOptions,
         system: &engine_analysis::newton::NewtonSystem<Backend>,
     ) -> Result<Value, Failure> {
@@ -494,8 +550,8 @@ impl Job<'_> {
                 factor: state.load_factor,
                 loads: &loads,
                 forces: &forces.collect::<Vec<_>>(),
-                free_displacements: &state.free_displacements,
-                element_states: &state.element_states,
+                free_displacements: state.free_displacements,
+                element_states: state.element_states,
             },
         )
     }
@@ -546,6 +602,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let Some(rule) = combination else {
         let (extra, mode) = &patterns[0];
         let found = job.push(extra, *mode, true)?;
+        Watch::finish(found.watched, document);
         step(cancel, progress, "pushover", 4, total)?;
         document["cases"] = found.cases.into_iter().chain(found.point).collect();
         if let Some(cause) = &found.stopped {
@@ -562,6 +619,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     };
     let mut curves = Vec::with_capacity(patterns.len());
     let mut cases: Vec<Value> = vec![];
+    let mut watched: Option<Watch> = None;
     for (extra, mode) in &patterns {
         let mut found = job.push(extra, *mode, false)?;
         let mode = mode.unwrap_or(0);
@@ -576,6 +634,10 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             cases.append(&mut found.cases);
         }
         cases.push(state);
+        watched = match (watched, found.watched) {
+            (Some(all), Some(own)) => Some(all.with(own)),
+            (all, own) => all.or(own),
+        };
         curves.push(found.curve);
     }
     step(cancel, progress, "pushover", 4, total)?;
@@ -584,6 +646,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         .as_ref()
         .and_then(|p| p.0.damping)
         .unwrap_or(0.0);
+    Watch::finish(watched, document);
     document["envelopes"] = json!([modal_pushover::envelope(
         &cases, &curves, rule, damping, cuts
     )?]);

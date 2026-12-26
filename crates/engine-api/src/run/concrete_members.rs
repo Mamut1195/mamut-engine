@@ -111,7 +111,8 @@ pub(super) fn execute(
     }
     let walls = walls::execute(e, options, cancel, document, &mut unchecked)?;
     let carried = trusses::execute(e, options, cancel, document, &mut strips, &mut unchecked)?;
-    let flat = slabs::execute(e, options, cancel, document, &mut unchecked)?;
+    let watched = slabs::punching::take_watched(document);
+    let flat = slabs::execute(e, options, cancel, document, watched, &mut unchecked)?;
     let based = footings::execute(e, options, cancel, document, &mut unchecked)?;
     let tied = straps::execute(e, options, cancel, document, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
@@ -179,6 +180,10 @@ fn hide_joints(e: &input::Execution, document: &mut Value) -> Result<(), Failure
                 }
             }
         }
+    }
+    let steps = document.pointer_mut("/convergence/steps");
+    for step in steps.and_then(Value::as_array_mut).into_iter().flatten() {
+        clean(&mut step["results"]);
     }
     Ok(())
 }

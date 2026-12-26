@@ -156,6 +156,18 @@ impl Pushover {
         options: &PushoverOptions,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<PushoverResults> {
+        Self::run_with_record(system, options, &mut |_, _| Ok(()), check)
+    }
+
+    /// [`Self::run_with_check`] that also gives each point of the curve to `record`, with the
+    /// system in equilibrium there: its accepted displacements and histories. An error of
+    /// `record` ends the analysis.
+    pub fn run_with_record<B: LinAlgBackend>(
+        system: &mut NewtonSystem<B>,
+        options: &PushoverOptions,
+        record: &mut dyn FnMut(&NewtonSystem<B>, &PushoverStep) -> EResult<()>,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<PushoverResults> {
         let invalid = |message: &str| EngineError::new("ENG-E-0010", message);
         finite(&options.targets)?;
         finite(&options.states)?;
@@ -197,6 +209,7 @@ impl Pushover {
             load_factor: 0.0,
             iterations,
         }];
+        record(path.system, &steps[0])?;
         let mut peak = start.clone();
         let mut stopped = None;
         let mut states: Vec<Option<PushoverState>> = options
@@ -227,11 +240,13 @@ impl Pushover {
                 })?;
                 if done > 0.0 {
                     at = path.system.linear.accepted_displacement()[control];
-                    steps.push(PushoverStep {
+                    let step = PushoverStep {
                         displacement: at,
                         load_factor: path.load_factor,
                         iterations,
-                    });
+                    };
+                    record(path.system, &step)?;
+                    steps.push(step);
                     if path.load_factor.abs() > peak.load_factor.abs() {
                         peak = path.state();
                     }

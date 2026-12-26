@@ -7588,7 +7588,36 @@ class ResultSlab_shear(ResultSlab_shearRequired, total=False):
     where it is largest if they give none. The bands of the columns are left out."""
     utilization: float
 
-ResultSlab_punching = TypedDict("ResultSlab_punching", {
+class ResultPunching_pointRequired(TypedDict):
+    shear: float
+    moments: list[float]
+    stress: float
+    point: list[float]
+    utilization: float
+
+class ResultPunching_point(ResultPunching_pointRequired, total=False):
+    """Punching at one point of a nonlinear analysis, with the forces that act together there, as in
+    slab_punching. displacement is that of the control of pushover, m or rad, with its
+    load_factor; time, s, that of timeHistory; and load_factor alone, that of nonlinearStatic.
+    mode is that of a modal combination. previous has the displacement, time, or load factor of
+    the point before, where the perimeter still resisted: the first excess is between both."""
+    displacement: float
+    load_factor: float
+    time: float
+    mode: int
+    previous: float
+
+class ResultPunching_pathRequired(TypedDict):
+    worst: ResultPunching_point
+
+class ResultPunching_path(ResultPunching_pathRequired, total=False):
+    """Every point of the curve of pushover, every instant of timeHistory with nonlinear, or every
+    step of nonlinearStatic, also those that strength does not name. first_exceeded is the first
+    one with a utilization above 1, if there is any: the results from there on are not valid,
+    because the analysis keeps the connection."""
+    first_exceeded: ResultPunching_point
+
+ResultSlab_punchingRequired = TypedDict("ResultSlab_punchingRequired", {
     "column": "str",
     "distance": "float",
     "length": "float",
@@ -7600,6 +7629,14 @@ ResultSlab_punching = TypedDict("ResultSlab_punching", {
     "resisted": "float",
     "utilization": "float",
 })
+
+class ResultSlab_punching(ResultSlab_punchingRequired, total=False):
+    """Shear stress, Pa, on a perimeter around a column, in the case that loads it most. path, only
+    in nonlinear analyses, looks at all their points. shear, N, is positive when the column pushes
+    the slab toward its top face, and moments, N·m, act about along and its normal at the node, by
+    the right-hand rule. point has the place of the largest stress from the node, m, along those
+    directions. Up to 1 in utilization it resists."""
+    path: ResultPunching_path
 
 ResultSlab_stressRequired = TypedDict("ResultSlab_stressRequired", {
     "stress": "float",

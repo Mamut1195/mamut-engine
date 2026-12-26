@@ -48,7 +48,20 @@ Con `F = Mφ` y `φ = 1` en el control: `m* = φᵀMr`, `Γ = m*/φᵀMφ`, `d* 
 - Dos pórticos de fibras iguales bajo un piso rígido contra el mismo pórtico plano, con ida y vuelta: 2e-3 de la fuerza máxima, por el distinto reparto de fibras en z.
 - N2 a mano en un voladizo elastoplástico, a los dos lados del periodo de esquina y en dos sistemas de unidades: 1e-5. Curvas bilineales y coeficientes a mano: 1e-12 y 1e-9.
 
-## 6. Límites
+## 6. Punzonamiento a lo largo del cálculo
 
+Antes ya se podía pedir `punching` con un cálculo no lineal: `strength` admitía `gravity`, `state1`, `peak`, `final`, `performance` y los `peakN` de la historia, con sus fuerzas simultáneas, y rechazaba `maximum` y `minimum`. Faltaba saber cuándo se supera la resistencia por primera vez, porque solo se miraban los casos nombrados y no había aviso.
+
+`Pushover::run_with_record` entrega cada punto aceptado de la curva; la historia ya entregaba cada instante. En todos se lee lo que el nudo da a la losa, `V`, `Mx` y `My`, y se compara con el mismo perímetro y la misma mecánica de `engine_design::punching`. `path` guarda el peor punto y el primero con utilización mayor que 1, con el anterior. En MPA se mira cada modo hasta su punto de desempeño, y `mode` dice cuál es.
+
+La conexión no pierde su resistencia. Hacerlo pide una ley de caída del cortante y del momento con el giro, que depende de la armadura y del cortante de gravedad, y una losa que se separe de la columna en ese nudo. Se valoró y no se hizo: el repositorio no tiene ensayos ni un cálculo independiente con que comprobar ese comportamiento, y una caída inventada daría un reparto falso con apariencia de válido. Por eso el aviso dice que lo que sigue no vale.
+
+Comprobación, en `crates/engine-api/tests/punching_path.rs`: losa de 8 × 8 m sobre cuatro columnas sin simetría. La tensión de cada punto se calcula a mano con las fuerzas del extremo de cada columna, `V/(bd) + Σ γ M c/J`, `J = 2a³d/3`. El peor punto, el primero que se supera y el anterior coinciden, y las tensiones, a 1e-5: en pushover, en los dos sentidos, con segundo orden y sin él, y en cada instante de una historia. Fuera de las pruebas guardadas se ejecutó `nonlinearStatic`, y MPA con dos modos sobre columnas con rótulas.
+
+Coste: en esa losa el pushover pasa de 0,06 s a cerca de 0,09 s, y la historia de 120 instantes sigue en 0,35 s.
+
+## 7. Límites
+
+- `path` solo ve los puntos de la curva y los instantes de resultados, no los pasos intermedios. El primer exceso está entre `previous` y el punto que da.
 - Un solo grado de libertad no ve los modos altos, la duración ni el cambio de forma al dañarse. MPA suma modos como si fueran independientes, lo que tras fluir es una aproximación.
 - Las fuerzas combinadas de MPA pueden pasar la resistencia de una barra; no se recalculan a partir de los giros. Las rótulas y las fibras no se combinan: están en `mode1`, `mode2`…

@@ -1018,6 +1018,51 @@ pub struct SlabPunching {
     pub resisted: f64,
     /// Demand over strength: up to 1 it resists.
     pub utilization: f64,
+    /// All the points of a nonlinear analysis, and not only the cases that the design names.
+    #[serde(default)]
+    pub path: Option<PunchingPath>,
+}
+
+/// Punching along a pushover, a nonlinear history, or the steps of a nonlinear static analysis.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PunchingPath {
+    /// Point with the greatest utilization.
+    pub worst: PunchingPoint,
+    /// First point beyond the resistance, if there is any. The analysis keeps the connection,
+    /// so its results from there on are not valid.
+    #[serde(default)]
+    pub first_exceeded: Option<PunchingPoint>,
+}
+
+/// Punching at one point of a nonlinear analysis, with the forces that act together there.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PunchingPoint {
+    /// As in [`SlabPunching`].
+    pub shear: f64,
+    /// As in [`SlabPunching`].
+    pub moments: [f64; 2],
+    /// Largest stress, in magnitude.
+    pub stress: f64,
+    /// Where it is, as in [`SlabPunching`].
+    pub point: [f64; 2],
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// Of the control of a pushover, length or rad.
+    #[serde(default)]
+    pub displacement: Option<f64>,
+    /// Factor of the lateral pattern, or of the case of a nonlinear static analysis.
+    #[serde(default)]
+    pub load_factor: Option<f64>,
+    /// Instant of a history, s.
+    #[serde(default)]
+    pub time: Option<f64>,
+    /// Mode of a modal combination, from 1.
+    #[serde(default)]
+    pub mode: Option<usize>,
+    /// Displacement, time, or load factor of the point before the first excess, which is
+    /// between both.
+    #[serde(default)]
+    pub previous: Option<f64>,
 }
 
 /// Stress of a section of a [`ConcreteSlab`] in service.
@@ -5066,6 +5111,9 @@ impl Results {
             solids.scale(&scale);
         }
         for slab in &mut self.concrete_slabs {
+            // The control of a pushover may be a rotation.
+            let curve = self.pushover.as_ref();
+            let turns = curve.is_some_and(|c| c.control.dof.starts_with('R'));
             // A moment per length is a force.
             for m in &mut slab.required {
                 m.moment = scale.force.from_si(m.moment);
@@ -5090,6 +5138,20 @@ impl Results {
                 p.moments = p.moments.map(|m| scale.moment.from_si(m));
                 p.stress = scale.stress.from_si(p.stress);
                 p.resisted = scale.stress.from_si(p.resisted);
+                let path = p.path.iter_mut();
+                for at in
+                    path.flat_map(|p| std::iter::once(&mut p.worst).chain(&mut p.first_exceeded))
+                {
+                    at.shear = scale.force.from_si(at.shear);
+                    at.moments = at.moments.map(|m| scale.moment.from_si(m));
+                    at.stress = scale.stress.from_si(at.stress);
+                    at.point = at.point.map(|v| scale.length.from_si(v));
+                    if at.displacement.is_some() && !turns {
+                        for value in at.displacement.iter_mut().chain(&mut at.previous) {
+                            *value = scale.length.from_si(*value);
+                        }
+                    }
+                }
             }
             let stresses = [&mut slab.concrete_stress, &mut slab.steel_stress];
             for found in stresses.into_iter().flatten() {

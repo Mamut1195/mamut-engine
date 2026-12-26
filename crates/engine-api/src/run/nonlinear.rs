@@ -1,4 +1,5 @@
 //! Boundary control by steps; Newton and the laws retain their algorithms.
+use super::concrete_members::slabs::punching::Watch;
 use super::*;
 use crate::{analysis_input::Analysis, input::Object, shells::Built};
 use engine_analysis::newton::{NewtonElement, NewtonSystem, StaticNewton};
@@ -37,6 +38,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let mut system = system(e, members, shells, contributions, cancel)?;
     // The ground under shells has no history to publish.
     let histories = members.iter().filter(|m| m.variable).count();
+    let mut watch = Watch::new(e)?;
     let mut steps = Vec::new();
     document["convergence"] = json!({"method": "nonlinearStatic", "case": o.case, "status": "ok",
         "accepted_factor": null, "tolerance": o.tolerance, "max_iterations": o.max_iterations,
@@ -98,6 +100,9 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         } else {
             Value::Null
         };
+        if let (Some(watch), true) = (&mut watch, report.converged) {
+            watch.look(&response, "load_factor", factor, json!({}))?;
+        }
         steps.push(json!({"load_factor": report.load_factor, "iterations": report.iterations, "converged": report.converged,
             "force_norm": report.force_norm, "displacement_norm": report.displacement_norm, "energy_norm": report.energy_norm,
             "relative_force_norm": report.relative_force_norm, "relative_displacement_norm": report.relative_displacement_norm,
@@ -123,6 +128,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             .cloned()
             .ok_or_else(|| EngineError::new("ENG-E-0012", "Newton step has no results."))?]);
     }
+    Watch::finish(watch, document);
     Ok(())
 }
 

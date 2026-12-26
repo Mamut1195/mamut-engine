@@ -165,6 +165,15 @@
       "messageKey": "errors.API-W-PDELTA-INERTIA"
     },
     {
+      "id": "API-W-PUNCHING",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "A slab punches at some point of a nonlinear analysis.",
+      "status": "active",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-PUNCHING"
+    },
+    {
       "id": "API-W-PUSHOVER-STOPPED",
       "exitCode": 1,
       "outcome": "warning",

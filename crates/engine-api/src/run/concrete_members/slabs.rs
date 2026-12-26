@@ -5,7 +5,7 @@
 //! can govern. [`punching`] takes the shear around each column.
 mod front;
 mod points;
-mod punching;
+pub(in crate::run) mod punching;
 
 use self::front::{Front, Pair};
 use self::points::{visit, Point, Sample};
@@ -37,8 +37,10 @@ pub(super) fn execute(
     options: &Options,
     cancel: &CancelToken,
     document: &Value,
+    watched: Vec<Value>,
     unchecked: &mut Vec<Unchecked>,
 ) -> Result<Vec<Value>, Failure> {
+    let mut watched = watched.into_iter();
     let mut found = Vec::with_capacity(options.slabs.len());
     for Object(slab) in &options.slabs {
         let spots = slab.spots(e)?;
@@ -52,7 +54,7 @@ pub(super) fn execute(
         };
         let mut record = run.compare(options, unchecked)?;
         if slab.columns.iter().any(|c| c.0.punching.is_some()) {
-            record["punching"] = json!(punching::execute(e, slab, document)?);
+            record["punching"] = json!(punching::execute(e, slab, document, &mut watched)?);
         }
         found.push(record);
     }

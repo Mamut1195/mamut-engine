@@ -2589,7 +2589,17 @@ in bending out of its plane, and with 12, 0.3 %. A load that the structure canno
 
 The concrete has no Poisson effect; its strength does not fall with cracks across it, nor grow with
 confinement; and unloading goes to the origin, so cycles take less energy than in a test. Transverse shear is
-elastic: punching and the shear of a slab are checked apart. Measurements are in
+elastic: the shear of a slab is checked apart, and so is punching.
+
+For punching, give `concrete_design.slabs` its `columns` with `punching`, as in a linear analysis. The
+engine looks at every point of the curve of `pushover`, every instant that `timeHistory` with `nonlinear`
+gives, and every step of `nonlinearStatic`, with the shear and the moments that act together there, whatever
+`strength` names. `path` of each perimeter has its `worst` point and `first_exceeded`, the first one above
+the resistance, with its control displacement or time and the point before, in `previous`: the excess
+starts between both, so use a small `step`. `API-W-PUNCHING` names the first column. **The analysis keeps the
+connection as it was, so from `first_exceeded` on its results are not valid**: a slab that punches drops its
+moment and its shear, and its load goes to the other columns. Measurements are in
+[ENG-ANL-016](../provenance/ENG-ANL-016.md) and, for the shells, in
 [ENG-ELM-018](../provenance/ENG-ELM-018.md) and [ENG-MAT-005](../provenance/ENG-MAT-005.md). Example:
 [wall pushed both ways](../crates/engine-api/fixtures/input/valid/pushover-wall.json).
 
