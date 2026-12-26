@@ -296,7 +296,7 @@ fn deflection(l: Real, r: Real, phi: Real) -> [Real; 4] {
     ]
 }
 
-/// Derivative v′ of [`deflection`]; equal to [`rotation`] when Φ = 0.
+/// Derivative v′ of `deflection`; equal to [`rotation`] when Φ = 0.
 pub fn slope(l: Real, r: Real, phi: Real) -> [Real; 4] {
     let (t, s) = (1.0 - r, 1.0 + phi);
     let side = (6.0 * r * t + phi) / l / s;

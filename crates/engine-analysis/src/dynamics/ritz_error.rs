@@ -1,9 +1,9 @@
-//! Error of [`super::fast_nonlinear`]: the same motion with more vectors.
+//! Error of `super::fast_nonlinear`: the same motion with more vectors.
 //!
 //! A pass integrates without reading the elements of the whole model for the caller, so it
 //! costs little. The vectors of a pass are those of the one before and at least half as many
 //! more. Two passes that agree can still miss a shape that neither has, so the last one also
-//! has to satisfy the equations of the whole structure: [`Pass::residual`].
+//! has to satisfy the equations of the whole structure: `Pass::residual`.
 //! Measurements in `provenance/ENG-ANL-018.md`.
 
 use super::direct_history::Observer;
