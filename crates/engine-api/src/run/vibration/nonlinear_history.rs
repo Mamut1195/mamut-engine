@@ -9,8 +9,9 @@ use crate::analysis_input::TimeHistory;
 use crate::vibration::mode_count;
 use crate::vibration::time_history::Nonlinear;
 use engine_analysis::dynamics::nonlinear_history::{
-    DampedMode, NonlinearHistory, NonlinearHistoryOptions, MAX_RITZ_RESIDUAL,
+    DampedMode, NonlinearHistory, NonlinearHistoryOptions,
 };
+use engine_analysis::dynamics::ritz_error::MAX_RITZ_ERROR;
 use engine_analysis::modal::Modal;
 
 /// Instant with the greatest force on the ground along a direction.
@@ -104,6 +105,7 @@ pub(super) fn execute(
         tolerance: own.tolerance,
         max_iterations: own.max_iterations,
         ritz_vectors: own.ritz_vectors,
+        ritz_tolerance: own.ritz_tolerance,
         observed: o.history_nodes.iter().map(|id| NodeId(*id)).collect(),
     };
     let terms = excitations(o)?;
@@ -241,12 +243,21 @@ pub(super) fn execute(
         .into_iter()
         .map(|(id, forces)| with_arrays(json!({"id": id}), [("end_forces_local", forces)]))
         .collect();
-    if let Some(residual) = found.ritz_residual {
+    if let (Some(residual), Some((count, error))) = (found.ritz_residual, &found.ritz_error) {
         history["ritz_residual"] = json!(residual);
-        if residual > MAX_RITZ_RESIDUAL {
+        history["ritz_vectors"] = json!(count);
+        history["ritz_error"] = json!({"displacements": error.displacements,
+            "accelerations": error.accelerations, "base_shear": error.base_force,
+            "reference": error.reference, "settled": error.settled});
+        let limit = own.ritz_tolerance.unwrap_or(MAX_RITZ_ERROR);
+        if !error.settled || error.greatest() > limit {
+            let trust = match error.settled {
+                true => "",
+                false => " Those are not enough to measure it, and it can be greater.",
+            };
             push_warning(document, "API-W-RITZ-VECTORS", format!(
-                "The {} Ritz vectors leave out {residual:.1e} of the motion, above {MAX_RITZ_RESIDUAL:.0e}. The error of the results is usually several times greater, most of all in shears and accelerations. Repeat it with more ritz_vectors.",
-                own.ritz_vectors.unwrap_or(0)
+                "The error of the {count} Ritz vectors, measured against {}, is {:.1e} in displacements, {:.1e} in accelerations, and {:.1e} in the base shear, over the greatest of each. The limit is {limit}.{trust} Give ritz_tolerance instead of ritz_vectors, or neither for the direct integration.",
+                error.reference, error.displacements, error.accelerations, error.base_force
             ));
         }
     }

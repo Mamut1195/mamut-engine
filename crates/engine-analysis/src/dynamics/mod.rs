@@ -47,6 +47,7 @@ mod grid;
 mod harmonic_direct;
 mod matrices;
 pub mod modes;
+pub mod ritz_error;
 
 use engine_core::{EngineError, Real};
 

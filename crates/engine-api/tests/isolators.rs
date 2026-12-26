@@ -260,8 +260,11 @@ fn isolated() -> Structure {
 }
 
 #[test]
-fn the_fast_analysis_tends_to_the_direct_one() -> Checked {
-    let run = |ritz_vectors| -> Result<engine_api::Results, AnalysisFault> {
+fn the_fast_analysis_knows_its_error() -> Checked {
+    let nodes: Vec<u32> = (0..4)
+        .flat_map(|floor| (1..5).map(move |i| 10 * floor + i))
+        .collect();
+    let run = |ritz_vectors, ritz_tolerance| -> Result<engine_api::Results, AnalysisFault> {
         let [x, y] = ground();
         let motion = |direction, accelerations| GroundMotion {
             direction,
@@ -273,55 +276,85 @@ fn the_fast_analysis_tends_to_the_direct_one() -> Checked {
             direct: Some(DirectIntegration::default()),
             nonlinear: Some(NonlinearHistory {
                 ritz_vectors,
+                ritz_tolerance,
                 ..NonlinearHistory::default()
             }),
             static_loads: vec![("W".into(), 1.0)],
-            nodes: vec![1, 33],
+            nodes: nodes.clone(),
             members: vec![],
             ..TimeHistoryOptions::default()
         })
     };
-    let direct = run(None)?;
+    let direct = run(None, None)?;
     let exact = direct.time_history().ok_or("history")?;
-    let error = |found: &engine_api::Results| -> Result<[f64; 3], Box<dyn std::error::Error>> {
-        let history = found.time_history().ok_or("history")?;
-        assert_eq!(history.stopped, None);
+    assert_eq!((&exact.ritz_error, exact.ritz_vectors), (&None, None));
+
+    // Against the direct integration, each node over its own greatest motion.
+    let error = |found: &engine_api::TimeHistory| -> [f64; 3] {
+        assert_eq!(found.stopped, None);
+        let peak = |values: Vec<f64>| values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
         let differs = |a: Vec<f64>, b: Vec<f64>| {
-            let left = a.iter().zip(&b).map(|(a, b)| (a - b).abs());
-            left.fold(0.0, f64::max) / b.iter().fold(0.0_f64, |m, v| m.max(v.abs()))
+            let left = a.iter().zip(&b).map(|(a, b)| a - b).collect();
+            peak(left) / peak(b)
         };
-        let moved = |h: &engine_api::TimeHistory, node: usize| -> Vec<f64> {
-            h.nodes[node].displacements.iter().map(|d| d[0]).collect()
+        let moved = |h: &engine_api::TimeHistory, node: usize, fast: bool| -> Vec<f64> {
+            let node = &h.nodes[node];
+            let rows = if fast {
+                &node.accelerations
+            } else {
+                &node.displacements
+            };
+            // There is no vertical mass.
+            let axes = if fast { 0..2 } else { 0..3 };
+            rows.iter().flat_map(|d| d[axes.clone()].to_vec()).collect()
         };
-        let shear = |h: &engine_api::TimeHistory| h.base_shear.iter().map(|v| v[0]).collect();
-        Ok([
-            differs(moved(history, 0), moved(exact, 0)),
-            differs(moved(history, 1), moved(exact, 1)),
-            differs(shear(history), shear(exact)),
-        ])
+        let worst = |fast| {
+            let nodes = 0..nodes.len();
+            let each = nodes.map(|n| differs(moved(found, n, fast), moved(exact, n, fast)));
+            each.fold(0.0, f64::max)
+        };
+        let shear =
+            |h: &engine_api::TimeHistory| h.base_shear.iter().flat_map(|v| [v[0], v[1]]).collect();
+        [
+            worst(false),
+            worst(true),
+            differs(shear(found), shear(exact)),
+        ]
     };
     // The masses, loads, and forces reach 26 shapes; asking for more gives those.
-    // The warning has to be there when the error is large, and only then.
-    assert_eq!(exact.ritz_residual, None);
-    for (count, least, most, warns) in [
-        (18, 0.03, 0.05, true),
-        (24, 0.0, 5e-3, false),
-        (60, 0.0, 1e-6, false),
-    ] {
-        let results = run(Some(count))?;
-        let found = error(&results)?;
-        let worst = found.iter().fold(0.0_f64, |m, e| m.max(*e));
-        assert!(least <= worst && worst < most, "{count}: {found:?}");
-        let residual = results.time_history().and_then(|h| h.ritz_residual);
-        let residual = residual.ok_or("residual")?;
-        // Less than the error, but not than a twentieth of it.
-        assert!(residual < worst.max(1e-9), "{count}: {residual}");
-        assert!(20.0 * residual + 1e-6 > worst, "{count}: {residual}");
+    let asked = [18, 24, 60].map(|count| (Some(count), None));
+    let chosen = [0.05, 0.001].map(|tolerance| (None, Some(tolerance)));
+    for (count, tolerance) in asked.into_iter().chain(chosen) {
+        let results = run(count, tolerance)?;
+        let history = results.time_history().ok_or("history")?;
+        let real = error(history);
+        let own = history.ritz_error.as_ref().ok_or("error")?;
+        let known = [own.displacements, own.accelerations, own.base_shear];
+        let case = format!("{count:?} {tolerance:?}: {real:?} {own:?}");
+        assert!(own.settled && history.ritz_vectors <= Some(26), "{case}");
+        for (real, known) in real.iter().zip(known) {
+            if count.is_some() {
+                assert!((real - known).abs() < 0.02 * real + 1e-6, "{case}");
+            } else {
+                assert!(*real < known + 1e-6, "{case}");
+            }
+        }
+        let worst = real.iter().fold(0.0_f64, |m, e| m.max(*e));
+        let limit = tolerance.unwrap_or(0.05);
+        // With 24 only the accelerations are wrong.
+        let wrong = matches!(count, Some(18 | 24));
+        assert_eq!(worst > limit, wrong, "{case}");
         let warned = results.to_json().contains("API-W-RITZ-VECTORS");
-        assert_eq!(warned, warns, "{count}: {residual}");
+        assert_eq!(warned, worst > limit, "{case}");
     }
-    let few = run(Some(2)).err().ok_or("few")?.to_string();
-    assert!(few.contains("Ritz vectors or more"), "{few}");
+    for (count, tolerance, cause) in [
+        (Some(2), None, "Ritz vectors or more"),
+        (Some(20), Some(0.02), "not both"),
+        (None, Some(0.0), "between 0 and 1"),
+    ] {
+        let wrong = run(count, tolerance).err().ok_or(cause)?.to_string();
+        assert!(wrong.contains(cause), "{wrong}");
+    }
     Ok(())
 }
 

@@ -17,10 +17,11 @@
 use super::damping::{Dashpot, Elongation, StructuralDamping};
 use super::direct_history::{observe, read, start, EnergyBalance, Observer, StepRule};
 use super::excitation::{distinct, forces, Excitation, ExcitationHistory};
-use super::fast_nonlinear::Reduced;
+use super::fast_nonlinear::{heavy, Reduced};
 use super::invalid;
 use super::matrices::{combine, lower, times, Matrices};
 use super::modes::{dot, solve};
+use super::ritz_error::{raise, settle, Pass, Places, RitzError};
 use crate::finite;
 use crate::newton::NewtonSystem;
 use crate::secants::Secants;
@@ -31,9 +32,8 @@ use engine_core::{EResult, EngineError, NodeId, Real};
 use engine_linalg::{DMat, LinAlgBackend, SparseMatrix, SymFactorization, SymMatrix};
 use engine_loads::mass::rigid_translation;
 
-/// [`NonlinearHistoryResults::ritz_residual`] from which more vectors are needed. Up to it, in
-/// the models of `provenance/ENG-ANL-018.md`, displacements and base shear had errors under
-/// 2 %, and accelerations under 6 %.
+/// Greatest [`NonlinearHistoryResults::ritz_residual`] of the vectors that measure the error of
+/// others. It is not an error: accelerations can have one 100 times greater.
 pub const MAX_RITZ_RESIDUAL: Real = 2e-3;
 /// Halvings of one step before the analysis ends.
 pub const MAX_HALVINGS: u32 = 10;
@@ -97,6 +97,9 @@ pub struct NonlinearHistoryOptions {
     /// that there are if they are fewer. For structures where only a few elements, such as
     /// isolators, are not linear.
     pub ritz_vectors: Option<usize>,
+    /// The same with as many vectors as it needs for the measured error to be up to this one.
+    /// Not with [`Self::ritz_vectors`].
+    pub ritz_tolerance: Option<Real>,
     /// Nodes whose motion is kept.
     pub observed: Vec<NodeId>,
 }
@@ -136,9 +139,10 @@ pub struct NonlinearHistoryResults {
     /// With [`NonlinearHistoryOptions::ritz_vectors`], the motion that the vectors leave out over
     /// the motion that they give: the greatest of each in the instants read, as the square root
     /// of its strain energy with the stiffness after gravity. What is left out is what the
-    /// unbalanced forces of the whole structure would move it statically. See
-    /// [`MAX_RITZ_RESIDUAL`].
+    /// unbalanced forces of the whole structure would move it statically.
     pub ritz_residual: Option<Real>,
+    /// Vectors of the fast nonlinear analysis, and its error against more of them.
+    pub ritz_error: Option<(usize, RitzError)>,
     /// Why the response ends before the last step.
     pub stopped: Option<EngineError>,
 }
@@ -372,6 +376,143 @@ struct Load {
     cases: Vec<(CaseRef, Real)>,
 }
 
+/// The equations over some coordinates: what acts, and the first instant.
+struct Course<'a> {
+    options: &'a NonlinearHistoryOptions,
+    sources: &'a [Excitation],
+    /// By source, in every step.
+    samples: &'a [Vec<Real>],
+    /// Force of gravity, and of each unit source.
+    constant: Vec<Real>,
+    units: Vec<Vec<Real>>,
+    u: Vec<Real>,
+    a: Vec<Real>,
+    elements: Vec<Real>,
+}
+
+impl<'a> Course<'a> {
+    /// The same over the vectors.
+    fn over<B: LinAlgBackend>(&self, space: &Reduced<'_, B>) -> Self {
+        Self {
+            constant: space.project(&self.constant),
+            units: self.units.iter().map(|f| space.project(f)).collect(),
+            u: vec![0.0; space.len()],
+            a: space.coordinates(&self.a),
+            elements: space.project(&self.elements),
+            ..*self
+        }
+    }
+
+    fn load(&self, i: usize) -> Load {
+        let mut force = self.constant.clone();
+        let mut cases = self.options.gravity.clone();
+        for ((source, unit), series) in self.sources.iter().zip(&self.units).zip(self.samples) {
+            if let Excitation::Case(case) = source {
+                cases.push((case.clone(), series[i]));
+            }
+            for (sum, f) in force.iter_mut().zip(unit) {
+                *sum += series[i] * f;
+            }
+        }
+        Load { force, cases }
+    }
+
+    /// Value of each source.
+    fn ground(&self, i: usize) -> Vec<Real> {
+        self.samples.iter().map(|series| series[i]).collect()
+    }
+
+    /// The integration and its first state, with the loads there.
+    fn begin<'s, B: LinAlgBackend>(
+        &self,
+        space: &'s mut (dyn Space<B> + 's),
+        motion: Motion,
+    ) -> EResult<(Run<'s, B>, State, Load)> {
+        let before = self.load(0);
+        let still = vec![0.0; self.u.len()];
+        let state = State {
+            u: self.u.clone(),
+            v: still.clone(),
+            a: self.a.clone(),
+            elements: self.elements.clone(),
+            damping: still,
+            load: before.force.clone(),
+        };
+        let run = Run {
+            space,
+            motion,
+            parameters: self.options.rule.parameters()?,
+            tolerance: self.options.tolerance,
+            max_iterations: self.options.max_iterations,
+            scale: greatest(&state.elements).max(greatest(&state.load)),
+            kept: None,
+            halvings: 0,
+            iterations: 0,
+            factorizations: 0,
+        };
+        Ok((run, state, before))
+    }
+
+    /// Integrates only for what [`settle`] compares.
+    fn pass<B: LinAlgBackend>(
+        &self,
+        space: &mut Reduced<'_, B>,
+        rigid: &[Vec<Real>; 3],
+        places: &Places<'_>,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Pass> {
+        let motion = space.motion()?;
+        let own = self.over(space);
+        let mut found = Pass::default();
+        let mut energies: [Real; 2] = [0.0; 2];
+        {
+            let (mut run, mut state, mut before) = own.begin(space, motion)?;
+            let substeps = self.options.substeps;
+            let h = self.options.time_step / substeps as Real;
+            let mut total = EnergyBalance::default();
+            for i in 0..=(self.options.steps - 1) * substeps {
+                if i > 0 {
+                    let next = own.load(i);
+                    let (end, _) =
+                        run.advance(&mut state, [&before, &next], h, &mut total, check)?;
+                    if end.is_some() {
+                        break;
+                    }
+                    before = next;
+                }
+                if i % substeps != 0 {
+                    continue;
+                }
+                let mut whole = run.space.whole(&state, &before.cases, check)?;
+                if let Some(left) = run.space.unrepresented(&whole, &state.u, check)? {
+                    (0..2).for_each(|k| energies[k] = energies[k].max(left[k]));
+                }
+                found.base_force.push(std::array::from_fn(|axis| {
+                    dot(&rigid[axis], &whole.elements)
+                }));
+                whole.u.iter_mut().zip(&self.u).for_each(|(u, s)| *u -= s);
+                raise(&mut found.peaks[0], &places.displacements(&whole.u));
+                let accelerations = places.accelerations(&whole.a, &own.ground(i));
+                raise(&mut found.peaks[1], &accelerations);
+                found.motion.push([state.u.clone(), state.a.clone()]);
+            }
+        }
+        found.residual = residual(energies);
+        found.complete = found.motion.len() == self.options.steps;
+        space.restart()?;
+        Ok(found)
+    }
+}
+
+/// [`NonlinearHistoryResults::ritz_residual`].
+fn residual([left, moved]: [Real; 2]) -> Real {
+    if moved > 0.0 {
+        math::sqrt(left / moved)
+    } else {
+        0.0
+    }
+}
+
 /// Factorization that lasts while the stiffness does not change.
 struct Kept {
     step: Real,
@@ -381,7 +522,7 @@ struct Kept {
 }
 
 struct Run<'a, B> {
-    space: Box<dyn Space<B> + 'a>,
+    space: &'a mut (dyn Space<B> + 'a),
     motion: Motion,
     parameters: [Real; 3],
     tolerance: Real,
@@ -416,7 +557,7 @@ impl NonlinearHistory {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<NonlinearHistoryResults> {
         check()?;
-        let parameters = options.rule.parameters()?;
+        options.rule.parameters()?;
         finite(&[options.time_step, options.tolerance])?;
         if options.substeps == 0
             || options.steps < 2
@@ -426,6 +567,16 @@ impl NonlinearHistory {
         {
             return Err(invalid(
                 "the nonlinear integration needs two steps or more, and a positive time_step, substeps, tolerance, and max_iterations.",
+            ));
+        }
+        let fast = options.ritz_vectors.is_some() || options.ritz_tolerance.is_some();
+        if options
+            .ritz_tolerance
+            .is_some_and(|t| !(t > 0.0 && t < 1.0))
+            || options.ritz_vectors.is_some() && options.ritz_tolerance.is_some()
+        {
+            return Err(invalid(
+                "the fast analysis takes a number of Ritz vectors, or a tolerance between 0 and 1 to choose it.",
             ));
         }
         let (sources, position) = distinct(excitations.iter().map(|e| &e.source));
@@ -454,8 +605,8 @@ impl NonlinearHistory {
             let force = system.linear.global_force(case, *factor)?;
             constant.iter_mut().zip(force).for_each(|(a, b)| *a += b);
         }
-        let mut constant = constraints.project_force(&constant)?;
-        let mut reduced = sources_force
+        let constant = constraints.project_force(&constant)?;
+        let reduced = sources_force
             .iter()
             .map(|f| constraints.project_force(&f.global))
             .collect::<EResult<Vec<_>>>()?;
@@ -471,7 +622,7 @@ impl NonlinearHistory {
         });
 
         // From rest, with what acts suddenly at the start.
-        let mut u = system.linear.accepted_displacement().to_vec();
+        let u = system.linear.accepted_displacement().to_vec();
         let mut cases = options.gravity.clone();
         for (source, series) in sources.iter().zip(&samples) {
             if let Excitation::Case(case) = source {
@@ -479,7 +630,7 @@ impl NonlinearHistory {
             }
         }
         let evaluation = system.evaluate(&u, &cases, &[], check)?;
-        let mut elements = system
+        let elements = system
             .linear
             .constraints()
             .project_force(&evaluation.internal)?;
@@ -506,56 +657,45 @@ impl NonlinearHistory {
                 check,
             )?;
         }
-        let space: Box<dyn Space<B> + '_> = match options.ritz_vectors {
-            None => Box::new(Whole::new(system, &motion)?),
-            Some(count) => {
-                let space = Reduced::new(system, motion, &reduced, count, check)?;
-                motion = space.motion()?;
-                constant = space.project(&constant);
-                elements = space.project(&elements);
-                reduced = reduced.iter().map(|f| space.project(f)).collect();
-                a = space.coordinates(&a);
-                u = vec![0.0; space.len()];
-                Box::new(space)
-            }
-        };
-        let load = |i: usize| {
-            let mut force = constant.clone();
-            let mut cases = options.gravity.clone();
-            for ((source, unit), series) in sources.iter().zip(&reduced).zip(&samples) {
-                if let Excitation::Case(case) = source {
-                    cases.push((case.clone(), series[i]));
-                }
-                for (sum, f) in force.iter_mut().zip(unit) {
-                    *sum += series[i] * f;
-                }
-            }
-            Load { force, cases }
-        };
-
-        let mut before = load(0);
-        let mut state = State {
-            elements,
-            v: vec![0.0; u.len()],
-            damping: vec![0.0; u.len()],
-            load: before.force.clone(),
+        let mut course = Course {
+            options,
+            sources: &sources,
+            samples: &samples,
+            constant,
+            units: reduced,
             u,
             a,
+            elements,
         };
-        let scale = greatest(&state.elements).max(greatest(&state.load));
+        let mut ritz_error = None;
+        let (mut every, mut few);
+        let space: &mut dyn Space<B> = if fast {
+            let free = system.linear.constraints().free_dofs();
+            let along = |k: usize| rigid.iter().any(|unit| unit[k] != 0.0);
+            let grounds = sources_force.iter().map(|f| match &f.ground {
+                Some(all) => free.iter().map(|i| all[i.0 as usize]).collect(),
+                None => vec![0.0; n],
+            });
+            let massive = heavy(&motion.mass);
+            let places = Places::new(&massive, along, grounds.collect(), &observed);
+            few = Reduced::new(system, motion, &course.units, options.ritz_vectors, check)?;
+            let error = settle(
+                &mut few,
+                &places,
+                options.ritz_tolerance,
+                &mut |space, check| course.pass(space, &rigid, &places, check),
+                check,
+            )?;
+            ritz_error = Some((few.len(), error));
+            course = course.over(&few);
+            motion = few.motion()?;
+            &mut few
+        } else {
+            every = Whole::new(system, &motion)?;
+            &mut every
+        };
         let dampers = motion.dampers.len();
-        let mut run = Run {
-            space,
-            motion,
-            parameters,
-            tolerance: options.tolerance,
-            max_iterations: options.max_iterations,
-            scale,
-            kept: None,
-            halvings: 0,
-            iterations: 0,
-            factorizations: 0,
-        };
+        let (mut run, mut state, mut before) = course.begin(space, motion)?;
         let mut out = NonlinearHistoryResults {
             energy: Vec::with_capacity(options.steps),
             base_force: Vec::with_capacity(options.steps),
@@ -568,13 +708,14 @@ impl NonlinearHistory {
             factorizations: 0,
             halved: 0,
             ritz_residual: None,
+            ritz_error,
             stopped: None,
         };
         let mut total = EnergyBalance::default();
         let mut energies: Option<[Real; 2]> = None;
         for i in 0..count {
             if i > 0 {
-                let next = load(i);
+                let next = course.load(i);
                 let (end, halvings) =
                     run.advance(&mut state, [&before, &next], h, &mut total, check)?;
                 out.halved += usize::from(halvings > 0);
@@ -594,7 +735,7 @@ impl NonlinearHistory {
             if let Some(found) = run.space.unrepresented(&whole, &state.u, check)? {
                 finite(&found)?;
                 let most = energies.get_or_insert([0.0; 2]);
-                most.iter_mut().zip(found).for_each(|(m, e)| *m = m.max(e));
+                (0..2).for_each(|k| most[k] = most[k].max(found[k]));
             }
             let base_force = std::array::from_fn(|axis| dot(&rigid[axis], &whole.elements));
             out.base_force.push(base_force);
@@ -603,7 +744,7 @@ impl NonlinearHistory {
             {
                 forces.push(power(damper.coefficient, *exponent, damper.of(&state.v))[0]);
             }
-            let ground: Vec<_> = samples.iter().map(|series| series[i]).collect();
+            let ground = course.ground(i);
             for (o, (_, motion)) in observed.iter().zip(&mut out.motion) {
                 keep(o, motion, &whole, &ground);
             }
@@ -619,10 +760,7 @@ impl NonlinearHistory {
                 },
             )?;
         }
-        out.ritz_residual = energies.map(|[left, moved]| match moved > 0.0 {
-            true => math::sqrt(left / moved),
-            false => 0.0,
-        });
+        out.ritz_residual = energies.map(residual);
         out.iterations = run.iterations;
         out.factorizations = run.factorizations;
         Ok(out)

@@ -1193,10 +1193,13 @@ class ConcreteDesign(unittest.TestCase):
         shake = [3 * math.sin(0.2 * i) for i in range(60)]
         fast, direct = (s.time_history(motions=[((1, 0, 0), shake)], time_step=0.02, nodes=[1],
                                        static_loads=["W"], direct={}, nonlinear=own).time_history
-                        for own in ({"ritz_vectors": 20}, {}))
+                        for own in ({"ritz_tolerance": 0.01}, {}))
         assert fast and direct
         assert fast.ritz_residual is not None and fast.ritz_residual < 1e-9
-        self.assertIsNone(direct.ritz_residual)
+        error = fast.ritz_error
+        assert error is not None and error.settled and error.accelerations < 1e-9
+        self.assertEqual(fast.ritz_vectors, error.reference)
+        self.assertIsNone(direct.ritz_error)
         for a, b in zip(fast.node(1).displacements, direct.node(1).displacements):
             self.assertAlmostEqual(a[0], b[0], delta=1e-8)
 

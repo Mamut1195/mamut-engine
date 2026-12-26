@@ -3904,11 +3904,33 @@ pub struct TimeHistory {
     /// Why a nonlinear response ends before the last step, if it does.
     #[serde(default)]
     pub stopped: Option<String>,
-    /// With `ritz_vectors`, the motion that the vectors leave out over that of the structure,
-    /// as square roots of strain energy. The error of the results is usually several times
-    /// greater. Above 0.002 there is a warning, `API-W-RITZ-VECTORS`.
+    /// Number of vectors of the fast nonlinear analysis.
+    #[serde(default)]
+    pub ritz_vectors: Option<usize>,
+    /// Error of those vectors, measured against more of them. Above `ritz_tolerance`, or above
+    /// 0.05 with `ritz_vectors`, there is a warning, `API-W-RITZ-VECTORS`.
+    #[serde(default)]
+    pub ritz_error: Option<RitzError>,
+    /// The motion that the vectors leave out over that of the structure, as square roots of
+    /// strain energy. It is not the error, which can be much greater.
     #[serde(default)]
     pub ritz_residual: Option<f64>,
+}
+
+/// Error of the fast nonlinear analysis: greatest difference in time against more vectors, over
+/// the greatest value.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RitzError {
+    /// Of any mass over the greatest of all, and of each requested node over its own.
+    pub displacements: f64,
+    /// The same for the absolute accelerations, along the axes that have mass.
+    pub accelerations: f64,
+    /// Along X and Y over the greatest of both, and along Z over the greatest of all.
+    pub base_shear: f64,
+    /// Number of vectors that it was measured against.
+    pub reference: usize,
+    /// Whether those are enough. If not, the error can be greater.
+    pub settled: bool,
 }
 
 /// Resistance curve of a pushover analysis, from the end of gravity.

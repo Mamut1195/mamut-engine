@@ -5369,10 +5369,13 @@ class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=Fal
     structure moves as a sum of that many Ritz vectors, first what the loads, the motions, and the
     forces of the isolators, nonlinear springs, and dampers do statically, and then the slowest
     modes. Only those can be nonlinear then. An error says the least number, which is not enough
-    for good results: a warning says when it needs more, from ritz_residual of time_history."""
+    for good results. The engine integrates again with more vectors, ritz_error of time_history
+    has the change, and a warning says when it is above 0.05. ritz_tolerance, between 0 and 1 and
+    instead of ritz_vectors, is that error, and the engine chooses the number."""
     second_order: bool
     dampers: list[InputPower_damper]
     ritz_vectors: int
+    ritz_tolerance: float
 
 class InputPower_damperRequired(TypedDict):
     id: str
@@ -7192,9 +7195,10 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     and stopped are only of a nonlinear analysis: the iterations of all the steps, and why the
     response ends before the last one, null if it does not. There strain is the work of the
     elements, recoverable or not, from the equilibrium with static_loads, and input includes the
-    work of those loads. ritz_residual is only with ritz_vectors: the motion that the vectors
-    leave out over that of the structure, as square roots of strain energy; above 0.002 the
-    vectors are too few, and API-W-RITZ-VECTORS says it."""
+    work of those loads. ritz_vectors, ritz_error, and ritz_residual are only of the fast
+    nonlinear analysis: the number of vectors, their error, and the motion that they leave out
+    over that of the structure, as square roots of strain energy, which is not the error and can
+    be much less."""
     damping_ratios: list[float]
     initial_energy: list[float | None]
     energy: list[list[float]]
@@ -7202,6 +7206,8 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     iterations: int
     stopped: str | None
     ritz_residual: float
+    ritz_vectors: int
+    ritz_error: ResultRitz_error
 
 class ResultStrength_pointRequired(TypedDict):
     force: list[float]
@@ -10047,6 +10053,20 @@ class ResultHarmonic_result(TypedDict):
     nodes: list[ResultWave_node]
     members: list[ResultWave_member]
     dampers: list[ResultWave_damper]
+
+class ResultRitz_error(TypedDict):
+    """Greatest difference in time between the response and one with reference vectors, over the
+    greatest value: displacements of any mass over the greatest of all and of each node of
+    history_nodes over its own, absolute accelerations in the same way along the axes that have
+    mass, and base_shear along X and Y over the greatest of both and along Z over the greatest of
+    all. It is an estimate, not a bound. settled is false if reference vectors are not enough to
+    measure it; then it can be greater. API-W-RITZ-VECTORS warns of that, and of an error above
+    ritz_tolerance, or above 0.05 with ritz_vectors."""
+    displacements: float
+    accelerations: float
+    base_shear: float
+    reference: int
+    settled: bool
 
 class ResultDamper_history(TypedDict):
     """Force of a damper in each step, N, positive in tension."""

@@ -2895,6 +2895,7 @@ const TIME_HISTORY_NONLINEAR: &[Field] = &[
     may("second_order", Flag),
     may("dampers", Tables(POWER_DAMPER)),
     may("ritz_vectors", Integer),
+    may("ritz_tolerance", Number),
 ];
 
 const MASSSOURCE: &[Field] = &[

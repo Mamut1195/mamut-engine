@@ -104,9 +104,12 @@ pub struct NonlinearHistory {
     /// Besides those of [`DirectIntegration::damping`].
     pub dampers: Vec<PowerDamper>,
     /// Fast nonlinear analysis: the structure moves as a sum of this number of shapes. Only
-    /// isolators, nonlinear springs, and dampers can be nonlinear. With too few there is a
-    /// warning: see [`crate::TimeHistory::ritz_residual`].
+    /// isolators, nonlinear springs, and dampers can be nonlinear. The engine measures the
+    /// error, [`crate::TimeHistory::ritz_error`], and warns above 5 %.
     pub ritz_vectors: Option<usize>,
+    /// The same with as many shapes as it needs for that error to be up to this one, such as
+    /// 0.02. Not with [`Self::ritz_vectors`].
+    pub ritz_tolerance: Option<f64>,
 }
 
 impl Default for NonlinearHistory {
@@ -117,6 +120,7 @@ impl Default for NonlinearHistory {
             second_order: false,
             dampers: vec![],
             ritz_vectors: None,
+            ritz_tolerance: None,
         }
     }
 }
@@ -551,6 +555,9 @@ impl Structure {
                 "second_order": nonlinear.second_order, "dampers": dampers});
             if let Some(count) = nonlinear.ritz_vectors {
                 value["nonlinear"]["ritz_vectors"] = json!(count);
+            }
+            if let Some(tolerance) = nonlinear.ritz_tolerance {
+                value["nonlinear"]["ritz_tolerance"] = json!(tolerance);
             }
         }
     }

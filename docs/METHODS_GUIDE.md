@@ -2387,16 +2387,19 @@ moment_at_bottom = 1             # the dish is below
 - Avoid `stiffness` in `rayleigh`, and damping in the modes that move the isolators: both take their
   stiffness at rest, which is high, and add damping that does not exist.
 - A linear analysis rejects isolators; use springs with their effective stiffness there.
-- `ritz_vectors = 40` in `nonlinear` is the fast nonlinear analysis: the structure moves as a sum of that
-  many shapes: what the loads, the motions, and the forces of the isolators, nonlinear springs, and
-  dampers do statically, and then the slowest modes. Only those can be nonlinear then. An error gives the
-  least number, **which is not enough**: start with 20 or 30 more. `ritz_residual` in `time_history` is the
-  motion that the shapes leave out over that of the structure, from the unbalanced forces of the whole
-  structure, and above 0.002 `API-W-RITZ-VECTORS` asks for more shapes. The errors are greater than it:
-  in 21 buildings, up to about 20 times in the base shear and 70 or more in the accelerations. Without the
-  warning, displacements and base shear were within 2 %, and accelerations within 6 %. With every
-  shape it is the direct integration. It saves time with many `substeps`;
-  reading the whole model at each instant costs the same.
+- `ritz_tolerance = 0.02` in `nonlinear` is the fast nonlinear analysis: the structure moves as a sum of a
+  few shapes: what the loads, the motions, and the forces of the isolators, nonlinear springs, and
+  dampers do statically, and then the slowest modes. Only those can be nonlinear then. The engine adds
+  shapes until displacements, absolute accelerations, and base shear change by less than the tolerance.
+  `ritz_error` in `time_history` has the last change of each, against `reference` shapes, and
+  `ritz_vectors` the number of shapes used.
+- `ritz_vectors = 90`, instead, fixes that number. The results are those of 90 shapes, and `ritz_error` is
+  their error, measured against more. An error of the engine gives the least number, **which is not enough**.
+- `API-W-RITZ-VECTORS` warns if the error is above `ritz_tolerance`, or above 5 % with `ritz_vectors`, and if
+  `settled` is false: the greatest number of shapes that it tries, some 400, is not enough to measure it.
+  `ritz_error` is an estimate and not a bound, and it does not look at the forces of each member. With
+  every shape it is the direct integration. It saves time with many `substeps` in structures with rigid
+  floors; without them it needs hundreds of shapes, and the direct integration is usually faster.
 
 Derivation and checks are in [ENG-ANL-018](../provenance/ENG-ANL-018.md). Example:
 [building on three kinds of isolators](../crates/engine-api/fixtures/input/valid/isolated-building.json).

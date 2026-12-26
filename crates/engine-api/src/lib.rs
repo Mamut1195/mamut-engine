@@ -107,7 +107,7 @@ pub use results::{
     PileMoment, PileNeutralPlane, PileSettlement, PileStation, PileTransfer, PileUse, PowerLine,
     PunchingPath, PunchingPoint, PushoverCurve, PushoverPoint, ResistedForces, Results,
     RetainingBending, RetainingCoefficients, RetainingCrack, RetainingPart, RetainingPressure,
-    RetainingShear, RetainingState, RetainingStress, RetainingWall, SectionTendon,
+    RetainingShear, RetainingState, RetainingStress, RetainingWall, RitzError, SectionTendon,
     SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ServiceWall, ShapePoint,
     SheetWall, SheetWallEquilibrium, SheetWallGoverning, SheetWallPeaks, SheetWallStage,
     ShellPoint, ShellResults, SiteColumn, SiteLargest, SiteLayer, SiteMotion, SlabCrack,

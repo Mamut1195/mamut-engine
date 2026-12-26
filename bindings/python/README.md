@@ -108,8 +108,8 @@ s.yielding_spring(401, (1, 12), (6, 0, 3), stiffness=5e4, yield_force=80, harden
 r.case("peak1").member(301).isolator.displacement
 ```
 
-Con `nonlinear={"ritz_vectors": 40}` el sismo se resuelve con 40 formas de la estructura (FNA). Repítalo
-con más hasta que los resultados no cambien: el mínimo que admite no basta.
+Con `nonlinear={"ritz_tolerance": 0.02}` el sismo se resuelve con unas pocas formas de la estructura (FNA):
+las que hagan falta para un error del 2 %. `r.time_history.ritz_error` es el error medido.
 
 ### Pisos, fachadas, agua y tierra
 

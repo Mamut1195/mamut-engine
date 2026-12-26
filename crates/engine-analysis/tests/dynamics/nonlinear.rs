@@ -57,6 +57,7 @@ fn options(damping: StructuralDamping, time_step: f64, steps: usize) -> Nonlinea
         tolerance: 1e-11,
         max_iterations: 30,
         ritz_vectors: None,
+        ritz_tolerance: None,
         observed: vec![NodeId(2)],
     }
 }

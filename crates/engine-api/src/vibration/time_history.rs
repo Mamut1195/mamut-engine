@@ -115,6 +115,8 @@ pub(crate) struct Nonlinear {
     pub dampers: Vec<Object<Damper>>,
     #[serde(default, deserialize_with = "optional")]
     pub ritz_vectors: Option<usize>,
+    #[serde(default, deserialize_with = "optional")]
+    pub ritz_tolerance: Option<f64>,
 }
 
 impl Nonlinear {
@@ -139,8 +141,18 @@ impl Nonlinear {
             ));
         }
         crate::run::pushover::check_second_order(e, "timeHistory")?;
-        if let Some(count) = self.ritz_vectors {
-            if !(1..=most).contains(&count) {
+        if self.ritz_vectors.is_some() || self.ritz_tolerance.is_some() {
+            if self.ritz_vectors.is_some() && self.ritz_tolerance.is_some() {
+                return Err(invalid(
+                    "timeHistory: give `ritz_vectors`, or `ritz_tolerance` for the engine to choose them, not both.",
+                ));
+            }
+            if self.ritz_tolerance.is_some_and(|t| !(t > 0.0 && t < 1.0)) {
+                return Err(invalid(
+                    "timeHistory: `ritz_tolerance` is a relative error between 0 and 1, such as 0.02.",
+                ));
+            }
+            if self.ritz_vectors.is_some_and(|c| !(1..=most).contains(&c)) {
                 return Err(invalid(format!(
                     "timeHistory: `ritz_vectors` goes from 1 to {most}."
                 )));
@@ -154,7 +166,7 @@ impl Nonlinear {
             {
                 return Err(EngineError::new(
                     "ENG-E-0013",
-                    "timeHistory: with `ritz_vectors` only isolators, nonlinear springs, and dampers can be nonlinear. Leave it out to use `second_order`, fibers, hinges, `reinforced` shells, or beds that lift.",
+                    "timeHistory: with `ritz_vectors` or `ritz_tolerance` only isolators, nonlinear springs, and dampers can be nonlinear. Leave them out to use `second_order`, fibers, hinges, `reinforced` shells, or beds that lift.",
                 ));
             }
         }

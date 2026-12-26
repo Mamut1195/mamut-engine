@@ -459,8 +459,8 @@ warning y salida 1, y no cambian los resultados:
   instante, porque un paso no encontró equilibrio ni dividido 1024 veces. Lo anterior es válido.
 - `API-W-PUNCHING`: el cortante alrededor de una columna supera la resistencia de `punching` en algún punto
   de un cálculo no lineal. Dice cuál es el primero; el cálculo conserva la conexión, así que lo que sigue no vale.
-- `API-W-RITZ-VECTORS`: el análisis no lineal rápido tiene pocos `ritz_vectors`. `ritz_residual`, en
-  `time_history`, mide lo que dejan fuera; por encima de 0,002 hay que repetirlo con más.
+- `API-W-RITZ-VECTORS`: el análisis no lineal rápido tiene pocos `ritz_vectors`. `ritz_error`, en
+  `time_history`, es el error medido con más vectores; avisa por encima de `ritz_tolerance`, o del 5 %.
 - `API-W-UNCHECKED-WALL`: algo de un muro de `retainingWalls` no se compara, porque no se pidió
   o faltan sus datos. El mensaje dice qué.
 - `API-W-PASSIVE-FRICTION`: el empuje pasivo de `coulomb` lleva un `wall_friction` mayor que un
@@ -732,7 +732,7 @@ integración directa (`direct`); véase `provenance/ENG-ANL-015.md`. Con `nonlin
 resortes, láminas y apoyos que no son lineales trabajan en cada instante; en Rust, `NonlinearHistory` en
 `TimeHistoryOptions::nonlinear`. Véase `provenance/ENG-ANL-017.md`. `model.isolators` (`Structure::isolator`)
 apoya el edificio en aisladores de goma, con plomo o de péndulo, y `Structure::yielding_spring` añade
-disipadores que fluyen. `ritz_vectors` acelera el sismo de estos edificios (FNA). Véase
+disipadores que fluyen. `ritz_tolerance` acelera el sismo de estos edificios (FNA) y mide su error. Véase
 `provenance/ENG-ANL-018.md`.
 
 Empuje lateral con control de desplazamiento, también con `allow_experimental = true`:

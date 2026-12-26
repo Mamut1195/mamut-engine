@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, aisladores sísmicos, disipadores que fluyen y análisis no lineal rápido (FNA). Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: `Isolator` en `engine-elements-spring`; `Element::isolator_state` en `engine-contracts`; `model.isolators` en `engine-input/1` e `isolator` de cada barra en `results/1`; `Structure::isolator` y `yielding_spring`; `ritz_vectors` de `NonlinearHistoryOptions` y de `nonlinear` en `timeHistory`.
+- Contrato implementado: `Isolator` en `engine-elements-spring`; `Element::isolator_state` en `engine-contracts`; `model.isolators` en `engine-input/1` e `isolator` de cada barra en `results/1`; `Structure::isolator` y `yielding_spring`; `ritz_vectors` y `ritz_tolerance` de `NonlinearHistoryOptions` y de `nonlinear` en `timeHistory`, y `ritz_error` en sus resultados.
 - Fuentes permitidas usadas: el código y las bitácoras de este repositorio. No se abrió ningún libro, artículo, catálogo ni página externa. Que un núcleo de plomo fluye, que un plato esférico sube y que la fricción es proporcional al peso es conocimiento general, como los vectores de Ritz que parten de las cargas.
 - Derivaciones propias: las de este documento.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -51,7 +51,7 @@ El movimiento reducido solo cumple las ecuaciones proyectadas. En cada instante 
 
 `ritz_residual = √(máx eᵀKe / máx qᵀq)`, con los dos máximos en el tiempo.
 
-Cuesta una sustitución y dos productos por instante leído. No es una cota: una forma que falta y resuena con el sismo se mueve más que `e`, y un pico entre dos instantes leídos no se ve.
+Cuesta una sustitución y dos productos por instante leído. No es una cota ni el error: una forma que falta y resuena con el sismo se mueve más que `e`. El error se mide aparte, en la sección 6.
 
 ## 4. Comprobaciones
 
@@ -64,7 +64,7 @@ Cuesta una sustitución y dos productos por instante leído. No es una cota: una
 - El mismo péndulo en kN-m y en kip-in.
 - Disipador inclinado en ciclos, contra sus dos ramas a 1e-6.
 - FNA con todos los vectores, igual a la integración directa a 1e-7 en movimiento, fuerzas de amortiguadores y cortante: cadena con un nudo sin masa, un resorte que fluye, amortiguador con potencia, Rayleigh, amortiguamiento de una forma, gravedad, sismo y una carga súbita, con HHT.
-- FNA en un edificio excéntrico de tres pisos sobre tres tipos de aisladores y con una riostra que fluye: con 20 vectores, 8e-3 en desplazamientos y 4e-2 en cortante basal; con 24, 3e-4 y 9e-4; con los 26 que hay, 2e-8.
+- FNA en un edificio excéntrico de tres pisos sobre tres tipos de aisladores y con una riostra que fluye: con 20 vectores, 8e-3 en desplazamientos y 4e-2 en cortante basal; con 24, 3e-4 y 9e-4, pero 2e-1 en las aceleraciones; con los 26 que hay, 2e-8. `ritz_error` coincide con el error contra la integración directa en menos del 2 % de su valor, en los 16 nudos.
 
 ## 5. Un error corregido y tiempos
 
@@ -77,7 +77,7 @@ La primera versión no usaba modos: completaba la base con `K⁻¹M` por todo el
 | 90 | 1,8e-4 | 2,8e-4 | 8,3e-4 | 2,1e-2 |
 | 100 | 1,4e-6 | 3,6e-6 | 6,1e-6 | 5,4e-4 |
 
-Es el mayor error en 300 instantes frente a la integración directa, entre el máximo. Cerca del mínimo el resultado no sirve; la sección 6 da el aviso. En un edificio blando, cuyo periodo es mucho mayor que el del sismo, hacen falta casi todos.
+Es el mayor error en 300 instantes frente a la integración directa, entre el máximo. Cerca del mínimo el resultado no sirve; la sección 6 mide el error. En un edificio blando, cuyo periodo es mucho mayor que el del sismo, hacen falta casi todos.
 
 Tiempos en release, con 15 pisos, 796 barras y 20 aisladores, 100 instantes leídos:
 
@@ -86,52 +86,65 @@ Tiempos en release, con 15 pisos, 796 barras y 20 aisladores, 100 instantes leí
 | 1 | 3,4 s | 3,1 s |
 | 20 | 11,7 s | 3,0 s |
 
+Son de antes de medir el error; los de ahora están en la sección 6.
+
 Un paso directo cuesta unos 4 ms; el de FNA no se distingue del ruido. Lo demás es leer y escribir el modelo entero en cada instante, igual en los dos. FNA compensa con muchos pasos por instante.
 
-## 6. Aviso de pocos vectores
+## 6. Error medido y aviso
 
-`API-W-RITZ-VECTORS` salta con `ritz_residual` por encima de 2e-3. El umbral sale de comparar FNA con la integración directa en 21 edificios de 286 a 796 barras y 124 cálculos con distinto número de vectores, de 300 instantes. Todos salen de la misma planta de 4 × 3 vanos: cambian los pisos, la rigidez, los aisladores, el amortiguamiento, el diafragma y el sismo. El umbral no se ha medido en otras plantas, salvo en el edificio de tres pisos de la sección 4. Movimiento es el mayor error en el techo y en la base; cortante, en la base; aceleración, en el techo; los cuatro en X y en Y y entre el máximo de la directa.
+El motor repite la integración con más vectores y compara. Una pasada de comparación no lee las barras del modelo para quien llama, que es casi todo el coste.
 
-| Edificio | Último con aviso: vectores, `ritz_residual`, movimiento, cortante, aceleración | Primero sin aviso |
-| --- | --- | --- |
-| 15 pisos, secciones × 40 | 80: 3,4e-3, 4,9e-3, 6,3e-3, 4,6e-2 | 90: 2,6e-4, 2,1e-4, 2,4e-4, 6,8e-3 |
-| 15 pisos, muy blando | 100: 2,8e-3, 3,0e-2, 2,8e-2, 1,7e-2 | 120: 1,4e-8, 1,8e-6, 4,4e-7, 1,2e-6 |
-| 5 pisos, secciones × 6 | 74: 5,4e-3, 1,3e-2, 3,4e-2, 7,6e-2 | 76: 1,8e-3, 2,3e-3, 4,5e-3, 2,1e-2 |
-| 5 pisos, blando | 76: 1,1e-2, 2,7e-2, 5,5e-2, 3,5e-2 | 78: 6,1e-14, 5,5e-8, 1,4e-7, 3,0e-7 |
-| 5 pisos, secciones × 40 | 70: 3,3e-3, 5,0e-3, 1,1e-2, 1,4e-1 | 72: 7,7e-4, 5,4e-4, 9,2e-4, 3,6e-2 |
-| 5 pisos, sin amortiguamiento de modos | 74: 4,5e-3, 1,2e-2, 3,8e-2, 8,3e-2 | 76: 1,6e-3, 2,6e-3, 5,2e-3, 2,0e-2 |
-| 5 pisos, seno de 8 Hz | 74: 3,9e-3, 8,6e-3, 4,4e-3, 1,6e-2 | 76: 1,1e-3, 3,0e-3, 9,9e-4, 5,5e-3 |
-| 5 pisos, seno de 3 Hz | 72: 5,2e-3, 3,1e-2, 3,1e-2, 4,3e-2 | 74: 1,4e-3, 1,2e-2, 1,2e-2, 3,4e-2 |
-| 5 pisos, base fija, amortiguadores 0,4 | 12: 2,6e-3, 1,6e-3, 3,1e-2, 4,4e-2 | 14: 4,0e-4, 1,6e-4, 6,3e-3, 9,3e-3 |
-| 15 pisos, base fija, amortiguadores 0,4 | 30: 4,9e-3, 2,5e-3, 2,8e-2, 4,7e-2 | 35: 1,7e-3, 6,0e-4, 1,1e-2, 2,1e-2 |
-| 5 pisos, con masa y sismo verticales | 78: 3,3e-3, 4,3e-3, 9,5e-3, 4,0e-2 | — |
-| 10 pisos, aisladores × 3 | 80: 2,4e-3, 1,0e-2, 7,5e-3, 4,9e-2 | 85: 2,7e-4, 4,1e-4, 3,0e-4, 3,4e-3 |
-| 10 pisos, aisladores × 0,4 | 80: 7,1e-3, 1,8e-2, 4,9e-2, 1,2e-1 | 85: 6,3e-4, 1,6e-3, 3,7e-3, 1,2e-2 |
-| 10 pisos, seno de 6 Hz | 75: 2,3e-2, 6,4e-2, 5,2e-2, 1,1e-1 | 80: 1,2e-3, 1,4e-3, 9,7e-4, 7,8e-3 |
-| 5 pisos, sin piso rígido | 120: 2,5e-2, 1,5e-1, 2,2e-1, 5,2e-1 | 140: 1,3e-3, 3,2e-3, 4,1e-3, 5,2e-2 |
-| 5 pisos, pulso de 40 ms | 72: 3,3e-3, 1,0e-2, 5,6e-2, 1,9e-1 | 74: 6,8e-4, 1,5e-3, 7,1e-3, 5,0e-2 |
-| 15 pisos, base fija, seno de 12 Hz | 35: 8,5e-2, 5,8e-1, 7,8e-1, 7,2e-1 | 40: 8,3e-5, 9,9e-5, 4,6e-4, 3,5e-4 |
-| 5 pisos, base fija, seno de 15 Hz | 14: 1,1e-1, 4,7e-1, 8,1e-1, 7,5e-1 | 16: 1,3e-8, 2,7e-6, 8,4e-7, 9,8e-7 |
-| 10 pisos, seno de 10 Hz | 76: 1,2e-1, 9,4e-1, 1,0e0, 1,4e0 | 80: 1,1e-3, 1,4e-3, 1,6e-3, 5,3e-3 |
-| 5 pisos, sin piso rígido, vertical | 140: 4,2e-3, 1,4e-2, 1,7e-2, 1,1e-1 | 160: 1,2e-3, 3,7e-3, 3,3e-3, 4,3e-2 |
-| 15 pisos, base fija, sin amortiguamiento de modos | 30: 4,7e-3, 2,2e-3, 2,4e-2, 4,4e-2 | 35: 1,7e-3, 5,4e-4, 9,6e-3, 1,9e-2 |
+- Los vectores de una pasada son los de la anterior y la mitad más, al menos 16. Las bases están anidadas, así que la diferencia de dos respuestas es `Φ(q₂ − q₁)`, sin guardar el movimiento completo.
+- `ritz_error` es el mayor cambio en el tiempo: desplazamiento de cualquier masa entre el mayor de todas, y de cada nudo pedido entre el suyo; aceleración absoluta, igual; cortante en la base según X e Y entre el mayor de los dos, y según Z entre el mayor de los tres. Un nudo que se mueve menos del 1 % del máximo se compara con ese 1 %.
+- La aceleración solo cuenta según los ejes con masa. Sin masa, la regla de integración da una aceleración que cambia de signo en cada paso, también en la integración directa.
+- Dos pasadas pueden coincidir porque a las dos les falta la misma forma: en 15 pisos con un seno de 12 Hz, el cortante de 18 y el de 20 vectores difieren un 17 % y a los dos les falta el 98 %. Por eso la última pasada debe cumplir además las ecuaciones completas, con `ritz_residual` hasta 2e-3. Si no, se añaden más.
+- Con `ritz_vectors`, el resultado es el de ese número de vectores, sin cambio, y el error es contra la última pasada. Esta vale como referencia si su propio cambio no pasa del 2 % o de la décima parte del error. Con `ritz_tolerance`, el resultado es el de la última pasada y el error es su cambio respecto a la anterior, que suele ser mucho mayor que el error que queda.
+- Se acaba al tener todas las formas, donde es la integración directa y el error es cero salvo la tolerancia de Newton (en 5 pisos, 1,4e-4 en aceleración con `tolerance` 1e-6 y 1,4e-7 con 1e-8), o al pasar de 400 vectores. En ese caso `settled` es falso y hay aviso.
 
-Con 5 % de error en cualquiera de las cuatro medidas como frontera:
+`API-W-RITZ-VECTORS` sale si el error pasa del 5 %, o de `ritz_tolerance`, o si `settled` es falso. `ritz_residual` se sigue dando, pero ya no decide.
 
-| Umbral | Casos sin aviso | Error mayor del 5 % sin aviso | Aviso con error menor del 5 % |
-| --- | --- | --- | --- |
-| 1e-3 | 42 | 0 | 18 |
-| 2e-3 | 52 | 1 | 9 |
-| 3e-3 | 55 | 1 | 6 |
-| 5e-3 | 65 | 6 | 1 |
+### Contra la integración directa
 
-- Con 2e-3, el único fallo no detectado es una aceleración con 5,2 % (5 pisos sin piso rígido, 140 vectores). Sin aviso, el peor movimiento y el peor cortante tienen un 1,2 %.
-- Los nueve avisos de más tienen errores del 1,6 al 4,9 %, casi todos en la aceleración. Con 80 vectores en el edificio de la sección 5 el aviso salta por eso: el cortante ya está al 0,6 % y la aceleración al 4,6 %.
-- Con 3e-3 los fallos son los mismos y quedan sin aviso cortantes con un 3 %. Con 5e-3 ya se escapan cortantes con un 8 % y aceleraciones con un 28 %.
-- El error es mayor que el indicador: hasta 22 veces en el cortante y 74 en la aceleración, donde el indicador pasa de 1e-4. Por eso el mensaje no lo presenta como el error.
-- El mismo residuo entre la energía de la inercia, en vez de la del movimiento, separa peor: un mismo valor de 4e-3 da entre un 5 y un 13 % en el cortante. El cortante basal de `e` no sirve en un edificio aislado: es cero, porque las fuerzas de los aisladores están todas en los vectores.
+36 edificios y 180 cálculos con `ritz_vectors`, de 300 instantes. El error real se mide en el nudo maestro del techo y en los dos nudos extremos de cada piso. La primera fila usa solo las cuatro medidas con que se eligió el umbral de `ritz_residual`: techo, un nudo de la base, cortante y aceleración del techo, en X e Y. «Antes» es el aviso por `ritz_residual`; «ahora», por `ritz_error`.
 
-Ampliar la base sola hasta que se estabilice pide repetir la integración entera con cada tamaño, o cambiar de coordenadas a mitad del cálculo. El aviso evita ese coste y deja a quien llama el número de vectores.
+| Edificios | Número | Cálculos | Error > 5 % | Antes: no detectados | Antes: de más | Ahora: no detectados | Ahora: de más |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Los 21 de antes, con las cuatro medidas de entonces | 21 | 124 | 64 | 1 | 9 | 0 | 28 |
+| Los 21 de antes, planta 4 × 3 | 21 | 124 | 92 | 20 | 0 | 0 | 0 |
+| Planta 4 × 3, otros | 2 | 7 | 3 | 1 | 0 | 0 | 0 |
+| Planta en L | 7 | 26 | 17 | 4 | 0 | 0 | 0 |
+| Planta de 8 × 1 vanos desiguales, masa excéntrica | 6 | 23 | 16 | 3 | 0 | 0 | 0 |
+| Todos | 36 | 180 | 128 | 28 | 0 | 0 | 0 |
+
+El error estimado va de 0,98 a 2,63 veces el real cuando este pasa de 2e-3.
+
+Los avisos de más de la primera fila no lo son con la medida completa: en esos cálculos algún nudo extremo de un piso tiene más del 5 %, y las cuatro medidas de entonces no lo miraban. Por eso la segunda fila, con los mismos cálculos, no tiene ninguno y enseña los que `ritz_residual` dejaba pasar.
+
+Con `ritz_tolerance`, en los mismos edificios:
+
+| `ritz_tolerance` | Cálculos | Mayor error real | Vectores | Avisos |
+| --- | --- | --- | --- | --- |
+| 0,05 | 36 | 1,4e-2 | 15 a 519 | 1 |
+| 0,02 | 36 | 1,4e-2 | 15 a 519 | 1 |
+| 0,01 | 36 | 1,4e-2 | 15 a 519 | 2 |
+
+### Corrección estática
+
+Sumar `e = K⁻¹r'` a la respuesta se probó y no se usa. El error en desplazamientos baja muy poco (de 1,36e-2 a 1,35e-2 en 5 pisos con 74 vectores) y con una forma que resuena sube (de 1,2 a 1,6 veces el máximo). El de las aceleraciones, con la segunda diferencia de `e` en el tiempo, sube de 0,39 a 0,42 en el primer caso y de 1,2 a 1,9 en el segundo. Lo que falta no se mueve de forma estática.
+
+### Coste
+
+Con más vectores que grados tienen los elementos no lineales, la matriz de cada iteración es la de la rigidez después de la gravedad más un cambio de rango pequeño: `A₀ + RᵀDR`. Se guarda el factor de `A₀` y solo se resuelve `(I + D·R A₀⁻¹Rᵀ) t = D·R A₀⁻¹b`, cuyo tamaño no crece con los vectores. Los modos que ya se conocen se reutilizan. En una estructura con más de 300 grados con masa, los modos se buscan una sola vez, que es lo más lento, y las pasadas siguientes completan con `K⁻¹M` por los vectores: en 10 pisos sin piso rígido y con masa vertical, 660 grados con masa, `ritz_tolerance` baja de 53 a 15 s. Aun así la directa tarda 7 s.
+
+Tiempo de procesador, el menor de tres:
+
+| Edificio, instantes × pasos | Directa | `ritz_vectors` | FNA antes | FNA ahora, con su error | `ritz_tolerance` 0,02 |
+| --- | --- | --- | --- | --- | --- |
+| 15 pisos, 300 × 1 | 8,2 s | 90 | 6,7 s | 7,5 s | 8,1 s |
+| 15 pisos, 100 × 20 | 12,4 s | 90 | 3,7 s | 5,6 s | 5,9 s |
+| 15 pisos, 300 × 20 | 28,2 s | 90 | 9,1 s | 13,7 s | 14,8 s |
+| 5 pisos sin piso rígido, 100 × 20 | 4,4 s | 180 | 4,2 s | 11,9 s | 12,8 s |
+
 ## 7. Límites
 
 - La fricción no cambia con la velocidad, la presión ni la temperatura, y el plomo no se calienta. Conviene repetir el análisis con los valores altos y bajos de cada propiedad.
@@ -139,5 +152,7 @@ Ampliar la base sola hasta que se estabilice pide repetir la integración entera
 - Los aisladores solo entran en `nonlinearStatic`, `pushover` y `timeHistory` con `nonlinear`. En los demás análisis se rechazan y el mensaje pide resortes con su rigidez efectiva.
 - El amortiguamiento de Rayleigh con `stiffness` y el de los modos usan la rigidez inicial del aislador, que es alta: añaden un amortiguamiento que no existe. El proporcional a la masa también frena el edificio respecto al suelo.
 - En FNA solo pueden ser no lineales los aisladores, los resortes y los amortiguadores. Fibras, rótulas, láminas `reinforced`, suelo que se levanta y `second_order` se rechazan: sus formas cambian con el daño y pocos vectores no las tienen. El momento del peso sobre el aislador sí cuenta.
-- `ritz_residual` no es el error, y puede ser mucho menor que él. El error exacto solo se conoce repitiendo con más vectores. Las aceleraciones y las fuerzas de los pisos lo notan antes que los desplazamientos.
+- `ritz_error` es una estimación, no una cota, y no mira las fuerzas de cada barra. Un pico entre dos instantes leídos no se ve. Con `settled` falso, el error puede ser mayor.
+- El error es el de usar pocos vectores. El del paso de tiempo es aparte, y se conoce repitiendo con más `substeps`.
+- Sin pisos rígidos hacen falta cientos de vectores, y la integración directa suele costar menos.
 - Leer todo el modelo en cada instante sí depende del tamaño.

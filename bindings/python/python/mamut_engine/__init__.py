@@ -133,6 +133,7 @@ from .views import (
     ConcreteSlab as ConcreteSlab,
     SlabMoment as SlabMoment,
     PunchingPoint as PunchingPoint,
+    RitzError as RitzError,
     SlabPunching as SlabPunching,
     SlabService as SlabService,
     SlabShear as SlabShear,

@@ -1097,10 +1097,21 @@ class TimeHistory(_View[ResultTime_history_result]):
 
     @property
     def ritz_residual(self) -> float | None:
-        """Con ritz_vectors, lo que los vectores dejan fuera del movimiento, entre el total. El
-        error de los resultados suele ser varias veces mayor; por encima de 0.002 hay un aviso,
-        API-W-RITZ-VECTORS. None en la integración directa."""
+        """En el análisis rápido, lo que los vectores dejan fuera del movimiento, entre el total.
+        No es el error, que puede ser mucho mayor: está en ritz_error."""
         return self.data.get("ritz_residual")
+
+    @property
+    def ritz_vectors(self) -> int | None:
+        """Número de vectores del análisis no lineal rápido; None en la integración directa."""
+        return self.data.get("ritz_vectors")
+
+    @property
+    def ritz_error(self) -> RitzError | None:
+        """Error de esos vectores, medido con más; None en la integración directa. Por encima
+        de ritz_tolerance, o de 0.05 con ritz_vectors, hay un aviso, API-W-RITZ-VECTORS."""
+        found = self.data.get("ritz_error")
+        return None if found is None else RitzError(**found)
 
     @property
     def nodes(self) -> list[NodeHistory]:
@@ -2144,6 +2155,23 @@ class SlabShear:
     shell: int
     position: tuple[float, float]
     utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class RitzError:
+    """Error del análisis no lineal rápido: mayor diferencia en el tiempo con más vectores, entre
+    el mayor valor. Es una estimación, no una cota.
+
+    displacements y accelerations: de cualquier masa entre la mayor de todas, y de cada nudo
+    pedido entre la suya; las aceleraciones son absolutas y según los ejes con masa. base_shear:
+    según X e Y, entre la mayor de las dos, y según Z, entre la mayor de las tres. reference: vectores con que se
+    midió. settled: False si esos no bastan; entonces el error puede ser mayor."""
+
+    displacements: float
+    accelerations: float
+    base_shear: float
+    reference: int
+    settled: bool
 
 
 @dataclass(frozen=True)

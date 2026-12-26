@@ -378,7 +378,7 @@ pub(super) fn read(function: &TimeFunction, t: Real, h: Real) -> Real {
 /// Components of a node over the free displacements.
 pub(super) struct Observer {
     pub node: NodeId,
-    rows: Vec<(usize, Vec<(DofIndex, Real)>)>,
+    pub rows: Vec<(usize, Vec<(DofIndex, Real)>)>,
     /// By source: the motion of the node with a unit acceleration of the ground.
     pub ground: Vec<[Real; 6]>,
 }
