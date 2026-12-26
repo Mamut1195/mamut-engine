@@ -40,7 +40,7 @@ impl Softening {
     pub fn of<B: LinAlgBackend>(system: &NewtonSystem<B>, steady: bool) -> Option<Self> {
         system.softens().then_some(Self {
             steady,
-            near: NEAR,
+            near: if steady { NEAR } else { Real::INFINITY },
             left: Real::INFINITY,
         })
     }
@@ -58,7 +58,8 @@ impl Softening {
             self.steady = false;
         } else if failed {
             self.steady = true;
-            self.near = CLOSER * left;
+            // Always closer than the last time, or both would go round the same states.
+            self.near = CLOSER * left.min(self.near);
         }
         self.left = left;
         failed

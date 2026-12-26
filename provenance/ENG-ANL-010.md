@@ -69,7 +69,7 @@ Pórtico de 10 pisos y 5 vanos: la curva termina en 0,155 m, al empezar a aplast
 Donde el hormigón se fisura la tangente es negativa y la corrección no baja la energía. Los elementos que se ablandan dan además su rigidez sin ablandamiento (ENG-MAT-005), con la que cada corrección la baja, pero que cerca del equilibrio solo reduce el error en una proporción fija. Por eso:
 
 1. Se empieza con la tangente. Si una corrección deja más de la mitad del desequilibrio, sigue la rigidez sin ablandamiento. En `pushover` y en la historia el paso vuelve antes al último equilibrio (sección 5.1).
-2. La tangente vuelve cuando el desequilibrio baja a la décima parte del que dejó al fallar. En un paso que ya empieza con la rigidez sin ablandamiento, cuando baja de 1e-3 de la mayor fuerza. No se mezclan iteraciones anteriores, salvo que haya rótulas: con fisuras distintas empeoran la corrección.
+2. La tangente vuelve cuando el desequilibrio baja a la décima parte del que dejó al fallar, y cada vez que falla, a la décima parte de donde volvió la última. Sin esa segunda condición las dos rigideces podían repetir los mismos estados sin acabar. En un paso que ya empieza con la rigidez sin ablandamiento, cuando baja de 1e-3 de la mayor fuerza. No se mezclan iteraciones anteriores, salvo que haya rótulas: con fisuras distintas empeoran la corrección.
 3. Una fila de fisuras se abre una tras otra sin equilibrio intermedio, y dividir el paso no ayuda. El intento desde el último equilibrio puede usar ocho veces `max_iterations`, y también cada paso de `timeHistory`.
 
 Está en `engine-analysis/src/softening.rs` y lo usan `pushover`, `nonlinearStatic` y la historia no lineal. Los vectores de Ritz siguen con la tangente. Sin elementos que se ablanden nada cambia: 78 de los 79 ejemplos de entrada dan los mismos números, y el otro es `pushover-wall`.
@@ -93,9 +93,11 @@ Edificio de 5 pisos, 255 barras con rótulas y cuatro muros, hasta 0,10 m en pas
 
 `pushover-wall`, con pasos de 1 a 0,02 mm: la versión anterior solo terminaba con el de 1 mm. Ahora terminan todos, la fuerza a 4 mm varía menos de 1e-5, y la reacción leída del último estado es la de la curva.
 
+Muro de 2 × 6 m con 600 kN, tracción de 1,5 MPa y 8 × 24 láminas, empujado hasta 50 mm. Antes se detenía en 2,4 mm. Ahora llega, con una fuerza máxima de 281,660 kN tanto con pasos de 1 mm como de 0,5; sin tracción son 281,33 kN, porque al final la dan las barras. Con 4 × 24 láminas, 290,59 y 290,22 kN. Con los modos corregidos pero sin la segunda condición del punto 2, el de 0,5 mm se detenía en 38,4 mm.
+
 El muro empujado fuera de su plano hasta 0,35 m, con 600 kN y segundo orden, llega con 3 × 6, 4 × 12 y 6 × 24 elementos en los dos sentidos. El de 4 × 12 se detenía en 0,04 m. Donde antes ya llegaba, da los mismos números con casi las mismas iteraciones, de 57 a 58 en el de 6 × 24.
 
-Los modos internos de cada lámina se equilibran con el mismo criterio: 20 iteraciones con la tangente y las siguientes con la rigidez sin ablandamiento. Con `nonlinearStatic`, el muro de 6 × 12 llega a 700 kN, el 82 % de su resistencia, con `max_iterations` de 400; un escalón usa 108.
+Los modos internos de cada lámina se equilibran con el mismo criterio: 20 iteraciones con la tangente y las siguientes con la rigidez sin ablandamiento. En estas la corrección se alarga mientras la fuerza sin equilibrar siga empujando más de la mitad que al empezar: junto a un equilibrio inestable de los modos, el movimiento crecía solo un 4 % por iteración y 200 no bastaban. Con `nonlinearStatic`, el muro de 6 × 12 llega a 700 kN, el 82 % de su resistencia, con `max_iterations` de 400; un escalón usa 108.
 
 ### 5.1. Un mismo desplazamiento y varios dibujos de fisuras
 

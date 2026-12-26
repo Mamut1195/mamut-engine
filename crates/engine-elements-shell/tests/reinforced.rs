@@ -122,3 +122,92 @@ fn check(shell: &ReinforcedShell) {
         }
     }
 }
+
+/// A cracked element of a wall whose internal modes pass near a balance that is not stable.
+#[test]
+fn its_internal_modes_leave_a_balance_that_is_not_stable() {
+    let steel = Arc::new(SteelBilinearKinematic::new(200e9, 420e6, 0.005).unwrap());
+    let bar = |area, angle| BarLayer {
+        law: steel.clone(),
+        area,
+        z: 0.0,
+        angle,
+    };
+    let section = ReinforcedSection {
+        concrete: CrackedConcreteParams {
+            fc: 30e6,
+            ec0: 0.002,
+            fcu: 6e6,
+            ecu: 0.008,
+            ft: 1.5e6,
+            fracture_energy: 120.0,
+        },
+        crushing_length: 0.5,
+        thickness: 0.2,
+        strips: 1,
+        density: 0.0,
+        bars: vec![bar(1e-3, 0.0), bar(1.6e-3, std::f64::consts::FRAC_PI_2)],
+    };
+    let shell = ReinforcedShell::new(section, Some([1.0, 0.0, 0.0])).unwrap();
+    let params = ElementParams::default();
+    let coords = [[0.0, 0.0], [0.25, 0.0], [0.25, 0.25], [0.0, 0.25]].map(|[x, z]| [x, 0.0, z]);
+    let ctx = ElementCtx {
+        dim: Dim::D3,
+        coords: &coords,
+        params: &params,
+    };
+    let mut u = vec![0.0; 24];
+    for (node, own) in [
+        [
+            0.00010379771092387479,
+            0.00012516002038097688,
+            0.00023076088220835074,
+        ],
+        [
+            0.00010166973225493565,
+            6.756846866758989e-05,
+            0.00022402448990758113,
+        ],
+        [
+            0.00016369527190223374,
+            8.114931031288396e-05,
+            0.00026224929081602273,
+        ],
+        [
+            0.00016455066024546162,
+            0.00014646476755977964,
+            0.00026106677787806747,
+        ],
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (k, value) in own.iter().enumerate() {
+            u[6 * node + 2 * k] = *value;
+        }
+    }
+    let mut history = shell.initial_state();
+    for (point, own) in [
+        [3.8414063956486186e-05, 4.801554410013904e-05],
+        [2.4760814909513608e-05, 4.801554410013842e-05],
+        [2.4801135480042134e-05, 4.8015544100138425e-05],
+        [3.843173729444621e-05, 4.801554410013904e-05],
+    ]
+    .iter()
+    .enumerate()
+    {
+        history[8 * point..][..2].copy_from_slice(own);
+        history[8 * point + 2..][..2].copy_from_slice(own);
+    }
+    history[32..].copy_from_slice(&[
+        6.815025543240453e-11,
+        1.3263565380836736e-08,
+        -7.646640310947953e-07,
+        -1.6376644773759473e-12,
+    ]);
+    let found = shell.respond(&ctx, &u, &history).unwrap();
+    let again = shell.respond(&ctx, &u, &found.trial_state).unwrap();
+    for (a, b) in found.internal_force.iter().zip(&again.internal_force) {
+        assert!((a - b).abs() < 1.0, "{a} {b}");
+    }
+}

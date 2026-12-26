@@ -52,19 +52,19 @@ Muro de 3 × 6 m en láminas `reinforced`, 1500 kN, una masa de 150 t y un seno 
 
 | Elementos | Antes: iteraciones, CPU | Ahora |
 | --- | --- | --- |
-| 3 × 6 | 8578, 34,5 s | 4216, 16,5 s |
-| 6 × 12 | 13 223, 186,8 s | 7129, 102,6 s |
+| 3 × 6 | 8578, 33,8 s | 4331, 19,5 s |
+| 6 × 12 | 13 223, 180,6 s | 6399, 97,8 s |
 
-Los tiempos se midieron uno tras otro con la máquina ocupada; sirve su relación.
+Los tiempos son de un binario de prueba sin LTO, uno tras otro; sirve su relación.
 
 Cortante máximo del de 3 × 6 al dividir el paso, en kN:
 
 | Pasos por instante | 1 | 2 | 4 | 8 | 16 |
 | --- | --- | --- | --- | --- | --- |
 | Antes | 959,2 | 961,7 | 966,1 | 975,1 | 976,8 |
-| Ahora | 964,3 | 968,4 | 969,5 | 975,0 | 978,0 |
+| Ahora | 957,9 | 965,1 | 969,5 | 975,0 | 978,0 |
 
-Converge, así que la diferencia que quedaba es el error del paso de tiempo: un 1,4 % con 10 ms. En un instante cualquiera el error es mayor: a 1 s salen 664 kN con hasta 4 pasos y 774 con 8 y 16, antes y ahora.
+Converge, así que la diferencia que quedaba es el error del paso de tiempo: un 2 % con 10 ms. En un instante cualquiera el error es mayor: a 1 s salen 664 kN con hasta 4 pasos y 774 con 8 y 16, antes y ahora.
 
 ## 6. Límites
 

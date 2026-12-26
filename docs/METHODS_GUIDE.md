@@ -2605,7 +2605,7 @@ passes it, so near the strength give it some hundred, or use `pushover`. A long 
 so compare the curve with that of half the `step`. It converges: in a wall 6 m tall, points where cracks
 were opening were up to 5 % off with 0.4 mm, and nothing changed from 0.1 mm down; the greatest force was
 within 0.1 % with any of them. Under a motion that keeps a wall at its strength, compare two values of
-`substeps`: with 10 ms the greatest shear was 1.4 % low.
+`substeps`: with 10 ms the greatest shear was 2 % low.
 
 For punching, give `concrete_design.slabs` its `columns` with `punching`, as in a linear analysis. The
 engine looks at every point of the curve of `pushover`, every instant that `timeHistory` with `nonlinear`

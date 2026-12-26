@@ -374,10 +374,17 @@ impl<'a, S: PointSection> Quad<'a, S> {
                 modes = std::array::from_fn(|m| start[m] + part * change[m]);
                 found = balance(&modes)?;
                 let after = dot(&found.left, &change);
-                if after >= -0.5 * work || found.settled() {
+                if found.settled() {
                     break;
                 }
-                part *= (work / (work - after)).clamp(0.1, 0.9);
+                if after < -0.5 * work {
+                    part *= (work / (work - after)).clamp(0.1, 0.9);
+                } else if iteration > WITH_TANGENT && after > 0.5 * work {
+                    // Leaves a balance that is not stable, or goes down slowly: farther along.
+                    part *= 2.0;
+                } else {
+                    break;
+                }
             }
         }
         let Balance {
