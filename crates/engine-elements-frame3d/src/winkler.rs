@@ -1,7 +1,8 @@
 //! Euler–Bernoulli + consistent Hermite subgrade composition.
-use crate::{finite, geometry, invalid, EulerFrame3D, Matrix};
+use crate::{finite, geometry, invalid, lateral, EulerFrame3D, Matrix};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+    SectionReference,
 };
 use engine_core::{ContractId, Dof, EResult, Real};
 use engine_geo::winkler;
@@ -133,6 +134,28 @@ impl Element for WinklerFrame3D {
         // The bed has no geometric stiffness; its reaction is already in `recover`.
         self.beam
             .geometric_recover(ctx, reference, u, committed, stations)
+    }
+    fn lateral_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+    ) -> EResult<Option<DMat>> {
+        let g = geometry::Geometry::new(ctx, self.beam.orientation)?;
+        lateral::of(&self.beam, self, ctx, &g, reference, |l| {
+            g.global_matrix(&l.stiffness()?).map(Some)
+        })
+    }
+    fn lateral_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+        u_e: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<ElementOutput>> {
+        let g = geometry::Geometry::new(ctx, self.beam.orientation)?;
+        lateral::of(&self.beam, self, ctx, &g, reference, |l| {
+            l.output(&g.local_vector(u_e)?, stations).map(Some)
+        })
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         self.beam.load_vector(ctx, load)

@@ -42,6 +42,9 @@
 //!   the section, so its tension straightens what the compression that it causes bends: a
 //!   prestressed column buckles under its external load and not under its tendon. A cable that
 //!   only touches the structure at its ends is a bar, not a tendon.
+//! - The moments, shears, and torsion of a spatial member act too, so a beam can turn over
+//!   sideways. Without warping, and with rotations taken as a vector: a moment on a node is
+//!   semitangential. The moments of its sections are those about their turned axes.
 //! - Every step ends with a stable structure, or [`run`] says the stage and the time when it
 //!   buckles.
 //! - Results do not add up. A [`Combination`] with factors other than one follows the whole

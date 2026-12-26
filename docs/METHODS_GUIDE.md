@@ -2852,7 +2852,16 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
   appeared. A column built with `position = "design"` on a floor that has moved is straight from there to
   its place in the drawings, so its load acts out of plumb. With `"deformed"` it prolongs the slope.
 - An initial imperfection is given in the coordinates of the nodes, or as a small lateral load.
-- `member_parts` is 2 by default instead of 1, so that a member can buckle between its nodes.
+- `member_parts` is 2 by default instead of 1, so that a member can buckle between its nodes. A beam
+  that turns over sideways needs more: its critical load comes out 10 % too high with 2 parts, 3 % with
+  4, and 1 % with 8.
+- Members in space also **turn over sideways** (lateral-torsional buckling), and give the weak moment and
+  the torsion of the turned beam. They have no warping. For I sections with equal flanges loaded on the
+  axis that is safe: the critical moment is 0.4 to 0.95 of the real one between 3 and 12 m. It is
+  **unsafe**, by up to a third, for a load over the axis if it is given on the axis: put it at its height
+  with a stiff post. It is also unsafe, by two thirds or more, for sections with one axis of symmetry that
+  compress their small side: check them with `steel_design`. The pure torsional buckling of thin crosses
+  and angles under axial force is not seen. `pDelta` and `buckling` count only axial forces.
 - A tendon does not bend more the part that holds it, bonded or not: it moves with the section, and its
   tension straightens as much as its compression bends. The column buckles under its outer load alone. A
   cable outside the section that only touches the structure at its ends must be a bar, not a tendon.

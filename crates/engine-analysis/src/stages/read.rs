@@ -149,9 +149,10 @@ impl Outcome<'_> {
                 match part.body {
                     Body::Member(e) => {
                         let of = |&(sign, track): &(Real, &Track)| {
-                            Some((sign, Bend::of(&self.constant, part, p, track)?))
+                            let bend = Bend::of(&self.constant, part, p, track).transpose()?;
+                            Some(bend.map(|bend| (sign, bend)))
                         };
-                        let bends: Vec<_> = bends.iter().filter_map(of).collect();
+                        let bends = bends.iter().filter_map(of).collect::<EResult<Vec<_>>>()?;
                         let result = member(part, e, fixed, state, (&pushed[p], &bends), primary)?;
                         members.insert(part.id, result);
                     }

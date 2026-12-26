@@ -161,12 +161,58 @@ fn second_order_in_one_stage_is_p_delta() {
     };
     let staged = s.staged_construction(&options).unwrap();
     let staged = staged.case("end").unwrap();
-    same(staged, whole, [1e-9, 0.1]);
+    // In space the stages have also the second order of moments, shears, and torsion, which
+    // moves by a millimeter the sections where a diagram turns.
+    let bare = |case: &CaseResults| CaseResults {
+        members: vec![],
+        ..case.clone()
+    };
+    same(&bare(staged), &bare(whole), [2e-5, 500.0]);
     // It is not the linear solution.
     let linear = s.static_linear().unwrap();
     let linear = linear.combination("U").unwrap();
     let side = |c: &CaseResults| c.nodes.iter().find(|n| n.id == 23).unwrap().displacements[0];
     assert!((side(staged) / side(linear) - 1.0).abs() > 0.02);
+}
+
+#[test]
+fn in_a_plane_second_order_in_one_stage_is_exactly_p_delta() {
+    let mut s = Structure::plane();
+    s.material("c", &[("E", 28e9)]);
+    s.section("col", &[("A", 0.16), ("I", 2.1e-3)]);
+    for (i, place) in [[0.0, 0.0], [0.5, 4.0], [7.0, 5.0], [8.0, -1.0]]
+        .into_iter()
+        .enumerate()
+    {
+        s.node(i as u32 + 1, [place[0], place[1], 0.0]);
+    }
+    for (id, ends) in [(1, [1, 2]), (2, [2, 3]), (3, [4, 3])] {
+        s.member(id, ends, "col", "c");
+    }
+    s.fixed(1);
+    s.support(4, &[Dof::Ux, Dof::Uy]);
+    s.node_load("q", 2, [90e3, -2e6, 0.0, 0.0, 0.0, 0.0]);
+    s.node_load("q", 3, [0.0, -3e6, 0.0, 0.0, 0.0, 0.0]);
+    s.uniform_load("q", 2, [0.0, -40e3, 0.0]);
+    s.combination("U", &[("q", 1.0)]).allow_experimental();
+    let whole = s.p_delta_combinations().unwrap();
+    let options = StagedOptions {
+        stages: vec![ConstructionStage {
+            id: "end".into(),
+            add: all(&s),
+            loads: vec![acts("q")],
+            ..Default::default()
+        }],
+        second_order: true,
+        ..Default::default()
+    };
+    let staged = s.staged_construction(&options).unwrap();
+    let whole = whole.combination("U").unwrap();
+    same(staged.case("end").unwrap(), whole, [1e-9, 0.1]);
+    let linear = s.static_linear().unwrap();
+    let side = |c: &CaseResults| c.nodes[1].displacements[0];
+    let grows = side(whole) / side(linear.combination("U").unwrap());
+    assert!((grows - 1.0).abs() > 0.05, "{grows}");
 }
 
 /// Strip of shells of 6 m by 0.6 m by 0.12 m held at one end, turned in plan, with a tendon in

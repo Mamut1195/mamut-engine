@@ -2,6 +2,7 @@
 use crate::{invalid, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+    SectionReference,
 };
 use engine_core::{ContractId, Dof, EResult, Real};
 use engine_linalg::DMat;
@@ -184,6 +185,55 @@ impl DividedMember {
         Ok(out)
     }
 
+    /// Vector from the start of the member to its end.
+    fn whole_span(&self, ctx: &ElementCtx<'_>) -> EResult<[Real; 3]> {
+        let span = self.span(ctx)?;
+        let [a, b] = span[..] else {
+            return Err(invalid("Divided member: two ends required."));
+        };
+        Ok(std::array::from_fn(|i| b[i] - a[i]))
+    }
+
+    /// Loads of [`SectionReference::inside`] on a part: those in it, and those before it, whose
+    /// sum crosses its start.
+    fn inside_on(
+        &self,
+        part: usize,
+        span: [Real; 3],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<MemberLoad>> {
+        let mut out = self.loads_on(part, loads)?;
+        let from = self.range(part)[0];
+        let (mut force, mut moment) = ([0.0; 3], [0.0; 3]);
+        for load in loads {
+            let MemberLoad::Point {
+                position,
+                force: f,
+                moment: m,
+            } = load
+            else {
+                continue;
+            };
+            if part > 0 && *position <= from {
+                let arm = span.map(|v| v * (position - from));
+                for i in 0..3 {
+                    let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                    force[i] += f[i];
+                    moment[i] += m[i] + arm[j] * f[k] - arm[k] * f[j];
+                }
+            }
+        }
+        if [force, moment].as_flattened().iter().any(|v| *v != 0.0) {
+            out.push(MemberLoad::Point {
+                // A load at the very end belongs to the joint, which already has it.
+                position: 1e-12,
+                force,
+                moment,
+            });
+        }
+        Ok(out)
+    }
+
     /// Part of each station; the one before a joint owns it, as a load at the joint acts
     /// right after its section.
     fn part_at(&self, station: Real) -> usize {
@@ -342,6 +392,53 @@ impl Element for DividedMember {
             added,
             inclined_axial,
         }))
+    }
+    fn lateral_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+    ) -> EResult<Option<DMat>> {
+        let first = self.whole_span(ctx)?;
+        self.matrix(ctx, |index, part, ctx, entries| {
+            let u = pick(reference.displacements, entries);
+            let loads = self.loads_on(index, reference.loads)?;
+            let inside = self.inside_on(index, first, reference.inside)?;
+            let own = SectionReference {
+                displacements: &u,
+                loads: &loads,
+                inside: &inside,
+            };
+            part.lateral_stiffness(ctx, &own)
+        })
+    }
+    fn lateral_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+        u_e: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<ElementOutput>> {
+        vector(u_e, self.size(), "u_e (m/rad)")?;
+        let first = self.whole_span(ctx)?;
+        let mut complete = true;
+        let (found, _) = self.join(ctx, stations, |index, part, ctx, entries, stations| {
+            let u = pick(reference.displacements, entries);
+            let loads = self.loads_on(index, reference.loads)?;
+            let inside = self.inside_on(index, first, reference.inside)?;
+            let own = SectionReference {
+                displacements: &u,
+                loads: &loads,
+                inside: &inside,
+            };
+            let found = part.lateral_recover(ctx, &own, &pick(u_e, entries), stations)?;
+            complete &= found.is_some();
+            let none = ElementOutput {
+                end_forces_local: vec![0.0; entries.len()],
+                stations: vec![],
+            };
+            Ok((found.unwrap_or(none), vec![(); stations.len()]))
+        })?;
+        Ok(complete.then_some(found))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         self.check(ctx)?;

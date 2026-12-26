@@ -60,6 +60,7 @@ dependencies = [
  "engine-contracts",
  "engine-core",
  "engine-elements-frame",
+ "engine-elements-frame3d",
  "engine-elements-spring",
  "engine-elements-truss",
  "engine-geo",

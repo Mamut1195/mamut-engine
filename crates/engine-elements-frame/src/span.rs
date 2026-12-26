@@ -297,7 +297,7 @@ fn deflection(l: Real, r: Real, phi: Real) -> [Real; 4] {
 }
 
 /// Derivative v′ of [`deflection`]; equal to [`rotation`] when Φ = 0.
-fn slope(l: Real, r: Real, phi: Real) -> [Real; 4] {
+pub fn slope(l: Real, r: Real, phi: Real) -> [Real; 4] {
     let (t, s) = (1.0 - r, 1.0 + phi);
     let side = (6.0 * r * t + phi) / l / s;
     let shear = phi / 2.0 * (1.0 - 2.0 * r);
@@ -310,7 +310,7 @@ fn slope(l: Real, r: Real, phi: Real) -> [Real; 4] {
 }
 
 /// Four Gauss points `(x/L, weight)` on [0, 1]; exact up to degree 7.
-fn gauss4() -> [(Real, Real); 4] {
+pub fn gauss4() -> [(Real, Real); 4] {
     let root = 2.0 / 7.0 * math::sqrt(6.0 / 5.0);
     let weight = math::sqrt(30.0) / 72.0;
     let inner = math::sqrt(3.0 / 7.0 - root);
@@ -324,13 +324,24 @@ fn gauss4() -> [(Real, Real); 4] {
 }
 
 /// Rotation of the section for the same unit displacements; v′ when Φ = 0.
-fn rotation(l: Real, r: Real, phi: Real) -> [Real; 4] {
+pub fn rotation(l: Real, r: Real, phi: Real) -> [Real; 4] {
     let (t, s) = (1.0 - r, 1.0 + phi);
     [
         -6.0 * r * t / l / s,
         t * (1.0 - 3.0 * r + phi) / s,
         6.0 * r * t / l / s,
         r * (3.0 * r - 2.0 + phi) / s,
+    ]
+}
+
+/// Derivative of [`rotation`] along the member.
+pub fn rotation_rate(l: Real, r: Real, phi: Real) -> [Real; 4] {
+    let s = l * (1.0 + phi);
+    [
+        (12.0 * r - 6.0) / l / s,
+        (6.0 * r - 4.0 - phi) / s,
+        (6.0 - 12.0 * r) / l / s,
+        (6.0 * r - 2.0 + phi) / s,
     ]
 }
 

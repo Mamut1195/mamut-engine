@@ -2,6 +2,7 @@
 use crate::{finite, invalid, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+    SectionReference,
 };
 use engine_core::math;
 use engine_core::{ContractId, Dof, EResult, Real};
@@ -194,6 +195,28 @@ impl ElasticEnds {
         self.turned(u, &condensed.slips(&moments))
     }
 
+    /// Adds what some moments of Kg on the springs do to the actions of the inner element.
+    fn turn_ends(
+        &self,
+        ctx: &ElementCtx<'_>,
+        (condensed, moments): (&Condensed, &[Real]),
+        stations: &[Real],
+        added: &mut ElementOutput,
+    ) -> EResult<()> {
+        let still = vec![0.0; 2 * self.inner.dofs_per_node().len()];
+        let turned = self.turned(&still, &condensed.slips(moments))?;
+        let more = self.inner.recover(ctx, &turned, &[], &[], stations)?;
+        for (value, more) in added.end_forces_local.iter_mut().zip(more.end_forces_local) {
+            *value = finite(*value + more, "End action of Kg")?;
+        }
+        for (station, more) in added.stations.iter_mut().zip(more.stations) {
+            for (value, more) in station.forces_local.iter_mut().zip(more.forces_local) {
+                *value = finite(*value + more, "Station of Kg")?;
+            }
+        }
+        Ok(())
+    }
+
     /// `f − KP (PᵀKP + k)⁻¹ Pᵀ f`.
     fn at_nodes(&self, condensed: &Condensed, f: &[Real]) -> EResult<Vec<Real>> {
         let slips = condensed.slips(&self.moments(f));
@@ -346,17 +369,52 @@ impl Element for ElasticEnds {
         // The moments that Kg puts on the springs turn the ends a little more.
         let ends = &found.added.end_forces_local;
         let moments: Vec<_> = self.springs.iter().map(|s| ends[s.local]).collect();
-        let more = self.turned(&vec![0.0; u.len()], &condensed.slips(&moments))?;
-        let more = self.inner.recover(ctx, &more, committed, &[], stations)?;
-        let ends = found.added.end_forces_local.iter_mut();
-        for (value, more) in ends.zip(more.end_forces_local) {
-            *value = finite(*value + more, "End action of Kg")?;
-        }
-        for (station, more) in found.added.stations.iter_mut().zip(more.stations) {
-            for (value, more) in station.forces_local.iter_mut().zip(more.forces_local) {
-                *value = finite(*value + more, "Station of Kg")?;
-            }
-        }
+        self.turn_ends(ctx, (&condensed, &moments), stations, &mut found.added)?;
+        Ok(Some(found))
+    }
+    fn lateral_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+    ) -> EResult<Option<DMat>> {
+        let (_, condensed) = self.at_rest(ctx)?;
+        let mut loads = reference.loads.to_vec();
+        loads.extend(reference.inside.iter().cloned());
+        let own = SectionReference {
+            displacements: &self.at_ends(ctx, &condensed, reference.displacements, &loads)?,
+            ..*reference
+        };
+        let found = self.inner.lateral_stiffness(ctx, &own)?;
+        found.map(|m| self.project(&condensed, &m)).transpose()
+    }
+    fn lateral_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+        u_e: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<ElementOutput>> {
+        let (_, condensed) = self.at_rest(ctx)?;
+        let mut loads = reference.loads.to_vec();
+        loads.extend(reference.inside.iter().cloned());
+        let own = SectionReference {
+            displacements: &self.at_ends(ctx, &condensed, reference.displacements, &loads)?,
+            ..*reference
+        };
+        let u = self.at_ends(ctx, &condensed, u_e, &[])?;
+        let Some(m) = self.inner.lateral_stiffness(ctx, &own)? else {
+            return Ok(None);
+        };
+        let Some(mut found) = self.inner.lateral_recover(ctx, &own, &u, stations)? else {
+            return Ok(None);
+        };
+        let forces: Vec<Real> = m
+            .values()
+            .chunks_exact(u.len())
+            .map(|row| row.iter().zip(&u).map(|(k, u)| k * u).sum())
+            .collect();
+        let moments = self.moments(&forces);
+        self.turn_ends(ctx, (&condensed, &moments), stations, &mut found)?;
         Ok(Some(found))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {

@@ -207,6 +207,27 @@ pub trait Element: Send + Sync {
     ) -> EResult<Option<GeometricOutput>> {
         Ok(None)
     }
+    /// Terms that the moments, shears, and torsion of the reference add to
+    /// [`Self::loaded_geometric_stiffness`], which has only those of the axial force. With them
+    /// a member can turn over sideways. None if it has none, as in a plane.
+    fn lateral_stiffness(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _reference: &SectionReference<'_>,
+    ) -> EResult<Option<DMat>> {
+        Ok(None)
+    }
+    /// Terms that [`Self::lateral_stiffness`] adds to the end actions and stations at the
+    /// displacements `u_e`. The moments become those about the turned axes of each section.
+    fn lateral_recover(
+        &self,
+        _ctx: &ElementCtx<'_>,
+        _reference: &SectionReference<'_>,
+        _u_e: &[Real],
+        _stations: &[Real],
+    ) -> EResult<Option<ElementOutput>> {
+        Ok(None)
+    }
     /// Converts a span load to global nodal forces/moments;
     /// vector length equal to respond; rejects unsupported components.
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>>;

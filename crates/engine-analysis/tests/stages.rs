@@ -12,6 +12,8 @@ use engine_linalg::ReferenceBackend;
 use engine_loads::tendon::{self, Friction, Jacking, Path, Piece, Relaxation, Shape};
 use engine_model::{DofValue, LoadCase, Model, NodalLoad, Node, Support};
 
+#[path = "stages/lateral.rs"]
+mod lateral;
 #[path = "stages/second_order.rs"]
 mod second_order;
 
@@ -22,7 +24,7 @@ const I: f64 = 0.0054;
 /// Identifier, nodes, element, and ageing.
 type Member = (MemberId, Vec<NodeId>, Box<dyn Element>, Option<usize>);
 
-/// Plane frame that a test describes in a few lines.
+/// Frame, most often plane, that a test describes in a few lines.
 #[derive(Default)]
 struct Frame {
     model: Model,
@@ -107,7 +109,10 @@ impl Frame {
         each.map(|((id, nodes, body, ageing), loads)| Part {
             id: *id,
             nodes,
-            dim: Dim::D2,
+            dim: match body.dofs_per_node().len() {
+                6 => Dim::D3,
+                _ => Dim::D2,
+            },
             params: &self.params,
             body: Body::Member(body.as_ref()),
             loads,

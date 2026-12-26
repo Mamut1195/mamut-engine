@@ -336,6 +336,18 @@ pub struct GeometricOutput {
     /// normal to the deflected axis, which is the slope of the moment.
     pub inclined_axial: Vec<[Real; 2]>,
 }
+/// State whose section forces act on the displacements of a member, in the calls
+/// `lateral_stiffness` and `lateral_recover` of `Element`.
+#[derive(Clone, Copy, Debug)]
+pub struct SectionReference<'a> {
+    /// Global displacements of its nodes.
+    pub displacements: &'a [Real],
+    /// Span loads.
+    pub loads: &'a [MemberLoad],
+    /// Concentrated span loads of something that moves with the sections and balances them, as
+    /// a tendon in its duct. The section forces are those of the member and that together.
+    pub inside: &'a [MemberLoad],
+}
 /// Nominal case reference, without normalization or an implicit case.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaseRef(pub String);

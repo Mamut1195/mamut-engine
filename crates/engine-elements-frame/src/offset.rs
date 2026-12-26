@@ -2,7 +2,7 @@
 use crate::{finite, invalid, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, HingeState, MassKind,
-    MemberLoad, SectionState,
+    MemberLoad, SectionReference, SectionState,
 };
 use engine_core::math;
 use engine_core::{ContractId, Dof, EResult, Real};
@@ -109,6 +109,23 @@ impl RigidOffsets {
             }
         }
         Ok(out)
+    }
+
+    /// K u − f of the inner element, in its own context.
+    fn forces(
+        &self,
+        ctx: &ElementCtx<'_>,
+        (u, committed): (&[Real], &[Real]),
+        loads: &[&[MemberLoad]],
+    ) -> EResult<Vec<Real>> {
+        let mut forces = self.inner.respond(ctx, u, committed)?.internal_force;
+        for load in loads.iter().copied().flatten() {
+            let equivalent = self.inner.load_vector(ctx, load)?;
+            for (force, value) in forces.iter_mut().zip(equivalent) {
+                *force = finite(*force - value, "End force")?;
+            }
+        }
+        Ok(forces)
     }
 
     fn matrix(m: &DMat, values: Vec<Real>) -> EResult<DMat> {
@@ -224,13 +241,7 @@ impl Element for RigidOffsets {
         };
         let mut values = self.project(&m)?;
         // Global forces on both ends of the deformable part, K u − f.
-        let mut forces = self.inner.respond(&ctx, &u, committed)?.internal_force;
-        for load in loads {
-            let equivalent = self.inner.load_vector(&ctx, load)?;
-            for (force, value) in forces.iter_mut().zip(equivalent) {
-                *force = finite(*force - value, "End force")?;
-            }
-        }
+        let forces = self.forces(&ctx, (&u, committed), &[loads])?;
         let n = self.inner.dofs_per_node().len();
         let axes = if n == 3 { 2 } else { 3 };
         // The arm is the limit of a stiff bar: its own axial force is the part of the end
@@ -277,6 +288,67 @@ impl Element for RigidOffsets {
             committed,
             stations,
         )
+    }
+    fn lateral_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+    ) -> EResult<Option<DMat>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        let own = SectionReference {
+            displacements: &self.at_ends(reference.displacements)?,
+            ..*reference
+        };
+        let Some(m) = self.inner.lateral_stiffness(&ctx, &own)? else {
+            return Ok(None);
+        };
+        let mut values = self.project(&m)?;
+        // The part of the end force across the arm, whose shear and bending turn with it; the
+        // part along it is in the axial Kg.
+        let forces = self.forces(&ctx, (own.displacements, &[]), &[own.loads, own.inside])?;
+        let n = self.inner.dofs_per_node().len();
+        for (end, d) in self.arms.into_iter().enumerate() {
+            let square: Real = d.iter().map(|d| d * d).sum();
+            if square == 0.0 {
+                continue;
+            }
+            let along: Real = (0..3).map(|a| forces[end * n + a] * d[a]).sum();
+            let across: [Real; 3] =
+                std::array::from_fn(|a| forces[end * n + a] - along / square * d[a]);
+            let start = end * n + 3;
+            for i in 0..3 {
+                for j in 0..3 {
+                    let cell = &mut values[2 * n * (start + i) + start + j];
+                    let value = (across[i] * d[j] + d[i] * across[j]) / 2.0;
+                    *cell = finite(*cell + value, "Kg of the rigid arm")?;
+                }
+            }
+        }
+        Ok(Some(Self::matrix(&m, values)?))
+    }
+    fn lateral_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+        u_e: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<ElementOutput>> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        let own = SectionReference {
+            displacements: &self.at_ends(reference.displacements)?,
+            ..*reference
+        };
+        // Actions on the ends of the deformable part, like `recover`.
+        self.inner
+            .lateral_recover(&ctx, &own, &self.at_ends(u_e)?, stations)
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let coords = self.ends(ctx)?;

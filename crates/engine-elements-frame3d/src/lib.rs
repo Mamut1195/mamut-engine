@@ -58,6 +58,7 @@
 mod factory;
 mod geometric;
 mod geometry;
+mod lateral;
 mod loads;
 mod mass;
 mod plastic;
@@ -69,6 +70,7 @@ mod winkler;
 
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
+    SectionReference,
 };
 use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_laws::uniaxial::Elastic;
@@ -314,6 +316,28 @@ impl Element for EulerFrame3D {
         geometric::Reference::new(self, &g, reference, loads)?
             .output(self, &g, &g.local_vector(u_e)?, stations)
             .map(Some)
+    }
+    fn lateral_stiffness(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+    ) -> EResult<Option<DMat>> {
+        let g = geometry::Geometry::new(ctx, self.orientation)?;
+        lateral::of(self, self, ctx, &g, reference, |l| {
+            g.global_matrix(&l.stiffness()?).map(Some)
+        })
+    }
+    fn lateral_recover(
+        &self,
+        ctx: &ElementCtx<'_>,
+        reference: &SectionReference<'_>,
+        u_e: &[Real],
+        stations: &[Real],
+    ) -> EResult<Option<ElementOutput>> {
+        let g = geometry::Geometry::new(ctx, self.orientation)?;
+        lateral::of(self, self, ctx, &g, reference, |l| {
+            l.output(&g.local_vector(u_e)?, stations).map(Some)
+        })
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;

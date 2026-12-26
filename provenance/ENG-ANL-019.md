@@ -72,6 +72,16 @@ Opción `second_order`, apagada por defecto; sin ella el cálculo es el de los a
 - `Kg` es la que ya tienen los elementos (`loaded_geometric_stiffness`), con el axil `N` acumulado en ese momento, que incluye el de las cargas en el vano y el de las deformaciones impuestas.
 - **`d` es el desplazamiento total de los nudos** desde el plano, no solo el que hay desde que nació la pieza. Una barra que nace en la posición de los planos es recta entre sus nudos: `d` toma sus traslaciones y el giro de esa recta, y después suma lo que giran los nudos. Una que nace `deformed` sigue también sus giros. En ningún caso nace con tensión. En las láminas se toman enteros los desplazamientos de los nudos.
 - **Tendones.** Un tendón dentro de su pieza se mueve con la sección. Su tracción `T` suma `+∫T v'²` y la compresión que causa, `−∫T v'²`: se anulan, y solo desestabiliza el axil exterior. Por eso `N` es el de toda la sección, pieza más tendones. En una barra, cada tramo aporta los desplazamientos `r` cuyo axil es 1 en el tramo y 0 fuera, y `Kg` se evalúa con `w + Σ T r`. En una lámina se suma `T ∫ (∂N/∂s)ᵀ(∂N/∂s) ds` a lo largo de cada cuerda, exacta porque las funciones de forma son como mucho cuadráticas en ella. Vale igual sin adherencia, porque la vaina obliga al tendón a seguir la pieza. Un cable exterior que solo toca en sus extremos sí es una carga: hay que darlo como barra.
+- **Pandeo lateral con torsión.** En las barras de D3 se suma lo que hacen los cortantes, los momentos y la torsión. Con los giros `ϑ = (θ, β, γ)` como vector, la segunda variación del trabajo de los esfuerzos de una sección, `n₀·[−ϑ×u′ + ½ϑ×(ϑ×e₁)] − ½ m₀·(ϑ×ϑ′)`, deja además del término de `N`
+
+```text
+∫ Vy(θw′ + ½θβ) + Vz(½θγ − θv′) − ½T(βγ′ − γβ′) − ½My(γθ′ − θγ′) − ½Mz(θβ′ − βθ′) dx
+```
+
+  Sin cortante, `β = −w′` y `γ = v′`, y por partes queda la energía clásica `∫ My θ v″` más medio momento en los extremos. Ese medio es el de un momento semitangencial: como todas las barras de un nudo miden el giro con el mismo vector, sus términos se suman bien con cualquier ángulo. Un momento aplicado en un nudo también es semitangencial. Se integra con cuatro puntos de Gauss entre los puntos donde cambian las cargas. Se omite el cortante que se inclina a lo largo de la barra, del orden de `Vγ`: con él, el axil se mediría en el eje girado y no en el del plano. El brazo rígido `a` con la fuerza `F` de su extremo suma `½(F⊥ aᵀ + a F⊥ᵀ)`.
+  - Los esfuerzos son los de la pieza con sus tendones, porque el momento de un tendón excéntrico lo equilibra el propio tendón y no hace volcar la viga.
+  - Los momentos de las estaciones son los de los ejes girados de cada sección: en una viga que vuelca aparecen el momento débil `−θ My` y la torsión. Salen del equilibrio en la posición desplazada.
+  - Está en `lateral_stiffness` y `lateral_recover` de `Element`, que solo llaman las etapas. `pDelta`, `pDeltaCombinations`, el pandeo y los análisis no lineales siguen solo con `N`. No es un error en lo que dicen calcular, el efecto del axil, pero no ven volcar una viga. Si se les añadiera, el factor de pandeo bajaría en las estructuras con vigas estrechas sin arriostrar, y en el edificio de la prueba, sin vigas así, las reacciones cambiarían menos de 500 N con cargas de 1e5 N.
 - **Iteración.** Cada corrección resuelve el residuo de las fuerzas totales con el factor de `Σ r K₀ + Kg`. El factor se renueva si `Kg` cambia más del 1 % o si la convergencia es lenta. Acaba con una corrección en energía de 1e-13, o la que permita el redondeo, y el equilibrio se comprueba después con el mismo criterio que sin segundo orden. La fuerza de los tendones entra en la misma iteración.
 - **Estabilidad.** La inercia de `Σ r K₀ + Kg` al final de cada paso no puede tener valores negativos. Si los tiene, el error `ENG-E-0006` dice la etapa o la combinación, y el instante o los dos tiempos entre los que ocurre.
 - **Esfuerzos.** `geometric_recover` añade a las estaciones los momentos de `N` sobre la deformada, y se buscan los puntos donde gira el diagrama. El cambio de una etapa es el estado de ahora menos el de antes, también en esa parte.
@@ -88,6 +98,13 @@ Opción `second_order`, apagada por defecto; sin ella el cálculo es el de los a
 | Columna con tendón recto de tres veces su carga crítica, con y sin adherencia, sola y con carga exterior | La misma columna sin tendón | 1e-9 |
 | Tendón excéntrico de dos veces la carga crítica, a los dos lados | `T e L²/(2EI)` | 2e-9 |
 | Banda de láminas con ese tendón | La misma sin tendón | 0,3 % sola y 1 % con carga exterior |
+| Viga con flexión uniforme entre horquillas, los dos signos, 16 partes | `π√(EIz GJ)/L` | 0,16 %, por exceso |
+| La misma con carga central en el eje | `16,94 √(EIz GJ)/L²` | 0,2 % |
+| Voladizo con carga en la punta | `4,013 √(EIz GJ)/L²` | 0,1 % |
+| Dos barras en ángulo recto con fuerza en la punta en dos direcciones, momento, y todo a la vez, con los dos signos | Integración propia de las ecuaciones de la barra en ejes espaciales, donde no hay que elegir cómo medir los giros | menos de 0,4 % |
+| Voladizo con la carga 0,35 m por encima y por debajo del eje, con un poste y con brazos rígidos | La misma integración | menos de 0,4 % |
+| Viga con flexión uniforme al 75 % y al −40 % de la crítica y un momento débil de la milésima parte: giro, momento débil y torsión | `θ″ + k²θ = k² m/M` | menos de 0,6 % |
+| Viga con un tendón acodado cuyo momento es de veinte a treinta veces el crítico | La misma sin tendón | menos de 0,1 % |
 | Combinaciones con factores 1 y 1,4 | La obra calculada con esas cargas | 5e-14 |
 | Combinaciones con tendón y fuerzas pequeñas | Superposición | 2e-12 |
 
@@ -97,8 +114,26 @@ Dentro de la prueba, la carga exterior que hace pandear la columna está entre e
 
 ## 9. Límites
 
-- Giros pequeños. Los ejes de los elementos no giran, y `Kg` no lleva el acoplamiento de flexión y torsión: el pandeo lateral de una viga no sale de aquí.
-- El segundo orden entre los nudos de una barra depende de `member_parts`: 2 por defecto con esta opción.
+- Giros pequeños. Los ejes de los elementos no giran.
+- El segundo orden entre los nudos de una barra depende de `member_parts`: 2 por defecto con esta opción. La carga de vuelco sale por exceso, del lado inseguro: 10 % con 2 partes, 2,7 % con 4 y 0,8 % con 8. Con una parte no se ve el vuelco entre los nudos.
+- **Sin alabeo.** La barra solo tiene la torsión de Saint-Venant. En un perfil con dos ejes de simetría, el momento crítico uniforme sale `√(1 + π²E Iw/(G J L²))` veces menor que el real, del lado seguro. Medido con la barra con alabeo de `engine-design` (`ThinBar`), motor entre real:
+
+  | Perfil | Carga | L = 3 m | 6 m | 9 m | 12 m |
+  | --- | --- | --- | --- | --- | --- |
+  | I 300×150×10,7×7,1 | uniforme | 0,55 | 0,79 | 0,89 | 0,93 |
+  | I 600×220×19×12 | uniforme | 0,37 | 0,63 | 0,77 | 0,85 |
+  | H 200×200×15×9 | uniforme | 0,70 | 0,89 | 0,95 | 0,97 |
+  | U 300×100×16×10 | uniforme | 0,77 | 0,93 | 0,97 | 0,98 |
+  | I 300×150 | central, 0,15 m sobre el eje | 0,87 | **1,12** | **1,15** | **1,15** |
+  | H 200×200 | central, 0,15 m sobre el eje | **1,28** | **1,33** | **1,27** | **1,22** |
+  | I de 350 con alas de 200 y 100, la pequeña comprimida | uniforme | **1,67** | **1,60** | **1,45** | **1,35** |
+  | La misma, la grande comprimida | uniforme | 0,30 | 0,50 | 0,62 | 0,70 |
+  | T 150×150, el alma comprimida | uniforme | **1,63** | **1,29** | **1,18** | **1,14** |
+
+  Quedan del lado inseguro, en negrita, la carga por encima del eje si se da en el eje, y los perfiles con un solo eje de simetría que comprimen el lado pequeño. Lo primero se corrige con un poste rígido o brazos rígidos que pongan la carga en su altura; lo segundo no: hay que comprobarlo con `steel_design`. En secciones macizas y cerradas el alabeo no cuenta. Un cálculo que da `ENG-E-0006` con un perfil abierto puede estar bien arriostrado: se puede dar `J + π²E Iw/(G L²)`, exacto con flexión uniforme entre horquillas separadas `L`.
+- El giro por axil solo, `N(Iy + Iz)/A·θ′²`, no está: no se ve el pandeo por torsión pura de cruces y angulares delgados, cuya carga sin alabeo es `G J A/(Iy + Iz)`. Con perfiles en I, ese término sin el alabeo rechazaría columnas válidas.
+- Láminas y muelles no tienen términos de sus momentos.
+- Si la inercia débil no es pequeña frente a la fuerte, la iteración puede parar con `ENG-E-0007` un poco antes de la carga de vuelco. En un voladizo con una relación de 0,3 converge al 80 % y no al 90 %, cuando ya baja una quinta parte de su luz.
 - Los muelles no aportan `Kg`.
 - Elementos lineales. Las barras de fibras, los muelles no lineales y los lechos que solo comprimen se rechazan. Sumarles las etapas exige un Newton con piezas que nacen a mitad de la historia.
 - Una pieza retirada no vuelve con el mismo identificador.

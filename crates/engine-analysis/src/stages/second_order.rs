@@ -2,7 +2,9 @@
 //!
 //! A part adds `Kg(N) d` to its forces on the nodes. `N` is the axial force of the part and of
 //! the tendons inside it, and `d` the displacement of its nodes from the design position, less
-//! the rotations that a straight new member did not take from them.
+//! the rotations that a straight new member did not take from them. In a spatial member the
+//! moments, shears, and torsion of both also act, so that it can turn over sideways.
+use super::combine::add;
 use super::hosts::{dot, minus, Bending};
 use super::parts::{product, Body, Fixed, Part, Strain};
 use super::read::held_ends;
@@ -10,7 +12,7 @@ use super::solve::{Config, Constant, Known, PartState, Track};
 use super::{invalid, Placement};
 use crate::cuts::cross;
 use crate::finite;
-use engine_contracts::{Element, GeometricOutput, MemberLoad};
+use engine_contracts::{Element, GeometricOutput, MemberLoad, SectionReference};
 use engine_core::math;
 use engine_core::{Dof, DofIndex, EResult, EngineError, Real};
 use engine_linalg::{DMat, LinAlgBackend, SymFactorization};
@@ -36,6 +38,9 @@ pub(super) struct Bend {
     /// Displacements and loads whose axial force is that of the part with its tendons.
     reference: Vec<Real>,
     loads: Vec<MemberLoad>,
+    /// Displacements of the part alone, and what its tendons push on it.
+    own: Vec<Real>,
+    inside: Vec<MemberLoad>,
     /// Displacements that it acts on.
     moved: Vec<Real>,
 }
@@ -174,14 +179,19 @@ impl Bend {
         part: &Part<'_>,
         p: usize,
         track: &Track,
-    ) -> Option<Self> {
-        let state = track.parts[p].as_ref()?;
-        let mut reference = state.w.clone();
+    ) -> EResult<Option<Self>> {
+        let Some(state) = &track.parts[p] else {
+            return Ok(None);
+        };
+        let (mut reference, mut inside) = (state.w.clone(), vec![]);
         for (placed, forces) in constant.placed.iter().zip(&track.tendons) {
             for (segment, force) in placed.iter().zip(forces.iter().flatten()) {
                 if let (true, Bending::Member(unit)) = (segment.part == p, &segment.bend) {
                     for (sum, v) in reference.iter_mut().zip(unit) {
                         *sum += force * v;
+                    }
+                    for load in &segment.loads {
+                        inside.push(load.scaled(*force)?);
                     }
                 }
             }
@@ -192,11 +202,21 @@ impl Bend {
         let moved = location
             .zip(&state.born)
             .map(|(i, born)| track.u[i.0 as usize] - born);
-        Some(Self {
+        Ok(Some(Self {
             reference,
             loads,
+            own: state.w.clone(),
+            inside,
             moved: moved.collect(),
-        })
+        }))
+    }
+
+    fn sections(&self) -> SectionReference<'_> {
+        SectionReference {
+            displacements: &self.own,
+            loads: &self.loads,
+            inside: &self.inside,
+        }
     }
 
     /// What the second order adds to the ends and stations of a member.
@@ -208,15 +228,22 @@ impl Bend {
         stations: &[Real],
     ) -> EResult<GeometricOutput> {
         let reference = (self.reference.as_slice(), self.loads.as_slice());
-        element
-            .geometric_recover(
-                &part.ctx(&fixed.coords),
-                reference,
-                &self.moved,
-                &[],
-                stations,
-            )?
-            .ok_or_else(|| no_geometric(part))
+        let ctx = part.ctx(&fixed.coords);
+        let mut found = element
+            .geometric_recover(&ctx, reference, &self.moved, &[], stations)?
+            .ok_or_else(|| no_geometric(part))?;
+        let lateral = element.lateral_recover(&ctx, &self.sections(), &self.moved, stations)?;
+        if let Some(more) = lateral {
+            add(
+                &mut found.added.end_forces_local,
+                &more.end_forces_local,
+                1.0,
+            );
+            for (sum, more) in found.added.stations.iter_mut().zip(more.stations) {
+                add(&mut sum.forces_local, &more.forces_local, 1.0);
+            }
+        }
+        Ok(found)
     }
 }
 
@@ -230,7 +257,7 @@ fn no_geometric(part: &Part<'_>) -> EngineError {
 impl Constant {
     /// Forces of a part on its nodes that come from the second order.
     pub(super) fn bent(&self, part: &Part<'_>, p: usize, track: &Track) -> EResult<Vec<Real>> {
-        let Some(bend) = Bend::of(self, part, p, track) else {
+        let Some(bend) = Bend::of(self, part, p, track)? else {
             return Ok(vec![]);
         };
         Ok(product(
@@ -252,6 +279,12 @@ impl Constant {
         let found = found.map_err(|e| part.named(e))?;
         let found = found.ok_or_else(|| no_geometric(part))?;
         let mut values = found.values().to_vec();
+        if let Body::Member(e) = part.body {
+            let lateral = e.lateral_stiffness(&ctx, &bend.sections());
+            if let Some(more) = lateral.map_err(|e| part.named(e))? {
+                add(&mut values, more.values(), 1.0);
+            }
+        }
         for (placed, forces) in self.placed.iter().zip(&track.tendons) {
             for (segment, force) in placed.iter().zip(forces.iter().flatten()) {
                 if let (true, Bending::Surface(unit)) = (segment.part == p, &segment.bend) {
@@ -279,7 +312,7 @@ impl Known<'_, '_> {
         let parts = self.job.parts.iter().enumerate();
         parts
             .map(|(p, part)| {
-                let Some(bend) = Bend::of(self.constant, part, p, track) else {
+                let Some(bend) = Bend::of(self.constant, part, p, track)? else {
                     return Ok(None);
                 };
                 let kg = self.constant.geometric(part, p, track, &bend)?;
