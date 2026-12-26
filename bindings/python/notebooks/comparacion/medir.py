@@ -35,10 +35,19 @@ PROGRAMAS = ("con_mamut", "con_opensees", "con_pynite", "con_frame3dd", "con_sta
 LAMINAS_OPENSEES = ("ShellMITC4", "ShellDKGQ", "ASDShellQ4")
 PULGADA, PIE = 0.0254, 0.3048
 TAMAÑOS = ((2, 2), (4, 4), (6, 8), (8, 12), (10, 20))
+FIBRAS, AISLADOS = ((1, 1), (2, 3), (3, 6)), ((2, 3), (4, 6))  # vanos y pisos
 LIMITE = 300  # s por proceso
 CARGA_ALTA = 1.5  # La medición anterior deja hasta 1.
 OTROS_ALTO = 0.3  # núcleos
 VUELTAS, TOPE = 7, 60  # Siete vueltas, o las que quepan en 60 s, y al menos una.
+
+
+def _en(curva, x):
+    """Fuerza de un pushover en el desplazamiento x; nan si no llegó."""
+    for (u0, f0), (u1, f1) in zip(zip(*curva), list(zip(*curva))[1:]):
+        if u0 <= x + 1e-12 and x <= u1 + 1e-9 and u1 > u0:
+            return f0 + (f1 - f0) * min(1.0, (x - u0) / (u1 - u0))
+    return math.nan
 
 
 def _casos():
@@ -70,6 +79,26 @@ def _casos():
     for n in (4, 16):
         c[f"placa_{n}"] = (("placa", n), "estatico:Q", 0, [
             ("flecha nudo 0", "in", lambda v: -v["u"][0][2] / PULGADA)])
+    for (vanos, pisos), final in zip(FIBRAS, (0.10, 0.15, 0.20)):
+        nudo = (vanos + 1) * (pisos + 1)
+        c[f"fibras_{vanos}x{pisos}"] = (
+            ("portico_fibras", vanos, pisos), f"pushover:{nudo}:{final}:0.001", 0,
+            [("fuerza máxima", "kN", lambda v: max(v["curva"][1]) / 1000),
+             *[(f"fuerza a {1000 * x:g} mm", "kN", lambda v, x=x: _en(v["curva"], x) / 1000)
+               for x in (final / 10, final / 4, final / 2, 3 * final / 4, final)]])
+    c["muro_fisurado"] = (("muro_fisurado",), "pushover:121:0.05:0.001", 0, [
+        ("fuerza máxima", "kN", lambda v: max(v["curva"][1]) / 1000),
+        *[(f"fuerza a {1000 * x:g} mm", "kN", lambda v, x=x: _en(v["curva"], x) / 1000)
+          for x in (0.005, 0.01, 0.02, 0.03, 0.04, 0.05)]])
+    for vanos, pisos in AISLADOS:
+        planta = (vanos + 1) ** 2
+        base, techo = 1, planta * (pisos + 1)
+        c[f"aislado_{vanos}x{pisos}"] = (
+            ("aislado", vanos, pisos), f"historia:{base},{techo}", 0,
+            [(f"máximo de ux, nudo {n}", "m", lambda v, n=n: max(map(abs, v["historia"][n])))
+             for n in (base, techo)])
+    # El mismo edificio sin giro sobre los aisladores: explica la diferencia del anterior.
+    c["aislado_2x3_sin_giro"] = (("aislado", 2, 3, False), *c["aislado_2x3"][1:])
     for vanos, pisos in TAMAÑOS:
         esquina = (vanos + 1) ** 2 * pisos + 1
         nombre, funcion = f"edificio_{vanos}x{pisos}", ("edificio", vanos, pisos)

@@ -154,8 +154,9 @@ leyes y otras entradas sin estado de madurez propio: validación independiente
 **DESCONOCIDO**.
 `run: true` indica disponibilidad, no madurez. Una capacidad ausente no se debe
 suponer disponible. La evidencia de un método se limita a los casos que cita;
-no valida cualquier combinación de elementos, cargas o geometría. Los notebooks
-comprueban únicamente el voladizo lineal y su barrido de carga. P-Delta no
+no valida cualquier combinación de elementos, cargas o geometría. Los
+[notebooks](#notebooks-reproducibles) comparan ejemplos pequeños con cálculos a mano y valores
+publicados; no sustituyen esa evidencia. P-Delta no
 necesita `allow_experimental`; los métodos experimentales que lo exigen requieren
 `options.allow_experimental=true` y revisión de sus límites.
 
@@ -163,7 +164,7 @@ Geotecnia sí tiene capacidades `soilProfile` y `consolidation1d` y pruebas
 existentes en [sfc010.rs](../../../crates/engine-api/tests/sfc010.rs), además de
 [transporte Python](../tests/test_sfc010.py). Las pruebas Rust incluyen un perfil
 hidrostático y límites analíticos de consolidación. Ambas capacidades siguen
-siendo **experimentales**; estos notebooks no las ejecutan y no acreditan una
+siendo **experimentales**; el cuaderno 7 del manual las ejecuta en casos pequeños, sin acreditar una
 validación geotécnica general. Sus campos con sufijos `_kpa`, `_kn_m3`, `_m`,
 `_s` declaran las unidades concretas del contrato; no se deben reinterpretar.
 
@@ -555,6 +556,26 @@ incluidos los códigos locales Python sin entrada Rust, produce `InvalidInputErr
 
 ## Notebooks reproducibles
 
+El **manual** es una serie de cuadernos con un índice, [manual.ipynb](../notebooks/manual.ipynb).
+Explica cada método con su fórmula, un ejemplo y una comprobación, y dibuja los resultados:
+
+| Cuaderno | Qué trata |
+| --- | --- |
+| [01](../notebooks/manual_01_fundamentos.ipynb) | Unidades, ejes, rigidez, cargas, pórticos, pisos y láminas |
+| [02](../notebooks/manual_02_dinamica_y_segundo_orden.ipynb) | Modos, espectro, historia lineal, P-Delta y pandeo |
+| [03](../notebooks/manual_03_hormigon.ipynb) | Hormigón: vigas, columnas, muros, losas, flechas, bielas y tirantes |
+| [04](../notebooks/manual_04_edificio.ipynb) | Un edificio en 3D, de las cargas a las comprobaciones |
+| [05](../notebooks/manual_05_no_lineal.ipynb) | Fibras, rótulas, muros que se fisuran, pushover, aisladores y FNA |
+| [06](../notebooks/manual_06_acero_mixtas_y_mamposteria.ipynb) | Acero, uniones, vigas mixtas y mampostería |
+| [07](../notebooks/manual_07_suelo.ipynb) | Cimentaciones, muros de contención, pilotes, taludes y licuefacción |
+| [08](../notebooks/manual_08_obras_especiales.ipynb) | Depósitos, silos, presas, cables, sólidos, etapas y vibraciones |
+| [09](../notebooks/manual_09_uso.ipynb) | Python, JSON, TOML, línea de comandos y Rust |
+| [10](../notebooks/manual_10_comparacion.ipynb) | Resultados y tiempos frente a otros programas |
+| [11](../notebooks/manual_11_lo_que_falta.ipynb) | Límites del motor y del manual |
+
+El manual necesita NumPy y matplotlib, y el archivo `manual_comun.py` de su carpeta. Hay además tres
+cuadernos cortos sobre el transporte de datos:
+
 1. [Modelo 2D básico](../notebooks/01_modelo_2d_basico.ipynb): ejecuta Rust y
    compara Uy con `P·L³/(3·E·I)` usando los parámetros del propio fixture.
 2. [Barrido paramétrico](../notebooks/02_barrido_parametrico.ipynb): usa
@@ -563,7 +584,7 @@ incluidos los códigos locales Python sin entrada Rust, produce `InvalidInputErr
    conserva IDs, GDL y unidades; si falta alguna biblioteca opcional lo indica
    y continúa con listas.
 
-La comparación usa P con signo (−12 N en el original), L=4 m, E=200 Pa,
+La comparación de estos tres usa P con signo (−12 N en el original), L=4 m, E=200 Pa,
 I=3 m⁴. Para P negativa, Uy es negativa. La tolerancia relativa `1e-9`, sin
 tolerancia absoluta, deja margen al redondeo binary64 de este pequeño sistema;
 no es un umbral de aceptación de proyectos ni se extrapola a otros modelos.
@@ -572,7 +593,8 @@ Con `nbclient`, `nbformat` e `ipykernel` ya provisionados en el mismo entorno
 Python que consume la wheel, desde la raíz:
 
 ```bash
-python bindings/python/notebooks/run_notebooks.py
+python bindings/python/notebooks/run_notebooks.py                                             # todos
+python bindings/python/notebooks/run_notebooks.py bindings/python/notebooks/manual_07_suelo.ipynb  # uno
 ```
 
 El ejecutor usa ese intérprete, ejecuta cada notebook en un kernel nuevo y

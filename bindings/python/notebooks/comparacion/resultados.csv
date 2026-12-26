@@ -41,285 +41,347 @@ SAP2000,no indicada,edificio_2_pisos,T4,0.0720,s,,,https://docs.csiamerica.com/m
 Valor de referencia,,cubierta_6,uz nudo 0,-0.302,ft,,,https://media.enercalc.com/pdf/ENERCALC3DVerifications.pdf,,,,,,
 "SAP2000, lámina gruesa",no indicada,placa_4,flecha nudo 0,4.03,in,,,https://docs.csiamerica.com/manuals/sap2000/Verification/Analysis/Shells/Problem%202-005.pdf,,,,,,
 "SAP2000, lámina gruesa",no indicada,placa_16,flecha nudo 0,4.06,in,,,https://docs.csiamerica.com/manuals/sap2000/Verification/Analysis/Shells/Problem%202-005.pdf,,,,,,
-OpenSees (OpenSeesPy),3.8.0,bathe_wilson,ω² 1,0.5895412803524701,1/s²,0.00161755,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00107193,,1,7,0.98,0.00
-OpenSees (OpenSeesPy),3.8.0,bathe_wilson,ω² 2,5.526955910172415,1/s²,0.00161755,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00107193,,1,7,0.98,0.00
-OpenSees (OpenSeesPy),3.8.0,bathe_wilson,ω² 3,16.587869598381904,1/s²,0.00161755,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00107193,,1,7,0.98,0.00
-OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T1,0.22706180844924553,s,0.00274764,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000782898,,1,7,0.98,0.10
-OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T2,0.21563334057883995,s,0.00274764,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000782898,,1,7,0.98,0.10
-OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T3,0.07334520431948101,s,0.00274764,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000782898,,1,7,0.98,0.10
-OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T4,0.07200507951154514,s,0.00274764,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000782898,,1,7,0.98,0.10
-OpenSees (OpenSeesPy),3.8.0,voladizo_modos,T1,0.06336048477076962,s,0.000352556,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0002175,,1,7,0.98,0.06
-OpenSees (OpenSeesPy),3.8.0,voladizo_modos,T2,0.010121545878704577,s,0.000352556,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0002175,,1,7,0.98,0.06
-OpenSees (OpenSeesPy),3.8.0,voladizo_modos,T3,0.0036184089423738656,s,0.000352556,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0002175,,1,7,0.98,0.06
-OpenSees (OpenSeesPy),3.8.0,columna_pdelta_1,ux nudo 2,0.014035087719298246,m,1.521e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.8063e-05,,1,7,0.98,0.13
-OpenSees (OpenSeesPy),3.8.0,columna_pdelta_2,ux nudo 3,0.01470574354617962,m,3.7887e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,6.4571e-05,,1,7,0.98,0.00
-OpenSees (OpenSeesPy),3.8.0,columna_pdelta_4,ux nudo 5,0.01492481419030604,m,4.3186e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,6.7594e-05,,1,7,0.98,0.00
-OpenSees (OpenSeesPy),3.8.0,columna_pdelta_16,ux nudo 17,0.014997823556822882,m,8.7868e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000111055,,1,7,0.98,0.06
-"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_4,uz nudo 0,-0.27737977964801586,ft,0.00158606,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000236739,1.4218e-05,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_4,uz nudo 0,-0.31751661115169016,ft,0.00423949,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00041528,2.1033e-05,1,7,0.98,0.05
-"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_4,uz nudo 0,-0.3159589133399665,ft,0.00383612,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000978323,1.9908e-05,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_6,uz nudo 0,-0.28604054482677954,ft,0.00346472,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000442027,2.854e-05,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_6,uz nudo 0,-0.3071479309551278,ft,0.00686834,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000487238,4.4387e-05,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_6,uz nudo 0,-0.3065398197961449,ft,0.00942515,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00254432,3.6493e-05,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_8,uz nudo 0,-0.29150057494576487,ft,0.00637925,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000752852,5.2092e-05,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_8,uz nudo 0,-0.3040715308086972,ft,0.0117762,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00078226,5.3559e-05,1,7,0.98,0.03
-"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_8,uz nudo 0,-0.30385280937665987,ft,0.0161919,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00411869,6.6231e-05,1,7,0.98,0.06
-"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_16,uz nudo 0,-0.29833760897433614,ft,0.0301084,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00292027,0.000186137,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_16,uz nudo 0,-0.3013745870843854,ft,0.0541696,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00289723,0.000188789,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_16,uz nudo 0,-0.30165588537416577,ft,0.0728149,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0177674,0.000223505,1,7,0.98,0.03
-"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_32,uz nudo 0,-0.30052130272458705,ft,0.181415,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0126025,0.000847151,1,7,0.98,0.01
-"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_32,uz nudo 0,-0.30074167986475797,ft,0.277668,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0125142,0.000841482,1,7,0.98,0.01
-"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_32,uz nudo 0,-0.3013705105122323,ft,0.367645,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0732286,0.00100084,1,7,0.98,0.02
-"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,placa_4,flecha nudo 0,4.041422166159204,in,0.00132111,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000305777,1.6861e-05,1,7,0.98,0.06
-"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,placa_4,flecha nudo 0,4.060007491900461,in,0.00275155,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000361586,1.9239e-05,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,placa_4,flecha nudo 0,4.041421849948884,in,0.00260636,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000534219,1.8384e-05,1,7,0.98,0.05
-"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,placa_16,flecha nudo 0,4.06107361026033,in,0.022802,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0081548,0.000225586,1,7,0.98,0.00
-"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,placa_16,flecha nudo 0,4.06223576738764,in,0.0460495,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00756465,0.000192643,1,7,0.98,0.02
-"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,placa_16,flecha nudo 0,4.0610756433208595,in,0.0457641,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0117268,0.000226913,1,7,0.98,0.02
-PyNite,3.3.0,voladizo,uy nudo 2,-0.015999999999999997,m,0.00169208,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,5.4804e-05,0.000167069,1,7,1.00,0.03
-PyNite,3.3.0,portico_7_pisos,ux nudo 22,1.4507571600391513,in,0.0230594,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000501217,0.00503987,1,7,1.00,0.01
-PyNite,3.3.0,bathe_wilson,ω² 1,0.5895412798758906,1/s²,0.063643,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00177926,,1,7,1.00,0.02
-PyNite,3.3.0,bathe_wilson,ω² 2,5.526955871076418,1/s²,0.063643,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00177926,,1,7,1.00,0.02
-PyNite,3.3.0,bathe_wilson,ω² 3,16.587869293121678,1/s²,0.063643,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00177926,,1,7,1.00,0.02
-PyNite,3.3.0,columna_pdelta,ux nudo 9,0.015002765799252943,m,0.00850066,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000130083,,1,7,1.00,0.01
-PyNite,3.3.0,voladizo_modos,T1,0.06336048948474496,s,0.0165188,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000538863,,1,7,1.00,0.01
-PyNite,3.3.0,voladizo_modos,T2,0.010121551216957651,s,0.0165188,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000538863,,1,7,1.00,0.01
-PyNite,3.3.0,voladizo_modos,T3,0.0036184135098534242,s,0.0165188,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000538863,,1,7,1.00,0.01
-PyNite,3.3.0,columna_pdelta_1,ux nudo 2,0.01499059248166494,m,0.00267602,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,6.8058e-05,,1,7,1.00,0.03
-PyNite,3.3.0,columna_pdelta_2,ux nudo 3,0.015001864996910804,m,0.0035638,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000107749,,1,7,1.00,0.00
-PyNite,3.3.0,columna_pdelta_4,ux nudo 5,0.01500271080552453,m,0.00537998,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000108433,,1,7,1.00,0.01
-PyNite,3.3.0,columna_pdelta_16,ux nudo 17,0.015002769269381244,m,0.0149635,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000261638,,1,7,1.00,0.00
-PyNite,3.3.0,cubierta_4,uz nudo 0,-0.2853766737692109,ft,0.0564129,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000327928,2.7701e-05,1,7,1.00,0.02
-PyNite,3.3.0,cubierta_6,uz nudo 0,-0.29033764893112113,ft,0.099939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000605933,5.5013e-05,1,7,1.00,0.01
-PyNite,3.3.0,cubierta_8,uz nudo 0,-0.29404495386075474,ft,0.158915,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000990358,7.8519e-05,1,7,1.00,0.03
-PyNite,3.3.0,cubierta_16,uz nudo 0,-0.2988978820580537,ft,0.548811,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00307941,0.000253025,1,7,1.00,0.01
-PyNite,3.3.0,cubierta_32,uz nudo 0,-0.30094286718615415,ft,2.10654,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.014802,0.00110432,1,7,1.00,0.08
-PyNite,3.3.0,placa_4,flecha nudo 0,4.060007530874064,in,0.109963,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000382928,3.2667e-05,1,7,1.15,0.01
-PyNite,3.3.0,placa_16,flecha nudo 0,4.062235805869107,in,1.74681,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00359511,0.000287714,1,7,1.15,0.01
-PyNite,3.3.0,edificio_2x2,ux nudo 19,0.0012997466623393373,m,0.0183085,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000712301,0.00855615,1,7,1.11,0.02
-PyNite,3.3.0,edificio_2x2_modos,T1,0.1433768282874768,s,0.0219221,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000796939,,1,7,1.10,0.00
-PyNite,3.3.0,edificio_2x2_modos,T2,0.14337682828747603,s,0.0219221,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000796939,,1,7,1.10,0.00
-PyNite,3.3.0,edificio_2x2_modos,T3,0.1309989022065084,s,0.0219221,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000796939,,1,7,1.10,0.00
-PyNite,3.3.0,edificio_2x2_modos,T4,0.12218996575961383,s,0.0219221,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000796939,,1,7,1.10,0.00
-PyNite,3.3.0,edificio_2x2_modos,T5,0.11649552182100972,s,0.0219221,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000796939,,1,7,1.10,0.00
-PyNite,3.3.0,edificio_2x2_modos,T6,0.11649552182100949,s,0.0219221,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000796939,,1,7,1.10,0.00
-PyNite,3.3.0,edificio_4x4,ux nudo 101,0.00488620309833479,m,0.112503,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0034604,0.0550064,1,7,1.10,0.01
-PyNite,3.3.0,edificio_4x4_modos,T1,0.3001450716841611,s,0.101644,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00289812,,1,7,1.10,0.02
-PyNite,3.3.0,edificio_4x4_modos,T2,0.3001450716841577,s,0.101644,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00289812,,1,7,1.10,0.02
-PyNite,3.3.0,edificio_4x4_modos,T3,0.2819037869609442,s,0.101644,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00289812,,1,7,1.10,0.02
-PyNite,3.3.0,edificio_4x4_modos,T4,0.26022736545649483,s,0.101644,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00289812,,1,7,1.10,0.02
-PyNite,3.3.0,edificio_4x4_modos,T5,0.22873223999665243,s,0.101644,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00289812,,1,7,1.10,0.02
-PyNite,3.3.0,edificio_4x4_modos,T6,0.22873223999665204,s,0.101644,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00289812,,1,7,1.10,0.02
-PyNite,3.3.0,edificio_6x8,ux nudo 393,0.018815578561320125,m,0.5538,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.013934,0.225757,1,7,1.10,0.02
-PyNite,3.3.0,edificio_6x8_modos,T1,0.6127128349038091,s,0.545064,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0130552,,1,7,1.09,0.02
-PyNite,3.3.0,edificio_6x8_modos,T2,0.6127128349037819,s,0.545064,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0130552,,1,7,1.09,0.02
-PyNite,3.3.0,edificio_6x8_modos,T3,0.5838053658980586,s,0.545064,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0130552,,1,7,1.09,0.02
-PyNite,3.3.0,edificio_6x8_modos,T4,0.4961109389661296,s,0.545064,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0130552,,1,7,1.09,0.02
-PyNite,3.3.0,edificio_6x8_modos,T5,0.41005735224186324,s,0.545064,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0130552,,1,7,1.09,0.02
-PyNite,3.3.0,edificio_6x8_modos,T6,0.41005735224185025,s,0.545064,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0130552,,1,7,1.09,0.02
-PyNite,3.3.0,edificio_8x12,ux nudo 973,0.04147335043157766,m,1.94973,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0347197,0.576642,1,7,1.08,0.06
-PyNite,3.3.0,edificio_8x12_modos,T1,0.9261973431510873,s,1.99581,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0324562,,1,7,1.13,0.01
-PyNite,3.3.0,edificio_8x12_modos,T2,0.9261973431510767,s,1.99581,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0324562,,1,7,1.13,0.01
-PyNite,3.3.0,edificio_8x12_modos,T3,0.8893094099019961,s,1.99581,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0324562,,1,7,1.13,0.01
-PyNite,3.3.0,edificio_8x12_modos,T4,0.7179894269089298,s,1.99581,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0324562,,1,7,1.13,0.01
-PyNite,3.3.0,edificio_8x12_modos,T5,0.576748289958967,s,1.99581,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0324562,,1,7,1.13,0.01
-PyNite,3.3.0,edificio_8x12_modos,T6,0.5767482899589655,s,1.99581,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0324562,,1,7,1.13,0.01
-PyNite,3.3.0,edificio_10x20,ux nudo 2421,0.1152467584442563,m,8.50998,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0904589,1.4657,1,5,1.09,0.03
-PyNite,3.3.0,edificio_10x20_modos,T1,1.5604892086311954,s,8.68361,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.167996,,1,6,1.03,0.03
-PyNite,3.3.0,edificio_10x20_modos,T2,1.5604892086311533,s,8.68361,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.167996,,1,6,1.03,0.03
-PyNite,3.3.0,edificio_10x20_modos,T3,1.501296024019978,s,8.68361,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.167996,,1,6,1.03,0.03
-PyNite,3.3.0,edificio_10x20_modos,T4,1.0538467966853313,s,8.68361,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.167996,,1,6,1.03,0.03
-PyNite,3.3.0,edificio_10x20_modos,T5,0.7955429988831049,s,8.68361,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.167996,,1,6,1.03,0.03
-PyNite,3.3.0,edificio_10x20_modos,T6,0.795542998883098,s,8.68361,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.167996,,1,6,1.03,0.03
-Frame3DD,20140514+,voladizo,uy nudo 2,-0.016,m,0.00127437,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000192746,5.1666e-05,1,7,1.01,0.00
-Frame3DD,20140514+,portico_simple,uy nudo 5,-2.7707562598425195,in,0.00138035,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000232156,6.0678e-05,1,7,1.01,0.07
-Frame3DD,20140514+,portico_7_pisos,ux nudo 22,1.4507571259842522,in,0.00339484,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000544016,0.000104524,1,7,1.01,0.00
-Frame3DD,20140514+,bathe_wilson,ω² 1,0.5895441907474916,1/s²,1.12341,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00220544,0.000272285,1,7,1.01,0.02
-Frame3DD,20140514+,bathe_wilson,ω² 2,5.52695664192775,1/s²,1.12341,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00220544,0.000272285,1,7,1.01,0.02
-Frame3DD,20140514+,bathe_wilson,ω² 3,16.58789165287352,1/s²,1.12341,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00220544,0.000272285,1,7,1.01,0.02
-Frame3DD,20140514+,columna_pdelta,ux nudo 9,0.015002765999999999,m,0.00254889,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0002553,6.9608e-05,1,7,1.15,0.00
-Frame3DD,20140514+,voladizo_modos,T1,0.06336048689239432,s,0.0441989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000574752,0.000136285,1,7,1.15,0.00
-Frame3DD,20140514+,voladizo_modos,T2,0.010121546002183662,s,0.0441989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000574752,0.000136285,1,7,1.15,0.00
-Frame3DD,20140514+,voladizo_modos,T3,0.0036184089988066017,s,0.0441989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000574752,0.000136285,1,7,1.15,0.00
-Frame3DD,20140514+,columna_pdelta_1,ux nudo 2,0.014990592,m,0.0014903,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000199774,6.0281e-05,1,7,1.15,0.00
-Frame3DD,20140514+,columna_pdelta_2,ux nudo 3,0.015001865000000001,m,0.00155027,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000184416,5.3956e-05,1,7,1.15,0.13
-Frame3DD,20140514+,columna_pdelta_4,ux nudo 5,0.015002711,m,0.00184456,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000252167,6.2095e-05,1,7,1.15,0.00
-Frame3DD,20140514+,columna_pdelta_16,ux nudo 17,0.015002769000000001,m,0.00413764,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000375578,9.9769e-05,1,7,1.15,0.06
-Frame3DD,20140514+,edificio_2x2,ux nudo 19,0.001299747,m,0.00971564,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00124252,0.000195943,1,7,1.14,0.00
-Frame3DD,20140514+,edificio_2x2_modos,T1,0.143376822391101,s,0.0642124,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00106148,0.000187614,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_2x2_modos,T2,0.143376822391101,s,0.0642124,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00106148,0.000187614,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_2x2_modos,T3,0.13099889803726972,s,0.0642124,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00106148,0.000187614,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_2x2_modos,T4,0.12218996678632323,s,0.0642124,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00106148,0.000187614,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_2x2_modos,T5,0.11649552115494592,s,0.0642124,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00106148,0.000187614,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_2x2_modos,T6,0.11649552115494592,s,0.0642124,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00106148,0.000187614,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_4x4,ux nudo 101,0.004886203,m,0.0730011,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00372144,0.000413883,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_4x4_modos,T1,0.30014509013657203,s,2.05427,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00324683,0.000310734,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_4x4_modos,T2,0.30014509013657203,s,2.05427,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00324683,0.000310734,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_4x4_modos,T3,0.2819037524208485,s,2.05427,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00324683,0.000310734,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_4x4_modos,T4,0.2602273918995897,s,2.05427,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00324683,0.000310734,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_4x4_modos,T5,0.22873224694665323,s,2.05427,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00324683,0.000310734,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_4x4_modos,T6,0.22873224694665323,s,2.05427,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00324683,0.000310734,1,7,1.14,0.01
-Frame3DD,20140514+,edificio_6x8,ux nudo 393,0.018815579,m,1.06308,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0150853,0.00168365,1,7,1.11,0.13
-Frame3DD,20140514+,edificio_6x8_modos,T1,0.612712810476899,s,38.4989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0165515,0.0019388,1,1,1.09,0.03
-Frame3DD,20140514+,edificio_6x8_modos,T2,0.612712810476899,s,38.4989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0165515,0.0019388,1,1,1.09,0.03
-Frame3DD,20140514+,edificio_6x8_modos,T3,0.5838052425710782,s,38.4989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0165515,0.0019388,1,1,1.09,0.03
-Frame3DD,20140514+,edificio_6x8_modos,T4,0.4961109859808958,s,38.4989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0165515,0.0019388,1,1,1.09,0.03
-Frame3DD,20140514+,edificio_6x8_modos,T5,0.41005739573368083,s,38.4989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0165515,0.0019388,1,1,1.09,0.03
-Frame3DD,20140514+,edificio_6x8_modos,T6,0.41005739573368083,s,38.4989,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0165515,0.0019388,1,1,1.09,0.03
-Frame3DD,20140514+,edificio_8x12,ux nudo 973,0.041473351,m,6.35563,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0390258,0.00407658,1,7,1.02,0.04
-Frame3DD,20140514+,edificio_10x20,ux nudo 2421,0.115246759,m,44.0373,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.134685,0.0101836,1,1,1.02,0.03
-Stabileo (stabileo-engine),0.2.0,portico_pandeo,carga crítica,280.9841017698454,kip,0.000316247,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.9742e-05,,1,7,1.00,0.04
-Stabileo (stabileo-engine),0.2.0,portico_7_pisos,ux nudo 22,1.450757157789205,in,0.00132302,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000215067,,1,7,1.00,0.00
-Stabileo (stabileo-engine),0.2.0,columna_pdelta,ux nudo 9,0.015002765799260995,m,0.000624012,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,6.3177e-05,,1,7,1.00,0.00
-Stabileo (stabileo-engine),0.2.0,columna_pdelta_1,ux nudo 2,0.014990592481664938,m,0.000213128,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.6702e-05,,1,7,1.00,0.00
-Stabileo (stabileo-engine),0.2.0,columna_pdelta_2,ux nudo 3,0.015001864996910724,m,0.000259422,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.256e-05,,1,7,1.00,0.04
-Stabileo (stabileo-engine),0.2.0,columna_pdelta_4,ux nudo 5,0.015002710805524358,m,0.000374028,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.9058e-05,,1,7,1.00,0.00
-Stabileo (stabileo-engine),0.2.0,columna_pdelta_16,ux nudo 17,0.01500276926933898,m,0.00108279,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000107801,,1,7,1.00,0.00
-Stabileo (stabileo-engine),0.2.0,cubierta_4,uz nudo 0,-0.31552816206005824,ft,0.00513421,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000183555,,1,7,1.00,0.07
-Stabileo (stabileo-engine),0.2.0,cubierta_6,uz nudo 0,-0.30658426817023854,ft,0.0154575,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000373674,,1,7,1.00,0.00
-Stabileo (stabileo-engine),0.2.0,cubierta_8,uz nudo 0,-0.3044539884452576,ft,0.03503,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000557318,,1,7,0.92,0.00
-Stabileo (stabileo-engine),0.2.0,cubierta_16,uz nudo 0,-0.3036266986682496,ft,0.406457,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00192998,,1,7,0.92,0.01
-Stabileo (stabileo-engine),0.2.0,cubierta_32,uz nudo 0,-0.30400243855652725,ft,6.08912,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00700571,,1,7,0.92,0.03
-Stabileo (stabileo-engine),0.2.0,placa_4,flecha nudo 0,4.041422475584308,in,0.00320603,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000209004,,1,7,0.97,0.04
-Stabileo (stabileo-engine),0.2.0,edificio_2x2,ux nudo 19,0.0012997466623393397,m,0.00405015,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000853193,,1,7,0.97,0.00
-Stabileo (stabileo-engine),0.2.0,edificio_4x4,ux nudo 101,0.004886203098334823,m,0.106691,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00268837,,1,7,0.97,0.01
-Stabileo (stabileo-engine),0.2.0,edificio_6x8,ux nudo 393,0.01881557856132314,m,2.68291,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0127387,,1,7,0.97,0.02
-Stabileo (stabileo-engine),0.2.0,edificio_8x12,ux nudo 973,0.04147335043156762,m,19.1338,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0282929,,1,3,0.98,0.03
-OpenSees (OpenSeesPy),3.8.0,columna_pdelta,ux nudo 9,0.014983044948814483,m,5.329e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,7.8463e-05,,1,7,1.04,0.13
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos,ux nudo 22,1.4507571585171735,in,0.000171914,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000231205,4.1901e-05,1,7,1.04,0.06
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T1,1.2732111427239774,s,0.00195337,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000277685,,1,7,1.04,0.10
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T2,0.43127851035268494,s,0.00195337,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000277685,,1,7,1.04,0.10
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T3,0.24204326253522768,s,0.00195337,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000277685,,1,7,1.04,0.10
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T4,0.16017895795487336,s,0.00195337,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000277685,,1,7,1.04,0.10
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T5,0.11898967989964947,s,0.00195337,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000277685,,1,7,1.04,0.10
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T6,0.0950640247593122,s,0.00195337,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000277685,,1,7,1.04,0.10
-OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T7,0.07951502367622656,s,0.00195337,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000277685,,1,7,1.04,0.10
-OpenSees (OpenSeesPy),3.8.0,portico_simple,uy nudo 5,-2.7707562368980656,in,3.3353e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,6.5105e-05,7.97199e-06,1,7,1.03,0.06
-OpenSees (OpenSeesPy),3.8.0,voladizo,uy nudo 2,-0.016,m,1.5299e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.3451e-05,3.947e-06,1,7,1.03,0.00
-Stabileo (stabileo-engine),0.2.0,placa_16,flecha nudo 0,4.0610734648140845,in,0.218115,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00243786,,1,7,1.03,0.00
-Stabileo (stabileo-engine),0.2.0,portico_simple,uy nudo 5,-2.7707562368969842,in,0.000391224,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,5.393e-05,,1,7,1.03,0.04
-Stabileo (stabileo-engine),0.2.0,voladizo,uy nudo 2,-0.016000000000000007,m,0.000201841,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.3151e-05,,1,7,1.03,0.00
-PyNite,3.3.0,edificio_10x20,ux nudo 2421,0.1152467584442563,m,8.93889,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0951103,1.5855,4,5,1.08,0.03
-PyNite,3.3.0,edificio_10x20_modos,T1,1.5604892086311952,s,9.21947,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.201704,,4,6,1.02,0.03
-PyNite,3.3.0,edificio_10x20_modos,T2,1.560489208631154,s,9.21947,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.201704,,4,6,1.02,0.03
-PyNite,3.3.0,edificio_10x20_modos,T3,1.5012960240199766,s,9.21947,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.201704,,4,6,1.02,0.03
-PyNite,3.3.0,edificio_10x20_modos,T4,1.0538467966853302,s,9.21947,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.201704,,4,6,1.02,0.03
-PyNite,3.3.0,edificio_10x20_modos,T5,0.7955429988831049,s,9.21947,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.201704,,4,6,1.02,0.03
-PyNite,3.3.0,edificio_10x20_modos,T6,0.7955429988830987,s,9.21947,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.201704,,4,6,1.02,0.03
-mamut-engine,0.1.0,voladizo,uy nudo 2,-0.015999999999999993,m,0.000223396,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.4122e-05,1.5578e-05,1,7,0.77,0.09
-mamut-engine,0.1.0,portico_simple,uy nudo 5,-2.7707562368987118,in,0.000401712,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.0809e-05,3.0143e-05,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_pandeo,carga crítica,280.98410097459356,kip,0.000379763,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.3524e-05,,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_7_pisos,ux nudo 22,1.450757163753035,in,0.00178914,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00013854,0.000125528,1,7,0.77,0.08
-mamut-engine,0.1.0,portico_7_pisos_modos,T1,1.2732111433393305,s,0.001751,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000142945,,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_7_pisos_modos,T2,0.43127851037325177,s,0.001751,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000142945,,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_7_pisos_modos,T3,0.242043262535689,s,0.001751,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000142945,,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_7_pisos_modos,T4,0.1601789579552914,s,0.001751,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000142945,,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_7_pisos_modos,T5,0.11898967990044584,s,0.001751,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000142945,,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_7_pisos_modos,T6,0.0950640247593812,s,0.001751,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000142945,,1,7,0.77,0.00
-mamut-engine,0.1.0,portico_7_pisos_modos,T7,0.07951502367648625,s,0.001751,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000142945,,1,7,0.77,0.00
-mamut-engine,0.1.0,bathe_wilson,ω² 1,0.5895412803524278,1/s²,0.0127668,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000640803,,1,7,0.77,0.05
-mamut-engine,0.1.0,bathe_wilson,ω² 2,5.526955910172459,1/s²,0.0127668,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000640803,,1,7,0.77,0.05
-mamut-engine,0.1.0,bathe_wilson,ω² 3,16.58786959838194,1/s²,0.0127668,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000640803,,1,7,0.77,0.05
-mamut-engine,0.1.0,edificio_2_pisos,T1,0.22706180844924517,s,0.00219165,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000133563,,1,7,0.77,0.08
-mamut-engine,0.1.0,edificio_2_pisos,T2,0.2156333405788394,s,0.00219165,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000133563,,1,7,0.77,0.08
-mamut-engine,0.1.0,edificio_2_pisos,T3,0.07334520431948098,s,0.00219165,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000133563,,1,7,0.77,0.08
-mamut-engine,0.1.0,edificio_2_pisos,T4,0.0720050795115451,s,0.00219165,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000133563,,1,7,0.77,0.08
-mamut-engine,0.1.0,columna_pdelta,ux nudo 9,0.015002765799262666,m,0.000922592,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.6785e-05,,1,7,0.77,0.08
-mamut-engine,0.1.0,voladizo_modos,T1,0.0633604847723373,s,0.00261535,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000177542,,1,7,0.77,0.00
-mamut-engine,0.1.0,voladizo_modos,T2,0.01012154587870369,s,0.00261535,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000177542,,1,7,0.77,0.00
-mamut-engine,0.1.0,voladizo_modos,T3,0.003618408942376989,s,0.00261535,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000177542,,1,7,0.77,0.00
-mamut-engine,0.1.0,columna_pdelta_1,ux nudo 2,0.014990592481664943,m,0.000377019,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.9641e-05,,1,7,0.79,0.00
-mamut-engine,0.1.0,columna_pdelta_2,ux nudo 3,0.015001864996910778,m,0.000436028,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.276e-05,,1,7,0.79,0.00
-mamut-engine,0.1.0,columna_pdelta_4,ux nudo 5,0.015002710805523829,m,0.000603953,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.7761e-05,,1,7,0.79,0.09
-mamut-engine,0.1.0,columna_pdelta_16,ux nudo 17,0.015002769269389362,m,0.00160586,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,6.2329e-05,,1,7,0.79,0.08
-mamut-engine,0.1.0,cubierta_4,uz nudo 0,-0.3159149230366732,ft,0.0023463,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000124483,5.5112e-05,1,7,0.79,0.00
-mamut-engine,0.1.0,cubierta_6,uz nudo 0,-0.3064988166983333,ft,0.00488017,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000228365,0.000112603,1,7,0.79,0.00
-mamut-engine,0.1.0,cubierta_8,uz nudo 0,-0.3038187322260878,ft,0.00855802,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000374736,0.000147309,1,7,0.79,0.05
-mamut-engine,0.1.0,cubierta_16,uz nudo 0,-0.30163871729942265,ft,0.0342598,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00130292,0.000506017,1,7,0.79,0.00
-mamut-engine,0.1.0,cubierta_32,uz nudo 0,-0.3013625355663334,ft,0.166283,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00510192,0.0017959,1,7,0.79,0.03
-mamut-engine,0.1.0,placa_4,flecha nudo 0,4.0414218932105666,in,0.00237748,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000175465,8.0715e-05,1,7,0.79,0.00
-mamut-engine,0.1.0,placa_16,flecha nudo 0,4.061073206733115,in,0.0287333,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00138938,0.000492011,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_2x2,ux nudo 19,0.001299746662339349,m,0.00320381,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000273487,0.000169426,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_2x2_modos,T1,0.14337682684755987,s,0.00534254,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000275843,,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_2x2_modos,T2,0.14337682684755973,s,0.00534254,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000275843,,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_2x2_modos,T3,0.1309988998666736,s,0.00534254,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000275843,,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_2x2_modos,T4,0.12218996431323405,s,0.00534254,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000275843,,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_2x2_modos,T5,0.11649551997467246,s,0.00534254,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000275843,,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_2x2_modos,T6,0.11649551997467233,s,0.00534254,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000275843,,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_4x4,ux nudo 101,0.004886203098334666,m,0.020758,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00151636,0.00115155,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_4x4_modos,T1,0.30014507099444904,s,0.0263389,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00142191,,1,7,0.79,0.06
-mamut-engine,0.1.0,edificio_4x4_modos,T2,0.30014507099444854,s,0.0263389,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00142191,,1,7,0.79,0.06
-mamut-engine,0.1.0,edificio_4x4_modos,T3,0.28190378573278546,s,0.0263389,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00142191,,1,7,0.79,0.06
-mamut-engine,0.1.0,edificio_4x4_modos,T4,0.26022736465689805,s,0.0263389,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00142191,,1,7,0.79,0.06
-mamut-engine,0.1.0,edificio_4x4_modos,T5,0.2287322386225039,s,0.0263389,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00142191,,1,7,0.79,0.06
-mamut-engine,0.1.0,edificio_4x4_modos,T6,0.22873223862250286,s,0.0263389,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00142191,,1,7,0.79,0.06
-mamut-engine,0.1.0,edificio_6x8,ux nudo 393,0.018815578561322585,m,0.101082,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00603383,0.0040318,1,7,0.79,0.00
-mamut-engine,0.1.0,edificio_6x8_modos,T1,0.6127128345595979,s,0.140118,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00583993,,1,7,0.80,0.00
-mamut-engine,0.1.0,edificio_6x8_modos,T2,0.6127128345595861,s,0.140118,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00583993,,1,7,0.80,0.00
-mamut-engine,0.1.0,edificio_6x8_modos,T3,0.5838053649836472,s,0.140118,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00583993,,1,7,0.80,0.00
-mamut-engine,0.1.0,edificio_6x8_modos,T4,0.4961109385159697,s,0.140118,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00583993,,1,7,0.80,0.00
-mamut-engine,0.1.0,edificio_6x8_modos,T5,0.41005735124168013,s,0.140118,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00583993,,1,7,0.80,0.00
-mamut-engine,0.1.0,edificio_6x8_modos,T6,0.41005735124167625,s,0.140118,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00583993,,1,7,0.80,0.00
-mamut-engine,0.1.0,edificio_8x12,ux nudo 973,0.04147335043158991,m,0.336845,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0149494,0.00988045,1,7,0.80,0.02
-mamut-engine,0.1.0,edificio_8x12_modos,T1,0.9261973429259549,s,0.560937,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0153765,,1,7,0.82,0.01
-mamut-engine,0.1.0,edificio_8x12_modos,T2,0.9261973429259152,s,0.560937,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0153765,,1,7,0.82,0.01
-mamut-engine,0.1.0,edificio_8x12_modos,T3,0.8893094091646805,s,0.560937,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0153765,,1,7,0.82,0.01
-mamut-engine,0.1.0,edificio_8x12_modos,T4,0.7179894265965208,s,0.560937,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0153765,,1,7,0.82,0.01
-mamut-engine,0.1.0,edificio_8x12_modos,T5,0.5767482891894312,s,0.560937,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0153765,,1,7,0.82,0.01
-mamut-engine,0.1.0,edificio_8x12_modos,T6,0.5767482891894254,s,0.560937,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0153765,,1,7,0.82,0.01
-mamut-engine,0.1.0,edificio_10x20,ux nudo 2421,0.11524675844439065,m,1.31784,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0407873,0.0744248,1,7,0.83,0.01
-mamut-engine,0.1.0,edificio_10x20_modos,T1,1.5604892084959419,s,2.46648,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0400007,,1,7,0.86,0.09
-mamut-engine,0.1.0,edificio_10x20_modos,T2,1.560489208495779,s,2.46648,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0400007,,1,7,0.86,0.09
-mamut-engine,0.1.0,edificio_10x20_modos,T3,1.5012960233083685,s,2.46648,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0400007,,1,7,0.86,0.09
-mamut-engine,0.1.0,edificio_10x20_modos,T4,1.053846796470778,s,2.46648,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0400007,,1,7,0.86,0.09
-mamut-engine,0.1.0,edificio_10x20_modos,T5,0.7955429982528599,s,2.46648,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0400007,,1,7,0.86,0.09
-mamut-engine,0.1.0,edificio_10x20_modos,T6,0.7955429982528295,s,2.46648,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0400007,,1,7,0.86,0.09
-OpenSees (OpenSeesPy),3.8.0,edificio_2x2,ux nudo 19,0.0012997466623393436,m,0.000450849,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000618871,5.8369e-05,1,7,0.90,0.04
-OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T1,0.14337682684755984,s,0.000942424,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000474537,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T2,0.14337682684755843,s,0.000942424,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000474537,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T3,0.1309988998666736,s,0.000942424,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000474537,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T4,0.12218996431323405,s,0.000942424,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000474537,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T5,0.11649551997467258,s,0.000942424,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000474537,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T6,0.11649551997467199,s,0.000942424,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000474537,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_4x4,ux nudo 101,0.0048862030983346854,m,0.00404098,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00330301,0.000345833,1,7,0.90,0.04
-OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T1,0.3001450709944474,s,0.0148596,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00266832,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T2,0.3001450709944448,s,0.0148596,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00266832,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T3,0.2819037857327856,s,0.0148596,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00266832,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T4,0.26022736465689694,s,0.0148596,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00266832,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T5,0.22873223862250497,s,0.0148596,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00266832,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T6,0.22873223862250372,s,0.0148596,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00266832,,1,7,0.90,0.06
-OpenSees (OpenSeesPy),3.8.0,edificio_6x8,ux nudo 393,0.018815578561320434,m,0.0505084,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.015048,0.00171353,1,7,0.90,0.01
-OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T1,0.6127128345595119,s,0.200821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0113427,,1,7,0.91,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T2,0.6127128345595086,s,0.200821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0113427,,1,7,0.91,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T3,0.5838053649835887,s,0.200821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0113427,,1,7,0.91,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T4,0.4961109385159301,s,0.200821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0113427,,1,7,0.91,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T5,0.41005735124165793,s,0.200821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0113427,,1,7,0.91,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T6,0.41005735124164977,s,0.200821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0113427,,1,7,0.91,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_8x12,ux nudo 973,0.04147335043157013,m,0.329093,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0376854,0.00413534,1,7,0.91,0.01
-OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T1,0.9261973429254726,s,1.2902,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0289828,,1,7,0.92,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T2,0.9261973429252504,s,1.2902,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0289828,,1,7,0.92,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T3,0.8893094091641977,s,1.2902,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0289828,,1,7,0.92,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T4,0.7179894265962568,s,1.2902,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0289828,,1,7,0.92,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T5,0.5767482891893444,s,1.2902,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0289828,,1,7,0.92,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T6,0.5767482891892804,s,1.2902,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0289828,,1,7,0.92,0.02
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20,ux nudo 2421,0.1152467584442221,m,1.96714,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.103499,0.00994,1,7,0.93,0.01
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T1,1.5604892084900412,s,8.54063,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0821252,,1,6,0.95,0.04
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T2,1.5604892084897348,s,8.54063,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0821252,,1,6,0.95,0.04
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T3,1.50129602330313,s,8.54063,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0821252,,1,6,0.95,0.04
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T4,1.053846796468944,s,8.54063,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0821252,,1,6,0.95,0.04
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T5,0.7955429982521183,s,8.54063,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0821252,,1,6,0.95,0.04
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T6,0.7955429982520289,s,8.54063,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0821252,,1,6,0.95,0.04
-mamut-engine,0.1.0,edificio_10x20,ux nudo 2421,0.11524675844439065,m,1.33128,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0399673,0.0728844,4,7,0.98,0.01
-mamut-engine,0.1.0,edificio_10x20_modos,T1,1.5604892084959419,s,2.48034,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0396035,,4,7,0.99,0.08
-mamut-engine,0.1.0,edificio_10x20_modos,T2,1.560489208495779,s,2.48034,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0396035,,4,7,0.99,0.08
-mamut-engine,0.1.0,edificio_10x20_modos,T3,1.5012960233083685,s,2.48034,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0396035,,4,7,0.99,0.08
-mamut-engine,0.1.0,edificio_10x20_modos,T4,1.053846796470778,s,2.48034,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0396035,,4,7,0.99,0.08
-mamut-engine,0.1.0,edificio_10x20_modos,T5,0.7955429982528599,s,2.48034,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0396035,,4,7,0.99,0.08
-mamut-engine,0.1.0,edificio_10x20_modos,T6,0.7955429982528295,s,2.48034,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0396035,,4,7,0.99,0.08
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20,ux nudo 2421,0.1152467584442221,m,1.94617,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.107474,0.0103178,4,7,1.06,0.11
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T1,1.5604892084900406,s,8.49247,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0805084,,4,7,1.29,0.03
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T2,1.5604892084897346,s,8.49247,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0805084,,4,7,1.29,0.03
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T3,1.501296023303131,s,8.49247,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0805084,,4,7,1.29,0.03
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T4,1.0538467964689437,s,8.49247,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0805084,,4,7,1.29,0.03
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T5,0.795542998252118,s,8.49247,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0805084,,4,7,1.29,0.03
-OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T6,0.7955429982520295,s,8.49247,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0805084,,4,7,1.29,0.03
+mamut-engine,0.1.0,bathe_wilson,ω² 1,0.5895412803524278,1/s²,0.0108545,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000650909,,1,7,0.48,0.00
+mamut-engine,0.1.0,bathe_wilson,ω² 2,5.526955910172459,1/s²,0.0108545,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000650909,,1,7,0.48,0.00
+mamut-engine,0.1.0,bathe_wilson,ω² 3,16.58786959838194,1/s²,0.0108545,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000650909,,1,7,0.48,0.00
+mamut-engine,0.1.0,edificio_2_pisos,T1,0.22706180844924517,s,0.00220845,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000165646,,1,7,0.48,0.07
+mamut-engine,0.1.0,edificio_2_pisos,T2,0.2156333405788394,s,0.00220845,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000165646,,1,7,0.48,0.07
+mamut-engine,0.1.0,edificio_2_pisos,T3,0.07334520431948098,s,0.00220845,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000165646,,1,7,0.48,0.07
+mamut-engine,0.1.0,edificio_2_pisos,T4,0.0720050795115451,s,0.00220845,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000165646,,1,7,0.48,0.07
+mamut-engine,0.1.0,columna_pdelta,ux nudo 9,0.015002765799262666,m,0.000816886,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.7142e-05,,1,7,0.48,0.00
+mamut-engine,0.1.0,voladizo_modos,T1,0.0633604847723373,s,0.00213717,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000172204,,1,7,0.48,0.00
+mamut-engine,0.1.0,voladizo_modos,T2,0.01012154587870369,s,0.00213717,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000172204,,1,7,0.48,0.00
+mamut-engine,0.1.0,voladizo_modos,T3,0.003618408942376989,s,0.00213717,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000172204,,1,7,0.48,0.00
+mamut-engine,0.1.0,columna_pdelta_1,ux nudo 2,0.014990592481664943,m,0.000376809,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.0289e-05,,1,7,0.48,0.00
+mamut-engine,0.1.0,columna_pdelta_2,ux nudo 3,0.015001864996910778,m,0.000394695,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.9495e-05,,1,7,0.48,0.03
+mamut-engine,0.1.0,columna_pdelta_4,ux nudo 5,0.015002710805523829,m,0.000635147,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.5494e-05,,1,7,0.48,0.00
+mamut-engine,0.1.0,columna_pdelta_16,ux nudo 17,0.015002769269389362,m,0.00164491,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,7.7409e-05,,1,7,0.48,0.00
+mamut-engine,0.1.0,cubierta_4,uz nudo 0,-0.3159149230366732,ft,0.00222146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00011816,5.4442e-05,1,7,0.48,0.03
+mamut-engine,0.1.0,cubierta_6,uz nudo 0,-0.3064988166983333,ft,0.00432805,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000189894,0.000107239,1,7,0.52,0.00
+mamut-engine,0.1.0,placa_4,flecha nudo 0,4.0414218932105666,in,0.00279657,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000232653,8.1809e-05,1,7,0.52,0.05
+mamut-engine,0.1.0,placa_16,flecha nudo 0,4.061073206733115,in,0.0273726,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00134167,0.000459471,1,7,0.52,0.02
+mamut-engine,0.1.0,fibras_1x1,fuerza máxima,326.13459999597944,kN,0.0884525,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00010159,,1,7,0.52,0.00
+mamut-engine,0.1.0,fibras_1x1,fuerza a 10 mm,150.61834222254168,kN,0.0884525,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00010159,,1,7,0.52,0.00
+mamut-engine,0.1.0,fibras_1x1,fuerza a 25 mm,288.3480838451185,kN,0.0884525,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00010159,,1,7,0.52,0.00
+mamut-engine,0.1.0,fibras_1x1,fuerza a 50 mm,307.6689787174905,kN,0.0884525,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00010159,,1,7,0.52,0.00
+mamut-engine,0.1.0,fibras_1x1,fuerza a 75 mm,319.460370751742,kN,0.0884525,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00010159,,1,7,0.52,0.00
+mamut-engine,0.1.0,fibras_1x1,fuerza a 100 mm,326.13459999597944,kN,0.0884525,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00010159,,1,7,0.52,0.00
+mamut-engine,0.1.0,fibras_2x3,fuerza máxima,443.3109080486347,kN,0.26272,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000149222,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_2x3,fuerza a 15 mm,121.21265525952916,kN,0.26272,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000149222,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_2x3,fuerza a 37.5 mm,257.72439975148285,kN,0.26272,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000149222,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_2x3,fuerza a 75 mm,389.01407653363975,kN,0.26272,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000149222,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_2x3,fuerza a 112.5 mm,430.18480167315596,kN,0.26272,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000149222,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_2x3,fuerza a 150 mm,443.30682756289644,kN,0.26272,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000149222,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_3x6,fuerza máxima,538.9414650432461,kN,0.947146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000282648,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_3x6,fuerza a 20 mm,103.25924603366933,kN,0.947146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000282648,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_3x6,fuerza a 50 mm,253.3492940698146,kN,0.947146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000282648,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_3x6,fuerza a 100 mm,448.15907390947007,kN,0.947146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000282648,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_3x6,fuerza a 150 mm,510.5589665686951,kN,0.947146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000282648,,1,7,0.56,0.02
+mamut-engine,0.1.0,fibras_3x6,fuerza a 200 mm,538.9414650432461,kN,0.947146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000282648,,1,7,0.56,0.02
+mamut-engine,0.1.0,muro_fisurado,fuerza máxima,290.2183446912373,kN,0.87601,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000466178,,1,7,0.63,0.01
+mamut-engine,0.1.0,muro_fisurado,fuerza a 5 mm,104.88635896193665,kN,0.87601,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000466178,,1,7,0.63,0.01
+mamut-engine,0.1.0,muro_fisurado,fuerza a 10 mm,141.49995700266868,kN,0.87601,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000466178,,1,7,0.63,0.01
+mamut-engine,0.1.0,muro_fisurado,fuerza a 20 mm,205.26653698434797,kN,0.87601,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000466178,,1,7,0.63,0.01
+mamut-engine,0.1.0,muro_fisurado,fuerza a 30 mm,258.2261204599731,kN,0.87601,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000466178,,1,7,0.63,0.01
+mamut-engine,0.1.0,muro_fisurado,fuerza a 40 mm,282.2670797002404,kN,0.87601,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000466178,,1,7,0.63,0.01
+mamut-engine,0.1.0,muro_fisurado,fuerza a 50 mm,267.1170794618532,kN,0.87601,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000466178,,1,7,0.63,0.01
+mamut-engine,0.1.0,aislado_2x3,"máximo de ux, nudo 1",0.1084822286655826,m,1.46731,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000470396,,1,7,0.66,0.01
+mamut-engine,0.1.0,aislado_2x3,"máximo de ux, nudo 36",0.1418639294112362,m,1.46731,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000470396,,1,7,0.66,0.01
+mamut-engine,0.1.0,aislado_4x6,"máximo de ux, nudo 1",0.09920605625395024,m,8.42546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00179804,,1,7,0.71,0.05
+mamut-engine,0.1.0,aislado_4x6,"máximo de ux, nudo 175",0.1322352151937926,m,8.42546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00179804,,1,7,0.71,0.05
+mamut-engine,0.1.0,aislado_2x3_sin_giro,"máximo de ux, nudo 1",0.11472090330190188,m,1.60514,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000443007,,1,7,0.91,0.01
+mamut-engine,0.1.0,aislado_2x3_sin_giro,"máximo de ux, nudo 36",0.13724754367168035,m,1.60514,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000443007,,1,7,0.91,0.01
+mamut-engine,0.1.0,edificio_2x2,ux nudo 19,0.001299746662339349,m,0.00280727,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000253263,0.000167987,1,7,0.93,0.03
+mamut-engine,0.1.0,edificio_2x2_modos,T1,0.14337682684755987,s,0.00460263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000304622,,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_2x2_modos,T2,0.14337682684755973,s,0.00460263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000304622,,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_2x2_modos,T3,0.1309988998666736,s,0.00460263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000304622,,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_2x2_modos,T4,0.12218996431323405,s,0.00460263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000304622,,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_2x2_modos,T5,0.11649551997467246,s,0.00460263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000304622,,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_2x2_modos,T6,0.11649551997467233,s,0.00460263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000304622,,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_4x4,ux nudo 101,0.004886203098334666,m,0.0182508,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00134565,0.000849831,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_4x4_modos,T1,0.30014507099444904,s,0.0230716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00128851,,1,7,0.93,0.04
+mamut-engine,0.1.0,edificio_4x4_modos,T2,0.30014507099444854,s,0.0230716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00128851,,1,7,0.93,0.04
+mamut-engine,0.1.0,edificio_4x4_modos,T3,0.28190378573278546,s,0.0230716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00128851,,1,7,0.93,0.04
+mamut-engine,0.1.0,edificio_4x4_modos,T4,0.26022736465689805,s,0.0230716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00128851,,1,7,0.93,0.04
+mamut-engine,0.1.0,edificio_4x4_modos,T5,0.2287322386225039,s,0.0230716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00128851,,1,7,0.93,0.04
+mamut-engine,0.1.0,edificio_4x4_modos,T6,0.22873223862250286,s,0.0230716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00128851,,1,7,0.93,0.04
+mamut-engine,0.1.0,edificio_6x8,ux nudo 393,0.018815578561322585,m,0.0878077,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00523699,0.00341016,1,7,0.93,0.00
+mamut-engine,0.1.0,edificio_6x8_modos,T1,0.6127128345595979,s,0.124716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0051987,,1,7,0.93,0.02
+mamut-engine,0.1.0,edificio_6x8_modos,T2,0.6127128345595861,s,0.124716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0051987,,1,7,0.93,0.02
+mamut-engine,0.1.0,edificio_6x8_modos,T3,0.5838053649836472,s,0.124716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0051987,,1,7,0.93,0.02
+mamut-engine,0.1.0,edificio_6x8_modos,T4,0.4961109385159697,s,0.124716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0051987,,1,7,0.93,0.02
+mamut-engine,0.1.0,edificio_6x8_modos,T5,0.41005735124168013,s,0.124716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0051987,,1,7,0.93,0.02
+mamut-engine,0.1.0,edificio_6x8_modos,T6,0.41005735124167625,s,0.124716,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0051987,,1,7,0.93,0.02
+OpenSees (OpenSeesPy),3.8.0,voladizo,uy nudo 2,-0.016,m,1.015e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.2167e-05,2.49399e-06,1,7,1.50,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_simple,uy nudo 5,-2.7707562368980656,in,2.0305e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.4838e-05,4.673e-06,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos,ux nudo 22,1.4507571585171735,in,0.000118847,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000164197,2.4198e-05,1,7,1.46,0.03
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T1,1.2732111427239774,s,0.00148032,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224011,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T2,0.43127851035268494,s,0.00148032,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224011,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T3,0.24204326253522768,s,0.00148032,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224011,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T4,0.16017895795487336,s,0.00148032,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224011,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T5,0.11898967989964947,s,0.00148032,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224011,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T6,0.0950640247593122,s,0.00148032,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224011,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,portico_7_pisos_modos,T7,0.07951502367622656,s,0.00148032,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224011,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,bathe_wilson,ω² 1,0.5895412803524701,1/s²,0.00128184,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000947996,,1,7,1.46,0.06
+OpenSees (OpenSeesPy),3.8.0,bathe_wilson,ω² 2,5.526955910172415,1/s²,0.00128184,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000947996,,1,7,1.46,0.06
+OpenSees (OpenSeesPy),3.8.0,bathe_wilson,ω² 3,16.587869598381904,1/s²,0.00128184,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000947996,,1,7,1.46,0.06
+OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T1,0.22706180844924553,s,0.00113023,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00032701,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T2,0.21563334057883995,s,0.00113023,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00032701,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T3,0.07334520431948101,s,0.00113023,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00032701,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2_pisos,T4,0.07200507951154514,s,0.00113023,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00032701,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,columna_pdelta,ux nudo 9,0.014983044948814483,m,3.8455e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.2243e-05,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,voladizo_modos,T1,0.06336048477076962,s,0.000276672,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000188071,,1,7,1.46,0.03
+OpenSees (OpenSeesPy),3.8.0,voladizo_modos,T2,0.010121545878704577,s,0.000276672,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000188071,,1,7,1.46,0.03
+OpenSees (OpenSeesPy),3.8.0,voladizo_modos,T3,0.0036184089423738656,s,0.000276672,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000188071,,1,7,1.46,0.03
+OpenSees (OpenSeesPy),3.8.0,columna_pdelta_1,ux nudo 2,0.014035087719298246,m,9.02099e-06,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.1805e-05,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,columna_pdelta_2,ux nudo 3,0.01470574354617962,m,2.2981e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.1219e-05,,1,7,1.46,0.00
+OpenSees (OpenSeesPy),3.8.0,columna_pdelta_4,ux nudo 5,0.01492481419030604,m,3.3964e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.6926e-05,,1,7,1.46,0.03
+OpenSees (OpenSeesPy),3.8.0,columna_pdelta_16,ux nudo 17,0.014997823556822882,m,7.3034e-05,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,8.6731e-05,,1,7,1.46,0.00
+"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_4,uz nudo 0,-0.27737977964801586,ft,0.00140961,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000199453,1.3015e-05,1,7,1.46,0.00
+"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_4,uz nudo 0,-0.31751661115169016,ft,0.00290062,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279334,2.1344e-05,1,7,1.46,0.03
+"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_4,uz nudo 0,-0.3159589133399665,ft,0.00348346,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000954692,2.251e-05,1,7,1.42,0.00
+"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_6,uz nudo 0,-0.28604054482677954,ft,0.00259591,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00035179,2.4203e-05,1,7,1.42,0.00
+"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_6,uz nudo 0,-0.3071479309551278,ft,0.00585133,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000428978,2.6733e-05,1,7,1.42,0.00
+"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_6,uz nudo 0,-0.3065398197961449,ft,0.00824077,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00209546,2.9076e-05,1,7,1.42,0.02
+"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_8,uz nudo 0,-0.29150057494576487,ft,0.00463486,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000517198,3.6479e-05,1,7,1.42,0.00
+"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_8,uz nudo 0,-0.3040715308086972,ft,0.0104887,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00064994,3.7072e-05,1,7,1.42,0.00
+"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_8,uz nudo 0,-0.30385280937665987,ft,0.013801,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00346709,4.6369e-05,1,7,1.42,0.02
+"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_16,uz nudo 0,-0.29833760897433614,ft,0.0249712,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00226169,0.000136189,1,7,1.42,0.02
+"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_16,uz nudo 0,-0.3013745870843854,ft,0.047391,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00260615,0.0001603,1,7,1.42,0.00
+"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_16,uz nudo 0,-0.30165588537416577,ft,0.0579896,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0142105,0.000163025,1,7,1.42,0.01
+"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,cubierta_32,uz nudo 0,-0.30052130272458705,ft,0.147126,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.01076,0.000725721,1,7,1.38,0.01
+"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,cubierta_32,uz nudo 0,-0.30074167986475797,ft,0.186219,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00946675,0.000605081,1,7,1.38,0.00
+"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,cubierta_32,uz nudo 0,-0.3013705105122323,ft,0.286494,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0579796,0.000793243,1,7,1.38,0.01
+"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,placa_4,flecha nudo 0,4.041422166159204,in,0.00102706,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000224922,1.2438e-05,1,7,1.35,0.00
+"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,placa_4,flecha nudo 0,4.060007491900461,in,0.00232487,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000254365,1.2308e-05,1,7,1.35,0.03
+"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,placa_4,flecha nudo 0,4.041421849948884,in,0.00152987,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000329813,1.0288e-05,1,7,1.35,0.00
+"OpenSees (OpenSeesPy), ShellMITC4",3.8.0,placa_16,flecha nudo 0,4.06107361026033,in,0.0140889,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00531911,9.333e-05,1,7,1.35,0.00
+"OpenSees (OpenSeesPy), ShellDKGQ",3.8.0,placa_16,flecha nudo 0,4.06223576738764,in,0.0386382,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00692615,0.000152248,1,7,1.35,0.00
+"OpenSees (OpenSeesPy), ASDShellQ4",3.8.0,placa_16,flecha nudo 0,4.0610756433208595,in,0.0329126,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00963279,0.000146229,1,7,1.35,0.01
+OpenSees (OpenSeesPy),3.8.0,fibras_1x1,fuerza máxima,326.1311084135588,kN,0.0213479,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000783665,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_1x1,fuerza a 10 mm,150.61834222223032,kN,0.0213479,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000783665,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_1x1,fuerza a 25 mm,288.348083829852,kN,0.0213479,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000783665,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_1x1,fuerza a 50 mm,307.66919334948,kN,0.0213479,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000783665,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_1x1,fuerza a 75 mm,319.4617597695107,kN,0.0213479,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000783665,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_1x1,fuerza a 100 mm,326.1311084135588,kN,0.0213479,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000783665,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_2x3,fuerza máxima,443.1980936008068,kN,0.135207,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00350135,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_2x3,fuerza a 15 mm,121.21265525964516,kN,0.135207,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00350135,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_2x3,fuerza a 37.5 mm,257.7243997513834,kN,0.135207,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00350135,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_2x3,fuerza a 75 mm,389.01407649085814,kN,0.135207,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00350135,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_2x3,fuerza a 112.5 mm,430.18288538680827,kN,0.135207,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00350135,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,fibras_2x3,fuerza a 150 mm,443.1728266908726,kN,0.135207,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00350135,,1,7,1.33,0.00
+OpenSees (OpenSeesPy),3.8.0,aislado_2x3_sin_giro,"máximo de ux, nudo 1",0.11472090600988542,m,1.7548,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00136761,,1,7,1.33,0.01
+OpenSees (OpenSeesPy),3.8.0,aislado_2x3_sin_giro,"máximo de ux, nudo 36",0.13724755141573342,m,1.7548,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00136761,,1,7,1.33,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_2x2,ux nudo 19,0.0012997466623393436,m,0.000398266,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000504921,4.1858e-05,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T1,0.14337682684755984,s,0.00111816,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000620384,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T2,0.14337682684755843,s,0.00111816,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000620384,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T3,0.1309988998666736,s,0.00111816,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000620384,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T4,0.12218996431323405,s,0.00111816,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000620384,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T5,0.11649551997467258,s,0.00111816,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000620384,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_2x2_modos,T6,0.11649551997467199,s,0.00111816,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000620384,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_4x4,ux nudo 101,0.0048862030983346854,m,0.00403792,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0032091,0.000287606,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T1,0.3001450709944474,s,0.0118356,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00253688,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T2,0.3001450709944448,s,0.0118356,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00253688,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T3,0.2819037857327856,s,0.0118356,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00253688,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T4,0.26022736465689694,s,0.0118356,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00253688,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T5,0.22873223862250497,s,0.0118356,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00253688,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_4x4_modos,T6,0.22873223862250372,s,0.0118356,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00253688,,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_6x8,ux nudo 393,0.018815578561320434,m,0.0398846,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.012587,0.0010661,1,7,1.26,0.00
+OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T1,0.6127128345595119,s,0.177354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0102393,,1,7,1.26,0.02
+OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T2,0.6127128345595086,s,0.177354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0102393,,1,7,1.26,0.02
+OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T3,0.5838053649835887,s,0.177354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0102393,,1,7,1.26,0.02
+OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T4,0.4961109385159301,s,0.177354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0102393,,1,7,1.26,0.02
+OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T5,0.41005735124165793,s,0.177354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0102393,,1,7,1.26,0.02
+OpenSees (OpenSeesPy),3.8.0,edificio_6x8_modos,T6,0.41005735124164977,s,0.177354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0102393,,1,7,1.26,0.02
+OpenSees (OpenSeesPy),3.8.0,edificio_8x12,ux nudo 973,0.04147335043157013,m,0.275531,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.033914,0.00329455,1,7,1.24,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T1,0.9261973429254726,s,1.10164,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0249873,,1,7,1.24,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T2,0.9261973429252504,s,1.10164,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0249873,,1,7,1.24,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T3,0.8893094091641977,s,1.10164,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0249873,,1,7,1.24,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T4,0.7179894265962568,s,1.10164,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0249873,,1,7,1.24,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T5,0.5767482891893444,s,1.10164,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0249873,,1,7,1.24,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_8x12_modos,T6,0.5767482891892804,s,1.10164,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0249873,,1,7,1.24,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20,ux nudo 2421,0.1152467584442221,m,1.66805,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0888385,0.00767419,1,7,1.20,0.20
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T1,1.5604892084900406,s,7.64837,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0689389,,1,7,1.15,0.07
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T2,1.5604892084897346,s,7.64837,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0689389,,1,7,1.15,0.07
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T3,1.501296023303131,s,7.64837,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0689389,,1,7,1.15,0.07
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T4,1.0538467964689437,s,7.64837,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0689389,,1,7,1.15,0.07
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T5,0.795542998252118,s,7.64837,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0689389,,1,7,1.15,0.07
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T6,0.7955429982520295,s,7.64837,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0689389,,1,7,1.15,0.07
+PyNite,3.3.0,voladizo,uy nudo 2,-0.015999999999999997,m,0.000997422,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.3976e-05,0.000102742,1,7,1.05,0.00
+PyNite,3.3.0,portico_7_pisos,ux nudo 22,1.4507571600391513,in,0.0175666,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000392847,0.00364991,1,7,1.05,0.01
+PyNite,3.3.0,bathe_wilson,ω² 1,0.589541279875891,1/s²,0.0472449,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00163369,,1,7,1.05,0.02
+PyNite,3.3.0,bathe_wilson,ω² 2,5.52695587107642,1/s²,0.0472449,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00163369,,1,7,1.05,0.02
+PyNite,3.3.0,bathe_wilson,ω² 3,16.587869293121692,1/s²,0.0472449,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00163369,,1,7,1.05,0.02
+PyNite,3.3.0,columna_pdelta,ux nudo 9,0.015002765799252943,m,0.00483582,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000104124,,1,7,1.04,0.01
+PyNite,3.3.0,voladizo_modos,T1,0.06336048948474494,s,0.00876263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000307871,,1,7,1.04,0.01
+PyNite,3.3.0,voladizo_modos,T2,0.010121551216957719,s,0.00876263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000307871,,1,7,1.04,0.01
+PyNite,3.3.0,voladizo_modos,T3,0.003618413509853382,s,0.00876263,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000307871,,1,7,1.04,0.01
+PyNite,3.3.0,columna_pdelta_1,ux nudo 2,0.01499059248166494,m,0.00149116,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.9317e-05,,1,7,1.04,0.01
+PyNite,3.3.0,columna_pdelta_2,ux nudo 3,0.015001864996910804,m,0.00265561,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,8.1399e-05,,1,7,1.04,0.01
+PyNite,3.3.0,columna_pdelta_4,ux nudo 5,0.01500271080552453,m,0.00333325,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,8.0582e-05,,1,7,1.04,0.03
+PyNite,3.3.0,columna_pdelta_16,ux nudo 17,0.015002769269381244,m,0.0114553,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000227493,,1,7,1.04,0.00
+PyNite,3.3.0,cubierta_4,uz nudo 0,-0.2853766737692109,ft,0.0383607,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000280967,1.9882e-05,1,7,1.04,0.03
+PyNite,3.3.0,cubierta_6,uz nudo 0,-0.29033764893112113,ft,0.0680509,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000528384,3.4845e-05,1,7,1.04,0.02
+PyNite,3.3.0,cubierta_8,uz nudo 0,-0.29404495386075474,ft,0.116186,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000887988,7.0223e-05,1,7,1.04,0.01
+PyNite,3.3.0,cubierta_16,uz nudo 0,-0.2988978820580537,ft,0.370414,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00284461,0.000236643,1,7,1.04,0.01
+PyNite,3.3.0,cubierta_32,uz nudo 0,-0.30094286718615415,ft,1.31509,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.010981,0.000944558,1,7,1.04,0.01
+PyNite,3.3.0,placa_4,flecha nudo 0,4.060007530874064,in,0.0797959,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000337956,2.5045e-05,1,7,1.03,0.01
+PyNite,3.3.0,placa_16,flecha nudo 0,4.062235805869107,in,1.23061,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0029896,0.000262435,1,7,1.03,0.01
+PyNite,3.3.0,edificio_2x2,ux nudo 19,0.0012997466623393373,m,0.0135613,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000577325,0.00666839,1,7,1.34,0.01
+PyNite,3.3.0,edificio_2x2_modos,T1,0.1433768282874768,s,0.0104264,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000418257,,1,7,1.34,0.01
+PyNite,3.3.0,edificio_2x2_modos,T2,0.143376828287476,s,0.0104264,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000418257,,1,7,1.34,0.01
+PyNite,3.3.0,edificio_2x2_modos,T3,0.13099890220650842,s,0.0104264,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000418257,,1,7,1.34,0.01
+PyNite,3.3.0,edificio_2x2_modos,T4,0.12218996575961388,s,0.0104264,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000418257,,1,7,1.34,0.01
+PyNite,3.3.0,edificio_2x2_modos,T5,0.1164955218210097,s,0.0104264,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000418257,,1,7,1.34,0.01
+PyNite,3.3.0,edificio_2x2_modos,T6,0.11649552182100943,s,0.0104264,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000418257,,1,7,1.34,0.01
+PyNite,3.3.0,edificio_4x4,ux nudo 101,0.00488620309833479,m,0.107825,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00378597,0.0543854,1,7,1.31,0.02
+PyNite,3.3.0,edificio_4x4_modos,T1,0.3001450716841611,s,0.0779848,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00259733,,1,7,1.31,0.00
+PyNite,3.3.0,edificio_4x4_modos,T2,0.3001450716841577,s,0.0779848,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00259733,,1,7,1.31,0.00
+PyNite,3.3.0,edificio_4x4_modos,T3,0.28190378696094454,s,0.0779848,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00259733,,1,7,1.31,0.00
+PyNite,3.3.0,edificio_4x4_modos,T4,0.26022736545649483,s,0.0779848,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00259733,,1,7,1.31,0.00
+PyNite,3.3.0,edificio_4x4_modos,T5,0.22873223999665243,s,0.0779848,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00259733,,1,7,1.31,0.00
+PyNite,3.3.0,edificio_4x4_modos,T6,0.22873223999665201,s,0.0779848,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00259733,,1,7,1.31,0.00
+PyNite,3.3.0,edificio_6x8,ux nudo 393,0.018815578561320125,m,0.426825,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0138325,0.171041,1,7,1.31,0.03
+PyNite,3.3.0,edificio_6x8_modos,T1,0.6127128349038089,s,0.387821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0109286,,1,7,1.26,0.01
+PyNite,3.3.0,edificio_6x8_modos,T2,0.6127128349037825,s,0.387821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0109286,,1,7,1.26,0.01
+PyNite,3.3.0,edificio_6x8_modos,T3,0.5838053658980594,s,0.387821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0109286,,1,7,1.26,0.01
+PyNite,3.3.0,edificio_6x8_modos,T4,0.4961109389661296,s,0.387821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0109286,,1,7,1.26,0.01
+PyNite,3.3.0,edificio_6x8_modos,T5,0.41005735224186324,s,0.387821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0109286,,1,7,1.26,0.01
+PyNite,3.3.0,edificio_6x8_modos,T6,0.4100573522418503,s,0.387821,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0109286,,1,7,1.26,0.01
+PyNite,3.3.0,edificio_8x12,ux nudo 973,0.04147335043157766,m,1.20048,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0334024,0.344801,1,7,1.26,0.01
+PyNite,3.3.0,edificio_8x12_modos,T1,0.926197343151087,s,1.37256,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0292266,,1,7,1.27,0.01
+PyNite,3.3.0,edificio_8x12_modos,T2,0.9261973431510769,s,1.37256,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0292266,,1,7,1.27,0.01
+PyNite,3.3.0,edificio_8x12_modos,T3,0.8893094099019956,s,1.37256,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0292266,,1,7,1.27,0.01
+PyNite,3.3.0,edificio_8x12_modos,T4,0.7179894269089299,s,1.37256,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0292266,,1,7,1.27,0.01
+PyNite,3.3.0,edificio_8x12_modos,T5,0.5767482899589669,s,1.37256,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0292266,,1,7,1.27,0.01
+PyNite,3.3.0,edificio_8x12_modos,T6,0.5767482899589655,s,1.37256,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0292266,,1,7,1.27,0.01
+PyNite,3.3.0,edificio_10x20,ux nudo 2421,0.1152467584442563,m,5.91227,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.177456,1.00235,1,7,1.21,0.06
+PyNite,3.3.0,edificio_10x20_modos,T1,1.5604892086311957,s,6.20822,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.151728,,1,7,1.17,0.07
+PyNite,3.3.0,edificio_10x20_modos,T2,1.5604892086311548,s,6.20822,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.151728,,1,7,1.17,0.07
+PyNite,3.3.0,edificio_10x20_modos,T3,1.5012960240199773,s,6.20822,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.151728,,1,7,1.17,0.07
+PyNite,3.3.0,edificio_10x20_modos,T4,1.0538467966853307,s,6.20822,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.151728,,1,7,1.17,0.07
+PyNite,3.3.0,edificio_10x20_modos,T5,0.7955429988831061,s,6.20822,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.151728,,1,7,1.17,0.07
+PyNite,3.3.0,edificio_10x20_modos,T6,0.795542998883098,s,6.20822,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.151728,,1,7,1.17,0.07
+Frame3DD,20140514+,voladizo,uy nudo 2,-0.016,m,0.0018939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000264176,6.8082e-05,1,7,1.06,0.00
+Frame3DD,20140514+,portico_simple,uy nudo 5,-2.7707562598425195,in,0.00146161,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000225219,6.3601e-05,1,7,1.06,0.00
+Frame3DD,20140514+,portico_7_pisos,ux nudo 22,1.4507571259842522,in,0.00343281,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000590676,0.000113719,1,7,1.06,0.00
+Frame3DD,20140514+,bathe_wilson,ω² 1,0.5895441907474916,1/s²,0.942173,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00176067,0.000254414,1,7,1.06,0.01
+Frame3DD,20140514+,bathe_wilson,ω² 2,5.52695664192775,1/s²,0.942173,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00176067,0.000254414,1,7,1.06,0.01
+Frame3DD,20140514+,bathe_wilson,ω² 3,16.58789165287352,1/s²,0.942173,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00176067,0.000254414,1,7,1.06,0.01
+Frame3DD,20140514+,columna_pdelta,ux nudo 9,0.015002765999999999,m,0.00201759,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000239569,8.0892e-05,1,7,1.05,0.00
+Frame3DD,20140514+,voladizo_modos,T1,0.06336048689239432,s,0.0375453,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000492307,0.000106509,1,7,1.05,0.00
+Frame3DD,20140514+,voladizo_modos,T2,0.010121546002183662,s,0.0375453,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000492307,0.000106509,1,7,1.05,0.00
+Frame3DD,20140514+,voladizo_modos,T3,0.0036184089988066017,s,0.0375453,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000492307,0.000106509,1,7,1.05,0.00
+Frame3DD,20140514+,columna_pdelta_1,ux nudo 2,0.014990592,m,0.00141943,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000271107,6.8855e-05,1,7,1.05,0.00
+Frame3DD,20140514+,columna_pdelta_2,ux nudo 3,0.015001865000000001,m,0.00155745,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000201677,7.1479e-05,1,7,1.05,0.03
+Frame3DD,20140514+,columna_pdelta_4,ux nudo 5,0.015002711,m,0.00174536,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000209728,6.9504e-05,1,7,1.05,0.00
+Frame3DD,20140514+,columna_pdelta_16,ux nudo 17,0.015002769000000001,m,0.00456772,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000329759,9.6767e-05,1,7,1.05,0.00
+Frame3DD,20140514+,edificio_2x2,ux nudo 19,0.001299747,m,0.00444918,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000735439,0.000122007,1,7,1.05,0.00
+Frame3DD,20140514+,edificio_2x2_modos,T1,0.143376822391101,s,0.0587026,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000781305,0.00017073,1,7,1.05,0.01
+Frame3DD,20140514+,edificio_2x2_modos,T2,0.143376822391101,s,0.0587026,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000781305,0.00017073,1,7,1.05,0.01
+Frame3DD,20140514+,edificio_2x2_modos,T3,0.13099889803726972,s,0.0587026,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000781305,0.00017073,1,7,1.05,0.01
+Frame3DD,20140514+,edificio_2x2_modos,T4,0.12218996678632323,s,0.0587026,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000781305,0.00017073,1,7,1.05,0.01
+Frame3DD,20140514+,edificio_2x2_modos,T5,0.11649552115494592,s,0.0587026,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000781305,0.00017073,1,7,1.05,0.01
+Frame3DD,20140514+,edificio_2x2_modos,T6,0.11649552115494592,s,0.0587026,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000781305,0.00017073,1,7,1.05,0.01
+Frame3DD,20140514+,edificio_4x4,ux nudo 101,0.004886203,m,0.0574561,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00295329,0.000417629,1,7,1.05,0.00
+Frame3DD,20140514+,edificio_4x4_modos,T1,0.30014509013657203,s,1.80664,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00282214,0.000267552,1,7,1.05,0.21
+Frame3DD,20140514+,edificio_4x4_modos,T2,0.30014509013657203,s,1.80664,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00282214,0.000267552,1,7,1.05,0.21
+Frame3DD,20140514+,edificio_4x4_modos,T3,0.2819037524208485,s,1.80664,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00282214,0.000267552,1,7,1.05,0.21
+Frame3DD,20140514+,edificio_4x4_modos,T4,0.2602273918995897,s,1.80664,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00282214,0.000267552,1,7,1.05,0.21
+Frame3DD,20140514+,edificio_4x4_modos,T5,0.22873224694665323,s,1.80664,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00282214,0.000267552,1,7,1.05,0.21
+Frame3DD,20140514+,edificio_4x4_modos,T6,0.22873224694665323,s,1.80664,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00282214,0.000267552,1,7,1.05,0.21
+Frame3DD,20140514+,edificio_6x8,ux nudo 393,0.018815579,m,0.820513,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0122653,0.00129807,1,7,1.03,0.01
+Frame3DD,20140514+,edificio_6x8_modos,T1,0.612712810476899,s,29.6193,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0107129,0.0014836,1,2,1.03,0.05
+Frame3DD,20140514+,edificio_6x8_modos,T2,0.612712810476899,s,29.6193,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0107129,0.0014836,1,2,1.03,0.05
+Frame3DD,20140514+,edificio_6x8_modos,T3,0.5838052425710782,s,29.6193,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0107129,0.0014836,1,2,1.03,0.05
+Frame3DD,20140514+,edificio_6x8_modos,T4,0.4961109859808958,s,29.6193,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0107129,0.0014836,1,2,1.03,0.05
+Frame3DD,20140514+,edificio_6x8_modos,T5,0.41005739573368083,s,29.6193,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0107129,0.0014836,1,2,1.03,0.05
+Frame3DD,20140514+,edificio_6x8_modos,T6,0.41005739573368083,s,29.6193,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0107129,0.0014836,1,2,1.03,0.05
+Frame3DD,20140514+,edificio_8x12,ux nudo 973,0.041473351,m,4.85694,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0359886,0.00301612,1,7,1.00,0.10
+Frame3DD,20140514+,edificio_10x20,ux nudo 2421,0.115246759,m,32.4977,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.092658,0.0103447,1,1,1.00,0.05
+Stabileo (stabileo-engine),0.2.0,voladizo,uy nudo 2,-0.016000000000000007,m,0.000345436,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,4.89e-05,,1,7,1.01,0.06
+Stabileo (stabileo-engine),0.2.0,portico_simple,uy nudo 5,-2.7707562368969842,in,0.000364875,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,6.5513e-05,,1,7,1.01,0.01
+Stabileo (stabileo-engine),0.2.0,portico_pandeo,carga crítica,280.9841017698454,kip,0.000244354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.7493e-05,,1,7,1.01,0.00
+Stabileo (stabileo-engine),0.2.0,portico_7_pisos,ux nudo 22,1.450757157789205,in,0.0016386,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000208358,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,columna_pdelta,ux nudo 9,0.015002765799260995,m,0.000562136,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000100116,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,columna_pdelta_1,ux nudo 2,0.014990592481664938,m,0.000168677,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.4529e-05,,1,7,1.00,0.04
+Stabileo (stabileo-engine),0.2.0,columna_pdelta_2,ux nudo 3,0.015001864996910724,m,0.000278996,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.9226e-05,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,columna_pdelta_4,ux nudo 5,0.015002710805524358,m,0.000402915,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,5.8862e-05,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,columna_pdelta_16,ux nudo 17,0.01500276926933898,m,0.00081851,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000102913,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,cubierta_4,uz nudo 0,-0.31552816206005824,ft,0.00376332,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000152267,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,cubierta_6,uz nudo 0,-0.30658426817023854,ft,0.0121129,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000261179,,1,7,1.00,0.02
+Stabileo (stabileo-engine),0.2.0,cubierta_8,uz nudo 0,-0.3044539884452576,ft,0.0267051,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000412309,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,cubierta_16,uz nudo 0,-0.3036266986682496,ft,0.311126,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0017594,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,cubierta_32,uz nudo 0,-0.30400243855652725,ft,4.57567,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00610979,,1,7,1.00,0.01
+Stabileo (stabileo-engine),0.2.0,edificio_4x4,ux nudo 101,0.004886203098334823,m,0.0871841,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00248391,,1,7,1.00,0.00
+Stabileo (stabileo-engine),0.2.0,edificio_6x8,ux nudo 393,0.01881557856132314,m,2.02359,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0105558,,1,7,1.08,0.01
+Stabileo (stabileo-engine),0.2.0,edificio_8x12,ux nudo 973,0.04147335043156762,m,13.4177,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0252807,,1,4,1.06,0.05
+mamut-engine,0.1.0,cubierta_16,uz nudo 0,-0.30163871729942265,ft,0.0285404,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000953519,0.00045046,1,7,1.09,0.04
+mamut-engine,0.1.0,cubierta_32,uz nudo 0,-0.3013625355663334,ft,0.163391,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00441009,0.0014992,1,7,1.09,0.11
+mamut-engine,0.1.0,edificio_10x20,ux nudo 2421,0.11524675844439065,m,1.11192,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0382498,0.0557002,1,7,1.09,0.16
+mamut-engine,0.1.0,edificio_10x20_modos,T1,1.5604892084959419,s,1.83485,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0305231,,1,7,1.15,0.02
+mamut-engine,0.1.0,edificio_10x20_modos,T2,1.560489208495779,s,1.83485,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0305231,,1,7,1.15,0.02
+mamut-engine,0.1.0,edificio_10x20_modos,T3,1.5012960233083685,s,1.83485,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0305231,,1,7,1.15,0.02
+mamut-engine,0.1.0,edificio_10x20_modos,T4,1.053846796470778,s,1.83485,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0305231,,1,7,1.15,0.02
+mamut-engine,0.1.0,edificio_10x20_modos,T5,0.7955429982528599,s,1.83485,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0305231,,1,7,1.15,0.02
+mamut-engine,0.1.0,edificio_10x20_modos,T6,0.7955429982528295,s,1.83485,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0305231,,1,7,1.15,0.02
+mamut-engine,0.1.0,edificio_8x12,ux nudo 973,0.04147335043158991,m,0.333146,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0142047,0.00930907,1,7,1.11,0.01
+mamut-engine,0.1.0,edificio_8x12_modos,T1,0.9261973429259549,s,0.520051,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.01444,,1,7,1.11,0.03
+mamut-engine,0.1.0,edificio_8x12_modos,T2,0.9261973429259152,s,0.520051,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.01444,,1,7,1.11,0.03
+mamut-engine,0.1.0,edificio_8x12_modos,T3,0.8893094091646805,s,0.520051,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.01444,,1,7,1.11,0.03
+mamut-engine,0.1.0,edificio_8x12_modos,T4,0.7179894265965208,s,0.520051,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.01444,,1,7,1.11,0.03
+mamut-engine,0.1.0,edificio_8x12_modos,T5,0.5767482891894312,s,0.520051,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.01444,,1,7,1.11,0.03
+mamut-engine,0.1.0,edificio_8x12_modos,T6,0.5767482891894254,s,0.520051,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.01444,,1,7,1.11,0.03
+mamut-engine,0.1.0,portico_7_pisos,ux nudo 22,1.450757163753035,in,0.00164258,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000178608,0.000111191,1,7,1.10,0.03
+mamut-engine,0.1.0,portico_7_pisos_modos,T1,1.2732111433393305,s,0.00207546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000185977,,1,7,1.10,0.09
+mamut-engine,0.1.0,portico_7_pisos_modos,T2,0.43127851037325177,s,0.00207546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000185977,,1,7,1.10,0.09
+mamut-engine,0.1.0,portico_7_pisos_modos,T3,0.242043262535689,s,0.00207546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000185977,,1,7,1.10,0.09
+mamut-engine,0.1.0,portico_7_pisos_modos,T4,0.1601789579552914,s,0.00207546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000185977,,1,7,1.10,0.09
+mamut-engine,0.1.0,portico_7_pisos_modos,T5,0.11898967990044584,s,0.00207546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000185977,,1,7,1.10,0.09
+mamut-engine,0.1.0,portico_7_pisos_modos,T6,0.0950640247593812,s,0.00207546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000185977,,1,7,1.10,0.09
+mamut-engine,0.1.0,portico_7_pisos_modos,T7,0.07951502367648625,s,0.00207546,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000185977,,1,7,1.10,0.09
+mamut-engine,0.1.0,portico_pandeo,carga crítica,280.98410097459356,kip,0.000546916,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,5.605e-05,,1,7,1.10,0.07
+mamut-engine,0.1.0,portico_simple,uy nudo 5,-2.7707562368987118,in,0.000426826,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,3.1452e-05,2.6533e-05,1,7,1.10,0.13
+mamut-engine,0.1.0,voladizo,uy nudo 2,-0.015999999999999993,m,0.000256945,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,2.8724e-05,1.4233e-05,1,7,1.10,0.00
+OpenSees (OpenSeesPy),3.8.0,aislado_2x3,"máximo de ux, nudo 1",0.1085886698114697,m,2.12553,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00129947,,1,7,1.09,0.01
+OpenSees (OpenSeesPy),3.8.0,aislado_2x3,"máximo de ux, nudo 36",0.1419924825300679,m,2.12553,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00129947,,1,7,1.09,0.01
+OpenSees (OpenSeesPy),3.8.0,aislado_4x6,"máximo de ux, nudo 1",0.09927882897635681,m,24.1144,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00450868,,1,2,1.07,0.06
+OpenSees (OpenSeesPy),3.8.0,aislado_4x6,"máximo de ux, nudo 175",0.1325953180591354,m,24.1144,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00450868,,1,2,1.07,0.06
+OpenSees (OpenSeesPy),3.8.0,fibras_3x6,fuerza máxima,538.8439094640066,kN,0.509846,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00745737,,1,7,1.04,0.05
+OpenSees (OpenSeesPy),3.8.0,fibras_3x6,fuerza a 20 mm,103.25924603148874,kN,0.509846,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00745737,,1,7,1.04,0.05
+OpenSees (OpenSeesPy),3.8.0,fibras_3x6,fuerza a 50 mm,253.349294069874,kN,0.509846,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00745737,,1,7,1.04,0.05
+OpenSees (OpenSeesPy),3.8.0,fibras_3x6,fuerza a 100 mm,448.15907390964117,kN,0.509846,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00745737,,1,7,1.04,0.05
+OpenSees (OpenSeesPy),3.8.0,fibras_3x6,fuerza a 150 mm,510.5569551143874,kN,0.509846,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00745737,,1,7,1.04,0.05
+OpenSees (OpenSeesPy),3.8.0,fibras_3x6,fuerza a 200 mm,538.8439094640066,kN,0.509846,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00745737,,1,7,1.04,0.05
+OpenSees (OpenSeesPy),3.8.0,muro_fisurado,fuerza máxima,287.7783106210535,kN,0.00828939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279399,,1,7,1.04,0.02
+OpenSees (OpenSeesPy),3.8.0,muro_fisurado,fuerza a 5 mm,111.41779371122884,kN,0.00828939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279399,,1,7,1.04,0.02
+OpenSees (OpenSeesPy),3.8.0,muro_fisurado,fuerza a 10 mm,155.93432634506195,kN,0.00828939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279399,,1,7,1.04,0.02
+OpenSees (OpenSeesPy),3.8.0,muro_fisurado,fuerza a 20 mm,229.9311159584321,kN,0.00828939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279399,,1,7,1.04,0.02
+OpenSees (OpenSeesPy),3.8.0,muro_fisurado,fuerza a 30 mm,267.9425509950827,kN,0.00828939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279399,,1,7,1.04,0.02
+OpenSees (OpenSeesPy),3.8.0,muro_fisurado,fuerza a 40 mm,283.0504244824869,kN,0.00828939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279399,,1,7,1.04,0.02
+OpenSees (OpenSeesPy),3.8.0,muro_fisurado,fuerza a 50 mm,287.7783106210535,kN,0.00828939,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000279399,,1,7,1.04,0.02
+Stabileo (stabileo-engine),0.2.0,edificio_2x2,ux nudo 19,0.0012997466623393397,m,0.00256379,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000507857,,1,7,1.04,0.00
+Stabileo (stabileo-engine),0.2.0,placa_16,flecha nudo 0,4.0610734648140845,in,0.197472,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.00169191,,1,7,1.04,0.00
+Stabileo (stabileo-engine),0.2.0,placa_4,flecha nudo 0,4.041422475584308,in,0.0017773,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000172528,,1,7,1.04,0.00
+mamut-engine,0.1.0,cubierta_8,uz nudo 0,-0.3038187322260878,ft,0.00771421,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.000297596,0.000132883,1,7,1.04,0.06
+mamut-engine,0.1.0,edificio_10x20,ux nudo 2421,0.11524675844439065,m,1.04354,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0368655,0.0597532,4,7,1.04,0.02
+mamut-engine,0.1.0,edificio_10x20_modos,T1,1.5604892084959419,s,2.04728,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0362422,,4,7,1.03,0.01
+mamut-engine,0.1.0,edificio_10x20_modos,T2,1.560489208495779,s,2.04728,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0362422,,4,7,1.03,0.01
+mamut-engine,0.1.0,edificio_10x20_modos,T3,1.5012960233083685,s,2.04728,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0362422,,4,7,1.03,0.01
+mamut-engine,0.1.0,edificio_10x20_modos,T4,1.053846796470778,s,2.04728,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0362422,,4,7,1.03,0.01
+mamut-engine,0.1.0,edificio_10x20_modos,T5,0.7955429982528599,s,2.04728,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0362422,,4,7,1.03,0.01
+mamut-engine,0.1.0,edificio_10x20_modos,T6,0.7955429982528295,s,2.04728,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0362422,,4,7,1.03,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20,ux nudo 2421,0.1152467584442221,m,1.66551,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0844005,0.00779672,4,7,1.02,0.01
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T1,1.5604892084900406,s,7.36234,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0684006,,4,7,1.02,0.06
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T2,1.5604892084897346,s,7.36234,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0684006,,4,7,1.02,0.06
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T3,1.501296023303131,s,7.36234,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0684006,,4,7,1.02,0.06
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T4,1.0538467964689437,s,7.36234,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0684006,,4,7,1.02,0.06
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T5,0.795542998252118,s,7.36234,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0684006,,4,7,1.02,0.06
+OpenSees (OpenSeesPy),3.8.0,edificio_10x20_modos,T6,0.7955429982520295,s,7.36234,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.0684006,,4,7,1.02,0.06
+PyNite,3.3.0,edificio_10x20,ux nudo 2421,0.1152467584442563,m,5.96165,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.165639,1.07997,4,7,1.00,0.06
+PyNite,3.3.0,edificio_10x20_modos,T1,1.5604892086311952,s,6.43253,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.157432,,4,7,1.00,0.07
+PyNite,3.3.0,edificio_10x20_modos,T2,1.5604892086311537,s,6.43253,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.157432,,4,7,1.00,0.07
+PyNite,3.3.0,edificio_10x20_modos,T3,1.501296024019978,s,6.43253,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.157432,,4,7,1.00,0.07
+PyNite,3.3.0,edificio_10x20_modos,T4,1.0538467966853307,s,6.43253,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.157432,,4,7,1.00,0.07
+PyNite,3.3.0,edificio_10x20_modos,T5,0.7955429988831049,s,6.43253,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.157432,,4,7,1.00,0.07
+PyNite,3.3.0,edificio_10x20_modos,T6,0.795542998883098,s,6.43253,"Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos",medir.py,0.157432,,4,7,1.00,0.07

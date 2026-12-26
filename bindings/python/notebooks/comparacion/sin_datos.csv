@@ -4,6 +4,13 @@ con_pynite,portico_simple,1,sin deformación por cortante en las barras
 con_pynite,portico_pandeo,1,sin pandeo lineal
 con_pynite,portico_7_pisos_modos,1,sin masa distinta en cada dirección
 con_pynite,edificio_2_pisos,1,sin diafragma rígido
+con_pynite,fibras_1x1,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_pynite,fibras_2x3,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_pynite,fibras_3x6,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_pynite,muro_fisurado,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_pynite,aislado_2x3,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_pynite,aislado_4x6,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_pynite,aislado_2x3_sin_giro,1,caso no lineal: aquí solo se ha preparado para OpenSees
 con_frame3dd,portico_pandeo,1,sin factor de pandeo
 con_frame3dd,portico_7_pisos_modos,1,sin masa distinta en cada dirección
 con_frame3dd,edificio_2_pisos,1,sin masa distinta en cada dirección
@@ -14,12 +21,26 @@ con_frame3dd,cubierta_16,1,sin láminas
 con_frame3dd,cubierta_32,1,sin láminas
 con_frame3dd,placa_4,1,sin láminas
 con_frame3dd,placa_16,1,sin láminas
+con_frame3dd,fibras_1x1,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_frame3dd,fibras_2x3,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_frame3dd,fibras_3x6,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_frame3dd,muro_fisurado,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_frame3dd,aislado_2x3,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_frame3dd,aislado_4x6,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_frame3dd,aislado_2x3_sin_giro,1,caso no lineal: aquí solo se ha preparado para OpenSees
 con_frame3dd,edificio_8x12_modos,1,no terminó dos vueltas en 300 s
 con_frame3dd,edificio_10x20_modos,1,no terminó dos vueltas en 300 s
 con_stabileo,portico_7_pisos_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
 con_stabileo,bathe_wilson,1,"la masa solo sale de la densidad, sin masas de nudo"
 con_stabileo,edificio_2_pisos,1,"la masa solo sale de la densidad, sin masas de nudo"
 con_stabileo,voladizo_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
+con_stabileo,fibras_1x1,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_stabileo,fibras_2x3,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_stabileo,fibras_3x6,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_stabileo,muro_fisurado,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_stabileo,aislado_2x3,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_stabileo,aislado_4x6,1,caso no lineal: aquí solo se ha preparado para OpenSees
+con_stabileo,aislado_2x3_sin_giro,1,caso no lineal: aquí solo se ha preparado para OpenSees
 con_stabileo,edificio_2x2_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
 con_stabileo,edificio_4x4_modos,1,"la masa solo sale de la densidad, sin masas de nudo"
 con_stabileo,edificio_6x8_modos,1,"la masa solo sale de la densidad, sin masas de nudo"

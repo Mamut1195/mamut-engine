@@ -3,7 +3,7 @@ from importlib.metadata import version as _version
 
 from Pynite import FEModel3D
 
-from comun import Modelo, Reloj
+from comun import Modelo, Reloj, sin_no_lineal
 
 NOMBRE = "PyNite"
 G = 10.0  # Convierte masa en carga y de vuelta; su valor no influye.
@@ -73,6 +73,7 @@ def _leer(m, f, combinacion):
 
 
 def resolver(doc, tarea, modos=6):
+    sin_no_lineal(tarea)
     r, valores = Reloj(), {}
     m = Modelo(doc)
     f = _modelo(m)

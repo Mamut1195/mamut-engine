@@ -51,6 +51,31 @@ repository, and `docs/CLEAN_ROOM.md` §5 lists the contents of `node_modules/sta
 or code for any method. This session did not, and should not be reused for that unless
 Jonathan decides otherwise.
 
+## Second session, 2026-12-26: split into eleven notebooks
+
+- Author: Claude agent (Claude Agent SDK, model claude-opus-5-6). Same role: documentation and
+  comparison. The engine, its schemas, and its fixtures were not changed.
+- New subjects: walls, slabs, slender columns, deflections, struts and ties, a complete building,
+  hinges, cracked walls, performance point, nonlinear history, isolators, FNA, steel, connections,
+  composite beams, masonry, shared footings, rafts, retaining walls, piles, slopes, liquefaction,
+  sheet walls, site response, tanks, silos, dams, cables, power lines, solids, stages, prestress,
+  footfall, and moving loads.
+- New comparisons, with OpenSeesPy only: frames of fibers, a wall that cracks, and an isolated
+  building. **No source code of another program was opened in this session.** The behaviour of the
+  bearing element of OpenSees was found by running it with one bearing: with an imposed rotation of
+  its upper node it gives no horizontal force. What was used of its input came from running it and
+  from general knowledge of its documented commands.
+- Equivalence of the fiber members: seven Lobatto sections and the stretch of the descending branch
+  of concrete, both described in `ENG-ELM-016.md`, are given to OpenSees as input.
+- Measurements: every stored result and time of the open programs was measured again on
+  2026-12-26, 16:55 to 17:29 UTC, in one run of `comparacion/medir.py` on one machine. Cases that
+  overlapped with other processes were repeated; `load` and `other_cores` in `resultados.csv`
+  record the conditions of each one.
+- Published values read: factor 1.00 of the ACADS problem 1(a), from
+  `https://opengeorock.org/docs/verification/slope-benchmarks.html`; the original report was not
+  read. Equations of Youd et al. (2001), from the copy linked in notebook 7.
+- Own derivations: the hand solutions in the cells of notebooks 3 to 8, each with its formula.
+
 ## Manuals and published documents read
 
 - Frame3DD user manual, `https://hpgavin.github.io/frame3dd/web/Frame3DD-manual.html`.
@@ -74,7 +99,7 @@ Meyerhof, Boussinesq and Terzaghi consolidation.
 ## Validation
 
 The notebook does not validate any method. Agreement with another program is not used as
-an expected value in any engine test or fixture. The checks of the notebook compare with
+an expected value in any engine test or fixture. The checks of the notebooks compare with
 closed forms and, for two models, with values published by CSI.
 
 - Declaration: this session opened the Frame3DD Matlab interface file named above and the

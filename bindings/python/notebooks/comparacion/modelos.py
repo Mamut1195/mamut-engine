@@ -307,3 +307,131 @@ def voladizo_modos() -> me.Structure:
     s.fixed(1)
     s.node_load("P", n + 1, fy=-1)
     return s
+
+
+def portico_fibras(vanos: int = 1, pisos: int = 1) -> me.Structure:
+    """Pórtico plano de hormigón armado que fluye y se aplasta: vanos de 5 m y pisos de 3 m.
+
+    Hormigón: parábola hasta 30 MPa y 0,002, y recta hasta 10 MPa y 0,008; sin tracción. Acero:
+    200 GPa, 420 MPa y endurecimiento 0,005. Columnas de 0,4 x 0,4 m con 1200, 800 y 1200 mm² a
+    -0,15, 0 y 0,15 m; vigas de 0,3 de ancho y 0,5 m de canto con 1000 mm² a -0,2 y a 0,2 m. Las
+    secciones tienen 40 franjas y las barras no descuentan hormigón.
+
+    Caso P: 300 kN hacia abajo en cada nudo. Caso H: fuerza según X proporcional a la altura, con
+    suma 1 kN, repartida por igual entre las columnas. Sin segundo orden. El último nudo es la
+    esquina derecha del techo."""
+    s = me.Structure(dim=2, units="kN-m")
+    s.concrete("hormigon", fc="30 MPa", ec0=0.002, fcu="10 MPa", ecu=0.008)
+    s.steel("acero", E="200 GPa", fy="420 MPa", b=0.005)
+    s.fiber_section("columna", patches=[("hormigon", (-0.2, 0.2), (-0.2, 0.2), 40)],
+                    bars=[("acero", 1.2e-3, -0.15), ("acero", 0.8e-3, 0.0), ("acero", 1.2e-3, 0.15)],
+                    crushing_length=0.4)
+    s.fiber_section("viga", patches=[("hormigon", (-0.25, 0.25), (-0.15, 0.15), 40)],
+                    bars=[("acero", 1.0e-3, -0.2), ("acero", 1.0e-3, 0.2)], crushing_length=0.5)
+    lado, barra = vanos + 1, 0
+    total = sum(range(1, pisos + 1)) * lado
+    for piso in range(pisos + 1):
+        for c in range(lado):
+            s.node(lado * piso + c + 1, (5 * c, 3 * piso))
+    s.fixed(*range(1, lado + 1))
+    for piso in range(1, pisos + 1):
+        for c in range(lado):
+            nudo = lado * piso + c + 1
+            barra += 1
+            s.fiber_member(barra, (nudo - lado, nudo), "columna")
+            if c:
+                barra += 1
+                s.fiber_member(barra, (nudo - 1, nudo), "viga")
+            s.node_load("P", nudo, fy=-300)
+            s.node_load("H", nudo, fx=piso / total)
+    s.allow_experimental()
+    return s
+
+
+MURO = {"largo": 2.0, "espesor": 0.2, "alto": 6.0, "axil": 600.0}   # m y kN
+
+
+def muro_fisurado(nx: int = 4, nz: int = 24, ft: float = 0.0) -> me.Structure:
+    """Muro de 2 x 6 m y 0,2 m de espesor, en nx x nz láminas, con 600 kN de axil.
+
+    Hormigón: parábola hasta 30 MPa y 0,002, y recta hasta 6 MPa y 0,008. ft es su resistencia
+    a tracción en kPa, con 0,12 kN/m de energía de fractura; 0 en la comparación. Acero de
+    200 GPa, 420 MPa y endurecimiento 0,005, con 1600 mm²/m en vertical y 1000 mm²/m en
+    horizontal. Caso P: el axil, repartido arriba. Caso H: 1 kN según X, repartido arriba."""
+    largo, alto = MURO["largo"], MURO["alto"]
+    s = me.Structure(dim=3, units="kN-m")
+    s.steel("acero", E="200 GPa", fy="420 MPa", b=0.005)
+    s.reinforced_section("muro", thickness=MURO["espesor"], strips=1, fc="30 MPa", ec0=0.002,
+                         fcu="6 MPa", ecu=0.008, crushing_length=0.5, ft=ft,
+                         fracture_energy=0.12 if ft else 0.0,
+                         bars=[("acero", 1.0e-3, 0, 0), ("acero", 1.6e-3, 0, math.pi / 2)])
+
+    def nudo(i: int, k: int) -> int:
+        return 1 + i + (nx + 1) * k
+
+    for k in range(nz + 1):
+        for i in range(nx + 1):
+            s.node(nudo(i, k), (largo * i / nx, 0, alto * k / nz))
+            if k:
+                s.support(nudo(i, k), ("Uy", "Rx", "Rz"))
+    for k in range(nz):
+        for i in range(nx):
+            s.section_shell(1 + i + nx * k, (nudo(i, k), nudo(i + 1, k), nudo(i + 1, k + 1),
+                                             nudo(i, k + 1)), "muro", axis=(1, 0, 0))
+    s.fixed(*(nudo(i, 0) for i in range(nx + 1)))
+    for i in range(nx + 1):
+        parte = (0.5 if i in (0, nx) else 1) / nx
+        s.node_load("P", nudo(i, nz), fz=-MURO["axil"] * parte)
+        s.node_load("H", nudo(i, nz), fx=parte)
+    s.allow_experimental()
+    return s
+
+
+def suelo() -> list[float]:
+    """Aceleración del suelo, m/s², cada 0,01 s: dos senos que crecen y se apagan. No es un
+    sismo real."""
+    return [4.0 * math.sin(2 * math.pi * 1.1 * t) * math.exp(-((t - 3) / 1.5) ** 2)
+            + 1.5 * math.sin(2 * math.pi * 2.7 * t) * math.exp(-((t - 2) / 1.2) ** 2)
+            for t in (0.01 * i for i in range(600))]
+
+
+def aislado(vanos: int, pisos: int, giran: bool = True) -> me.Structure:
+    """El edificio de edificio() sobre un aislador de goma con plomo bajo cada columna.
+
+    Cada piso y la base son diafragmas rígidos, con las vigas también en la base, a 1 m. Cada
+    aislador: 1e6 kN/m en vertical, 1000 kN/m en horizontal después de fluir, 10000 antes, y 50 kN
+    de fuerza sin desplazamiento. Su nudo inferior no se mueve ni gira. Con giran=False, dos
+    muelles de 1e10 kN·m/rad impiden también el giro de su nudo de arriba.
+
+    Masa de cada nudo de los pisos y de la base: 25 t en Ux y Uy. Caso G: 250 kN hacia abajo en
+    cada nudo."""
+    s = me.Structure(dim=3, units="kN-m")
+    s.material("hormigon", E="25 GPa", G="10 GPa")
+    s.section("columna", A=0.25, J=0.0088, Iy=0.5**4 / 12, Iz=0.5**4 / 12)
+    s.section("viga", A=0.18, J=0.0037, Iy=0.3 * 0.6**3 / 12, Iz=0.6 * 0.3**3 / 12)
+    lado = vanos + 1
+    planta, barra = lado * lado, 0
+    centro = planta // 2
+    for piso in range(pisos + 1):
+        base = planta * piso + 1
+        for i in range(planta):
+            s.node(base + i, (6 * (i % lado), 6 * (i // lado), 1 + 3 * piso))
+            s.node_load("G", base + i, fz=-250)
+            s.mass(base + i, ux=25, uy=25)
+        s.diaphragm(base + centro, [base + i for i in range(planta) if i != centro])
+        for i in range(planta):
+            if piso:
+                barra += 1
+                s.member(barra, (base - planta + i, base + i), "columna", "hormigon")
+            for otro in ([i + 1] if i % lado < vanos else []) + (
+                    [i + lado] if i // lado < vanos else []):
+                barra += 1
+                s.member(barra, (base + i, base + otro), "viga", "hormigon")
+    for i in range(planta):
+        s.isolator(100000 + i, (i + 1,), "lead_rubber", vertical_stiffness=1e6, stiffness=1e3,
+                   initial_stiffness=1e4, strength=50)
+        if not giran:
+            for k, giro in enumerate(("Rx", "Ry")):
+                s.spring(200000 + 2 * i + k, (i + 1,), giro, 1e10)
+    s.allow_experimental()
+    return s

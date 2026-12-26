@@ -4,7 +4,7 @@ montar es la función de modelos.py: escribe el modelo con Structure. calcular i
 documento al motor, analizar, sacar los diagramas y volver a Python."""
 import mamut_engine as me
 
-from comun import Reloj
+from comun import AMORTIGUA, PARTES, PASO, Reloj, empuje
 
 NOMBRE = "mamut-engine"
 
@@ -33,6 +33,24 @@ def resolver(funcion, tarea, modos=6):
     elif tarea == "pandeo":
         valores["factor"] = s.buckling("P", 1, member_parts=1).buckling_modes[0].factor
         r.marca("calcular")
+    elif tarea.startswith("pushover"):
+        nudo, final, paso = empuje(tarea)
+        curva = s.pushover("H", (nudo, "Ux"), [final], step=paso, gravity=["P"],
+                           second_order=False).pushover
+        r.marca("calcular")
+        fuerza = me.units.Units(s.units).to_si(1.0, "force")
+        valores["curva"] = ([p.displacement for p in curva.steps],
+                            [p.lateral_force * fuerza for p in curva.steps])
+    elif tarea.startswith("historia"):
+        from modelos import suelo
+
+        nudos = [int(n) for n in tarea.split(":")[1].split(",")]
+        res = s.time_history(
+            motions=[((1, 0, 0), suelo())], time_step=PASO, nodes=nudos, static_loads=["G"],
+            direct={"substeps": PARTES}, nonlinear={"rayleigh": {"mass": AMORTIGUA}}).time_history
+        assert res.stopped is None, res.stopped
+        r.marca("calcular")
+        valores["historia"] = {n: [u[0] for u in res.node(n).displacements] for n in nudos}
     else:
         res = s.modal(modos)
         r.marca("calcular")

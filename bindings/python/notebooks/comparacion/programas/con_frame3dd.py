@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-from comun import Modelo, Reloj
+from comun import Modelo, Reloj, sin_no_lineal
 
 NOMBRE = "Frame3DD"
 RUTA = os.environ.get("FRAME3DD", "frame3dd")
@@ -73,6 +73,7 @@ def _entrada(m: Modelo, casos, cortante, geometrica, modos) -> str:
 
 
 def resolver(doc, tarea, modos=6):
+    sin_no_lineal(tarea)
     r, valores = Reloj(), {}
     m = Modelo(doc)
     if tarea == "pandeo":

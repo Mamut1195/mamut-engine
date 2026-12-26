@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from comun import Modelo, Reloj
+from comun import Modelo, Reloj, sin_no_lineal
 
 NOMBRE = "Stabileo (stabileo-engine)"
 _proceso = None
@@ -101,6 +101,7 @@ def _entrada(m: Modelo, casos):
 
 
 def resolver(doc, tarea, modos=6):
+    sin_no_lineal(tarea)
     if tarea == "modal":
         raise NotImplementedError("la masa solo sale de la densidad, sin masas de nudo")
     r, valores = Reloj(), {}

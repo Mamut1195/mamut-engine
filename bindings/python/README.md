@@ -5,6 +5,7 @@ implementa cálculos numéricos: validación, análisis, códigos, capacidades y
 contratos proceden de la fachada Rust.
 
 Consulta la [guía de usuario en español](docs/GUIA_USUARIO.md) para instalación local, notebooks y límites de validación.
+Para aprender los métodos con ejemplos comprobados y gráficos, abre el [manual en cuadernos](notebooks/manual.ipynb).
 
 Los metadatos declaran `AGPL-3.0-only`. La wheel incluye `LICENSE` y `NOTICE`.
 Titular: MAMPRO SAS (ADR-001, 2026-10-15). Texto de la licencia comercial, aviso

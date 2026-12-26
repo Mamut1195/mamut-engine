@@ -4,7 +4,8 @@ Todos los programas reciben el documento engine-input/1 de modelos.py, en SI (N,
 el modelo se escribe una sola vez. Cada programa tiene una función resolver(doc, tarea, modos)
 que devuelve (valores, tiempos):
 
-- valores: "u", desplazamientos {nudo: (ux, uy, uz)}; "periodos"; o "factor" de pandeo.
+- valores: "u", desplazamientos {nudo: (ux, uy, uz)}; "periodos"; "factor" de pandeo; "curva",
+  (desplazamientos, fuerzas) de un pushover; o "historia", {nudo: ux en cada instante}.
 - tiempos, en s: montar, desde el documento hasta el modelo del programa; calcular, el análisis;
   y leer, sacar todos los desplazamientos y las fuerzas de extremo de las barras.
 """
@@ -12,6 +13,22 @@ from __future__ import annotations
 
 import math
 from time import perf_counter
+
+
+def empuje(tarea: str) -> tuple[int, float, float]:
+    """Nudo, desplazamiento final y paso, en m, de "pushover:nudo:final:paso". Empuja según X."""
+    _, nudo, final, paso = tarea.split(":")
+    return int(nudo), float(final), float(paso)
+
+
+def sin_no_lineal(tarea: str) -> None:
+    """Para los programas que aquí no llevan estos casos."""
+    if tarea.startswith(("pushover", "historia")):
+        raise NotImplementedError("caso no lineal: aquí solo se ha preparado para OpenSees")
+
+
+# Suelo de "historia:nudo,nudo": amortiguamiento proporcional a la masa, 1/s, y partes del paso.
+AMORTIGUA, PARTES, PASO = 0.2, 4, 0.01
 
 
 class Reloj:
@@ -41,7 +58,8 @@ class Barra:
 
     def __init__(self, m, nudos, secciones, leyes, plano):
         self.id, (self.i, self.j) = m["id"], m["nodes"]
-        self.seccion, self.ley = secciones[m["section"]], leyes[m["law"]]
+        self.nombre = m["section"]
+        self.seccion, self.ley = secciones[m["section"]], leyes.get(m["law"], {})
         a, b = nudos[self.i], nudos[self.j]
         d = tuple(q - p for p, q in zip(a, b))
         self.L = math.sqrt(sum(v * v for v in d))
@@ -79,6 +97,9 @@ class Modelo:
         self.masas = {a["node"]: {v["dof"]: v["value"] for v in a["values"]}
                       for a in m["masses"]}
         self.laminas = m.get("shells", [])
+        self.fibras = {s["id"]: s["fibers"] for s in m["sections"] if "fibers" in s}
+        self.fisuradas = {s["id"]: s["reinforced"] for s in m.get("shell_sections", [])}
+        self.aisladores, self.muelles = m.get("isolators", []), m.get("springs", [])
         self.diafragmas = m.get("diaphragms", [])
         self.casos = {c["name"]: c for c in doc["cases"]}
 
