@@ -303,10 +303,11 @@ fn creep_that_will_buckle_a_column_warns_with_its_critical_load() {
         .warnings()
         .filter(|w| w.contains("creep will make"))
         .collect();
-    assert_eq!(warned.len(), 2);
+    assert_eq!(warned.len(), 1);
     let cause = &warned[0];
     assert!(cause.contains("Stage built"), "{cause}");
     assert!(cause.contains("0.800 times"), "{cause}");
+    assert!(cause.contains("in 1 more"), "{cause}");
 }
 
 #[test]

@@ -70,7 +70,9 @@ Jonathan decides otherwise.
 - Measurements: every stored result and time of the open programs was measured again on
   2026-12-26, 16:55 to 17:29 UTC, in one run of `comparacion/medir.py` on one machine. Cases that
   overlapped with other processes were repeated; `load` and `other_cores` in `resultados.csv`
-  record the conditions of each one.
+  record the conditions of each one. The engine was that of `43185cea`. `muro_fisurado`, the three
+  `aislado_*`, and the three `fibras_*` were measured again that day, about 18:11 to 18:17 UTC, with
+  that of `3b9585a3`.
 - Published values read: factor 1.00 of the ACADS problem 1(a), from
   `https://opengeorock.org/docs/verification/slope-benchmarks.html`; the original report was not
   read. Equations of Youd et al. (2001), from the copy linked in notebook 7.

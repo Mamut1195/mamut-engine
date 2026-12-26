@@ -151,10 +151,18 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         let share = outcome.combination_long_term(i);
         (format!("Combination {}", c.id), share)
     }));
-    for (name, share) in lasting {
-        let Some(share) = share else { continue };
+    let found: Vec<_> = lasting
+        .into_iter()
+        .filter_map(|(name, share)| Some((name, share?)))
+        .collect();
+    // One warning, for the state that holds the least.
+    if let Some((name, share)) = found.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
+        let others = match found.len() - 1 {
+            0 => String::new(),
+            n => format!(" It also happens in {n} more of the stages and combinations."),
+        };
         push_warning(document, "API-W-LONG-TERM-BUCKLING", format!(
-            "{name}: if its axial forces stay, creep will make the structure buckle. With the stiffness left when creep ends it holds {share:.3} times them. The deflections are only those of the times asked for, and they go on growing: brace the structure, stiffen it, or load it less."
+            "{name}: if its axial forces stay, creep will make the structure buckle. With the stiffness left when creep ends it holds {share:.3} times them.{others} The deflections are only those of the times asked for, and they go on growing: brace the structure, stiffen it, or load it less."
         ));
     }
     Ok(())

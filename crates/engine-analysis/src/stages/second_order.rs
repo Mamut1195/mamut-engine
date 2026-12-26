@@ -601,7 +601,7 @@ fn buckles(when: &str, modes: usize) -> EngineError {
     EngineError::new(
         "ENG-E-0006",
         format!(
-            "{when}, the structure buckles under its own axial forces, in {modes} mode{}. Brace it, stiffen it, or load it later or less.",
+            "{when}, the structure buckles under its own axial forces and moments, in {modes} mode{}. Brace it, stiffen it, or load it later or less.",
             if modes == 1 { "" } else { "s" }
         ),
     )
