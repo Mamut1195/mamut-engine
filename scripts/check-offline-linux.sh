@@ -99,7 +99,9 @@ run_gate tamper python3 -I scripts/test-vendor-crates.py --log-dir "$task/logs/t
 run_gate features cargo --frozen tree -e features -p engine-cli
 run_gate fmt cargo fmt --all -- --check
 run_gate clippy cargo --frozen clippy --workspace --all-targets -- -D warnings
-run_gate test cargo --frozen test --workspace
+# Without optimization the tests take longer to run than to compile.
+run_gate test env CARGO_PROFILE_TEST_OPT_LEVEL=1 CARGO_PROFILE_TEST_DEBUG=line-tables-only \
+    cargo --frozen test --workspace
 run_gate doc env 'RUSTDOCFLAGS=-D warnings' cargo --frozen doc --no-deps --workspace
 run_gate wasm cargo --frozen check --workspace --target wasm32-unknown-unknown
 printf 'All listed Linux gates passed. Effective feature review remains a coordinator review step.\n'
