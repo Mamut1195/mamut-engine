@@ -215,6 +215,39 @@ fn in_a_plane_second_order_in_one_stage_is_exactly_p_delta() {
     assert!((grows - 1.0).abs() > 0.05, "{grows}");
 }
 
+#[test]
+fn a_spring_with_length_pushes_sideways_in_space() {
+    // A vertical spring only along Z: its head has u = H / (ky + N/L), and a story sees it.
+    let (length, k, soft, share) = (2.5, 8e6, 3e5, 0.7);
+    let mut s = Structure::space();
+    s.node(1, [1.0, 2.0, 0.0]).node(2, [1.0, 2.0, length]);
+    s.support(1, &[Dof::Ux, Dof::Uy, Dof::Uz]);
+    s.spring(1, &[1, 2], Dof::Uz, k);
+    s.spring(2, &[2], Dof::Ux, 5.0 * soft);
+    s.spring(3, &[2], Dof::Uy, soft);
+    s.story("one", 0.0, length);
+    let down = share * soft * length;
+    s.node_load("q", 2, [0.0, 700.0, -down, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    let options = StagedOptions {
+        stages: vec![ConstructionStage {
+            id: "end".into(),
+            add: all(&s),
+            loads: vec![acts("q")],
+            ..Default::default()
+        }],
+        second_order: true,
+        ..Default::default()
+    };
+    let results = s.staged_construction(&options).unwrap();
+    let case = results.case("end").unwrap();
+    let side = 700.0 / (soft * (1.0 - share));
+    near(case.nodes[1].displacements[1], side, 1e-10);
+    near(case.nodes[0].reactions[1], down / length * side, 1e-6);
+    near(case.stories[0].bottom[1].abs(), down / length * side, 1e-6);
+    near(case.stories[0].bottom[2].abs(), down, 1e-6);
+}
+
 /// Strip of shells of 6 m by 0.6 m by 0.12 m held at one end, turned in plan, with a tendon in
 /// its middle, a load `push` along it at its end, and another one `down`.
 fn blade(tension: Option<f64>, push: f64, down: f64) -> Result<Results, AnalysisFault> {

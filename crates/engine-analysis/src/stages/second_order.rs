@@ -3,7 +3,8 @@
 //! A part adds `Kg(N) d` to its forces on the nodes. `N` is the axial force of the part and of
 //! the tendons inside it, and `d` the displacement of its nodes from the design position, less
 //! the rotations that a straight new member did not take from them. In a spatial member the
-//! moments, shears, and torsion of both also act, so that it can turn over sideways.
+//! moments, shears, and torsion of both also act, so that it can turn over sideways. A spring
+//! between two separated nodes pulls along the line that joins them.
 use super::combine::add;
 use super::hosts::{dot, minus, Bending};
 use super::parts::{product, Body, Fixed, Part, Strain};
@@ -30,8 +31,14 @@ pub(super) struct Factored {
     negative: usize,
 }
 
-/// Geometric stiffness of a part and the displacements that it acts on.
-type Geometric = (DMat, Vec<Real>);
+/// Geometric stiffness on some displacements.
+struct Geometric<'c> {
+    /// The part, if they are its own ones.
+    part: Option<usize>,
+    location: &'c [DofIndex],
+    kg: DMat,
+    moved: Vec<Real>,
+}
 
 /// What the second order of a part needs.
 pub(super) struct Bend {
@@ -266,6 +273,33 @@ impl Constant {
         ))
     }
 
+    /// Geometric stiffness of a spring by the line between its nodes, and what moves them.
+    fn slanted(&self, p: usize, track: &Track) -> EResult<Option<(DMat, Vec<Real>)>> {
+        let fixed = &self.fixed[p];
+        let (Some(line), Some(state)) = (&fixed.line, &track.parts[p]) else {
+            return Ok(None);
+        };
+        let forces = product(&fixed.stiffness, &state.w);
+        let tension: Real = forces.iter().zip(&line.pull).map(|(f, n)| f * n).sum();
+        let values = line.unit.values().iter().map(|v| v * tension).collect();
+        let size = line.location.len();
+        let moved = line.location.iter().map(|i| track.u[i.0 as usize]);
+        Ok(Some((DMat::new(size, size, values)?, moved.collect())))
+    }
+
+    /// Forces of a spring on the translations of its two nodes that come from the turn of the
+    /// line between them.
+    pub(super) fn sideways(&self, p: usize, track: &Track) -> EResult<Option<Vec<Real>>> {
+        let (Some(line), Some((kg, moved))) = (&self.fixed[p].line, self.slanted(p, track)?) else {
+            return Ok(None);
+        };
+        let mut all = vec![0.0; 2 * line.dofs.len()];
+        for (place, f) in line.places.iter().zip(product(&kg, &moved)) {
+            all[*place] = f;
+        }
+        Ok(Some(all))
+    }
+
     fn geometric(&self, part: &Part<'_>, p: usize, track: &Track, bend: &Bend) -> EResult<DMat> {
         let ctx = part.ctx(&self.fixed[p].coords);
         let found = match part.body {
@@ -308,17 +342,30 @@ pub(super) enum Tension<'t> {
 
 impl Known<'_, '_> {
     /// `Kg` of every part that is there.
-    fn geometric(&self, track: &Track) -> EResult<Vec<Option<Geometric>>> {
-        let parts = self.job.parts.iter().enumerate();
-        parts
-            .map(|(p, part)| {
-                let Some(bend) = Bend::of(self.constant, part, p, track)? else {
-                    return Ok(None);
-                };
-                let kg = self.constant.geometric(part, p, track, &bend)?;
-                Ok(Some((kg, bend.moved)))
-            })
-            .collect()
+    fn geometric(&self, track: &Track) -> EResult<Vec<Geometric<'_>>> {
+        let mut found = Vec::with_capacity(self.job.parts.len());
+        for (p, part) in self.job.parts.iter().enumerate() {
+            let Some(bend) = Bend::of(self.constant, part, p, track)? else {
+                continue;
+            };
+            let fixed = &self.constant.fixed[p];
+            found.push(Geometric {
+                part: Some(p),
+                location: &fixed.location,
+                kg: self.constant.geometric(part, p, track, &bend)?,
+                moved: bend.moved,
+            });
+            if let (Some(line), Some((kg, moved))) = (&fixed.line, self.constant.slanted(p, track)?)
+            {
+                found.push(Geometric {
+                    part: None,
+                    location: &line.location,
+                    kg,
+                    moved,
+                });
+            }
+        }
+        Ok(found)
     }
 
     /// Finds the movements of a step with the axial forces at its end, and checks that the
@@ -338,12 +385,10 @@ impl Known<'_, '_> {
         for _ in 0..CORRECTIONS {
             let next = self.trial(track, added, &moved, tension);
             let kg = self.geometric(&next)?;
-            self.renew(config, &next, &kg, stale)
-                .map_err(|e| at(when, e))?;
+            self.renew(config, &kg, stale).map_err(|e| at(when, e))?;
             let mut left = self.unbalanced(&next, &[])?;
-            for (fixed, found) in self.constant.fixed.iter().zip(&kg) {
-                let Some((kg, d)) = found else { continue };
-                for (index, f) in fixed.location.iter().zip(product(kg, d)) {
+            for found in &kg {
+                for (index, f) in found.location.iter().zip(product(&found.kg, &found.moved)) {
                     left[index.0 as usize] += f;
                 }
             }
@@ -459,15 +504,13 @@ impl Known<'_, '_> {
     fn renew<B: LinAlgBackend>(
         &self,
         config: &mut Config<B>,
-        track: &Track,
-        kg: &[Option<Geometric>],
+        kg: &[Geometric<'_>],
         stale: Real,
     ) -> EResult<()> {
         let ratios: Vec<_> = self.ratios.iter().map(|r| r.to_bits()).collect();
         let terms: Vec<_> = kg
             .iter()
-            .flatten()
-            .flat_map(|(k, _)| k.values().iter().copied())
+            .flat_map(|g| g.kg.values().iter().copied())
             .collect();
         if let Some(made) = &config.bent {
             if made.ratios == ratios && made.kg.len() == terms.len() {
@@ -481,20 +524,20 @@ impl Known<'_, '_> {
                 }
             }
         }
-        let mut sums = Vec::with_capacity(track.parts.len());
-        for (p, found) in kg.iter().enumerate() {
-            if let Some((kg, _)) = found {
+        let mut sums = Vec::with_capacity(kg.len());
+        for found in kg {
+            let mut sum = found.kg.clone();
+            if let Some(p) = found.part {
                 let k = &self.constant.fixed[p].stiffness;
-                let each = k.values().iter().zip(kg.values());
+                let each = k.values().iter().zip(sum.values());
                 let values = each.map(|(k, kg)| self.ratios[p] * k + kg).collect();
-                sums.push((p, DMat::new(k.rows(), k.cols(), values)?));
+                sum = DMat::new(k.rows(), k.cols(), values)?;
             }
+            sums.push((found.location, sum));
         }
         let one = DMat::new(1, 1, vec![1.0])?;
-        let mut blocks: Vec<(&[DofIndex], &DMat)> = sums
-            .iter()
-            .map(|(p, k)| (self.constant.fixed[*p].location.as_slice(), k))
-            .collect();
+        let mut blocks: Vec<(&[DofIndex], &DMat)> =
+            sums.iter().map(|(location, k)| (*location, k)).collect();
         blocks.extend(config.idle.iter().map(|i| (std::slice::from_ref(i), &one)));
         let matrix = config.system.tangent_with_blocks(&blocks)?;
         let factor = config.system.factorize_tangent(&matrix, &mut || Ok(()))?;

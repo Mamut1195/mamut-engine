@@ -2862,6 +2862,9 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
   with a stiff post. It is also unsafe, by two thirds or more, for sections with one axis of symmetry that
   compress their small side: check them with `steel_design`. The pure torsional buckling of thin crosses
   and angles under axial force is not seen. `pDelta` and `buckling` count only axial forces.
+- A spring between two nodes that are apart counts as a strut or tie with hinges at its ends. A spring to
+  the ground, or without length, adds nothing. To see the side reaction of its foot, restrain there the
+  three translations by name: `fixed` only holds those that the parts of the node use.
 - A tendon does not bend more the part that holds it, bonded or not: it moves with the section, and its
   tension straightens as much as its compression bends. The column buckles under its outer load alone. A
   cable outside the section that only touches the structure at its ends must be a bar, not a tendon.

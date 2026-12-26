@@ -16,6 +16,8 @@ use engine_model::{DofValue, LoadCase, Model, NodalLoad, Node, Support};
 mod lateral;
 #[path = "stages/second_order.rs"]
 mod second_order;
+#[path = "stages/springs.rs"]
+mod springs;
 
 const E: f64 = 30e9;
 const A: f64 = 0.18;

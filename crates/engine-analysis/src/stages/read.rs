@@ -189,6 +189,13 @@ impl Outcome<'_> {
                         loads.push(part.body.load_vector(&ctx, load)?);
                     }
                 }
+                for (sign, track) in &bends {
+                    let sideways = self.constant.sideways(p, track)?;
+                    if let (Some(line), Some(mut forces)) = (&fixed.line, sideways) {
+                        forces.iter_mut().for_each(|f| *f *= sign);
+                        cuts.add(&mut found, part.id, line.dofs, &forces, &[])?;
+                    }
+                }
                 cuts.add(&mut found, part.id, part.body.dofs(), &internal, &loads)
             };
             read().map_err(|e| part.named(e))?;

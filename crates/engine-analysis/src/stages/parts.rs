@@ -1,8 +1,10 @@
 //! Parts of the structure and the data of each one that do not change with the stages.
+use super::hosts::minus;
 use super::invalid;
 use engine_assembly::DofMap;
 use engine_contracts::{Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
-use engine_core::{Dim, DofIndex, EResult, EntityRef, MemberId, NodeId, Real};
+use engine_core::math;
+use engine_core::{Dim, Dof, DofIndex, EResult, EntityRef, MemberId, NodeId, Real};
 use engine_linalg::DMat;
 
 /// Element of a part.
@@ -15,7 +17,7 @@ pub enum Body<'a> {
 }
 
 impl Body<'_> {
-    pub(super) fn dofs(&self) -> &'static [engine_core::Dof] {
+    pub(super) fn dofs(&self) -> &'static [Dof] {
         match self {
             Self::Member(e) => e.dofs_per_node(),
             Self::Surface(e) => e.dofs_per_node(),
@@ -64,6 +66,73 @@ pub(super) struct Fixed {
     pub stiffness: DMat,
     /// Displacements of a unit uniform expansion.
     pub expansion: Vec<Real>,
+    /// Of a spring between separated nodes.
+    pub line: Option<Line>,
+}
+
+/// Line between the nodes of a spring. The part of its force along it turns with the line, so
+/// it pushes the nodes sideways, in directions that the spring itself may not have.
+pub(super) struct Line {
+    /// Translations of a node, and which ones of both nodes the structure has, by position.
+    pub dofs: &'static [Dof],
+    pub places: Vec<usize>,
+    /// Their global indices.
+    pub location: Vec<DofIndex>,
+    /// `(I − n nᵀ)/L` on them: the geometric stiffness of a unit tension.
+    pub unit: DMat,
+    /// Tension from the forces of the spring on its own directions.
+    pub pull: Vec<Real>,
+}
+
+impl Line {
+    fn of(part: &Part<'_>, coords: &[[Real; 3]], map: &DofMap) -> EResult<Option<Self>> {
+        let own = part.body.dofs();
+        let Body::Member(e) = part.body else {
+            return Ok(None);
+        };
+        let turns = own.iter().any(|d| d.index() >= 3);
+        let (true, false, [a, b]) = (e.kind().starts_with("spring"), turns, coords) else {
+            return Ok(None);
+        };
+        let along = minus(*b, *a);
+        let length = math::hypot(math::hypot(along[0], along[1]), along[2]);
+        if length == 0.0 {
+            return Ok(None);
+        }
+        let axis = along.map(|v| v / length);
+        let dofs = &part.dim.dofs()[..if part.dim == Dim::D2 { 2 } else { 3 }];
+        let (mut places, mut location) = (vec![], vec![]);
+        for (k, &node) in part.nodes.iter().enumerate() {
+            for (i, &dof) in dofs.iter().enumerate() {
+                // What the structure does not have does not move.
+                if let Ok(index) = map.global_index(node, dof) {
+                    places.push(k * dofs.len() + i);
+                    location.push(index);
+                }
+            }
+        }
+        let mut unit = Vec::with_capacity(places.len() * places.len());
+        for &p in &places {
+            for &q in &places {
+                let (i, j) = (p % dofs.len(), q % dofs.len());
+                let across = Real::from(u8::from(i == j)) - axis[i] * axis[j];
+                let sign = if p / dofs.len() == q / dofs.len() {
+                    1.0
+                } else {
+                    -1.0
+                };
+                unit.push(sign * across / length);
+            }
+        }
+        let far = own.iter().map(|d| axis[d.index()]);
+        Ok(Some(Self {
+            dofs,
+            unit: DMat::new(places.len(), places.len(), unit)?,
+            places,
+            location,
+            pull: vec![0.0; own.len()].into_iter().chain(far).collect(),
+        }))
+    }
 }
 
 /// A load, already multiplied by its factor, as the state of a part takes it.
@@ -128,6 +197,7 @@ impl Part<'_> {
                 }
             }
             Ok(Fixed {
+                line: Line::of(self, &coords, map)?,
                 coords,
                 location,
                 stiffness,

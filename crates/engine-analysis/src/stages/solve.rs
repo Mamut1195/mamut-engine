@@ -447,6 +447,21 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
                 }
             }
         }
+        if job.second_order {
+            // A support holds also what a spring pushes sideways.
+            let held = job.model.supports.iter().zip(&self.supports);
+            for (support, _) in held.filter(|(_, on)| **on) {
+                for &dof in &support.restrained {
+                    let index = self.constant.map.global_index(support.node, dof)?;
+                    let parts = self.total.parts.iter().zip(&self.constant.fixed);
+                    let mut lines =
+                        parts.filter_map(|(part, f)| part.as_ref().and(f.line.as_ref()));
+                    if lines.any(|line| line.location.contains(&index)) {
+                        self.active[index.0 as usize] = true;
+                    }
+                }
+            }
+        }
         let floors = self.floors()?;
         // A master often has no parts of its own.
         for floor in &floors {
@@ -1266,6 +1281,12 @@ impl Known<'_, '_> {
                 let found = self.constant.bent(part, p, track)?;
                 for (index, f) in fixed.location.iter().zip(found) {
                     bent[index.0 as usize] += f;
+                }
+                if let (Some(line), Some(found)) = (&fixed.line, self.constant.sideways(p, track)?)
+                {
+                    for (index, place) in line.location.iter().zip(&line.places) {
+                        bent[index.0 as usize] += found[*place];
+                    }
                 }
             }
             add(&mut left, &bent, 1.0);

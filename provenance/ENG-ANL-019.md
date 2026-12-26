@@ -82,6 +82,7 @@ Opción `second_order`, apagada por defecto; sin ella el cálculo es el de los a
   - Los esfuerzos son los de la pieza con sus tendones, porque el momento de un tendón excéntrico lo equilibra el propio tendón y no hace volcar la viga.
   - Los momentos de las estaciones son los de los ejes girados de cada sección: en una viga que vuelca aparecen el momento débil `−θ My` y la torsión. Salen del equilibrio en la posición desplazada.
   - Está en `lateral_stiffness` y `lateral_recover` de `Element`, que solo llaman las etapas. `pDelta`, `pDeltaCombinations`, el pandeo y los análisis no lineales siguen solo con `N`. No es un error en lo que dicen calcular, el efecto del axil, pero no ven volcar una viga. Si se les añadiera, el factor de pandeo bajaría en las estructuras con vigas estrechas sin arriostrar, y en el edificio de la prueba, sin vigas así, las reacciones cambiarían menos de 500 N con cargas de 1e5 N.
+- **Muelles.** Un muelle entre dos nudos separados una distancia `L`, en la dirección `n`, suma `N/L (I − n nᵀ)` a las traslaciones de los dos, también a las que el muelle no tiene. `N` es la parte de su fuerza a lo largo de `n`: si su eje no coincide con la línea de los nudos, la otra parte no gira, como en el cálculo lineal. Es la rigidez de un puntal o un tirante con los extremos articulados. No la tienen los muelles al suelo, los de longitud cero ni los de giro. Una traslación que ninguna otra pieza sujeta se toma como quieta, igual que sin segundo orden; si un apoyo la sujeta, da su reacción. En los resultados, la fuerza del muelle sigue en su eje, y la parte transversal está en las reacciones y en los cortes de planta.
 - **Iteración.** Cada corrección resuelve el residuo de las fuerzas totales con el factor de `Σ r K₀ + Kg`. El factor se renueva si `Kg` cambia más del 1 % o si la convergencia es lenta. Acaba con una corrección en energía de 1e-13, o la que permita el redondeo, y el equilibrio se comprueba después con el mismo criterio que sin segundo orden. La fuerza de los tendones entra en la misma iteración.
 - **Estabilidad.** La inercia de `Σ r K₀ + Kg` al final de cada paso no puede tener valores negativos. Si los tiene, el error `ENG-E-0006` dice la etapa o la combinación, y el instante o los dos tiempos entre los que ocurre.
 - **Esfuerzos.** `geometric_recover` añade a las estaciones los momentos de `N` sobre la deformada, y se buscan los puntos donde gira el diagrama. El cambio de una etapa es el estado de ahora menos el de antes, también en esa parte.
@@ -105,6 +106,9 @@ Opción `second_order`, apagada por defecto; sin ella el cálculo es el de los a
 | Voladizo con la carga 0,35 m por encima y por debajo del eje, con un poste y con brazos rígidos | La misma integración | menos de 0,4 % |
 | Viga con flexión uniforme al 75 % y al −40 % de la crítica y un momento débil de la milésima parte: giro, momento débil y torsión | `θ″ + k²θ = k² m/M` | menos de 0,6 % |
 | Viga con un tendón acodado cuyo momento es de veinte a treinta veces el crítico | La misma sin tendón | menos de 0,1 % |
+| Puntal y tirante verticales de muelle, con la cabeza en muelles de los ejes, en D2 y D3 | A mano: `u = H/(kₓ + N/L)`, y pandeo entre 0,999 y 1,001 de `kₓ L` | 1e-9 |
+| Puntal inclinado, con el eje del muelle en la línea y girado de ella | Equilibrio de su cabeza en la posición desplazada | 1e-9 |
+| Muelles de longitud cero y de giro | Cálculo sin segundo orden | 1e-12 |
 | Combinaciones con factores 1 y 1,4 | La obra calculada con esas cargas | 5e-14 |
 | Combinaciones con tendón y fuerzas pequeñas | Superposición | 2e-12 |
 
@@ -132,8 +136,7 @@ Dentro de la prueba, la carga exterior que hace pandear la columna está entre e
 
   Quedan del lado inseguro, en negrita, la carga por encima del eje si se da en el eje, y los perfiles con un solo eje de simetría que comprimen el lado pequeño. Lo primero se corrige con un poste rígido o brazos rígidos que pongan la carga en su altura; lo segundo no: hay que comprobarlo con `steel_design`. En secciones macizas y cerradas el alabeo no cuenta. Un cálculo que da `ENG-E-0006` con un perfil abierto puede estar bien arriostrado: se puede dar `J + π²E Iw/(G L²)`, exacto con flexión uniforme entre horquillas separadas `L`.
 - El giro por axil solo, `N(Iy + Iz)/A·θ′²`, no está: no se ve el pandeo por torsión pura de cruces y angulares delgados, cuya carga sin alabeo es `G J A/(Iy + Iz)`. Con perfiles en I, ese término sin el alabeo rechazaría columnas válidas.
-- Láminas y muelles no tienen términos de sus momentos.
+- Las láminas y los muelles de giro no tienen términos de sus momentos.
 - Si la inercia débil no es pequeña frente a la fuerte, la iteración puede parar con `ENG-E-0007` un poco antes de la carga de vuelco. En un voladizo con una relación de 0,3 converge al 80 % y no al 90 %, cuando ya baja una quinta parte de su luz.
-- Los muelles no aportan `Kg`.
 - Elementos lineales. Las barras de fibras, los muelles no lineales y los lechos que solo comprimen se rechazan. Sumarles las etapas exige un Newton con piezas que nacen a mitad de la historia.
 - Una pieza retirada no vuelve con el mismo identificador.

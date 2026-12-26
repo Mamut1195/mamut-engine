@@ -45,6 +45,8 @@
 //! - The moments, shears, and torsion of a spatial member act too, so a beam can turn over
 //!   sideways. Without warping, and with rotations taken as a vector: a moment on a node is
 //!   semitangential. The moments of its sections are those about their turned axes.
+//! - A spring between two separated nodes acts along the line that joins them. One without
+//!   length, or to the ground, adds nothing.
 //! - Every step ends with a stable structure, or [`run`] says the stage and the time when it
 //!   buckles.
 //! - Results do not add up. A [`Combination`] with factors other than one follows the whole
