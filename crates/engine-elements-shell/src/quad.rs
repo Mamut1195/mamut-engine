@@ -119,6 +119,16 @@ fn work(force: &[Real], [ax, ay]: [Real; 2], [bx, by]: [Real; 2]) -> Real {
     ax * (force[0] * bx + force[2] * by) + ay * (force[2] * bx + force[1] * by)
 }
 
+/// Strains that make the stress `row`: the shear across the thickness and the tie of the normal
+/// rotation are apart from the rest.
+fn coupled(row: usize) -> std::ops::Range<usize> {
+    if row < 6 {
+        0..6
+    } else {
+        6..9
+    }
+}
+
 impl<'a, S: PointSection> Quad<'a, S> {
     pub fn new(g: Geometry, section: S, moduli: &'a [[Real; 9]; 9], second_order: bool) -> Self {
         Self {
@@ -215,7 +225,7 @@ impl<'a, S: PointSection> Quad<'a, S> {
 
     /// Force, tangent, and history with the internal modes in balance.
     pub fn respond(&self, u_e: &[Real], committed: &[Real]) -> EResult<ElementResponse> {
-        let (force, tangent, trial_state) = self.condensed(u_e, committed, false)?;
+        let (force, tangent, trial_state) = self.condensed(u_e, committed, committed, false)?;
         Ok(ElementResponse {
             internal_force: force,
             tangent,
@@ -223,21 +233,30 @@ impl<'a, S: PointSection> Quad<'a, S> {
         })
     }
 
-    /// Stiffness with the steady moduli of the points in the same balance.
-    pub fn steady_tangent(&self, u_e: &[Real], committed: &[Real]) -> EResult<DMat> {
-        Ok(self.condensed(u_e, committed, true)?.1)
+    /// Stiffness with the steady moduli of the points in the balance that [`Self::respond`]
+    /// found, whose history is `trial`.
+    pub fn steady_tangent(
+        &self,
+        u_e: &[Real],
+        committed: &[Real],
+        trial: &[Real],
+    ) -> EResult<DMat> {
+        Ok(self.condensed(u_e, committed, trial, true)?.1)
     }
 
+    /// The internal modes start from those of the history `near`.
     fn condensed(
         &self,
         u_e: &[Real],
         committed: &[Real],
+        near: &[Real],
         steady: bool,
     ) -> EResult<(Vec<Real>, DMat, Vec<Real>)> {
         size(u_e, 24)?;
         let g = &self.g;
         let u = g.local_vector(u_e);
-        let (histories, mut modes) = self.split(committed)?;
+        let (histories, _) = self.split(committed)?;
+        let (_, mut modes) = self.split(near)?;
         let width = self.section.state_len();
         let gauss = g.gauss();
         let rows = Rows::of(g);
@@ -248,9 +267,9 @@ impl<'a, S: PointSection> Quad<'a, S> {
             (0..9).map(|i| rows.modes[i][m] * stress[i]).sum()
         };
         let rest = |out: &mut [[Real; 4]; 4], d: &[[Real; 9]; 9], rows: &Rows, area: Real| {
-            for (left, d) in rows.modes.iter().zip(d) {
+            for (i, (left, d)) in rows.modes.iter().zip(d).enumerate() {
                 let mut right = [0.0; 4];
-                for (row, d) in rows.modes.iter().zip(d) {
+                for (row, d) in rows.modes[coupled(i)].iter().zip(&d[coupled(i)]) {
                     for (sum, v) in right.iter_mut().zip(row) {
                         *sum += d * v;
                     }
@@ -383,7 +402,7 @@ impl<'a, S: PointSection> Quad<'a, S> {
         {
             let (_, rows) = Self::strain(rows, slopes(i), &u, &modes);
             let db: [Vector; 9] = std::array::from_fn(|i| {
-                std::array::from_fn(|k| (0..9).map(|j| d[i][j] * rows.nodal[j][k]).sum())
+                std::array::from_fn(|k| coupled(i).map(|j| d[i][j] * rows.nodal[j][k]).sum())
             });
             for i in 0..9 {
                 for (a, target) in stiffness.iter_mut().enumerate() {

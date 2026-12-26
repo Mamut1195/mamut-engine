@@ -324,13 +324,22 @@ fn a_wall_that_cracks_reaches_its_target_with_any_step() -> Checked {
         s.node_load("P", id(i, rows), [0.0, 0.0, -1500.0 * share, 0.0, 0.0, 0.0]);
         s.node_load("H", id(i, rows), [share, 0.0, 0.0, 0.0, 0.0, 0.0]);
     }
+    // While a row opens several patterns of cracks balance the same displacement, up to 4 %
+    // apart. The one found does not depend on the step.
+    let mut opening = vec![];
     let mut ends = vec![];
-    for step in [1e-3, 3e-4] {
+    for (step, targets) in [
+        (4e-4, vec![0.0064]),
+        (2e-4, vec![0.0064]),
+        (1e-3, vec![0.012, -0.012]),
+        (3e-4, vec![0.012, -0.012]),
+    ] {
+        let single = targets.len() == 1;
         let found = s.pushover(&PushoverOptions {
             gravity: vec![("P".into(), 1.0)],
             lateral: "H".into(),
             control: (id(1, rows), Dof::Ux),
-            targets: vec![0.012, -0.012],
+            targets,
             step,
             second_order: false,
             states: vec![],
@@ -345,9 +354,14 @@ fn a_wall_that_cracks_reaches_its_target_with_any_step() -> Checked {
                 .find(|p| (p.displacement - at).abs() < 1e-9);
             near.map(|p| p.lateral_force).ok_or("point")
         };
+        if single {
+            opening.push(force(0.0064)?);
+            continue;
+        }
         // The structure is symmetric, but its damage is not.
         ends.push([force(0.012)?, force(-0.012)?]);
     }
+    assert!((opening[0] / opening[1] - 1.0).abs() < 1e-3, "{opening:?}");
     let [[a, b], [c, d]] = [ends[0], ends[1]];
     assert!(
         (a / c - 1.0).abs() < 0.01 && (b / d - 1.0).abs() < 0.01,

@@ -32,7 +32,7 @@ La historia de los elementos se acepta solo con equilibrio, así que un paso fal
 
 La tangente es simétrica y no lleva parte del efecto del axil en las rótulas, ni el amortiguamiento modal: sola, el error baja en una proporción fija, de 0,4 por iteración en el ejemplo. La mezcla de Anderson lo remedia. De las cuatro últimas iteraciones se sabe cuánto cambió el desequilibrio `Δr` con cada movimiento `Δx` y qué corrección `Δd` daba la tangente. La corrección es `d − Σ gᵢ(Δdᵢ + Δxᵢ)`, con `g` de mínimos cuadrados en trabajo, `Δdᵢᵀ Δrⱼ`, que no mezcla unidades de fuerza y de momento. Solo cambia el camino: la solución la decide la misma tolerancia. El ejemplo `nonlinear-history` pide 7,3 iteraciones por paso de media, y un edificio de 255 barras con rótulas, 3,7.
 
-Una corrección que se pasa, porque el desequilibrio se le opone más de lo que la empujaba, se acorta hasta cuatro veces. Un paso que en cinco iteraciones no mejora se divide sin esperar a `max_iterations`, salvo en la última división. Los siguientes siguen cortos hasta que uno converge en cuatro iteraciones o menos. Con diez divisiones sin equilibrio la respuesta acaba y dice por qué.
+Una corrección que se pasa, porque el desequilibrio se le opone más de lo que la empujaba, se acorta hasta cuatro veces. Un paso que en cinco iteraciones no mejora se divide sin esperar a `max_iterations`, salvo en la última división. Los siguientes siguen cortos hasta que uno converge en cuatro iteraciones o menos; con elementos que se ablandan, en doce, porque un paso entero que abre fisuras rara vez pide menos de ocho. Si un elemento no tiene respuesta en el punto de prueba, la corrección se acorta a la mitad, y el paso se divide solo si no basta. Con diez divisiones sin equilibrio la respuesta acaba y dice por qué.
 
 ## 4. Energía
 
@@ -45,6 +45,26 @@ Una corrección que se pasa, porque el desequilibrio se le opone más de lo que 
 - Velocidad límite de un amortiguador con potencia bajo una fuerza constante, `(F/c)^(1/e)`. Amortiguamiento modal igual al proporcional a la masa cuando deben coincidir.
 - Piso con rótulas en sus cuatro columnas: el cortante no pasa de `Σ2M/h` más 1e-7, y llega a más del 97 %. Balance de energía a 1e-6. En sentido contrario, la imagen a 3e-3 de la resistencia, por los momentos de la gravedad.
 - Fuerzas del amortiguador en SI y en kip-in, iguales a `c·v^e`.
+
+### Un muro llevado a su resistencia
+
+Muro de 3 × 6 m en láminas `reinforced`, 1500 kN, una masa de 150 t y un seno de 6 m/s², 400 instantes de 10 ms. Antes, una prueba en la que los modos internos de una lámina no se equilibraban partía el paso, y los siguientes casi nunca volvían al entero: en 200 instantes hacía 546 pasos, y ahora 201. La rigidez sin ablandamiento parte además de los modos internos que la respuesta ya había hallado, en vez de buscarlos otra vez, y sus productos no recorren los bloques que son cero.
+
+| Elementos | Antes: iteraciones, CPU | Ahora |
+| --- | --- | --- |
+| 3 × 6 | 8578, 34,5 s | 4216, 16,5 s |
+| 6 × 12 | 13 223, 186,8 s | 7129, 102,6 s |
+
+Los tiempos se midieron uno tras otro con la máquina ocupada; sirve su relación.
+
+Cortante máximo del de 3 × 6 al dividir el paso, en kN:
+
+| Pasos por instante | 1 | 2 | 4 | 8 | 16 |
+| --- | --- | --- | --- | --- | --- |
+| Antes | 959,2 | 961,7 | 966,1 | 975,1 | 976,8 |
+| Ahora | 964,3 | 968,4 | 969,5 | 975,0 | 978,0 |
+
+Converge, así que la diferencia que quedaba es el error del paso de tiempo: un 1,4 % con 10 ms. En un instante cualquiera el error es mayor: a 1 s salen 664 kN con hasta 4 pasos y 774 con 8 y 16, antes y ahora.
 
 ## 6. Límites
 

@@ -2598,8 +2598,11 @@ elastic: the shear of a slab is checked apart, and so is punching.
 
 Where cracks open one after another there is no equilibrium until the last one, and the force drops at once. A
 step of `pushover` or `timeHistory` may then take eight times `max_iterations`; `nonlinearStatic` never
-passes it, so near the strength give it some hundred, or use `pushover`. Under a motion that keeps a wall at its
-strength, compare two values of `substeps`: the greatest shear can change by some 3 %.
+passes it, so near the strength give it some hundred, or use `pushover`. A long step can jump over a crack,
+so compare the curve with that of half the `step`. It converges: in a wall 6 m tall, points where cracks
+were opening were up to 5 % off with 0.4 mm, and nothing changed from 0.1 mm down; the greatest force was
+within 0.1 % with any of them. Under a motion that keeps a wall at its strength, compare two values of
+`substeps`: with 10 ms the greatest shear was 1.4 % low.
 
 For punching, give `concrete_design.slabs` its `columns` with `punching`, as in a linear analysis. The
 engine looks at every point of the curve of `pushover`, every instant that `timeHistory` with `nonlinear`

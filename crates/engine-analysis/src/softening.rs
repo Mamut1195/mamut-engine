@@ -3,7 +3,12 @@
 //! Where a material softens its tangent is negative, and a correction with it leads anywhere.
 //! The steady stiffness of [`Element::steady_tangent`] always leads to less energy, but only nears
 //! the answer by a constant factor. So the tangent goes first, the steady stiffness follows when
-//! it does not help, and the tangent comes back near the answer. Derivation in
+//! it does not help, and the tangent comes back near the answer.
+//!
+//! Several patterns of cracks may balance the same displacements. Where the tangent went before
+//! it failed would choose one of them at random. So a step with imposed displacements or
+//! inertia then starts again from the accepted state with the steady stiffness: that way down
+//! leads to the same cracks however short the step is. Derivation in
 //! `provenance/ENG-ANL-010.md`.
 //!
 //! [`Element::steady_tangent`]: engine_contracts::Element::steady_tangent
@@ -45,14 +50,17 @@ impl Softening {
         self.steady
     }
 
-    /// Learns from the unbalanced force that a correction left, over the greatest force.
-    pub fn learn(&mut self, left: Real) {
+    /// Learns from the unbalanced force that a correction left, over the greatest force. Returns
+    /// whether the tangent has just failed.
+    pub fn learn(&mut self, left: Real) -> bool {
+        let failed = !self.steady && left > ENOUGH * self.left;
         if self.steady && left <= self.near {
             self.steady = false;
-        } else if !self.steady && left > ENOUGH * self.left {
+        } else if failed {
             self.steady = true;
             self.near = CLOSER * left;
         }
         self.left = left;
+        failed
     }
 }

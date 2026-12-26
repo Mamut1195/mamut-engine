@@ -361,8 +361,10 @@ impl Element for ReinforcedShell {
         ctx: &ElementCtx<'_>,
         u_e: &[Real],
         committed: &[Real],
+        trial: &[Real],
     ) -> EResult<Option<DMat>> {
-        self.quad(ctx)?.steady_tangent(u_e, committed).map(Some)
+        let quad = self.quad(ctx)?;
+        quad.steady_tangent(u_e, committed, trial).map(Some)
     }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
         self.at_rest.mass(ctx, kind)

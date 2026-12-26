@@ -447,7 +447,8 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
             *iterations = iterations.saturating_add(1);
             let pattern = free_residual(self.system, &self.lateral, &evaluation.rate)?;
             if softening.as_ref().is_some_and(Softening::steady) {
-                self.system.steady_tangents(&u, &mut evaluation.tangents)?;
+                self.system
+                    .steady_tangents(&u, &evaluation.states, &mut evaluation.tangents)?;
             }
             let tangent = self.system.tangent(&evaluation)?;
             let linear = &mut self.system.linear;
@@ -534,9 +535,6 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
                 secants.moved(moved.chain([factor - start]).collect());
             }
             imposes = false;
-            if let Some(softening) = &mut softening {
-                softening.learn(magnitude(&residual) / scale);
-            }
             if magnitude(&residual) <= self.options.tolerance * scale {
                 (self.check)()?;
                 let accepted = self.system.linear.accepted_displacement().to_vec();
@@ -545,6 +543,11 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
                 self.system.accepted_states = evaluation.states;
                 self.load_factor = factor;
                 return Ok(());
+            }
+            let left = magnitude(&residual) / scale;
+            if softening.as_mut().is_some_and(|s| s.learn(left)) && !attempt.steady {
+                // The next attempt starts again with the steady stiffness.
+                break;
             }
         }
         Err(EngineError::new(

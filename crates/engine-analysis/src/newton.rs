@@ -306,16 +306,22 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         self.elements.iter().any(|e| e.element.softens())
     }
 
-    /// Changes the tangents of the elements that soften for their steady stiffness at `free`.
-    pub(crate) fn steady_tangents(&self, free: &[Real], tangents: &mut [DMat]) -> EResult<()> {
+    /// Changes the tangents of the elements that soften for their steady stiffness at `free`,
+    /// where they gave the histories `trial`.
+    pub(crate) fn steady_tangents(
+        &self,
+        free: &[Real],
+        trial: &[Vec<Real>],
+        tangents: &mut [DMat],
+    ) -> EResult<()> {
         let global = self.linear.constraints().expand(free)?;
         let parts = self.elements.iter().zip(&self.accepted_states);
-        for ((e, state), tangent) in parts.zip(tangents) {
+        for (((e, state), trial), tangent) in parts.zip(trial).zip(tangents) {
             if !e.element.softens() {
                 continue;
             }
             let u: Vec<_> = e.location.iter().map(|i| global[i.0 as usize]).collect();
-            if let Some(steady) = e.element.steady_tangent(&e.ctx(), &u, state)? {
+            if let Some(steady) = e.element.steady_tangent(&e.ctx(), &u, state, trial)? {
                 *tangent = steady;
             }
         }
@@ -502,7 +508,7 @@ impl StaticNewton {
             for iteration in 1..=options.max_iterations {
                 check()?;
                 if softening.as_ref().is_some_and(Softening::steady) {
-                    system.steady_tangents(&u, &mut evaluation.tangents)?;
+                    system.steady_tangents(&u, &evaluation.states, &mut evaluation.tangents)?;
                 }
                 let tangent = system.tangent(&evaluation)?;
                 let mut delta = system

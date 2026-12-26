@@ -41,6 +41,8 @@ pub const MAX_HALVINGS: u32 = 10;
 const PATIENCE: u32 = 5;
 /// Iterations up to which the next step doubles again.
 const EASY: usize = 4;
+/// The same where cracks open and close: their steps are never so short.
+const EASY_CRACKS: usize = 12;
 /// Changes of length of one correction.
 const MAX_CUTS: u32 = 4;
 /// Velocity below which a damper with an exponent under one is linear, m/s.
@@ -220,7 +222,7 @@ pub(super) trait Space<B: LinAlgBackend> {
 
     /// Changes the tangents of the elements that soften for their steady stiffness, if the
     /// coordinates allow it.
-    fn steady(&self, _u: &[Real], _tangents: &mut [DMat]) -> EResult<()> {
+    fn steady(&self, _u: &[Real], _forces: &mut Forces) -> EResult<()> {
         Ok(())
     }
 
@@ -315,8 +317,9 @@ impl<B: LinAlgBackend> Space<B> for Whole<'_, B> {
         })
     }
 
-    fn steady(&self, u: &[Real], tangents: &mut [DMat]) -> EResult<()> {
-        self.system.steady_tangents(u, tangents)
+    fn steady(&self, u: &[Real], forces: &mut Forces) -> EResult<()> {
+        self.system
+            .steady_tangents(u, &forces.states, &mut forces.tangents)
     }
 
     fn factorize(
@@ -695,6 +698,10 @@ impl<B: LinAlgBackend> Run<'_, B> {
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<(Option<EngineError>, u32)> {
         let (mut done, mut most) = (0.0, self.halvings);
+        let few = match self.space.system().softens() {
+            true => EASY_CRACKS,
+            false => EASY,
+        };
         let mut size = math::powi(0.5, self.halvings as i32);
         while done < 1.0 {
             // Powers of two add exactly, so the last part is exactly 1.
@@ -719,7 +726,7 @@ impl<B: LinAlgBackend> Run<'_, B> {
                     }
                     *state = after;
                     done = next;
-                    let easy = self.iterations - before <= EASY;
+                    let easy = self.iterations - before <= few;
                     if easy && self.halvings > 0 && done % (2.0 * size) == 0.0 {
                         size *= 2.0;
                         self.halvings -= 1;
@@ -770,6 +777,7 @@ impl<B: LinAlgBackend> Run<'_, B> {
             false => self.max_iterations,
         };
         let mut best = (0, Real::INFINITY);
+        let mut again = false;
         for iteration in 0..=most {
             if greatest(&left) <= self.tolerance * scale.max(self.scale) {
                 self.scale = self.scale.max(scale);
@@ -787,10 +795,19 @@ impl<B: LinAlgBackend> Run<'_, B> {
             }
             check()?;
             self.iterations += 1;
+            let failed = softening.as_mut().is_some_and(|s| s.learn(size));
+            if failed && !again {
+                again = true;
+                softening = Softening::of(self.space.system(), true);
+                secants = secants.map(|_| Secants::default());
+                best = (iteration, Real::INFINITY);
+                a = from.a.clone();
+                (now, evaluation, left, _) =
+                    self.motion_at(&ahead, &faster, &kept, &a, goal, h, check)?;
+            }
             if let Some(softening) = &mut softening {
-                softening.learn(size);
                 if softening.steady() {
-                    self.space.steady(&now.u, &mut evaluation.tangents)?;
+                    self.space.steady(&now.u, &mut evaluation)?;
                 }
             }
             let plain = self.solve(&now, evaluation, &left, h, check)?;
@@ -806,8 +823,16 @@ impl<B: LinAlgBackend> Run<'_, B> {
                 for ((a, first), c) in a.iter_mut().zip(&first).zip(&correction) {
                     *a = first + part * c / (beta * h * h);
                 }
-                (now, evaluation, left, scale) =
-                    self.motion_at(&ahead, &faster, &kept, &a, goal, h, check)?;
+                match self.motion_at(&ahead, &faster, &kept, &a, goal, h, check) {
+                    Ok(found) => (now, evaluation, left, scale) = found,
+                    // So far that an element has no answer.
+                    Err(error) if error.code == "ENG-E-0007" && cuts < MAX_CUTS => {
+                        part *= 0.5;
+                        cuts += 1;
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
                 let after = dot(&left, &correction);
                 // Overshoots: the unbalanced force now opposes the correction as much as it
                 // drove it.

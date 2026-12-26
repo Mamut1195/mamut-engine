@@ -232,12 +232,14 @@ pub trait Element: Send + Sync {
         false
     }
     /// Stiffness without the softening of the tangent, for corrections that must lower the
-    /// energy where the tangent does not lead anywhere. `None` for elements that never soften.
+    /// energy where the tangent does not lead anywhere. `trial` is the history that
+    /// [`Self::respond`] gave for these displacements. `None` for elements that never soften.
     fn steady_tangent(
         &self,
         _ctx: &ElementCtx<'_>,
         _u_e: &[Real],
         _committed: &[Real],
+        _trial: &[Real],
     ) -> EResult<Option<DMat>> {
         Ok(None)
     }

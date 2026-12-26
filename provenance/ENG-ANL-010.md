@@ -68,7 +68,7 @@ Pórtico de 10 pisos y 5 vanos: la curva termina en 0,155 m, al empezar a aplast
 
 Donde el hormigón se fisura la tangente es negativa y la corrección no baja la energía. Los elementos que se ablandan dan además su rigidez sin ablandamiento (ENG-MAT-005), con la que cada corrección la baja, pero que cerca del equilibrio solo reduce el error en una proporción fija. Por eso:
 
-1. Se empieza con la tangente. Si una corrección deja más de la mitad del desequilibrio, sigue la rigidez sin ablandamiento.
+1. Se empieza con la tangente. Si una corrección deja más de la mitad del desequilibrio, sigue la rigidez sin ablandamiento. En `pushover` y en la historia el paso vuelve antes al último equilibrio (sección 5.1).
 2. La tangente vuelve cuando el desequilibrio baja a la décima parte del que dejó al fallar. En un paso que ya empieza con la rigidez sin ablandamiento, cuando baja de 1e-3 de la mayor fuerza. No se mezclan iteraciones anteriores, salvo que haya rótulas: con fisuras distintas empeoran la corrección.
 3. Una fila de fisuras se abre una tras otra sin equilibrio intermedio, y dividir el paso no ayuda. El intento desde el último equilibrio puede usar ocho veces `max_iterations`, y también cada paso de `timeHistory`.
 
@@ -93,13 +93,28 @@ Edificio de 5 pisos, 255 barras con rótulas y cuatro muros, hasta 0,10 m en pas
 
 `pushover-wall`, con pasos de 1 a 0,02 mm: la versión anterior solo terminaba con el de 1 mm. Ahora terminan todos, la fuerza a 4 mm varía menos de 1e-5, y la reacción leída del último estado es la de la curva.
 
-El mismo muro de 3 × 6 con una masa de 150 t y un seno de 6 m/s² recorre los 400 instantes; antes terminaba en el 58. Ese movimiento lo lleva a su resistencia: pide unas 30 iteraciones por instante, y el cortante máximo cambia hasta un 3 % según el camino de las iteraciones.
-
 El muro empujado fuera de su plano hasta 0,35 m, con 600 kN y segundo orden, llega con 3 × 6, 4 × 12 y 6 × 24 elementos en los dos sentidos. El de 4 × 12 se detenía en 0,04 m. Donde antes ya llegaba, da los mismos números con casi las mismas iteraciones, de 57 a 58 en el de 6 × 24.
 
 Los modos internos de cada lámina se equilibran con el mismo criterio: 20 iteraciones con la tangente y las siguientes con la rigidez sin ablandamiento. Con `nonlinearStatic`, el muro de 6 × 12 llega a 700 kN, el 82 % de su resistencia, con `max_iterations` de 400; un escalón usa 108.
 
-Mientras se abre una fila de fisuras la fuerza depende del paso: en el muro de 3 × 6 con ciclos, a 6 mm salen 433 kN con pasos de 0,4 mm y 417 kN con 0,1 mm. Los máximos difieren menos de 1e-3.
+### 5.1. Un mismo desplazamiento y varios dibujos de fisuras
+
+Mientras se abre una fila de fisuras hay varios equilibrios con el mismo desplazamiento. En el muro de 3 × 6, a 6,4 mm, son 430,9 y 449,2 kN. Antes la tangente llevaba a uno u otro según dónde estuviera al fallar. Acortar el paso no ayudaba: con pasos de 0,8 a 0,025 mm salía a veces uno y a veces el otro, siempre con las mismas cinco cifras.
+
+Ahora, cuando la tangente falla por primera vez, el paso vuelve al último equilibrio y baja desde ahí con la rigidez sin ablandamiento. Ese camino depende solo del estado de partida, que sí converge al acortar el paso. Fuerza en kN:
+
+| Muro, mm | Paso 0,8 | 0,4 | 0,2 | 0,1 | 0,05 | 0,025 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 × 6, a 6,4, antes | 447,27 | 449,20 | 430,90 | 430,89 | 449,20 | 449,20 |
+| 3 × 6, a 6,4, ahora | 449,20 | 449,20 | 449,20 | 449,20 | 449,20 | 449,20 |
+| 3 × 6, a 8, antes | 486,45 | 511,67 | 486,46 | 486,46 | 511,67 | 511,67 |
+| 3 × 6, a 8, ahora | 511,67 | 511,67 | 511,67 | 511,67 | 511,67 | 511,67 |
+| 3 × 6, a 12, antes | 571,76 | 571,72 | 571,75 | 571,75 | 571,74 | 585,88 |
+| 3 × 6, a 12, ahora | 571,76 | 588,59 | 588,59 | 585,88 | 585,88 | 585,88 |
+
+Con 6 × 12 elementos y pasos de 0,8 a 0,1 mm la fuerza cambia un 1 % como mucho; antes, un 2 %. En ciclos de 12, −12 y 20 mm con 3 × 6 elementos, las curvas con pasos de 0,1 y 0,05 mm coinciden en 1e-3 en los puntos leídos. Con 0,4 mm hay puntos, mientras se abre la fila, que difieren un 5 %, y con 0,2 mm queda uno; la fuerza máxima cambia menos de 1e-3. Un paso largo aún puede saltarse una fisura: conviene repetir con la mitad del paso. Que haya varios equilibrios es propio del modelo, y no se sabe cuál seguiría un muro real.
+
+`nonlinearStatic` no vuelve atrás: con carga impuesta los dos caminos daban ya el mismo desplazamiento, con 10, 20, 80 y 160 escalones, y volver gasta iteraciones de `max_iterations`.
 
 ## 6. Límites
 
