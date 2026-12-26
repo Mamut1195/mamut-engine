@@ -140,6 +140,20 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         staged["columns"] = columns;
     }
     document["staged"] = staged;
+    let stages = list.iter().zip(&outcome.stages);
+    let mut lasting: Vec<_> = stages
+        .map(|(stage, state)| (format!("Stage {}", stage.id), state.long_term()))
+        .collect();
+    lasting.extend(combinations.iter().enumerate().map(|(i, c)| {
+        let share = outcome.combination_long_term(i);
+        (format!("Combination {}", c.id), share)
+    }));
+    for (name, share) in lasting {
+        let Some(share) = share else { continue };
+        push_warning(document, "API-W-LONG-TERM-BUCKLING", format!(
+            "{name}: if its axial forces stay, creep will make the structure buckle. With the stiffness left when creep ends it holds {share:.3} times them. The deflections are only those of the times asked for, and they go on growing: brace the structure, stiffen it, or load it less."
+        ));
+    }
     Ok(())
 }
 

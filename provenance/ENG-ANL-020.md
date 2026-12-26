@@ -50,11 +50,26 @@ Errores relativos medidos el 2026-12-25 con las pruebas de depuración, salvo do
 
 Con `second_order` ([ENG-ANL-019](ENG-ANL-019.md), apartado 8) el axil de cada instante actúa sobre la deformada que la fluencia aumenta. En una columna biarticulada con una curva inicial de media onda, `c₀`, y `β = P/P_cr`, la amplitud que se añade cumple `c(t) = β ∫ E₀J(t, s) d(c + c₀)`.
 
-- Si `β (1 + φ) < 1`, la flecha tiende a la del módulo final, `c₀ β(1 + φ)/(1 − β(1 + φ))`. Si es mayor, crece sin límite, aunque la rigidez de ese instante siga siendo estable. La superposición por pasos muestra ese crecimiento y no da un error por él.
+- Si `β (1 + φ) < 1`, la flecha tiende a la del módulo final, `c₀ β(1 + φ)/(1 − β(1 + φ))`. Si es mayor, crece sin límite, aunque la rigidez de ese instante siga siendo estable. La superposición por pasos muestra ese crecimiento, y el aviso del punto siguiente lo dice.
 - Con `ageing_coefficient` el intervalo es un solo paso, inestable cuando `β (1/m + χφ) > 1`: ahí sí se detiene, con la etapa y los dos tiempos.
+
+- **Carga crítica a largo plazo.** En cada etapa se factoriza `Σ r∞ K₀ + Kg`, con `r∞ = 1/(1/m(t') + φ(∞, t'))` y `t'` la edad que tiene cada pieza en esa etapa. `φ(∞, t')` es la suma de los términos con el crecimiento en 1, o el valor de la tabla en su mayor duración. Si la inercia tiene valores negativos, `StageState::long_term` da por bisección la parte de `Kg` que cabe, y la API avisa con `API-W-LONG-TERM-BUCKLING`. Es la fórmula de Euler con el módulo `E/(1 + φ)`.
+  - Es un aviso y no un error. Por debajo de la carga crítica instantánea hay equilibrio en todos los tiempos pedidos y las flechas son correctas, como en un `pushover` que se para; el pandeo instantáneo no tiene equilibrio, y ese sí es un error.
+  - Es exacto si la fluencia no depende de la edad de carga. Si depende, avisa pronto, porque lo que la flecha añade después fluye menos. Con el material de las pruebas, cargado a 28 días, una integración propia hasta 1e8 días da estas flechas entre la súbita:
+
+    | Carga entre la crítica a largo plazo | 0,9 | 1,05 | 1,2 | 1,5 | 2 |
+    | --- | --- | --- | --- | --- | --- |
+    | 1000 días | 2,8 | 4,0 | 6,5 | 37 | 7e6 |
+    | 1e8 días | 3,1 | 4,7 | 8,1 | 65 | 5e10 |
+
+  - Solo se miran las etapas desde la última que pone o quita piezas o apoyos: las anteriores no duran, y su flecha es la calculada. Una combinación con factores propios mira esas mismas etapas con sus factores, sin sus cargas súbitas.
+  - Si la fórmula da una fluencia infinita, como con edad cero y sin desplazamiento de la edad, no se compara.
 
 | Caso | Referencia | Error |
 | --- | --- | --- |
+| Carga crítica a largo plazo sin edad, con edad, con `ageing_coefficient` y con tabla | `P_cr/(1/m + φ)`: sin aviso al 99 %, y con aviso y su valor al 101 y al 130 % | 1e-3 |
+| Material sin edad, al 90 % de esa carga | Flecha del módulo final, diez veces la curva inicial | 2 % |
+| El mismo al 110 % | Entre 3000 y 10 000 días la flecha se multiplica por más de 20 | se cumple |
 | Columna con curva inicial, 30 % de su carga crítica, de 14 a 20 000 días | Integración propia de la amplitud, 2000 pasos | súbita 3e-5; al final, con la flecha más de cuatro veces mayor, 2,7 % con 20 pasos, 0,5 % con 80, 0,09 % con 320 |
 | Material sin edad, 40 % de la crítica y `φ` = 1 | Flecha del módulo final | 9e-4 |
 | El mismo al 60 %, sobre la carga a largo plazo | La flecha a 1000 días es más de tres veces la de 300 | se cumple |

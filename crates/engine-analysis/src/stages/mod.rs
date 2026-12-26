@@ -49,6 +49,8 @@
 //!   length, or to the ground, adds nothing.
 //! - Every step ends with a stable structure, or [`run`] says the stage and the time when it
 //!   buckles.
+//! - Creep can make a structure buckle later under forces that it holds now, without any time
+//!   when it has no equilibrium: [`StageState::long_term`] says what part it can hold for ever.
 //! - Results do not add up. A [`Combination`] with factors other than one follows the whole
 //!   construction again with its factors.
 //!

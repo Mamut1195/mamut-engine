@@ -56,6 +56,7 @@ impl Outcome<'_> {
             equilibrium: state.equilibrium.clone(),
             reactions: state.reactions.clone(),
             held: state.held.clone(),
+            long_term: None,
         };
         let mut earlier = None;
         if let Some(before) = index.checked_sub(1).and_then(|i| self.stages.get(i)) {

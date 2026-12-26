@@ -178,6 +178,21 @@ impl Creep {
         }
     }
 
+    /// Value after any time: the end of the terms, or the longest duration of the table.
+    fn last(&self, loaded: Real) -> Real {
+        match self {
+            Self::Terms(terms) => terms
+                .iter()
+                .map(|t| t.factor / (t.shift + math::powf(loaded, t.power)))
+                .sum(),
+            Self::Table { ages, values, .. } => {
+                let (a, b, share) = around(ages, loaded);
+                let end = |i: usize| values[i][values[i].len() - 1];
+                end(a) + share * (end(b) - end(a))
+            }
+        }
+    }
+
     fn at(&self, age: Real, loaded: Real) -> EResult<Real> {
         let duration = age - loaded;
         if duration <= 0.0 {
@@ -316,6 +331,13 @@ impl Ageing {
             return sudden(from);
         }
         Ok((sudden(from)? + sudden(to)?) / 2.0)
+    }
+
+    /// Strain, by the modulus of the model, of a unit stress applied suddenly at an age, once its
+    /// creep ends. Not finite if the formula has no end for that age.
+    pub(super) fn final_compliance(&self, loaded: Real) -> EResult<Real> {
+        let creep = self.creep.as_ref().map_or(0.0, |c| c.last(loaded));
+        Ok(1.0 / self.modulus_at(loaded)? + creep)
     }
 
     pub(super) fn shrinkage_at(&self, age: Real) -> EResult<Real> {

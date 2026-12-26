@@ -61,9 +61,20 @@ pub struct StageState {
     pub(super) equilibrium: EquilibriumReport,
     pub(super) reactions: Vec<Reaction>,
     pub(super) held: Vec<bool>,
+    pub(super) long_term: Option<Real>,
 }
 
 impl StageState {
+    /// Part of the axial forces that the structure can hold for ever, below one, if it cannot
+    /// hold them all: with second order, the critical load with the stiffness that is left when
+    /// the creep of a load of this moment ends, over the load. A combination counts the stages
+    /// up to its own, without its sudden loads.
+    ///
+    /// None before the last stage that changes the structure, which does not have to last.
+    pub fn long_term(&self) -> Option<Real> {
+        self.long_term
+    }
+
     /// Balance of all the loads and reactions.
     pub fn equilibrium(&self) -> &EquilibriumReport {
         &self.equilibrium
@@ -82,6 +93,14 @@ pub struct Outcome<'a> {
     /// In the order of the stages, each with the action of its own instant.
     pub stages: Vec<StageState>,
     pub(super) combined: Vec<StageState>,
+}
+
+impl Outcome<'_> {
+    /// [`StageState::long_term`] of a combination whose factors follow the construction again;
+    /// the others have that of the stages.
+    pub fn combination_long_term(&self, index: usize) -> Option<Real> {
+        self.combined.get(index)?.long_term
+    }
 }
 
 /// Structure that acts between two changes.
@@ -160,6 +179,7 @@ pub fn run<'a, B: LinAlgBackend>(
             let stage = &job.stages[index];
             let mut state = within(&stage.id, runner.snapshot(now))?;
             state.arrived = arrived;
+            state.long_term = within(&stage.id, runner.long_term(now, index))?;
             for (found, combination) in combined.iter_mut().zip(combinations) {
                 if combination.stage == index && (!job.second_order || combination.plain()) {
                     let result = runner.combined(now, &state, combination, stage.time);
@@ -185,13 +205,21 @@ pub fn run<'a, B: LinAlgBackend>(
         let last = alike.max().unwrap_or(0);
         let mut again = Runner::new(backend, job)?;
         again.scale = Some(Scale { factor, pulls });
+        let mut worst: Option<Real> = None;
         let result = again.follow_stages(last + 1, check, &mut |again, now, index, _| {
+            let share = within(&job.stages[index].id, again.long_term(now, index))?;
+            worst = match (worst, share) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             for (found, combination) in combined.iter_mut().zip(combinations) {
                 if combination.stage == index && same(combination) {
                     let time = job.stages[index].time;
                     let state = again.snapshot(now)?;
                     let result = again.combined(now, &state, combination, time);
-                    *found = Some(of(combination, result)?);
+                    let mut result = of(combination, result)?;
+                    result.long_term = worst;
+                    *found = Some(result);
                 }
             }
             Ok(())
@@ -960,7 +988,50 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             equilibrium,
             reactions,
             held,
+            long_term: None,
         })
+    }
+
+    /// [`StageState::long_term`] of the state of now.
+    fn long_term(&self, config: &mut Config<B>, index: usize) -> EResult<Option<Real>> {
+        let job = self.job;
+        let changes = |s: &Stage| {
+            !(s.add.is_empty()
+                && s.remove.is_empty()
+                && s.add_supports.is_empty()
+                && s.remove_supports.is_empty())
+        };
+        if !job.second_order || job.stages[index + 1..].iter().any(changes) {
+            return Ok(None);
+        }
+        let mut ratios = vec![1.0; job.parts.len()];
+        let mut creeps = false;
+        for (p, part) in job.parts.iter().enumerate() {
+            let (Some(_), Some((cast, _)), Some(ageing)) =
+                (&self.total.parts[p], self.cast[p], part.ageing)
+            else {
+                continue;
+            };
+            let age = job.stages[index].time - cast;
+            let end = job.ageing[ageing].final_compliance(age);
+            let end = end.map_err(|e| part.named(e))?;
+            // A formula without an end at this age says nothing of the long term.
+            if !end.is_finite() {
+                return Ok(None);
+            }
+            ratios[p] = 1.0 / end;
+            creeps |= job.ageing[ageing].creep.is_some();
+        }
+        if !creeps {
+            return Ok(None);
+        }
+        let known = Known {
+            job: &self.job,
+            constant: &self.constant,
+            ratios: &ratios,
+            settled: &[],
+        };
+        known.held_share(config, &self.total)
     }
 
     /// State of a combination: the stage, its prestress apart, and sudden loads.

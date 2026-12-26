@@ -524,9 +524,27 @@ impl Known<'_, '_> {
                 }
             }
         }
+        let (factor, negative) = self.factored(config, kg, 1.0)?;
+        config.bent = Some(Factored {
+            ratios,
+            kg: terms,
+            factor,
+            negative,
+        });
+        Ok(())
+    }
+
+    /// Factor of `Σ r K₀ + share · Kg` and in how many directions it is unstable.
+    fn factored<B: LinAlgBackend>(
+        &self,
+        config: &mut Config<B>,
+        kg: &[Geometric<'_>],
+        share: Real,
+    ) -> EResult<(Box<dyn SymFactorization>, usize)> {
         let mut sums = Vec::with_capacity(kg.len());
         for found in kg {
-            let mut sum = found.kg.clone();
+            let values = found.kg.values().iter().map(|v| share * v).collect();
+            let mut sum = DMat::new(found.kg.rows(), found.kg.cols(), values)?;
             if let Some(p) = found.part {
                 let k = &self.constant.fixed[p].stiffness;
                 let each = k.values().iter().zip(sum.values());
@@ -547,13 +565,30 @@ impl Known<'_, '_> {
                 "Stages: second order needs a solver that gives the inertia.",
             )
         })?;
-        config.bent = Some(Factored {
-            ratios,
-            kg: terms,
-            factor,
-            negative,
-        });
-        Ok(())
+        Ok((factor, negative))
+    }
+
+    /// Part of the axial forces of now that this stiffness can hold; none if it is all of them.
+    pub(super) fn held_share<B: LinAlgBackend>(
+        &self,
+        config: &mut Config<B>,
+        track: &Track,
+    ) -> EResult<Option<Real>> {
+        let kg = self.geometric(track)?;
+        let mut stands = |share| match self.factored(config, &kg, share) {
+            Ok((_, negative)) => Ok(negative == 0),
+            Err(e) if e.code == "ENG-E-0006" => Ok(false),
+            Err(e) => Err(e),
+        };
+        if stands(1.0)? {
+            return Ok(None);
+        }
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..14 {
+            let middle = (low + high) / 2.0;
+            *if stands(middle)? { &mut low } else { &mut high } = middle;
+        }
+        Ok(Some(low))
     }
 }
 

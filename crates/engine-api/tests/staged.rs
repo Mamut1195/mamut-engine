@@ -248,6 +248,67 @@ fn a_spring_with_length_pushes_sideways_in_space() {
     near(case.stories[0].bottom[2].abs(), down, 1e-6);
 }
 
+#[test]
+fn creep_that_will_buckle_a_column_warns_with_its_critical_load() {
+    // Euler for a cantilever, with E / (1 + 1.6), at both sides of it.
+    let (l, inertia) = (6.0, 4e-4);
+    let critical = 9.869_604_401_089_358 * 30e9 * inertia / (4.0 * l * l);
+    let run = |share: f64| {
+        let mut s = Structure::plane();
+        s.material("c", &[("E", 30e9)]);
+        s.section("col", &[("A", 0.09), ("I", inertia)]);
+        s.node(1, [0.0; 3]).node(2, [0.0, l, 0.0]);
+        s.member(1, [1, 2], "col", "c");
+        s.fixed(1);
+        s.node_load("p", 2, [50.0, -share * critical / 2.6, 0.0, 0.0, 0.0, 0.0]);
+        s.allow_experimental();
+        let options = StagedOptions {
+            member_parts: Some(8),
+            stages: vec![
+                ConstructionStage {
+                    id: "built".into(),
+                    add: vec![1],
+                    age: Some(28.0),
+                    loads: vec![acts("p")],
+                    ..Default::default()
+                },
+                ConstructionStage {
+                    id: "year".into(),
+                    time: 365.0,
+                    ..Default::default()
+                },
+            ],
+            materials: vec![AgeingMaterial {
+                id: "c".into(),
+                parts: vec![1],
+                creep: Some(CreepCoefficient::Terms(vec![CreepTerm {
+                    factor: 1.6,
+                    age_shift: 0.0,
+                    age_power: 0.0,
+                    delay: 200.0,
+                    power: 1.0,
+                    exponent: 1.0,
+                }])),
+                ..Default::default()
+            }],
+            second_order: true,
+            ..Default::default()
+        };
+        s.staged_construction(&options).unwrap()
+    };
+    let code = "API-W-LONG-TERM-BUCKLING";
+    assert!(!run(0.99).to_json().contains(code));
+    let results = run(1.25);
+    let warned: Vec<_> = results
+        .warnings()
+        .filter(|w| w.contains("creep will make"))
+        .collect();
+    assert_eq!(warned.len(), 2);
+    let cause = &warned[0];
+    assert!(cause.contains("Stage built"), "{cause}");
+    assert!(cause.contains("0.800 times"), "{cause}");
+}
+
 /// Strip of shells of 6 m by 0.6 m by 0.12 m held at one end, turned in plan, with a tendon in
 /// its middle, a load `push` along it at its end, and another one `down`.
 fn blade(tension: Option<f64>, push: f64, down: f64) -> Result<Results, AnalysisFault> {

@@ -439,6 +439,8 @@ warning y salida 1, y no cambian los resultados:
   caso, combinación o envolvente. No se comprueba en `nonlinearStatic`, `modal` ni
   `buckling.linear`.
 
+- `API-W-LONG-TERM-BUCKLING`: con `second_order` en `stagedConstruction`, los axiles de una etapa que
+  dura superan los críticos de la rigidez que deja la fluencia. El mensaje dice cuánto.
 - `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión
   sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor, y en las
   losas, `shear`.

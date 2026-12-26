@@ -271,6 +271,76 @@ fn creep_lowers_the_buckling_load() {
 }
 
 #[test]
+fn a_load_that_creep_will_not_hold_says_its_critical_one() {
+    // Euler with the modulus E / (1 + φ) of a load that stays, at both sides of the limit.
+    let (l, bow) = (8.0, 0.02);
+    let critical = PI * PI * EI / (l * l);
+    let aged = 1.0 + 5.0 / (0.1 + math::powf(28.0, 0.2));
+    let table = Ageing {
+        creep: Some(Creep::Table {
+            ages: vec![10.0, 46.0],
+            durations: vec![0.0, 100.0, 1e6],
+            values: vec![vec![0.0, 1.0, 3.0], vec![0.0, 0.5, 1.0]],
+        }),
+        ..ageless(None)
+    };
+    for (ageing, compliance) in [
+        (ageless(None), 2.0),
+        (ageless(Some(0.8)), 2.0),
+        (creep(None), aged),
+        (table, 3.0),
+    ] {
+        let f = bowed(l, bow, ageing);
+        for share in [0.99, 1.01, 1.3] {
+            let p = share * critical / compliance;
+            let found = f
+                .run_with(&waits(&f, p, 28.0, 40.0), 1, &[], |o| {
+                    o.stages[0].long_term()
+                })
+                .unwrap();
+            if share < 1.0 {
+                assert_eq!(found, None);
+            } else {
+                close(found.unwrap(), 1.0 / share, 1e-3);
+            }
+        }
+    }
+    // The deflection says the same: it stops under the limit and goes on over it.
+    let slow = bowed(l, bow, ageless(None));
+    let last = |share: f64, time: f64| {
+        let found = slow.run(&waits(&slow, share * critical / 2.0, 1.0, time), 100);
+        moved(&found[1], 9)[0]
+    };
+    let start = chords() * bow;
+    close(last(0.9, 1e7), start * (1.0 / 0.1 - 1.0), 2e-2);
+    assert!(last(0.9, 1e7) < 1.01 * last(0.9, 1e5));
+    assert!(last(1.1, 1e4) > 20.0 * last(1.1, 3e3));
+    // A stage that the structure outgrows does not have to last, and factors count.
+    let mut f = slow;
+    f.support("brace", 9, &[Dof::Ux]);
+    let brace = Stage {
+        id: "brace".into(),
+        time: 2.0,
+        add_supports: vec!["brace".into()],
+        loads: vec![load(0, 0.4 * critical, false)],
+        ..Stage::default()
+    };
+    let [first, end] = waits(&f, 0.2 * critical, 1.0, 9.0);
+    let read = |o: &Outcome<'_>| {
+        let stages = o.stages.iter().map(StageState::long_term);
+        (stages.collect::<Vec<_>>(), o.combination_long_term(0))
+    };
+    let mut heavy = [combination(4.0, 1.0, vec![])];
+    heavy[0].stage = 2;
+    let stages = [first, brace, end];
+    let (each, combined) = f.run_with(&stages, 1, &heavy, read).unwrap();
+    assert_eq!(each, [None; 3]);
+    // Before the brace the load was 1.6 times the one of the long term, for a while. The brace
+    // leaves two half waves: four times the load.
+    close(combined.unwrap(), 4.0 * 0.5 / (4.0 * 0.6), 3e-3);
+}
+
+#[test]
 fn a_frame_balances_in_its_displaced_position() {
     // Unequal columns, one with a hinge, loads out of the middle, and a prop that goes.
     let mut f = Frame::new(

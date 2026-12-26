@@ -106,6 +106,14 @@
       "messageKey": "errors.API-W-LARGE-DISPLACEMENT"
     },
     {
+      "id": "API-W-LONG-TERM-BUCKLING",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "Creep will make the structure buckle under forces that it holds now.",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-LONG-TERM-BUCKLING"
+    },
+    {
       "id": "API-W-MASS-PROJECTION",
       "exitCode": 1,
       "outcome": "warning",
