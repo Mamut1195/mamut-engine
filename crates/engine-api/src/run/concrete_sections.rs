@@ -88,10 +88,10 @@ pub(super) fn section(
     }
     let built = chosen.parts;
     if let (Some(Object(asked)), Some(section)) = (&input.strength, &built.strength) {
-        result["strength"] = strength(&input.id, asked, section, cancel)?;
+        result["strength"] = strength(input, asked, section, cancel)?;
     }
     if let (Some(Object(asked)), Some(section)) = (&input.service, &built.service) {
-        result["service"] = service(&input.id, asked, section, cancel)?;
+        result["service"] = service(input, asked, section, cancel)?;
     }
     if !input.webs.is_empty() {
         let webs = input.webs.iter().zip(&built.webs);
@@ -122,13 +122,19 @@ fn usage(id: &str, used: &Combined) -> Value {
         "longitudinal": used.longitudinal})
 }
 
-pub(super) fn point(p: &StrengthPoint) -> Value {
-    json!({"force": p.force, "factor": p.factor, "angle": p.angle,
-        "face_strain": p.face_strain, "bar_strain": p.bar_strain, "capped": p.capped})
+pub(super) fn point(input: &Input, section: &SectionStrength, p: &StrengthPoint) -> Value {
+    let mut record = json!({"force": p.force, "factor": p.factor, "angle": p.angle,
+        "face_strain": p.face_strain, "bar_strain": p.bar_strain, "capped": p.capped});
+    if input.has_slender_walls() {
+        if let Some(wall) = input.governing(&section.walls(p)) {
+            record["wall"] = wall;
+        }
+    }
+    record
 }
 
 fn strength(
-    id: &str,
+    input: &Input,
     asked: &StrengthInput,
     section: &SectionStrength,
     cancel: &CancelToken,
@@ -136,12 +142,12 @@ fn strength(
     let mut demands = Vec::with_capacity(asked.demands.len());
     for Object(demand) in &asked.demands {
         cancel.check()?;
-        let at = place(id, demand);
+        let at = place(&input.id, demand);
         let mut record = json!({"id": demand.id,
             "utilization": section.utilization(demand.force).map_err(&at)?});
         // A demand of zero has no direction in which to look for the strength.
         if let Some(p) = section.strength_along(demand.force).map_err(&at)? {
-            record["resisted"] = point(&p);
+            record["resisted"] = point(input, section, &p);
         }
         demands.push(record);
     }
@@ -149,7 +155,7 @@ fn strength(
     for Object(diagram) in &asked.diagrams {
         cancel.check()?;
         let curve = section.curve(diagram.angle, diagram.points)?;
-        let points: Vec<_> = curve.iter().map(point).collect();
+        let points: Vec<_> = curve.iter().map(|p| point(input, section, p)).collect();
         diagrams.push(json!({"angle": diagram.angle, "points": points}));
     }
     Ok(json!({"pure_compression": section.pure_compression(),
@@ -157,7 +163,7 @@ fn strength(
 }
 
 fn service(
-    id: &str,
+    input: &Input,
     asked: &ServiceInput,
     section: &Section,
     cancel: &CancelToken,
@@ -165,7 +171,7 @@ fn service(
     let mut demands = Vec::with_capacity(asked.demands.len());
     for Object(demand) in &asked.demands {
         cancel.check()?;
-        let at = place(id, demand);
+        let at = place(&input.id, demand);
         let state = section.service_state(demand.force).map_err(&at)?;
         let bars = state.bars.iter();
         let bars: Vec<_> = bars
@@ -176,6 +182,9 @@ fn service(
             "concrete_stress": state.concrete_stress, "bars": bars});
         if !state.profiles.is_empty() {
             record["profiles"] = json!(state.profiles);
+        }
+        if let Some(wall) = input.governing(&state.walls) {
+            record["wall"] = wall;
         }
         if let Some(stiffness) = state.stiffness(demand.force) {
             record["stiffness"] = json!(stiffness);

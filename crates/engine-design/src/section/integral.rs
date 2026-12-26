@@ -46,6 +46,8 @@ pub(super) struct Turned<'a> {
     /// Depth from the compressed face to the farthest bar or profile, m.
     pub bar_depth: Real,
     breaks: Vec<Real>,
+    /// Whether the walls of the profiles lose what buckles, as in strength.
+    pub buckled: bool,
 }
 
 /// Concrete added, or taken away where a region replaces it.
@@ -150,6 +152,7 @@ impl<'a> Turned<'a> {
             height: face - far,
             bar_depth: steel.map_or(face - farthest, |[_, d]| d.max(face - farthest)),
             breaks: Vec::new(),
+            buckled: true,
         }
     }
 
@@ -193,14 +196,14 @@ impl<'a> Turned<'a> {
         let [c, s] = self.direction;
         let mut forces = [sum[0], sum[1] * s + sum[2] * c, sum[2] * s - sum[1] * c];
         for part in self.joined {
-            let own = part.forces(self.strains(plane));
+            let own = part.forces(self.strains(plane), self.buckled);
             forces = [0, 1, 2].map(|i| forces[i] + own[i]);
         }
         forces
     }
 
     /// Strain at the origin, κy, and κz of a plane.
-    fn strains(&self, plane: Plane) -> [Real; 3] {
+    pub fn strains(&self, plane: Plane) -> [Real; 3] {
         let [c, s] = self.direction;
         let origin = plane.top + plane.slope * self.face;
         [origin, -plane.slope * s, plane.slope * c]

@@ -2997,7 +2997,42 @@ Example: [beam of two spans](../crates/engine-api/fixtures/input/valid/prestress
   outline is the filling, or a wall with steel at its ends. They resist N, My, and Mz together.
 - `connection` is for strength only. It is the resistance of the ductile connectors between the section and
   the nearest place without moment; `compositeBeams` gives it as `connection`.
-- Local buckling of the plates is not checked. For slender columns use `slenderness` in `concrete_design`.
+- For slender columns use `slenderness` in `concrete_design`.
+
+**Local buckling of the steel.** A thin wall of a profile buckles before it yields. Name in `local_buckling`
+those that can, with the curve of your code:
+
+```toml
+    [analysis.sections.profiles.local_buckling]
+      poisson = 0.3
+      [[analysis.sections.profiles.local_buckling.walls]]
+        id = "web"
+        kind = "flat"
+        from = [0.385, 0]            # middle line of the clear part, [y, z]
+        to = [0.015, 0]
+        thickness = 0.01
+        edges = ["simple", "simple"] # `free`, `simple`, or `clamped`, at each end
+        near_share = 0.4             # of what works, how much stays beside the most compressed end
+        curve = { kind = "winter", first = 1, second = 0.2 }   # illustrative values
+```
+
+- `against_concrete = true` is for a wall that touches concrete, which can only buckle away from it: those of
+  a filled tube, the flange under a slab, or those of a profile with concrete between its flanges. The
+  coefficient is then higher: 5.32 instead of 4 between simple supports, and 9.98 instead of 6.97 between
+  clamped ones.
+- `kind = "round"` is a round tube, with `center`, `radius`, and `thickness`. The critical stress is that of a
+  perfect tube: its curve must have what imperfections take away, which is much.
+- The engine finds the critical stress of every wall from its own stresses in each position of the neutral
+  axis, and takes away the strip that buckles. This counts in the strength with N, My, and Mz, with partial
+  `connection`, in `concreteSections` and in `concrete_design`.
+- `wall` in `resisted` is the one that loses most, with its stress, critical stress, and `share` that works.
+- Service counts the walls whole. `wall` of a demand, and `wall_stress` of a member, say which one is nearest
+  to its critical stress: with `share` under 1 it buckles with those forces, and the state is not valid.
+- The hinges of capacity design take the profile whole, because a stronger hinge loads its surroundings more.
+- A wall that you do not name does not buckle.
+
+Example: [filled tubes, a beam, and a profile with concrete between its flanges](../crates/engine-api/fixtures/input/valid/slender-steel-sections.json).
+Derivation: [ENG-SEC-015](../provenance/ENG-SEC-015.md).
 
 **Deflection and slip.** `compositeBeams` needs no structure. Its two parts are elastic and bend together
 while their joint slips:

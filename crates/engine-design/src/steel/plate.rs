@@ -11,7 +11,7 @@ use engine_core::{EResult, Real};
 use std::f64::consts::PI;
 
 /// Strips across the plate.
-const STRIPS: usize = 16;
+pub(super) const STRIPS: usize = 16;
 pub(super) const GAUSS: [(Real, Real); 5] = [
     (0.046_910_077_030_668, 0.118_463_442_528_094_54),
     (0.230_765_344_947_158_45, 0.239_314_335_249_683_24),
@@ -82,22 +82,8 @@ impl PlateField {
         stress: PlateStress,
         length: Option<Real>,
     ) -> EResult<Option<PlateBuckling>> {
-        let material = material.checked()?;
-        let b = positive(self.width, "plate width (m)")?;
-        positive(self.thickness, "plate thickness (m)")?;
-        for value in stress.edges.into_iter().chain([stress.shear]) {
-            finite(value, "plate stress (Pa)")?;
-        }
-        for edge in self.edges {
-            if let Edge::Elastic(stiffness) = edge {
-                if finite(stiffness, "edge stiffness")? < 0.0 {
-                    return Err(invalid("The stiffness of an edge cannot be negative."));
-                }
-            }
-        }
-        if self.edges == [Edge::Free; 2] {
-            return Err(invalid("At least one long edge of a plate has to be held."));
-        }
+        let material = self.checked(material, stress)?;
+        let b = self.width;
         let found = match length {
             Some(length) => {
                 let ratio = positive(length, "plate length (m)")? / b;
@@ -130,31 +116,63 @@ impl PlateField {
                     let count = if stress.shear == 0.0 { 1 } else { 2 };
                     self.solve(material, stress, &waves[..count], true)
                 };
-                // With a free edge the wave can grow without end; two hundred widths is enough.
-                let (longest, steps) = if self.edges.contains(&Edge::Free) {
-                    (200.0, 30)
-                } else {
-                    (5.0, 12)
-                };
-                least(eval, [0.2 * b, longest * b], steps)?
+                let (range, steps) = self.waves();
+                least(eval, range, steps)?
                     .into_iter()
                     .min_by(|a, b| a.0.total_cmp(&b.0))
             }
         };
-        let nu = material.poisson();
-        let slender = self.thickness / b;
-        let unit = PI * PI * material.e / (12.0 * (1.0 - nu * nu)) * slender * slender;
+        Ok(found.map(|found| self.record(material, stress, found)))
+    }
+
+    pub(super) fn checked(&self, material: Elasticity, stress: PlateStress) -> EResult<Elasticity> {
+        let material = material.checked()?;
+        positive(self.width, "plate width (m)")?;
+        positive(self.thickness, "plate thickness (m)")?;
+        for value in stress.edges.into_iter().chain([stress.shear]) {
+            finite(value, "plate stress (Pa)")?;
+        }
+        for edge in self.edges {
+            if let Edge::Elastic(stiffness) = edge {
+                if finite(stiffness, "edge stiffness")? < 0.0 {
+                    return Err(invalid("The stiffness of an edge cannot be negative."));
+                }
+            }
+        }
+        if self.edges == [Edge::Free; 2] {
+            return Err(invalid("At least one long edge of a plate has to be held."));
+        }
+        Ok(material)
+    }
+
+    /// Half-wavelengths where a long plate can buckle first, m, and steps between them.
+    pub(super) fn waves(&self) -> ([Real; 2], usize) {
+        // With a free edge the wave can grow without end; two hundred widths is enough.
+        let (longest, steps) = if self.edges.contains(&Edge::Free) {
+            (200.0, 30)
+        } else {
+            (5.0, 12)
+        };
+        ([0.2 * self.width, longest * self.width], steps)
+    }
+
+    pub(super) fn record(
+        &self,
+        material: Elasticity,
+        stress: PlateStress,
+        (factor, half_wavelength): (Real, Real),
+    ) -> PlateBuckling {
         let largest = stress.edges[0].max(stress.edges[1]);
         let reference = if largest > 0.0 {
             largest
         } else {
             stress.shear.abs()
         };
-        Ok(found.map(|(factor, half_wavelength)| PlateBuckling {
+        PlateBuckling {
             factor,
-            coefficient: factor * reference / unit,
+            coefficient: factor * reference / material.plate_stress(self.thickness / self.width),
             half_wavelength,
-        }))
+        }
     }
 
     /// Lowest factor with some waves along the plate, as their numbers in rad/m: harmonics of

@@ -47,7 +47,7 @@ struct Factors {
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum CurveInput {
+pub(crate) enum CurveInput {
     Perry {
         imperfection: f64,
         plateau: f64,
@@ -178,7 +178,7 @@ impl Factors {
 }
 
 impl CurveInput {
-    fn build(&self) -> Curve {
+    pub fn build(&self) -> Curve {
         match self {
             Self::Perry {
                 imperfection,

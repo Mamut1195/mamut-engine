@@ -389,7 +389,7 @@ fn compare_with(
         let force = &record["force"];
         let force = [0, 1, 2].map(|i| force[i].as_f64().unwrap_or(0.0));
         if let Some(p) = strength.strength_along(force)? {
-            record["resisted"] = point(&p);
+            record["resisted"] = point(asked.section, strength, &p);
         }
     }
     bending.write(result, "strength");
@@ -401,7 +401,7 @@ fn compare_with(
             json!({"shear": [unresisted[0], unresisted[1]], "torsion": unresisted[2]});
     }
     let (mut concrete, mut steel, mut cracks) = <(Worst, Worst, Worst)>::default();
-    let mut prestressed = Worst::default();
+    let (mut prestressed, mut walls) = <(Worst, Worst)>::default();
     if let Some(Object(limits)) = &asked.section.service {
         for f in &demands.service {
             let own = own(f).map_err(at(f))?;
@@ -422,6 +422,15 @@ fn compare_with(
                     .iter()
                     .fold(0.0, |m: f64, s| m.max(*s));
                 concrete.add(most, || record("stress", most));
+                if let Some(wall) = asked.section.governing(&state.walls) {
+                    walls.add(wall["slenderness"].as_f64().unwrap_or(0.0), || {
+                        let mut place = place(f);
+                        place["force"] = json!(force);
+                        place["wall"] = wall;
+                        crossed(&mut place, f);
+                        place
+                    });
+                }
                 // The tendons are the last bars.
                 let (bars, tendons) = state.bars.split_at(state.bars.len() - f.tendons.len());
                 let most = bars.iter().fold(0.0, |m: f64, b| m.max(b[1]));
@@ -440,6 +449,7 @@ fn compare_with(
     concrete.write(result, "concrete_stress");
     steel.write(result, "steel_stress");
     prestressed.write(result, "tendon_stress");
+    walls.write(result, "wall_stress");
     cracks.write(result, "crack_width");
     if let Some(options) = &chosen.record {
         result["chosen"] = options.clone();

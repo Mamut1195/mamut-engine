@@ -322,6 +322,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/staged-second-order.json"),
     ),
     (
+        "slender-steel-sections",
+        include_str!("../../fixtures/input/valid/slender-steel-sections.json"),
+    ),
+    (
         "composite-sections",
         include_str!("../../fixtures/input/valid/composite-sections.json"),
     ),

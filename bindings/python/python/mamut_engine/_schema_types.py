@@ -6137,6 +6137,39 @@ class InputSection_profile(InputSection_profileRequired, total=False):
     id: str
     initial: list[float]  # [1, 1/m, 1/m]
     connection: float  # N
+    local_buckling: InputProfile_buckling
+
+class InputProfile_buckling(TypedDict):
+    """Walls of a profile that can buckle by themselves. In strength, what buckles of each one does
+    not work; service counts them whole and says how near they are; hinges leave them out. The
+    modulus is that of the start of the curve of the steel."""
+    poisson: float
+    walls: list[InputSlender_wall]
+
+InputSlender_wall_0Required = TypedDict("InputSlender_wall_0Required", {
+    "kind": "Literal['flat']",
+    "id": "str",
+    "from": "list[float]",  # m
+    "to": "list[float]",  # m
+    "thickness": "float",  # m
+    "edges": "list[Literal['free', 'simple', 'clamped']]",
+    "curve": "InputSteel_curve",
+})
+
+class InputSlender_wall_0(InputSlender_wall_0Required, total=False):
+    near_share: float
+    against_concrete: bool
+
+class InputSlender_wall_1Required(TypedDict):
+    kind: Literal['round']
+    id: str
+    radius: float  # m
+    thickness: float  # m
+    curve: InputSteel_curve
+
+class InputSlender_wall_1(InputSlender_wall_1Required, total=False):
+    center: list[float]  # m
+    against_concrete: bool
 
 class InputSection_additionRequired(TypedDict):
     concrete: str
@@ -6324,6 +6357,8 @@ InputCable_control: TypeAlias = InputCable_control_load | InputCable_control_dis
 InputSteel_shape: TypeAlias = InputSteel_shape_0 | InputSteel_shape_1 | InputSteel_shape_2 | InputSteel_shape_3 | InputSteel_shape_4 | InputSteel_shape_5 | InputSteel_shape_6 | InputSteel_shape_7
 
 InputSteel_curve: TypeAlias = InputSteel_curve_0 | InputSteel_curve_1 | InputSteel_curve_2 | InputSteel_curve_3
+
+InputSlender_wall: TypeAlias = InputSlender_wall_0 | InputSlender_wall_1
 
 class ResultNodeIdentity(TypedDict):
     id: ResultId
@@ -7167,14 +7202,30 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     stopped: str | None
     ritz_residual: float
 
-class ResultStrength_point(TypedDict):
-    """Point of the strength surface; force has the factor."""
+class ResultStrength_pointRequired(TypedDict):
     force: list[float]
     factor: float
     angle: float
     face_strain: float
     bar_strain: float
     capped: bool
+
+class ResultStrength_point(ResultStrength_pointRequired, total=False):
+    """Point of the strength surface; force has the factor. wall is that of the profiles that loses
+    most by local buckling."""
+    wall: ResultBuckled_wall
+
+class ResultBuckled_wall(TypedDict):
+    """Wall of local_buckling: position of its profile, largest compression and its critical value,
+    Pa, buckling coefficient, root of the first over the second, and what works from its curve. In
+    service the wall counts whole: a share under 1 says that it buckles before."""
+    profile: int
+    id: str
+    stress: float
+    critical: float
+    coefficient: float
+    slenderness: float
+    share: float
 
 class ResultStrength_demandRequired(TypedDict):
     id: str
@@ -7222,6 +7273,7 @@ class ResultService_demand(ResultService_demandRequired, total=False):
     crack_width: ResultCrack_width
     cracks: ResultCrack_spacing
     mean: ResultMean_strains
+    wall: ResultBuckled_wall
 
 class ResultSection_service(TypedDict):
     demands: list[ResultService_demand]
@@ -7311,6 +7363,18 @@ class ResultMember_shear(ResultMember_shearRequired, total=False):
     tension that shear and torsion add to the bars, N."""
     side: Literal['maximum', 'minimum']
 
+ResultMember_wallRequired = TypedDict("ResultMember_wallRequired", {
+    "from": "str",
+    "position": "float",
+    "force": "list[float]",
+    "wall": "ResultBuckled_wall",
+})
+
+class ResultMember_wall(ResultMember_wallRequired, total=False):
+    """Service force that takes a wall of a profile nearest to its local buckling."""
+    side: Literal['maximum', 'minimum']
+    tendons: list[ResultMember_tendon]
+
 ResultMember_stressRequired = TypedDict("ResultMember_stressRequired", {
     "from": "str",
     "position": "float",
@@ -7356,6 +7420,7 @@ class ResultConcrete_member(ResultConcrete_memberRequired, total=False):
     concrete_stress: ResultMember_stress
     steel_stress: ResultMember_stress
     tendon_stress: ResultMember_stress
+    wall_stress: ResultMember_wall
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
@@ -7477,6 +7542,7 @@ class ResultConcrete_wall(ResultConcrete_wallRequired, total=False):
     unresisted: ResultMember_unresisted
     concrete_stress: ResultMember_stress
     steel_stress: ResultMember_stress
+    wall_stress: ResultMember_wall
     crack_width: ResultMember_crack
     chosen: ResultChosen_options
     gross_compression: ResultMember_stress
@@ -7502,6 +7568,7 @@ class ResultConcrete_strap(ResultConcrete_strapRequired, total=False):
     unresisted: ResultMember_unresisted
     concrete_stress: ResultMember_stress
     steel_stress: ResultMember_stress
+    wall_stress: ResultMember_wall
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
@@ -7524,6 +7591,7 @@ class ResultConcrete_strip(ResultConcrete_stripRequired, total=False):
     concrete_stress: ResultMember_stress
     steel_stress: ResultMember_stress
     tendon_stress: ResultMember_stress
+    wall_stress: ResultMember_wall
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
@@ -9837,6 +9905,7 @@ class ResultPile_concrete(ResultPile_concreteRequired, total=False):
     unresisted: ResultMember_unresisted
     concrete_stress: ResultMember_stress
     steel_stress: ResultMember_stress
+    wall_stress: ResultMember_wall
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options

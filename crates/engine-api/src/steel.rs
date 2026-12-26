@@ -17,7 +17,7 @@ use engine_design::steel::{
 use serde::Deserialize;
 
 pub(crate) use profiles::ProfileInput;
-pub(crate) use rules::RulesInput;
+pub(crate) use rules::{CurveInput, RulesInput};
 
 /// Position x/L below which two places are the same.
 const NEAR: f64 = 1e-9;

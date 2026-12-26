@@ -6,7 +6,8 @@
 //!   center, torsion, warping, and monosymmetry.
 //! - [`column_buckling`] and [`LateralBuckling`] are the closed forms of buckling of a bar;
 //!   [`ThinBar`] solves it for any diagram and supports.
-//! - [`PlateField`] gives the critical stress of a wall, and [`strip_buckling`] that of the
+//! - [`PlateField`] gives the critical stress of a wall, also of one that concrete holds on one
+//!   side, and [`strip_buckling`] that of the
 //!   whole profile.
 //! - [`PlasticSection`] is the plastic strength under the six forces.
 //! - [`ColumnEnds`] gives the effective length of a column in a frame.
@@ -34,6 +35,7 @@
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 
+mod against;
 mod bar;
 mod column;
 mod compare;
@@ -54,11 +56,13 @@ mod rules;
 mod strength;
 mod strips;
 
+pub(crate) use against::{excess, RINGS};
 pub use bar::{BarBuckling, Diagrams, Hold, Support, ThinBar};
 pub use column::{column_buckling, ColumnBuckling, Lengths};
 pub use compare::{Check, Demand, Finding};
 pub use critical::{Critical, LateralFactors};
 pub use design::{Bar, SectionStrength, Strengths, WallState};
+pub(crate) use effective::idle;
 pub use effective::{effective_section, EffectiveSection, EffectiveWidth};
 pub use end_restraint::{beam_end_stiffness, ColumnEnds, FarEnd};
 pub use lateral::LateralBuckling;

@@ -104,12 +104,45 @@ const SECTION_BARS: &[Field] = &[
     may("options", Tables(BAR_OPTION)),
 ];
 
+const STEEL_CURVE: &[Field] = &[
+    need("kind", Text),
+    may("imperfection", Number),
+    may("plateau", Number),
+    may("weight", Number),
+    may("base", Number),
+    may("limit", Number),
+    may("elastic", Number),
+    may("first", Number),
+    may("second", Number),
+    may("points", Pairs),
+];
+
+const SLENDER_WALL: &[Field] = &[
+    need("kind", Text),
+    need("id", Text),
+    may("from", Numbers),
+    may("to", Numbers),
+    need("thickness", Number),
+    may("edges", Texts),
+    may("near_share", Number),
+    may("against_concrete", Flag),
+    need("curve", Table(STEEL_CURVE)),
+    may("center", Numbers),
+    may("radius", Number),
+];
+
+const PROFILE_BUCKLING: &[Field] = &[
+    need("poisson", Number),
+    need("walls", Tables(SLENDER_WALL)),
+];
+
 const SECTION_PROFILE: &[Field] = &[
     may("id", Text),
     need("steel", Text),
     need("shape", Table(SECTION_OUTLINE)),
     may("initial", Numbers),
     may("connection", Number),
+    may("local_buckling", Table(PROFILE_BUCKLING)),
 ];
 
 const SECTION_ADDITION: &[Field] = &[
@@ -2276,19 +2309,6 @@ const STEEL_FACTORS: &[Field] = &[
     need("yield_stress", Number),
     need("stiffness", Number),
     need("strength", Number),
-];
-
-const STEEL_CURVE: &[Field] = &[
-    need("kind", Text),
-    may("imperfection", Number),
-    may("plateau", Number),
-    may("weight", Number),
-    may("base", Number),
-    may("limit", Number),
-    may("elastic", Number),
-    may("first", Number),
-    may("second", Number),
-    may("points", Pairs),
 ];
 
 const STEEL_RULES_COMPRESSION_WALLS: &[Field] = &[

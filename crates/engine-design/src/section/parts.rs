@@ -1,5 +1,6 @@
 //! What a section is made of: concrete zones and bars, each with its material.
 use super::joined::{strain, Joined};
+use super::local::{Local, SlenderWalls, WallCheck};
 use super::material::{Concrete, Steel};
 use super::shape::{Bar, Shape};
 use crate::{finite, invalid, positive};
@@ -154,6 +155,30 @@ impl Section {
             last.ok_or_else(|| invalid("A connection needs a profile or an addition before it."))?;
         last.connection = Some(force);
         Ok(self)
+    }
+
+    /// Lets walls of the last profile buckle: in strength, what buckles of each one does not
+    /// work. The modulus of the steel is the start of its curve.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range, a wall that is not of the
+    /// profile, or without a profile.
+    pub fn with_slender_walls(mut self, walls: &SlenderWalls) -> EResult<Self> {
+        let last = self.joined.last_mut().filter(|part| part.steel);
+        let last = last.ok_or_else(|| invalid("Walls that buckle need a profile before them."))?;
+        last.local = Some(Local::new(walls, last.shape(), last.curve())?);
+        Ok(self)
+    }
+
+    /// Walls of all the profiles that are compressed with some strains of the section.
+    pub(super) fn walls(&self, strains: [Real; 3], buckled: bool) -> Vec<WallCheck> {
+        let profiles = self.joined.iter().filter(|part| part.steel).enumerate();
+        let each = profiles.flat_map(|(i, part)| {
+            let mut walls = part.walls(strains, buckled);
+            walls.iter_mut().for_each(|wall| wall.place[0] = i);
+            walls
+        });
+        each.collect()
     }
 
     fn with_joined(mut self, part: Joined) -> EResult<Self> {

@@ -21,7 +21,7 @@ pub struct Plate {
 }
 
 impl Plate {
-    pub(super) fn length(&self) -> Real {
+    pub(crate) fn length(&self) -> Real {
         distance(self.from, self.to)
     }
 
@@ -31,7 +31,16 @@ impl Plate {
         minus(self.to, self.from).map(|v| v / length)
     }
 
-    pub(super) fn corners(&self) -> Vec<Point> {
+    /// Stretch between two shares of the way from one end to the other.
+    pub(crate) fn part(&self, from: Real, to: Real) -> Self {
+        Self {
+            from: between(self.from, self.to, from),
+            to: between(self.from, self.to, to),
+            ..*self
+        }
+    }
+
+    pub(crate) fn corners(&self) -> Vec<Point> {
         let [y, z] = self.direction().map(|v| v * self.thickness / 2.0);
         let side = |p: Point, sign: Real| [p[0] - sign * z, p[1] + sign * y];
         vec![

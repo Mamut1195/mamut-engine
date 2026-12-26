@@ -3,12 +3,15 @@
 use super::{invalid, material, within, Choice, Input, Options, Outline};
 use crate::extensions::{nonempty, optional};
 use crate::input::Object;
+use crate::steel::CurveInput;
 use engine_core::{EResult, EngineError};
 use engine_design::composite::{Added, Construction, Interval, Piece, Stage, StageState};
-use engine_design::section::{Bar, Shape, Steel};
+use engine_design::section::{Bar, Shape, SlenderWall, SlenderWalls, Steel, WallCheck, WallForm};
+use engine_design::steel::{Edge, Plate};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 /// Name of the outline in the stages.
 const OUTLINE: &str = "section";
@@ -25,6 +28,133 @@ pub(super) struct Profile {
     pub initial: Option<[f64; 3]>,
     #[serde(default, deserialize_with = "optional")]
     pub connection: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub local_buckling: Option<Object<LocalInput>>,
+}
+
+/// Walls of a profile that can buckle by themselves.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LocalInput {
+    poisson: f64,
+    walls: Vec<Object<WallInput>>,
+    /// The same ones ready, from the first time that a section asks for them.
+    #[serde(skip)]
+    ready: OnceLock<EResult<SlenderWalls>>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum WallInput {
+    Flat {
+        #[serde(deserialize_with = "nonempty")]
+        id: String,
+        from: [f64; 2],
+        to: [f64; 2],
+        thickness: f64,
+        edges: [EdgeInput; 2],
+        #[serde(default, deserialize_with = "optional")]
+        near_share: Option<f64>,
+        #[serde(default)]
+        against_concrete: bool,
+        curve: Object<CurveInput>,
+    },
+    Round {
+        #[serde(deserialize_with = "nonempty")]
+        id: String,
+        #[serde(default)]
+        center: [f64; 2],
+        radius: f64,
+        thickness: f64,
+        #[serde(default)]
+        against_concrete: bool,
+        curve: Object<CurveInput>,
+    },
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum EdgeInput {
+    Free,
+    Simple,
+    Clamped,
+}
+
+impl WallInput {
+    fn id(&self) -> &String {
+        match self {
+            Self::Flat { id, .. } | Self::Round { id, .. } => id,
+        }
+    }
+
+    fn build(&self) -> EResult<SlenderWall> {
+        Ok(match self {
+            Self::Flat {
+                from,
+                to,
+                thickness,
+                edges,
+                near_share,
+                against_concrete,
+                curve,
+                ..
+            } => {
+                if !edges.contains(&EdgeInput::Free) && near_share.is_none() {
+                    return Err(invalid("With both edges held it needs `near_share`."));
+                }
+                SlenderWall {
+                    form: WallForm::Flat {
+                        plate: Plate {
+                            from: *from,
+                            to: *to,
+                            thickness: *thickness,
+                        },
+                        edges: edges.map(|edge| match edge {
+                            EdgeInput::Free => Edge::Free,
+                            EdgeInput::Simple => Edge::Simple,
+                            EdgeInput::Clamped => Edge::Clamped,
+                        }),
+                        near_share: near_share.unwrap_or(1.0),
+                    },
+                    against: *against_concrete,
+                    curve: curve.0.build(),
+                }
+            }
+            Self::Round {
+                center,
+                radius,
+                thickness,
+                against_concrete,
+                curve,
+                ..
+            } => SlenderWall {
+                form: WallForm::Round {
+                    center: *center,
+                    radius: *radius,
+                    thickness: *thickness,
+                },
+                against: *against_concrete,
+                curve: curve.0.build(),
+            },
+        })
+    }
+}
+
+impl LocalInput {
+    pub fn build(&self) -> EResult<&SlenderWalls> {
+        let ready = self.ready.get_or_init(|| self.find());
+        ready.as_ref().map_err(Clone::clone)
+    }
+
+    fn find(&self) -> EResult<SlenderWalls> {
+        super::unique("wall", self.walls.iter().map(|w| w.0.id()))?;
+        let wall = |w: &Object<WallInput>| {
+            let place = within(format!("wall {}", w.0.id()));
+            w.0.build().map_err(place)
+        };
+        let walls = self.walls.iter().map(wall).collect::<EResult<_>>()?;
+        SlenderWalls::new(walls, self.poisson)
+    }
 }
 
 /// Concrete beside the outline that started to work at another time.
@@ -119,6 +249,27 @@ pub(super) fn stretched(
 }
 
 impl Input {
+    /// Whether some wall of its profiles can buckle.
+    pub fn has_slender_walls(&self) -> bool {
+        self.profiles.iter().any(|p| p.0.local_buckling.is_some())
+    }
+
+    /// The wall that loses most, or, if none does, the nearest to its critical stress.
+    pub fn governing(&self, walls: &[WallCheck]) -> Option<Value> {
+        let order = |a: &&WallCheck, b: &&WallCheck| {
+            let share = a.share.total_cmp(&b.share);
+            share.then(b.slenderness.total_cmp(&a.slenderness))
+        };
+        let wall = walls.iter().min_by(order)?;
+        let [profile, at] = wall.place;
+        let local = self.profiles.get(profile)?.0.local_buckling.as_ref()?;
+        Some(
+            json!({"profile": profile, "id": local.0.walls.get(at)?.0.id(),
+            "stress": wall.stress, "critical": wall.critical, "coefficient": wall.coefficient,
+            "slenderness": wall.slenderness, "share": wall.share}),
+        )
+    }
+
     /// Whether it has more than an outline and its bars.
     pub fn is_composite(&self) -> bool {
         !self.profiles.is_empty() || !self.additions.is_empty()

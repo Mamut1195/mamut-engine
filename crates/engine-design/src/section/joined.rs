@@ -5,6 +5,7 @@
 //! the part keeps the curvature and a uniform strain keeps its axial force at that limit.
 use super::integral::{Forces, Turned};
 use super::limits::{Plane, StrainLimits};
+use super::local::{Local, Lost, WallCheck};
 use super::material::{Concrete, Curve, Steel};
 use super::parts::Section;
 use super::root::{narrow, Sample};
@@ -27,6 +28,8 @@ pub(super) struct Joined {
     pub connection: Option<Real>,
     /// Zone of the outline whose concrete it takes the place of.
     pub within: Option<usize>,
+    /// Walls of a profile that can buckle.
+    pub local: Option<Local>,
 }
 
 /// Strain of a plane at a point.
@@ -59,6 +62,7 @@ impl Joined {
             initial,
             connection: None,
             within: None,
+            local: None,
         }
     }
 
@@ -75,6 +79,9 @@ impl Joined {
     pub fn shift(&mut self, by: [Real; 2]) {
         self.alone.zones[0].0.shift(by);
         self.initial[0] = strain(self.initial, [-by[0], -by[1]]);
+        if let Some(local) = &mut self.local {
+            local.shift(by);
+        }
     }
 
     /// Stress at a strain of the part, tension positive.
@@ -100,27 +107,64 @@ impl Joined {
         })
     }
 
-    fn whole(&self, own: [Real; 3]) -> Forces {
+    /// Forces for its own strains; with `buckled`, without what its walls lose.
+    fn whole(&self, own: [Real; 3], buckled: bool) -> Forces {
         let pushed = self.alone.forces_at(own);
         if !self.steel {
             return pushed;
         }
-        let pulled = self.alone.forces_at(own.map(|v| -v));
-        [0, 1, 2].map(|i| pushed[i] - pulled[i])
+        let steel = |part: &Section| {
+            let pulled = part.forces_at(own.map(|v| -v));
+            move |pushed: Forces| [0, 1, 2].map(|i| pushed[i] - pulled[i])
+        };
+        let mut force = steel(&self.alone)(pushed);
+        let checks = self.local.iter().filter(|_| buckled);
+        for (_, lost) in checks.flat_map(|local| local.checks(own, self.curve())) {
+            let less = match lost {
+                Lost::Nothing => continue,
+                Lost::Compression(share) => pushed.map(|f| share * f),
+                Lost::Strip(plate) => {
+                    // A strip without area takes nothing away.
+                    let Ok(shape) = Shape::polygon(plate.corners()) else {
+                        continue;
+                    };
+                    let strip = Section::new(shape, self.curve().clone());
+                    steel(&strip)(strip.forces_at(own))
+                }
+            };
+            force = [0, 1, 2].map(|i| force[i] - less[i]);
+        }
+        force
     }
 
-    pub fn forces(&self, plane: [Real; 3]) -> Forces {
+    pub fn forces(&self, plane: [Real; 3], buckled: bool) -> Forces {
+        self.balanced(plane, buckled).1
+    }
+
+    /// Its walls in compression for a plane of the section, as in [`Self::forces`].
+    pub fn walls(&self, plane: [Real; 3], buckled: bool) -> Vec<WallCheck> {
+        let Some(local) = &self.local else {
+            return Vec::new();
+        };
+        let mut own = plus(plane, self.initial);
+        own[0] += self.balanced(plane, buckled).0;
+        let checks = local.checks(own, self.curve());
+        checks.into_iter().map(|(check, _)| check).collect()
+    }
+
+    /// Slip of its connection, as a uniform strain, and its forces.
+    fn balanced(&self, plane: [Real; 3], buckled: bool) -> (Real, Forces) {
         let own = plus(plane, self.initial);
-        let force = self.whole(own);
+        let force = self.whole(own, buckled);
         let Some(limit) = self.connection else {
-            return force;
+            return (0.0, force);
         };
         if force[0].abs() <= limit {
-            return force;
+            return (0.0, force);
         }
         let limit = if force[0] < 0.0 { -limit } else { limit };
         let slipped = |slip: Real| {
-            let value = self.whole([own[0] + slip, own[1], own[2]]);
+            let value = self.whole([own[0] + slip, own[1], own[2]], buckled);
             Sample {
                 x: slip,
                 f: value[0] - limit,
@@ -139,15 +183,17 @@ impl Joined {
             if (next.f > 0.0) != (first.f > 0.0) {
                 let [a, b] = narrow(last, next, 1e-13 * limit.abs(), slipped);
                 if a.f == b.f {
-                    return a.value;
+                    return (a.x, a.value);
                 }
                 let share = a.f / (a.f - b.f);
-                return [0, 1, 2].map(|i| a.value[i] + share * (b.value[i] - a.value[i]));
+                let mix = |p: Real, q: Real| p + share * (q - p);
+                let force = [0, 1, 2].map(|i| mix(a.value[i], b.value[i]));
+                return (mix(a.x, b.x), force);
             }
             last = next;
             step *= 2.0;
         }
-        last.value
+        (last.x, last.value)
     }
 
     /// Derivatives of the forces, without slip.

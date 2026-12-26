@@ -666,7 +666,8 @@ impl Input {
     /// resists make a convex body.
     pub fn is_convex(&self) -> bool {
         let factors = self.strength.as_ref().map_or(&[][..], |s| &s.0.factors);
-        factors.windows(2).all(|pair| pair[0].1 == pair[1].1)
+        // What a wall loses when it buckles depends on the strains.
+        !self.has_slender_walls() && factors.windows(2).all(|pair| pair[0].1 == pair[1].1)
     }
 
     /// How many options each group of bars has; one that is fixed has one.
@@ -1135,6 +1136,11 @@ impl Options {
                 let plane = own(first + i).and_then(|(plane, _)| plane).or(p.initial);
                 let (outline, steel) = (p.shape.0.build()?, steel(&p.steel)?);
                 section = section.with_profile(outline, &steel, plane.unwrap_or_default())?;
+                // A hinge loads other parts: it takes the profile whole, which is its most.
+                let local = p.local_buckling.as_ref().filter(|_| using != Use::Hinge);
+                if let Some(Object(local)) = local {
+                    section = section.with_slender_walls(local.build()?)?;
+                }
                 if let Some(force) = slips(p.connection) {
                     section = section.with_connection(force)?;
                 }

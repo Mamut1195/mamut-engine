@@ -204,20 +204,31 @@ fn loss(
         width.outstand
     };
     let share = curve.reduction(math::sqrt(largest / critical))?;
-    // Compressed part, from its first end.
+    Ok(idle(flat.held, ends, b, share, width.near_share))
+}
+
+/// Stretch of a wall of width `b` that does not work when only a `share` of its compressed
+/// part does, from its first end. `ends` are the compressions there, one of them positive.
+pub(crate) fn idle(
+    held: [bool; 2],
+    ends: [Real; 2],
+    b: Real,
+    share: Real,
+    near_share: Real,
+) -> [Real; 2] {
     let zero = b * ends[0] / (ends[0] - ends[1]);
     let from = if ends[0] < 0.0 { zero } else { 0.0 };
     let to = if ends[1] < 0.0 { zero } else { b };
     let works = share * (to - from);
-    let first = match flat.held {
-        [true, true] if ends[0] >= ends[1] => width.near_share * works,
-        [true, true] => (1.0 - width.near_share) * works,
+    let first = match held {
+        [true, true] if ends[0] >= ends[1] => near_share * works,
+        [true, true] => (1.0 - near_share) * works,
         [true, false] => works,
         _ => 0.0,
     };
     let last = works - first;
     if share >= 1.0 {
-        return Ok([from + first; 2]);
+        return [from + first; 2];
     }
-    Ok([from + first, to - last])
+    [from + first, to - last]
 }

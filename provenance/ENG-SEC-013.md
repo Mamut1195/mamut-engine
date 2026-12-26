@@ -59,6 +59,7 @@ Los dos errores de 1e-5 y 2e-6 son de la referencia, que toma la unión como rí
 
 ## 4. Límites
 
+- La abolladura del perfil entra en la resistencia de su sección, con la unión parcial: [ENG-SEC-015](ENG-SEC-015.md).
 - Las dos partes son elásticas y no se separan. Una losa fisurada entra con su módulo y su área de esa zona, iguales en toda la viga.
 - No cuenta la deformación por cortante.
 - Las cargas de una misma lista actúan a la vez y cada `load` parte de cero. Con conectores que plastifican no se pueden sumar sus resultados.

@@ -1321,6 +1321,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "staged-construction.json",
         "staged-second-order.json",
         "composite-sections.json",
+        "slender-steel-sections.json",
         "composite-beams.json",
         "prestressed-design.json",
         "sfc010-cubic.json",

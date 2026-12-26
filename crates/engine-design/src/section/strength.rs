@@ -1,6 +1,7 @@
 //! Strength of a section: demand against capacity, moment at an axial force, and curves.
 use super::integral::{Forces, Turned};
 use super::limits::{Plane, Reduction, StrainLimits};
+use super::local::WallCheck;
 use super::parts::Section;
 use super::root::{narrow, Sample};
 use crate::{finite, invalid};
@@ -34,6 +35,8 @@ pub struct StrengthPoint {
     pub bar_strain: Real,
     /// Whether the compression cap governs instead of the strains.
     pub capped: bool,
+    /// Strain at the origin, κy, and κz of the section, 1/m: `ε = ε0 + κy z − κz y`.
+    pub strains: [Real; 3],
 }
 
 /// Reinforced concrete section ready to give its strength.
@@ -103,6 +106,12 @@ impl SectionStrength {
         let bars = self.section.bars().zip(states);
         bars.map(|(bar, [_, stress])| bar.area * stress.max(0.0))
             .sum()
+    }
+
+    /// Walls of the profiles that are compressed at a point of this section, with the part of
+    /// each one that works.
+    pub fn walls(&self, point: &StrengthPoint) -> Vec<WallCheck> {
+        self.section.walls(point.strains, true)
     }
 
     /// The section it was built from.
@@ -577,6 +586,7 @@ impl SectionStrength {
             face_strain: plane.top,
             bar_strain: turned.bar_strain(plane),
             capped: false,
+            strains: turned.strains(plane),
         }
     }
 

@@ -9,7 +9,8 @@
 //!
 //! [`Section::with_profile`] adds structural steel, [`Section::with_addition`] concrete cast
 //! later, and [`Section::with_tendons`] prestressed steel, each with the strain that it had
-//! before the section worked.
+//! before the section worked. [`Section::with_slender_walls`] lets the walls of a profile
+//! buckle by themselves.
 //!
 //! Axes are those of the bars in the analysis: local y and z, with
 //! `ε = ε0 + κy z − κz y`, `My = ∫ z σ dA`, and `Mz = −∫ y σ dA`. Forces are always
@@ -38,6 +39,7 @@ mod cracks;
 mod integral;
 mod joined;
 mod limits;
+mod local;
 mod material;
 mod mean;
 mod parts;
@@ -49,6 +51,7 @@ mod strength;
 pub use confinement::{Core, Hoops, Unconfined};
 pub use cracks::{Bond, Cracks};
 pub use limits::{Reduction, StrainLimits};
+pub use local::{SlenderWall, SlenderWalls, WallCheck, WallForm};
 pub use material::{Concrete, Steel};
 pub use mean::{MeanState, Stiffening};
 pub use parts::Section;

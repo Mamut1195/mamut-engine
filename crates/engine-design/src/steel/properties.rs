@@ -5,6 +5,7 @@ use crate::positive;
 use crate::section;
 use engine_core::math;
 use engine_core::{EResult, Real};
+use std::f64::consts::PI;
 
 /// Moduli of the material, Pa.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,7 +22,14 @@ impl Elasticity {
         self.e / (2.0 * self.g) - 1.0
     }
 
-    pub(super) fn checked(self) -> EResult<Self> {
+    /// Critical stress of a wall with a buckling coefficient of 1, Pa, for its thickness over
+    /// its width.
+    pub(crate) fn plate_stress(self, slender: Real) -> Real {
+        let nu = self.poisson();
+        PI * PI * self.e / (12.0 * (1.0 - nu * nu)) * slender * slender
+    }
+
+    pub(crate) fn checked(self) -> EResult<Self> {
         positive(self.e, "Young's modulus (Pa)")?;
         positive(self.g, "shear modulus (Pa)")?;
         if !(0.0..0.5).contains(&self.poisson()) {

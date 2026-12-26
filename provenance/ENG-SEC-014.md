@@ -38,7 +38,7 @@ Las diferencias de las tres primeras filas vienen de la parte elástica junto a 
 
 ## 4. Límites
 
-- El perfil no abolla ni pandea localmente: la esbeltez de sus chapas se comprueba aparte.
+- El perfil abolla solo por las paredes que se nombran en `local_buckling`: [ENG-SEC-015](ENG-SEC-015.md).
 - La esbeltez de la columna entra por `slenderness` de `concrete_design`, como en el hormigón armado.
 - El deslizamiento cuenta en la resistencia. En servicio la unión se toma rígida; las flechas con conectores deformables están en [ENG-SEC-013](ENG-SEC-013.md).
 - Un perfil no puede cruzar el contorno ni una región.

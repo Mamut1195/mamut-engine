@@ -1,6 +1,7 @@
 //! Cracked section under given forces: strains, stresses, stiffness, and crack width.
 use super::integral::Turned;
 use super::limits::Plane;
+use super::local::WallCheck;
 use super::parts::Section;
 use crate::{finite, invalid};
 use engine_core::math;
@@ -29,6 +30,9 @@ pub struct ServiceState {
     pub bars: Vec<[Real; 2]>,
     /// Least and greatest stress of each profile, in order, Pa; tension positive.
     pub profiles: Vec<[Real; 2]>,
+    /// Walls of the profiles in compression that can buckle. The state counts them whole: a
+    /// `share` under 1 says that one buckles before these forces, and that it is not valid.
+    pub walls: Vec<WallCheck>,
 }
 
 /// Crack width at the bar with most tension and at the face beyond it, m.
@@ -154,7 +158,7 @@ impl Section {
 
     fn view(&self, [origin, ky, kz]: [Real; 3]) -> (Turned<'_>, Plane) {
         let slope = math::hypot(ky, kz);
-        let turned = Turned::new(
+        let mut turned = Turned::new(
             self,
             if slope > 0.0 {
                 math::atan2(-ky, kz)
@@ -162,6 +166,7 @@ impl Section {
                 0.0
             },
         );
+        turned.buckled = false;
         let top = turned.top(origin, slope);
         (turned, Plane { top, slope })
     }
@@ -185,6 +190,7 @@ impl Section {
             }
         }
         ServiceState {
+            walls: self.walls(strains, false),
             strains,
             angle: if plane.slope > 0.0 {
                 math::atan2(-strains[1], strains[2])

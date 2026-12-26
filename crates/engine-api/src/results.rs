@@ -734,6 +734,9 @@ pub struct ConcreteMember {
     /// Tension of the bars under service loads.
     #[serde(default)]
     pub steel_stress: Option<ServiceStress>,
+    /// Wall of its profiles nearest to its local buckling under service loads.
+    #[serde(default)]
+    pub wall_stress: Option<ServiceWall>,
     /// Tension of its tendons under service loads.
     #[serde(default)]
     pub tendon_stress: Option<ServiceStress>,
@@ -780,6 +783,9 @@ pub struct ConcreteStrip {
     /// Tension of the bars under service loads.
     #[serde(default)]
     pub steel_stress: Option<ServiceStress>,
+    /// Wall of its profiles nearest to its local buckling under service loads.
+    #[serde(default)]
+    pub wall_stress: Option<ServiceWall>,
     /// Tension of its tendons under service loads.
     #[serde(default)]
     pub tendon_stress: Option<ServiceStress>,
@@ -821,6 +827,9 @@ pub struct ConcreteStrap {
     /// Tension of the bars under service loads.
     #[serde(default)]
     pub steel_stress: Option<ServiceStress>,
+    /// Wall of its profiles nearest to its local buckling under service loads.
+    #[serde(default)]
+    pub wall_stress: Option<ServiceWall>,
     /// Widest crack.
     #[serde(default)]
     pub crack_width: Option<ServiceCrack>,
@@ -863,6 +872,9 @@ pub struct ConcreteWall {
     /// Tension of the bars under service loads.
     #[serde(default)]
     pub steel_stress: Option<ServiceStress>,
+    /// Wall of its profiles nearest to its local buckling under service loads.
+    #[serde(default)]
+    pub wall_stress: Option<ServiceWall>,
     /// Widest crack.
     #[serde(default)]
     pub crack_width: Option<ServiceCrack>,
@@ -2956,6 +2968,9 @@ pub struct PileConcrete {
     /// Tension of the bars under service loads.
     #[serde(default)]
     pub steel_stress: Option<ServiceStress>,
+    /// Wall of its profiles nearest to its local buckling under service loads.
+    #[serde(default)]
+    pub wall_stress: Option<ServiceWall>,
     /// Widest crack.
     #[serde(default)]
     pub crack_width: Option<ServiceCrack>,
@@ -3450,6 +3465,67 @@ pub struct ConcreteBending {
     pub utilization: f64,
     /// `[N, My, Mz]` compared.
     pub force: [f64; 3],
+    /// Tendons that the section has there.
+    #[serde(default)]
+    pub tendons: Vec<SectionTendon>,
+    /// What the section resists when the three forces grow together.
+    #[serde(default)]
+    pub resisted: Option<ResistedForces>,
+}
+
+/// Point of the strength of a section.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ResistedForces {
+    /// `[N, My, Mz]`, with its factor.
+    pub force: [f64; 3],
+    /// Reduction factor already in `force`.
+    pub factor: f64,
+    /// Direction of the most compressed face, rad from local y toward z.
+    pub angle: f64,
+    /// Strain of that face, negative in compression.
+    pub face_strain: f64,
+    /// Strain of the farthest bar or profile, positive in tension.
+    pub bar_strain: f64,
+    /// Whether the compression cap governs.
+    pub capped: bool,
+    /// Wall of the profiles that loses most by local buckling.
+    #[serde(default)]
+    pub wall: Option<BuckledWall>,
+}
+
+/// Wall of a profile compared with its local buckling.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BuckledWall {
+    /// Position of its profile in the section, from 0.
+    pub profile: usize,
+    /// Its ID in `local_buckling`.
+    pub id: String,
+    /// Largest compression.
+    pub stress: f64,
+    /// Critical value of that compression.
+    pub critical: f64,
+    /// Buckling coefficient.
+    pub coefficient: f64,
+    /// Square root of `stress` over `critical`.
+    pub slenderness: f64,
+    /// What works, from its curve: 1 is all. In service the wall counts whole.
+    pub share: f64,
+}
+
+/// Where a wall of the profiles is nearest to its local buckling under service loads.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ServiceWall {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum`, only in a combination with a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L from the first node.
+    pub position: f64,
+    /// `[N, My, Mz]`.
+    pub force: [f64; 3],
+    /// The wall.
+    pub wall: BuckledWall,
     /// Tendons that the section has there.
     #[serde(default)]
     pub tendons: Vec<SectionTendon>,
@@ -4222,6 +4298,7 @@ impl Scale {
             );
             self.stressed(&mut p.concrete_stress);
             self.stressed(&mut p.steel_stress);
+            self.walled(&mut p.wall_stress);
             self.cracked(&mut p.crack_width);
             self.chosen(&mut p.chosen);
         }
@@ -4756,6 +4833,25 @@ impl Scale {
         if let Some(bending) = found {
             self.concurrent([&mut bending.force].into_iter());
             self.crossed(&mut bending.tendons);
+            if let Some(resisted) = &mut bending.resisted {
+                self.concurrent([&mut resisted.force].into_iter());
+                if let Some(wall) = &mut resisted.wall {
+                    self.wall(wall);
+                }
+            }
+        }
+    }
+
+    fn wall(&self, wall: &mut BuckledWall) {
+        wall.stress = self.stress.from_si(wall.stress);
+        wall.critical = self.stress.from_si(wall.critical);
+    }
+
+    fn walled(&self, found: &mut Option<ServiceWall>) {
+        if let Some(state) = found {
+            self.concurrent([&mut state.force].into_iter());
+            self.crossed(&mut state.tendons);
+            self.wall(&mut state.wall);
         }
     }
 
@@ -4809,6 +4905,7 @@ impl Scale {
         );
         self.stressed(&mut m.concrete_stress);
         self.stressed(&mut m.steel_stress);
+        self.walled(&mut m.wall_stress);
         self.stressed(&mut m.tendon_stress);
         self.cracked(&mut m.crack_width);
         self.chosen(&mut m.chosen);
@@ -4822,6 +4919,7 @@ impl Scale {
         );
         self.stressed(&mut s.concrete_stress);
         self.stressed(&mut s.steel_stress);
+        self.walled(&mut s.wall_stress);
         self.stressed(&mut s.tendon_stress);
         self.cracked(&mut s.crack_width);
         self.chosen(&mut s.chosen);
@@ -4835,6 +4933,7 @@ impl Scale {
         );
         self.stressed(&mut s.concrete_stress);
         self.stressed(&mut s.steel_stress);
+        self.walled(&mut s.wall_stress);
         self.cracked(&mut s.crack_width);
         self.chosen(&mut s.chosen);
     }
@@ -4847,6 +4946,7 @@ impl Scale {
         );
         self.stressed(&mut w.concrete_stress);
         self.stressed(&mut w.steel_stress);
+        self.walled(&mut w.wall_stress);
         self.stressed(&mut w.gross_compression);
         self.cracked(&mut w.crack_width);
         self.chosen(&mut w.chosen);
