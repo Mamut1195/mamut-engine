@@ -441,6 +441,8 @@ warning y salida 1, y no cambian los resultados:
 
 - `API-W-LONG-TERM-BUCKLING`: con `second_order` en `stagedConstruction`, los axiles de una etapa que
   dura superan los críticos de la rigidez que deja la fluencia. El mensaje dice cuánto.
+- `API-W-LARGE-ROTATION`: en `stagedConstruction`, un nudo o la línea entre los extremos de una barra o un
+  muelle gira más de 0,1 rad, con un error del 1 % en los desplazamientos laterales; desde 0,23 rad, del 5 %.
 - `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión
   sin alma, tubo ni resistencia sin estribos. No se compara; `unresisted` da su valor, y en las
   losas, `shear`.

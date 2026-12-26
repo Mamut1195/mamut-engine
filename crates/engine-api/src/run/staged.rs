@@ -140,6 +140,9 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         staged["columns"] = columns;
     }
     document["staged"] = staged;
+    if let Some(warning) = scale::rotations(execution, document) {
+        push_diagnostic(document, warning);
+    }
     let stages = list.iter().zip(&outcome.stages);
     let mut lasting: Vec<_> = stages
         .map(|(stage, state)| (format!("Stage {}", stage.id), state.long_term()))

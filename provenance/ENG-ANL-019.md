@@ -92,7 +92,8 @@ Opción `second_order`, apagada por defecto; sin ella el cálculo es el de los a
 
 | Caso | Referencia | Error |
 | --- | --- | --- |
-| Edificio con láminas, diafragmas, cercha y temperaturas, en una etapa | `pDeltaCombinations`, con la deriva un 12 % mayor que la lineal | menos de 1e-9 m y 0,1 N |
+| Edificio con láminas, diafragmas, cercha y temperaturas, en una etapa | `pDeltaCombinations`, con la deriva un 12 % mayor que la lineal | menos de 2e-5 m y 500 N, que son los términos de momentos, cortantes y torsión |
+| Pórtico plano asimétrico en una etapa | `pDeltaCombinations` | menos de 1e-9 m y 0,1 N |
 | Voladizo con carga lateral y axil del 60 % del crítico, y con tracción del 90 % | Ecuación de la viga-columna, ocho partes | 2e-6 |
 | Columna construida sobre otra ya desplazada, en las dos posiciones | Integración propia de Runge y Kutta de las dos ecuaciones | 3e-7 |
 | Pórtico asimétrico al que se quita un puntal | Momentos en la posición desplazada | 7e-6 |
@@ -112,13 +113,20 @@ Opción `second_order`, apagada por defecto; sin ella el cálculo es el de los a
 | Combinaciones con factores 1 y 1,4 | La obra calculada con esas cargas | 5e-14 |
 | Combinaciones con tendón y fuerzas pequeñas | Superposición | 2e-12 |
 
-Coste añadido, en release y en la misma máquina, sin y con la opción: un marco con 525 nudos y 1.300 barras, de 3,7 a 19,3 s; vigas con tendones, de 0,46 a 1,8 s. Incluye pasar de una a dos partes por barra. Sin la opción el tiempo no cambia.
+Coste añadido, en release y en la misma máquina, sin y con la opción: un marco con 525 nudos y 1.300 barras, de 3,7 a 19,3 s; vigas con tendones, de 0,46 a 1,8 s. Incluye pasar de una a dos partes por barra. Sin la opción el tiempo no cambia. Los términos de momentos, cortantes y torsión, añadidos después, suman la mitad en ese marco: de 20 a 30 s, medidos seguidos.
 
 Dentro de la prueba, la carga exterior que hace pandear la columna está entre el 99 y el 101 % de la crítica, con el tendón o sin él, y la misma fuerza aplicada desde fuera la hace pandear.
 
 ## 9. Límites
 
-- Giros pequeños. Los ejes de los elementos no giran.
+- Giros pequeños. Los ejes de los elementos no giran, y no se cuenta lo que una barra pierde de longitud al curvarse, `∫θ²/2`. Medido en un voladizo de ocho partes con una fuerza lateral en la punta, contra la solución exacta `θ″ = −H cos θ − P sin θ` integrada en la prueba, el desplazamiento lateral de la punta tiene ese error cuando el giro que da el motor es, en rad:
+
+  | Axil entre el crítico | −0,5 | 0 | 0,5 | 0,8 | 0,95 |
+  | --- | --- | --- | --- | --- | --- |
+  | 1 % | 0,155 | 0,149 | 0,132 | 0,103 | 0,060 |
+  | 5 % | 0,351 | 0,338 | 0,302 | 0,238 | 0,139 |
+
+  Con un momento en la punta en vez de la fuerza los giros son mayores o iguales. El error crece con el cuadrado del giro. `API-W-LARGE-ROTATION` avisa desde 0,1 rad, el del 1 % hasta el 80 % de la carga crítica, y dice 5 % desde 0,23. Mira los giros de los nudos y de la línea entre los extremos de cada barra y muelle, con segundo orden y sin él; no los de los nudos interiores de `member_parts`. `API-W-LARGE-DISPLACEMENT` ya avisaba, pero solo si un nudo se mueve más que todo el modelo.
 - El segundo orden entre los nudos de una barra depende de `member_parts`: 2 por defecto con esta opción. La carga de vuelco sale por exceso, del lado inseguro: 10 % con 2 partes, 2,7 % con 4 y 0,8 % con 8. Con una parte no se ve el vuelco entre los nudos.
 - **Sin alabeo.** La barra solo tiene la torsión de Saint-Venant. En un perfil con dos ejes de simetría, el momento crítico uniforme sale `√(1 + π²E Iw/(G J L²))` veces menor que el real, del lado seguro. Medido con la barra con alabeo de `engine-design` (`ThinBar`), motor entre real:
 

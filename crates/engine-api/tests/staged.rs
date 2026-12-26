@@ -309,6 +309,54 @@ fn creep_that_will_buckle_a_column_warns_with_its_critical_load() {
     assert!(cause.contains("0.800 times"), "{cause}");
 }
 
+#[test]
+fn large_rotations_warn_and_say_where() {
+    // A cantilever whose tip turns H L²/(2 EI), and a post that leans without a rotation.
+    let run = |turn: f64, lean: f64| {
+        let mut s = Structure::plane();
+        s.material("c", &[("E", 30e9)]);
+        s.section("bar", &[("A", 0.09), ("I", 1e-4)]);
+        s.node(1, [0.0; 3]).node(2, [4.0, 0.0, 0.0]);
+        s.node(3, [0.0, 9.0, 0.0]).node(4, [0.0, 11.0, 0.0]);
+        s.member(1, [1, 2], "bar", "c");
+        s.section("rod", &[("A", 0.09)]);
+        s.truss(2, [3, 4], "rod", "c");
+        s.fixed(1);
+        s.support(3, &[Dof::Ux, Dof::Uy]);
+        s.spring(3, &[4], Dof::Ux, 1e6);
+        s.node_load("p", 2, [0.0, -turn * 2.0 * 3e6 / 16.0, 0.0, 0.0, 0.0, 0.0]);
+        s.node_load("p", 4, [lean * 2.0 * 1e6, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        s.allow_experimental();
+        let options = StagedOptions {
+            stages: vec![ConstructionStage {
+                id: "end".into(),
+                add: vec![1, 2, 3],
+                loads: vec![acts("p")],
+                ..Default::default()
+            }],
+            second_order: true,
+            ..Default::default()
+        };
+        let results = s.staged_construction(&options).unwrap();
+        let small = |w: &String| w.contains("small rotations");
+        let found = results.warnings().find(small);
+        found.unwrap_or_default()
+    };
+    assert_eq!(run(0.09, -0.09), "");
+    let warning = run(0.12, 0.0);
+    assert!(
+        warning.contains("node 2 in \"end\" turns 0.120 rad"),
+        "{warning}"
+    );
+    assert!(warning.contains("error of 1 %"), "{warning}");
+    let warning = run(0.12, -0.3);
+    assert!(
+        warning.contains("member 2 in \"end\" turns 0.300 rad"),
+        "{warning}"
+    );
+    assert!(warning.contains("error of 5 %"), "{warning}");
+}
+
 /// Strip of shells of 6 m by 0.6 m by 0.12 m held at one end, turned in plan, with a tendon in
 /// its middle, a load `push` along it at its end, and another one `down`.
 fn blade(tension: Option<f64>, push: f64, down: f64) -> Result<Results, AnalysisFault> {

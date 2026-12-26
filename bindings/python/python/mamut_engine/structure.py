@@ -1565,7 +1565,10 @@ class Structure:
         el acortamiento de las columnas. Las combinaciones de la estructura no intervienen.
 
         Con second_order, el axil acumulado en cada momento actúa sobre la estructura deformada,
-        también con lo que añade la fluencia; si pandea, el error dice la etapa y el instante."""
+        también con lo que añade la fluencia; si pandea, el error dice la etapa y el instante. En
+        3D las vigas pueden volcar de lado, sin alabeo. Avisa con API-W-LONG-TERM-BUCKLING si
+        la fluencia hará pandear lo que ahora aguanta, y con API-W-LARGE-ROTATION, también sin
+        second_order, si algo gira más de 0,1 rad."""
         turns = ("Rx", "Ry", "Rz")
         sent = []
         for given in stages:

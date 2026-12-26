@@ -2874,6 +2874,9 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
   the warning `API-W-LONG-TERM-BUCKLING` says what part of the axial forces the structure can hold. It
   looks at the stages from the last one that adds or removes parts or supports. With a material that ages,
   it warns early: a little over that load the deflection still stops.
+- Rotations are small. `API-W-LARGE-ROTATION` warns when a node, or the line between the ends of a member
+  or spring, turns more than 0.1 rad: up to 80 % of the critical load, that is an error of 1 % in the
+  sideways displacements, and 0.23 rad, of 5 %. At 95 % of it the same errors come with 0.06 and 0.14 rad.
 - Results do not add up. A combination with `factor` and `prestress_factor` equal to 1 adds its loads to
   the stage as it is. With others, the construction runs again with every load, settlement, and shrinkage
   by `factor`, and the tendons with the force that they had by `prestress_factor`. Each different pair of

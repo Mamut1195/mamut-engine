@@ -120,6 +120,15 @@
       "messageKey": "errors.API-W-LARGE-DISPLACEMENT"
     },
     {
+      "id": "API-W-LARGE-ROTATION",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "Something turns too much for an analysis of small rotations.",
+      "status": "active",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-LARGE-ROTATION"
+    },
+    {
       "id": "API-W-LONG-TERM-BUCKLING",
       "exitCode": 1,
       "outcome": "warning",

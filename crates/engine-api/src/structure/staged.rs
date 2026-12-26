@@ -22,7 +22,8 @@ pub struct StagedOptions {
     pub member_parts: Option<usize>,
     /// Whether each stage also has what it changes.
     pub changes: bool,
-    /// Whether the axial forces accumulated at each moment act on the displaced structure.
+    /// Whether the forces accumulated at each moment act on the displaced structure: the axial
+    /// ones and, in members in space, also moments, shears, and torsion, without warping.
     pub second_order: bool,
     /// Shortening of columns until a stage.
     pub shortening: Option<ShorteningOptions>,

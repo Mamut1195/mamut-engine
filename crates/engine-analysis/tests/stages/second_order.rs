@@ -6,6 +6,75 @@ use engine_core::math;
 const PI: f64 = std::f64::consts::PI;
 const EI: f64 = E * I;
 
+/// Sideways displacement of the tip of a cantilever of unit length and stiffness, with a force
+/// `across` and another one `down` that keep their directions: `θ″ = −across cos θ − down sin θ`.
+fn exact_tip(across: f64, down: f64) -> f64 {
+    let shoot = |start: f64| {
+        let n = 2000;
+        let h = 1.0 / f64::from(n);
+        let rate = |[t, k, _]: [f64; 3]| {
+            let (sin, cos) = (math::sin(t), math::cos(t));
+            [k, -across * cos - down * sin, sin]
+        };
+        let mut y = [0.0, start, 0.0];
+        for _ in 0..n {
+            let add = |a: [f64; 3], f: f64| [0, 1, 2].map(|i| y[i] + f * a[i]);
+            let a = rate(y);
+            let b = rate(add(a, h / 2.0));
+            let c = rate(add(b, h / 2.0));
+            let d = rate(add(c, h));
+            y = [0, 1, 2].map(|i| y[i] + h / 6.0 * (a[i] + 2.0 * b[i] + 2.0 * c[i] + d[i]));
+        }
+        y
+    };
+    // The curvature at the tip is zero.
+    let (mut low, mut high) = (0.0, across + 2.0 * down.abs());
+    for _ in 0..60 {
+        let middle = (low + high) / 2.0;
+        *if shoot(middle)[1] < 0.0 {
+            &mut low
+        } else {
+            &mut high
+        } = middle;
+    }
+    shoot(low)[2]
+}
+
+#[test]
+fn the_error_of_small_rotations_is_the_one_that_the_warning_says() {
+    let l = 5.0;
+    let mut f = cantilever(l, 8, &["across", "down"]);
+    f.nodal(0, 2, Dof::Ux, EI / (l * l));
+    f.nodal(1, 2, Dof::Uy, -EI / (l * l));
+    let critical = PI * PI / 4.0;
+    // Share of the critical load, and rotations where the error is 1 and 5 %.
+    for (share, limits) in [
+        (-0.5, [0.155, 0.351]),
+        (0.0, [0.149, 0.338]),
+        (0.5, [0.132, 0.302]),
+        (0.8, [0.103, 0.238]),
+        (0.95, [0.060, 0.139]),
+    ] {
+        let down = share * critical;
+        let run = |across: f64| {
+            let loads = vec![load(0, across, false), load(1, down, false)];
+            let u = moved(&f.run(&[all_at_once(&f, loads)], 1)[0], 2);
+            (u[0], u[5].abs())
+        };
+        let (_, turn) = run(1e-3);
+        for (limit, error) in limits.into_iter().zip([0.01, 0.05]) {
+            let across = 1e-3 * limit / turn;
+            let (side, turned) = run(across);
+            close(turned, limit, 1e-6);
+            let found = (side / l / exact_tip(across, down) - 1.0).abs();
+            assert!(
+                (found / error - 1.0).abs() < 0.02,
+                "{share} {error}: {found}"
+            );
+        }
+    }
+}
+
 /// Vertical cantilever from the origin.
 fn cantilever(height: f64, parts: usize, cases: &[&str]) -> Frame {
     let mut f = Frame::new(&[[0.0, 0.0], [0.0, height]], cases);

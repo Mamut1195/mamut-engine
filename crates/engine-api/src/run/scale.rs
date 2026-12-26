@@ -2,7 +2,7 @@
 use super::*;
 use engine_core::math;
 use engine_model::Parameter;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 // Between normalized examples (E = 200) and structural materials (wood is near 1e10).
 const SUSPICIOUS_MODULUS: std::ops::Range<f64> = 1e4..1e9;
@@ -108,6 +108,88 @@ pub(super) fn inputs(e: &input::Execution) -> Vec<Diagnostic> {
         }
     }
     found
+}
+
+/// Rotations, rad, where the sideways displacements of small rotations have an error of 1 and
+/// of 5 %: measured against exact curves in provenance/ENG-ANL-019.md.
+const TURNS: [f64; 2] = [0.1, 0.23];
+
+/// Greatest rotation of a node, or of the line between the ends of a member or spring, in a
+/// method of small rotations.
+pub(super) fn rotations(e: &input::Execution, document: &Value) -> Option<Diagnostic> {
+    let list = |key: &str| document[key].as_array().into_iter().flatten();
+    let places: BTreeMap<_, _> = e
+        .model
+        .nodes
+        .iter()
+        .map(|n| (n.id.0, n.coordinates))
+        .collect();
+    let mut lines = Vec::new();
+    let members = e
+        .model
+        .members
+        .iter()
+        .map(|m| ("member", m.id.0, m.nodes.map(|n| n.0)));
+    let springs = e.springs.iter().filter_map(|s| match s.nodes[..] {
+        [a, b] => Some(("spring", s.id, [a, b])),
+        _ => None,
+    });
+    for (kind, id, ends) in members.chain(springs) {
+        let [Some(a), Some(b)] = ends.map(|n| places.get(&n)) else {
+            continue;
+        };
+        let along: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
+        let square: f64 = along.iter().map(|v| v * v).sum();
+        if square > 0.0 {
+            lines.push((kind, id, ends, along, square));
+        }
+    }
+    let mut greatest = (TURNS[0], String::new());
+    let mut see = |turn: f64, what: &dyn Fn() -> String| {
+        if turn > greatest.0 {
+            greatest = (turn, what());
+        }
+    };
+    let cases = list("cases").map(|c| (&c["case"], c));
+    let combinations = list("combinations").map(|c| (&c["id"], &c["results"]));
+    for (name, response) in cases.chain(combinations) {
+        let mut moved = BTreeMap::new();
+        for node in response["nodes"].as_array().into_iter().flatten() {
+            let u: [f64; 6] =
+                std::array::from_fn(|i| node["displacements"][i].as_f64().unwrap_or(0.0));
+            let id = node["id"].as_u64().unwrap_or(0);
+            let turn = math::sqrt(u[3] * u[3] + u[4] * u[4] + u[5] * u[5]);
+            see(turn, &|| format!("node {id} in {name}"));
+            moved.insert(id, u);
+        }
+        for (kind, id, ends, along, square) in &lines {
+            let [Some(a), Some(b)] = ends.map(|n| moved.get(&u64::from(n))) else {
+                continue;
+            };
+            let apart: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
+            let share = (0..3).map(|i| apart[i] * along[i]).sum::<f64>() / square;
+            let side: f64 = (0..3)
+                .map(|i| {
+                    let across = apart[i] - share * along[i];
+                    across * across
+                })
+                .sum();
+            see(math::sqrt(side / square), &|| {
+                format!("{kind} {id} in {name}")
+            });
+        }
+    }
+    let (turn, what) = greatest;
+    let error = if turn > TURNS[1] { 5 } else { 1 };
+    (turn > TURNS[0]).then(|| {
+        diagnostic(
+            "API-W-LARGE-ROTATION",
+            "warning",
+            format!(
+                "The {what} turns {turn:.3} rad, and this analysis is of small rotations: its sideways displacements have an error of {error} % or more. Brace the structure, stiffen it, or check its units."
+            ),
+        )
+    })
 }
 
 /// Displacements of a linear solution, against the size of the model.
