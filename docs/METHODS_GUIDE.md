@@ -2856,15 +2856,15 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
   its place in the drawings, so its load acts out of plumb. With `"deformed"` it prolongs the slope.
 - An initial imperfection is given in the coordinates of the nodes, or as a small lateral load.
 - `member_parts` is 2 by default instead of 1, so that a member can buckle between its nodes. A beam
-  that turns over sideways needs more: its critical load comes out 10 % too high with 2 parts, 3 % with
-  4, and 1 % with 8.
+  that turns over sideways may need more: see below.
 - Members in space also **turn over sideways** (lateral-torsional buckling), and give the weak moment and
-  the torsion of the turned beam. They have no warping. For I sections with equal flanges loaded on the
-  axis that is safe: the critical moment is 0.4 to 0.95 of the real one between 3 and 12 m. It is
-  **unsafe**, by up to a third, for a load over the axis if it is given on the axis: put it at its height
-  with a stiff post. It is also unsafe, by two thirds or more, for sections with one axis of symmetry that
-  compress their small side: check them with `steel_design`. The pure torsional buckling of thin crosses
-  and angles under axial force is not seen. `pDelta` and `buckling` count only axial forces.
+  the torsion of the turned beam. For steel profiles give the section a `profile` and the member a
+  `load_point`: see "Steel profiles that warp and turn over", below. Without them a member has neither
+  warping nor asymmetry, and its loads act on its axis: the critical moment of an I with equal flanges is
+  0.4 to 0.95 of the real one between 3 and 12 m, but that of a T or of a load on the top flange can be
+  **unsafe**, by a third to two thirds, and the torsional buckling of thin crosses and angles is not seen.
+  With solid and closed sections nothing of this matters.
+- `pDelta`, `pDeltaCombinations`, and `buckling` count only axial forces, so they do not see a beam turn over.
 - A spring between two nodes that are apart counts as a strut or tie with hinges at its ends. A spring to
   the ground, or without length, adds nothing. To see the side reaction of its foot, restrain there the
   three translations by name: `fixed` only holds those that the parts of the node use.
@@ -2889,6 +2889,52 @@ From Rust it is `Structure::staged_construction`, and from Python, `Structure.st
 - `slenderness` of `concrete_design` and `amplification` of `steel_design` are rejected with it, because the
   analysis already bends the members. Without `second_order` both are accepted. If there are tendons, their
   names must then be combinations with `primary = false`, whose axial force is that of the outer loads.
+
+**Steel profiles that warp and turn over.** The section takes the same `profile` as `shape` in
+`steel_design`, and gives the member its area, inertias, torsion, warping, shear center, and asymmetry. In
+TOML:
+
+```toml
+[sections.beam.profile]
+kind = "i_section"
+height = 0.3                       # along local y
+flange_width = 0.15                # along local z
+flange_thickness = 0.0107
+web_thickness = 0.0071
+
+[[members]]
+id = 1
+from = 1
+to = 2
+section = "beam"
+law = "steel"
+orientation = [0, -1, 0]           # local z level, so local y goes up in a member along X
+load_point = [0.15, 0]             # [y, z] from the centroid, m: the top flange
+```
+
+From Rust it is `Structure::profile_section` and `MemberOptions::load_point`, and from Python,
+`Structure.profile_section` and `load_point` of `Structure.member`.
+
+- A number beside `profile`, such as `Iz` of a table, replaces its own. Without a profile, give `Iw`, m⁶,
+  the shear center `ys` and `zs` from the centroid, m, and `beta_y` = ∫y(y²+z²)dA/Iz − 2`ys` and `beta_z` =
+  ∫z(y²+z²)dA/Iy − 2`zs`, m, about the principal axes, beside `A`, `J`, `Iy`, and `Iz`. `steelMembers` has all
+  of them in `steel_profiles`. The profile of an angle has turned principal axes: the error gives its values
+  about them and the angle for `orientation`.
+- `load_point` moves the loads of the span and those of `area_loads`, not the own weight, which stays at the
+  centroid, nor what is given on a node. If the load does not go through the shear center, as in a channel, it
+  twists the member in every method. `load_point` here starts at the centroid, and that of `steel_design` uses
+  the coordinates of the shape. A load that hangs or sits on a hinge or rail follows the section, as here;
+  a slab that also holds the flange sideways is a support, and it is not in the data.
+- The ends of a member **warp freely**, which is the safe side. A continuous beam or a welded end holds more:
+  a cantilever with its warping held resists 1.4 to 2 times more with an I of 300 mm between 8 and 3 m.
+- The critical load comes out a little high, on the unsafe side, against the exact bar: with two axes of
+  symmetry, up to 3 % with 2 `member_parts` and 0.5 % with 4; with one axis or none, up to 13 % and 2 %, and
+  under 1 % with 8. `API-W-LATERAL-PARTS` says when to give more.
+- `linearStatic`, `modal`, the spectra, and the histories without `nonlinear` use the warping, the shear center,
+  and the loads at their point. So do `pDelta` and `buckling`, which also see a column buckle by torsion or by
+  torsion and bending, but not a beam turn over, nor the height of its loads. The `second_order` of
+  `nonlinearStatic`, `pushover`, and `timeHistory`, hinges, fibers, Winkler beams, trusses, and D2 cannot use
+  the data, and the error names the member.
 
 `shortening` compares columns. With `stage`, a `reference`, and the `nodes` of each column from the lowest
 up, `staged.columns` says how much each level goes down after it is built, `after`, how much `raised` it

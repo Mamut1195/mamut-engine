@@ -79,6 +79,7 @@ Opción `second_order`, apagada por defecto; sin ella el cálculo es el de los a
 ```
 
   Sin cortante, `β = −w′` y `γ = v′`, y por partes queda la energía clásica `∫ My θ v″` más medio momento en los extremos. Ese medio es el de un momento semitangencial: como todas las barras de un nudo miden el giro con el mismo vector, sus términos se suman bien con cualquier ángulo. Un momento aplicado en un nudo también es semitangencial. Se integra con cuatro puntos de Gauss entre los puntos donde cambian las cargas. Se omite el cortante que se inclina a lo largo de la barra, del orden de `Vγ`: con él, el axil se mediría en el eje girado y no en el del plano. El brazo rígido `a` con la fuerza `F` de su extremo suma `½(F⊥ aᵀ + a F⊥ᵀ)`.
+  - El alabeo, el centro de cortante y la altura de las cargas están en el apartado 10.
   - Los esfuerzos son los de la pieza con sus tendones, porque el momento de un tendón excéntrico lo equilibra el propio tendón y no hace volcar la viga.
   - Los momentos de las estaciones son los de los ejes girados de cada sección: en una viga que vuelca aparecen el momento débil `−θ My` y la torsión. Salen del equilibrio en la posición desplazada.
   - Está en `lateral_stiffness` y `lateral_recover` de `Element`, que solo llaman las etapas. `pDelta`, `pDeltaCombinations`, el pandeo y los análisis no lineales siguen solo con `N`. No es un error en lo que dicen calcular, el efecto del axil, pero no ven volcar una viga. Si se les añadiera, el factor de pandeo bajaría en las estructuras con vigas estrechas sin arriostrar, y en el edificio de la prueba, sin vigas así, las reacciones cambiarían menos de 500 N con cargas de 1e5 N.
@@ -127,24 +128,98 @@ Dentro de la prueba, la carga exterior que hace pandear la columna está entre e
   | 5 % | 0,351 | 0,338 | 0,302 | 0,238 | 0,139 |
 
   Con un momento en la punta en vez de la fuerza los giros son mayores o iguales. El error crece con el cuadrado del giro. `API-W-LARGE-ROTATION` avisa desde 0,1 rad, el del 1 % hasta el 80 % de la carga crítica, y dice 5 % desde 0,23. Mira los giros de los nudos y de la línea entre los extremos de cada barra y muelle, con segundo orden y sin él; no los de los nudos interiores de `member_parts`. `API-W-LARGE-DISPLACEMENT` ya avisaba, pero solo si un nudo se mueve más que todo el modelo.
-- El segundo orden entre los nudos de una barra depende de `member_parts`: 2 por defecto con esta opción. La carga de vuelco sale por exceso, del lado inseguro: 10 % con 2 partes, 2,7 % con 4 y 0,8 % con 8. Con una parte no se ve el vuelco entre los nudos.
-- **Sin alabeo.** La barra solo tiene la torsión de Saint-Venant. En un perfil con dos ejes de simetría, el momento crítico uniforme sale `√(1 + π²E Iw/(G J L²))` veces menor que el real, del lado seguro. Medido con la barra con alabeo de `engine-design` (`ThinBar`), motor entre real:
-
-  | Perfil | Carga | L = 3 m | 6 m | 9 m | 12 m |
-  | --- | --- | --- | --- | --- | --- |
-  | I 300×150×10,7×7,1 | uniforme | 0,55 | 0,79 | 0,89 | 0,93 |
-  | I 600×220×19×12 | uniforme | 0,37 | 0,63 | 0,77 | 0,85 |
-  | H 200×200×15×9 | uniforme | 0,70 | 0,89 | 0,95 | 0,97 |
-  | U 300×100×16×10 | uniforme | 0,77 | 0,93 | 0,97 | 0,98 |
-  | I 300×150 | central, 0,15 m sobre el eje | 0,87 | **1,12** | **1,15** | **1,15** |
-  | H 200×200 | central, 0,15 m sobre el eje | **1,28** | **1,33** | **1,27** | **1,22** |
-  | I de 350 con alas de 200 y 100, la pequeña comprimida | uniforme | **1,67** | **1,60** | **1,45** | **1,35** |
-  | La misma, la grande comprimida | uniforme | 0,30 | 0,50 | 0,62 | 0,70 |
-  | T 150×150, el alma comprimida | uniforme | **1,63** | **1,29** | **1,18** | **1,14** |
-
-  Quedan del lado inseguro, en negrita, la carga por encima del eje si se da en el eje, y los perfiles con un solo eje de simetría que comprimen el lado pequeño. Lo primero se corrige con un poste rígido o brazos rígidos que pongan la carga en su altura; lo segundo no: hay que comprobarlo con `steel_design`. En secciones macizas y cerradas el alabeo no cuenta. Un cálculo que da `ENG-E-0006` con un perfil abierto puede estar bien arriostrado: se puede dar `J + π²E Iw/(G L²)`, exacto con flexión uniforme entre horquillas separadas `L`.
-- El giro por axil solo, `N(Iy + Iz)/A·θ′²`, no está: no se ve el pandeo por torsión pura de cruces y angulares delgados, cuya carga sin alabeo es `G J A/(Iy + Iz)`. Con perfiles en I, ese término sin el alabeo rechazaría columnas válidas.
+- El segundo orden entre los nudos de una barra depende de `member_parts`: 2 por defecto con esta opción. La carga de vuelco sale por exceso, del lado inseguro: en una barra sin alabeo, 10 % con 2 partes, 2,7 % con 4 y 0,8 % con 8; con alabeo, lo que dice el apartado 10. Con una parte no se ve el vuelco entre los nudos.
+- **Perfiles sin sus datos.** Si la sección no da alabeo ni centro de cortante, la barra solo tiene la torsión de Saint-Venant y sus cargas actúan en el eje. Entonces, frente a la barra con alabeo de `engine-design` (`ThinBar`), el momento crítico queda del lado seguro en perfiles con dos ejes de simetría cargados en el eje, y del inseguro con la carga por encima, hasta 1,33 veces el real, y en los que tienen un solo eje y comprimen su lado pequeño, hasta 1,67 con flexión uniforme y 2,26 con carga central y dos partes. Tampoco se ve el pandeo por torsión pura. En secciones macizas y cerradas no importa. El apartado 10 lo quita.
+- **Extremos con alabeo libre.** Es el lado seguro. La carga con el alabeo impedido en el empotramiento, entre la que da el motor, en un voladizo con carga en la punta: I 300×150, 1,95 con 3 m y 1,39 con 8 m; U 300×100, 1,54 y 1,21; I de alas desiguales, hasta 2,26 y 1,41; angular 200×100×12, 1,08 y 1,02. En una viga continua cada tramo se alabea también libremente en sus nudos.
 - Las láminas y los muelles de giro no tienen términos de sus momentos.
 - Si la inercia débil no es pequeña frente a la fuerte, la iteración puede parar con `ENG-E-0007` un poco antes de la carga de vuelco. En un voladizo con una relación de 0,3 converge al 80 % y no al 90 %, cuando ya baja una quinta parte de su luz.
 - Elementos lineales. Las barras de fibras, los muelles no lineales y los lechos que solo comprimen se rechazan. Sumarles las etapas exige un Newton con piezas que nacen a mitad de la historia.
 - Una pieza retirada no vuelve con el mismo identificador.
+
+## 10. Alabeo, centro de cortante y altura de la carga
+
+`ThinWalledFrame3D`, de `engine-elements-frame3d`. Datos de la sección, en ejes principales desde el centroide: `Iw`, el centro de cortante `(ys, zs)` y `βy = ∫y(y²+z²)dA/Iz − 2ys`, `βz = ∫z(y²+z²)dA/Iy − 2zs`. Son conocimiento general de barras de pared delgada; lo que sigue se dedujo aquí y no se consultó ninguna fuente para este apartado.
+
+**Cinemática.** Los nudos siguen en la línea de centroides, donde actúa el axil. Un punto `(y, z)` de la sección se mueve `v_s − (z−zs)θ` y `w_s + (y−ys)θ`, así que el centroide lo hace `v = v_s + zs θ`, `w = w_s − ys θ`. La energía elástica se separa en esas variables:
+
+```text
+½∫ EA u′² + EIz v_s″² + EIy w_s″² + GJ θ′² + E Iw θ″² dx
+```
+
+**Incógnitas.** `θ` es un cúbico en cada parte, con `θ′` en sus extremos. Las partes de una barra dividida comparten el `θ′` de su unión, que es la continuidad del alabeo, y la barra lo condensa con la rigidez elástica; en los extremos queda libre. Hacia fuera sigue teniendo seis grados de libertad por nudo. Condensar con la rigidez elástica, sin `Kg`, es proyectar `Kg` sobre la forma elástica: la carga crítica sale por exceso. Con alabeo libre y una sola parte `θ` es lineal, y la rigidez es la de siempre, `GJ/L`.
+
+**Axil y momentos.** Con las tensiones `σ` de la barra antes de volcar, el término de segundo orden es
+
+```text
+½∫∫ σ[(v′ − zθ′)² + (w′ + yθ′)²] dA dx
+ = ½∫ N(v′² + w′²) + [N(Iy+Iz)/A + My·∫z r²dA/Iy − Mz·∫y r²dA/Iz] θ′² − 2θ′(My v′ + Mz w′) dx
+```
+
+con `My = ∫zσ`, `Mz = −∫yσ` y `v`, `w` las del centroide. En `θ′(My v′ + Mz w′)` se cambian `v′ = v_s′ + zs θ′` y `w′ = w_s′ − ys θ′`: salen `−My zs θ′²` y `+Mz ys θ′²`, que convierten las dos integrales en `βz` y `βy`. Queda el mismo término lateral del apartado 8, con los giros `−w_s′` y `v_s′` de la flexión, más
+
+```text
+½∫ [N(Iy+Iz)/A + My βz − Mz βy] θ′² dx
+```
+
+Con los nudos en el centroide, los términos cruzados de `N` con el centro de cortante salen solos de `½N(v′² + w′²)`.
+
+**Altura de la carga.** Una fuerza `F` en el punto `a` desde el centroide hace el par `a × F` y, cuando la sección gira `ϑ`, su punto baja en segundo orden `½ϑ×(ϑ×a)`: suma a la energía `½[ϑ²(a·F) − (ϑ·a)(ϑ·F)]`. Es `MemberLoad::Eccentric`; lo reciben las cargas repartidas y puntuales del vano, también las de `area_loads`. El peso propio actúa en el centroide. Una carga puntual que cae en una unión de dos partes lleva a esa unión su par y este término.
+
+**Quién lo usa.** El cálculo lineal, los modos, los espectros y las historias lineales, con la masa de `v`, `w` y `θ` del centroide. `pDelta`, `pDeltaCombinations` y `buckling.linear`, con la parte de `N`: ven el pandeo por torsión y por flexión y torsión, y el par de una carga excéntrica, pero no el término en `ϑ²` de su altura ni el de los momentos, como hasta ahora. Las etapas con `second_order`, con todo. La barra no lineal en D3 (`second_order` de `nonlinearStatic`, `pushover` y `timeHistory`, rótulas y fibras), Winkler, cerchas y D2 lo rechazan con `ENG-E-0013` y el número de la barra; `movingLoads` rechaza `load_point` en las barras de su línea.
+
+**Datos desde el perfil.** `profile` de la sección da los nueve valores con `engine_design::steel::Profile`, el de `steelMembers`; el elemento no depende de ese paquete. Un perfil cuyos ejes principales no son `y` y `z`, como un angular, da error con sus valores principales y el ángulo.
+
+**Errores.** Viga entre horquillas, motor entre `ThinBar`, con las matrices del elemento y seis perfiles, con canto, ancho, espesor del ala y del alma en mm. Cargas: flexión uniforme, puntual en el centro y repartida, las dos encima, en el centroide y debajo del eje a medio canto; los dos signos; axil solo, y axil con flexión; luces de 3, 6, 9 y 12 m; barra según X y girada en el espacio, que da lo mismo.
+
+Cada casilla: antes, con 2 partes → ahora, con 2 y con 4.
+
+| Perfil | Carga | L = 3 m | 6 m | 9 m | 12 m |
+| --- | --- | --- | --- | --- | --- |
+| I 300×150×10,7×7,1 | uniforme | 0,60 → 1,011; 1,000 | 0,88 → 1,012; 1,000 | 0,98 → 1,016; 1,000 | 1,03 → 1,019; 1,001 |
+| I 600×220×19×12 | uniforme | 0,41 → 1,010; 1,000 | 0,69 → 1,011; 1,000 | 0,85 → 1,012; 1,000 | 0,94 → 1,014; 1,000 |
+| H 200×200×15×9 | uniforme | 0,78 → 1,011; 1,000 | 0,98 → 1,016; 1,000 | 1,05 → 1,021; 1,001 | 1,07 → 1,026; 1,001 |
+| U 300×100×16×10 | uniforme | 0,85 → 1,012; 1,000 | 1,02 → 1,018; 1,001 | 1,06 → 1,025; 1,001 | 1,08 → 1,029; 1,001 |
+| I 300×150×10,7×7,1 | central arriba | 0,93 → 1,003; 1,000 | 1,20 → 1,005; 1,000 | 1,24 → 1,008; 1,001 | 1,23 → 1,010; 1,001 |
+| I 600×220×19×12 | central arriba | 0,66 → 1,003; 1,000 | 1,03 → 1,004; 1,000 | 1,18 → 1,005; 1,000 | 1,22 → 1,006; 1,001 |
+| H 200×200×15×9 | central arriba | 1,14 → 1,004; 1,000 | 1,25 → 1,008; 1,001 | 1,23 → 1,011; 1,001 | 1,21 → 1,013; 1,001 |
+| U 300×100×16×10 | central arriba | 1,27 → 1,005; 1,000 | 1,29 → 1,009; 1,001 | 1,25 → 1,013; 1,001 | 1,21 → 1,015; 1,002 |
+| I 300×150×10,7×7,1 | central en el eje | 0,58 → 1,007; 1,001 | 0,84 → 1,008; 1,001 | 0,95 → 1,009; 1,001 | 0,99 → 1,011; 1,001 |
+| I 300×150×10,7×7,1 | central abajo | 0,36 → 1,018; 1,002 | 0,60 → 1,016; 1,002 | 0,73 → 1,016; 1,002 | 0,81 → 1,017; 1,003 |
+| H 200×200×15×9 | central en el eje | 0,75 → 1,007; 1,001 | 0,95 → 1,009; 1,001 | 1,01 → 1,012; 1,001 | 1,03 → 1,014; 1,002 |
+| H 200×200×15×9 | central abajo | 0,49 → 1,018; 1,002 | 0,72 → 1,017; 1,003 | 0,83 → 1,017; 1,003 | 0,89 → 1,018; 1,003 |
+| I de 350 con alas de 200 y 100 | uniforme, el ala pequeña comprimida | 1,58 → 1,012; 1,000 | 1,64 → 1,016; 1,000 | 1,53 → 1,020; 1,001 | 1,44 → 1,023; 1,001 |
+| I de 350 con alas de 200 y 100 | uniforme, al revés | 0,34 → 1,010; 1,000 | 0,56 → 1,013; 1,000 | 0,70 → 1,019; 1,001 | 0,78 → 1,025; 1,001 |
+| I de 350 con alas de 200 y 100 | central hacia el ala grande, en el lado pequeño | 2,26 → 1,004; 1,001 | 2,21 → 1,012; 1,002 | 1,96 → 1,018; 1,002 | 1,77 → 1,020; 1,003 |
+| I de 350 con alas de 200 y 100 | central hacia el ala grande, en el eje | 1,41 → 1,006; 1,002 | 1,52 → 1,011; 1,002 | 1,45 → 1,014; 1,003 | 1,38 → 1,015; 1,003 |
+| I de 350 con alas de 200 y 100 | central hacia el ala grande, en ella | 0,75 → 1,010; 1,006 | 0,97 → 1,011; 1,006 | 1,04 → 1,011; 1,006 | 1,06 → 1,011; 1,006 |
+| I de 350 con alas de 200 y 100 | central desde el ala grande, en ella | 0,67 → 1,021; 1,003 | 0,89 → 1,023; 1,002 | 0,97 → 1,025; 1,002 | 1,00 → 1,027; 1,002 |
+| I de 350 con alas de 200 y 100 | central desde el ala grande, en el eje | 0,36 → 1,051; 1,004 | 0,58 → 1,046; 1,003 | 0,71 → 1,043; 1,002 | 0,78 → 1,041; 1,002 |
+| I de 350 con alas de 200 y 100 | central desde el ala grande, en el lado pequeño | 0,23 → 1,094; 1,006 | 0,42 → 1,083; 1,006 | 0,54 → 1,073; 1,005 | 0,63 → 1,066; 1,005 |
+| T 150×150×15×10 | uniforme, el alma comprimida | 1,56 → 1,026; 1,002 | 1,32 → 1,032; 1,003 | 1,24 → 1,035; 1,003 | 1,21 → 1,036; 1,003 |
+| T 150×150×15×10 | uniforme, al revés | 0,78 → 1,052; 1,004 | 0,92 → 1,046; 1,004 | 0,98 → 1,044; 1,004 | 1,01 → 1,043; 1,004 |
+| T 150×150×15×10 | central hacia el ala grande, en el lado del alma | 2,10 → 1,060; 1,017 | 1,51 → 1,030; 1,010 | 1,34 → 1,021; 1,007 | 1,27 → 1,018; 1,006 |
+| T 150×150×15×10 | central hacia el ala grande, en el eje | 1,51 → 1,036; 1,008 | 1,26 → 1,016; 1,006 | 1,19 → 1,015; 1,005 | 1,16 → 1,015; 1,005 |
+| T 150×150×15×10 | central hacia el ala grande, en ella | 1,06 → 1,025; 1,020 | 1,06 → 1,013; 1,010 | 1,06 → 1,014; 1,008 | 1,06 → 1,015; 1,007 |
+| T 150×150×15×10 | central desde el ala grande, en ella | 1,12 → 1,054; 1,007 | 1,09 → 1,035; 1,005 | 1,09 → 1,029; 1,004 | 1,08 → 1,027; 1,004 |
+| T 150×150×15×10 | central desde el ala grande, en el eje | 0,82 → 1,079; 1,009 | 0,93 → 1,043; 1,006 | 0,97 → 1,034; 1,005 | 0,99 → 1,029; 1,005 |
+| T 150×150×15×10 | central desde el ala grande, en el lado del alma | 0,63 → 1,133; 1,021 | 0,80 → 1,063; 1,012 | 0,87 → 1,044; 1,009 | 0,92 → 1,036; 1,008 |
+
+El mayor de todos los casos, también con carga repartida, axil y los dos juntos. Ninguno baja de 1:
+
+| Perfil | Antes, 2 partes | 2 partes | 4 | 8 |
+| --- | --- | --- | --- | --- |
+| I 300×150×10,7×7,1 | 1,24 | 1,019 | 1,003 | 1,0002 |
+| I 600×220×19×12 | 1,22 | 1,019 | 1,002 | 1,0002 |
+| H 200×200×15×9 | 1,25 | 1,026 | 1,003 | 1,0002 |
+| U 300×100×16×10 | 1,29 | 1,029 | 1,004 | 1,0002 |
+| I de 350 con alas de 200 y 100 | 2,26 | 1,094 | 1,008 | 1,0006 |
+| T 150×150×15×10 | 2,10 | 1,133 | 1,021 | 1,0072 |
+
+- La meta era 5 % con 2 partes y 1 % con 4. No se alcanza con 2 partes en la I de alas desiguales, hasta 1,094, ni en la T, hasta 1,133; ni con 4 en la T de 3 y 6 m, hasta 1,021. Es donde más pesa `βy θ′²`; no se ha comprobado que sea la causa. Todos los errores son por exceso, del lado inseguro: `API-W-LATERAL-PARTS` avisa con un solo eje de simetría y menos de 8 partes, y con cualquier perfil y una parte.
+- Angular 200×100×12 en sus ejes, I, U e I de alas desiguales con flexión en los dos ejes, axil y carga excéntrica en las dos direcciones, y voladizos con carga en la punta: hasta 1,094 con 2 partes, 1,023 con 4 y 1,004 con 8.
+- Fórmulas cerradas, que no usan `ThinBar`: `π/L·√(EIy(GJ + π²EIw/L²))`; con asimetría, `M² − β n M = n(GJ + π²EIw/L²)` con `n = π²EIy/L²`, los dos signos; y torsión pura, `(GJ + π²EIw/L²)·A/(Iy + Iz)`. Con 2 partes, menos del 5 % y del 2 %; con 4, menos del 1 % y del 0,2 %. En `crates/engine-elements-frame3d/tests/thin_walled.rs`.
+- El camino entero, `stagedConstruction` por `Structure` con la I de alas desiguales y 4 partes: aguanta el 97 % de la carga de `ThinBar` y falla con el 103 % con `ENG-E-0006`, con flexión uniforme y carga central arriba, en el centro y abajo, los dos signos. En `crates/engine-api/tests/thin_walled.rs`.
+- Las estaciones equilibran los extremos y un giro rígido solo gira las fuerzas, con y sin liberaciones y partes: `tests/lateral.rs`, errores relativos menores de 1e-10 y 1e-12.
+- El 4,9 que daban unas notas para una T no se ha vuelto a encontrar: el elemento anterior da como mucho 1,63 con flexión uniforme y 2,10 con carga central y dos partes.
+
+**Coste.** En release, un marco de 525 nudos y 1.302 barras en I con viento y carga repartida, en una etapa, sin los datos y con `profile` y `load_point`: 0,7 y 2,1 s con `second_order` y dos partes; 1,5 y 4,4 s con cuatro; 0,23 y 0,25 s sin segundo orden. Sin los datos, ese marco y los 81 modelos de `fixtures/input/valid` dan los mismos bytes que antes de este cambio.
