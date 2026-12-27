@@ -57,8 +57,10 @@ fn an_application_that_says_everything_has_no_findings() {
 
 #[test]
 fn a_path_that_the_engine_lost_or_gained_is_found() {
-    let mut declaration =
-        closed(json!([{"id": "a", "uses": ["method:modal", "input:model.members"]}]));
+    let mut declaration = closed(
+        json!([{"id": "a", "uses": ["method:modal", "input:model.members",
+            "method:connections", "method:buckling.linear", "method:retainingWalls"]}]),
+    );
     declaration["features"] = json!([
         {"id": "a", "uses": ["method:modal", "method:Modal", "input:model.member",
             "input:model.members.element=I", "results:steel_profiles.no_such_field", "law:steel",
