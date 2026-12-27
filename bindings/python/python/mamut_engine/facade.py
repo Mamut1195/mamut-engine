@@ -1,6 +1,7 @@
 """Fachada Python tipada: transporte, contratos y procedencia, sin física."""
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
@@ -29,7 +30,7 @@ from .errors import (
 )
 from .types import (
     Capabilities, CaseDisplacements, JSONDocument, JSONValue, ModelDocument, Progress,
-    ResultDiagnostic, ResultsDocument, ResultStaged_result, ValidationReport, VersionInfo,
+    ResultDiagnostic, ResultsDocument, ResultStaged_result, UsageReport, ValidationReport, VersionInfo,
 )
 from .units import Units, UnitSystem
 
@@ -78,6 +79,16 @@ def version() -> VersionInfo:
 def capabilities() -> Capabilities:
     """Operaciones, elementos y métodos realmente disponibles en Rust."""
     return cast(Capabilities, _call(_native.capabilities))
+
+
+def check_usage(declaration: Mapping[str, Any],
+                documents: Iterable[ModelLike] = ()) -> UsageReport:
+    """Compara lo que una aplicación declara, un engine-usage/1, con lo que tiene este motor.
+
+    documents son modelos que la aplicación escribe, como los de sus pruebas: lo que llevan debe
+    estar declarado."""
+    return cast(UsageReport, _call(
+        _native.check_usage, json.dumps(declaration), [_input(d) for d in documents]))
 
 
 def schema(name: str, version: int | None = None) -> JSONDocument:

@@ -31,6 +31,7 @@ mod error;
 mod signals;
 mod timeout;
 mod toml;
+mod usage;
 use error::report_failure;
 
 /// Adapter catalog; also available as the crate's `catalog.json` file.
@@ -171,6 +172,9 @@ impl EngineCli {
                 Ok(()) => ExitCodes::engine_v1().ok,
                 Err(kind) => report_failure(kind, operation, None, stderr),
             };
+        }
+        if let Some(result) = usage::dispatch(&args, stdout) {
+            return result.unwrap_or_else(|kind| report_failure(kind, operation, None, stderr));
         }
         if let Some(code) = toml::dispatch(
             &args,

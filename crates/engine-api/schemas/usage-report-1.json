@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mamut:usage-report:1",
+  "title": "usage-report/1",
+  "description": "Comparison of an engine-usage/1 declaration with an engine. ok is true without findings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "app", "engine_version", "ok", "used", "not_used", "findings"],
+  "properties": {
+    "schema": {"const": "usage-report/1"},
+    "app": {"type": "string"},
+    "engine_version": {"type": "string"},
+    "ok": {"type": "boolean"},
+    "used": {"type": "array", "items": {"type": "string"}, "description": "Methods and blocks of the engine that the application uses."},
+    "not_used": {"type": "array", "items": {"type": "string"}, "description": "Those that it leaves out."},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "feature", "path", "cause"],
+        "properties": {
+          "kind": {"enum": ["unknown_path", "already_available", "undecided_area", "undeclared_use", "contradiction", "incomplete_feature", "repeated_feature"]},
+          "feature": {"type": ["string", "null"]},
+          "path": {"type": ["string", "null"]},
+          "cause": {"type": "string"}
+        }
+      }
+    }
+  }
+}

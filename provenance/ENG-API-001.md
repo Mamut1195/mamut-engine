@@ -267,3 +267,10 @@ Verification in this implementation session, offline locked Cargo, Windows:
   error y huella; en 112 ejecuciones de los fixtures, los objetos de Python son los del texto.
 - Terceros copiados: ninguno. Oráculos externos: ninguno.
 - Declaración: "No consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados para este ticket."
+
+## MAM-1055 · comparación con una aplicación · 2026-12-27
+
+`check_usage` recorre los esquemas publicados: sigue `$ref`, `allOf`, `oneOf`, `anyOf`, `then`, `else`, `items` y
+`prefixItems`, sin repetir un esquema, así que las definiciones recursivas terminan. No contiene fórmulas ni
+código ajeno. Los bloques que pide decidir son los métodos, los elementos, las leyes y los dos primeros niveles de
+`engine-input/1`: más hondo, cada campo opcional sería una decisión y nadie mantendría la lista.

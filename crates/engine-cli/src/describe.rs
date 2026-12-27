@@ -119,6 +119,7 @@ fn description() -> Result<Value, FailureKind> {
             command("capabilities", &[], &[], vec![], "capabilities/1", "Documento exacto de capacidades de engine-api, serializado en JSON."),
             command("schema", &[], &["id"], vec![], "json-schema", "Bytes exactos de engine_api::schema(id). Id desconocido: 2."),
             command("explain", &[], &["code"], vec![json_flag()], "text | explain/1", "Explicación de engine-api. Código desconocido: 2."),
+            command("usage", &[], &["declaration","document..."], vec![], "usage-report/1", "Compara lo que una aplicación declara (engine-usage/1), y los engine-input/1 que escribe, con lo que tiene este motor. Sin diferencias: 0; con ellas: 2."),
             command("methods", &[], &[], vec![catalog(true)], "workflow-methods", "Lista los métodos del catálogo."),
             command("compile", &[], &[], vec![catalog(true),workflow(true)], "workflow-plan", "Compila un workflow sin ejecutarlo."),
             command("validate", &[], &[], vec![input(),catalog(false),workflow(false)], "validate-report/1 | workflow-validation | cli-run/1",
@@ -139,6 +140,7 @@ fn description() -> Result<Value, FailureKind> {
         ],
         "inputs":[
             {"id":"engine-input/1","format":"json","transport":"--input path|-; MAMUT_ENGINE_INPUT=path","maxBytes":engine_api::MAX_INPUT_BYTES,"description":"UTF-8, lectura acotada; stdin hasta EOF. También mamut-toml/1, si el archivo acaba en .toml o tiene la clave format. No se admite más de un documento desde stdin."},
+            {"id":"engine-usage/1","format":"json","transport":"usage path","maxBytes":engine_api::MAX_INPUT_BYTES,"description":"Lo que una aplicación toma del motor, lo que calcula ella y lo que deja fuera."},
             {"id":"catalog","format":"json","transport":"--catalog path|-","maxBytes":MAX_DOCUMENT_BYTES,"description":"Catálogo de la base."},
             {"id":"workflow","format":"json","transport":"--workflow path|-","maxBytes":MAX_DOCUMENT_BYTES,"description":"Workflow de la base."}
         ],
@@ -150,6 +152,7 @@ fn description() -> Result<Value, FailureKind> {
             {"id":"json-schema","format":"json","channel":"stdout","description":"Bytes originales de un esquema de engine-api; sin newline adicional."},
             {"id":"cli-run/1","format":"json","channel":"stdout","description":"Sobre del workflow con engineResults; results/1 para engine.run."},
             {"id":"validate-report/1","format":"json","channel":"stdout","description":"Validación directa del modelo: ok/0, warning/1, invalid/2."},
+            {"id":"usage-report/1","format":"json","channel":"stdout","description":"Diferencias entre la declaración de una aplicación y este motor."},
             {"id":"workflow-progress","format":"ndjson","channel":"stderr","description":"Con --progress ndjson: started/finished por paso, sin timestamps."},
             {"id":"progress/1","format":"ndjson","channel":"stderr","description":"Con --progress ndjson: una línea progress/1 por callback de engine_api::Progress (run), sin timestamps ni duraciones."},
             {"id":"cli-error/1","format":"json","channel":"stderr","description":"Sobre terminal sanitizado con código registrado; stdout vacío salvo fallo durante escritura."},

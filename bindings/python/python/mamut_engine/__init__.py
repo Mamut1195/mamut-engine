@@ -27,6 +27,7 @@ from .facade import (
     PreparedLinear as PreparedLinear,
     Results as Results,
     capabilities as capabilities,
+    check_usage as check_usage,
     explain as explain,
     prepare as prepare,
     run as run,
@@ -316,6 +317,8 @@ from .types import (
     NodeDisplacement as NodeDisplacement,
     Progress as Progress,
     ResultsDocument as ResultsDocument,
+    UsageFinding as UsageFinding,
+    UsageReport as UsageReport,
     ValidationReport as ValidationReport,
     VersionInfo as VersionInfo,
 )

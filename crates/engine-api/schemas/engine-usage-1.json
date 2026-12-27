@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mamut:engine-usage:1",
+  "title": "engine-usage/1",
+  "description": "What an application takes from the engine, what it calculates itself, and what it leaves out. check_usage compares it with what an engine publishes. A path is method:, element:, or law: and a name of capabilities/1, or input: or results: and the names of the fields from the root of engine-input/1 or results/1, joined by dots; arrays have no name, * is any key of a map, and =value at the end is one of the values of a field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "app", "features"],
+  "properties": {
+    "schema": {"const": "engine-usage/1"},
+    "app": {"type": "string"},
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {"type": "string", "description": "Unique in the application."},
+          "uses": {"type": "array", "items": {"$ref": "#/$defs/path"}, "description": "What it takes from the engine."},
+          "own": {"type": "array", "items": {"type": "string"}, "description": "Files of the application that calculate something for it."},
+          "missing": {"type": "array", "items": {"$ref": "#/$defs/path"}, "description": "Paths that the engine should have so that own can be deleted. When it has one, the comparison says so."},
+          "why": {"type": "string", "description": "Why the application calculates it. Required with own if nothing is missing."}
+        }
+      }
+    },
+    "not_used": {
+      "type": "array",
+      "description": "Methods and blocks of the engine that the application leaves out on purpose.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "why"],
+        "properties": {
+          "path": {"$ref": "#/$defs/path"},
+          "why": {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "path": {"type": "string", "pattern": "^(method|element|law|input|results):.+$"}
+  }
+}

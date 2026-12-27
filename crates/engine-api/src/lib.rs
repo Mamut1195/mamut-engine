@@ -72,6 +72,7 @@ mod stories;
 mod strips;
 mod structure;
 mod tanks;
+mod usage;
 mod vibration;
 pub use limits::{
     MAX_CASES, MAX_COMBINATIONS, MAX_INPUT_BYTES, MAX_JSON_ARRAY_ITEMS, MAX_JSON_DEPTH, MAX_LOADS,
@@ -146,6 +147,7 @@ pub use run::{
     exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
     PreparedLinear, Status,
 };
+pub use usage::{check_usage, UsageFinding, UsageProblem, UsageReport};
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
@@ -309,7 +311,8 @@ pub fn version() -> Value {
 pub fn capabilities() -> Value {
     let mut capabilities = json!({
         "run": true,
-        "operations": ["version", "capabilities", "schema", "explain", "validate", "run", "prepare"],
+        "operations": ["version", "capabilities", "schema", "explain", "validate", "run", "prepare",
+            "check_usage"],
         "schemas": {"engine-input/1": {"validate": true}, "results/1": {"emit": true},
             "validate-report/1": {"emit": true}},
         "validation": "topology",
@@ -358,6 +361,14 @@ const SCHEMAS: &[(&str, &str)] = &[
     (
         "method-descriptor/1",
         include_str!("../schemas/method-descriptor-1.json"),
+    ),
+    (
+        "engine-usage/1",
+        include_str!("../schemas/engine-usage-1.json"),
+    ),
+    (
+        "usage-report/1",
+        include_str!("../schemas/usage-report-1.json"),
     ),
 ];
 

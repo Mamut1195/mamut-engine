@@ -85,7 +85,7 @@ PY
 ```
 
 ```text agent-output id=discover-commands
-['--version', 'capabilities', 'compile', 'describe', 'explain', 'help', 'mcp', 'methods', 'run', 'schema', 'validate']
+['--version', 'capabilities', 'compile', 'describe', 'explain', 'help', 'mcp', 'methods', 'run', 'schema', 'usage', 'validate']
 {"0": "ok", "1": "warning", "2": "invalid", "3": "unsupported", "4": "not_converged", "5": "cancelled", "6": "timeout", "70": "internal"}
 ['MAX_CASES', 'MAX_COMBINATIONS', 'MAX_CONSOLIDATION_COST'] ...
 ```
@@ -98,7 +98,8 @@ Other read-only queries, all with exit 0 and no input document:
 | Command | Prints |
 | --- | --- |
 | `capabilities` | `capabilities/1`: supported elements, laws, analyses and method descriptors |
-| `schema <id>` | The exact bytes of a JSON Schema, for the ids with `availableViaSchema: true`: `capabilities/1`, `engine-input/1`, `method-descriptor/1`, `results/1` and `validate-report/1` |
+| `schema <id>` | The exact bytes of a JSON Schema, for the ids with `availableViaSchema: true`: `capabilities/1`, `engine-input/1`, `engine-usage/1`, `method-descriptor/1`, `results/1`, `usage-report/1` and `validate-report/1` |
+| `usage <declaration> [<document>...]` | `usage-report/1`: how an `engine-usage/1` file of an application, and the models that it writes, differ from this engine; exit 2 with findings |
 | `explain <code>` | A human explanation of an `ENG-E-NNNN` or `API-…` code; `explain <code> --json` prints `{"code","explanation"}` |
 
 The other contracts in `schemas[]` (`cli-run/1`, `cli-error/1`,

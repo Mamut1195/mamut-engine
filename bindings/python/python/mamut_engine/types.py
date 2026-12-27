@@ -109,6 +109,25 @@ class Progress(TypedDict):
     completed: int
     total: int
 
+class UsageFinding(TypedDict):
+    kind: Literal["unknown_path", "already_available", "undecided_area", "undeclared_use",
+                  "contradiction", "incomplete_feature", "repeated_feature"]
+    feature: str | None
+    path: str | None
+    cause: str
+
+
+class UsageReport(TypedDict):
+    """Diferencias entre una aplicación y el motor: usage-report/1."""
+    schema: Literal["usage-report/1"]
+    app: str
+    engine_version: str
+    ok: bool
+    used: list[str]
+    not_used: list[str]
+    findings: list[UsageFinding]
+
+
 class ValidationReport(TypedDict):
     """Diagnósticos topológicos, sin comprobar estabilidad."""
     diagnostics: list[ResultDiagnostic]

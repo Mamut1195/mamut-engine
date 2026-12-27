@@ -114,6 +114,9 @@ class TypingContractTest(unittest.TestCase):
                          ("methods", types.MethodCapability)):
             self.assert_fields(dto, caps["properties"][key]["additionalProperties"])
         self.assert_fields(types.CombinationCapability, caps["properties"]["combinations"])
+        usage = engine.schema("usage-report/1")
+        self.assert_fields(types.UsageReport, usage)
+        self.assert_fields(types.UsageFinding, usage["properties"]["findings"]["items"])
 
 
 if __name__ == "__main__":

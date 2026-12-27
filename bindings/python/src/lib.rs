@@ -203,6 +203,21 @@ mod python {
         })
     }
 
+    #[pyfunction]
+    fn check_usage(
+        py: Python<'_>,
+        declaration: &str,
+        documents: Vec<String>,
+    ) -> PyResult<Py<PyAny>> {
+        guarded(py, || {
+            let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
+            match engine_api::check_usage(declaration, &documents) {
+                Ok(report) => object(py, &json!(report)),
+                Err(err) => Err(api_error(py, err)?),
+            }
+        })
+    }
+
     fn language(py: Python<'_>, lang: Option<&str>) -> PyResult<engine_api::Lang> {
         lang.map_or(Ok(engine_api::Lang::En), engine_api::Lang::parse)
             .or_else(|err| Err(api_error(py, err)?))
@@ -441,6 +456,7 @@ mod python {
         module.add_function(wrap_pyfunction!(version, module)?)?;
         module.add_function(wrap_pyfunction!(capabilities, module)?)?;
         module.add_function(wrap_pyfunction!(schema, module)?)?;
+        module.add_function(wrap_pyfunction!(check_usage, module)?)?;
         module.add_function(wrap_pyfunction!(explain, module)?)?;
         module.add_function(wrap_pyfunction!(canonical_json, module)?)?;
         module.add_function(wrap_pyfunction!(input_sha256, module)?)?;

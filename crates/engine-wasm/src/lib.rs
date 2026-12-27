@@ -84,6 +84,14 @@ pub fn explain(code: &str, lang: Option<String>) -> Result<String, JsValue> {
     json(&engine_api::explain_in(code, language(lang)?).map_err(api_error)?)
 }
 
+/// Compares an engine-usage/1 declaration, and the engine-input/1 documents that the application
+/// writes, with this engine. Returns usage-report/1.
+#[wasm_bindgen]
+pub fn check_usage(declaration: &str, documents: Vec<String>) -> Result<String, JsValue> {
+    let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
+    json(&engine_api::check_usage(declaration, &documents).map_err(api_error)?)
+}
+
 /// Validates engine-input/1 and returns localized canonical JSON diagnostics.
 /// The optional language accepts only en, es, or pt; omission selects English.
 /// API errors throw serialized ApiError strings; callback exceptions are rethrown.

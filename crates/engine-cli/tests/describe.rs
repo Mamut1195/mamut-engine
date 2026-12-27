@@ -116,6 +116,7 @@ fn description_is_valid_deterministic_and_has_a_versioned_digest_snapshot() {
             "capabilities",
             "schema",
             "explain",
+            "usage",
             "methods",
             "compile",
             "validate",
@@ -264,11 +265,46 @@ fn capabilities_match_the_api_and_its_existing_schema() {
 }
 
 #[test]
+fn usage_compares_an_application_with_the_engine() {
+    let path = |name: &str, document: &Value| {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        fs::write(&path, document.to_string()).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let compare = |paths: &[&String], code: i32| {
+        let output = command().arg("usage").args(paths).output().unwrap();
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        assert!(output.stderr.is_empty());
+        checked_json(&output, engine_api::schema("usage-report/1").unwrap())
+    };
+    let mut declaration = json!({"schema": "engine-usage/1", "app": "a", "features": [
+        {"id": "a", "uses": ["method:linearStatic"]}]});
+    let report = compare(&[&path("usage-open.json", &declaration)], 2);
+    let findings = report["findings"].as_array().unwrap().iter();
+    let left: Vec<Value> = findings
+        .map(|finding| {
+            assert_eq!(finding["kind"], "undecided_area");
+            json!({"path": finding["path"], "why": "not in this product"})
+        })
+        .collect();
+    declaration["not_used"] = json!(left);
+    let declaration = path("usage-closed.json", &declaration);
+    let report = compare(&[&declaration], 0);
+    assert_eq!(report["used"], json!(["method:linearStatic"]));
+    let model = json!({"analyses": [{"method": "modal"}]});
+    let report = compare(&[&declaration, &path("usage-model.json", &model)], 2);
+    assert_eq!(report["findings"][0]["kind"], "undeclared_use");
+    assert_eq!(report["findings"][0]["path"], "method:modal");
+}
+
+#[test]
 fn invalid_queries_and_extra_arguments_exit_two_with_empty_stdout() {
     for args in [
         vec!["schema"],
         vec!["schema", "unknown/1"],
         vec!["schema", "engine-input/1", "--json"],
+        vec!["usage"],
+        vec!["usage", "--input"],
         vec!["explain"],
         vec!["explain", "unknown"],
         vec!["explain", "unknown", "--json"],

@@ -398,6 +398,19 @@ class PublicFacadeTest(unittest.TestCase):
                 self.assertTrue(typing.get_type_hints(obj))
         self.assertTrue((Path(engine.__file__).parent / "py.typed").is_file())
 
+    def test_usage_of_an_application(self):
+        s = engine.Structure(2, units="kN-m")
+        declaration = {"schema": "engine-usage/1", "app": "a", "features": [
+            {"id": "a", "uses": ["method:linearStatic"]},
+            {"id": "b", "own": ["b.py"], "missing": ["method:pushover"]}]}
+        report = engine.check_usage(declaration, [s.model({"method": "modal"})])
+        found = {(f["kind"], f["path"]) for f in report["findings"]}
+        self.assertFalse(report["ok"])
+        self.assertIn(("already_available", "method:pushover"), found)
+        self.assertIn(("undeclared_use", "method:modal"), found)
+        with self.assertRaises(engine.InvalidInputError):
+            engine.check_usage({"schema": "engine-usage/1"})
+
     def test_static_checker_when_available_offline(self):
         checker = shutil.which("mypy") or shutil.which("pyright")
         if checker is None:
