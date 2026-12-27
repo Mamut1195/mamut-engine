@@ -1,4 +1,5 @@
-//! Static stiffness of the ground under a rigid rectangular footing, for its six motions.
+//! Stiffness of the ground under a rigid rectangular footing, for its six motions: static, and at
+//! a frequency with its damping.
 //!
 //! The ground is an elastic half space of shear modulus `G` and Poisson's ratio `ν`, and the
 //! footing is stuck to it. The caller gives a `G` that already accounts for the strain in the
@@ -40,7 +41,8 @@
 //! - Each footing is alone. [`Ground::flexibility`](crate::settlement::Ground::flexibility) has
 //!   the vertical effect of neighbours, layers, and consolidation; do not add this vertical
 //!   spring to it, because both contain the settlement of the footing under its own load.
-//! - No effect of the frequency of the motion, uplift, sliding, or yielding of the ground.
+//! - No uplift, sliding, or yielding of the ground. [`Base::dynamic`] has the effect of the
+//!   frequency of the motion.
 //!
 //! ```
 //! use engine_geo::base_springs::Base;
@@ -52,6 +54,10 @@
 //! ```
 use engine_core::math;
 use engine_core::{EResult, EngineError, Real};
+
+mod dynamic;
+
+pub use dynamic::{Damping, Dynamic};
 
 /// Rigid rectangular footing and the ground around it.
 #[derive(Clone, Copy, Debug, PartialEq)]

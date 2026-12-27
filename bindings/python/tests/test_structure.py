@@ -258,6 +258,25 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(found.efficacy, head.force / 280)
         self.assertLess(found.settlement, found.untreated)
 
+    def test_the_ground_of_a_footing_goes_in_the_model(self):
+        from mamut_engine import soil_structure
+        ground = {"width_x": 3, "width_y": 2, "shear_modulus": 40e3, "poisson": 0.3, "density": 1.8}
+        footing, = soil_structure.run(
+            units="kN-m", foundations=[{
+                "id": "F", **ground, "soil_damping": 0.03, "frequencies": [2.5],
+                "structures": [{"id": "S", "direction": "x", "mass": 60, "height": 6,
+                                "period": 0.3, "damping": 0.05}]}]).soil_structure
+        spring = footing.impedances[0].springs["Ux"]
+        self.assertAlmostEqual(spring.dashpot, 2 * spring.stiffness * (spring.radiation + 0.03)
+                               / (2 * math.pi * 2.5))
+        self.assertGreater(footing.structures[0].lengthening, 1)
+        s = Structure(units="kN-m", dim=3)
+        s.node(1, (0, 0, 0))
+        s.base_springs(10, (1,), **ground, frequency=2.5)
+        s.node_load("push", 1, (12, 0, 0))
+        moved = s.static_linear().case("push").node(1).displacements[0]
+        self.assertAlmostEqual(moved * spring.stiffness, 12)
+
     def test_a_rigid_link_carries_the_moment_of_its_arm(self):
         s = engine.Structure(units="kN-m")
         for id, xyz in ((1, (0, 0, 0)), (2, (0, 0, 3)), (3, (0.5, 0, 3.5))):

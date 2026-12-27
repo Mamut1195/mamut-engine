@@ -89,7 +89,7 @@ Si la estructura responde con `R(w)`, de rigidez `K = −∂R/∂w`, el paso de 
 
 ## 6. Límites
 
-- Los muelles son de un semiespacio homogéneo y de una zapata sola, sin frecuencia, despegue, deslizamiento ni plastificación. El módulo `G` lo da quien llama, ya reducido por la deformación.
+- Los muelles son de un semiespacio homogéneo y de una zapata sola, sin despegue, deslizamiento ni plastificación. El módulo `G` lo da quien llama, ya reducido por la deformación. La rigidez con la frecuencia está en [ENG-GEO-029](ENG-GEO-029.md).
 - Las fuentes leídas no dan rango de validez en `L/B` ni en `D/B` para Pais y Kausel. El módulo no pone ninguno.
 - El muelle vertical y la flexibilidad cuentan los dos el asiento propio de la zapata: no se suman.
 - La flexibilidad usa el asiento del centro de una zapata flexible, como `settlement_at`, y presión uniforme. No da giros.

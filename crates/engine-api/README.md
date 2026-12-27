@@ -429,7 +429,8 @@ en el caso lateral de pDelta, o en un caso que no es la referencia de
 `model.prescribed` opcional: `[{node,dof,value}]`, constante para todos los casos,
 sin factor de carga. `model.diaphragms` opcional: `[{master,slaves:[ids]}]`, diafragma
 rígido XY D3. `model.rigid_links` opcional: `[{master,slaves:[ids],dofs}]`, nudos que siguen a otro
-con un brazo rígido, en las componentes de `dofs` o en todas. `model.edge_moments` opcional: `[{shells:[ids]}]`, láminas
+con un brazo rígido, en las componentes de `dofs` o en todas. `model.base_springs` opcional: los seis resortes del suelo bajo
+una zapata rígida, con sus lados y el módulo del suelo. `model.edge_moments` opcional: `[{shells:[ids]}]`, láminas
 cuyos momentos en las esquinas se corrigen por equilibrio. `cases[].prescribed` opcional, con los mismos campos: movimientos de ese
 caso, que su factor multiplica; exige GDL restringidos y `model.prescribed` sin valores.
 El ensamblador verifica referencias, GDL y restricciones, incluidas

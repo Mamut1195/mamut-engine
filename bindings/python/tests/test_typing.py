@@ -85,6 +85,7 @@ class TypingContractTest(unittest.TestCase):
                          types.RecordSpectrumAnalysis,
                          types.SoilTestsAnalysis,
                          types.GroundImprovementAnalysis,
+                         types.SoilStructureAnalysis,
                          types.PilesAnalysis,
                          types.HarmonicAnalysis, types.RandomVibrationAnalysis,
                          types.MovingLoadsAnalysis, types.FootfallAnalysis,

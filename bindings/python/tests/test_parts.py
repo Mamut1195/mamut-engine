@@ -427,6 +427,7 @@ class AreasTest(unittest.TestCase):
         "siteResponse": ["site_response"], "recordSpectrum": ["record_spectra"],
         "soilTests": ["soil_tests"],
         "groundImprovement": ["stone_columns", "rigid_inclusions"],
+        "soilStructure": ["soil_structure"],
         "piles": ["piles", "pile_groups"],
         "concreteSections": ["concrete_sections", "concrete_trusses"], "solids": ["solids"],
         "footings": ["footings", "concrete_footings", "concrete_straps"]}

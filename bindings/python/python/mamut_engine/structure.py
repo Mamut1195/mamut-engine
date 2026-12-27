@@ -141,6 +141,7 @@ class Structure:
         self._prescribed: list[dict[str, Any]] = []
         self._diaphragms: list[dict[str, Any]] = []
         self._rigid_links: list[dict[str, Any]] = []
+        self._base_springs: list[dict[str, Any]] = []
         self._edge_moments: list[dict[str, Any]] = []
         self._springs: list[dict[str, Any]] = []
         self._shells: list[dict[str, Any]] = []
@@ -599,6 +600,30 @@ class Structure:
                               "nodes": self._activate(nodes, (dof,)),
                               "dof": dof, "k": self._si(stiffness, quantity)})
 
+    def base_springs(self, id: int, nodes: Sequence[int], *, width_x: Value, width_y: Value,
+                     shear_modulus: Value, poisson: float, depth: Value = 0.0,
+                     density: Value | None = None, frequency: float | None = None,
+                     rotation: Sequence[Vector] | None = None) -> None:
+        """Los seis resortes del suelo bajo una zapata rígida, en 3D, con seis ids desde id.
+
+        Van del nudo de la zapata a tierra, o entre dos en el mismo sitio, con el apoyo primero.
+        width_x y width_y son los lados según X e Y, o según las dos primeras filas de rotation.
+        depth: de la base, con terreno firme contra los lados. shear_modulus y poisson, del suelo,
+        con el módulo a la deformación que tendrá. density y frequency (1/s) van juntas y dan la
+        rigidez a esa frecuencia; sin ellas es la estática."""
+        base: dict[str, Any] = {
+            "id": index(id), "nodes": self._activate(nodes, self._dofs),
+            "width_x": self._si(width_x, "length"), "width_y": self._si(width_y, "length"),
+            "depth": self._si(depth, "length"),
+            "shear_modulus": self._si(shear_modulus, "stress"), "poisson": float(poisson)}
+        if density is not None:
+            base["density"] = self._si(density, "density")
+        if frequency is not None:
+            base["frequency"] = float(frequency)
+        if rotation is not None:
+            base["rotation"] = [_vector(row) for row in rotation]
+        self._base_springs.append(base)
+
     def limited_spring(self, id: int, nodes: Sequence[int], dof: InputDof, *, stiffness: Value,
                        positive: Value | None = None, negative: Value | None = None) -> None:
         """Resorte en un GDL global con una fuerza máxima, o un momento, en cada sentido.
@@ -997,6 +1022,7 @@ class Structure:
                            ("rigid_links", self._rigid_links),
                            ("edge_moments", self._edge_moments),
                            ("springs", self._springs),
+                           ("base_springs", self._base_springs),
                            ("isolators", self._isolators), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),
                            ("strips", self._strips), ("shell_beds", self._shell_beds),

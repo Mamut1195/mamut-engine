@@ -67,6 +67,7 @@ mod shells;
 mod silos;
 mod site_response;
 mod slopes;
+mod soil_structure;
 mod soil_tests;
 mod solids;
 mod staged;
@@ -156,6 +157,7 @@ pub use results::{ColumnBulging, ImprovedLayer, InclusionStation, RigidInclusion
 pub use results::{
     ColumnShortening, LevelShortening, StageResults, StagedResults, TendonForce, TendonResults,
 };
+pub use results::{CoupledStructure, GroundSpring, Impedance, SoilStructure};
 pub use results::{
     DriftPeak, DriftPeaks, GroundPeaks, GroupPeaks, LinePeaks, LoadEnvelope, NodePeaks, Peaks,
     PressurePeak, PressurePeaks, RowPeaks, ShellPeaks, ShellPointPeaks, StationPeaks, StoryPeaks,
@@ -179,15 +181,15 @@ pub use structure::{
 pub use structure::{
     Consolidation, Control, ControlValue, CrackedConcrete, Crossing, CrossingVibration, Damper,
     DemandRule, DirectIntegration, Directions, Excitation, FiberArea, FiberBar, FiberPatch,
-    FootfallOptions, GroundLayer, GroundMotion, Gust, Gusts, HarmonicFactor, HarmonicLoad,
-    HarmonicOptions, Hinge, HingePoint, InitialMotion, Isolator, IsolatorBehavior, LateralPattern,
-    LocalDamping, MemberBed, MemberOptions, Modes, MovingLoadsOptions, NonlinearHistory,
-    PartDamping, PowerDamper, PushoverControl, PushoverDemand, PushoverOptions, RaftOptions,
-    RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh, ReinforcedSection,
-    RibbedSection, SeismicLoad, SeismicShear, ShellBars, ShellBed, ShellDeck, ShellLayer,
-    ShellMaterial, ShellRibs, SpatialFiberBar, Spectrum, SpectrumCombination, SpectrumOptions,
-    StepHarmonic, StepImpulse, StepRule, StiffnessSection, Strip, Structure, TimeForce,
-    TimeHistoryOptions, Train, Walk,
+    FootfallOptions, FootingBase, GroundLayer, GroundMotion, Gust, Gusts, HarmonicFactor,
+    HarmonicLoad, HarmonicOptions, Hinge, HingePoint, InitialMotion, Isolator, IsolatorBehavior,
+    LateralPattern, LocalDamping, MemberBed, MemberOptions, Modes, MovingLoadsOptions,
+    NonlinearHistory, PartDamping, PowerDamper, PushoverControl, PushoverDemand, PushoverOptions,
+    RaftOptions, RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh,
+    ReinforcedSection, RibbedSection, SeismicLoad, SeismicShear, ShellBars, ShellBed, ShellDeck,
+    ShellLayer, ShellMaterial, ShellRibs, SpatialFiberBar, Spectrum, SpectrumCombination,
+    SpectrumOptions, StepHarmonic, StepImpulse, StepRule, StiffnessSection, Strip, Structure,
+    TimeForce, TimeHistoryOptions, Train, Walk,
 };
 
 use engine_core::{Datum, EntityRef, Severity};
@@ -340,7 +342,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, compositeBeams, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, piles, footings, and solids are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, compositeBeams, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, soilStructure, piles, footings, and solids are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

@@ -187,6 +187,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | hinges[] | [[hinges]] | R | Mismos campos que en JSON; la capacidad va en [[hinges.capacity]]. La barra las nombra con hinge_i y hinge_j. |
 | isolators[] | [[isolators]] | R | Mismos campos que en JSON. |
 | rigid_links[] | [[rigid_links]] | R | Mismos campos que en JSON. |
+| base_springs[] | [[base_springs]] | R | Mismos campos que en JSON; id es el del primero de sus seis resortes. |
 | edge_moments[] | [[edge_moments]] | R | Mismos campos que en JSON. |
 | fibers | [[sections.<nombre>.patches]], [[...polygons]], [[...circles]] y [[...bars]] | R | Las listas forman fibers, con crushing_length, torsion y density en [sections.<nombre>]. La barra que la usa lleva element = "frame2d.fiber" o "frame3d.fiber" y law = "". |
 | pushover_options | [analysis], pushover | R | Se aplana options; siete campos obligatorios y uno de lateral, [[analysis.lateral_cases]] o [analysis.lateral_pattern]. gravity, [[analysis.gravity]], puede omitirse y produce []. [analysis.performance] y [analysis.mass_source] son optativos. Sin combinaciones. |
@@ -223,6 +224,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | record_spectrum_options | [analysis], recordSpectrum | R | Se aplana options; los registros van en [[analysis.records]]. |
 | soil_tests_options | [analysis], soilTests | R | Se aplana options; al menos una de [[analysis.samples]], [[analysis.blow_counts]], [[analysis.cones]], [[analysis.shear_waves]], [[analysis.oedometers]] y [[analysis.shear_strengths]]; [[analysis.grounds]] lleva su [analysis.grounds.profile]. |
 | ground_improvement_options | [analysis], groundImprovement | R | Se aplana options; [[analysis.stone_columns]], [[analysis.rigid_inclusions]] o ambas, con sus layers en [[analysis.stone_columns.layers]] y [[analysis.rigid_inclusions.layers]]; bulging y platform son tablas. |
+| soil_structure_options | [analysis], soilStructure | R | Se aplana options; [[analysis.foundations]] obligatorio, con sus [[analysis.foundations.structures]]. |
 | piles | [analysis], piles | R | Se aplana options; piles, groups o ambas. Los campos de piles, con los nombres y el anidamiento de JSON: [[analysis.soils]], [[analysis.piles]], [[analysis.groups]], [[analysis.group_loads]]. |
 | solids | [analysis], solids | R | Se aplana options; mesh obligatorio, y al menos uno de seepage, heat y stress. Los campos de solids, con los nombres y el anidamiento de JSON: [analysis.mesh] con [[analysis.mesh.blocks]] o [[analysis.mesh.cells]] y [[analysis.mesh.places]]; [analysis.seepage] con [[analysis.seepage.flows]]; [analysis.heat] con [[analysis.heat.runs]]; y [analysis.stress] con [[analysis.stress.stages]] y [analysis.concrete_design]. |
 | foundations | [foundations] | R | Tabla de la raíz, opcional, junto a un análisis de estructura en el espacio. Los campos de foundations, con los nombres y el anidamiento de JSON: [[foundations.footings]], [foundations.piles] con sus listas o ambos y, opcionales, [[foundations.soils]], [[foundations.straps]], [[foundations.weight_factors]], resistance_factors, [foundations.settlement] con [[foundations.settlement.layers]], [[foundations.base_springs]] y [[foundations.pullouts]]. |
@@ -356,13 +358,14 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | recordSpectrum | method, records, damping, periods | records*, damping*, periods*. |
 | soilTests | method, water_unit_weight, grounds, samples, blow_counts, cones, shear_waves, oedometers, shear_strengths | una de las seis listas de ensayos. |
 | groundImprovement | method, stone_columns, rigid_inclusions | una de las dos listas. |
+| soilStructure | method, foundations | foundations*. |
 | piles | method, soils, piles, groups, group_loads, concrete_design | piles o groups. |
 | footings | method, columns, cases, footings, straps, soils, weight_factors, resistance_factors, settlement, base_springs, pullouts, piles, concrete_design | columns*, cases*; footings o piles. |
 | solids | method, mesh, seepage, heat, stress | mesh*, y uno de los otros tres. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, piles, footings, solids y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, soilStructure, piles, footings, solids y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -424,10 +427,10 @@ mv_per_kpa y k_m_s, con procedencia: el tercero sale de cv = k/(mv·γw) y se
 devuelve en derived; con los tres, tienen que cumplir esa relación. history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, piles, footings, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, soilStructure, piles, footings, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, piles, footings y solids, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, soilStructure, piles, footings y solids, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

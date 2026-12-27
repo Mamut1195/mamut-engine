@@ -181,7 +181,7 @@ Pruebas, a mano: bloque rectangular y barras en una sección del encepado, `V/(u
 
 - `bearing.lower`: `TwoLayers`. El ancho y el largo son los del área eficaz de cada caso. El método pide carga vertical; una fuerza horizontal es un error, porque quitarla daría una capacidad insegura.
 - `pullouts`: la tracción de la columna, `−N`, frente a cada forma de arranque, con un factor. No usa `weight` ni `weight_factors`: el peso propio va en `foundation`, ya sin el del terreno que ocupa. La tracción es lineal en la reacción, así que con espectro basta el extremo. Una zapata con viga de enlace se rechaza, porque la viga cambia lo que le llega.
-- `base_springs`: los resortes van al centro de la base. Con la zapata girada llevan `rotation`, con sus ejes por filas. No se añaden al modelo: el nudo de una zapata pide un apoyo en Uz, así que los resortes van entre ese nudo y otro en el mismo sitio.
+- `base_springs`: los resortes van al centro de la base. Con la zapata girada llevan `rotation`, con sus ejes por filas. No se añaden solos al modelo: el nudo de una zapata pide un apoyo en Uz, así que los resortes van entre ese nudo y otro en el mismo sitio. `model.base_springs` los pone ([ENG-GEO-029](ENG-GEO-029.md)).
 - `settlement.flexibility`: la derivada del asiento en cada centro respecto a la fuerza en cada zapata, en el estado de cada caso.
 
 `engine_analysis::pile::solve` no se conecta: `lateral` y `settlement` de `piles` ya dan la flexión con p-y y el asiento con t-z y q-z. En `solve` los dos tampoco se influyen, porque no tiene rigidez geométrica.

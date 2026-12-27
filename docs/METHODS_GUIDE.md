@@ -2997,6 +2997,63 @@ ask for `cohesionless`. In Python it is `mamut_engine.soil_tests.run`.
 Example: [soil tests](../crates/engine-api/fixtures/input/valid/soil-tests.json). Formulas, sources, and limits:
 [ENG-GEO-025](../provenance/ENG-GEO-025.md).
 
+### Structures on their ground
+
+`model.base_springs` puts the six springs of the ground under a rigid footing in a model in space:
+
+```toml
+[[base_springs]]
+id = 100                       # and 101 to 105: Ux, Uy, Uz, Rx, Ry, and Rz
+nodes = [1, 2]                 # the support, and the foot of the column at the same place
+width_x = 4.0
+width_y = 3.0
+depth = 1.0                    # only with firm ground against the sides
+shear_modulus = 25e6           # at the strain that the ground will have
+poisson = 0.35
+density = 1800.0               # with frequency, the stiffness at it; without both, the static one
+frequency = 1.6
+```
+
+One node goes to the ground; two are for a footing of `foundations`, whose node must be a support. They are
+springs like the others, in every method, and the results have them by their ids. A footing turned from X takes
+`rotation`, with its axes by rows. The dampers of the ground go in a history or in `harmonic` with `part_damping`,
+one for each spring, `{ members = [100], stiffness = dashpot / stiffness }`, with the values of `soilStructure`.
+
+`soilStructure` gives those springs and dashpots by frequency, and what the ground does to a structure of one mass:
+
+```toml
+[analysis]
+method = "soilStructure"
+[[analysis.foundations]]
+id = "mat"
+width_x = 25.6
+width_y = 11.6
+depth = 3.0
+shear_modulus = 60e6
+poisson = 0.33
+density = 1800.0
+soil_damping = 0.03
+frequencies = [0.5, 1.0, 2.0]
+[[analysis.foundations.structures]]
+id = "tower"
+direction = "x"
+mass = 4e6
+height = 20.0
+period = 0.8
+damping = 0.05
+```
+
+- **`structures`** has the `period` on the ground, its `lengthening` over that of a fixed base, and the `damping` of
+  both together. `mass` is that of the mode, and `height` goes up to the center of its forces, about two thirds of a
+  building. The ground is taken at the new period.
+- **`radiation`** is what the waves take away. It needs deep ground: over rock at a small depth, or for a period longer
+  than that of the ground over it, there is much less, and the engine does not know it.
+- A code may limit the damping or the drop of the forces: apply its limits to these numbers.
+
+Examples: [method](../crates/engine-api/fixtures/input/valid/soil-structure.json) and
+[model](../crates/engine-api/fixtures/input/valid/base-springs.json). Formulas, sources, and limits:
+[ENG-GEO-029](../provenance/ENG-GEO-029.md).
+
 ### Improved ground
 
 `groundImprovement` takes a wide grid of stone columns, of rigid inclusions, or both apart, without a
@@ -3617,10 +3674,8 @@ Four more things that `foundations` gives of its footings, each one only if aske
   below. The least one governs. `pullout` of the footing has one entry for each. The cone alone has been
   unsafe in tests of towers, so ask for the others too. `weight_factors` do not change it.
 - **`base_springs`** gives in `springs` of the footing the six static springs of an elastic half space.
-  The engine does not put them in the model. To do it, keep the node of the footing as its support, stand
-  the column on another node at the same place, and join both with the springs:
-  `s.spring(10, [1, 2], "Uz", k)`. A footing turned from X has a `rotation`, which goes in that of each
-  spring of the document.
+  It only reports them: `model.base_springs` puts the same ones in the model, see
+  [structures on their ground](#structures-on-their-ground).
 - **`settlement.flexibility = true`** gives in `flexibility`, by case, how much the center of the footing
   settles for each unit of vertical force on each footing. Use it to share loads between a structure and
   layers of ground. Do not add the vertical spring of `base_springs`: it is the same settlement.

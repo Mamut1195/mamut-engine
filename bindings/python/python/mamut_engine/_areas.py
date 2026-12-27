@@ -83,6 +83,7 @@ from .types import (
     InputSlope,
     InputSlope_soil,
     InputSoil_curve,
+    InputSoil_structure_foundation,
     InputSoil_test_blows,
     InputSoil_test_cone,
     InputSoil_test_ground,
@@ -126,6 +127,7 @@ MODULES = {
     "recordSpectrum": "record_spectrum",
     "soilTests": "soil_tests",
     "groundImprovement": "ground_improvement",
+    "soilStructure": "soil_structure",
     "piles": "piles",
     "concreteSections": "concrete",
     "solids": "solids",
@@ -661,6 +663,22 @@ def ground_improvement(
     return run_alone("groundImprovement",
         {"stone_columns": stone_columns, "rigid_inclusions": rigid_inclusions}, units,
          cancel)
+
+
+def soil_structure(
+        *, foundations: list[InputSoil_structure_foundation],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Ground under footings that shake: stiffness and dashpots by frequency, and
+    the longer period and the damping of a structure of one mass on them.
+
+    foundations: Rigid rectangular footing on a half space.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("soilStructure",
+        {"foundations": foundations}, units, cancel)
 
 
 def piles(

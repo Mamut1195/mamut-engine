@@ -183,6 +183,8 @@ struct Model {
     #[serde(default)]
     springs: Vec<Object<crate::extensions::Spring>>,
     #[serde(default)]
+    base_springs: Vec<Object<crate::soil_structure::BaseSprings>>,
+    #[serde(default)]
     shells: Vec<Object<crate::shells::Input>>,
     #[serde(default)]
     shell_beds: Vec<Object<crate::shell_beds::Bed>>,
@@ -759,7 +761,11 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             mode: l.mode.clone(),
         })
         .collect();
-    let springs = source.springs.into_iter().map(|Object(s)| s).collect();
+    let mut springs: Vec<_> = source.springs.into_iter().map(|Object(s)| s).collect();
+    for Object(base) in &source.base_springs {
+        let six = base.springs();
+        springs.extend(six.map_err(|e| ApiError::InvalidInput(e.message))?);
+    }
     let shells: Vec<_> = source.shells.into_iter().map(|Object(s)| s).collect();
     let shell_beds = source.shell_beds.into_iter().map(|Object(b)| b).collect();
     let materials = source.shell_materials.into_iter();

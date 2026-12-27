@@ -99,6 +99,10 @@ pub(crate) enum Analysis {
     GroundImprovement {
         options: Object<crate::ground_improvement::Options>,
     },
+    #[serde(rename = "soilStructure")]
+    SoilStructure {
+        options: Object<crate::soil_structure::Options>,
+    },
     #[serde(rename = "piles")]
     Piles {
         options: Object<crate::piles::Options>,
@@ -170,6 +174,7 @@ impl Analysis {
             Self::RecordSpectrum { .. } => "recordSpectrum",
             Self::SoilTests { .. } => "soilTests",
             Self::GroundImprovement { .. } => "groundImprovement",
+            Self::SoilStructure { .. } => "soilStructure",
             Self::Piles { .. } => "piles",
             Self::Footings { .. } => "footings",
             Self::Solids { .. } => "solids",

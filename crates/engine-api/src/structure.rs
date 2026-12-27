@@ -575,6 +575,7 @@ pub struct Structure {
     prescribed: Vec<Value>,
     diaphragms: Vec<Value>,
     rigid_links: Vec<Value>,
+    base_springs: Vec<Value>,
     edge_moments: Vec<Value>,
     springs: Vec<Value>,
     shells: Vec<Value>,
@@ -655,6 +656,25 @@ pub struct MemberBed {
     /// The ground does not pull, and the members come off it. Only for
     /// [`Structure::static_nonlinear`].
     pub compression_only: bool,
+}
+
+/// Rigid rectangular footing on its ground, for [`Structure::base_springs`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FootingBase {
+    /// Side along X, or along the first axis of `rotation`.
+    pub width_x: f64,
+    /// Side along Y, or along the second one.
+    pub width_y: f64,
+    /// Of the base, with firm ground against the sides.
+    pub depth: f64,
+    /// Of the ground at the strain that it will have.
+    pub shear_modulus: f64,
+    /// Of the ground.
+    pub poisson: f64,
+    /// Density of the ground and frequency of the motion, 1/s; without them, static springs.
+    pub shaking: Option<[f64; 2]>,
+    /// Axes of the footing by rows, if they are not those of the model.
+    pub rotation: Option<[[f64; 3]; 3]>,
 }
 
 /// Options of the member just added. The defaults are none of them.
@@ -905,6 +925,7 @@ impl Structure {
             prescribed: vec![],
             diaphragms: vec![],
             rigid_links: vec![],
+            base_springs: vec![],
             edge_moments: vec![],
             springs: vec![],
             shells: vec![],
@@ -1452,6 +1473,27 @@ impl Structure {
         self.springs
             .push(json!({"id": id, "nodes": nodes, "kind": "spring.linear",
             "dof": format!("{dof:?}"), "k": stiffness}));
+        self
+    }
+
+    /// Adds the six springs of the ground under a rigid footing, with ids from `id` on: from its
+    /// node to the ground, or between two at the same place, the first of them the support.
+    pub fn base_springs(&mut self, id: u32, nodes: &[u32], base: &FootingBase) -> &mut Self {
+        self.activate(nodes, self.dofs());
+        let sizes = [base.width_x, base.width_y, base.depth];
+        let [width_x, width_y, depth] = si(self.units, sizes, Dimension::LENGTH);
+        let [modulus] = si(self.units, [base.shear_modulus], Dimension::STRESS);
+        let mut value = json!({"id": id, "nodes": nodes, "width_x": width_x, "width_y": width_y,
+            "depth": depth, "shear_modulus": modulus, "poisson": base.poisson});
+        if let Some([density, frequency]) = base.shaking {
+            let [density] = si(self.units, [density], Dimension::DENSITY);
+            value["density"] = json!(density);
+            value["frequency"] = json!(frequency);
+        }
+        if let Some(rotation) = base.rotation {
+            value["rotation"] = json!(rotation);
+        }
+        self.base_springs.push(value);
         self
     }
 
@@ -2109,6 +2151,7 @@ impl Structure {
             ("rigid_links", &self.rigid_links),
             ("edge_moments", &self.edge_moments),
             ("springs", &self.springs),
+            ("base_springs", &self.base_springs),
             ("shells", &self.shells),
             ("shell_beds", &self.shell_beds),
             ("member_beds", &self.member_beds),

@@ -4193,6 +4193,47 @@ pub(super) const GROUND_IMPROVEMENT_OPTIONS: &[Field] = &[
     may("rigid_inclusions", Tables(RIGID_INCLUSIONS)),
 ];
 
+const SOIL_STRUCTURE_MASS: &[Field] = &[
+    need("id", Text),
+    need("direction", Text),
+    need("mass", Number),
+    need("height", Number),
+    need("damping", Number),
+    may("period", Number),
+    may("stiffness", Number),
+    may("damping_exponent", Number),
+];
+
+const SOIL_STRUCTURE_FOUNDATION: &[Field] = &[
+    need("id", Text),
+    need("width_x", Number),
+    need("width_y", Number),
+    may("depth", Number),
+    need("shear_modulus", Number),
+    need("poisson", Number),
+    need("density", Number),
+    may("soil_damping", Number),
+    may("frequencies", Numbers),
+    may("structures", Tables(SOIL_STRUCTURE_MASS)),
+];
+
+pub(super) const SOIL_STRUCTURE_OPTIONS: &[Field] = &[
+    need("foundations", Tables(SOIL_STRUCTURE_FOUNDATION)),
+];
+
+pub(super) const BASE_SPRINGS: &[Field] = &[
+    need("id", Integer),
+    need("nodes", Integers),
+    need("width_x", Number),
+    need("width_y", Number),
+    may("depth", Number),
+    need("shear_modulus", Number),
+    need("poisson", Number),
+    may("rotation", Rows),
+    may("density", Number),
+    may("frequency", Number),
+];
+
 const CONSOLIDATION_DRAINS_SMEAR: &[Field] = &[
     need("diameter_m", Number),
     need("permeability_ratio", Number),

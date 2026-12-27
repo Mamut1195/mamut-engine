@@ -204,6 +204,7 @@ experimental y devuelve `Results`.
 | `record_spectrum` | `recordSpectrum` | `record_spectra` |
 | `soil_tests` | `soilTests` | `soil_tests` |
 | `ground_improvement` | `groundImprovement` | `stone_columns`, `rigid_inclusions` |
+| `soil_structure` | `soilStructure` | `soil_structure` |
 | `tanks` | `tanks` | `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids`, `elevated_tanks` |
 | `composite_beams` | `compositeBeams` | `composite_beams` |
 | `silos` | `silos` | `silos` |
@@ -407,6 +408,25 @@ found = ground_improvement.run(
         "layers": [{"thickness": 5, "modulus": 2000, "unit_weight": 6.5}]}])
 columns = found.stone_columns[0]
 print(columns.untreated, columns.settlement, columns.layers[0].factor)
+```
+
+**Suelo y estructura.** El periodo y el amortiguamiento sobre el suelo, y sus resortes en el modelo.
+
+```python
+from mamut_engine import Structure, soil_structure
+
+ground = {"width_x": 4, "width_y": 3, "depth": 1, "shear_modulus": 25e3, "poisson": 0.35,
+          "density": 1.8}
+found = soil_structure.run(units="kN-m", foundations=[{
+    "id": "F", **ground, "soil_damping": 0.04,
+    "structures": [{"id": "S", "direction": "x", "mass": 150, "height": 8, "period": 0.4,
+                    "damping": 0.05}]}])
+tower = found.soil_structure[0].structures[0]
+print(tower.period, tower.lengthening, tower.damping)
+
+s = Structure(units="kN-m", dim=3)
+s.node(1, (0, 0, 0))
+s.base_springs(100, (1,), **ground, frequency=1 / tower.period)
 ```
 
 **Depósitos.**

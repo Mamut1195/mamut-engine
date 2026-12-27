@@ -11,7 +11,7 @@ from .types import (
     InputDof,
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
-    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSoil_test, ResultStone_columns, ResultRigid_inclusions, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
+    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSoil_test, ResultStone_columns, ResultImpedance, ResultSoil_structure, ResultRigid_inclusions, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_station, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultPropped_case, ResultPropped_wall, ResultRetaining_counterforts, ResultRetaining_joint, ResultRetaining_joint_stress,
@@ -2882,7 +2882,7 @@ class Footing(_FootingChecks[ResultFooting]):
 
     @property
     def springs(self) -> FootingSprings | None:
-        """Lo que pide base_springs. El motor no los pone en el modelo."""
+        """Lo que pide base_springs. Para ponerlos en el modelo, Structure.base_springs."""
         found = self.data.get("springs")
         if found is None:
             return None
@@ -6196,6 +6196,71 @@ class RigidInclusions(_View[ResultRigid_inclusions]):
         return [InclusionStation(value(s["depth"], "length"), value(s["inclusion"], "length"),
                                  value(s["soil"], "length"), value(s["force"], "force"),
                                  value(s["stress"], "stress")) for s in self.data["stations"]]
+
+
+@dataclass(frozen=True)
+class GroundSpring:
+    """Suelo en una componente: rigidez, radiation, la parte del amortiguamiento crítico que se
+    llevan las ondas, y dashpot, el amortiguador, con esa y la del propio suelo."""
+
+    dof: str
+    stiffness: float
+    radiation: float
+    dashpot: float
+
+
+@dataclass(frozen=True)
+class Impedance:
+    """Suelo bajo una zapata a una frecuencia (1/s). springs va por componentes: Ux, Uy, Uz, Rx,
+    Ry y Rz, según los lados. reduced_frequency es ωB/Vs, con medio lado corto."""
+
+    frequency: float
+    reduced_frequency: float
+    springs: dict[str, GroundSpring]
+
+
+@dataclass(frozen=True)
+class CoupledStructure:
+    """Estructura de una masa sobre su suelo: periodo (s), alargamiento respecto a la base fija,
+    amortiguamiento del conjunto y la parte que pone el suelo. ground es el suelo a ese periodo."""
+
+    id: str
+    period: float
+    lengthening: float
+    damping: float
+    foundation_damping: float
+    ground: Impedance
+
+
+class SoilStructure(_View[ResultSoil_structure]):
+    """Cimentación de soilStructure."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    def _impedance(self, found: ResultImpedance) -> Impedance:
+        springs: dict[str, GroundSpring] = {}
+        for s in found["springs"]:
+            unit: Quantity = "rotational_stiffness" if s["dof"][0] == "R" else "force_per_length"
+            springs[s["dof"]] = GroundSpring(
+                s["dof"], self._value(s["stiffness"], unit), s["radiation"],
+                self._value(s["dashpot"], unit))
+        return Impedance(found["frequency"], found["reduced_frequency"], springs)
+
+    @property
+    def impedances(self) -> list[Impedance]:
+        """Una por frecuencia, en el orden pedido."""
+        return [self._impedance(v) for v in self.data["impedances"]]
+
+    @property
+    def structures(self) -> list[CoupledStructure]:
+        """En el orden pedido."""
+        return [CoupledStructure(s["id"], s["period"], s["lengthening"], s["damping"],
+                                 s["foundation_damping"], self._impedance(s["ground"]))
+                for s in self.data["structures"]]
 
 
 class SiteColumn(_View[ResultSite_column]):

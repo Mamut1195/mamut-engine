@@ -1,0 +1,192 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          8
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "column",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 1
+          },
+          {
+            "name": "Iy",
+            "value": 0.02
+          },
+          {
+            "name": "Iz",
+            "value": 0.02
+          },
+          {
+            "name": "J",
+            "value": 0.04
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 30000000000
+          },
+          {
+            "name": "G",
+            "value": 12500000000
+          },
+          {
+            "name": "rho",
+            "value": 0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "ground",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [
+      {
+        "id": "top",
+        "node": 3,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 150000
+          },
+          {
+            "dof": "Uy",
+            "value": 150000
+          },
+          {
+            "dof": "Uz",
+            "value": 150000
+          }
+        ]
+      }
+    ],
+    "base_springs": [
+      {
+        "id": 100,
+        "nodes": [
+          1,
+          2
+        ],
+        "width_x": 4,
+        "width_y": 3,
+        "depth": 1,
+        "shear_modulus": 25000000,
+        "poisson": 0.35,
+        "density": 1800,
+        "frequency": 1.6
+      }
+    ]
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "modal",
+      "options": {
+        "mode_count": 2,
+        "mass_kind": "lumped",
+        "directions": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ]
+        ]
+      }
+    }
+  ],
+  "options": {}
+}

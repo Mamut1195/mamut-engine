@@ -20,7 +20,7 @@ from .views import (
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, Pile, PileGroup, PushoverCurve, ProppedWall, RetainingWall, Scale,
     ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall, SteelMember, SteelProfile, LoadEnvelope,
     AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
-    RecordSpectrum, SiteColumn, Slope, SoilTest, StoneColumns, RigidInclusions,
+    RecordSpectrum, SiteColumn, Slope, SoilTest, StoneColumns, RigidInclusions, SoilStructure,
     SeismicCombination,
     SeismicForces, Story, TimeHistory, Harmonic, Footfall, MovingLoads, RandomVibration,
 )
@@ -654,6 +654,12 @@ class Results:
         self.assert_current()
         return [RigidInclusions(item, self._scale)
                 for item in self._data.get("rigid_inclusions", [])]
+
+    @property
+    def soil_structure(self) -> list[SoilStructure]:
+        """Cimentaciones de soilStructure, en el orden pedido."""
+        self.assert_current()
+        return [SoilStructure(item, self._scale) for item in self._data.get("soil_structure", [])]
 
     @property
     def piles(self) -> list[Pile]:

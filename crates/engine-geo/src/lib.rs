@@ -17,6 +17,7 @@
 //! wall takes from it, in Pa, N, m, N/m³ and rad.
 //! [`slope`] gives the stability of slopes by limit equilibrium, in Pa, N/m, m, N/m³ and rad.
 //! [`sheet_wall`] gives the depth, forces and deflections of embedded walls, in N, m, Pa and rad.
+//! [`soil_structure`] gives the period and damping of a structure on the ground of its footing, in SI.
 //! [`site_response`] gives how soil layers shake in an earthquake, in m, s, kg/m³ and Pa.
 //! [`soil_tests`] turns field and laboratory tests into the data of all of them, in SI.
 //! [`improvement`] gives the settlement of ground with stone columns or rigid inclusions, in SI.
@@ -113,6 +114,7 @@ pub mod liquefaction;
 pub mod sheet_wall;
 pub mod site_response;
 pub mod slope;
+pub mod soil_structure;
 pub mod soil_tests;
 
 mod profile;

@@ -224,6 +224,9 @@ pub struct Results {
     /// Grids of rigid inclusions of `groundImprovement`, in the order given.
     #[serde(default)]
     pub rigid_inclusions: Vec<RigidInclusions>,
+    /// Footings of `soilStructure`, in the order given.
+    #[serde(default)]
+    pub soil_structure: Vec<SoilStructure>,
     /// Single piles of `piles`, in the order given.
     #[serde(default)]
     pub piles: Vec<Pile>,
@@ -3540,6 +3543,59 @@ pub struct InclusionStation {
     pub stress: f64,
 }
 
+/// A footing of `soilStructure`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SoilStructure {
+    /// Its id.
+    pub id: String,
+    /// One for each of its frequencies.
+    pub impedances: Vec<Impedance>,
+    /// One for each of its structures.
+    pub structures: Vec<CoupledStructure>,
+}
+
+/// Ground under a footing that shakes at a frequency.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Impedance {
+    /// 1/s.
+    pub frequency: f64,
+    /// `ω·B/Vs`, with half of the short side.
+    pub reduced_frequency: f64,
+    /// One for each DOF, along the sides of the footing.
+    pub springs: Vec<GroundSpring>,
+}
+
+/// One of the springs of an [`Impedance`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct GroundSpring {
+    /// Component.
+    #[serde(deserialize_with = "dof")]
+    pub dof: Dof,
+    /// Force per length, or moment per rad.
+    pub stiffness: f64,
+    /// Part of critical damping that the waves take away.
+    pub radiation: f64,
+    /// Stiffness by time, with the damping of the ground too.
+    pub dashpot: f64,
+}
+
+/// A structure of one mass on a [`SoilStructure`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CoupledStructure {
+    /// Its id.
+    pub id: String,
+    /// On its ground, s.
+    pub period: f64,
+    /// That period over the one with a fixed base.
+    pub lengthening: f64,
+    /// Of both together, a part of critical damping.
+    pub damping: f64,
+    /// Part of it that the ground gives.
+    pub foundation_damping: f64,
+    /// Ground at the period.
+    pub ground: Impedance,
+}
+
 /// A test of `soilTests` with all that comes from it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SoilTest {
@@ -6800,6 +6856,21 @@ impl Results {
                 &mut p.pseudo_acceleration,
             ] {
                 *value = scale.length.from_si(*value);
+            }
+        }
+        for footing in &mut self.soil_structure {
+            let own = footing.structures.iter_mut().map(|s| &mut s.ground);
+            for impedance in footing.impedances.iter_mut().chain(own) {
+                for spring in &mut impedance.springs {
+                    let turns = matches!(spring.dof, Dof::Rx | Dof::Ry | Dof::Rz);
+                    let unit = if turns {
+                        scale.moment
+                    } else {
+                        scale.per_length
+                    };
+                    spring.stiffness = unit.from_si(spring.stiffness);
+                    spring.dashpot = unit.from_si(spring.dashpot);
+                }
             }
         }
         for grid in &mut self.stone_columns {

@@ -1,0 +1,61 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "options": {
+    "allow_experimental": true
+  },
+  "analyses": [
+    {
+      "method": "soilStructure",
+      "options": {
+        "foundations": [
+          {
+            "id": "mat",
+            "width_x": 25.6,
+            "width_y": 11.6,
+            "depth": 3,
+            "shear_modulus": 60000000,
+            "poisson": 0.33,
+            "density": 1800,
+            "soil_damping": 0.03,
+            "frequencies": [
+              0.5,
+              1,
+              2,
+              4
+            ],
+            "structures": [
+              {
+                "id": "tower, along x",
+                "direction": "x",
+                "mass": 4000000,
+                "height": 20,
+                "period": 0.8,
+                "damping": 0.05
+              },
+              {
+                "id": "tower, along y",
+                "direction": "y",
+                "mass": 4000000,
+                "height": 20,
+                "period": 0.6,
+                "damping": 0.05
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

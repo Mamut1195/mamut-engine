@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 39] = [
+    let factories: [MethodFactory<EngineMethod>; 40] = [
         linear_static,
         combinations,
         pdelta,
@@ -107,6 +107,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         record_spectrum,
         soil_tests,
         ground_improvement,
+        soil_structure,
     ];
     for factory in factories {
         let method = factory(&NumericParameters::new()).map_err(ApiError::InvalidInput)?;
@@ -685,6 +686,18 @@ fn ground_improvement(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/ground-improvement.json",
         "provenance/ENG-GEO-027.md · Apartados 1 a 4, fórmulas y fuentes",
         "provenance/ENG-GEO-027.md",
+    )
+}
+fn soil_structure(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "soilStructure",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::soil_structure::execute),
+        run::soil_structure::budget,
+        "crates/engine-api/fixtures/input/valid/soil-structure.json",
+        "provenance/ENG-GEO-029.md · Apartados 1 y 2, fórmulas y fuentes",
+        "provenance/ENG-GEO-029.md",
     )
 }
 fn piles(_: &NumericParameters) -> Result<EngineMethod, String> {

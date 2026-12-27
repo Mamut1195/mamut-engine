@@ -5,8 +5,9 @@
 
 use super::fields::{check_table, plain, write_table, Field};
 use super::schema_fields::{
-    EDGE_LOAD, EDGE_PANEL, HINGE, ISOLATOR, LOAD_ENVELOPE, MEMBER_BED, PRESCRIBED, RIGID_LINK,
-    SHELL_BED, SHELL_MATERIAL, SHELL_SECTION, SHELL_TEMPERATURE, VARYING_LOAD,
+    BASE_SPRINGS as BASE_SPRINGS_FIELDS, EDGE_LOAD, EDGE_PANEL, HINGE, ISOLATOR, LOAD_ENVELOPE,
+    MEMBER_BED, PRESCRIBED, RIGID_LINK, SHELL_BED, SHELL_MATERIAL, SHELL_SECTION,
+    SHELL_TEMPERATURE, VARYING_LOAD,
 };
 use super::*;
 
@@ -60,6 +61,12 @@ pub(in super::super) const RIGID_LINKS: List = List {
     key: "rigid_links",
     path: "rigid_links",
     fields: RIGID_LINK,
+};
+/// Each one takes six ids from its own on.
+pub(in super::super) const BASE_SPRINGS: List = List {
+    key: "base_springs",
+    path: "base_springs",
+    fields: BASE_SPRINGS_FIELDS,
 };
 pub(in super::super) const EDGE_MOMENTS: List = List {
     key: "edge_moments",

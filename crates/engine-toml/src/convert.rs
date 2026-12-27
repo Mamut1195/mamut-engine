@@ -86,7 +86,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 34] = [
+const ROOT_KEYS: [&str; 35] = [
     "format",
     "units",
     "defaults",
@@ -105,6 +105,7 @@ const ROOT_KEYS: [&str; 34] = [
     "hinges",
     "isolators",
     "rigid_links",
+    "base_springs",
     "edge_moments",
     "prescribed",
     "diaphragms",
@@ -296,6 +297,12 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 used.insert(required_u32(as_table(item, &pointer)?, "id", &pointer)?);
             }
         }
+        let items = optional_array(table, "base_springs")?.into_iter().flatten();
+        for (index, item) in items.enumerate() {
+            let pointer = format!("/base_springs/{index}");
+            let first = required_u32(as_table(item, &pointer)?, "id", &pointer)?;
+            used.extend(first..first + 6);
+        }
     }
     let shells = shells::parse(
         optional_array(table, "shells")?,
@@ -310,6 +317,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let hinges = analysis::lists::HINGES.parse(table, "")?;
     let isolators = analysis::lists::ISOLATORS.parse(table, "")?;
     let rigid_links = analysis::lists::RIGID_LINKS.parse(table, "")?;
+    let base_springs = analysis::lists::BASE_SPRINGS.parse(table, "")?;
     let edge_moments = analysis::lists::EDGE_MOMENTS.parse(table, "")?;
     let known = stories::Known {
         members: used,
@@ -345,6 +353,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && hinges.is_empty()
                 && isolators.is_empty()
                 && rigid_links.is_empty()
+                && base_springs.is_empty()
                 && edge_moments.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
@@ -380,6 +389,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         hinges,
         isolators,
         rigid_links,
+        base_springs,
         edge_moments,
         prescribed,
         diaphragms,
@@ -497,6 +507,7 @@ struct ModelParts {
     hinges: Vec<Json>,
     isolators: Vec<Json>,
     rigid_links: Vec<Json>,
+    base_springs: Vec<Json>,
     edge_moments: Vec<Json>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
@@ -533,6 +544,7 @@ fn assemble(parts: ModelParts) -> Json {
         hinges,
         isolators,
         rigid_links,
+        base_springs,
         edge_moments,
         prescribed,
         diaphragms,
@@ -586,6 +598,9 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !isolators.is_empty() {
         model["isolators"] = Json::Array(isolators);
+    }
+    if !base_springs.is_empty() {
+        model["base_springs"] = Json::Array(base_springs);
     }
     if !rigid_links.is_empty() {
         model["rigid_links"] = Json::Array(rigid_links);
@@ -715,6 +730,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "hinges",
             "isolators",
             "rigid_links",
+            "base_springs",
             "edge_moments",
             "stories",
             "groups",
@@ -752,6 +768,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let hinges = json_items(model, "hinges", "/model/hinges")?;
     let isolators = json_items(model, "isolators", "/model/isolators")?;
     let rigid_links = json_items(model, "rigid_links", "/model/rigid_links")?;
+    let base_springs = json_items(model, "base_springs", "/model/base_springs")?;
     let edge_moments = json_items(model, "edge_moments", "/model/edge_moments")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
@@ -781,6 +798,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && hinges.is_empty()
                 && isolators.is_empty()
                 && rigid_links.is_empty()
+                && base_springs.is_empty()
                 && edge_moments.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
@@ -805,6 +823,8 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let mut used = ids_at(members, "/model/members")?;
     used.extend(ids_at(springs, "/model/springs")?);
     used.extend(ids_at(isolators, "/model/isolators")?);
+    let six = ids_at(base_springs, "/model/base_springs")?;
+    used.extend(six.into_iter().flat_map(|first| first..first + 6));
     shells::write(&mut out, shells, nodes, laws, used.clone())?;
     analysis::lists::SHELL_BEDS.write(&mut out, shell_beds, "/model")?;
     analysis::lists::MEMBER_BEDS.write(&mut out, member_beds, "/model")?;
@@ -813,6 +833,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     analysis::lists::HINGES.write(&mut out, hinges, "/model")?;
     analysis::lists::ISOLATORS.write(&mut out, isolators, "/model")?;
     analysis::lists::RIGID_LINKS.write(&mut out, rigid_links, "/model")?;
+    analysis::lists::BASE_SPRINGS.write(&mut out, base_springs, "/model")?;
     analysis::lists::EDGE_MOMENTS.write(&mut out, edge_moments, "/model")?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;

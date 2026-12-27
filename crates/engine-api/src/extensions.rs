@@ -451,6 +451,7 @@ fn method_rows(e: &Execution) -> usize {
         Some(Analysis::RecordSpectrum { options }) => options.0.rows(),
         Some(Analysis::SoilTests { options }) => options.0.rows(),
         Some(Analysis::GroundImprovement { options }) => options.0.rows(),
+        Some(Analysis::SoilStructure { options }) => options.0.rows(),
         Some(Analysis::Piles { options }) => options.0.rows(),
         Some(Analysis::Footings { options }) => options.0.rows(),
         Some(Analysis::Solids { options }) => options.0.rows(),

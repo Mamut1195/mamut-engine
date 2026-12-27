@@ -1221,6 +1221,7 @@ fn analysis_branch_rules_stay_closed() {
         ),
         ("soilTests", ""),
         ("groundImprovement", ""),
+        ("soilStructure", "foundations = []\n"),
     ] {
         let ground = |more: &str, own: &str| {
             cause(&format!(
@@ -1287,6 +1288,8 @@ fn published_analysis_fixtures_keep_their_branch() {
         "record-spectrum.json",
         "soil-tests.json",
         "ground-improvement.json",
+        "soil-structure.json",
+        "base-springs.json",
         "pile-buckling.json",
         "pushover-angle.json",
         "pushover-law-strains.json",
@@ -1387,6 +1390,11 @@ fn published_analysis_fixtures_keep_their_branch() {
         }
         assert_eq!(
             back["model"]["rigid_links"], source["model"]["rigid_links"],
+            "{name}"
+        );
+        assert_eq!(
+            with_floats(&back["model"]["base_springs"]),
+            with_floats(&source["model"]["base_springs"]),
             "{name}"
         );
         assert_eq!(

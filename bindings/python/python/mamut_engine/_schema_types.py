@@ -765,6 +765,10 @@ class GroundImprovementAnalysis(TypedDict):
     method: Literal['groundImprovement']
     options: InputGround_improvement_options
 
+class SoilStructureAnalysis(TypedDict):
+    method: Literal['soilStructure']
+    options: InputSoil_structure_options
+
 class PilesAnalysis(TypedDict):
     method: Literal['piles']
     options: InputPiles
@@ -816,6 +820,7 @@ class InputModel(InputModelRequired, total=False):
     rigid_links: list[InputRigid_link]
     edge_moments: list[InputEdge_panel]
     springs: list[InputSpring]
+    base_springs: list[InputBase_springs]
     shells: list[InputShell]
     shell_beds: list[InputShell_bed]
     member_beds: list[InputMember_bed]
@@ -6605,6 +6610,67 @@ class InputGround_improvement_options(TypedDict, total=False):
     stone_columns: list[InputStone_columns]
     rigid_inclusions: list[InputRigid_inclusions]
 
+class InputBase_springsRequired(TypedDict):
+    id: InputId
+    nodes: list[InputId]
+    width_x: float
+    width_y: float
+    shear_modulus: float
+    poisson: float
+
+class InputBase_springs(InputBase_springsRequired, total=False):
+    """Six linear springs of the ground under a rigid rectangular footing, for Ux, Uy, Uz, Rx, Ry,
+    and Rz, D3, from its node to the ground or between two nodes at the same place. They take six
+    ids from id on, in the namespace of members, and are springs like the others. width_x and
+    width_y are the sides, m, along X and Y or along the first two rows of rotation. depth, m, is
+    that of the base with firm ground against its sides, 0 unless given. shear_modulus, Pa, and
+    poisson are of the ground. density, kg/m³, and frequency, 1/s, go together and give the
+    stiffness at that frequency; without them it is static."""
+    depth: float
+    rotation: list[list[float]]
+    density: float
+    frequency: float
+
+class InputSoil_structure_massRequired(TypedDict):
+    id: str
+    direction: Literal['x', 'y']
+    mass: float  # kg
+    height: float  # m
+    damping: float
+
+class InputSoil_structure_mass(InputSoil_structure_massRequired, total=False):
+    """Structure as one mass, kg, that moves with its mode along x or y, at a height, m, over the
+    base of the footing. period, s, or stiffness, N/m, and damping, a part of critical, are those
+    with a fixed base. damping_exponent is 2, for hysteresis, unless given, or 3 for viscous
+    damping."""
+    period: float  # s
+    stiffness: float  # N/m
+    damping_exponent: float
+
+class InputSoil_structure_foundationRequired(TypedDict):
+    id: str
+    width_x: float  # m
+    width_y: float  # m
+    shear_modulus: float  # Pa
+    poisson: float
+    density: float  # kg/m³
+
+class InputSoil_structure_foundation(InputSoil_structure_foundationRequired, total=False):
+    """Rigid rectangular footing on a half space. shear_modulus, Pa, and soil_damping, a part of
+    critical, 0 unless given, are those of the ground at the strain of the earthquake. depth, m,
+    is that of the base with firm ground against its sides. It needs frequencies, 1/s, or
+    structures."""
+    depth: float  # m
+    soil_damping: float
+    frequencies: list[float]  # 1/s
+    structures: list[InputSoil_structure_mass]
+
+class InputSoil_structure_options(TypedDict):
+    """Experimental. Ground under footings that shake: stiffness and dashpots by frequency, and the
+    longer period and the damping of a structure of one mass on them. The structural model, cases,
+    and combinations must be empty."""
+    foundations: list[InputSoil_structure_foundation]
+
 class InputSite_response_optionsRequired(TypedDict):
     columns: list[InputSite_column]
     records: list[InputSite_record]
@@ -8275,9 +8341,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'groundImprovement', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'groundImprovement', 'soilStructure', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | RecordSpectrumAnalysis | SoilTestsAnalysis | GroundImprovementAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | RecordSpectrumAnalysis | SoilTestsAnalysis | GroundImprovementAnalysis | SoilStructureAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -12743,6 +12809,38 @@ class ResultRigid_inclusions(ResultRigid_inclusionsRequired, total=False):
     inclusion, and resistance the friction under it and the toe, at their limits."""
     neutral_plane: float
 
+class ResultGround_spring(TypedDict):
+    """Stiffness of the ground, N/m or N·m/rad, radiation, the part of critical damping that the
+    waves take away, and dashpot, N·s/m or N·m·s/rad, with that and the damping of the ground."""
+    dof: Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
+    stiffness: float
+    radiation: float
+    dashpot: float
+
+class ResultImpedance(TypedDict):
+    """Ground under a footing at a frequency, 1/s. reduced_frequency is 2π·frequency·B/Vs, with B
+    half of the short side."""
+    frequency: float
+    reduced_frequency: float
+    springs: list[ResultGround_spring]
+
+class ResultCoupled_structure(TypedDict):
+    """Structure on its ground: period, s, that over the one with a fixed base, damping of both
+    together, and foundation_damping, the part of it that the ground gives. ground is that at the
+    period."""
+    id: str
+    period: float
+    lengthening: float
+    damping: float
+    foundation_damping: float
+    ground: ResultImpedance
+
+class ResultSoil_structure(TypedDict):
+    """Footing of soilStructure, with its frequencies and its structures in their order."""
+    id: str
+    impedances: list[ResultImpedance]
+    structures: list[ResultCoupled_structure]
+
 class ResultSite_column_largest(TypedDict):
     record: str
     surface_acceleration: float
@@ -13595,7 +13693,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'groundImprovement', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'groundImprovement', 'soilStructure', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -13681,6 +13779,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     soil_tests: list[ResultSoil_test]
     stone_columns: list[ResultStone_columns]
     rigid_inclusions: list[ResultRigid_inclusions]
+    soil_structure: list[ResultSoil_structure]
     piles: list[ResultPile]
     pile_groups: list[ResultPile_group]
     harmonic: ResultHarmonic_result
