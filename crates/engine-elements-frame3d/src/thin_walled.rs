@@ -209,7 +209,20 @@ impl Bar {
     }
 
     fn condensed_stiffness(&self) -> EResult<Matrix> {
-        release::project(&self.elastic, &self.condensation)
+        let mut k = release::project(&self.elastic, &self.condensation)?;
+        // Released at both ends, it does not bend in that plane: what the terms leave when they
+        // cancel is rounding, of any sign.
+        let MomentReleases { i, j } = self.beam.releases;
+        for (ids, _) in PLANES {
+            let axis = ids[1] - 3;
+            if i[axis] && j[axis] {
+                for at in [ids[0], ids[2]] {
+                    k[at] = [0.0; SIZE];
+                    k.iter_mut().for_each(|row| row[at] = 0.0);
+                }
+            }
+        }
+        Ok(k)
     }
 
     /// Equivalent loads, condensed.

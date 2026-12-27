@@ -212,3 +212,36 @@ fn free_warping_leaves_the_linear_member_as_it_was() {
         }
     }
 }
+
+/// Without a moment at its ends, a member resists nothing across it, whatever its shear center.
+#[test]
+fn released_at_both_ends_it_has_no_stiffness_across() {
+    let ends = [false, true, true];
+    for center in [[0.0; 2], [1e-18, -3e-18], [0.03, -0.02]] {
+        for length in [3.0, 7.3, 20.0] {
+            let releases = MomentReleases { i: ends, j: ends };
+            let up = [0.0, 0.0, 1.0];
+            let beam = EulerFrame3D::new(E, 81e9, AREA, GJ / 81e9, 6e-6, 9e-5, 0.0, up, releases);
+            let own = ThinWalls {
+                shear_center: center,
+                ..walls([0.0; 2])
+            };
+            let member = ThinWalledFrame3D::new(beam.unwrap(), own).unwrap();
+            let places = [[0.0; 3], [length, 0.0, 0.0]];
+            let params = ElementParams::default();
+            let ctx = ElementCtx {
+                dim: Dim::D3,
+                coords: &places,
+                params: &params,
+            };
+            let k = member.respond(&ctx, &[0.0; 12], &[]).unwrap().tangent;
+            for at in [1, 2, 4, 5, 7, 8, 10, 11] {
+                assert!(
+                    (0..12).all(|j| k.values()[12 * at + j] == 0.0),
+                    "{center:?} {length} {at}"
+                );
+            }
+            assert!(k.values()[3 * 13] > 0.0 && k.values()[0] > 0.0);
+        }
+    }
+}
