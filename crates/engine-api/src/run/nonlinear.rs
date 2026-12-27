@@ -504,7 +504,14 @@ pub(super) fn snapshot(
     surfaces.sort_by_key(|s| s.id);
     let mut left: Vec<_> = internal.iter().zip(&force).map(|(i, f)| i - f).collect();
     // The nodes of a rigid floor bring their forces to its master, which may have supports.
-    for floor in linear.constraints().diaphragms() {
+    let floors = if linear.constraints().links().is_empty() {
+        linear.constraints().diaphragms()
+    } else {
+        left = linear.constraints().carry(&left)?;
+        cuts.add_links(&mut read, map, &linear.link_forces(&left)?)?;
+        &[]
+    };
+    for floor in floors {
         let index = |node, dof| Ok::<_, EngineError>(map.global_index(node, dof)?.0 as usize);
         let origin = map.coordinates(floor.master)?;
         let [x, y, turn] = [Dof::Ux, Dof::Uy, Dof::Rz].map(|dof| index(floor.master, dof));

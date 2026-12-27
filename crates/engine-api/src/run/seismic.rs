@@ -262,12 +262,13 @@ pub(crate) fn resolve(e: &Execution, amplify: Option<&CancelToken>) -> Result<Re
         .iter()
         .map(|p| engine_assembly::PrescribedDof { value: 0.0, ..*p })
         .collect();
-    let mut system = LinearSystem::from_model_with_diaphragms(
+    let mut system = LinearSystem::from_model_with_links(
         Backend,
         &loaded,
         &contributions,
         &held,
         &e.diaphragms,
+        &e.rigid_links,
     )?;
     let cases: Vec<_> = rules
         .iter()

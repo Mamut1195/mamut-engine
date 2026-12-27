@@ -365,6 +365,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "profile-properties",
         include_str!("../../fixtures/input/valid/profile-properties.json"),
     ),
+    (
+        "rigid-links",
+        include_str!("../../fixtures/input/valid/rigid-links.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

@@ -507,6 +507,7 @@ fn solve_model(
         stories: crate::stories::build(execution)?,
         strips: crate::strips::build(execution)?,
         beds,
+        links: crate::stories::links(execution),
     };
     let contributions = assemble_elements(&divided, &members, &shells)?;
     let mut system = linear_system(execution, model_for_system.as_ref(), &contributions)?;
@@ -550,12 +551,13 @@ fn linear_system(
     model: &engine_model::Model,
     contributions: &[ElementContribution],
 ) -> Result<LinearSystem<Backend>, EngineError> {
-    let mut system = LinearSystem::from_model_with_diaphragms(
+    let mut system = LinearSystem::from_model_with_links(
         Backend,
         model,
         contributions,
         &e.prescribed,
         &e.diaphragms,
+        &e.rigid_links,
     )?;
     for (case, moves) in e.model.cases.iter().zip(&e.settlements) {
         if !moves.is_empty() {
@@ -1201,12 +1203,14 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
     let springs = e.springs.iter().flat_map(|s| &s.nodes);
     let isolators = e.isolators.iter().flat_map(|i| &i.nodes);
     let shells = e.shells.iter().flat_map(|s| &s.nodes);
-    let attached: std::collections::BTreeSet<_> =
-        springs.chain(isolators).chain(shells).copied().collect();
+    let links = e.rigid_links.iter();
+    let links = links.flat_map(|l| std::iter::once(&l.master).chain(&l.slaves).map(|n| &n.0));
+    let others = springs.chain(isolators).chain(shells).chain(links);
+    let attached: std::collections::BTreeSet<_> = others.copied().collect();
     let mut diagnostics: Vec<_> = engine_model::validate(&e.model)
         .into_iter()
         .filter(|d| {
-            // The domain model only knows members: a spring or a shell also connects a node.
+            // The domain model only knows members: a spring, a shell, or a link also connects a node.
             !(d.code == "ENG-E-0004"
                 && d.entities.iter().any(
                     |entity| matches!(entity, EntityRef::Node(id) if attached.contains(&id.0)),

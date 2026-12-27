@@ -184,6 +184,20 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(results.case("sinks").node(1).reactions[1], shear)
         self.assertAlmostEqual(results.combination("half").node(1).reactions[1], shear / 2)
 
+    def test_a_rigid_link_carries_the_moment_of_its_arm(self):
+        s = engine.Structure(units="kN-m")
+        for id, xyz in ((1, (0, 0, 0)), (2, (0, 0, 3)), (3, (0.5, 0, 3.5))):
+            s.node(id, xyz)
+        s.material("steel", E="200 GPa", G="77 GPa")
+        s.section("post", A=0.01, J=1e-5, Iy=5e-5, Iz=5e-5)
+        s.member(1, (1, 2), "post", "steel")
+        s.fixed(1)
+        s.rigid_link(2, (3,), dofs=("Ux", "Uy", "Uz"))
+        s.node_load("load", 3, fz=-10)
+        base = s.static_linear().case("load").node(1).reactions
+        self.assertAlmostEqual(base[2], 10)
+        self.assertAlmostEqual(base[4], -5)
+
     def test_other_units_give_the_same_model_and_convert_the_results(self):
         s, si = building_in_millimeters(), building()
         static = {"method": "linearStatic"}

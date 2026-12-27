@@ -622,6 +622,39 @@ sinks = 1.0
 - `model.prescribed` must then have no values other than zero. From Rust, `Structure::case_settlement`; from
   Python, `structure.settlement(node, dof, value, case="sinks")`.
 
+### 7.2.2.5. Rigid pieces between nodes, and floors that deform
+
+`model.rigid_links` makes nodes follow a master as if a rigid piece joined them: a wall and the beam that
+reaches its face, a column under the edge of a footing, or a machine on its base.
+
+```toml
+[[rigid_links]]
+  master = 3
+  slaves = [5, 7]
+  dofs = ["Ux", "Uy", "Uz"]          # a pin; without it, every component of each slave
+```
+
+- The slave moves `u = u_m + θ_m × r`, with `r` from the master to it, for small rotations. Its forces, with
+  the moment of their arm, go to the master without any added stiffness. The master needs the rotations
+  that move its slaves: a truss node cannot be one, unless there is no arm.
+- A component follows only one node. A master can follow another one, and a node of `diaphragms` can be a
+  master, or a slave in the components that the floor leaves free, `Uz`, `Rx`, and `Ry`.
+- A component that follows another cannot have a support or an imposed movement: put them on the master.
+- They work in every method of frames and shells but `stagedConstruction`. `pDelta`, `pDeltaCombinations`, and
+  `buckling.linear` count how the force of the link turns with its arm; `nonlinearStatic`, `pushover`, and
+  `timeHistory` do not, so keep short the vertical arms with much load there.
+- `stories` count what a link carries across a level. The strips count only their members and shells.
+- For the size of a joint at the end of one member, `offset_i` and `offset_j` need no more nodes.
+
+From Rust and Python it is `Structure.rigid_link(master, slaves, dofs)`.
+
+**A floor that deforms in its plane**, such as a deck, needs no block of its own: draw it with `shells`
+between the nodes of the frames, with a `stiffness` section whose `membrane` has the shear stiffness
+of the deck, N/m, instead of a diaphragm. If it does not bend, give it a small `bending`, and do not hold
+`Rz` in its nodes, which would stiffen it. The forces of the
+floor come in `shells`, and the floor may have openings or change from one bay to another. Two rigid
+bodies joined by a flexible part take two diaphragms with shells between them.
+
 ### 7.2.3. Response spectrum
 
 A symmetric plan has its modes in pairs of the same frequency. If `mode_count` ends inside a

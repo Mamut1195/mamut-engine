@@ -104,6 +104,7 @@ const ROOT_KEYS: [&str; 32] = [
     "shell_sections",
     "hinges",
     "isolators",
+    "rigid_links",
     "prescribed",
     "diaphragms",
     "stories",
@@ -307,6 +308,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let shell_sections = analysis::lists::SHELL_SECTIONS.parse(table, "")?;
     let hinges = analysis::lists::HINGES.parse(table, "")?;
     let isolators = analysis::lists::ISOLATORS.parse(table, "")?;
+    let rigid_links = analysis::lists::RIGID_LINKS.parse(table, "")?;
     let known = stories::Known {
         members: used,
         shells: shells.iter().map(|shell| shell.id).collect(),
@@ -340,6 +342,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && shell_sections.is_empty()
                 && hinges.is_empty()
                 && isolators.is_empty()
+                && rigid_links.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -373,6 +376,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         shell_sections,
         hinges,
         isolators,
+        rigid_links,
         prescribed,
         diaphragms,
         stories,
@@ -488,6 +492,7 @@ struct ModelParts {
     shell_sections: Vec<Json>,
     hinges: Vec<Json>,
     isolators: Vec<Json>,
+    rigid_links: Vec<Json>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
     stories: Vec<Json>,
@@ -522,6 +527,7 @@ fn assemble(parts: ModelParts) -> Json {
         shell_sections,
         hinges,
         isolators,
+        rigid_links,
         prescribed,
         diaphragms,
         stories,
@@ -574,6 +580,9 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !isolators.is_empty() {
         model["isolators"] = Json::Array(isolators);
+    }
+    if !rigid_links.is_empty() {
+        model["rigid_links"] = Json::Array(rigid_links);
     }
     if !prescribed.is_empty() {
         model["prescribed"] = Json::Array(prescribed);
@@ -696,6 +705,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "shell_sections",
             "hinges",
             "isolators",
+            "rigid_links",
             "stories",
             "groups",
             "strips",
@@ -731,6 +741,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let shell_sections = json_items(model, "shell_sections", "/model/shell_sections")?;
     let hinges = json_items(model, "hinges", "/model/hinges")?;
     let isolators = json_items(model, "isolators", "/model/isolators")?;
+    let rigid_links = json_items(model, "rigid_links", "/model/rigid_links")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
     let stories = json_items(model, "stories", "/model/stories")?;
@@ -758,6 +769,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && shell_sections.is_empty()
                 && hinges.is_empty()
                 && isolators.is_empty()
+                && rigid_links.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -788,6 +800,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     analysis::lists::SHELL_SECTIONS.write(&mut out, shell_sections, "/model")?;
     analysis::lists::HINGES.write(&mut out, hinges, "/model")?;
     analysis::lists::ISOLATORS.write(&mut out, isolators, "/model")?;
+    analysis::lists::RIGID_LINKS.write(&mut out, rigid_links, "/model")?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;
     let known = stories::Known {

@@ -14,6 +14,7 @@
 //! through a master; Uz/Rx/Ry remain independent. Normal +Z and infinitesimal
 //! rotations; D2 and other planes are unsupported. Declared with
 //! [`LinearSystem::from_model_with_diaphragms`], without altering the Model domain.
+//! [`RigidLink`] ties any component of a node to the motion of another one.
 //! [`Constraints::transformation`] exposes T, including prescribed independent DOFs;
 //! expansion is u = T_f q_f + u_0 and force projection is T_fᵀ.
 //! K, M, and Kg are reduced by congruence T_fᵀ A T_f. Support reactions and
@@ -67,6 +68,7 @@ pub mod assemble;
 pub mod constraints;
 pub mod diaphragm;
 pub mod dofmap;
+mod link;
 pub mod reactions;
 pub mod system;
 pub mod tangent;
@@ -75,6 +77,7 @@ pub use assemble::{ElementContribution, ElementLoad};
 pub use constraints::{Constraints, PrescribedDof};
 pub use diaphragm::{DiaphragmForces, DiaphragmNodalForce, RigidDiaphragm};
 pub use dofmap::DofMap;
+pub use link::{RigidLink, TieForces};
 pub use reactions::Reaction;
 pub use system::{GeometricEval, GeometricProducer, LinearSystem};
 pub use tangent::TangentPlan;

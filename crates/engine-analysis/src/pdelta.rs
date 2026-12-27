@@ -15,7 +15,7 @@
 
 use crate::results::SecondOrderState;
 use crate::{finite, StaticCaseResult, StaticLinear};
-use engine_assembly::{DiaphragmForces, GeometricProducer, LinearSystem, Reaction};
+use engine_assembly::{DiaphragmForces, GeometricProducer, LinearSystem, Reaction, TieForces};
 use engine_contracts::{CaseRef, Element, ElementCtx, MemberLoad, SystemView};
 use engine_core::{DofIndex, EResult, EngineError, Real};
 use engine_linalg::{DMat, LinAlgBackend, SparseMatrix, SymFactorization, SymMatrix, Triplet};
@@ -124,6 +124,8 @@ pub struct PDeltaTotal {
     pub reactions: Vec<Reaction>,
     /// Actions of each diaphragm.
     pub diaphragms: Vec<DiaphragmForces>,
+    /// Forces of all the ties, if there are rigid links.
+    pub ties: Option<TieForces>,
 }
 
 impl PDeltaResult {
@@ -214,6 +216,7 @@ impl PDelta {
         .next()
         .ok_or_else(|| EngineError::new("ENG-E-0012", "P-Delta: missing gravity solution."))?;
         checkpoint(0)?;
+        system.set_link_load(system.global_force(&gravity.case, gravity.factor)?)?;
         let kg = system.geometric_at(&gravity.free_displacements)?;
         let total = sum(system.stiffness(), &kg)?;
         let total_free = reduce(system, &total)?;
@@ -582,6 +585,7 @@ fn combined<B: LinAlgBackend>(
         global_displacements: system.constraints().expand(&free)?,
         reactions: system.reactions_of(matrix, &free, &force)?,
         diaphragms: system.diaphragm_forces_of(matrix, &free, &force)?,
+        ties: system.tie_forces_of(matrix, &free, &force, true)?,
     })
 }
 

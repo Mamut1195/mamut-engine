@@ -1,0 +1,369 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 5,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0.2,
+          3.6
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 6,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0.2,
+          3.6
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 7,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          7
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          4
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          5,
+          6
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          0,
+          0,
+          1
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.008
+          },
+          {
+            "name": "Iy",
+            "value": 2e-05
+          },
+          {
+            "name": "Iz",
+            "value": 7e-05
+          },
+          {
+            "name": "J",
+            "value": 1e-06
+          }
+        ]
+      },
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.01
+          },
+          {
+            "name": "Iy",
+            "value": 4e-05
+          },
+          {
+            "name": "Iz",
+            "value": 9e-05
+          },
+          {
+            "name": "J",
+            "value": 1e-06
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "steel",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000
+          },
+          {
+            "name": "G",
+            "value": 77000000000
+          },
+          {
+            "name": "rho",
+            "value": 0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [],
+    "rigid_links": [
+      {
+        "master": 3,
+        "slaves": [
+          5,
+          7
+        ]
+      },
+      {
+        "master": 4,
+        "slaves": [
+          6
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx"
+        ]
+      }
+    ],
+    "stories": [
+      {
+        "id": "one",
+        "bottom": 0,
+        "top": 4
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "gravity",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -300000
+            }
+          ]
+        },
+        {
+          "node": 4,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -300000
+            }
+          ]
+        }
+      ],
+      "member_loads": [
+        {
+          "member": 3,
+          "force_per_length": [
+            0,
+            0,
+            -20000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 20000
+            },
+            {
+              "dof": "Uy",
+              "value": 5000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "pDelta",
+      "options": {
+        "gravity": {
+          "case": "gravity",
+          "factor": 1
+        },
+        "lateral": {
+          "case": "wind",
+          "factor": 1
+        },
+        "tolerance": 1e-09,
+        "max_iterations": 60,
+        "displacement_scale": 0.01,
+        "rotation_scale": 0.001
+      }
+    }
+  ],
+  "options": {}
+}

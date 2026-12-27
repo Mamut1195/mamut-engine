@@ -551,6 +551,7 @@ pub struct Structure {
     masses: Vec<Value>,
     prescribed: Vec<Value>,
     diaphragms: Vec<Value>,
+    rigid_links: Vec<Value>,
     springs: Vec<Value>,
     shells: Vec<Value>,
     shell_beds: Vec<Value>,
@@ -876,6 +877,7 @@ impl Structure {
             masses: vec![],
             prescribed: vec![],
             diaphragms: vec![],
+            rigid_links: vec![],
             springs: vec![],
             shells: vec![],
             shell_beds: vec![],
@@ -1547,6 +1549,21 @@ impl Structure {
         self
     }
 
+    /// Makes nodes follow a master as if a rigid piece joined them, for small rotations. `dofs`
+    /// are the components that follow it, in global axes; empty, all of each slave.
+    pub fn rigid_link(&mut self, master: u32, slaves: &[u32], dofs: &[Dof]) -> &mut Self {
+        let mut link = json!({"master": master, "slaves": slaves});
+        if dofs.is_empty() {
+            self.activate(&[master], self.dofs());
+        } else {
+            self.activate(&[master], dofs);
+            self.activate(slaves, dofs);
+            link["dofs"] = json!(labels(dofs));
+        }
+        self.rigid_links.push(link);
+        self
+    }
+
     /// Declares the story between two heights: Z in space and Y in the plane. The cases then
     /// have its drifts and the forces that cross its levels in [`CaseResults::story`], and
     /// [`Results::stories`] has its mass and centers. Loads at a level belong to the story
@@ -2001,6 +2018,7 @@ impl Structure {
         for (key, list) in [
             ("prescribed", &self.prescribed),
             ("diaphragms", &self.diaphragms),
+            ("rigid_links", &self.rigid_links),
             ("springs", &self.springs),
             ("shells", &self.shells),
             ("shell_beds", &self.shell_beds),

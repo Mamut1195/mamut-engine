@@ -140,6 +140,7 @@ class Structure:
         self._masses: list[dict[str, Any]] = []
         self._prescribed: list[dict[str, Any]] = []
         self._diaphragms: list[dict[str, Any]] = []
+        self._rigid_links: list[dict[str, Any]] = []
         self._springs: list[dict[str, Any]] = []
         self._shells: list[dict[str, Any]] = []
         self._stories: list[dict[str, Any]] = []
@@ -667,6 +668,17 @@ class Structure:
         first, *others = self._activate((master, *slaves), _PLANE)
         self._diaphragms.append({"master": first, "slaves": others})
 
+    def rigid_link(self, master: int, slaves: Sequence[int],
+                   dofs: Sequence[str] | None = None) -> None:
+        """Hace que unos nudos sigan a su maestro como si los uniera una pieza rígida, con giros
+        pequeños. dofs: componentes que lo siguen, en ejes globales; por defecto, todas."""
+        first, = self._activate((master,), self._dofs if dofs is None else dofs)
+        link: dict[str, Any] = {"master": first, "slaves": [index(n) for n in slaves]}
+        if dofs is not None:
+            self._activate(slaves, dofs)
+            link["dofs"] = list(dofs)
+        self._rigid_links.append(link)
+
     def story(self, id: str, bottom: Value, top: Value) -> None:
         """Declara el piso entre dos alturas: Z en 3D e Y en 2D.
 
@@ -950,6 +962,7 @@ class Structure:
             "members": members, "sections": self._sections, "laws": self._laws,
             "supports": supports, "masses": self._masses}
         for key, items in (("prescribed", self._prescribed), ("diaphragms", self._diaphragms),
+                           ("rigid_links", self._rigid_links),
                            ("springs", self._springs),
                            ("isolators", self._isolators), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),

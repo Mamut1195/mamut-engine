@@ -124,6 +124,7 @@ impl PDeltaCombinations {
         let mut u = vec![0.0; system.n_free_dofs()];
         let stiffness = system.stiffness().clone();
         correct(system, &stiffness, &*self.elastic, &force, &mut u, check)?;
+        system.set_link_load(force.clone())?;
         let mut kg = system.geometric_at(&u)?;
         let mut matrix = sum(&stiffness, &kg)?;
         let mut solution = CombinationSolution {
@@ -186,6 +187,7 @@ impl PDeltaCombinations {
                 global_displacements: system.constraints().expand(&u)?,
                 reactions: system.reactions_of(&matrix, &u, &force)?,
                 diaphragms: system.diaphragm_forces_of(&matrix, &u, &force)?,
+                ties: system.tie_forces_of(&matrix, &u, &force, true)?,
             });
             solution.outcome = PDeltaOutcome::Completed;
             return Ok(solution);

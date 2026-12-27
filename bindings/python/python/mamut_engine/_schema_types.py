@@ -375,6 +375,18 @@ class InputGroup(InputGroupRequired, total=False):
     shells: list[InputId]
     along: list[float]
 
+class InputRigid_linkRequired(TypedDict):
+    master: InputId
+    slaves: list[InputId]
+
+class InputRigid_link(InputRigid_linkRequired, total=False):
+    """Nodes that follow a master as if a rigid piece joined them, for small rotations: u = u_m + θ_m
+    × r and θ = θ_m. dofs are the components that follow it, in global axes, all those of each
+    slave without it; the others stay free. The master needs the rotations that move its slaves. A
+    component follows only one node, also with diaphragms, and cannot have a support; a master can
+    follow another one."""
+    dofs: list[InputDof]
+
 class InputDiaphragm(TypedDict):
     master: InputId
     slaves: list[InputId]
@@ -776,6 +788,7 @@ class InputModelRequired(TypedDict):
 class InputModel(InputModelRequired, total=False):
     prescribed: list[InputPrescribed]
     diaphragms: list[InputDiaphragm]
+    rigid_links: list[InputRigid_link]
     springs: list[InputSpring]
     shells: list[InputShell]
     shell_beds: list[InputShell_bed]

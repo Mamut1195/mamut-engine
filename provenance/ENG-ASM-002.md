@@ -120,3 +120,33 @@ Commands run with `/home/box/.cargo/bin` in PATH and
 No `git add`, commit or push. The index retains the merge stages in
 `dofmap.rs` and `system.rs` (status `UU` until the user adds the files);
 the working contents are resolved. The merge remains open.
+
+## Enlaces rígidos entre nudos (MAM-1055, fase E)
+
+- Autor: Amp, subagente · 2026-12-27. Revisor de sala limpia: PENDING.
+- Fuentes: ninguna externa. Cinemática del sólido rígido y trabajo virtual, deducidos aquí.
+- Declaración: no consulté código fuente de OpenSees, Frame3DD, Stabileo ni derivados.
+
+`model.rigid_links` amplía la transformación `u = T_f q_f + u_0` de los diafragmas. Con `r` del maestro al esclavo, cada componente elegida del esclavo tiene su fila: `u_s = u_m + θ_m × r`, `θ_s = θ_m`. Las demás quedan libres. No hay penalización: el esclavo sale del sistema.
+
+**Cadenas.** Cada componente sigue como mucho a un nudo. Las filas se ordenan de forma que cada una vaya después de las que necesita, y se sustituyen hasta dejar solo componentes independientes. Si el orden no existe hay un ciclo y se rechaza. Un piso rígido entra en el mismo orden.
+
+**Fuerzas.** Con el residuo `Ku − F`, en orden inverso, la fuerza de un esclavo es su residuo más lo que le traen los suyos, y pasa al maestro por la traspuesta de su fila. Así cada nudo queda en equilibrio y los pisos reciben lo que cuelga de ellos. Los modelos sin enlaces siguen el camino anterior, con los mismos bytes.
+
+**Segundo orden.** El brazo que gira mueve además `½ θ × (θ × r)`, y la fuerza `λ` del enlace trabaja en ese desplazamiento: `½ θᵀ[½(λrᵀ + rλᵀ) − (λ·r)I]θ`. Esa matriz se suma a `Kg` en los giros del maestro, con `λ` del estado de referencia. En un puntal vertical de altura `h` con compresión `P` da `−P h`, el momento que falta. Para momentos transmitidos no se añade nada: su efecto depende de cómo se aplican. En los métodos de Newton no se incluye.
+
+**Pisos semirrígidos.** No se añade un bloque: una lámina de membrana ya lo es. `a_membrane_is_a_semi_rigid_floor` compara dos líneas de pórticos unidas por un tablero que solo trabaja a cortante con la solución a mano, de casi suelto a casi rígido, a 1e-9. Los giros `Rz` de sus nudos deben quedar libres: sujetos, el giro de la membrana añade un 25 % a la rigidez a cortante del tablero.
+
+Comprobado en `crates/engine-api/tests/rigid_links.rs`:
+
+| Caso | Referencia | Tolerancia |
+|---|---|---|
+| Pórtico en el espacio con brazos verticales y laterales, estático | El mismo con `offset_i` y `offset_j`, que llevan el brazo dentro del elemento | 1e-8 |
+| Pórtico plano con brazos inclinados: P-Delta y pandeo | Lo mismo | 1e-8 |
+| Periodos y fuerzas de piso, con un enlace que cruza el nivel | Lo mismo | 1e-9 y 1e-8 |
+| Piso rígido, poste y brazo encadenados | La carga llevada al nudo con su momento | 1e-8 |
+| Articulación entre dos ménsulas | Reparto por `3EI/L³` | 1e-9 |
+
+En el espacio, `Kg` de los enlaces y de `offset_i` no coinciden si la fuerza no va según el brazo: el elemento solo cuenta la parte según el brazo, como una barra rígida, y el enlace también la que lo cruza, que acopla dos giros. En el pórtico del espacio de la prueba las reacciones de P-Delta difieren en 8e-4. En el plano las dos matrices son la misma.
+
+Límite: `stagedConstruction` los rechaza.

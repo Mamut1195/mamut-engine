@@ -647,6 +647,7 @@ pub(crate) fn buckling(context: MethodContext<'_>) -> Result<(), Failure> {
         EngineError::new("ENG-E-0012", "Buckling: the reference solution is missing.")
     })?;
     system.set_geometric_reference(&reference.free_displacements)?;
+    system.set_link_load(system.global_force(&reference.case, reference.factor)?)?;
     let mut reported = 0usize;
     let result = BucklingLinear::run_with_check(system, o.mode_count, || {
         reported += 1;

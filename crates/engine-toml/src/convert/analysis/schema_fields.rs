@@ -4140,6 +4140,12 @@ pub(super) const ISOLATOR: &[Field] = &[
     may("moment_at_bottom", Number),
 ];
 
+pub(super) const RIGID_LINK: &[Field] = &[
+    need("master", Integer),
+    need("slaves", Integers),
+    may("dofs", Texts),
+];
+
 const PUSHOVER_PATTERN: &[Field] = &[
     need("kind", Text),
     need("direction", Numbers),

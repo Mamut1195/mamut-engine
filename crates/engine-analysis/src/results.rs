@@ -19,7 +19,7 @@ use crate::pdelta::PDeltaTotal;
 use crate::stories::StoryResult;
 use crate::strips::StripResult;
 use crate::{finite, StaticCaseResult};
-use engine_assembly::{DiaphragmForces, LinearSystem, Reaction};
+use engine_assembly::{DiaphragmForces, LinearSystem, Reaction, TieForces};
 use engine_contracts::{
     CaseRef, Element, ElementCtx, ElementOutput, ElementParams, MemberLoad, SurfaceElement,
     SurfacePoint,
@@ -337,6 +337,12 @@ impl CaseResults {
             nodal: system.global_nodal_force(&solution.case, solution.factor)?,
             reactions: &reactions,
             diaphragms: &system.diaphragm_forces(&free, &solution.case, solution.factor)?,
+            ties: system.tie_forces_of(
+                system.stiffness(),
+                &free,
+                &system.global_force(&solution.case, solution.factor)?,
+                false,
+            )?,
             cuts,
         };
         let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
@@ -365,6 +371,7 @@ impl CaseResults {
             nodal: nodal.to_vec(),
             reactions: &system.reactions_of(system.stiffness(), free, force)?,
             diaphragms: &system.diaphragm_forces_of(system.stiffness(), free, force)?,
+            ties: system.tie_forces_of(system.stiffness(), free, force, false)?,
             cuts,
         };
         let members: Vec<_> = members.iter().map(|m| (m, None)).collect();
@@ -412,6 +419,7 @@ impl CaseResults {
             nodal,
             reactions: &total.reactions,
             diaphragms: &total.diaphragms,
+            ties: total.ties.clone(),
             cuts,
         };
         let members: Vec<_> = members
@@ -521,6 +529,8 @@ struct Recovered<'a> {
     nodal: Vec<Real>,
     reactions: &'a [Reaction],
     diaphragms: &'a [DiaphragmForces],
+    /// With rigid links, all that ties the nodes; the floors are then among them.
+    ties: Option<TieForces>,
     cuts: &'a Cuts,
 }
 
@@ -541,7 +551,17 @@ impl Recovered<'_> {
         for r in self.reactions {
             balance.add(map.global_index(r.node, r.dof)?.0 as usize, r.value)?;
         }
-        for diaphragm in self.diaphragms {
+        if let Some(ties) = &self.ties {
+            for (i, &value) in ties.actions.iter().enumerate() {
+                balance.add(i, value)?;
+            }
+        }
+        let floors = if self.ties.is_none() {
+            self.diaphragms
+        } else {
+            &[]
+        };
+        for diaphragm in floors {
             for action in std::iter::once(&diaphragm.master).chain(&diaphragm.slaves) {
                 for (dof, value) in [
                     engine_core::Dof::Ux,
@@ -581,6 +601,9 @@ impl Recovered<'_> {
             .cuts
             .start(|id| nodes.get(&id).map(|n| n.displacements))?;
         let mut cuts = (self.cuts, found);
+        if let Some(ties) = &self.ties {
+            self.cuts.add_links(&mut cuts.1, map, &ties.links)?;
+        }
         let mut recovered = BTreeMap::new();
         for &(member, reference) in members {
             check()?;

@@ -4,7 +4,7 @@ use crate::{
         assemble_matrix, assemble_model, location, missing_case, multiply, triplets, GlobalAssembly,
     },
     error, finite, reactions, size, Constraints, DiaphragmForces, DiaphragmNodalForce, DofMap,
-    ElementContribution, PrescribedDof, Reaction, RigidDiaphragm,
+    ElementContribution, PrescribedDof, Reaction, RigidDiaphragm, RigidLink, TieForces,
 };
 use engine_contracts::{CaseRef, MassKind, SystemView};
 use engine_core::{Dof, DofIndex, EResult, EngineError, EntityRef, NodeId, Real};
@@ -101,6 +101,10 @@ pub struct LinearSystem<B> {
     has_geometric: bool,
     geometric_elements: Vec<GeometricBlock>,
     geometric_producers: Vec<GeometricProducer>,
+    /// Loads of the state of Kg, for the forces of the rigid links.
+    link_load: Option<Vec<Real>>,
+    /// Part of the last Kg that the arms of the links give.
+    link_geometric: Option<SparseMatrix>,
     /// Order of the last tangent factorized, for the next one with the same pattern.
     plan: FactorPlan,
 }
@@ -160,15 +164,28 @@ impl<B: LinAlgBackend> LinearSystem<B> {
     /// M and Kg, including producers, receive the same transformation.
     /// Propagates diagnostics from from_model and Constraints::with_diaphragms.
     pub fn from_model_with_diaphragms(
-        mut backend: B,
+        backend: B,
         model: &Model,
         elements: &[ElementContribution],
         prescribed: &[PrescribedDof],
         diaphragms: &[RigidDiaphragm],
     ) -> EResult<Self> {
+        Self::from_model_with_links(backend, model, elements, prescribed, diaphragms, &[])
+    }
+
+    /// [`Self::from_model_with_diaphragms`] with [`RigidLink`]s beside them.
+    /// Propagates diagnostics from [`Constraints::with_links`].
+    pub fn from_model_with_links(
+        mut backend: B,
+        model: &Model,
+        elements: &[ElementContribution],
+        prescribed: &[PrescribedDof],
+        diaphragms: &[RigidDiaphragm],
+        links: &[RigidLink],
+    ) -> EResult<Self> {
         let map = DofMap::new(&model.nodes)?;
         let constraints =
-            Constraints::with_diaphragms(&map, &model.supports, prescribed, diaphragms)?;
+            Constraints::with_links(&map, &model.supports, prescribed, diaphragms, links)?;
         let GlobalAssembly {
             k,
             min_positive_element_diagonal,
@@ -215,6 +232,8 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 .map(|e| (e.location.clone(), e.geometric.clone()))
                 .collect(),
             geometric_producers: Vec::new(),
+            link_load: None,
+            link_geometric: None,
             plan: FactorPlan::default(),
         })
     }
@@ -540,7 +559,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
     pub fn reduced_geometric_reference(&mut self) -> EResult<SymMatrix> {
         let reference = self.kg_reference.clone();
         let geometric = self.geometric_at(&reference)?;
-        if self.geometric_producers.is_empty() {
+        if self.geometric_producers.is_empty() && self.link_geometric.is_none() {
             Ok(self.kg_free.clone())
         } else {
             reduced(&mut self.backend, &geometric, &self.constraints)
@@ -566,8 +585,8 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 "A static Kg contribution without a producer requires its reference state.",
             ));
         }
-        if self.geometric_producers.is_empty() {
-            Ok(self.kg.clone())
+        let own = if self.geometric_producers.is_empty() {
+            self.kg.clone()
         } else {
             produced_geometric(
                 &mut self.backend,
@@ -575,8 +594,95 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 &self.geometric_elements,
                 &self.geometric_producers,
                 &global,
-            )
+            )?
+        };
+        self.link_geometric = None;
+        let Some(load) = &self.link_load else {
+            return Ok(own);
+        };
+        let internal = multiply(&self.k, &global)?;
+        let residual: Vec<_> = internal.iter().zip(load).map(|(k, f)| k - f).collect();
+        let arms = self
+            .constraints
+            .ties()
+            .geometric(&self.constraints.carry(&residual)?);
+        if arms.is_empty() {
+            return Ok(own);
         }
+        let mut entries = arms.clone();
+        for row in 0..own.rows() {
+            for p in own.row_offsets()[row]..own.row_offsets()[row + 1] {
+                entries.push(engine_linalg::Triplet {
+                    row,
+                    col: own.column_indices()[p],
+                    value: own.values()[p],
+                });
+            }
+        }
+        let n = self.map.len();
+        self.link_geometric = Some(SparseMatrix::from_triplets(n, n, &arms)?);
+        SparseMatrix::from_triplets(n, n, &entries)
+    }
+
+    /// Loads that act in the state for which Kg is evaluated, N and N·m in every global DOF: with
+    /// them, Kg counts how the forces of the rigid links turn with their arms. Without links it
+    /// does nothing. ENG-E-0010 for size.
+    pub fn set_link_load(&mut self, load: Vec<Real>) -> EResult<()> {
+        size(load.len(), self.map.len())?;
+        finite(&load)?;
+        self.link_load = (!self.constraints.links().is_empty()).then_some(load);
+        Ok(())
+    }
+
+    /// Forces of the floors and rigid links; `None` without links, when
+    /// [`Self::diaphragm_forces_of`] gives them all. `second_order` says whether `stiffness`
+    /// has the last Kg of [`Self::geometric_at`].
+    /// Propagates expansion, size, and product errors.
+    pub fn tie_forces_of(
+        &self,
+        stiffness: &SparseMatrix,
+        u_free: &[Real],
+        force: &[Real],
+        second_order: bool,
+    ) -> EResult<Option<TieForces>> {
+        if self.constraints.links().is_empty() {
+            return Ok(None);
+        }
+        let u = self.constraints.expand(u_free)?;
+        let internal = multiply(stiffness, &u)?;
+        size(force.len(), internal.len())?;
+        let residual: Vec<_> = internal.iter().zip(force).map(|(k, f)| k - f).collect();
+        let carried = self.constraints.carry(&residual)?;
+        let mut actions = self.constraints.ties().actions(&carried);
+        // The turned arms: the moment is on the master, but in no element.
+        if let Some(turned) = self.link_geometric.as_ref().filter(|_| second_order) {
+            for (action, moment) in actions.iter_mut().zip(multiply(turned, &u)?) {
+                *action -= moment;
+            }
+        }
+        finite(&actions)?;
+        Ok(Some(TieForces {
+            actions,
+            links: self.link_forces(&carried)?,
+        }))
+    }
+
+    /// Force and moment of each rigid link on each of its slaves, link by link and in their
+    /// order, from the forces of [`Constraints::carry`].
+    /// ENG-E-0010 for size.
+    pub fn link_forces(&self, carried: &[Real]) -> EResult<Vec<[Real; 6]>> {
+        size(carried.len(), self.map.len())?;
+        let mut all = Vec::new();
+        for link in self.constraints.links() {
+            for &slave in &link.slaves {
+                let mut values = [0.0; 6];
+                for &dof in &link.dofs {
+                    values[dof.index()] = carried[self.map.global_index(slave, dof)?.0 as usize];
+                }
+                all.push(values);
+            }
+        }
+        Ok(all)
     }
 
     /// Constant K_ff; neither evaluates nor modifies trial states.
@@ -963,6 +1069,8 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         let internal = multiply(stiffness, &u)?;
         let residual: Vec<_> = internal.iter().zip(force).map(|(k, f)| k - f).collect();
         finite(&residual)?;
+        // What a slave of a floor brings from its own links.
+        let residual = self.constraints.carry(&residual)?;
         let mut result = Vec::new();
         for d in self.constraints.diaphragms() {
             let (_, origin) = self.map.geometry(d.master)?;
@@ -1054,7 +1162,8 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             return error("ENG-E-0012", "Solver omitted the mechanism index.");
         }
         e.entities = entities;
-        match free_dof {
+        // Without mass there is no movement to name.
+        match free_dof.filter(|_| !e.message.starts_with("Mass Cholesky")) {
             Some(dof) => e.with("limit", "free_movement").with("dof", dof.label()),
             None => e,
         }

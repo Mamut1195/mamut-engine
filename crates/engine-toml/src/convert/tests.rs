@@ -1277,6 +1277,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "case-settlements.json",
         "concrete-stations.json",
         "profile-properties.json",
+        "rigid-links.json",
         "modal-single-dof.json",
         "response-spectrum.json",
         "sfc010-soil.json",
@@ -1364,6 +1365,10 @@ fn published_analysis_fixtures_keep_their_branch() {
                 assert_eq!(back["cases"][index][list], case[list], "{name}");
             }
         }
+        assert_eq!(
+            back["model"]["rigid_links"], source["model"]["rigid_links"],
+            "{name}"
+        );
         assert_eq!(back["foundations"], source["foundations"], "{name}");
         assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
         assert_eq!(back["steel_design"], source["steel_design"], "{name}");

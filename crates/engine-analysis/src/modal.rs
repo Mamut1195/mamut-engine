@@ -198,7 +198,7 @@ impl Modal {
             for (row, index) in free.iter().enumerate() {
                 global[index.0 as usize] = spectrum.vectors.values()[row * count + col];
             }
-            if !system.constraints().diaphragms().is_empty() {
+            if system.constraints().has_ties() {
                 // Homogeneous perturbation T_f φ: never add settlements.
                 let mut expanded = vec![0.0; global.len()];
                 for (row, value) in expanded.iter_mut().enumerate() {

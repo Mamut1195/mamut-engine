@@ -1,7 +1,9 @@
 //! Master-slave transformation and elimination of constant prescribed values in SI.
 use crate::{
     diaphragm::{relations, Relations},
-    error, finite, size, DofMap, RigidDiaphragm,
+    error, finite,
+    link::Ties,
+    size, DofMap, RigidDiaphragm, RigidLink,
 };
 use engine_core::{Dof, DofIndex, EResult, NodeId, Real};
 use engine_linalg::DMat;
@@ -34,6 +36,8 @@ pub struct Constraints {
     independent: Vec<DofIndex>,
     rows: Relations,
     diaphragms: Vec<RigidDiaphragm>,
+    links: Vec<RigidLink>,
+    ties: Ties,
 }
 
 impl Constraints {
@@ -60,7 +64,24 @@ impl Constraints {
         prescribed: &[PrescribedDof],
         diaphragms: &[RigidDiaphragm],
     ) -> EResult<Self> {
-        let relations = relations(map, diaphragms)?;
+        Self::with_links(map, supports, prescribed, diaphragms, &[])
+    }
+
+    /// [`Self::with_diaphragms`] and nodes that follow others with a rigid piece.
+    ///
+    /// # Errors
+    /// Those of [`Self::with_diaphragms`]; ENG-E-0010 for a link without slaves, a component
+    /// that follows two nodes, or links that go around; ENG-E-0011 for a component that a node
+    /// does not have; ENG-E-0013 for a supported or prescribed component that follows another.
+    pub fn with_links(
+        map: &DofMap,
+        supports: &[Support],
+        prescribed: &[PrescribedDof],
+        diaphragms: &[RigidDiaphragm],
+        links: &[RigidLink],
+    ) -> EResult<Self> {
+        let mut relations = relations(map, diaphragms)?;
+        let ties = Ties::new(map, &mut relations, links)?;
         let slaves: BTreeSet<_> = diaphragms
             .iter()
             .flat_map(|d| d.slaves.iter().copied())
@@ -113,6 +134,14 @@ impl Constraints {
                     e.entities.push(engine_core::EntityRef::Node(node));
                     return Err(e);
                 }
+                if relations[i].as_slice() != [(DofIndex(i as u32), 1.0)] {
+                    let mut e = error(
+                        "ENG-E-0013",
+                        "A supported or prescribed component cannot follow a rigid link: leave it out of `dofs`, or support the master.",
+                    );
+                    e.entities.push(engine_core::EntityRef::Node(node));
+                    return Err(e);
+                }
             }
         }
         let independent: Vec<_> = relations
@@ -147,6 +176,8 @@ impl Constraints {
             independent,
             rows,
             diaphragms: diaphragms.to_vec(),
+            links: links.to_vec(),
+            ties,
             values,
             free,
             reduced,
@@ -242,6 +273,30 @@ impl Constraints {
     /// Validated diaphragms in declaration order.
     pub fn diaphragms(&self) -> &[RigidDiaphragm] {
         &self.diaphragms
+    }
+
+    /// Rigid links in declaration order.
+    pub fn links(&self) -> &[RigidLink] {
+        &self.links
+    }
+
+    /// Whether some component follows others.
+    pub fn has_ties(&self) -> bool {
+        !(self.diaphragms.is_empty() && self.links.is_empty())
+    }
+
+    pub(crate) fn ties(&self) -> &Ties {
+        &self.ties
+    }
+
+    /// Brings to each master the forces of the components that follow it, with the moment of
+    /// their arms, in N/N·m. Without rigid links it changes nothing.
+    /// ENG-E-0010 for size; ENG-E-0008 for nonfinite values.
+    pub fn carry(&self, force: &[Real]) -> EResult<Vec<Real>> {
+        size(force.len(), self.relations.len())?;
+        let carried = self.ties.carry(force);
+        finite(&carried)?;
+        Ok(carried)
     }
 
     /// Projects global forces through T_fᵀ, in N/N·m.

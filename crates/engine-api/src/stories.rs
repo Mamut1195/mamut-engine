@@ -8,7 +8,7 @@ use engine_assembly::{DofMap, LinearSystem};
 use engine_core::{Dim, EResult, EngineError, MemberId, NodeId};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,7 +116,12 @@ pub(crate) fn build(e: &Execution) -> EResult<Stories> {
         nodes: s.nodes.iter().copied().map(NodeId).collect(),
         area: CutArea::Surface(t),
     });
-    let parts: Vec<_> = members.chain(springs).chain(shells).collect();
+    let links = links(e).into_iter().map(|(id, nodes)| StoryPart {
+        id,
+        nodes: nodes.to_vec(),
+        area: CutArea::Line(0.0),
+    });
+    let parts: Vec<_> = members.chain(springs).chain(shells).chain(links).collect();
     for group in &input.groups {
         check_parts(e, "Group", &group.id, &group.members, &group.shells)?;
     }
@@ -153,6 +158,28 @@ pub(crate) fn build(e: &Execution) -> EResult<Stories> {
         &groups,
         &parts,
     )
+}
+
+/// Rigid links as parts of the stories, each slave with its master, with ids that no element has.
+pub(crate) fn links(e: &Execution) -> Vec<(MemberId, [NodeId; 2])> {
+    if e.rigid_links.is_empty() || e.stories.stories.is_empty() {
+        return Vec::new();
+    }
+    let members = e.model.members.iter().map(|m| m.id.0);
+    let springs = e.springs.iter().map(|s| s.id);
+    let isolators = e.isolators.iter().map(|i| i.id);
+    let shells = e.shells.iter().map(|s| s.id);
+    let used: BTreeSet<u32> = members
+        .chain(springs)
+        .chain(isolators)
+        .chain(shells)
+        .collect();
+    let free = (0..=u32::MAX).rev().filter(|id| !used.contains(id));
+    let pairs = e
+        .rigid_links
+        .iter()
+        .flat_map(|l| l.slaves.iter().map(|&s| [s, l.master]));
+    free.map(MemberId).zip(pairs).collect()
 }
 
 /// What does not depend on the loads: levels, points of the moments, mass, and centers.

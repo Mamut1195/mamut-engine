@@ -177,6 +177,8 @@ struct Model {
     #[serde(default)]
     diaphragms: Vec<Object<Diaphragm>>,
     #[serde(default)]
+    rigid_links: Vec<Object<RigidLink>>,
+    #[serde(default)]
     springs: Vec<Object<crate::extensions::Spring>>,
     #[serde(default)]
     shells: Vec<Object<crate::shells::Input>>,
@@ -467,6 +469,16 @@ struct Diaphragm {
     slaves: Vec<u32>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RigidLink {
+    master: u32,
+    slaves: Vec<u32>,
+    /// Without it, every one that each slave has.
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    dofs: Option<Vec<Component>>,
+}
+
 pub(crate) struct Execution {
     pub model: domain::Model,
     pub allow_experimental: bool,
@@ -501,6 +513,7 @@ pub(crate) struct Execution {
     /// Per case, the ones that only it has.
     pub settlements: Vec<Vec<engine_assembly::PrescribedDof>>,
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
+    pub rigid_links: Vec<engine_assembly::RigidLink>,
     /// Sections and members compared with the results of the analysis.
     pub concrete_design: Option<crate::concrete_sections::Options>,
     pub steel_design: Option<crate::steel_design::Options>,
@@ -534,6 +547,7 @@ impl Execution {
             && m.combinations.is_empty()
             && self.prescribed.is_empty()
             && self.diaphragms.is_empty()
+            && self.rigid_links.is_empty()
             && self.springs.is_empty()
             && self.shells.is_empty()
             && self.shell_beds.is_empty()
@@ -559,6 +573,26 @@ impl Execution {
     pub fn member_parts(&self) -> usize {
         self.analyses.first().map_or(1, Analysis::member_parts)
     }
+}
+
+/// One link per slave, with every component that it has unless the input chooses some.
+fn rigid_links(
+    nodes: &[Object<Node>],
+    links: Vec<Object<RigidLink>>,
+) -> Vec<engine_assembly::RigidLink> {
+    let mut all = Vec::new();
+    for Object(link) in links {
+        for slave in link.slaves {
+            let chosen = || nodes.iter().find(|n| n.0.id == slave).map(|n| &n.0.dofs);
+            let dofs = link.dofs.as_ref().or_else(chosen);
+            all.push(engine_assembly::RigidLink {
+                master: NodeId(link.master),
+                slaves: vec![NodeId(slave)],
+                dofs: dofs.into_iter().flatten().map(|d| d.dof()).collect(),
+            });
+        }
+    }
+    all
 }
 
 pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
@@ -692,6 +726,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             slaves: d.slaves.into_iter().map(NodeId).collect(),
         })
         .collect();
+    let rigid_links = rigid_links(&source.nodes, source.rigid_links);
     let laws = source
         .laws
         .iter()
@@ -917,6 +952,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         prescribed,
         settlements,
         diaphragms,
+        rigid_links,
         concrete_design: input.concrete_design.map(|Object(d)| d),
         steel_design: input.steel_design.map(|Object(d)| d),
         foundations: input.foundations.map(|Object(f)| f),

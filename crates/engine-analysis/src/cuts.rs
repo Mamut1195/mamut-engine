@@ -7,6 +7,7 @@
 use crate::ground::{Bed, BedResult};
 use crate::stories::{Stories, StoryResult};
 use crate::strips::{StripResult, Strips};
+use engine_assembly::DofMap;
 use engine_contracts::MemberLoad;
 use engine_core::{Dof, EResult, MemberId, NodeId, Real};
 
@@ -19,6 +20,9 @@ pub struct Cuts {
     pub strips: Strips,
     /// Ground under slabs and members. It is read from the displacements, not from the elements.
     pub beds: Vec<Bed>,
+    /// Rigid links, each slave with its master, in the order of the constraints: the id that
+    /// they have as parts of the stories, which no element has.
+    pub links: Vec<(MemberId, [NodeId; 2])>,
 }
 
 /// What the cuts read in one case.
@@ -83,6 +87,28 @@ impl Cuts {
         let action = |node: usize| action(node, dofs, internal, loads);
         self.stories.add(&mut results.stories, id, &action)?;
         self.strips.add(&mut results.strips, id, &action)
+    }
+
+    /// Adds what the rigid links carry across the levels, from the force of each one on its
+    /// slave.
+    pub fn add_links(
+        &self,
+        results: &mut CutResults,
+        map: &DofMap,
+        forces: &[[Real; 6]],
+    ) -> EResult<()> {
+        for ((id, [slave, master]), force) in self.links.iter().zip(forces) {
+            if !self.stories.crosses(*id) {
+                continue;
+            }
+            let (from, to) = (map.coordinates(*master)?, map.coordinates(*slave)?);
+            let received = moved(*force, std::array::from_fn(|i| to[i] - from[i]));
+            // What the slave applies on the piece, and what the master does.
+            let actions = [force.map(|v| -v), received];
+            self.stories
+                .add(&mut results.stories, *id, &|node| actions[node])?;
+        }
+        Ok(())
     }
 
     /// Whether a plane between the nodes of an element needs [`Self::add_loads`].
