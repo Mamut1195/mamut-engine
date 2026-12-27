@@ -691,12 +691,15 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     step(cancel, progress, "recovery", 5, total)
 }
 
+/// What makes up a controlled displacement, with its weights.
+type Weights<T> = [(T, f64)];
+
 /// Oscillator of the curve, its performance point, and the sense of the push.
 fn performance(
     asked: &Performance,
     system: &mut LinearSystem<Backend>,
     kind: engine_contracts::MassKind,
-    (pattern, control, weights): (&[f64], &[(engine_core::DofIndex, f64)], &[(Dof, f64)]),
+    (pattern, control, weights): (&[f64], &Weights<engine_core::DofIndex>, &Weights<Dof>),
     steps: &[engine_analysis::pushover::PushoverStep],
 ) -> Result<
     (

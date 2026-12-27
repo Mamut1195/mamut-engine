@@ -5474,7 +5474,7 @@ class RecordSpectrum(_View[ResultRecord_spectrum]):
         """Uno por periodo, en el orden pedido."""
         value = self._value
         return [SpectrumPoint(p["period"], value(p["displacement"], "length"),
-                              value(p["velocity"], "velocity"),
+                              value(p["velocity"], "length"),
                               value(p["acceleration"], "acceleration"),
                               value(p["pseudo_acceleration"], "acceleration"))
                 for p in self.data["points"]]

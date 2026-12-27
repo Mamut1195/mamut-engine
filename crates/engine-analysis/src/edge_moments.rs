@@ -137,7 +137,7 @@ impl Element {
         }
         let half = way.map(|w| math::hypot(w[0], w[1]));
         let det = (way[0][0] * way[1][1] - way[0][1] * way[1][0]) / (half[0] * half[1]);
-        if !(det.abs() > 1e-6) {
+        if det.is_nan() || det.abs() <= 1e-6 {
             return Err(wrong("ENG-E-0010", "has no area", part.id));
         }
         let along = [0, 1].map(|i| way[i].map(|v| v / half[i]));
