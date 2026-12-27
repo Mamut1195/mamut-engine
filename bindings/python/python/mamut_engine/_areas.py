@@ -21,6 +21,7 @@ from .types import (
     InputConnection_joint,
     InputConnection_member_section,
     InputConnection_panel,
+    InputConnection_round_joint,
     InputConnection_shear_plate,
     InputConnection_splice,
     InputConnection_tee,
@@ -167,6 +168,7 @@ def connections(
         tube_joints: list[InputConnection_tube_joint] | None = None,
         beam_hinges: list[InputConnection_beam_hinge] | None = None,
         column_beams: list[InputConnection_column_beam] | None = None,
+        round_joints: list[InputConnection_round_joint] | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
@@ -221,14 +223,15 @@ def connections(
 
     ties: Bar or plate that a force pulls or pushes, with holes.
 
-    tube_joints: Two branches with a gap on the same face of a rectangular chord, as in a K
-    joint.
+    tube_joints: Two branches on the same face of a rectangular chord, as in a K joint.
 
     beam_hinges: Beam that yields at both ends, at a distance from the faces of its columns,
     which are clear_span apart, m, as with cut flanges or at the end of its plates.
 
     column_beams: Columns above and below a joint against the beams at its sides, about its
     center: the moment of the columns is at least ratio times that of the beams.
+
+    round_joints: Chord of a round tube with its branches: diameter and thickness, m.
 
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
@@ -241,7 +244,8 @@ def connections(
          shear_plates, "double_angles": double_angles, "panels": panels, "joints":
          joints, "all_limits": all_limits, "web_forces": web_forces, "column_flanges":
          column_flanges, "sections": sections, "ties": ties, "tube_joints": tube_joints,
-         "beam_hinges": beam_hinges, "column_beams": column_beams}, units, cancel)
+         "beam_hinges": beam_hinges, "column_beams": column_beams, "round_joints":
+         round_joints}, units, cancel)
 
 
 def cable_network(

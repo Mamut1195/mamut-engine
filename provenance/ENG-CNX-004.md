@@ -52,3 +52,41 @@ La torsión de alabeo trae además un bimomento en la barra, que no está entre 
 | Extremo de una barra de una estructura en el espacio | Equilibrio con sus fuerzas | Menos de 10⁻⁶ N y N·m |
 
 Pruebas en `crates/engine-api/tests/connection_sends.rs`.
+
+## 3. Tubos: momentos en las ramas, cordón circular y solape
+
+### Momentos en las ramas
+
+Es mecánica. Las líneas de rotura de la cara ya daban la resistencia a cada momento de un rectángulo solo. El dominio plástico es convexo, así que sumar los usos de la fuerza de las dos ramas y de cada momento es seguro. Los momentos se buscan sin limitar el mecanismo al hueco entre ramas: el mínimo es menor o igual, y queda del lado seguro. El punzonamiento y las paredes usan la teoría elástica sobre la línea que trabaja; para las paredes es su línea media. Los anchos eficaces son datos. De un momento fuera del plano, `M sen θ` flecta la cara y `M cos θ` gira la rama alrededor de la normal; lo segundo no se compara.
+
+### Cordón circular
+
+Una rama carga el cordón por sus dos lados. Una rebanada del cordón es un anillo cargado en su plano, equilibrado por el flujo de cortante de un tubo delgado, `V sen φ/πr` y `T/2πr²`. Cualquier estado `m(φ) + a + b cos φ + c sen φ` está en equilibrio. La resistencia es el menor máximo de ese momento, y es la de un mecanismo de cuatro rótulas de signo alterno: se busca cambiando una rótula cada vez, hasta que ninguna sección pasa de las cuatro. Estática y mecanismo coinciden, así que el valor es exacto para el anillo, salvo que la rótula caiga entre dos de los 1440 puntos.
+
+Con dos ramas iguales y opuestas sale `N = 4 m_p L/(R(1 − d/D))`. El largo `L` de la rebanada no sale de esta mecánica: se ajusta a ensayos y es dato. El axil de la pared queda fuera. Dos ramas que ocupan la misma parte del contorno no pueden estar en la misma sección, como en un nudo en K; se rechazan, porque sus fuerzas se anularían en el anillo y el resultado sería inseguro.
+
+Para nudos en K, momentos en el plano y ramas tan anchas como el cordón solo hay ajustes a ensayos. `fit` da la forma `c(1 + aβ^p)/(1 − bβ) γ^q g`, el efecto del hueco `g` y los exponentes que juntan las tres cargas, sin valores por defecto, salvo los exponentes: 1, la suma, que es la opción segura.
+
+### Solape
+
+El reparto entre las dos ramas, el corte a lo largo del cordón y la fuerza y el momento sobre la huella común son equilibrio. Cuánto trabaja cada pared (anchos eficaces, `full_sides`, `full_width`, `hidden`) son ajustes a ensayos que cambian de una norma a otra: datos obligatorios.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Anillo con dos ramas opuestas | Ocho rótulas, a mano | 8,7·10⁻⁶ |
+| Anillo con una rama, con un momento, y con dos ramas a 90° | Búsqueda independiente entre todos los mecanismos de cuatro rótulas, con el trabajo del cortante integrado | 6,4·10⁻⁵ |
+| Línea alrededor de una rama inclinada | Longitud de la elipse de Ramanujan | 5,3·10⁻¹³ |
+| Solape del 50 % | Ejemplo de CIDECT DG3, página 59: 0,80 | 0,798 |
+| Efecto del hueco | Tabla A2 de CIDECT DG1, con dos cifras | Dentro del redondeo |
+| Momentos, punzonamiento, paredes, corte y ajustes por el motor | A mano | 10⁻⁹ |
+
+Los coeficientes de los ejemplos publicados están solo en las pruebas. Pruebas en `crates/engine-connections/tests/round_tubes.rs` y `crates/engine-api/tests/connection_checks.rs`.
+
+Fuentes, leídas en extractos de búsqueda y no enteras:
+
+- ESDEP, lección 13.2, modelo del anillo: http://fgg-web.fgg.uni-lj.si/~/fsinur/ESDEP/master/wg13/l0200.htm
+- Structural Hollow Sections: https://pd2.hk/new_docs/Structural%20Hollow%20Sections.pdf
+- CIDECT, Design Guide 1, 2.ª edición: https://pdfcoffee.com/cidect-dg1-design-guide-for-circular-hollow-section-chs-joints-under-predominantly-static-loading-pdf-free.html
+- CIDECT, Design Guide 3, 2.ª edición: https://res.cloudinary.com/engineering-com/image/upload/v1691093793/tips/CIDECT-Design_Guide_03_Ed02_mhxoam.pdf
+- New Steel Construction, enero de 2012: https://www.newsteelconstruction.com/wp/wp-content/uploads/2012/03/TechJan12.pdf
+- En la búsqueda salieron también extractos de ISO 14346.

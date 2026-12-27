@@ -1522,6 +1522,31 @@ class ConcreteDesign(unittest.TestCase):
         assert turn.secant_stiffness and start.secant_stiffness
         self.assertAlmostEqual(turn.secant_stiffness / 1e3 / start.secant_stiffness, 1.0)
 
+    def test_steel_connection_paths(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "steel-connection-paths.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).connections
+        si = engine.run(document).connections
+        assert found.governing
+        self.assertLess(found.governing.utilization, 1.0)
+        joints, plain = found.tube_joints, si.tube_joints
+        self.assertIsNone(joints[0].overlap)
+        self.assertEqual(joints[1].overlap, plain[1].overlap)
+        assert joints[1].foot and plain[1].foot
+        self.assertAlmostEqual(joints[1].foot / 1e3 / plain[1].foot, 1.0)
+        turned, same = joints[1].actions[0].face_moment, plain[1].actions[0].face_moment
+        assert turned and same
+        self.assertAlmostEqual(turned / 1e3 / same, 1.0)
+        for own, other in zip(found.round_joints, si.round_joints, strict=True):
+            state, bare = own.actions[0], other.actions[0]
+            self.assertAlmostEqual(state.normal[0] / bare.normal[0], 1.0)
+            self.assertEqual(state.chord_factor, bare.chord_factor)
+            assert own.governing and own.limits
+        self.assertIn("ring", [x.limit for x in found.round_joints[0].limits])
+        self.assertIn("chord_fit", [x.limit for x in found.round_joints[1].limits])
+
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "cable-network.json").read_text())

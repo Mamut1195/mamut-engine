@@ -11,6 +11,7 @@ mod hinges;
 mod joints;
 mod members;
 mod plates;
+mod round_joints;
 mod sends;
 mod tubes;
 
@@ -33,8 +34,9 @@ pub(crate) use plates::{
 };
 
 pub(crate) use hinges::{BeamHinge, ColumnBeam};
+pub(crate) use round_joints::RoundJoint;
 pub(crate) use sends::{action, Pair, Sent};
-pub(crate) use tubes::TubeJoint;
+pub(crate) use tubes::{Overlapped, TubeJoint};
 
 /// Pieces of each weld for the instantaneous center.
 const WELD_PIECES: usize = 20;
@@ -67,6 +69,7 @@ pub(crate) struct Options {
     pub tube_joints: Vec<Object<TubeJoint>>,
     pub beam_hinges: Vec<Object<BeamHinge>>,
     pub column_beams: Vec<Object<ColumnBeam>>,
+    pub round_joints: Vec<Object<RoundJoint>>,
     /// What the pieces give to others, which is already among the actions of these.
     #[serde(skip)]
     pub sent: Sent,
@@ -634,6 +637,7 @@ impl Options {
         add(&mut all, "tube joint", &self.tube_joints);
         add(&mut all, "beam hinge", &self.beam_hinges);
         add(&mut all, "column and beam", &self.column_beams);
+        add(&mut all, "round joint", &self.round_joints);
         all
     }
 

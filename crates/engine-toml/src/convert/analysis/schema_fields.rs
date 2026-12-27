@@ -2017,12 +2017,14 @@ const CONNECTION_BRANCH: &[Field] = &[
     need("size", Numbers),
     need("angle", Number),
     may("walls", Table(CONNECTION_BRANCH_WALLS)),
+    may("round", Flag),
 ];
 
 const CONNECTION_BRANCH_FORCES: &[Field] = &[
     need("id", Text),
     need("forces", Numbers),
     may("chord_stress", Number),
+    may("moments", Pairs),
 ];
 
 const CONNECTION_TUBE_JOINT_FIT: &[Field] = &[
@@ -2036,12 +2038,27 @@ const CONNECTION_TUBE_JOINT_GAP_SHEAR: &[Field] = &[
     need("stress", Number),
 ];
 
+const CONNECTION_TUBE_JOINT_OVERLAP_SEAM: &[Field] = &[
+    need("stresses", Numbers),
+    need("hidden", Number),
+];
+
+const CONNECTION_TUBE_JOINT_OVERLAP: &[Field] = &[
+    need("over", Integer),
+    need("length", Number),
+    need("coefficient", Number),
+    need("ratio", Number),
+    need("full_sides", Number),
+    need("full_width", Number),
+    may("seam", Table(CONNECTION_TUBE_JOINT_OVERLAP_SEAM)),
+];
+
 const CONNECTION_TUBE_JOINT: &[Field] = &[
     need("id", Text),
     need("width", Number),
     need("thickness", Number),
     need("stress", Number),
-    need("gap", Number),
+    may("gap", Number),
     need("branches", Tables(CONNECTION_BRANCH)),
     may("actions", Tables(CONNECTION_BRANCH_FORCES)),
     may("clear_width", Number),
@@ -2049,6 +2066,7 @@ const CONNECTION_TUBE_JOINT: &[Field] = &[
     may("punching", Table(CONNECTION_PUNCHING)),
     may("chord", Table(CONNECTION_CHORD)),
     may("gap_shear", Table(CONNECTION_TUBE_JOINT_GAP_SHEAR)),
+    may("overlap", Table(CONNECTION_TUBE_JOINT_OVERLAP)),
 ];
 
 const CONNECTION_HINGE_MOMENT: &[Field] = &[
@@ -2099,6 +2117,63 @@ const CONNECTION_COLUMN_BEAM: &[Field] = &[
     may("beams", Texts),
 ];
 
+const CONNECTION_ROUND_FIT_GAP: &[Field] = &[
+    need("length", Number),
+    need("slenderness", Numbers),
+    need("constant", Number),
+    need("power", Numbers),
+    need("exponential", Numbers),
+];
+
+const CONNECTION_ROUND_FIT: &[Field] = &[
+    need("coefficient", Number),
+    need("width", Numbers),
+    need("width_below", Number),
+    need("slenderness_exponent", Number),
+    may("gap", Table(CONNECTION_ROUND_FIT_GAP)),
+];
+
+const CONNECTION_ROUND_BRANCH_FIT: &[Field] = &[
+    need("axial", Table(CONNECTION_ROUND_FIT)),
+    may("in_plane", Table(CONNECTION_ROUND_FIT)),
+    may("out_of_plane", Table(CONNECTION_ROUND_FIT)),
+    may("exponents", Numbers),
+];
+
+const CONNECTION_ROUND_BRANCH: &[Field] = &[
+    need("diameter", Number),
+    need("angle", Number),
+    may("around", Number),
+    may("fit", Table(CONNECTION_ROUND_BRANCH_FIT)),
+];
+
+const CONNECTION_ROUND_JOINT_RING: &[Field] = &[
+    need("length", Number),
+];
+
+const CONNECTION_ROUND_JOINT_PUNCHING: &[Field] = &[
+    need("stress", Number),
+];
+
+const CONNECTION_ROUND_LOAD: &[Field] = &[
+    need("id", Text),
+    need("forces", Numbers),
+    may("moments", Pairs),
+    may("chord_stress", Number),
+];
+
+const CONNECTION_ROUND_JOINT: &[Field] = &[
+    need("id", Text),
+    need("diameter", Number),
+    need("thickness", Number),
+    need("stress", Number),
+    need("branches", Tables(CONNECTION_ROUND_BRANCH)),
+    may("ring", Table(CONNECTION_ROUND_JOINT_RING)),
+    may("punching", Table(CONNECTION_ROUND_JOINT_PUNCHING)),
+    may("chord", Table(CONNECTION_CHORD)),
+    may("actions", Tables(CONNECTION_ROUND_LOAD)),
+];
+
 pub(super) const CONNECTIONS: &[Field] = &[
     may("groups", Tables(CONNECTION_GROUP)),
     may("base_plates", Tables(CONNECTION_BASE_PLATE)),
@@ -2123,6 +2198,7 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("tube_joints", Tables(CONNECTION_TUBE_JOINT)),
     may("beam_hinges", Tables(CONNECTION_BEAM_HINGE)),
     may("column_beams", Tables(CONNECTION_COLUMN_BEAM)),
+    may("round_joints", Tables(CONNECTION_ROUND_JOINT)),
 ];
 
 const CABLE_NODE: &[Field] = &[

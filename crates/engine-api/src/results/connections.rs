@@ -53,6 +53,8 @@ pub struct Connections {
     pub beam_hinges: Vec<BeamHinge>,
     /// Columns against the beams of their joint.
     pub column_beams: Vec<ColumnBeam>,
+    /// Round tubes with their branches.
+    pub round_joints: Vec<RoundJoint>,
     /// The worst of all the pieces that give a strength.
     pub governing: Option<Limit>,
     /// Pieces with some action that nothing balances: `governing` does not count it.
@@ -1009,11 +1011,17 @@ pub struct TubeFaceState {
     pub limits: Vec<LimitState>,
 }
 
-/// Tube with two branches and a gap between them.
+/// Tube with two branches, with a gap between them or that overlap.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct TubeJoint {
     /// ID.
     pub id: String,
+    /// Overlap over the foot of the branch on top, if the branches overlap.
+    #[serde(default)]
+    pub overlap: Option<f64>,
+    /// Length of the common foot of both on the chord, if they overlap.
+    #[serde(default)]
+    pub foot: Option<f64>,
     /// In the order given.
     pub actions: Vec<TubeJointState>,
     /// The worst of them.
@@ -1032,7 +1040,44 @@ pub struct TubeJointState {
     pub out_of_balance: f64,
     /// Force of both along the chord.
     pub along: f64,
+    /// Moment of both along the chord about the middle of their common foot, if they overlap.
+    /// Positive when it pulls the end of the second one.
+    #[serde(default)]
+    pub face_moment: Option<f64>,
     /// What the stress of the chord leaves of the strength of its face, if the input has it.
+    #[serde(default)]
+    pub chord_factor: Option<f64>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
+}
+
+/// Round tube with its branches.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RoundJoint {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<RoundJointState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`RoundJoint`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RoundJointState {
+    /// ID of the action.
+    pub action: String,
+    /// Force of each branch across the chord.
+    pub normal: Vec<f64>,
+    /// Force of all of them along the chord.
+    pub along: f64,
+    /// The least that the stress of the chord leaves of its strength at a branch, if the input
+    /// has it.
     #[serde(default)]
     pub chord_factor: Option<f64>,
     /// What governs.
@@ -1283,7 +1328,7 @@ impl Scale {
         each!(groups base_plates tees held_bolts end_plates tube_faces yield_lines block_shears);
         each!(whitmore_sections gussets splices shear_plates double_angles panels joints);
         each!(web_forces column_flanges sections ties tube_joints beam_hinges);
-        each!(column_beams);
+        each!(column_beams round_joints);
     }
 
     pub(super) fn connections(&self, found: &mut Connections) {
@@ -1434,9 +1479,17 @@ impl Scale {
             tie.net_area = self.area.from_si(tie.net_area);
             tie.buckling.iter_mut().for_each(|b| force(&mut b.strength));
         }
-        for s in found.tube_joints.iter_mut().flat_map(|j| &mut j.actions) {
+        for joint in &mut found.tube_joints {
+            joint.foot = joint.foot.map(|v| self.length.from_si(v));
+            for s in &mut joint.actions {
+                s.normal.iter_mut().for_each(force);
+                force(&mut s.out_of_balance);
+                force(&mut s.along);
+                s.face_moment.iter_mut().for_each(moment);
+            }
+        }
+        for s in found.round_joints.iter_mut().flat_map(|j| &mut j.actions) {
             s.normal.iter_mut().for_each(force);
-            force(&mut s.out_of_balance);
             force(&mut s.along);
         }
         for hinge in &mut found.beam_hinges {

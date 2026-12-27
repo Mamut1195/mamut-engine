@@ -2824,8 +2824,10 @@ class InputConnection_branchRequired(TypedDict):
 
 class InputConnection_branch(InputConnection_branchRequired, total=False):
     """Branch of a rectangular tube: its size across the chord and in the plane of the joint, square
-    to the branch, m, and its angle from the chord, always from the same end of it, rad."""
+    to the branch, m, and its angle from the chord, always from the same end of it, rad. round,
+    only with overlap, is a round tube, with its diameter in both sizes."""
     walls: InputConnection_branch_walls
+    round: bool
 
 class InputConnection_branch_forcesRequired(TypedDict):
     id: str
@@ -2833,8 +2835,10 @@ class InputConnection_branch_forcesRequired(TypedDict):
 
 class InputConnection_branch_forces(InputConnection_branch_forcesRequired, total=False):
     """Axial force of each branch, N, tension positive, and the stress of the chord over what it
-    resists, tension positive."""
+    resists, tension positive. moments has for each branch those in the plane of the joint and out
+    of it, N·m."""
     chord_stress: float
+    moments: list[list[float]]  # N·m
 
 class InputConnection_tube_joint_fit(TypedDict):
     """Force normal to the face that each branch can bring, N, from tests, in place of the yield
@@ -2850,19 +2854,48 @@ class InputConnection_tube_joint_gap_shear(TypedDict):
     area: float  # m²
     stress: float  # Pa
 
+class InputConnection_tube_joint_overlap_seam(TypedDict):
+    """Shear between the branches and the chord along it, at the stress of each branch, Pa. hidden is
+    how many walls across the chord of the branch below count: 1 if the one that the other branch
+    hides is not welded, and 2 if it is."""
+    stresses: list[float]  # Pa
+    hidden: float
+
+class InputConnection_tube_joint_overlapRequired(TypedDict):
+    over: int
+    length: float  # m
+    coefficient: float
+    ratio: float
+    full_sides: float
+    full_width: float
+
+class InputConnection_tube_joint_overlap(InputConnection_tube_joint_overlapRequired, total=False):
+    """In place of gap: the branch over, 0 or 1, lands on the other, and their feet share length on
+    the chord, m. Of its width, coefficient·(thickness/width)·ratio works on the other branch, for
+    the wall thickness and the width of that one, and on the chord what its walls say. Its two
+    sides work whole from an overlap full_sides of its foot, and in proportion below it; its wall
+    on the chord works whole from full_width. The branch below uses no more of its section than
+    the one on top. All of it comes from tests."""
+    # Shear between the branches and the chord along it, at the stress of each branch, Pa. hidden is
+    # how many walls across the chord of the branch below count: 1 if the one that the other branch
+    # hides is not welded, and 2 if it is.
+    seam: InputConnection_tube_joint_overlap_seam
+
 class InputConnection_tube_jointRequired(TypedDict):
     id: str
     width: float  # m
     thickness: float  # m
     stress: float  # Pa
-    gap: float  # m
     branches: list[InputConnection_branch]
 
 class InputConnection_tube_joint(InputConnection_tube_jointRequired, total=False):
-    """Two branches with a gap on the same face of a rectangular chord, as in a K joint. width and
-    thickness are those of the face, m, and gap goes along it between the branches. Yield lines
-    look for the best mechanism with both forces at once, between walls clear_width apart, width
-    less thickness unless given. In the limits, index is the branch."""
+    """Two branches on the same face of a rectangular chord, as in a K joint. width and thickness are
+    those of the face, m, and gap goes along it between the branches. Yield lines look for the
+    best mechanism with both forces at once, between walls clear_width apart, width less thickness
+    unless given; what the moments of the branches use adds up, which is safe. fit has no moments.
+    With overlap, each branch needs its walls, and clear_width, fit, punching, chord, gap_shear,
+    and moments stay out. In the limits, index is the branch."""
+    gap: float  # m
     actions: list[InputConnection_branch_forces]
     clear_width: float  # m
     # Force normal to the face that each branch can bring, N, from tests, in place of the yield
@@ -2874,6 +2907,103 @@ class InputConnection_tube_joint(InputConnection_tube_jointRequired, total=False
     chord: InputConnection_chord
     # Area of the chord that takes the shear between both branches, m², and its stress, Pa.
     gap_shear: InputConnection_tube_joint_gap_shear
+    # In place of gap: the branch over, 0 or 1, lands on the other, and their feet share length on
+    # the chord, m. Of its width, coefficient·(thickness/width)·ratio works on the other branch, for
+    # the wall thickness and the width of that one, and on the chord what its walls say. Its two
+    # sides work whole from an overlap full_sides of its foot, and in proportion below it; its wall
+    # on the chord works whole from full_width. The branch below uses no more of its section than
+    # the one on top. All of it comes from tests.
+    overlap: InputConnection_tube_joint_overlap
+
+class InputConnection_round_fit_gap(TypedDict):
+    """Effect of the gap of a K joint, G = length/thickness, negative where the branches overlap: 1 +
+    slenderness[0]·γ^slenderness[1]/(constant + power[0]·G^power[1] +
+    exponential[0]·exp(exponential[1]·G))."""
+    length: float  # m
+    slenderness: list[float]
+    constant: float
+    power: list[float]
+    exponential: list[float]
+
+class InputConnection_round_fitRequired(TypedDict):
+    coefficient: float
+    width: list[float]
+    width_below: float
+    slenderness_exponent: float
+
+class InputConnection_round_fit(InputConnection_round_fitRequired, total=False):
+    """Fit of tests over the stress of the chord and the square of its thickness: coefficient·(1 +
+    width[0]·β^width[1])/(1 − width_below·β)·γ^slenderness_exponent, and the effect of the gap. β
+    is the diameter of the branch over that of the chord, and γ half the diameter of the chord
+    over its thickness."""
+    # Effect of the gap of a K joint, G = length/thickness, negative where the branches overlap: 1 +
+    # slenderness[0]·γ^slenderness[1]/(constant + power[0]·G^power[1] +
+    # exponential[0]·exp(exponential[1]·G)).
+    gap: InputConnection_round_fit_gap
+
+class InputConnection_round_branch_fitRequired(TypedDict):
+    axial: InputConnection_round_fit
+
+class InputConnection_round_branch_fit(InputConnection_round_branch_fitRequired, total=False):
+    """What the chord resists of the axial force of the branch and of its moments, all times the sine
+    of its angle; those of the moments go over its diameter too. exponents are those of the three
+    shares together, in this order; 1 adds them, which is safe, unless given."""
+    in_plane: InputConnection_round_fit
+    out_of_plane: InputConnection_round_fit
+    exponents: list[float]
+
+class InputConnection_round_branchRequired(TypedDict):
+    diameter: float  # m
+    angle: float  # rad
+
+class InputConnection_round_branch(InputConnection_round_branchRequired, total=False):
+    """Round branch: its diameter, m, its angle from the chord, always from the same end of it, and
+    its place around it, clockwise from the top, rad."""
+    around: float  # rad
+    # What the chord resists of the axial force of the branch and of its moments, all times the sine
+    # of its angle; those of the moments go over its diameter too. exponents are those of the three
+    # shares together, in this order; 1 adds them, which is safe, unless given.
+    fit: InputConnection_round_branch_fit
+
+class InputConnection_round_loadRequired(TypedDict):
+    id: str
+    forces: list[float]  # N
+
+class InputConnection_round_load(InputConnection_round_loadRequired, total=False):
+    """Axial force of each branch, N, tension positive, and its moments in its plane with the chord
+    and out of it, N·m. The one out of it is positive when it pulls the side at the larger around.
+    chord_stress is that of the chord over what it resists, tension positive."""
+    moments: list[list[float]]  # N·m
+    chord_stress: float
+
+class InputConnection_round_joint_ring(TypedDict):
+    """The chord bends as a ring of this length, m, which comes from tests, under all the branches at
+    once. They are at the same place along the chord, and narrower than it. It takes no moment in
+    the plane of a branch."""
+    length: float  # m
+
+class InputConnection_round_joint_punching(TypedDict):
+    """Shear of the wall of the chord around each branch, at stress, Pa, by the elastic theory."""
+    stress: float  # Pa
+
+class InputConnection_round_jointRequired(TypedDict):
+    id: str
+    diameter: float  # m
+    thickness: float  # m
+    stress: float  # Pa
+    branches: list[InputConnection_round_branch]
+
+class InputConnection_round_joint(InputConnection_round_jointRequired, total=False):
+    """Chord of a round tube with its branches: diameter and thickness, m. Give ring, the fit of each
+    branch, or both, and punching. In the limits, index is the branch."""
+    # The chord bends as a ring of this length, m, which comes from tests, under all the branches at
+    # once. They are at the same place along the chord, and narrower than it. It takes no moment in
+    # the plane of a branch.
+    ring: InputConnection_round_joint_ring
+    # Shear of the wall of the chord around each branch, at stress, Pa, by the elastic theory.
+    punching: InputConnection_round_joint_punching
+    chord: InputConnection_chord
+    actions: list[InputConnection_round_load]
 
 class InputConnection_hinge_moment_section(TypedDict):
     """Total depth, widths and thicknesses of the top and the bottom flange, and thickness of the
@@ -3950,6 +4080,7 @@ class InputConnections(TypedDict, total=False):
     tube_joints: list[InputConnection_tube_joint]
     beam_hinges: list[InputConnection_beam_hinge]
     column_beams: list[InputConnection_column_beam]
+    round_joints: list[InputConnection_round_joint]
 
 class InputCable_nodeRequired(TypedDict):
     id: str
@@ -9765,7 +9896,7 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
 
 class ResultConnection_limitRequired(TypedDict):
     action: str
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'face_moment', 'beam_shear', 'column_beam', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'face_moment', 'beam_shear', 'column_beam', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout', 'seam', 'ring', 'chord_fit']
     utilization: float
 
 class ResultConnection_limit(ResultConnection_limitRequired, total=False):
@@ -9946,16 +10077,42 @@ class ResultConnection_tube_joint_stateRequired(TypedDict):
 
 class ResultConnection_tube_joint_state(ResultConnection_tube_joint_stateRequired, total=False):
     """normal is what each branch brings across the face, N, and out_of_balance their sum, which the
-    chord takes in bending; along is what both bring along the chord, N."""
+    chord takes in bending; along is what both bring along the chord, N. With overlap, face_moment
+    is that of both along the chord about the middle of their common foot, N·m, positive when it
+    pulls the end of the second one."""
     chord_factor: float
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    face_moment: float
 
 class ResultConnection_tube_jointRequired(TypedDict):
     id: str
     actions: list[ResultConnection_tube_joint_state]
 
 class ResultConnection_tube_joint(ResultConnection_tube_jointRequired, total=False):
+    """Only with overlap: overlap is that over the foot of the branch on top, and foot the length of
+    the common one on the chord, m."""
+    governing: ResultConnection_limit
+    overlap: float
+    foot: float
+
+class ResultConnection_round_joint_stateRequired(TypedDict):
+    action: str
+    normal: list[float]
+    along: float
+
+class ResultConnection_round_joint_state(ResultConnection_round_joint_stateRequired, total=False):
+    """normal is what each branch brings across the chord, N, and along what all bring along it, N.
+    chord_factor is the least that the stress of the chord leaves of its strength at a branch."""
+    chord_factor: float
+    governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+
+class ResultConnection_round_jointRequired(TypedDict):
+    id: str
+    actions: list[ResultConnection_round_joint_state]
+
+class ResultConnection_round_joint(ResultConnection_round_jointRequired, total=False):
     governing: ResultConnection_limit
 
 class ResultConnection_hinge_forces(TypedDict):
@@ -10398,6 +10555,7 @@ class ResultConnections(TypedDict, total=False):
     column_beams: list[ResultConnection_column_beam]
     governing: ResultConnection_limit
     unstable: list[str]
+    round_joints: list[ResultConnection_round_joint]
 
 class ResultCable_form_node(TypedDict):
     """Position in the shape found, m."""

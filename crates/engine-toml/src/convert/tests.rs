@@ -1306,6 +1306,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "connections.json",
         "base-plate-anchorage.json",
         "steel-connections.json",
+        "steel-connection-paths.json",
         "cable-network.json",
         "power-lines.json",
         "tanks.json",

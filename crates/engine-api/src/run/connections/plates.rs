@@ -73,6 +73,13 @@ pub(super) fn execute(
     }
     found.insert("tube_joints".into(), json!(list));
     let mut list = Vec::new();
+    for Object(own) in &options.round_joints {
+        cancel.check()?;
+        let place = within(format!("round joint {}", own.id));
+        list.push(tubes::round(own, options.all_limits).map_err(place)?);
+    }
+    found.insert("round_joints".into(), json!(list));
+    let mut list = Vec::new();
     for Object(own) in &options.yield_lines {
         cancel.check()?;
         let strength = own.strength();

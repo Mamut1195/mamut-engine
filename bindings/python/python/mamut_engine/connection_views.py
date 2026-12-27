@@ -15,7 +15,8 @@ from .types import (
     ResultConnection_beam_hinge, ResultConnection_column_beam, ResultConnection_hinge_forces,
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
     ResultConnection_limit, ResultConnection_member_section, ResultConnection_motion, ResultConnection_panel,
-    ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
+    ResultConnection_point_force, ResultConnection_prying, ResultConnection_round_joint,
+    ResultConnection_shear_plate,
     ResultConnection_section_forces, ResultConnection_section_size,
     ResultConnection_splice, ResultConnection_tee, ResultConnection_tie, ResultConnection_tube_face,
     ResultConnection_tube_face_state, ResultConnection_tube_joint,
@@ -950,7 +951,8 @@ class Tie(_Simple[ResultConnection_tie]):
 class TubeJointState:
     """Nudo de tubos bajo una acción. normal: fuerza de cada rama a través de la cara;
     out_of_balance: su suma, que toma el cordón a flexión; along: la de las dos a lo largo del
-    cordón; chord_factor: lo que su esfuerzo deja de la resistencia de la cara."""
+    cordón; chord_factor: lo que su esfuerzo deja de la resistencia de la cara; face_moment: con
+    solape, el momento de las dos en el centro de su huella común."""
 
     action: str
     normal: Point
@@ -958,19 +960,57 @@ class TubeJointState:
     along: float
     chord_factor: float | None
     governing: ConnectionLimit | None
+    face_moment: float | None = None
 
 
 class TubeJoint(_Piece[ResultConnection_tube_joint]):
-    """Cordón tubular con dos ramas separadas."""
+    """Cordón tubular con dos ramas, separadas o con solape."""
 
     __slots__ = ()
+
+    @property
+    def overlap(self) -> float | None:
+        """Solape entre la huella de la rama de encima; None si están separadas."""
+        return self.data.get("overlap")
+
+    @property
+    def foot(self) -> float | None:
+        """Largo de la huella común de las dos ramas, si se solapan."""
+        return self._maybe(self.data.get("foot"), "length")
 
     @property
     def actions(self) -> list[TubeJointState]:
         return [TubeJointState(
             a["action"], (self._value(a["normal"][0], "force"), self._value(a["normal"][1], "force")),
             self._value(a["out_of_balance"], "force"), self._value(a["along"], "force"),
-            a.get("chord_factor"), _limit(a.get("governing"))) for a in self.data["actions"]]
+            a.get("chord_factor"), _limit(a.get("governing")),
+            self._maybe(a.get("face_moment"), "moment")) for a in self.data["actions"]]
+
+
+@dataclass(frozen=True)
+class RoundJointState:
+    """Nudo de tubos circulares bajo una acción. normal: fuerza de cada rama a través del cordón;
+    along: la de todas a lo largo de él; chord_factor: lo menos que su esfuerzo deja de su
+    resistencia en una rama."""
+
+    action: str
+    normal: tuple[float, ...]
+    along: float
+    chord_factor: float | None
+    governing: ConnectionLimit | None
+
+
+class RoundJoint(_Piece[ResultConnection_round_joint]):
+    """Cordón tubular circular con sus ramas."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[RoundJointState]:
+        return [RoundJointState(
+            a["action"], tuple(self._value(n, "force") for n in a["normal"]),
+            self._value(a["along"], "force"), a.get("chord_factor"), _limit(a.get("governing")))
+            for a in self.data["actions"]]
 
 
 @dataclass(frozen=True)
@@ -1142,6 +1182,10 @@ class Connections(_View[ResultConnections]):
     @property
     def tube_joints(self) -> list[TubeJoint]:
         return [TubeJoint(p, self._scale) for p in self.data.get("tube_joints", [])]
+
+    @property
+    def round_joints(self) -> list[RoundJoint]:
+        return [RoundJoint(p, self._scale) for p in self.data.get("round_joints", [])]
 
     @property
     def beam_hinges(self) -> list[BeamHinge]:

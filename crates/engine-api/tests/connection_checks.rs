@@ -724,3 +724,186 @@ fn a_secant_goes_down_with_the_moment() {
     let opening = 0.0002 + 0.0004 * 2.0 / 3.0 + 220e3 / 2e9;
     near(secant(1), 110e3 * 0.5 / opening);
 }
+
+#[test]
+fn a_k_joint_takes_the_moments_of_its_branches() {
+    let walls = json!({"thickness": 0.005, "stress": 300e6, "coefficient": 10, "ratio": 1,
+        "full_sides": 0});
+    // The first one at 30° from the chord.
+    let angle = std::f64::consts::FRAC_PI_6;
+    let mut joint = json!({"id": "K", "width": 0.2, "thickness": 0.01, "stress": 350e6,
+        "gap": 0.05, "punching": {"stress": 210e6, "coefficient": 10, "ratio": 1,
+            "full_sides": 0},
+        "chord": {"constant": 1, "linear": 0.5, "square": 0, "exponent": 1, "over_width": false,
+            "free_in_tension": true},
+        "branches": [{"size": [0.1, 0.08], "angle": angle, "walls": walls},
+            {"size": [0.1, 0.08], "angle": 2.0}],
+        "actions": [{"id": "force", "forces": [200e3, -110e3], "chord_stress": -0.4},
+            {"id": "both", "forces": [200e3, -110e3], "chord_stress": -0.4,
+                "moments": [[3e3, 4e3], [0, 0]]},
+            {"id": "moment", "forces": [0, 0], "moments": [[3e3, 0], [0, 0]]}]});
+    // The same rectangle alone on the face.
+    let alone = json!({"id": "F", "width": 0.19, "patch": [0.1, 0.16], "thickness": 0.01,
+        "stress": 350e6, "actions": []});
+    let found = solved(json!({"tube_joints": [joint], "tube_faces": [alone]}));
+    let face = &found["tube_faces"][0];
+    let [along, across] =
+        ["moment_along", "moment_across"].map(|name| face[name].as_f64().unwrap());
+    let rows = &found["tube_joints"][0]["actions"];
+    let plate = |row: usize| rows[row]["limits"][0]["utilization"].as_f64().unwrap();
+    // One half of the moment out of the plane turns the branch about the normal of the face.
+    let turned = (3e3 / along + 2e3 / across) / 0.8;
+    near(plate(1), plate(0) + turned);
+    near(plate(2), 3e3 / along);
+    has(&rows[1], "plate_force", [plate(0), 1.0], "1");
+    has(&rows[1], "plate_moment_along", [3e3, 0.8 * along], "N·m");
+    has(&rows[1], "plate_moment_across", [2e3, 0.8 * across], "N·m");
+    let cube = |v: f64| v * v * v;
+    // Two sides of 160 mm, and the 25 mm beside each corner of those of 100 mm.
+    let ends = 2.0 * 0.05;
+    let inertias = [
+        2.0 * cube(0.16) / 12.0 + ends * 0.08 * 0.08,
+        2.0 * 0.16 * 0.05 * 0.05 + 2.0 * (cube(0.1) - cube(0.05)) / 12.0,
+    ];
+    let peak = 100e3 / (0.32 + ends) + 3e3 * 0.08 / inertias[0] + 2e3 * 0.05 / inertias[1];
+    has(&rows[1], "punching", [peak, 2.1e6], "N/m");
+    // The walls by their middle line, 95 × 75 mm, with 45 mm that work across the chord.
+    let ends = 2.0 * 0.045;
+    let inertias = [
+        2.0 * cube(0.075) / 12.0 + ends * 0.0375 * 0.0375,
+        2.0 * 0.075 * 0.0475 * 0.0475 + 2.0 * (cube(0.095) - cube(0.05)) / 12.0,
+    ];
+    let peak = 200e3 / (0.15 + ends) + 3e3 * 0.0375 / inertias[0] + 4e3 * 0.0475 / inertias[1];
+    has(&rows[1], "branch", [peak, 1.5e6], "N/m");
+    has(&rows[0], "branch", [200e3, 1.5e6 * (0.15 + ends)], "N");
+    joint["fit"] = json!({"coefficient": 9, "width_exponent": 1, "slenderness_exponent": 0.5});
+    let text = refused(json!({"tube_joints": [joint]}));
+    assert!(text.contains("`fit` only has the forces"), "{text}");
+}
+
+/// The example of CIDECT, Design Guide 3, 2nd edition, page 59, which gives 0.80 of the branches.
+#[test]
+fn branches_that_overlap_hold_each_other() {
+    use std::f64::consts::FRAC_PI_4;
+    let sine = math::sqrt(0.5);
+    let mut joint = json!({"id": "K", "width": 0.2, "thickness": 0.008, "stress": 355e6,
+        "branches": [
+            {"size": [0.14, 0.14], "angle": FRAC_PI_4, "walls": {"thickness": 0.004,
+                "stress": 355e6, "coefficient": 10, "ratio": 2, "full_sides": 0}},
+            {"size": [0.15, 0.15], "angle": 3.0 * FRAC_PI_4, "walls": {"thickness": 0.005,
+                "stress": 355e6, "coefficient": 10, "ratio": 1.6, "full_sides": 0}}],
+        "overlap": {"over": 0, "length": 0.07 / sine, "coefficient": 10, "ratio": 1.25,
+            "full_sides": 0.5, "full_width": 1, "seam": {"stresses": [205e6, 205e6],
+                "hidden": 2}},
+        "actions": [{"id": "a", "forces": [-400e3, 390e3]}]});
+    let found = solved(json!({"tube_joints": [joint]}));
+    let own = &found["tube_joints"][0];
+    near(own["overlap"].as_f64().unwrap(), 0.5);
+    near(own["foot"].as_f64().unwrap(), 0.22 / sine);
+    let row = &own["actions"][0];
+    let top: f64 = 355e6 * 0.004 * (0.28 + 0.112 + 0.14 / 2.4 - 0.016);
+    let whole: f64 = 355e6 * 0.004 * 0.544;
+    assert!((top / whole - 0.80).abs() < 5e-3, "{}", top / whole);
+    has(row, "branch", [400e3, top], "N");
+    let below = &row["limits"][1];
+    near(
+        below["strength"].as_f64().unwrap(),
+        355e6 * 0.005 * 0.58 * top / whole,
+    );
+    let seam = 205e6 / sine * (0.004 * (0.14 + 0.112) + 0.005 * (0.3 + 2.0 * 0.096));
+    has(row, "seam", [790e3 * sine, seam], "N");
+    near(row["out_of_balance"].as_f64().unwrap(), -10e3 * sine);
+    // Each foot from the middle of the common one: 40 and 35 mm, over the sine.
+    near(
+        row["face_moment"].as_f64().unwrap(),
+        400e3 * 0.04 + 390e3 * 0.035,
+    );
+    for (field, value) in [
+        ("gap", json!(0.02)),
+        (
+            "punching",
+            json!({"stress": 1e8, "coefficient": 1, "ratio": 1, "full_sides": 0}),
+        ),
+    ] {
+        let mut wrong = joint.clone();
+        wrong[field] = value;
+        let text = refused(json!({"tube_joints": [wrong]}));
+        assert!(text.contains(&format!("`{field}` is for")), "{text}");
+    }
+    let mut wrong = joint.clone();
+    wrong["actions"][0]["moments"] = json!([[1, 0], [0, 0]]);
+    let text = refused(json!({"tube_joints": [wrong]}));
+    assert!(text.contains("only `forces` load"), "{text}");
+    joint["overlap"]["length"] = json!(0.3);
+    let text = refused(json!({"tube_joints": [joint]}));
+    assert!(text.contains("longer than the foot"), "{text}");
+    joint.as_object_mut().unwrap().remove("overlap");
+    let text = refused(json!({"tube_joints": [joint]}));
+    assert!(text.contains("`gap`"), "{text}");
+}
+
+#[test]
+fn a_round_chord_bends_as_a_ring_or_as_its_fit() {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_6, PI};
+    // Two opposite branches on a ring, by hand: 8 hinges.
+    let mut cross = json!({"id": "X", "diameter": 0.3, "thickness": 0.01, "stress": 355e6,
+        "ring": {"length": 0.6}, "punching": {"stress": 205e6},
+        "chord": {"constant": 1, "linear": 0, "square": 1, "exponent": 0.5, "over_width": false,
+            "free_in_tension": false},
+        "branches": [{"diameter": 0.15, "angle": FRAC_PI_2},
+            {"diameter": 0.15, "angle": FRAC_PI_2, "around": PI}],
+        "actions": [{"id": "a", "forces": [-300e3, -300e3], "chord_stress": -0.6}]});
+    // One branch at 30° with a fit of each load.
+    let fit = |coefficient: f64| {
+        json!({"coefficient": coefficient, "width": [0.5, 2], "width_below": 0.5,
+            "slenderness_exponent": 0.25})
+    };
+    let mut one = json!({"id": "Y", "diameter": 0.32, "thickness": 0.01, "stress": 350e6,
+        "punching": {"stress": 200e6},
+        "branches": [{"diameter": 0.16, "angle": FRAC_PI_6, "fit": {"axial": fit(6.0),
+            "in_plane": fit(5.0), "out_of_plane": fit(3.0), "exponents": [1, 2, 1]}}],
+        "actions": [{"id": "a", "forces": [250e3], "moments": [[9e3, -6e3]]}]});
+    let found = solved(json!({"round_joints": [cross, one]}));
+    let row = &found["round_joints"][0]["actions"][0];
+    near(row["chord_factor"].as_f64().unwrap(), 0.8);
+    assert_eq!(row["limits"][0]["limit"], "ring");
+    let by_hand = 300e3 * 0.145 * 0.5 / 4.0 / 0.6;
+    let demand = row["limits"][0]["demand"].as_f64().unwrap();
+    assert!((demand / by_hand - 1.0).abs() < 1e-5, "{demand}, {by_hand}");
+    near(
+        row["limits"][0]["strength"].as_f64().unwrap(),
+        0.8 * 355e6 * 1e-4 / 4.0,
+    );
+    has(row, "punching", [300e3 / (PI * 0.15), 205e4], "N/m");
+    let row = &found["round_joints"][1]["actions"][0];
+    near(row["normal"][0].as_f64().unwrap(), 125e3);
+    near(row["along"].as_f64().unwrap(), 250e3 * math::sqrt(0.75));
+    // β = 0.5 and γ = 16.
+    let base = 350e6 * 1e-4 * 1.125 / 0.75 * 2.0;
+    let strengths = [6.0 * base, 5.0 * base * 0.16, 3.0 * base * 0.16];
+    has(row, "chord_fit_axial", [125e3, strengths[0]], "N");
+    has(row, "chord_fit_in_plane", [4.5e3, strengths[1]], "N·m");
+    has(row, "chord_fit_out_of_plane", [3e3, strengths[2]], "N·m");
+    // u = a + b²/u + c.
+    let sum = 125e3 / strengths[0] + 3e3 / strengths[2];
+    let bent = 4.5e3 / strengths[1];
+    let used = (sum + math::sqrt(sum * sum + 4.0 * bent * bent)) / 2.0;
+    has(row, "chord_fit", [used, 1.0], "1");
+
+    one["branches"][0]["fit"]
+        .as_object_mut()
+        .unwrap()
+        .remove("in_plane");
+    let text = refused(json!({"round_joints": [one]}));
+    assert!(text.contains("needs `in_plane`"), "{text}");
+    cross["actions"][0]["moments"] = json!([[1e3, 0], [0, 0]]);
+    let text = refused(json!({"round_joints": [cross]}));
+    assert!(text.contains("needs `in_plane`"), "{text}");
+    cross["branches"][1]["around"] = json!(0.5);
+    let text = refused(json!({"round_joints": [cross]}));
+    assert!(text.contains("meet the same part of the chord"), "{text}");
+    cross["actions"][0]["forces"] = json!([1]);
+    cross["branches"][1]["around"] = json!(3);
+    let text = refused(json!({"round_joints": [cross]}));
+    assert!(text.contains("one entry for each branch"), "{text}");
+}

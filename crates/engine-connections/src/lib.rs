@@ -19,6 +19,7 @@
 //! | [`shares`] | Forces in flanges and web, and the piece that governs |
 //! | [`shear`], [`splice`], [`bracing`], [`panel`] | Forces in whole connections |
 //! | [`web`], [`tube_joint`] | Concentrated force on a web, and joints of rectangular tubes |
+//! | [`round_tube`], [`overlap`] | Joints of round tubes, and branches that overlap |
 //! | [`buckling`], [`net`] | Plates that buckle, and sections with holes |
 //! | [`plastic_hinge`] | Beam that yields away from its column |
 //! | [`components`] | Springs in series and parallel, and moment against rotation |
@@ -55,8 +56,10 @@ pub mod contact;
 pub mod group;
 pub mod model;
 pub mod net;
+pub mod overlap;
 pub mod panel;
 pub mod plastic_hinge;
+pub mod round_tube;
 pub mod shares;
 pub mod shear;
 pub mod splice;

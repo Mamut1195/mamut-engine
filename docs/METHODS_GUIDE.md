@@ -1710,7 +1710,8 @@ right-hand rule.
 | `web_forces` | Force across the flange of a member: the web yields, cripples, or buckles, the flange bends, and stiffeners take the rest |
 | `sections` | Section of a member or a plate, whole and without its holes, and the buckling of the plate beside it: splice plates, coped webs |
 | `ties` | Bar or plate in tension or compression: gross and net area, shear lag, and buckling |
-| `tube_joints` | Two branches with a gap on a rectangular chord, as in a K joint: face, punching, branches, and shear in the gap |
+| `tube_joints` | Two branches with a gap on a rectangular chord, as in a K joint: face, punching, branches with their moments, and shear in the gap. Or two that overlap: branches, and shear along the chord |
+| `round_joints` | Round chord with its branches: bending as a ring, fits of tests for each load, and punching |
 | `beam_hinges` | Beam that yields away from its columns: moment of the hinge, and forces at the face and at the axis |
 | `column_beams` | Columns of a joint against its beams, with their axial forces |
 | `column_flanges` | Flange of a column that up to four rows of bolts pull, by yield lines, with or without a continuity plate |
@@ -1743,7 +1744,7 @@ factor = -1
 Each force becomes an action of the piece that takes it, behind its own ones, with the `id` of the action
 that made it. Its row has the `piece` and the `part` that it comes from, and `left_out` with what this type
 of piece does not take. What governs there also counts for the sender. All the lists take them except
-`base_plates`, `gussets`, `panels`, `tube_joints`, and `column_beams`; a splice takes those of a hinge, so a
+`base_plates`, `gussets`, `panels`, `tube_joints`, `round_joints`, and `column_beams`; a splice takes those of a hinge, so a
 splice with `sharing = "flanges"` turns the moment of a hinge into the forces of its flanges. `factor`
 multiplies the force, as 0.5 for one plate of two, and −1 turns it round for a piece that only takes
 pulls. A panel zone needs both beams at once: name their hinges in `beams`, as in `column_beams`.
@@ -1830,7 +1831,65 @@ tube, `through` divides its force between both faces.
 
 `tube_joints` looks for the yield lines of both branches at once. Codes give that strength as a fit of
 tests, which `fit` uses in its place. The `out_of_balance` force bends the chord as a member: check that
-in `steelMembers`.
+in `steelMembers`. `moments` has those of each branch, in the plane of the joint and out of it. What they
+use of the face adds to what the forces use, and they also go into `punching` and `walls`. A `fit` has no
+moments.
+
+**Branches that overlap.** Give `overlap` in place of `gap`, and the `walls` of both branches:
+
+```toml
+[[analysis.tube_joints]]
+id = "K"
+width = 0.2
+thickness = 0.008
+stress = 320e6
+overlap = { over = 0, length = 0.11, coefficient = 10, ratio = 1.2, full_sides = 0.5, full_width = 0.8, seam = { stresses = [185e6, 185e6], hidden = 2 } }
+[[analysis.tube_joints.branches]]
+size = [0.14, 0.14]
+angle = 0.8
+walls = { thickness = 0.005, stress = 320e6, coefficient = 10, ratio = 1.6, full_sides = 0 }
+[[analysis.tube_joints.branches]]
+size = [0.15, 0.15]
+angle = 2.3
+walls = { thickness = 0.006, stress = 320e6, coefficient = 10, ratio = 1.33, full_sides = 0 }
+[[analysis.tube_joints.actions]]
+id = "wind"
+forces = [-420e3, 400e3]
+```
+
+`branch` compares the walls that work, and `seam` the shear between both branches and the chord. The
+results have the `overlap` over the foot of the branch on top, the length of the common `foot`, and what
+both branches leave on it: `out_of_balance` and `face_moment`. Give these two to a piece of `tube_faces`
+whose `patch` is that foot. A `round` branch has its diameter in both sizes of `size`.
+
+**Round tubes.** A branch loads a round chord at its two sides, and the chord bends there as a ring.
+`round_joints` finds the exact plastic strength of that ring under all the branches at one place, wherever
+they are `around` the chord, with their forces and their moments out of the plane:
+
+```toml
+[[analysis.round_joints]]
+id = "cross"
+diameter = 0.273
+thickness = 0.0125
+stress = 320e6
+ring = { length = 0.75 }
+punching = { stress = 185e6 }
+branches = [{ diameter = 0.168, angle = 1.5 }, { diameter = 0.14, angle = 1.2, around = 3.0 }]
+[[analysis.round_joints.actions]]
+id = "wind"
+forces = [-90e3, -60e3]
+moments = [[0, 2500], [0, 0]]
+```
+
+`fit` takes the place of the ring, or goes beside it, for a K joint, for a moment in the plane of the
+branch, and for a branch as wide as its chord. It has a form for each of the three loads and the
+`exponents` that join them. Which numbers are mechanics, and which only come from tests:
+
+| Joint | Mechanics | From tests, always in the input |
+| --- | --- | --- |
+| Moments of the branches | Yield lines, and elastic theory around the branch | Effective widths of `punching` and `walls` |
+| Round chord | Ring with hinges, and elastic theory around the branch | `length` of `ring`, or the whole `fit` |
+| Overlap | Equilibrium between the branches and the chord | Effective widths, `full_sides`, `full_width`, and `hidden` |
 
 **Hinges away from the column.** The moment of a hinge is `factor`, with all that raises it over the
 nominal one, times `stress` and the plastic modulus, less what `cut` takes from both flanges. `actions`
@@ -1876,11 +1935,15 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
   warping, is not among its six forces.
 - `buckling` compares one plate or strip with its free length; it does not see that of a whole connection,
   nor a gusset that sways.
-- `tube_joints` takes two branches with a gap on one face. It does not cover branches that overlap, round
-  tubes, nor the moments of the branches.
+- `tube_joints` takes two branches on one face. A third one, and moments with an overlap, are not covered.
+  The part of a moment out of the plane that twists a slanted branch in the plane of the face,
+  `M·cos(angle)`, is not compared.
+- `ring` leaves out the axial force in the wall of the chord. It refuses two branches that meet the same
+  part of the turn of the chord, as in a K joint: their forces would hide each other. Use `fit`.
 
-Two examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), and those for
-the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json). Derivation and
+Three examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), those for
+the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json), and pieces
+that [take the forces of others, and more tubes](../crates/engine-api/fixtures/input/valid/steel-connection-paths.json). Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md), and
 [ENG-CNX-004](../provenance/ENG-CNX-004.md).
 
