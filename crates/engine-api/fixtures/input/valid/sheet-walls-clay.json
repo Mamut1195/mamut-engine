@@ -1,0 +1,83 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "sheetWalls",
+      "options": {
+        "walls": [
+          {
+            "id": "soft clay",
+            "layers": [
+              {
+                "thickness": 30,
+                "unit_weight": 18000,
+                "undrained_strength": 20000,
+                "strength_gradient": 2000,
+                "at_rest": 0.8,
+                "subgrade": 10000000
+              }
+            ],
+            "methods": [
+              "free_earth"
+            ],
+            "states": [
+              {
+                "id": "dug",
+                "conditions": {
+                  "excavation": 6,
+                  "surcharge": 10000
+                },
+                "passive_factor": 1,
+                "support_depth": 1
+              }
+            ],
+            "stations": 10,
+            "staged": {
+              "length": 14,
+              "stiffness": 60000000,
+              "mesh": 0.5,
+              "stages": [
+                {
+                  "id": "strut",
+                  "conditions": {
+                    "excavation": 1.5,
+                    "surcharge": 10000
+                  },
+                  "place": [
+                    {
+                      "id": "top",
+                      "depth": 1,
+                      "stiffness": 30000000
+                    }
+                  ]
+                },
+                {
+                  "id": "dug",
+                  "conditions": {
+                    "excavation": 5,
+                    "surcharge": 10000
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

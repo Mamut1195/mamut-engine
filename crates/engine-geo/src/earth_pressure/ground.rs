@@ -6,14 +6,18 @@ use super::{
 use engine_core::math;
 use engine_core::{EResult, Real};
 
-/// What a layer pushes with: effective pressure `p' = coefficient·σ'v + cohesion`.
+/// What a layer pushes with: effective pressure
+/// `p' = coefficient·σ'v + cohesion + cohesion_gradient·z`, `z` from the top of the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lateral {
     /// Coefficient K, not negative.
     pub coefficient: Real,
     /// Part that does not depend on the vertical stress, Pa: `−2c√Ka` in the active case,
-    /// `+2c√Kp` in the passive one.
+    /// `+2c√Kp` in the passive one. At the top of the layer.
     pub cohesion: Real,
+    /// What `cohesion` changes per metre below the top of the layer, Pa/m: `∓2` times that of the
+    /// undrained strength of a clay.
+    pub cohesion_gradient: Real,
 }
 
 impl Lateral {
@@ -22,6 +26,23 @@ impl Lateral {
         Self {
             coefficient,
             cohesion: 0.0,
+            cohesion_gradient: 0.0,
+        }
+    }
+
+    /// The same where `cohesion` changes by this much per metre below the top of the layer, Pa/m.
+    pub const fn with_gradient(self, cohesion_gradient: Real) -> Self {
+        Self {
+            cohesion_gradient,
+            ..self
+        }
+    }
+
+    /// The same for a layer whose top is `depth` lower, m.
+    pub fn lowered(self, depth: Real) -> Self {
+        Self {
+            cohesion: self.cohesion + self.cohesion_gradient * depth,
+            ..self
         }
     }
 
@@ -44,6 +65,7 @@ impl Lateral {
         Ok(Self {
             coefficient: k,
             cohesion: -2.0 * c * math::sqrt(k),
+            cohesion_gradient: 0.0,
         })
     }
 
@@ -57,6 +79,7 @@ impl Lateral {
         Ok(Self {
             coefficient: k,
             cohesion: 2.0 * c * math::sqrt(k),
+            cohesion_gradient: 0.0,
         })
     }
 }
@@ -142,6 +165,10 @@ impl Ground {
             )?;
             not_negative(layer.lateral.coefficient, "coefficient of a layer")?;
             finite(layer.lateral.cohesion, "cohesion part of a layer (Pa)")?;
+            finite(
+                layer.lateral.cohesion_gradient,
+                "gradient of the cohesion part of a layer (Pa/m)",
+            )?;
             let bottom = finite(depth + layer.thickness, "depth of the layers (m)")?;
             if bottom <= depth {
                 return Err(invalid(
@@ -202,14 +229,16 @@ impl Ground {
                 }
                 // Effective pressure p(z) before cutting its negative part, without the
                 // surcharge and with it.
-                let start = k * stress + layer.lateral.cohesion;
-                let slope = k * weight;
+                let own = layer.lateral.lowered(a - top);
+                let start = k * stress + own.cohesion;
+                let slope = k * weight + own.cohesion_gradient;
                 let q = k * self.surcharge;
                 stress += weight * (b - a);
                 let bare = |z: Real| start + slope * (z - a);
                 let loaded = |z: Real| start + q + slope * (z - a);
                 let zero = |value: Real| {
-                    (value < 0.0 && slope > 0.0)
+                    // A strength that grows fast can also take the pressure down to zero.
+                    (value < 0.0 && slope > 0.0 || value > 0.0 && slope < 0.0)
                         .then(|| a - value / slope)
                         .filter(|z| *z < b)
                 };
@@ -220,8 +249,13 @@ impl Ground {
                 } else {
                     cracked = false;
                 }
+                let zeros = if slope < 0.0 {
+                    [bare_zero, loaded_zero]
+                } else {
+                    [loaded_zero, bare_zero]
+                };
                 let mut from = a;
-                for to in [loaded_zero, bare_zero, Some(b)].into_iter().flatten() {
+                for to in zeros.into_iter().chain([Some(b)]).flatten() {
                     if to <= from {
                         continue;
                     }

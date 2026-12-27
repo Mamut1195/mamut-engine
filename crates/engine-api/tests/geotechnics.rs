@@ -476,6 +476,44 @@ fn bottoms_piping_and_anchors_by_hand() {
     );
 }
 
+/// Clay with su = 20 + 2·z kPa, 18 kN/m³, 10 kPa on it, excavated 6 m, and a support 1 m deep.
+#[test]
+fn walls_in_clay_that_gains_strength_by_hand() {
+    let input: Value = serde_json::from_str(include_str!(
+        "../fixtures/input/valid/sheet-walls-clay.json"
+    ))
+    .unwrap();
+    let options = &input["analyses"][0]["options"];
+    let found = solve("sheetWalls", options, Status::Ok)["sheet_walls"][0].take();
+    // It pushes 18·z + 10 − 2·su = 14·(z − z0) kPa from z0 = 30/14 m to the bottom.
+    let z0: f64 = 30.0 / 14.0;
+    let push = 14e3 / 2.0 * (6.0 - z0) * (6.0 - z0);
+    // And under it holds 4·su − 118 = 10 + 8·t kPa.
+    let free = &found["equilibrium"][0];
+    let t = free["embedment"].as_f64().unwrap();
+    let held = 1e3 * (50.0 * t + 25.0 * t * t + 8.0 / 3.0 * t * t * t);
+    near(&json!(push * (4.0 + z0 / 3.0 - 1.0)), held, 1e-9);
+    near(
+        &free["support_force"],
+        push - 1e3 * (10.0 * t + 4.0 * t * t),
+        1e-9,
+    );
+    let last = free["pressure"].as_array().unwrap().last().unwrap();
+    near(&last["at_bottom"], -1e3 * (10.0 + 8.0 * t), 1e-9);
+    assert_eq!(found["stages"].as_array().unwrap().len(), 2);
+
+    let layer = "/walls/0/layers/0/";
+    let set = |name: &str, value: Value| with(options, &format!("{layer}{name}"), value);
+    let reject = |options: Value, words: &str| {
+        rejected("sheetWalls", &options, "ENG-E-0010", words);
+    };
+    reject(set("strength_gradient", json!(-700)), "layer 1: with this");
+    reject(set("active", json!({"coefficient": 1})), "divide the layer");
+    let mut drained = set("friction_angle", json!(0.5));
+    drained = without(&drained, "/walls/0/layers/0", "undrained_strength");
+    reject(drained, "`strength_gradient` is for `undrained_strength`");
+}
+
 #[test]
 fn errors_of_walls_name_their_object() {
     let wall = wall();

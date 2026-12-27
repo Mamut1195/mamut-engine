@@ -133,6 +133,8 @@ La fila de Python detecta errores al escribir, no al leer una fórmula; para eso
 
 Las presiones salen de `earth_pressure::Ground` a cada lado, con la ley activa o pasiva de cada capa. Una capa que no drena se calcula en tensiones totales, sin presión de agua aparte. El agua está quieta a cada lado o rodea la punta: entonces pierde altura por igual en todo el camino, con `i = Δh/(bajada + subida)`, y eso equivale a un agua de peso `γw(1 − i)` detrás y `γw(1 + i)` delante. Si delante pesa más que el suelo, se da error: el fondo se levanta.
 
+La resistencia sin drenaje puede cambiar con la profundidad dentro de una capa, `su(z) = su₀ + g·z` desde su techo: las presiones de Rankine con φ = 0 pasan a `σv ∓ 2·(su₀ + g·z)`, que siguen siendo rectas, así que todo lo demás es exacto igual. Donde se corta la capa, por el agua o por el fondo de la excavación, `su` sigue contando desde el techo de la capa y no desde el corte. Con `2g > γ` la presión activa baja con la profundidad y puede llegar a cero desde arriba: ahí se corta también.
+
 ### Equilibrio límite
 
 - `cantilever`: presión neta activa hasta una profundidad `t`, y desde ella una recta hasta la pasiva neta de la punta. Para cada punta se halla `t` con la suma de fuerzas y queda un momento.
@@ -164,6 +166,10 @@ Terzaghi con bloque de 0,7 veces el ancho, Bjerrum y Eide, y sifonamiento. Para 
 | Caltrans 8-1, apoyo libre: 4,89 ft, momento 22 494 y cortante 8026 | 5e-4, 1e-3 y 2e-3. La fuerza de anclaje impresa, 14 387, no cuadra con sus cortantes, que suman 14 254; sale 14 244 |
 | Arena seca: Blum cerrado, apoyo libre por momentos, apoyo fijo con la elástica sumada aparte | 1e-10, 1e-9 y 1e-8 |
 | Arcilla en tensiones totales bajo arena con agua, a mano | 1e-9 |
+| Arcilla con `su = 20 + 2z` kPa, apoyo libre: momentos y fuerza del apoyo, a mano | 1e-9 |
+| Dos arcillas, una que gana y otra que pierde resistencia, cortadas por el agua y por el fondo, contra la suma de 400 000 franjas | 1e-5 en momento y 1e-4 en la fuerza del apoyo |
+| `su` que crece más que medio peso: `p = 20 − 5z` kPa, cero a 4 m | 1e-12 |
+| Dos fases con `su` creciente contra la misma arcilla en 200 capas | 1e-3 en momento, puntal y pasivo usado |
 | Tres fases con dos suelos, agua, puntal con carga y puntal que plastifica, contra diferencias finitas en Python | 0,2 % en flechas y fuerzas; 0,1 % en momento |
 | Pantalla de muelles apoyada arriba: se cae al llegar a la profundidad del apoyo libre | entre 0,997 y 1,003 veces |
 | Lo mismo en 500 pantallas al azar, con agua, filtración y tres rigideces (no se guardan) | aguantan todas con 1,03 veces el empotramiento y caen todas con 0,97; de 0,25 a 0,1 m de malla cambia 0,3 % la fuerza y 0,8 % el momento |
@@ -171,6 +177,7 @@ Terzaghi con bloque de 0,7 veces el ancho, Bjerrum y Eide, y sifonamiento. Para 
 
 ### Límites
 
+- `strength_gradient` cambia las presiones de Rankine. Con `active` o `passive` escritos hay que dividir la capa.
 - Muelles independientes: no hay efecto arco ni asiento del trasdós. Eso necesita elementos finitos.
 - Las capas son horizontales e iguales a los dos lados; un talud detrás entra solo por los coeficientes.
 - Un muelle que perdió el contacto empuja en cuanto la pantalla vuelve: no recuerda el hueco.

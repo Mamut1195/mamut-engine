@@ -3490,6 +3490,7 @@ const SHEET_WALL_LAYER: &[Field] = &[
     may("friction_angle", Number),
     may("cohesion", Number),
     may("undrained_strength", Number),
+    may("strength_gradient", Number),
     may("active", Table(WALL_LAW)),
     may("passive", Table(WALL_LAW)),
     may("at_rest", Number),

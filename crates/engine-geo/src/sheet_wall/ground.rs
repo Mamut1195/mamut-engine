@@ -10,7 +10,7 @@ pub enum Drainage {
     Drained,
     /// Total stresses, water included, as for a clay with φ = 0: its pressures are
     /// `σv ∓ 2·su`, [`Lateral::rankine_active`] and [`Lateral::rankine_passive`] with φ = 0 and
-    /// `su` as cohesion.
+    /// `su` as cohesion, and [`Lateral::with_gradient`] if it changes with the depth.
     Undrained,
 }
 
@@ -216,12 +216,12 @@ impl<'a> WallGround<'a> {
         for layer in self.layers {
             let bottom = top + layer.thickness;
             let start = Real::max(top, at.surface);
-            let lateral = law(layer);
+            let law = law(layer);
             let part = |from: Real, to: Real, unit_weight: Real| earth_pressure::Layer {
                 thickness: to - from,
                 unit_weight,
                 saturated_unit_weight: layer.saturated_unit_weight,
-                lateral,
+                lateral: law.lowered(from - top),
             };
             if bottom > start {
                 effective.push(part(start, bottom, layer.unit_weight));

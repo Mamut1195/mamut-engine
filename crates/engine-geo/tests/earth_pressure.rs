@@ -366,8 +366,8 @@ fn layers_water_and_surcharge() {
     let (sand, clay) = (
         Lateral::cohesionless(0.3),
         Lateral {
-            coefficient: 0.5,
             cohesion: -8e3,
+            ..Lateral::cohesionless(0.5)
         },
     );
     let ground = Ground {
@@ -481,8 +481,8 @@ fn crack_dry_or_with_water() {
 #[test]
 fn crack_across_layers_and_zero_pressure_below() {
     let stiff = Lateral {
-        coefficient: 0.4,
         cohesion: -20e3,
+        ..Lateral::cohesionless(0.4)
     };
     let ground = Ground {
         layers: vec![layer(1.0, 18e3, 20e3, stiff), layer(4.0, 20e3, 21e3, stiff)],

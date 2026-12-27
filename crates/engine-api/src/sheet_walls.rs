@@ -62,6 +62,9 @@ struct Layer {
     cohesion: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
     undrained_strength: Option<f64>,
+    /// What it grows per metre below the top of the layer.
+    #[serde(default, deserialize_with = "optional")]
+    strength_gradient: Option<f64>,
     /// Instead of those of Rankine.
     #[serde(default, deserialize_with = "optional")]
     active: Option<Object<Law>>,
@@ -206,6 +209,7 @@ impl Law {
         Lateral {
             coefficient: self.coefficient,
             cohesion: self.constant,
+            cohesion_gradient: 0.0,
         }
     }
 }
@@ -242,6 +246,7 @@ impl Layer {
             (None, Some(strength)) => (Some(0.0), strength, Drainage::Undrained),
             (angle, None) => (angle, self.cohesion.unwrap_or(0.0), Drainage::Drained),
         };
+        let gradient = self.gradient()?;
         let law = |given: &Option<Object<Law>>, rankine: fn(f64, f64) -> EResult<Lateral>| match (
             given, angle,
         ) {
@@ -251,18 +256,42 @@ impl Layer {
                 "it needs `friction_angle`, `undrained_strength`, or `active` and `passive`.",
             )),
         };
-        let passive = law(&self.passive, Lateral::rankine_passive)?;
+        let passive = law(&self.passive, Lateral::rankine_passive)?.with_gradient(2.0 * gradient);
         Ok(WallLayer {
             thickness: self.thickness,
             unit_weight: self.unit_weight,
             saturated_unit_weight: self.saturated_unit_weight.unwrap_or(self.unit_weight),
-            active: law(&self.active, Lateral::rankine_active)?,
+            active: law(&self.active, Lateral::rankine_active)?.with_gradient(-2.0 * gradient),
             passive: Lateral {
                 coefficient: passive_factor * passive.coefficient,
                 cohesion: passive_factor * passive.cohesion,
+                cohesion_gradient: passive_factor * passive.cohesion_gradient,
             },
             drainage,
         })
+    }
+}
+
+impl Layer {
+    /// What the undrained strength grows per metre, Pa/m.
+    fn gradient(&self) -> EResult<f64> {
+        let Some(gradient) = self.strength_gradient else {
+            return Ok(0.0);
+        };
+        let Some(strength) = self.undrained_strength else {
+            return Err(invalid("`strength_gradient` is for `undrained_strength`."));
+        };
+        if self.active.is_some() || self.passive.is_some() {
+            return Err(invalid(
+                "`strength_gradient` changes the pressures of Rankine: with `active` or `passive`, divide the layer and give the `constant` of each part.",
+            ));
+        }
+        if strength + gradient * self.thickness < 0.0 {
+            return Err(invalid(
+                "with this `strength_gradient` the strength is negative at the bottom of the layer.",
+            ));
+        }
+        Ok(gradient)
     }
 }
 

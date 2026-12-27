@@ -2928,7 +2928,9 @@ of each correlation, so it changes with it.
 **`sheetWalls`.** `cantilever`, `cantilever_blum`, `free_earth`, and `fixed_earth` find the least
 depth of the toe in each of `states`, with the shear and the moment at equal `stations`.
 `passive_factor` is required: with 1 the wall is about to fail. `cantilever_blum` and `fixed_earth`
-end at the point where the wall turns: add depth under it. `staged` is the elastic wall on springs
+end at the point where the wall turns: add depth under it. In a clay, `undrained_strength` is that at the
+top of the layer and `strength_gradient`, Pa/m, what it grows with the depth, as in `slopes`:
+[example](../crates/engine-api/fixtures/input/valid/sheet-walls-clay.json). `staged` is the elastic wall on springs
 that yield, excavated by stages with memory. `peaks` has the largest values with their stage. Its
 moments and shears go to `concreteSections` to compare them with a section. `bottoms` checks the
 heave of clay, `piping` the water that goes up, and `anchors` gives the free length.

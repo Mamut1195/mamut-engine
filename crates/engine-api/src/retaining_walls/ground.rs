@@ -277,6 +277,7 @@ impl Theory {
                 let still = Lateral {
                     coefficient: between(active.coefficient, rest.coefficient),
                     cohesion: between(active.cohesion, rest.cohesion),
+                    ..active
                 };
                 (still, None)
             }

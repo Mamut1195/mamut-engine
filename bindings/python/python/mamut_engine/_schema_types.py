@@ -6194,13 +6194,16 @@ class InputSheet_wall_layerRequired(TypedDict):
 class InputSheet_wall_layer(InputSheet_wall_layerRequired, total=False):
     """Layer of soil from the top of the wall down, SI and rad, the same on both sides.
     friction_angle and cohesion, or undrained_strength in total stresses, give the pressures of
-    Rankine; active and passive replace them, for example with wall friction.
-    saturated_unit_weight, with the water, is needed when there is water. at_rest, the coefficient
-    before the wall moves, and subgrade, the modulus of subgrade reaction, Pa/m, are for staged."""
+    Rankine; undrained_strength is that at the top of the layer, and strength_gradient, Pa/m, what
+    it grows with the depth in it. active and passive replace them, for example with wall
+    friction. saturated_unit_weight, with the water, is needed when there is water. at_rest, the
+    coefficient before the wall moves, and subgrade, the modulus of subgrade reaction, Pa/m, are
+    for staged."""
     saturated_unit_weight: float  # N/m³
     friction_angle: float  # rad
     cohesion: float  # Pa
     undrained_strength: float  # Pa
+    strength_gradient: float  # Pa/m
     active: InputWall_law
     passive: InputWall_law
     at_rest: float

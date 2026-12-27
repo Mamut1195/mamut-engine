@@ -214,12 +214,12 @@ fn water_around_the_toe() -> EResult<()> {
 fn staged() -> (StagedWall, [Stage; 3]) {
     let soil = |thickness, weight, [ka, ca]: [f64; 2], [kp, cp]: [f64; 2]| WallLayer {
         active: Lateral {
-            coefficient: ka,
             cohesion: ca,
+            ..Lateral::cohesionless(ka)
         },
         passive: Lateral {
-            coefficient: kp,
             cohesion: cp,
+            ..Lateral::cohesionless(kp)
         },
         ..layer(thickness, weight, 0.0, 0.0)
     };
@@ -408,5 +408,125 @@ fn bottom_of_the_excavation() -> EResult<()> {
     let plane = std::f64::consts::FRAC_PI_4 + phi / 2.0;
     close((9.0 - z) / x, math::tan(plane), 1e-12);
     assert!(free_length(2.0, 9.0, 20.0, phi).is_err());
+    Ok(())
+}
+
+/// Clay whose strength is `su` at the top of the layer and grows `gradient` per metre.
+fn clay(thickness: f64, su: f64, gradient: f64) -> EResult<WallLayer> {
+    Ok(WallLayer {
+        thickness,
+        unit_weight: 17e3,
+        saturated_unit_weight: 18e3,
+        active: Lateral::rankine_active(0.0, su)?.with_gradient(-2.0 * gradient),
+        passive: Lateral::rankine_passive(0.0, su)?.with_gradient(2.0 * gradient),
+        drainage: Drainage::Undrained,
+    })
+}
+
+/// Two clays, one that gains strength with the depth and one that loses it, cut by the water and
+/// by the bottom of the excavation, against the sum of 400,000 strips.
+#[test]
+fn strength_that_changes_with_the_depth() -> EResult<()> {
+    let layers = [clay(5.0, 14e3, 1.5e3)?, clay(25.0, 45e3, -0.6e3)?];
+    let mut conditions = Conditions::dry(6.0);
+    conditions.surcharge = 8e3;
+    conditions.water_behind = Some(2.0);
+    conditions.water_front = Some(6.0);
+    let support = 1.5;
+    let wall = free_earth(&layers, &conditions, support)?;
+    let strength = |z: f64| {
+        if z < 5.0 {
+            14e3 + 1.5e3 * z
+        } else {
+            45e3 - 0.6e3 * (z - 5.0)
+        }
+    };
+    let net = |z: f64| {
+        let vertical = 17e3 * z.min(2.0) + 18e3 * (z - 2.0).max(0.0);
+        let behind = (vertical + 8e3 - 2.0 * strength(z)).max(0.0);
+        let front = if z > 6.0 {
+            18e3 * (z - 6.0) + 2.0 * strength(z)
+        } else {
+            0.0
+        };
+        behind - front
+    };
+    let n = 400_000;
+    let h = wall.toe / f64::from(n);
+    let (mut force, mut moment, mut size) = (0.0, 0.0, 0.0);
+    for i in 0..n {
+        let z = (f64::from(i) + 0.5) * h;
+        force += net(z) * h;
+        moment += net(z) * h * (z - support);
+        size += (net(z) * h * (z - support)).abs();
+    }
+    assert!(moment.abs() < 1e-5 * size, "{moment} of {size}");
+    close(wall.support.unwrap().force, force, 1e-4);
+    Ok(())
+}
+
+/// With a strength that grows faster than half the weight, the pressure starts positive under the
+/// surcharge and ends at zero.
+#[test]
+fn a_strength_that_outgrows_the_weight() -> EResult<()> {
+    // p = 30 + 17·z − 2·(5 + 11·z) = 20 − 5·z kPa, zero at 4 m.
+    let layers = [clay(12.0, 5e3, 11e3)?];
+    let mut conditions = Conditions::dry(5.0);
+    conditions.surcharge = 30e3;
+    let wall = free_earth(&layers, &conditions, 0.5)?;
+    let first = wall.pressure.segments()[0];
+    close(first.bottom, 4.0, 1e-12);
+    close(first.at_top, 20e3, 1e-12);
+    let next = wall.pressure.segments()[1];
+    assert!(next.at_top.abs() < 1e-9 && next.at_bottom.abs() < 1e-9);
+    Ok(())
+}
+
+/// By stages, against the same clay in 200 layers, each with its mean strength.
+#[test]
+fn stages_in_a_clay_whose_strength_grows() -> EResult<()> {
+    let spring = |soil| SpringLayer {
+        soil,
+        at_rest: 0.8,
+        subgrade: 1e7,
+    };
+    let (parts, depth) = (200, 14.0);
+    let h = depth / f64::from(parts);
+    let mut thin = Vec::new();
+    for i in 0..parts {
+        let middle = (f64::from(i) + 0.5) * h;
+        thin.push(spring(clay(h, 12e3 + 3e3 * middle, 0.0)?));
+    }
+    let wall = |layers| StagedWall {
+        layers,
+        length: 13.0,
+        stiffness: 4e7,
+        initial_water: None,
+        mesh: 0.1,
+    };
+    let dig = |excavation, place| Stage {
+        conditions: Conditions::dry(excavation),
+        place,
+        remove: vec![],
+    };
+    let strut = Support {
+        depth: 1.0,
+        stiffness: 3e7,
+        preload: 2e4,
+        strength: f64::INFINITY,
+    };
+    let stages = [dig(2.0, vec![strut]), dig(5.5, vec![])];
+    let whole = wall(vec![spring(clay(depth, 12e3, 3e3)?)]).run(&stages)?;
+    let layered = wall(thin).run(&stages)?;
+    let most = |r: &StageResult| r.wall.iter().fold(0.0, |m: f64, p| m.max(p.moment.abs()));
+    for (a, b) in whole.iter().zip(&layered) {
+        close(most(a), most(b), 1e-3);
+        close(a.passive_used, b.passive_used, 1e-3);
+    }
+    close(whole[1].supports[0], layered[1].supports[0], 1e-3);
+    // With the strength of the top everywhere it does not hold.
+    assert!(wall(vec![spring(clay(depth, 12e3, 0.0)?)])
+        .run(&stages)
+        .is_err());
     Ok(())
 }
