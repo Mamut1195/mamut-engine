@@ -14,6 +14,7 @@ from .types import (
     ResultConnection_buckled,
     ResultConnection_beam_hinge, ResultConnection_column_beam, ResultConnection_hinge_forces,
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
+    ResultConnection_layout,
     ResultConnection_limit, ResultConnection_member_section, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_round_joint,
     ResultConnection_shear_plate,
@@ -1101,6 +1102,44 @@ class ColumnBeam(_Piece[ResultConnection_column_beam]):
                                 _limit(a.get("governing"))) for a in self.data["actions"]]
 
 
+@dataclass(frozen=True)
+class LayoutSize:
+    """Medida de una disposición, con el límite de la entrada si lo hay, y si lo cumple. bolts, welds
+    y edge: lugares, desde 0, de lo que une."""
+
+    size: str
+    value: float
+    limit: float | None
+    meets: bool | None
+    bolts: tuple[int, ...] = ()
+    welds: tuple[int, ...] = ()
+    edge: int | None = None
+
+
+class ConnectionLayout(_View[ResultConnection_layout]):
+    """Separaciones y distancias a los bordes de pernos y soldaduras."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def sizes(self) -> list[LayoutSize]:
+        """El extremo de cada medida."""
+        return [LayoutSize(
+            s["size"], self._value(s["value"], "length"),
+            None if "limit" not in s else self._value(s["limit"], "length"), s.get("meets"),
+            tuple(s.get("bolts", [])), tuple(s.get("welds", [])), s.get("edge"))
+            for s in self.data["sizes"]]
+
+    @property
+    def unmet(self) -> list[str]:
+        """Medidas que no cumplen su límite."""
+        return list(self.data.get("unmet", []))
+
+
 class Connections(_View[ResultConnections]):
     """Piezas de connections, una lista por tipo y en el orden pedido."""
 
@@ -1115,6 +1154,15 @@ class Connections(_View[ResultConnections]):
     def unstable(self) -> list[str]:
         """Piezas con alguna acción que nada equilibra; no cuentan en governing."""
         return list(self.data.get("unstable", []))
+
+    @property
+    def unmet(self) -> list[str]:
+        """Disposiciones que no cumplen algún límite; no cuentan en governing."""
+        return list(self.data.get("unmet", []))
+
+    @property
+    def layouts(self) -> list[ConnectionLayout]:
+        return [ConnectionLayout(p, self._scale) for p in self.data.get("layouts", [])]
 
     @property
     def groups(self) -> list[ConnectionGroup]:

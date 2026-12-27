@@ -1923,6 +1923,7 @@ right-hand rule.
 | `round_joints` | Round chord with its branches: bending as a ring, fits of tests for each load, and punching |
 | `beam_hinges` | Beam that yields away from its columns: moment of the hinge, and forces at the face and at the axis |
 | `column_beams` | Columns of a joint against its beams, with their axial forces |
+| `layouts` | Spacing and edge distances of bolts and welds, against the limits that you give |
 | `column_flanges` | Flange of a column that up to four rows of bolts pull, by yield lines, with or without a continuity plate |
 
 **Forces that go to groups.** `gussets`, `splices`, `shear_plates`, and `double_angles` name groups and
@@ -1990,7 +1991,39 @@ these three forces are an error, and `connection_design` leaves them in `left_ou
 the `utilization`: the part of the strength in use when the whole action grows, up to 1. Each piece has
 its own, and `connections.governing` is the worst of all. Without a strength there are forces and no
 `governing`. Look at `unstable` first: it names the actions that nothing balances, which `governing`
-does not count.
+does not count. Nor does it count `unmet`, with the layouts that pass a limit.
+
+**Spacing and edges.** `layouts` measures where the bolts and welds are, and compares each size with the
+limit of your code, m. It takes those of a `group`, or its own `grid`, `points`, and `welds`, and has no
+actions:
+
+```toml
+[[analysis.layouts]]
+id = "tab"
+group = "tab bolts"
+least_spacing = 0.0535
+column_spacing = { most = 0.15 }
+edges = [
+  { ends = [[-0.06, 0.15], [0.04, 0.15]], least = 0.026, most = 0.12 },
+  { ends = [[0.04, -0.15], [0.04, 0.15]], least = 0.04, most = 0.12 },
+]
+```
+
+| Size in the results | Between | Limit in the input |
+| --- | --- | --- |
+| `least_spacing` | The two nearest bolts, in any direction | `least_spacing` |
+| `least_row_spacing`, `most_row_spacing` | Neighbors along a row, which goes at `angle` from x | `least` and `most` of `row_spacing` |
+| `least_column_spacing`, `most_column_spacing` | Neighbors along a column | `least` and `most` of `column_spacing` |
+| `least_edge`, `most_edge` | An edge and its nearest bolt | `least` and `most` of each one of `edges` |
+| `least_weld_edge` | An edge and the line of its nearest weld | `least_weld` of each one of `edges` |
+| `least_weld_length`, `most_weld_length` | The ends of a weld, along its path | `least` and `most` of `weld_length` |
+| `least_weld_spacing` | The lines of the two nearest welds | `least_weld_spacing` |
+
+Each entry of `sizes` has its `value`, its `limit` and whether it `meets` it, and the `bolts`, `welds`, and
+`edge` that it goes between. A size equal to its limit is within it. `unmet` names the sizes that are not,
+and `connections.unmet`, the layouts with some: look at it apart, because `governing` only has strengths.
+Distances go from centers of bolts and lines of welds: add half a hole, or a leg, to the limit if your code
+counts from there.
 
 **Doubler plates.** The `thickness` of a panel can have its doubler plates in it. To know what each plate
 takes and check its welds, give them apart; `thickness` is then that of the web alone:
@@ -2184,7 +2217,7 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 Examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), those for
 the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json), and pieces
 that [take the forces of others, and more tubes](../crates/engine-api/fixtures/input/valid/steel-connection-paths.json). One more
-has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates. Derivation and
+has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates and layouts. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md),
 [ENG-CNX-004](../provenance/ENG-CNX-004.md), and [ENG-CNX-005](../provenance/ENG-CNX-005.md).
 

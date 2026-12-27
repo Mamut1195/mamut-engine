@@ -59,6 +59,8 @@ from .connection_views import (
     BeamHinge as BeamHinge,
     ColumnBeamState as ColumnBeamState,
     ColumnBeam as ColumnBeam,
+    LayoutSize as LayoutSize,
+    ConnectionLayout as ConnectionLayout,
     Connections as Connections,
 )
 
@@ -73,4 +75,4 @@ __all__ = ["run", "ConnectionLimit", "ConnectionStrength", "ConnectionForce", "C
            "Tie", "TubeFaceState", "TubeJointState", "TubeJoint", "RoundJointState",
            "RoundJoint", "HingeForces",
            "BeamHingeState", "BeamHinge", "ColumnBeamState", "ColumnBeam", "Connections",
-           "DoublerState"]
+           "DoublerState", "LayoutSize", "ConnectionLayout"]

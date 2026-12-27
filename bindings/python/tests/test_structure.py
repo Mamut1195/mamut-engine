@@ -1655,6 +1655,13 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(plate.shear / bare.shear, 1.0)
         self.assertAlmostEqual(plate.flow * 1e3 / bare.flow, 1.0)
         self.assertAlmostEqual(bare.flow * 0.32 / bare.shear, 1.0)
+        layout, meters = found.layouts[0], si.layouts[0]
+        self.assertEqual((layout.id, layout.unmet, found.unmet), ("tab", [], []))
+        for size, other in zip(layout.sizes, meters.sizes, strict=True):
+            self.assertAlmostEqual(size.value, other.value * 1e3)
+            self.assertEqual((size.size, size.meets), (other.size, other.meets))
+        self.assertAlmostEqual(layout.sizes[0].value, 75.0)
+        self.assertAlmostEqual(layout.sizes[0].limit or 0, 53.5)
 
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

@@ -26,3 +26,17 @@ No están: una placa que sigue más allá del panel sin soldadura horizontal, la
 | Fila, límites y unidades por el motor | A mano | 10⁻⁹ |
 
 Pruebas en `crates/engine-connections/tests/joints.rs` y `crates/engine-api/tests/connection_details.rs`.
+
+## 2. Separaciones y distancias a los bordes
+
+Es geometría: la pareja más cercana, los vecinos de cada fila en un ángulo dado y en su perpendicular, la distancia de un punto a un segmento y la de dos segmentos, cero si se cortan. Dos pernos están en la misma fila si su desvío no pasa de 10⁻⁹ veces el tamaño de la disposición. Los límites son datos; una medida igual a su límite, con 10⁻⁹ relativo, lo cumple.
+
+No entra en `governing`, que es la parte en uso de una resistencia: una separación igual a su mínimo daría 1 y taparía a todas las demás. Por eso lo que no cumple sale en `unmet`.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Filas desiguales, también giradas, bordes inclinados y soldaduras que se cruzan | A mano | 10⁻¹² |
+| Pareja más cercana de 50 disposiciones al azar | Todas las parejas | 10⁻¹² |
+| Disposición propia y la de un grupo, por el motor | A mano, y una contra otra | 10⁻⁹ |
+
+Pruebas en `crates/engine-connections/tests/layout.rs` y `crates/engine-api/tests/connection_details.rs`.

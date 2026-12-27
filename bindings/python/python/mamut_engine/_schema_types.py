@@ -3368,6 +3368,57 @@ class InputConnection_round_joint(InputConnection_round_jointRequired, total=Fal
     chord: InputConnection_chord
     actions: list[InputConnection_round_load]
 
+class InputConnection_layout_welds(TypedDict):
+    """Line of a weld, as in groups."""
+    path: list[list[float]]  # m
+
+class InputConnection_layout_row_spacing(TypedDict, total=False):
+    """Between neighbors along the rows."""
+    least: float  # m
+    most: float  # m
+
+class InputConnection_layout_column_spacing(TypedDict, total=False):
+    """Between neighbors along the columns, square to the rows."""
+    least: float  # m
+    most: float  # m
+
+class InputConnection_layout_edgesRequired(TypedDict):
+    ends: list[list[float]]  # m
+
+class InputConnection_layout_edges(InputConnection_layout_edgesRequired, total=False):
+    """Free edge between two points, m: least and most are for its distance to the nearest bolt, and
+    least_weld for that to the line of the nearest weld."""
+    least: float  # m
+    most: float  # m
+    least_weld: float  # m
+
+class InputConnection_layout_weld_length(TypedDict, total=False):
+    """Of each weld along its whole path."""
+    least: float  # m
+    most: float  # m
+
+class InputConnection_layoutRequired(TypedDict):
+    id: str
+
+class InputConnection_layout(InputConnection_layoutRequired, total=False):
+    """Sizes of a layout against the limits of a code, m: the bolts and welds of a group, or its own
+    grid, points, and welds. least_spacing goes from center to center in any direction. The rows
+    go at an angle from x, rad, 0 unless given. It has no actions."""
+    group: str
+    grid: InputConnection_grid
+    points: list[list[float]]  # m
+    welds: list[InputConnection_layout_welds]
+    angle: float  # rad
+    least_spacing: float  # m
+    # Between neighbors along the rows.
+    row_spacing: InputConnection_layout_row_spacing
+    # Between neighbors along the columns, square to the rows.
+    column_spacing: InputConnection_layout_column_spacing
+    edges: list[InputConnection_layout_edges]
+    # Of each weld along its whole path.
+    weld_length: InputConnection_layout_weld_length
+    least_weld_spacing: float  # m
+
 class InputConnection_hinge_moment_section(TypedDict):
     """Total depth, widths and thicknesses of the top and the bottom flange, and thickness of the
     web, m."""
@@ -4475,6 +4526,7 @@ class InputConnections(TypedDict, total=False):
     beam_hinges: list[InputConnection_beam_hinge]
     column_beams: list[InputConnection_column_beam]
     round_joints: list[InputConnection_round_joint]
+    layouts: list[InputConnection_layout]
 
 class InputCable_nodeRequired(TypedDict):
     id: str
@@ -11102,6 +11154,27 @@ class ResultConnection_round_jointRequired(TypedDict):
 class ResultConnection_round_joint(ResultConnection_round_jointRequired, total=False):
     governing: ResultConnection_limit
 
+class ResultConnection_layout_sizeRequired(TypedDict):
+    size: Literal['least_spacing', 'least_row_spacing', 'most_row_spacing', 'least_column_spacing', 'most_column_spacing', 'least_edge', 'most_edge', 'least_weld_edge', 'least_weld_length', 'most_weld_length', 'least_weld_spacing']
+    value: float
+
+class ResultConnection_layout_size(ResultConnection_layout_sizeRequired, total=False):
+    """A size of a layout, m, and the limit of the input. bolts, welds, and edge are the places, from
+    0, of those that it goes between."""
+    limit: float
+    meets: bool
+    bolts: list[int]
+    welds: list[int]
+    edge: int
+
+class ResultConnection_layoutRequired(TypedDict):
+    id: str
+    sizes: list[ResultConnection_layout_size]
+
+class ResultConnection_layout(ResultConnection_layoutRequired, total=False):
+    """The extreme of each size, with or without a limit. unmet names those that pass theirs."""
+    unmet: list[Literal['least_spacing', 'least_row_spacing', 'most_row_spacing', 'least_column_spacing', 'most_column_spacing', 'least_edge', 'most_edge', 'least_weld_edge', 'least_weld_length', 'most_weld_length', 'least_weld_spacing']]
+
 class ResultConnection_hinge_forces(TypedDict):
     """Shear at the hinge and at the face, N, and moment at the face and at the axis of the column,
     N·m."""
@@ -11524,7 +11597,7 @@ class ResultConnection_joint(ResultConnection_jointRequired, total=False):
 class ResultConnections(TypedDict, total=False):
     """Pieces of connections, in the order given. governing is the worst of those that have a
     strength; unstable names the pieces with an action that nothing balances, which it does not
-    count."""
+    count. unmet names the layouts that pass a limit, which governing does not count either."""
     groups: list[ResultConnection_group]
     base_plates: list[ResultConnection_base_plate]
     tees: list[ResultConnection_tee]
@@ -11550,6 +11623,8 @@ class ResultConnections(TypedDict, total=False):
     governing: ResultConnection_limit
     unstable: list[str]
     round_joints: list[ResultConnection_round_joint]
+    layouts: list[ResultConnection_layout]
+    unmet: list[str]
 
 class ResultCable_form_node(TypedDict):
     """Position in the shape found, m."""

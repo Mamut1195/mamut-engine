@@ -101,11 +101,8 @@ pub(super) fn execute(
         found.push(record);
     }
     let mut pieces = options.pieces.clone();
-    for piece in pieces
-        .values_mut()
-        .filter_map(Value::as_array_mut)
-        .flatten()
-    {
+    let loaded = pieces.iter_mut().filter(|(list, _)| *list != "layouts");
+    for piece in loaded.filter_map(|(_, l)| l.as_array_mut()).flatten() {
         let id = piece["id"].as_str().unwrap_or("");
         piece["actions"] = kept.remove(id).unwrap_or_else(|| json!([]));
     }

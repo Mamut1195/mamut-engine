@@ -96,3 +96,92 @@ fn doubler_plates_have_their_shear_and_their_welds() {
     let text = refused(json!({"panels": [wrong]}));
     assert!(text.contains("panel panel: doublers 0"), "{text}");
 }
+
+#[test]
+fn a_layout_measures_its_bolts_and_welds() {
+    let limits = json!({"least_spacing": 0.07, "row_spacing": {"least": 0.06, "most": 0.06},
+        "column_spacing": {"least": 0.08}, "weld_length": {"least": 0.1, "most": 0.15},
+        "least_weld_spacing": 0.03,
+        "edges": [{"ends": [[-0.05, -0.04], [0.2, -0.04]], "least": 0.04, "most": 0.03},
+            {"ends": [[-0.05, -0.04], [-0.05, 0.2]], "least_weld": 0.01}]});
+    let grid = json!({"count": [2, 3], "spacing": [0.06, 0.07], "center": [0.03, 0.07]});
+    let paths = [
+        json!([[-0.03, 0], [-0.03, 0.2]]),
+        json!([[0.1, 0], [0.1, 0.1]]),
+    ];
+    let mut own = limits.clone();
+    own["id"] = json!("own");
+    own["grid"] = grid.clone();
+    own["welds"] = json!([{"path": paths[0]}, {"path": paths[1]}]);
+    let mut other = limits;
+    other["id"] = json!("other");
+    other["group"] = json!("both");
+    let stiffness = json!({"shear": 1e8, "axial": 1e8});
+    let weld = |path: &Value| json!({"path": path, "throat": 0.005, "stiffness": stiffness});
+    let group = json!({"id": "both", "method": "elastic",
+        "bolts": [{"grid": grid, "diameter": 0.02, "stiffness": stiffness}],
+        "welds": [weld(&paths[0]), weld(&paths[1])]});
+    // An edge cannot be both: that is refused before anything else.
+    let text = refused(json!({"layouts": [own]}));
+    assert!(
+        text.contains("layout own: the `least` of a size cannot pass"),
+        "{text}"
+    );
+    for layout in [&mut own, &mut other] {
+        layout["edges"][0]["least"] = json!(0.03);
+        layout["edges"][0]["most"] = json!(0.04);
+    }
+    let found = solved(json!({"layouts": [own, other], "groups": [group]}));
+    assert_eq!(found["layouts"][0]["sizes"], found["layouts"][1]["sizes"]);
+    assert_eq!(found["unmet"], json!(["own", "other"]));
+    let own = &found["layouts"][0];
+    let names = ["least_spacing", "least_column_spacing", "most_weld_length"];
+    assert_eq!(own["unmet"], json!(names));
+    let sizes = own["sizes"].as_array().unwrap();
+    let expected = [
+        ("least_spacing", 0.06, Some(false)),
+        ("least_row_spacing", 0.06, Some(true)),
+        ("most_row_spacing", 0.06, Some(true)),
+        ("least_column_spacing", 0.07, Some(false)),
+        ("most_column_spacing", 0.07, None),
+        ("least_edge", 0.04, Some(true)),
+        ("most_edge", 0.04, Some(true)),
+        ("least_weld_edge", 0.04, None),
+        ("least_edge", 0.05, None),
+        ("least_weld_edge", 0.02, Some(true)),
+        ("least_weld_length", 0.1, Some(true)),
+        ("most_weld_length", 0.2, Some(false)),
+        ("least_weld_spacing", 0.13, Some(true)),
+    ];
+    assert_eq!(sizes.len(), expected.len());
+    for (size, (name, value, meets)) in sizes.iter().zip(expected) {
+        assert_eq!(size["size"], name);
+        near(number(&size["value"]), value);
+        assert_eq!(size["meets"].as_bool(), meets, "{size}");
+    }
+    assert_eq!(sizes[7]["welds"], json!([0]));
+    assert_eq!(sizes[8]["edge"], 1);
+
+    let text = refused(
+        json!({"layouts": [{"id": "turned", "row_spacing": {"most": 0.1},
+        "points": [[0, 0], [0.05, 0.05]]}]}),
+    );
+    assert!(text.contains("`angle` of the rows"), "{text}");
+    let text = refused(json!({"layouts": [{"id": "none"}]}));
+    assert!(text.contains("give a `group`"), "{text}");
+}
+
+/// A layout of a structure needs no check, and a check on one is a mistake.
+#[test]
+fn a_structure_has_layouts_too() {
+    let text = include_str!("../fixtures/input/valid/connection-design.json");
+    let mut input: Value = serde_json::from_str(text).unwrap();
+    input["connection_design"]["pieces"]["layouts"] =
+        json!([{"id": "far", "points": [[0, 0], [0.2, 0]], "row_spacing": {"most": 0.15}}]);
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    let found: Value = serde_json::from_str(&outcome.document).unwrap();
+    assert_eq!(found["connections"]["unmet"], json!(["far"]), "{found}");
+    input["connection_design"]["checks"][0]["piece"] = json!("far");
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    assert!(outcome.document.contains("piece far has no forces"));
+}

@@ -42,7 +42,7 @@ pub(crate) fn sides_cross(points: &[Point]) -> bool {
     })
 }
 
-fn touch((a, b): (Point, Point), (c, d): (Point, Point)) -> bool {
+pub(crate) fn touch((a, b): (Point, Point), (c, d): (Point, Point)) -> bool {
     let near = |i: usize| a[i].min(b[i]) <= c[i].max(d[i]) && c[i].min(d[i]) <= a[i].max(b[i]);
     near(0)
         && near(1)

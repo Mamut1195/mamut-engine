@@ -249,6 +249,12 @@ impl Check {
                 self.piece
             )));
         }
+        if list == "layouts" {
+            return Err(invalid(format!(
+                "piece {} has no forces: the results compare it without a check.",
+                self.piece
+            )));
+        }
         let compared = ["stress", "net", "buckling"]
             .iter()
             .any(|k| piece.get(k).is_some());

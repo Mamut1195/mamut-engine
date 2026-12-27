@@ -19,6 +19,7 @@ from .types import (
     InputConnection_gusset,
     InputConnection_held_bolt,
     InputConnection_joint,
+    InputConnection_layout,
     InputConnection_member_section,
     InputConnection_panel,
     InputConnection_round_joint,
@@ -192,6 +193,7 @@ def connections(
         beam_hinges: list[InputConnection_beam_hinge] | None = None,
         column_beams: list[InputConnection_column_beam] | None = None,
         round_joints: list[InputConnection_round_joint] | None = None,
+        layouts: list[InputConnection_layout] | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
@@ -256,6 +258,9 @@ def connections(
 
     round_joints: Chord of a round tube with its branches: diameter and thickness, m.
 
+    layouts: Sizes of a layout against the limits of a code, m: the bolts and welds of a
+    group, or its own grid, points, and welds.
+
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
     """
@@ -268,7 +273,7 @@ def connections(
          joints, "all_limits": all_limits, "web_forces": web_forces, "column_flanges":
          column_flanges, "sections": sections, "ties": ties, "tube_joints": tube_joints,
          "beam_hinges": beam_hinges, "column_beams": column_beams, "round_joints":
-         round_joints}, units, cancel)
+         round_joints, "layouts": layouts}, units, cancel)
 
 
 def cable_network(

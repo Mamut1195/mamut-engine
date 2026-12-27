@@ -5,6 +5,7 @@ mod forces;
 mod groups;
 mod hinges;
 mod joints;
+mod layouts;
 mod members;
 mod plates;
 mod sends;
@@ -52,10 +53,12 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
     forces::execute(options, &mut found, cancel)?;
     members::execute(options, &mut found, cancel)?;
     hinges::execute(options, &mut found, cancel)?;
+    layouts::execute(options, &mut found, cancel)?;
     sends::settle(options, &mut found);
     found.retain(|_, list| list.as_array().is_some_and(|list| !list.is_empty()));
     let mut worst: Option<(f64, Value)> = None;
     let mut unstable = Vec::new();
+    let mut unmet = Vec::new();
     for piece in found.values().filter_map(Value::as_array).flatten() {
         if let Some(limit) = piece.get("governing") {
             let mut limit = limit.clone();
@@ -71,6 +74,9 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
         if piece.get("unstable").is_some() {
             unstable.push(piece["id"].clone());
         }
+        if piece.get("unmet").is_some() {
+            unmet.push(piece["id"].clone());
+        }
     }
     let mut found = Value::Object(found);
     if let Some((_, limit)) = worst {
@@ -78,6 +84,9 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
     }
     if !unstable.is_empty() {
         found["unstable"] = json!(unstable);
+    }
+    if !unmet.is_empty() {
+        found["unmet"] = json!(unmet);
     }
     Ok(found)
 }

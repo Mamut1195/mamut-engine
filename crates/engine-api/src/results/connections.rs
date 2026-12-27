@@ -55,10 +55,14 @@ pub struct Connections {
     pub column_beams: Vec<ColumnBeam>,
     /// Round tubes with their branches.
     pub round_joints: Vec<RoundJoint>,
+    /// Sizes of bolts and welds.
+    pub layouts: Vec<Layout>,
     /// The worst of all the pieces that give a strength.
     pub governing: Option<Limit>,
     /// Pieces with some action that nothing balances: `governing` does not count it.
     pub unstable: Vec<String>,
+    /// Layouts that pass a limit: `governing` does not count them.
+    pub unmet: Vec<String>,
 }
 
 /// Piece of a connection compared with the forces at a node.
@@ -1101,6 +1105,42 @@ pub struct RoundJointState {
     pub limits: Vec<LimitState>,
 }
 
+/// Layout of bolts and welds.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Layout {
+    /// ID.
+    pub id: String,
+    /// The extreme of each size.
+    pub sizes: Vec<LayoutSize>,
+    /// Names of those that pass their limit.
+    #[serde(default)]
+    pub unmet: Vec<String>,
+}
+
+/// Size of a [`Layout`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LayoutSize {
+    /// Its name, as `least_spacing` or `most_edge`.
+    pub size: String,
+    /// In the drawing.
+    pub value: f64,
+    /// That of the input.
+    #[serde(default)]
+    pub limit: Option<f64>,
+    /// Whether it is within the limit.
+    #[serde(default)]
+    pub meets: Option<bool>,
+    /// Bolts that it goes between, from 0.
+    #[serde(default)]
+    pub bolts: Vec<usize>,
+    /// Welds that it goes between, from 0.
+    #[serde(default)]
+    pub welds: Vec<usize>,
+    /// Edge from which it goes, from 0.
+    #[serde(default)]
+    pub edge: Option<usize>,
+}
+
 /// Beam with a hinge near each column.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct BeamHinge {
@@ -1511,6 +1551,10 @@ impl Scale {
         for s in found.round_joints.iter_mut().flat_map(|j| &mut j.actions) {
             s.normal.iter_mut().for_each(force);
             force(&mut s.along);
+        }
+        for size in found.layouts.iter_mut().flat_map(|l| &mut l.sizes) {
+            size.value = self.length.from_si(size.value);
+            size.limit = size.limit.map(|v| self.length.from_si(v));
         }
         for hinge in &mut found.beam_hinges {
             hinge.modulus = self.area.from_si(self.length.from_si(hinge.modulus));

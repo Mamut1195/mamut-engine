@@ -2345,6 +2345,37 @@ const CONNECTION_ROUND_JOINT: &[Field] = &[
     may("actions", Tables(CONNECTION_ROUND_LOAD)),
 ];
 
+const CONNECTION_LAYOUT_WELDS: &[Field] = &[
+    need("path", Pairs),
+];
+
+const CONNECTION_LAYOUT_ROW_SPACING: &[Field] = &[
+    may("least", Number),
+    may("most", Number),
+];
+
+const CONNECTION_LAYOUT_EDGES: &[Field] = &[
+    need("ends", Pairs),
+    may("least", Number),
+    may("most", Number),
+    may("least_weld", Number),
+];
+
+const CONNECTION_LAYOUT: &[Field] = &[
+    need("id", Text),
+    may("group", Text),
+    may("grid", Table(CONNECTION_GRID)),
+    may("points", Pairs),
+    may("welds", Tables(CONNECTION_LAYOUT_WELDS)),
+    may("angle", Number),
+    may("least_spacing", Number),
+    may("row_spacing", Table(CONNECTION_LAYOUT_ROW_SPACING)),
+    may("column_spacing", Table(CONNECTION_LAYOUT_ROW_SPACING)),
+    may("edges", Tables(CONNECTION_LAYOUT_EDGES)),
+    may("weld_length", Table(CONNECTION_LAYOUT_ROW_SPACING)),
+    may("least_weld_spacing", Number),
+];
+
 pub(super) const CONNECTIONS: &[Field] = &[
     may("groups", Tables(CONNECTION_GROUP)),
     may("base_plates", Tables(CONNECTION_BASE_PLATE)),
@@ -2370,6 +2401,7 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("beam_hinges", Tables(CONNECTION_BEAM_HINGE)),
     may("column_beams", Tables(CONNECTION_COLUMN_BEAM)),
     may("round_joints", Tables(CONNECTION_ROUND_JOINT)),
+    may("layouts", Tables(CONNECTION_LAYOUT)),
 ];
 
 const CABLE_NODE: &[Field] = &[

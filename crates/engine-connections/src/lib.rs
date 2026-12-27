@@ -21,6 +21,7 @@
 //! | [`web`], [`tube_joint`] | Concentrated force on a web, and joints of rectangular tubes |
 //! | [`round_tube`], [`overlap`] | Joints of round tubes, and branches that overlap |
 //! | [`buckling`], [`net`] | Plates that buckle, and sections with holes |
+//! | [`layout`] | Distances among bolts, welds, and edges |
 //! | [`plastic_hinge`] | Beam that yields away from its column |
 //! | [`components`] | Springs in series and parallel, and moment against rotation |
 //!
@@ -54,6 +55,7 @@ pub mod buckling;
 pub mod components;
 pub mod contact;
 pub mod group;
+pub mod layout;
 pub mod model;
 pub mod net;
 pub mod overlap;
