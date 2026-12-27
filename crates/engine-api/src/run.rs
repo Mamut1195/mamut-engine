@@ -647,14 +647,15 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
     let mut divider = divide::Divider::new(model, parts);
     // linearStatic reads the places of its envelopes apart.
     let linear = matches!(execution.analyses.first(), Some(Analysis::LinearStatic {}));
-    let stations = crate::load_envelopes::places(execution)
-        .filter(|_| !linear)
-        .map(|mut places| {
-            places.extend(engine_analysis::results::DEFAULT_STATIONS);
-            places.sort_by(f64::total_cmp);
-            places.dedup();
-            places
-        });
+    let shared = crate::load_envelopes::places(execution).filter(|_| !linear);
+    let with_defaults = |mut places: Vec<f64>| {
+        places.extend(engine_analysis::results::DEFAULT_STATIONS);
+        places.sort_by(f64::total_cmp);
+        places.dedup();
+        places
+    };
+    let stations = shared.clone().map(with_defaults);
+    let mut compared = crate::concrete_members::places(execution);
     let map = DofMap::new(&model.nodes)?;
     let second_order = execution
         .analyses
@@ -912,7 +913,13 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                 params,
                 loads,
                 temperature,
-                stations: stations.clone(),
+                stations: match compared.remove(&m.id.0) {
+                    Some(mut own) => {
+                        own.extend(shared.iter().flatten());
+                        Some(with_defaults(own))
+                    }
+                    None => stations.clone(),
+                },
             })
         };
         members.push(build().map_err(|mut e| {

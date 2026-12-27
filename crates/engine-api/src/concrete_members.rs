@@ -6,8 +6,10 @@ use crate::analysis_input::Analysis;
 use crate::concrete_sections::{Input, Options};
 use crate::extensions::optional;
 use crate::input::{Execution, Object};
+use crate::load_envelopes::{check_places, even, STATIONS};
 use engine_core::{EResult, EngineError};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// Members and strips with the same reinforcement in the same part of their length.
 #[derive(Deserialize)]
@@ -70,6 +72,9 @@ fn whole() -> [f64; 2] {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Stations {
+    /// Even places of each member, both ends included, besides those of its results.
+    #[serde(default, deserialize_with = "optional")]
+    pub count: Option<usize>,
     /// Least area of each group of bars that resists.
     #[serde(default)]
     pub required_steel: bool,
@@ -231,6 +236,12 @@ impl Check {
         if self.strength.is_empty() {
             return Err(invalid("`stations` needs `strength`."));
         }
+        check_places("count", stations.count)?;
+        if stations.count.is_some() && !self.strips.is_empty() {
+            return Err(invalid(
+                "`count` of `stations` is for members: a strip has the cuts of its shells.",
+            ));
+        }
         if (stations.required_steel || stations.bar_stress) && section.strength.is_none() {
             return Err(invalid(
                 "`required_steel` and `bar_stress` need `strength` in the section.",
@@ -254,6 +265,34 @@ impl Check {
         }
         Ok(())
     }
+}
+
+/// Even places that the checks choose for their members, x/L, in no order.
+pub(crate) fn places(e: &Execution) -> BTreeMap<u32, Vec<f64>> {
+    let mut found: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
+    for (check, count) in counts(e) {
+        for id in &check.members {
+            found.entry(*id).or_default().extend(even(count));
+        }
+    }
+    found
+}
+
+fn counts(e: &Execution) -> impl Iterator<Item = (&Check, usize)> {
+    let checks = e.concrete_design.iter().flat_map(|o| &o.members);
+    checks.filter_map(|Object(check)| Some((check, check.stations.as_ref()?.0.count?)))
+}
+
+/// Rows that those places add to each case, and to the comparisons, for the limit on memory.
+pub(crate) fn rows(e: &Execution) -> [usize; 2] {
+    counts(e).fold([0; 2], |[case, compared], (check, count)| {
+        let own = count.saturating_mul(check.members.len()) / STATIONS;
+        let names = check.strength.len();
+        [
+            case.saturating_add(own),
+            compared.saturating_add(own.saturating_mul(names)),
+        ]
+    })
 }
 
 impl Asked<'_> {

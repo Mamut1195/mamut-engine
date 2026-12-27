@@ -1212,6 +1212,7 @@ go along the whole member:
   strength = ["dead", "lateral"]
   shear_resisted = true
   [concrete_design.members.stations]
+    count = 21
     required_steel = true
   [[concrete_design.members.bars]]
     group = 1
@@ -1226,6 +1227,12 @@ go along the whole member:
 - `concrete_members[].stations` has, in each case and place, the `force` with its `utilization`, the
   `moments` that the section resists about y and z in both senses with that axial force, and the shear
   with the one that is `resisted`. Where bars start or end there are two, `beside` that place.
+- `count`, from 2 to 1001, adds as many places evenly spaced from end to end, 0 and 1 included, to those that
+  the results already have: the quarters of the member and where its diagrams turn. The analysis reads
+  its forces there, exact also with loads that change along the member and with a spectrum, so
+  the members of the entry have those `stations` in the results of the cases too. `strength`, `service`
+  and the cracks are compared at all of them, within `range`. Strips have the cuts of their shells and do
+  not take it.
 - `constant_axial` compares the moment with the axial force fixed. `utilization` makes the three forces
   grow together; both pass 1 at the same time, but their values differ. `constant_axial = true` in the
   `strength` of a section of `concreteSections` gives it for each demand.

@@ -253,7 +253,10 @@ fn member_views<'a>(
                 params: &member.params,
                 committed: &[],
                 loads: &member.loads[index],
-                stations: stations.map(|all| all[ordinal].as_slice()),
+                stations: match stations {
+                    Some(all) => Some(all[ordinal].as_slice()),
+                    None => member.stations.as_deref(),
+                },
             }
         })
         .collect()

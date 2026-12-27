@@ -23,11 +23,26 @@ pub(crate) struct Envelope {
 /// Most places of a curve.
 const MAX_STATIONS: usize = 1001;
 
+/// Even places from end to end, x/L; none for fewer than two.
+pub(crate) fn even(count: usize) -> Vec<f64> {
+    let last = count.saturating_sub(1);
+    let place = |k| k as f64 / last as f64;
+    (0..=last).filter(|_| last > 0).map(place).collect()
+}
+
+/// Checks a number of places called `field`.
+pub(crate) fn check_places(field: &str, count: Option<usize>) -> EResult<()> {
+    if count.is_some_and(|n| !(2..=MAX_STATIONS).contains(&n)) {
+        let text = format!("`{field}` goes from 2 to {MAX_STATIONS}.");
+        return Err(EngineError::new("ENG-E-0010", text));
+    }
+    Ok(())
+}
+
 impl Envelope {
     /// x/L of the curve of each member, if the input chose them.
     pub fn places(&self) -> Option<Vec<f64>> {
-        let last = self.stations?.checked_sub(1)?;
-        Some((0..=last).map(|k| k as f64 / last as f64).collect())
+        self.stations.map(even)
     }
 }
 
@@ -43,7 +58,7 @@ pub(crate) fn places(e: &Execution) -> Option<Vec<f64>> {
 /// Rows of the results per row of a case: twice six peaks, each with its own row of forces.
 const ROWS: usize = 12;
 /// Stations of a member in the row of a case.
-const STATIONS: usize = 8;
+pub(crate) const STATIONS: usize = 8;
 
 /// Rows that the envelopes add to the results, with those of one case.
 pub(crate) fn rows(e: &Execution, case: usize) -> usize {
@@ -73,13 +88,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             let text = "`of` needs at least one case or combination.";
             return Err(place(EngineError::new("ENG-E-0010", text)));
         }
-        if envelope
-            .stations
-            .is_some_and(|n| !(2..=MAX_STATIONS).contains(&n))
-        {
-            let text = format!("`stations` goes from 2 to {MAX_STATIONS}.");
-            return Err(place(EngineError::new("ENG-E-0010", text)));
-        }
+        check_places("stations", envelope.stations).map_err(&place)?;
         unique("case or combination", envelope.of.iter()).map_err(&place)?;
         named(known.as_deref(), &envelope.of)
             .map_err(|text| place(EngineError::new("ENG-E-0003", text)))?;

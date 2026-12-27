@@ -449,6 +449,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "anchored-bars",
         include_str!("../../fixtures/input/valid/anchored-bars.json"),
     ),
+    (
+        "chosen-cuts",
+        include_str!("../../fixtures/input/valid/chosen-cuts.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

@@ -1300,6 +1300,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "soil-data-origins.json",
         "typed-passive.json",
         "anchored-bars.json",
+        "chosen-cuts.json",
         "modal-single-dof.json",
         "response-spectrum.json",
         "sfc010-soil.json",

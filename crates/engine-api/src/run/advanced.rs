@@ -839,7 +839,8 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
     document["modes"] = json!(modes);
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
     let torsions = torsions(o)?;
-    let refined = crate::load_envelopes::places(execution).is_some();
+    let refined = crate::load_envelopes::places(execution).is_some()
+        || !crate::concrete_members::places(execution).is_empty();
     let mut crests = BTreeMap::new();
     let (states, recovered) = loop {
         let states = super::static_state::solve(

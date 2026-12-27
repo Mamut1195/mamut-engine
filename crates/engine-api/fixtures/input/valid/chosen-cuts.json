@@ -1,0 +1,347 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "beam",
+        "law": "concrete",
+        "orientation": [
+          0,
+          0,
+          1
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.15
+          },
+          {
+            "name": "J",
+            "value": 0.0028
+          },
+          {
+            "name": "Iy",
+            "value": 0.003125
+          },
+          {
+            "name": "Iz",
+            "value": 0.001125
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 26000000000
+          },
+          {
+            "name": "G",
+            "value": 10800000000
+          },
+          {
+            "name": "rho",
+            "value": 2500
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Uy",
+          "Uz",
+          "Rx"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "soil",
+      "loads": [],
+      "member_trapezoidal_loads": [
+        {
+          "member": 1,
+          "start": 0,
+          "end": 1,
+          "force_per_length_start": [
+            0,
+            0,
+            0
+          ],
+          "force_per_length_end": [
+            0,
+            0,
+            -30000
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "strength",
+      "terms": [
+        {
+          "case": "soil",
+          "factor": 1.6
+        }
+      ]
+    }
+  ],
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "concrete_design": {
+    "concretes": [
+      {
+        "id": "c30",
+        "curve": {
+          "kind": "block",
+          "stress": 25500000,
+          "depth_ratio": 0.85
+        },
+        "service_modulus": 26000000000
+      }
+    ],
+    "steels": [
+      {
+        "id": "mild",
+        "curve": {
+          "kind": "elastic_plastic",
+          "modulus": 200000000000,
+          "yield_stress": 420000000
+        },
+        "service_modulus": 200000000000
+      }
+    ],
+    "sections": [
+      {
+        "id": "beam",
+        "concrete": "c30",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.5,
+          "height": 0.3
+        },
+        "bars": [
+          {
+            "steel": "mild",
+            "area": 0.0005,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.09,
+                  -0.19
+                ],
+                [
+                  0.09,
+                  -0.19
+                ]
+              ]
+            }
+          },
+          {
+            "steel": "mild",
+            "area": 0.0005,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.09,
+                  0.19
+                ],
+                [
+                  0.09,
+                  0.19
+                ]
+              ]
+            }
+          },
+          {
+            "steel": "mild",
+            "area": 0.0005,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.09,
+                  -0.14
+                ],
+                [
+                  0.09,
+                  -0.14
+                ]
+              ]
+            }
+          }
+        ],
+        "strength": {
+          "crushing": 0.003,
+          "factors": [
+            [
+              0.0021,
+              0.65
+            ],
+            [
+              0.005,
+              0.9
+            ]
+          ],
+          "compression_cap": 0.8
+        },
+        "webs": [
+          {
+            "id": "y",
+            "width": 0.5,
+            "lever_arm": 0.24,
+            "concrete": 50000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.1,
+              "strength": 420000000
+            },
+            "torsion": {
+              "thickness": 0.09,
+              "longitudinal_area": 0.004,
+              "longitudinal_strength": 420000000
+            }
+          },
+          {
+            "id": "z",
+            "width": 0.3,
+            "lever_arm": 0.4,
+            "concrete": 50000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.1,
+              "strength": 420000000
+            },
+            "torsion": {
+              "thickness": 0.09,
+              "longitudinal_area": 0.004,
+              "longitudinal_strength": 420000000
+            }
+          }
+        ],
+        "shear": {
+          "y": "y",
+          "z": "z",
+          "exponent": 2
+        },
+        "service": {
+          "bond": {
+            "depth": 0.12,
+            "cover_factor": 2,
+            "bond_factor": 0.25,
+            "tensile_strength": 2600000,
+            "modular_ratio": 7.7,
+            "mean_tension": 0.5,
+            "least_strain": 0.4
+          }
+        }
+      }
+    ],
+    "members": [
+      {
+        "members": [
+          1
+        ],
+        "section": "beam",
+        "strength": [
+          "strength"
+        ],
+        "service": [
+          "soil"
+        ],
+        "shear_resisted": true,
+        "stations": {
+          "count": 13
+        }
+      }
+    ]
+  },
+  "options": {
+    "allow_experimental": true
+  }
+}

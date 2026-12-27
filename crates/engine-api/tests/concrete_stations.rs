@@ -249,7 +249,7 @@ fn bars_give_their_stress_under_the_forces_of_strength() {
 #[test]
 fn a_spectrum_is_enclosed_by_the_stations_at_both_sides_of_a_cut() {
     // Cantilever with masses at the middle and at the top: two modes with other diagrams.
-    let column = |nodes: &[f64], cut: Option<f64>| {
+    let column = |nodes: &[f64], cut: Option<f64>, count: Option<usize>| {
         let mut s = Structure::plane();
         for (i, z) in nodes.iter().enumerate() {
             s.node(i as u32 + 1, [0.0, *z, 0.0]);
@@ -274,6 +274,9 @@ fn a_spectrum_is_enclosed_by_the_stations_at_both_sides_of_a_cut() {
             "stations": {}});
         if let Some(cut) = cut {
             check["bars"] = json!([{"group": 0, "range": [0.0, cut]}]);
+        }
+        if let Some(count) = count {
+            check["stations"]["count"] = json!(count);
         }
         s.concrete_design(design(json!([check])));
         s.allow_experimental();
@@ -301,14 +304,83 @@ fn a_spectrum_is_enclosed_by_the_stations_at_both_sides_of_a_cut() {
         let moments = all.map(|s| s["force"][2].as_f64().unwrap().abs());
         moments.fold(0.0, f64::max)
     };
-    let cut = column(&[0.0, 4.0, 8.0], Some(0.4));
-    let split = column(&[0.0, 1.6, 4.0, 8.0], None);
+    let cut = column(&[0.0, 4.0, 8.0], Some(0.4), None);
+    let split = column(&[0.0, 1.6, 4.0, 8.0], None, None);
     let (given, exact) = (worst(&cut, 0.4, Some("after")), worst(&split, 1.0, None));
     assert!(
         exact > 0.0 && given >= exact * (1.0 - 1e-9),
         "{given} {exact}"
     );
     assert!(given < 1.4 * exact, "{given} {exact}");
+    // With a chosen place there, the analysis gives it.
+    let chosen = column(&[0.0, 4.0, 8.0], Some(0.4), Some(6));
+    near(worst(&chosen, 0.4, Some("after")), exact, 1e-9);
+}
+
+/// A load that grows from 0 to `LOAD` over 6 m, read at 20 even parts, against its integrals.
+#[test]
+fn the_places_of_a_member_are_chosen() {
+    let solved = |count: Option<usize>, bars: Value| {
+        let mut s = beam(UnitSystem::Si, 0.0);
+        s.node(3, [9.0, 0.0, 0.0]).member(2, [2, 3], "b", "c");
+        let mut document = s.document(json!({"method": "linearStatic"}));
+        document["cases"] = json!([{"name": "dead", "loads": [], "member_trapezoidal_loads": [
+            {"member": 1, "start": 0, "end": 1, "force_per_length_start": [0, 0, 0],
+            "force_per_length_end": [0, -LOAD, 0]}]}]);
+        document["concrete_design"] = design(json!([{"members": [1], "section": "beam",
+            "strength": ["dead"], "bars": bars, "stations": {}}]));
+        if let Some(count) = count {
+            document["concrete_design"]["members"][0]["stations"]["count"] = json!(count);
+        }
+        let output = run(&document.to_string(), &CancelToken::new(), |_| {});
+        serde_json::from_str::<Value>(&output.document).unwrap()
+    };
+    let (few, many) = (solved(None, json!([])), solved(Some(21), json!([])));
+    let list = |d: &Value| {
+        d["concrete_members"][0]["stations"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    assert!(list(&few).len() < 8, "{few}");
+    let all = list(&many);
+    for k in 0..=20 {
+        let place = f64::from(k) / 20.0;
+        let at = |s: &&Value| s["position"] == json!(place);
+        assert_eq!(all.iter().filter(at).count(), 1, "{place}");
+        let (s, x) = (all.iter().find(at).unwrap(), 6.0 * place);
+        let near = |found: &Value, expected: f64| {
+            let found = found.as_f64().unwrap();
+            assert!(
+                (found - expected).abs() < 1e-9 * LOAD * 6.0,
+                "{found} {expected}"
+            );
+        };
+        near(&s["force"][2], LOAD * x * (36.0 - x * x) / 36.0);
+        near(&s["shear"]["shear"][0], -LOAD * (12.0 - x * x) / 12.0);
+    }
+    // No place was lost, and the other member keeps its own.
+    for s in list(&few) {
+        assert!(all.iter().any(|t| t["position"] == s["position"]));
+    }
+    let own = |d: &Value| d["cases"][0]["members"][1].clone();
+    assert_eq!(own(&few), own(&many));
+    // It ends its bars between two of them, and each side is once.
+    let cut = solved(Some(21), json!([{"group": 0, "range": [0.2, 0.7]}]));
+    let sides = |x: f64| {
+        list(&cut)
+            .iter()
+            .filter(|s| s["position"] == json!(x))
+            .count()
+    };
+    assert_eq!((sides(0.2), sides(0.25), sides(0.7)), (2, 1, 2));
+    for count in [0, 1, 1002] {
+        let wrong = solved(Some(count), json!([]));
+        assert!(
+            wrong.to_string().contains("`count` goes from 2 to 1001"),
+            "{wrong}"
+        );
+    }
 }
 
 #[test]

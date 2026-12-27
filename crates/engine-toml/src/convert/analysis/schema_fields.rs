@@ -412,6 +412,7 @@ const CUT_BARS: &[Field] = &[
 ];
 
 const STATION_OPTIONS: &[Field] = &[
+    may("count", Integer),
     may("required_steel", Flag),
     may("bar_stress", Flag),
 ];

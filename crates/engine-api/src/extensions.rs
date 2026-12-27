@@ -405,7 +405,11 @@ fn elements(e: &Execution) -> usize {
 
 /// Rows of the results document, for the limit on its memory.
 fn result_rows(e: &Execution) -> usize {
-    method_rows(e).saturating_add(crate::load_envelopes::rows(e, case_rows(e)))
+    let compared = crate::concrete_members::rows(e)[1];
+    let envelopes = crate::load_envelopes::rows(e, case_rows(e));
+    method_rows(e)
+        .saturating_add(envelopes)
+        .saturating_add(compared)
 }
 
 /// Rows of one case or combination.
@@ -416,6 +420,7 @@ fn case_rows(e: &Execution) -> usize {
         + crate::strips::rows(e)
         + crate::shell_beds::rows(e)
         + crate::member_beds::rows(e)
+        + crate::concrete_members::rows(e)[0]
 }
 
 fn method_rows(e: &Execution) -> usize {

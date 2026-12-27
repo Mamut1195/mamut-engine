@@ -1597,9 +1597,13 @@ class InputCut_bars(InputCut_barsRequired, total=False):
     anchorage: list[float]
 
 class InputStation_options(TypedDict, total=False):
-    """What each place has besides its forces and its strength: required_steel, the least area of
-    each group of bars that resists; bar_stress, the stress and strain of the bars under the
-    forces of strength, with the curves of strength, which cannot be a block."""
+    """count asks for as many even places from end to end of each member, both ends included, besides
+    those of its results, where the analysis reads its forces and strength and service are
+    compared too; it is not for strips. The rest is what each place has besides its forces and its
+    strength: required_steel, the least area of each group of bars that resists; bar_stress, the
+    stress and strain of the bars under the forces of strength, with the curves of strength, which
+    cannot be a block."""
+    count: int
     required_steel: bool
     bar_stress: bool
 
