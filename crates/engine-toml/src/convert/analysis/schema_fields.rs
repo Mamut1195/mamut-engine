@@ -87,9 +87,15 @@ const SECTION_BARS_LAYOUT: &[Field] = &[
     may("count", Integer),
 ];
 
+const BAR_ANCHORAGE: &[Field] = &[
+    need("available", Number),
+    need("needed", Number),
+];
+
 const BAR_OPTION: &[Field] = &[
     need("area", Number),
     need("layout", Table(SECTION_BARS_LAYOUT)),
+    may("anchorage", Table(BAR_ANCHORAGE)),
 ];
 
 const SECTION_BARS: &[Field] = &[
@@ -101,6 +107,7 @@ const SECTION_BARS: &[Field] = &[
     may("strength_stress", Number),
     may("area", Number),
     may("layout", Table(SECTION_BARS_LAYOUT)),
+    may("anchorage", Table(BAR_ANCHORAGE)),
     may("options", Tables(BAR_OPTION)),
 ];
 
@@ -969,15 +976,10 @@ const PILE_CONCRETE_PUNCHING: &[Field] = &[
     need("punching", Table(SLAB_PUNCHING)),
 ];
 
-const PILE_CONCRETE_TIES_ANCHORAGE: &[Field] = &[
-    need("available", Number),
-    need("needed", Number),
-];
-
 const PILE_CONCRETE_TIES: &[Field] = &[
     need("area", Number),
     need("strength", Number),
-    may("anchorage", Table(PILE_CONCRETE_TIES_ANCHORAGE)),
+    may("anchorage", Table(BAR_ANCHORAGE)),
 ];
 
 const PILE_CONCRETE_STRUTS: &[Field] = &[

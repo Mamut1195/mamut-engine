@@ -222,8 +222,36 @@ struct Bars {
     area: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
     layout: Option<Object<Layout>>,
+    #[serde(default, deserialize_with = "optional")]
+    anchorage: Option<Object<Anchorage>>,
     #[serde(default)]
     options: Vec<Object<BarOption>>,
+}
+
+/// Length of some bars behind a section or a node, for the part of their force that works there.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Anchorage {
+    /// That there is, m.
+    pub available: f64,
+    /// That which their whole strength needs, m.
+    pub needed: f64,
+}
+
+impl Anchorage {
+    pub fn share(&self) -> f64 {
+        anchored(self.available, self.needed)
+    }
+}
+
+/// Part of its force that a bar can take at a distance from its end: it grows in a straight
+/// line from zero over the length that its whole force needs; 0 if the end is held.
+pub(crate) fn anchored(distance: f64, needed: f64) -> f64 {
+    if needed > 0.0 {
+        (distance / needed).clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
 }
 
 /// `area` is that of each bar.
@@ -232,6 +260,8 @@ struct Bars {
 struct BarOption {
     area: f64,
     layout: Object<Layout>,
+    #[serde(default, deserialize_with = "optional")]
+    anchorage: Option<Object<Anchorage>>,
 }
 
 /// Which of the options a section has: one per group of bars, and one of stirrups that all
@@ -732,6 +762,11 @@ impl Input {
         })
     }
 
+    /// Whether some of its bars are not anchored in it yet.
+    pub fn has_anchorage(&self) -> bool {
+        self.bars.iter().any(|Object(b)| b.anchorages().count() > 0)
+    }
+
     /// How many groups of bars it has.
     pub fn groups(&self) -> usize {
         self.bars.len()
@@ -794,6 +829,23 @@ impl Input {
                 ));
             }
         }
+        for (group, Object(b)) in self.bars.iter().enumerate() {
+            b.check_anchorage()
+                .map_err(within(format!("bars of group {group}")))?;
+        }
+        if self.has_anchorage() {
+            if self.has_construction() {
+                return Err(invalid(
+                    "`anchorage` of the bars does not go with `construction`.",
+                ));
+            }
+            let shares: Vec<_> = self.bars.iter().map(|b| b.0.anchored(0)).collect();
+            if self.is_bare(&shares) {
+                return Err(invalid(
+                    "no bar of the section works: the `available` length of all of them is 0.",
+                ));
+            }
+        }
         let count = self.stirrup_options();
         for Object(web) in &self.webs {
             if web.stirrups.is_some() != web.stirrup_options.is_empty() {
@@ -836,6 +888,46 @@ impl Input {
 }
 
 impl Bars {
+    fn anchorages(&self) -> impl Iterator<Item = &Anchorage> {
+        let options = self.options.iter().filter_map(|o| o.0.anchorage.as_ref());
+        self.anchorage.iter().chain(options).map(|a| &a.0)
+    }
+
+    /// Part of the force of its bars that works in the section with an option.
+    fn anchored(&self, option: usize) -> f64 {
+        let own = match self.options.get(option) {
+            Some(Object(option)) => &option.anchorage,
+            None => &self.anchorage,
+        };
+        own.as_ref().map_or(1.0, |a| a.0.share())
+    }
+
+    fn check_anchorage(&self) -> EResult<()> {
+        if self.stress.is_some() && self.anchorages().count() > 0 {
+            return Err(invalid(
+                "`anchorage` is for bars without `stress`: a tendon also transfers its own.",
+            ));
+        }
+        if self.anchorage.is_some() && !self.options.is_empty() {
+            return Err(invalid(
+                "with `options`, `anchorage` goes in each one: it depends on the bar.",
+            ));
+        }
+        for own in self.anchorages() {
+            if own.available < 0.0 || own.needed <= 0.0 {
+                return Err(invalid(
+                    "`available` of `anchorage` cannot be negative, and `needed` must be strictly positive.",
+                ));
+            }
+            if own.available == 0.0 && !self.options.is_empty() {
+                return Err(invalid(
+                    "an option needs an `available` length: with 0 its bars do not work.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn build(&self, option: usize) -> EResult<Vec<Bar>> {
         let (area, layout) = match (&self.layout, self.options.get(option)) {
             (_, Some(Object(o))) => (o.area, &o.layout.0),
@@ -1196,7 +1288,7 @@ impl Options {
             // Bars can be inside an addition.
             for (i, Object(bars)) in input.bars.iter().enumerate() {
                 let option = choice.bars.get(i).copied().unwrap_or(0);
-                let share = choice.shares.get(i).copied().unwrap_or(1.0);
+                let share = choice.shares.get(i).copied().unwrap_or(1.0) * bars.anchored(option);
                 if share == 0.0 {
                     continue;
                 }

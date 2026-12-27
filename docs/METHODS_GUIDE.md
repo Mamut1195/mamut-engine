@@ -1043,6 +1043,16 @@ a different pressure in each direction.
 `plain` in `shear` is the shear and torsion that the section resists without stirrups, where it has
 no web or tube.
 
+**Bars that end near the section.** `anchorage` of a group is `{"available": 0.3, "needed": 0.6}`: the
+length that its bars have beyond the section, and the one that their whole force needs, m, which you
+calculate with your code. The force of a bar grows in a straight line from its end, so here the group
+works with half its area, and with all of it from `needed` on. It is the same rule as `bars` of a
+member (7.5), for one place, in every check of the section: `strength`, `service`, and `hinge`. The
+stresses of `service` are those of the part that works. A group with `available` 0 does not work, nor
+is it in the bars of `service`. With `options`, each one has its own `anchorage`; the engine
+still compares them by their whole area. It does not go with `stress`, with `construction`, or in a
+section of `members`.
+
 **Options.** A group of bars can have `options`, each with its `area` and `layout`, instead of one
 `area` and `layout`. A web that `shear` names can have `stirrup_options` instead of `stirrups`. The engine takes the
 stirrups with least steel that resist, and then the bars with least steel that resist every demand.

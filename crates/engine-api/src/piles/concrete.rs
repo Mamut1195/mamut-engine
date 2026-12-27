@@ -4,7 +4,7 @@ use super::group::{Group, Shape};
 use super::{invalid, missing, Options};
 use crate::concrete_members::Asked;
 use crate::concrete_punching::{Checked, Punching};
-use crate::concrete_sections::{self, unique, within, Input};
+use crate::concrete_sections::{self, unique, within, Anchorage, Input};
 use crate::concrete_slabs::strip_section;
 use crate::extensions::optional;
 use crate::foundations::{not_negative, positive};
@@ -75,18 +75,9 @@ pub(crate) struct Ties {
     area: f64,
     /// Pa.
     strength: f64,
+    /// Beyond the node of a pile.
     #[serde(default, deserialize_with = "optional")]
     anchorage: Option<Object<Anchorage>>,
-}
-
-/// Length of the bars of a tie beyond the node of a pile.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Anchorage {
-    /// That there is, m.
-    available: f64,
-    /// That which their whole strength needs, m.
-    needed: f64,
 }
 
 /// Stresses that the struts and nodes resist, Pa. Each one that is given is compared.
@@ -112,7 +103,7 @@ impl Ties {
     /// Force that their anchorage holds, N, if it is given.
     pub fn anchored(&self) -> Option<f64> {
         let Object(own) = self.anchorage.as_ref()?;
-        Some(self.resisted() * (own.available / own.needed).min(1.0))
+        Some(self.resisted() * own.share())
     }
 
     fn check(&self) -> EResult<()> {

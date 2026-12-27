@@ -121,6 +121,88 @@ fn balanced_state_and_its_ratio() {
     assert!(named, "{}", outcome.document);
 }
 
+/// Bars that end 0.3 m beyond a section and need 0.6 m work with half their area.
+#[test]
+fn bars_that_are_not_fully_anchored() {
+    const ANCHORED: &str = include_str!("../fixtures/input/valid/anchored-bars.json");
+    let base: Value = serde_json::from_str(ANCHORED).unwrap();
+    let solved = |change: &dyn Fn(&mut Value)| {
+        let mut input = base.clone();
+        change(&mut input["analyses"][0]["options"]["sections"][0]);
+        results(&input)["concrete_sections"][0].take()
+    };
+    // Block of 23.8 MPa and 0.3 m, tension steel at 0.54 m that yields.
+    let moment = |area: f64| area * 420e6 * (0.54 - area * 420e6 / (2.0 * 23.8e6 * 0.3));
+    let at = |available: f64| {
+        solved(&move |s| s["bars"][1]["anchorage"]["available"] = json!(available))
+    };
+    for (available, share) in [(0.0, 0.0), (0.15, 0.25), (0.3, 0.5), (0.6, 1.0), (2.0, 1.0)] {
+        let used = &at(available)["strength"]["demands"][0]["utilization"];
+        close(used, 250e3 / moment(1e-3 + share * 5e-4), 1e-9);
+    }
+    let without = |s: &mut Value| {
+        s["bars"][1].as_object_mut().unwrap().remove("anchorage");
+    };
+    assert_eq!(at(0.6), solved(&without));
+    // In service too, it is the section with that area.
+    let half = solved(&|s| {
+        without(s);
+        s["bars"][1]["area"] = json!(2.5e-4);
+    });
+    assert_eq!(at(0.3), half);
+    assert_eq!(
+        at(0.0)["service"]["demands"][0]["bars"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // 600 mm² whole do not resist 150 kN·m; of 1500 mm² work half, which do.
+    let chosen = &results(&base)["concrete_sections"][1];
+    assert_eq!(chosen["chosen"]["bars"][0]["option"], 1);
+    close(&chosen["chosen"]["bar_area"], 1.5e-3, 1e-12);
+    let used = &chosen["strength"]["demands"][0]["utilization"];
+    close(used, 150e3 / moment(7.5e-4), 1e-9);
+    assert!(150e3 > moment(6e-4));
+
+    let wrong = |path: &str, value: Value, words: &str| {
+        let mut input = base.clone();
+        let sections = &mut input["analyses"][0]["options"]["sections"];
+        let (at, field) = path.rsplit_once('/').unwrap();
+        sections.pointer_mut(at).unwrap()[field] = value;
+        rejected(&input, "ENG-E-0010", words);
+    };
+    let own = json!({"available": 0.3, "needed": 0.6});
+    wrong(
+        "/0/bars/1/anchorage/available",
+        json!(-1),
+        "group 1: `available` of `anchorage`",
+    );
+    wrong(
+        "/0/bars/1/anchorage/needed",
+        json!(0),
+        "`needed` must be strictly positive",
+    );
+    wrong(
+        "/0/bars/1/stress",
+        json!(1e8),
+        "is for bars without `stress`",
+    );
+    wrong("/1/bars/0/anchorage", own, "goes in each one");
+    wrong(
+        "/1/bars/0/options/0/anchorage/available",
+        json!(0),
+        "an option needs",
+    );
+    wrong(
+        "/0/bars",
+        json!([{"steel": "s", "area": 5e-4, "layout": {"kind": "points", "points": [[-0.24, 0]]},
+            "anchorage": {"available": 0, "needed": 0.6}}]),
+        "no bar of the section works",
+    );
+}
+
 /// Cracked beam with bars in both faces, from its quadratic for the neutral axis.
 #[test]
 fn service_uses_the_moduli_and_gives_the_crack_width() {

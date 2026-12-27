@@ -1385,7 +1385,8 @@ class InputSection_bars(InputSection_barsRequired, total=False):
     layout, the engine takes the one with least steel that resists. With stress they are tendons:
     it is their stress when the section has no strain or, with construction, when they are
     anchored, before their transfer if pretensioned. bonded false keeps that stress whatever the
-    section strains, or strength_stress in strength."""
+    section strains, or strength_stress in strength. anchorage, for bars without stress that are
+    not fully anchored in this section; with options, each one has its own."""
     id: str
     stress: float  # Pa
     bonded: bool
@@ -1393,6 +1394,7 @@ class InputSection_bars(InputSection_barsRequired, total=False):
     strength_stress: float  # Pa
     area: float  # m²
     layout: InputBars_points | InputBars_rectangle | InputBars_circle
+    anchorage: InputBar_anchorage
     options: list[InputBar_option]
 
 class InputSection_demand(TypedDict):
@@ -1667,10 +1669,21 @@ class InputConcrete_mander(InputConcrete_manderRequired, total=False):
     Without them, a cover that falls in a line from twice peak_strain to zero at last_strain."""
     hoops: InputConcrete_hoops
 
-class InputBar_option(TypedDict):
-    """Bars that a group can have; area is that of each one, m²."""
+class InputBar_optionRequired(TypedDict):
     area: float  # m²
     layout: InputBars_points | InputBars_rectangle | InputBars_circle
+
+class InputBar_option(InputBar_optionRequired, total=False):
+    """Bars that a group can have; area is that of each one, m²."""
+    anchorage: InputBar_anchorage
+
+class InputBar_anchorage(TypedDict):
+    """Bars that end near the section. available is the straight length that they have beyond it, on
+    the side where they end, and needed the one that their whole force needs, m, which you
+    calculate with your code. They work with available over needed of their area, up to all of it,
+    as at the ends of bars in members. Without it, they work whole."""
+    available: float  # m
+    needed: float  # m
 
 class InputCurvature_optionsRequired(TypedDict):
     tensile_strength: float  # Pa

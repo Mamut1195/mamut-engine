@@ -1,0 +1,220 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "concreteSections",
+      "options": {
+        "concretes": [
+          {
+            "id": "c",
+            "curve": {
+              "kind": "block",
+              "stress": 23800000,
+              "depth_ratio": 0.85
+            },
+            "service_modulus": 26000000000
+          }
+        ],
+        "steels": [
+          {
+            "id": "s",
+            "curve": {
+              "kind": "elastic_plastic",
+              "modulus": 200000000000,
+              "yield_stress": 420000000
+            },
+            "service_modulus": 200000000000
+          }
+        ],
+        "sections": [
+          {
+            "id": "cut",
+            "concrete": "c",
+            "shape": {
+              "kind": "rectangle",
+              "width": 0.3,
+              "height": 0.6
+            },
+            "bars": [
+              {
+                "steel": "s",
+                "area": 0.0005,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.24,
+                      -0.1
+                    ],
+                    [
+                      -0.24,
+                      0.1
+                    ]
+                  ]
+                }
+              },
+              {
+                "steel": "s",
+                "area": 0.0005,
+                "layout": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      -0.24,
+                      0
+                    ]
+                  ]
+                },
+                "anchorage": {
+                  "available": 0.3,
+                  "needed": 0.6
+                }
+              }
+            ],
+            "strength": {
+              "crushing": 0.003,
+              "demands": [
+                {
+                  "id": "M",
+                  "force": [
+                    0,
+                    0,
+                    250000
+                  ]
+                }
+              ]
+            },
+            "service": {
+              "demands": [
+                {
+                  "id": "S",
+                  "force": [
+                    0,
+                    0,
+                    120000
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "chosen",
+            "concrete": "c",
+            "shape": {
+              "kind": "rectangle",
+              "width": 0.3,
+              "height": 0.6
+            },
+            "bars": [
+              {
+                "steel": "s",
+                "options": [
+                  {
+                    "area": 0.0002,
+                    "layout": {
+                      "kind": "points",
+                      "points": [
+                        [
+                          -0.24,
+                          -0.1
+                        ],
+                        [
+                          -0.24,
+                          0
+                        ],
+                        [
+                          -0.24,
+                          0.1
+                        ]
+                      ]
+                    },
+                    "anchorage": {
+                      "available": 0.5,
+                      "needed": 0.5
+                    }
+                  },
+                  {
+                    "area": 0.0005,
+                    "layout": {
+                      "kind": "points",
+                      "points": [
+                        [
+                          -0.24,
+                          -0.1
+                        ],
+                        [
+                          -0.24,
+                          0
+                        ],
+                        [
+                          -0.24,
+                          0.1
+                        ]
+                      ]
+                    },
+                    "anchorage": {
+                      "available": 0.5,
+                      "needed": 1
+                    }
+                  },
+                  {
+                    "area": 0.0008,
+                    "layout": {
+                      "kind": "points",
+                      "points": [
+                        [
+                          -0.24,
+                          -0.1
+                        ],
+                        [
+                          -0.24,
+                          0
+                        ],
+                        [
+                          -0.24,
+                          0.1
+                        ]
+                      ]
+                    },
+                    "anchorage": {
+                      "available": 0.5,
+                      "needed": 1.25
+                    }
+                  }
+                ]
+              }
+            ],
+            "strength": {
+              "crushing": 0.003,
+              "demands": [
+                {
+                  "id": "M",
+                  "force": [
+                    0,
+                    0,
+                    150000
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

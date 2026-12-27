@@ -7,7 +7,7 @@
 use super::forces::{between, jump, pair_extremes};
 use super::*;
 use crate::concrete_members::Cut;
-use crate::concrete_sections::{Choice, Input};
+use crate::concrete_sections::{anchored, Choice, Input};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -125,13 +125,7 @@ impl<'a> Cuts<'a> {
         if !there {
             return 0.0;
         }
-        let grown = |distance: f64, anchorage: f64| {
-            if anchorage > 0.0 {
-                (distance * self.length / anchorage).clamp(0.0, 1.0)
-            } else {
-                1.0
-            }
-        };
+        let grown = |distance: f64, needed: f64| anchored(distance * self.length, needed);
         grown(x - from, cut.anchorage[0]).min(grown(to - x, cut.anchorage[1]))
     }
 }

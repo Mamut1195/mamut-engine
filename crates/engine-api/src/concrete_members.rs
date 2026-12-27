@@ -195,6 +195,12 @@ impl Check {
                 section.id
             )));
         }
+        if section.has_anchorage() {
+            return Err(invalid(format!(
+                "section {} has `anchorage` in its bars, which is that of one place: along a member it goes in `bars` of the member.",
+                section.id
+            )));
+        }
         for Object(cut) in &self.bars {
             let place = crate::concrete_sections::within(format!("bars of group {}", cut.group));
             if cut.group >= section.groups() {

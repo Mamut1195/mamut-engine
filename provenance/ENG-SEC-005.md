@@ -61,6 +61,8 @@ En cada punto se dan además:
 - El área mínima de cada grupo con los demás fijos. La sección se construye de nuevo con cada área, y la raíz se busca entre un área que no resiste y otra que sí, por secante con bisección cada tres pasos, hasta una parte en 10⁶. Se devuelve el lado que resiste. Sin solución con menos área que la sección bruta es `null`.
 - La tensión de las barras con las fuerzas mayoradas, en el estado de equilibrio con las curvas de resistencia. Un bloque rectangular no define tensiones intermedias y se rechaza.
 
+**En una sección suelta (MAM-1055).** `bars[].anchorage` de una sección da la longitud que hay detrás de ella y la que pide la fuerza entera. Usa la misma función que las barras cortadas (`concrete_sections::anchored`), que también usan los tirantes de encepados: `min(disponible/necesaria, 1)` del área. Vale para `strength`, `service` y `hinge`, en `concreteSections` y en las secciones de zapatas y muros. Sin adherencia más detallada, la longitud necesaria la calcula quien llama. Los tendones y las secciones por fases quedan fuera, y en una pieza lo dice `bars` de la pieza. El diámetro que `bond` deduce de las barras sale del área que trabaja, igual que en las cortadas. Comprobación: momento con bloque rectangular a mano a 1e-9, con partes 0, 1/4, 1/2 y 1, y los mismos números que una sección con esa área.
+
 ## 7. Comprobaciones
 
 - Barras cortadas: viga apoyada con dos grupos. El momento resistido a cada lado del corte, dentro del anclaje y fuera de él es el del bloque rectangular a mano. El área pedida es la raíz de la ecuación de segundo grado.
