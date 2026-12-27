@@ -996,7 +996,7 @@
         "gravity": [
           {
             "case": "gravedad",
-            "factor": 1.0
+            "factor": 1
           }
         ],
         "lateral_pattern": {
@@ -1004,7 +1004,7 @@
           "direction": [
             0.8775825618903728,
             0.479425538604203,
-            0.0
+            0
           ],
           "mode_count": 4,
           "eccentricity": 0.05

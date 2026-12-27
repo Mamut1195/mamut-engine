@@ -469,7 +469,7 @@ class AreasTest(unittest.TestCase):
                     # dar un tramo menos a una malla: se compara con holgura.
                     if (isinstance(value, float) and isinstance(found.get(path), float)
                             and not path.startswith("piles[1]") and ".stations[" not in path
-                            and ".points[" not in path):
+                            and (".points[" not in path or method == "recordSpectrum")):
                         scale = largest[re.sub(r"\[[^]]*]", "", path)]
                         self.assertLessEqual(abs(found[path] - value), 0.03 * scale + 1e-6, path)
                         compared += 1

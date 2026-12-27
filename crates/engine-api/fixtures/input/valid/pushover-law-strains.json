@@ -246,7 +246,7 @@
         "gravity": [
           {
             "case": "gravedad",
-            "factor": 1.0
+            "factor": 1
           }
         ],
         "lateral": "lateral",

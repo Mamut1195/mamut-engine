@@ -82,6 +82,7 @@ class TypingContractTest(unittest.TestCase):
                          types.SteelMembersAnalysis,
                          types.SlopesAnalysis, types.LiquefactionAnalysis,
                          types.SheetWallsAnalysis, types.SiteResponseAnalysis,
+                         types.RecordSpectrumAnalysis,
                          types.PilesAnalysis,
                          types.HarmonicAnalysis, types.RandomVibrationAnalysis,
                          types.MovingLoadsAnalysis, types.FootfallAnalysis,

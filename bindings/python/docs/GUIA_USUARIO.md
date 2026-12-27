@@ -201,6 +201,7 @@ experimental y devuelve `Results`.
 | `slopes` | `slopes` | `slopes`, `infinite_slopes` |
 | `liquefaction` | `liquefaction` | `liquefaction` |
 | `site_response` | `siteResponse` | `site_response` |
+| `record_spectrum` | `recordSpectrum` | `record_spectra` |
 | `tanks` | `tanks` | `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids`, `elevated_tanks` |
 | `composite_beams` | `compositeBeams` | `composite_beams` |
 | `silos` | `silos` | `silos` |
@@ -360,6 +361,19 @@ found = site_response.run(
     records=[{"id": "sine", "step": 0.01, "accelerations": shaking, "place": "within",
               "strain_ratio": 0.65}])
 print(found.site_response[0].largest)
+```
+
+**Espectro de un registro.** Da cada registro con cada amortiguamiento; el periodo 0 es el suelo.
+
+```python
+import math
+from mamut_engine import record_spectrum
+
+shaking = [2 * math.sin(2 * math.pi * 2 * 0.01 * i) for i in range(400)]  # m/s², a 2 Hz
+found = record_spectrum.run(
+    units="kN-m", records=[{"id": "sine", "time_step": 0.01, "accelerations": shaking}],
+    damping=[0.05], periods=[0, 0.5, 1])
+print([(p.period, p.pseudo_acceleration) for p in found.record_spectra[0].points])
 ```
 
 **Depósitos.**
