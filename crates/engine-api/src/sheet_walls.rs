@@ -104,11 +104,23 @@ struct Conditions {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Pressure {
+pub(crate) struct Pressure {
     top: f64,
     bottom: f64,
-    at_top: f64,
-    at_bottom: f64,
+    pub at_top: f64,
+    pub at_bottom: f64,
+}
+
+/// Pressures that the caller gives, linear between two depths.
+pub(crate) fn given(pressures: &[Object<Pressure>]) -> EResult<Distribution> {
+    let segment = |Object(p): &Object<Pressure>| Segment {
+        top: p.top,
+        bottom: p.bottom,
+        at_top: p.at_top,
+        at_bottom: p.at_bottom,
+    };
+    let segments = pressures.iter().map(segment).collect();
+    Distribution::new(segments).map_err(within("pressures".into()))
 }
 
 /// Excavation for limit equilibrium.
@@ -301,17 +313,10 @@ impl Conditions {
     }
 
     fn build(&self, wall: &Wall) -> EResult<sheet_wall::Conditions> {
-        let segment = |Object(p): &Object<Pressure>| Segment {
-            top: p.top,
-            bottom: p.bottom,
-            at_top: p.at_top,
-            at_bottom: p.at_bottom,
-        };
         let extra = if self.pressures.is_empty() {
             None
         } else {
-            let segments = self.pressures.iter().map(segment).collect();
-            Some(Distribution::new(segments).map_err(within("pressures".into()))?)
+            Some(given(&self.pressures)?)
         };
         let dry = sheet_wall::Conditions::dry(self.excavation);
         Ok(sheet_wall::Conditions {

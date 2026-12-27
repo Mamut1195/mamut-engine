@@ -125,6 +125,9 @@ pub(crate) struct Wall {
     pub backfill: Object<ground::Backfill>,
     #[serde(default, deserialize_with = "optional")]
     front: Option<Object<ground::Front>>,
+    /// Typed resistance of the ground in front against the sliding, N/m.
+    #[serde(default, deserialize_with = "optional")]
+    passive: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
     water_unit_weight: Option<f64>,
     /// Pressure of the water under the tips of the toe and of the heel, Pa.

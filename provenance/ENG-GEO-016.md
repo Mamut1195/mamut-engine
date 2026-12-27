@@ -59,6 +59,20 @@ Por metro, con la compresión negativa como en `concreteSections`:
 
 La tracción de las bielas es `V_s·cot θ`, de `engine_design::shear`. En la cara de un apoyo las bielas se abren en abanico y las barras solo ven el momento de la cara; a la distancia pedida ven su momento y la tracción. En una sección del alzado sobre el pie no hay apoyo: allí el cortante y su tracción se toman en la propia sección, y se rechaza una distancia.
 
+### Pasivo escrito por quien llama (MAM-1055)
+
+`front.passive` toma ya coeficientes escritos, uno por capa. Se añaden dos datos que no pasan por
+ninguna teoría:
+
+- `front.passive.pressures`: presiones horizontales por tramos rectos de profundidad desde la
+  superficie de delante, con la forma de `sheetWalls`. Se integran como las calculadas, con el mismo
+  `ignored_depth` y `factor`, y también doblan la llave. No hay presión fuera de los tramos, y con
+  sismo valen lo mismo.
+- `walls[].passive`: la fuerza por metro. Se suma a lo que resiste la base si el muro va hacia la
+  puntera, y el factor de `resistance_factors.sliding` multiplica la suma. Una fuerza sin su altura
+  no da momento: no dobla la llave ni ayuda contra el vuelco, y `concrete.key` sigue pidiendo
+  `front.passive`.
+
 ## 6. Comprobaciones
 
 | Prueba | Referencia | Tolerancia relativa |
@@ -73,6 +87,7 @@ La tracción de las bielas es `V_s·cot θ`, de `engine_design::shear`. En la ca
 | Mononobe-Okabe activo | fórmula escrita aparte | 1e-8 |
 | Meyerhof y Vesic de una franja | fórmulas escritas aparte | 1e-8 |
 | ADA408335, apéndice A | informe publicado | 1,5e-3, su redondeo |
+| Pasivo escrito: fuerza, presiones por tramos y coeficiente | trapecio a mano, y las dos formas entre sí | 1e-9 |
 
 ## 7. Límites
 

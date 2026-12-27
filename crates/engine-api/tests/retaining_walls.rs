@@ -640,6 +640,92 @@ fn passive_pressure_holds_the_wall_and_bends_its_key() {
     close(&wall(&options)["cases"][0]["passive"], 0.0);
 }
 
+/// A typed force, typed pressures and typed coefficients, against each other and by hand.
+#[test]
+fn a_typed_passive_resistance() {
+    let mut options = plain();
+    options["walls"][0]["soil"] = json!("sand");
+    options["soils"] = json!([{"id": "sand", "sliding": {"friction": 0.5}}]);
+    options["resistance_factors"] = json!({"sliding": 0.8});
+    options["cases"][0]["factors"]["passive"] = json!(1.5);
+    let bare = wall(&options);
+    let rubbing = bare["sliding"]["resisted"].as_f64().unwrap();
+    options["walls"][0]["passive"] = json!(30e3);
+    let typed = wall(&options);
+    close(&typed["cases"][0]["passive"], 30e3);
+    close(&typed["sliding"]["resisted"], rubbing + 0.8 * 30e3);
+    // Nothing else changes, not even with a key.
+    for field in ["overturning", "contact", "uplift"] {
+        assert_eq!(typed[field], bare[field]);
+    }
+    options["walls"][0]["key"] = json!({"from_toe": 1.0, "width": 0.4, "depth": 0.6});
+    close(&wall(&options)["cases"][0]["passive"], 30e3);
+    options["cases"][0]["factors"]["earth"] = json!(-0.1);
+    close(&wall(&options)["cases"][0]["passive"], 0.0);
+    options["cases"][0]["factors"]["earth"] = json!(1);
+
+    // 18 kN/m³ and K = 1.5 from 0.5 m down to the bottom of the key, at 2.1 m.
+    let coefficients = json!({"method": "coefficients", "coefficients": [1.5]});
+    let front = |passive: Value| {
+        json!({"height": 1, "layers": [{"thickness": 3, "unit_weight": 18e3}],
+        "passive": passive})
+    };
+    let straight = json!([{"top": 0.2, "bottom": 2.1, "at_top": 5400, "at_bottom": 56700}]);
+    let both = options.clone();
+    options["walls"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("passive");
+    let mut solved = |passive: Value| {
+        options["walls"][0]["front"] = front(passive);
+        wall(&options)
+    };
+    let by_coefficient =
+        solved(json!({"pressure": coefficients, "ignored_depth": 0.5, "factor": 0.4}));
+    let by_pressure = solved(json!({"pressures": straight, "ignored_depth": 0.5, "factor": 0.4}));
+    let force = (13.5e3 + 56.7e3) / 2.0 * 1.6;
+    for w in [&by_coefficient, &by_pressure] {
+        close(&w["cases"][0]["passive"], 0.4 * force);
+    }
+    for field in ["cases", "sliding", "overturning"] {
+        let (a, b) = (&by_coefficient[field], &by_pressure[field]);
+        let (a, b) = if field == "cases" {
+            (&a[0], &b[0])
+        } else {
+            (a, b)
+        };
+        for (name, value) in a.as_object().unwrap() {
+            if let Some(value) = value.as_f64() {
+                close(&b[name], value);
+            }
+        }
+    }
+
+    let mut wrong = |passive: Value, code: &str, words: &str| {
+        options["walls"][0]["front"] = front(passive);
+        rejected(&options, code, words);
+    };
+    let (shape, lost) = ("ENG-E-0010", "ENG-E-0003");
+    wrong(
+        json!({}),
+        lost,
+        "front.passive: it needs `pressure` or `pressures`",
+    );
+    wrong(
+        json!({"pressure": coefficients, "pressures": straight}),
+        lost,
+        "and not both",
+    );
+    wrong(
+        json!({"pressures": [{"top": 0, "bottom": 1, "at_top": 0, "at_bottom": -1}]}),
+        shape,
+        "pressures: `at_bottom` cannot be negative",
+    );
+    let mut options = both;
+    options["walls"][0]["front"] = front(json!({"pressures": straight}));
+    rejected(&options, shape, "`passive` is the whole resistance");
+}
+
 /// The key ahead of the face of the stem: its moment also goes through the toe.
 #[test]
 fn key_under_the_toe() {

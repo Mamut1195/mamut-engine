@@ -1298,6 +1298,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "one-document.json",
         "sheet-walls-clay.json",
         "soil-data-origins.json",
+        "typed-passive.json",
         "modal-single-dof.json",
         "response-spectrum.json",
         "sfc010-soil.json",

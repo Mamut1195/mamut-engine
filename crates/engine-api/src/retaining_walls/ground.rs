@@ -3,6 +3,7 @@ use super::{action_name, check, check_not_negative, check_positive, invalid, mis
 use crate::concrete_sections::within;
 use crate::extensions::optional;
 use crate::input::Object;
+use crate::sheet_walls::{given, Pressure};
 use engine_core::math;
 use engine_core::{EResult, EngineError};
 use engine_geo::earth_pressure::{
@@ -54,11 +55,15 @@ pub(crate) struct Front {
     passive: Option<Object<Resistance>>,
 }
 
-/// What the soil in front resists: a [`Theory`] with two fields more.
+/// What the soil in front resists: a [`Theory`] or typed pressures, with two fields more.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Resistance {
-    pressure: Object<Theory>,
+    #[serde(default, deserialize_with = "optional")]
+    pressure: Option<Object<Theory>>,
+    /// Instead of `pressure`, by depth from the surface in front.
+    #[serde(default)]
+    pressures: Vec<Object<Pressure>>,
     /// Depth from the surface that does not count, m.
     #[serde(default)]
     ignored_depth: f64,
@@ -174,6 +179,8 @@ pub(crate) struct Resisting {
 pub(crate) struct Model {
     pub wall: retaining::Wall,
     pub passive: Option<Resisting>,
+    /// Typed resistance of the ground in front, N/m.
+    typed_passive: f64,
     fill: Ground,
     height: f64,
     slope: f64,
@@ -602,19 +609,37 @@ impl Resistance {
             ("ignored_depth", self.ignored_depth),
             ("factor", self.factor),
         ])?;
-        let face = Face {
-            batter: 0.0,
-            slope: 0.0,
-            passive: true,
+        let (still, shaken, horizontal) = match (&self.pressure, self.pressures.is_empty()) {
+            (Some(Object(theory)), true) => {
+                let face = Face {
+                    batter: 0.0,
+                    slope: 0.0,
+                    passive: true,
+                };
+                let laterals = theory.laterals(&front.layers, face, seismic);
+                let laterals = laterals.map_err(within("pressure".into()))?;
+                laterals.record(coefficients, "front", seismic.is_some());
+                let soil =
+                    |laterals: &[Lateral]| Ok(ahead.ground(laterals).pressure(Crack::Dry)?.soil);
+                (
+                    soil(&laterals.still)?,
+                    seismic.map(|_| soil(&laterals.shaken())).transpose()?,
+                    math::cos(laterals.inclination),
+                )
+            }
+            (None, false) => {
+                for Object(p) in &self.pressures {
+                    check_not_negative(&[("at_top", p.at_top), ("at_bottom", p.at_bottom)])
+                        .map_err(within("pressures".into()))?;
+                }
+                (given(&self.pressures)?, None, 1.0)
+            }
+            _ => return Err(missing("it needs `pressure` or `pressures`, and not both.")),
         };
-        let laterals = self.pressure.0.laterals(&front.layers, face, seismic);
-        let laterals = laterals.map_err(within("pressure".into()))?;
-        laterals.record(coefficients, "front", seismic.is_some());
-        let soil = |laterals: &[Lateral]| Ok(ahead.ground(laterals).pressure(Crack::Dry)?.soil);
         let resisting = Resisting {
-            still: soil(&laterals.still)?,
-            shaken: seismic.map(|_| soil(&laterals.shaken())).transpose()?,
-            horizontal: math::cos(laterals.inclination),
+            still,
+            shaken,
+            horizontal,
             depth: front.height + wall.base_thickness,
             ignored: self.ignored_depth,
             factor: self.factor,
@@ -687,7 +712,7 @@ impl Model {
     pub fn against_sliding(&self, shaken: bool) -> EResult<f64> {
         let key = self.wall.key.as_ref();
         let passive = self.passive.as_ref();
-        passive.map_or(Ok(0.0), |p| p.against_sliding(key, shaken))
+        passive.map_or(Ok(self.typed_passive), |p| p.against_sliding(key, shaken))
     }
 
     /// Pressures on the virtual plane, down to the underside of the base, and on the back of
@@ -750,7 +775,7 @@ impl Front {
     /// Why its passive pressure is unsafe, if it is.
     pub fn unsafe_passive(&self) -> Option<String> {
         let Object(passive) = self.passive.as_ref()?;
-        let friction = passive.pressure.0.wall_friction?;
+        let friction = passive.pressure.as_ref()?.0.wall_friction?;
         let angles = self.layers.iter().filter_map(|l| l.0.friction_angle);
         let least = angles.fold(f64::INFINITY, f64::min);
         (friction > least / 3.0).then(|| {
@@ -881,6 +906,14 @@ impl Wall {
                 passive = Some(found.map_err(within("front.passive".into()))?);
             }
         }
+        if let Some(force) = self.passive {
+            check_not_negative(&[("passive", force)])?;
+            if passive.is_some() {
+                return Err(invalid(
+                    "`passive` is the whole resistance of the ground in front: leave it or that of `front` out.",
+                ));
+            }
+        }
         if level > 0.0 && self.uplift.is_none() {
             return Err(missing(
                 "there is water above the underside of the base and `uplift` is missing; [0, 0] says that nothing lifts it.",
@@ -904,6 +937,7 @@ impl Wall {
                     eccentricity: top.eccentricity,
                 }),
             passive,
+            typed_passive: self.passive.unwrap_or(0.0),
             fill: match &self.reinforcement {
                 Some(Object(own)) => own.fill(plane_height, backfill.surcharge),
                 None => plane.weights(),

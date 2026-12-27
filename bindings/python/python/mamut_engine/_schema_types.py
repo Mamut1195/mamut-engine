@@ -2403,13 +2403,20 @@ class InputRetaining_backfill(InputRetaining_backfillRequired, total=False):
     surcharge: float  # Pa
     crack_water: bool
 
-class InputRetaining_passiveRequired(TypedDict):
-    pressure: InputRetaining_pressure
+class InputRetaining_front_passive_pressures(TypedDict):
+    top: float  # m
+    bottom: float  # m
+    at_top: float  # Pa
+    at_bottom: float  # Pa
 
-class InputRetaining_passive(InputRetaining_passiveRequired, total=False):
-    """Resistance of this soil in front of the base and of the key, for the sliding. ignored_depth,
-    from its surface, does not count. factor is the part that counts, 1 unless given: full passive
+class InputRetaining_passive(TypedDict, total=False):
+    """Resistance of this soil in front of the base and of the key, for the sliding. pressure gives a
+    method, or coefficients, one per layer; pressures, instead, the pressures themselves, Pa,
+    linear between two depths from its surface, the same during an earthquake. ignored_depth, from
+    its surface, does not count. factor is the part that counts, 1 unless given: full passive
     pressure needs a large movement."""
+    pressure: InputRetaining_pressure
+    pressures: list[InputRetaining_front_passive_pressures]
     ignored_depth: float  # m
     factor: float
 
@@ -2421,8 +2428,10 @@ class InputRetaining_front(InputRetaining_frontRequired, total=False):
     """Level soil in front of the wall. height is that of its surface above the base. The layers go
     down to the underside of the base, or of the key, if passive is given."""
     water_depth: float  # m
-    # Resistance of this soil in front of the base and of the key, for the sliding. ignored_depth,
-    # from its surface, does not count. factor is the part that counts, 1 unless given: full passive
+    # Resistance of this soil in front of the base and of the key, for the sliding. pressure gives a
+    # method, or coefficients, one per layer; pressures, instead, the pressures themselves, Pa,
+    # linear between two depths from its surface, the same during an earthquake. ignored_depth, from
+    # its surface, does not count. factor is the part that counts, 1 unless given: full passive
     # pressure needs a large movement.
     passive: InputRetaining_passive
 
@@ -2499,12 +2508,14 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     underside of the base. plane_pressure acts on the vertical plane through the tip of the heel,
     for the stability and the base, and stem_pressure on the back of the stem; without it, both
     take the same method. soil, one of soils, resists under the base in the cases of strength.
-    depth is that of the base below the ground in front, m, and overburden the effective vertical
-    stress there, Pa, both for bearing. breakdown asks for each action apart, without its factor,
-    on the base, at the foot of the stem, and at the faces of the toe and the heel, with its
-    pressures along both faces, and for what they add up to in every case that the wall names.
-    stations, with breakdown, asks for as many even sections along the stem, the toe, and the
-    heel, with their forces in every case."""
+    passive, instead of that of front, is the whole resistance of the ground in front against the
+    sliding, N/m, typed: it counts when the wall moves toward the toe, before the resistance
+    factor of the sliding, and it bends nothing. depth is that of the base below the ground in
+    front, m, and overburden the effective vertical stress there, Pa, both for bearing. breakdown
+    asks for each action apart, without its factor, on the base, at the foot of the stem, and at
+    the faces of the toe and the heel, with its pressures along both faces, and for what they add
+    up to in every case that the wall names. stations, with breakdown, asks for as many even
+    sections along the stem, the toe, and the heel, with their forces in every case."""
     # top is the thickness at the top, and front_batter and back_batter what each face adds to it at
     # the foot, m.
     stem: InputRetaining_stem
@@ -2517,6 +2528,7 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     reinforcement: InputReinforcement
     key: InputRetaining_key
     front: InputRetaining_front
+    passive: float  # N/m
     water_unit_weight: float  # N/m³
     uplift: list[float]  # Pa
     stem_pressure: InputRetaining_pressure

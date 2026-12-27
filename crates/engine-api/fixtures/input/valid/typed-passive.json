@@ -1,0 +1,177 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "retainingWalls",
+      "options": {
+        "walls": [
+          {
+            "id": "force",
+            "toe": 0.9,
+            "heel": 2.1,
+            "base_thickness": 0.5,
+            "stem": {
+              "height": 4,
+              "top": 0.4
+            },
+            "unit_weight": 24000,
+            "backfill": {
+              "height": 4,
+              "layers": [
+                {
+                  "thickness": 6,
+                  "unit_weight": 18000,
+                  "friction_angle": 0.5236
+                }
+              ]
+            },
+            "plane_pressure": {
+              "method": "rankine"
+            },
+            "soil": "sand",
+            "strength": [
+              "still"
+            ],
+            "passive": 30000
+          },
+          {
+            "id": "pressures",
+            "toe": 0.9,
+            "heel": 2.1,
+            "base_thickness": 0.5,
+            "stem": {
+              "height": 4,
+              "top": 0.4
+            },
+            "unit_weight": 24000,
+            "backfill": {
+              "height": 4,
+              "layers": [
+                {
+                  "thickness": 6,
+                  "unit_weight": 18000,
+                  "friction_angle": 0.5236
+                }
+              ]
+            },
+            "plane_pressure": {
+              "method": "rankine"
+            },
+            "soil": "sand",
+            "strength": [
+              "still"
+            ],
+            "key": {
+              "from_toe": 1,
+              "width": 0.4,
+              "depth": 0.6
+            },
+            "front": {
+              "height": 1,
+              "layers": [
+                {
+                  "thickness": 3,
+                  "unit_weight": 18000
+                }
+              ],
+              "passive": {
+                "pressures": [
+                  {
+                    "top": 0.5,
+                    "bottom": 2.1,
+                    "at_top": 13500,
+                    "at_bottom": 56700
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "coefficients",
+            "toe": 0.9,
+            "heel": 2.1,
+            "base_thickness": 0.5,
+            "stem": {
+              "height": 4,
+              "top": 0.4
+            },
+            "unit_weight": 24000,
+            "backfill": {
+              "height": 4,
+              "layers": [
+                {
+                  "thickness": 6,
+                  "unit_weight": 18000,
+                  "friction_angle": 0.5236
+                }
+              ]
+            },
+            "plane_pressure": {
+              "method": "rankine"
+            },
+            "soil": "sand",
+            "strength": [
+              "still"
+            ],
+            "front": {
+              "height": 1,
+              "layers": [
+                {
+                  "thickness": 3,
+                  "unit_weight": 18000
+                }
+              ],
+              "passive": {
+                "pressure": {
+                  "method": "coefficients",
+                  "coefficients": [
+                    1.5
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "cases": [
+          {
+            "id": "still",
+            "factors": {
+              "concrete": 1,
+              "heel_soil": 1,
+              "toe_soil": 1,
+              "earth": 1,
+              "passive": 1
+            }
+          }
+        ],
+        "soils": [
+          {
+            "id": "sand",
+            "pressure": 200000,
+            "sliding": {
+              "friction": 0.5
+            }
+          }
+        ],
+        "resistance_factors": {
+          "sliding": 0.8
+        }
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

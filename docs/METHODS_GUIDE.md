@@ -1731,7 +1731,11 @@ by Mononobe-Okabe or with `seismic_increments`, at the height that `height_ratio
 complete them. For the vertical earthquake, factor the weights.
 
 **In front.** `front` gives the soil over the toe and its water. With `passive` it also resists the
-sliding, on the base and on the key; its `factor` is the part that counts. The factor `passive` of a
+sliding, on the base and on the key; its `factor` is the part that counts. Its `pressure` takes the same
+methods, or `coefficients` that you give; `pressures`, instead, are typed ones, Pa, linear between two
+depths from the surface in front: `[{"top": 0.5, "bottom": 1.5, "at_top": 27000, "at_bottom": 81000}]`.
+If only the force is known, `passive` of the wall, N/m, adds it to what the base resists; the factor of
+`resistance_factors.sliding` multiplies both. The factor `passive` of a
 case is something else: that pressure as a load, which bends the key and tips the wall. The moment
 of the passive pressure on the base, which helps, is left out.
 

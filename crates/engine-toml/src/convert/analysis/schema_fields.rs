@@ -1171,8 +1171,16 @@ const RETAINING_PRESSURE: &[Field] = &[
     may("rest_share", Number),
 ];
 
+const RETAINING_FRONT_PASSIVE_PRESSURES: &[Field] = &[
+    need("top", Number),
+    need("bottom", Number),
+    need("at_top", Number),
+    need("at_bottom", Number),
+];
+
 const RETAINING_FRONT_PASSIVE: &[Field] = &[
-    need("pressure", Table(RETAINING_PRESSURE)),
+    may("pressure", Table(RETAINING_PRESSURE)),
+    may("pressures", Tables(RETAINING_FRONT_PASSIVE_PRESSURES)),
     may("ignored_depth", Number),
     may("factor", Number),
 ];
@@ -1229,6 +1237,7 @@ const RETAINING_WALL: &[Field] = &[
     need("unit_weight", Number),
     need("backfill", Table(RETAINING_BACKFILL)),
     may("front", Table(RETAINING_FRONT)),
+    may("passive", Number),
     may("water_unit_weight", Number),
     may("uplift", Numbers),
     need("plane_pressure", Table(RETAINING_PRESSURE)),
@@ -1260,13 +1269,6 @@ const PROPPED_BACKFILL: &[Field] = &[
     need("layers", Tables(RETAINING_LAYER)),
     may("water_depth", Number),
     may("surcharge", Number),
-];
-
-const PROPPED_PRESSURE: &[Field] = &[
-    need("top", Number),
-    need("bottom", Number),
-    need("at_top", Number),
-    need("at_bottom", Number),
 ];
 
 const PROPPED_SEISMIC: &[Field] = &[
@@ -1306,7 +1308,7 @@ const PROPPED_WALL: &[Field] = &[
     may("backfill", Table(PROPPED_BACKFILL)),
     may("water_unit_weight", Number),
     may("pressure", Table(RETAINING_PRESSURE)),
-    may("pressures", Tables(PROPPED_PRESSURE)),
+    may("pressures", Tables(RETAINING_FRONT_PASSIVE_PRESSURES)),
     may("seismic", Table(PROPPED_SEISMIC)),
     may("footing", Table(PROPPED_FOOTING)),
     may("soil", Text),
@@ -2534,7 +2536,7 @@ const TANK_WALL_LOAD_TEMPERATURE: &[Field] = &[
 const TANK_WALL_LOAD: &[Field] = &[
     need("id", Text),
     may("liquid", Table(TANK_WALL_LOAD_LIQUID)),
-    may("pressures", Tables(PROPPED_PRESSURE)),
+    may("pressures", Tables(RETAINING_FRONT_PASSIVE_PRESSURES)),
     may("temperature", Table(TANK_WALL_LOAD_TEMPERATURE)),
 ];
 
@@ -2574,7 +2576,7 @@ const TANK_CELLS: &[Field] = &[
     need("along_y", Numbers),
     need("height", Number),
     need("unit_weight", Number),
-    may("outside", Tables(PROPPED_PRESSURE)),
+    may("outside", Tables(RETAINING_FRONT_PASSIVE_PRESSURES)),
     need("fillings", Tables(TANK_FILLING)),
 ];
 
@@ -3504,7 +3506,7 @@ const SHEET_WALL_CONDITIONS: &[Field] = &[
     may("water_behind", Number),
     may("water_front", Number),
     may("seepage", Flag),
-    may("pressures", Tables(PROPPED_PRESSURE)),
+    may("pressures", Tables(RETAINING_FRONT_PASSIVE_PRESSURES)),
 ];
 
 const SHEET_WALL_STATE: &[Field] = &[

@@ -441,6 +441,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "soil-data-origins",
         include_str!("../../fixtures/input/valid/soil-data-origins.json"),
     ),
+    (
+        "typed-passive",
+        include_str!("../../fixtures/input/valid/typed-passive.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {
