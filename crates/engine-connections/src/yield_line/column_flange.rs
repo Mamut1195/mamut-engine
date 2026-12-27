@@ -25,7 +25,7 @@ pub struct ColumnFlange {
 
 /// What there is above the first row of a group, at a distance.
 #[derive(Clone, Copy)]
-enum Above {
+pub(super) enum Above {
     /// A hinge, at most that far.
     Hinge(Real),
     /// The free end of the column.
@@ -109,7 +109,7 @@ impl ColumnFlange {
 
     /// Best pattern of some rows, together or in groups that do not touch, with the hinge below as
     /// far as `below`.
-    fn group(&self, own: &[Real], above: Above, below: Real) -> EResult<Pattern> {
+    pub(super) fn group(&self, own: &[Real], above: Above, below: Real) -> EResult<Pattern> {
         let mut best = self.together(own, above, below)?;
         for cut in 1..own.len() {
             // Each group has half of the flange between them.

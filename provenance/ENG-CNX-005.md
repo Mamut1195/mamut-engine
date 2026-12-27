@@ -76,3 +76,30 @@ Fuentes, leídas en extractos de búsqueda y no enteras:
 
 - STATIX, *Anchor reinforcement to EN 1992-4: worked example*: https://statix.engineering/learn/anchor-reinforcement-en-1992-4
 - EN 1992-4:2018, 6.4 y fórmula (6.6): https://pdfcoffee.com/bs-en-19924-2018-pdf-free.html
+
+## 5. Placa extrema con rigidizador y con fuerza axial
+
+El rigidizador sujeta la placa fuera del ala como el alma la sujeta dentro. La placa se pliega sobre él y sobre el ala, hasta un borde libre: es el patrón que ya había para el ala de una columna junto a una placa de continuidad y cerca del extremo (`ColumnFlange`), y se usa ese. El motor busca el menor trabajo entre las filas juntas y en grupos.
+
+Con fuerza axial `N` (tracción positiva) en el eje de la viga, a la altura `a` del centro del ala comprimida, el equilibrio de momentos en ese centro da `M + N a = Σ T h`. La compresión que queda es `Σ T − N`. Si toda la tracción estuviera en la fila más alta, `h_1`, sería `(M + N a)/h_1 − N`; si eso es negativo, esto es, `M < N (h_1 − a)`, el ala puede no estar comprimida, y el motor lo rechaza en vez de girar sobre ella. Con `M + N a ≤ 0`, las filas están en el lado comprimido y la demanda es cero.
+
+### Diferencia con las fórmulas publicadas
+
+Cerca del borde libre, el motor da menos que la guía 39 del AISC, y la diferencia es justo un término de su fórmula, `b h_1/(4 d_e)`: una charnela a lo largo de la fila más alta, con la franja hasta el borde girando `1/(2 d_e)`. En el patrón del motor esa franja sigue plana hasta el borde y no hace falta la charnela. Las líneas de rotura dan una cota superior, así que el patrón de menos trabajo es el que vale: el motor queda del lado seguro, un 15 % por debajo en el ejemplo de cuatro pernos y un 13 % en el de ocho. Lejos del borde los dos coinciden.
+
+| Qué | Publicado | Motor | Diferencia |
+| --- | --- | --- | --- |
+| Cuatro pernos con rigidizador, ejemplo 5.3-2 (in) | 233 (la fórmula da 232,77) | 198,70 | `b h_1/(4 d_e)` = 34,07; sin él, menos de 10⁻³ |
+| Ocho pernos con rigidizador, ecuación 6-10 con los datos del ejemplo 6.3-3 (in) | 528,24 | 457,62 | `b h_1/(4 d_e)` = 70,63; sin él, menos de 10⁻³ |
+| Cuatro pernos, borde lejano (in) | 318,923 | 318,923 | Menos de 2·10⁻³ admitido en la prueba |
+| Trabajo exterior e interior del mismo patrón | Uno contra otro | | 10⁻⁹ |
+| Momento con axial, de tracción y de compresión | A mano, con la fuerza de cada ala | | 10⁻⁹ |
+| Fila, límites y envío desde un empalme, por el motor | A mano | | 10⁻⁹ |
+
+No están el espesor ni las soldaduras del rigidizador: las líneas de rotura no dicen qué parte de la fuerza pasa por él.
+
+Pruebas en `crates/engine-connections/tests/plates.rs` y `crates/engine-api/tests/connection_details.rs`.
+
+Fuente, leída en extractos y no entera:
+
+- AISC, *Design Guide 39, End-Plate Moment Connections* (2023), tabla 5-11, ejemplos 5.3-2 y 6.3-3 y ecuación 6-10: https://pdfcoffee.com/aisc-design-guide-39-end-plate-moment-connections-2023-4-pdf-free.html

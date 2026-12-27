@@ -2986,10 +2986,12 @@ class InputConnection_column_flange(InputConnection_column_flangeRequired, total
     gage apart, at both sides of the web. Heights go from the center of the compression flange of
     the beam, m: rows, from the top one down; stiffener, the lower and upper faces of a continuity
     plate between two of them; and end, the free end of the column above them, far unless given.
-    Only the flange is compared."""
+    axis is the height of the axis of the beam, where the axial force of the actions acts. Only
+    the flange is compared."""
     actions: list[InputConnection_turn]
     stiffener: list[float]  # m
     end: float  # m
+    axis: float  # m
 
 class InputConnection_slotRequired(TypedDict):
     length: float  # m
@@ -4129,10 +4131,24 @@ class InputConnection_held_bolt(InputConnection_held_boltRequired, total=False):
     by yield lines. backed says whether a support behind the plate stops its edge."""
     actions: list[InputConnection_pull]
 
-class InputConnection_turn(TypedDict):
-    """Moment, N·m."""
+class InputConnection_turnRequired(TypedDict):
     id: str
     moment: float  # N·m
+
+class InputConnection_turn(InputConnection_turnRequired, total=False):
+    """Moment, N·m, and axial force of the beam, N, tension positive, which needs axis in the piece
+    and adds axial·axis to the moment about the compression flange. It cannot pull both flanges.
+    Only with axial can the moment be negative: then it presses these rows."""
+    axial: float  # N
+
+class InputConnection_end_plate_stiffenerRequired(TypedDict):
+    end: float  # m
+
+class InputConnection_end_plate_stiffener(InputConnection_end_plate_stiffenerRequired, total=False):
+    """Plate in line with the web, from the tension flange to the end plate and up to its free edge,
+    at the height end, m. It holds the end plate there as the web does inside. beyond has the
+    heights of more rows above outer, from the top one down, m."""
+    beyond: list[float]  # m
 
 class InputConnection_end_plateRequired(TypedDict):
     id: str
@@ -4146,10 +4162,16 @@ class InputConnection_end_plateRequired(TypedDict):
 class InputConnection_end_plate(InputConnection_end_plateRequired, total=False):
     """End plate of a beam with two columns of bolts, gage apart, by yield lines. Heights go from the
     center of the compression flange, m: flange, the inner and outer faces of the tension flange;
-    outer, a row outside it; and inner, the rows inside from the flange down. Only the plate is
+    outer, a row outside it; and inner, the rows inside from the flange down. axis is the height
+    of the axis of the beam, where the axial force of the actions acts. Only the plate is
     compared: its bolts go in tees or joints."""
     actions: list[InputConnection_turn]
     outer: float  # m
+    # Plate in line with the web, from the tension flange to the end plate and up to its free edge,
+    # at the height end, m. It holds the end plate there as the web does inside. beyond has the
+    # heights of more rows above outer, from the top one down, m.
+    stiffener: InputConnection_end_plate_stiffener
+    axis: float  # m
 
 class InputConnection_face_loadRequired(TypedDict):
     id: str

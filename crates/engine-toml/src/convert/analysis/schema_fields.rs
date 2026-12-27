@@ -1673,6 +1673,12 @@ const CONNECTION_HELD_BOLT: &[Field] = &[
 const CONNECTION_TURN: &[Field] = &[
     need("id", Text),
     need("moment", Number),
+    may("axial", Number),
+];
+
+const CONNECTION_END_PLATE_STIFFENER: &[Field] = &[
+    need("end", Number),
+    may("beyond", Numbers),
 ];
 
 const CONNECTION_END_PLATE: &[Field] = &[
@@ -1685,6 +1691,8 @@ const CONNECTION_END_PLATE: &[Field] = &[
     need("stress", Number),
     may("actions", Tables(CONNECTION_TURN)),
     may("outer", Number),
+    may("stiffener", Table(CONNECTION_END_PLATE_STIFFENER)),
+    may("axis", Number),
 ];
 
 const CONNECTION_FACE_LOAD: &[Field] = &[
@@ -2138,6 +2146,7 @@ const CONNECTION_COLUMN_FLANGE: &[Field] = &[
     may("actions", Tables(CONNECTION_TURN)),
     may("stiffener", Numbers),
     may("end", Number),
+    may("axis", Number),
 ];
 
 const CONNECTION_MEMBER_END: &[Field] = &[

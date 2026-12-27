@@ -368,6 +368,9 @@ pub(crate) struct ColumnFlange {
     end: Option<f64>,
     thickness: f64,
     stress: f64,
+    /// Height of the axis of the beam, m, where the axial force acts.
+    #[serde(default, deserialize_with = "optional")]
+    pub(super) axis: Option<f64>,
     #[serde(default)]
     pub actions: Vec<Object<Turn>>,
 }
@@ -384,6 +387,11 @@ impl ColumnFlange {
     }
     pub fn plastic(&self) -> EResult<f64> {
         plastic_moment(self.thickness, self.stress)
+    }
+
+    /// Moment that an action brings to the flange, N·m.
+    pub fn demand(&self, action: &Turn) -> EResult<f64> {
+        action.about(self.axis, self.rows[0])
     }
 }
 
@@ -421,6 +429,10 @@ impl Piece for ColumnFlange {
     fn check(&self, _: &Options) -> EResult<()> {
         self.plastic()?;
         super::plates::check_turns(&self.actions)?;
-        self.flange().check()
+        self.flange().check()?;
+        for Object(action) in &self.actions {
+            self.demand(action)?;
+        }
+        Ok(())
     }
 }

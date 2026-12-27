@@ -1,13 +1,24 @@
 //! End plate of a beam, with two columns of bolts, one at each side of the web.
-use super::{least, Mechanism, Node, Pattern};
+use super::column_flange::Above;
+use super::{least, ColumnFlange, Mechanism, Node, Pattern};
 use crate::{finite, invalid, positive};
 use engine_core::{EResult, Real};
 
-/// End plate on the tension side of a beam, without stiffeners.
+/// Stiffener of an [`EndPlate`]: a plate in line with the web, between the tension flange and the end
+/// plate, up to its free edge.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rib {
+    /// Height of that edge, m.
+    pub end: Real,
+    /// Heights of more rows outside the flange, above [`EndPlate::outer`], from the top one down, m.
+    pub beyond: Vec<Real>,
+}
+
+/// End plate on the tension side of a beam.
 ///
 /// Heights go from the center of the compression flange, about which the beam turns. The beam
 /// pulls the plate along its web and its tension flange, and the bolts hold it. The plate goes
-/// far enough above the outer row and below the inner ones for the pattern.
+/// far enough below the inner rows for the pattern and, without a stiffener, above the outer one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EndPlate {
     /// Width of the plate, m. Codes limit it to that of the flange plus an allowance.
@@ -18,6 +29,9 @@ pub struct EndPlate {
     pub flange: [Real; 2],
     /// Height of the row of bolts outside the flange, m.
     pub outer: Option<Real>,
+    /// Stiffener outside the flange, if there is one. It holds the plate there as the web does
+    /// inside, and is stronger than the plate.
+    pub rib: Option<Rib>,
     /// Heights of the rows inside, from the flange down, m; one to four.
     pub inner: Vec<Real>,
 }
@@ -52,9 +66,15 @@ impl EndPlate {
         let mut mechanism = self.inside(&at);
         let mut half = inner;
         if let (Some(height), Some(gap)) = (self.outer, gap) {
-            let (at, work) = least(&[gap], |p| self.outside(height, p[0]).work())?;
-            half += work;
-            append(&mut mechanism, self.outside(height, at[0]));
+            if let Some(rib) = &self.rib {
+                let above = self.ribbed(rib, height)?;
+                half += above.work / 2.0;
+                append(&mut mechanism, above.mechanism);
+            } else {
+                let (at, work) = least(&[gap], |p| self.outside(height, p[0]).work())?;
+                half += work;
+                append(&mut mechanism, self.outside(height, at[0]));
+            }
         }
         Ok(Pattern {
             work: 2.0 * half,
@@ -90,6 +110,27 @@ impl EndPlate {
                 "The outer face of the flange is above the inner one.",
             ));
         }
+        if let Some(rib) = &self.rib {
+            let Some(outer) = self.outer else {
+                return Err(invalid(
+                    "A stiffener goes with a row of bolts outside the flange; give that row.",
+                ));
+            };
+            if rib.beyond.len() > 3 {
+                return Err(invalid(
+                    "An end plate takes up to four rows outside the flange.",
+                ));
+            }
+            let mut above = finite(rib.end, "edge of the end plate (m)")?;
+            for row in rib.beyond.iter().chain([&outer]) {
+                if finite(*row, "height of a row (m)")? >= above {
+                    return Err(invalid(
+                        "Rows outside go from the edge of the end plate down to the outer one.",
+                    ));
+                }
+                above = *row;
+            }
+        }
         match self.outer {
             Some(row) if finite(row, "height of the outer row (m)")? <= self.flange[1] => Err(
                 invalid("The outer row must be above the outer face of the flange."),
@@ -102,6 +143,23 @@ impl EndPlate {
     /// the plate follows it, and minus the height where the bolts hold the plate.
     fn inside(&self, p: &[Real]) -> Mechanism {
         rows([self.gage, self.width], &self.inner, p)
+    }
+
+    /// Pattern outside the flange beside a stiffener. The plate folds about it and about the flange,
+    /// as the flange of a column does about its web and a continuity plate, near the end of the
+    /// column.
+    fn ribbed(&self, rib: &Rib, outer: Real) -> EResult<Pattern> {
+        let mut rows = rib.beyond.clone();
+        rows.push(outer);
+        let end = rib.end - rows[0];
+        let plate = ColumnFlange {
+            width: self.width,
+            gage: self.gage,
+            rows,
+            stiffener: None,
+            end: Some(rib.end),
+        };
+        plate.group(&plate.rows, Above::End(end), outer - self.flange[1])
     }
 
     /// Half of the pattern outside the flange: hinges at the row and at a distance `gap` below.

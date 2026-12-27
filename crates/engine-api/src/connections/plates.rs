@@ -145,19 +145,55 @@ pub(crate) struct EndPlate {
     #[serde(default, deserialize_with = "optional")]
     outer: Option<f64>,
     inner: Vec<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    stiffener: Option<Object<PlateRib>>,
     thickness: f64,
     stress: f64,
+    /// Height of the axis of the beam, m, where the axial force acts.
+    #[serde(default, deserialize_with = "optional")]
+    pub(super) axis: Option<f64>,
     #[serde(default)]
     pub actions: Vec<Object<Turn>>,
 }
 
-/// A moment.
+/// Plate in line with the web, outside the tension flange.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlateRib {
+    /// Height of the free edge of the end plate, m.
+    end: f64,
+    /// More rows above `outer`, from the top one down, m.
+    #[serde(default)]
+    beyond: Vec<f64>,
+}
+
+/// A moment, with the axial force of the beam.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Turn {
     #[serde(deserialize_with = "nonempty")]
     pub id: String,
     pub moment: f64,
+    /// Tension positive, N.
+    #[serde(default)]
+    axial: f64,
+}
+
+impl Turn {
+    /// Moment about the center of the compression flange, for the height of the axis of the beam
+    /// and of its highest row.
+    pub fn about(&self, axis: Option<f64>, top: f64) -> EResult<f64> {
+        if self.axial == 0.0 {
+            return Ok(self.moment);
+        }
+        let place = within(format!("action {}", self.id));
+        let axis = axis.ok_or_else(|| {
+            place(missing(
+                "an `axial` force needs `axis`, the height of the axis of the beam.",
+            ))
+        })?;
+        yield_line::moment_with_axial(self.moment, self.axial, axis, top).map_err(place)
+    }
 }
 
 /// Face of a rectangular tube with a rectangle or a plate welded to it.
@@ -340,7 +376,7 @@ fn check_pulls(actions: &[Object<Pull>]) -> EResult<()> {
 
 /// A piece that resists a moment in one sense.
 pub(super) fn check_turns(actions: &[Object<Turn>]) -> EResult<()> {
-    match actions.iter().find(|a| a.0.moment < 0.0) {
+    match actions.iter().find(|a| a.0.moment < 0.0 && a.0.axial == 0.0) {
         Some(Object(action)) => Err(invalid(format!(
             "action {}: `moment` cannot be negative; for the other sense, measure the rows from the other flange.",
             action.id
@@ -565,23 +601,39 @@ impl EndPlate {
             gage: self.gage,
             flange: self.flange,
             outer: self.outer,
+            rib: self.stiffener.as_ref().map(|Object(own)| yield_line::Rib {
+                end: own.end,
+                beyond: own.beyond.clone(),
+            }),
             inner: self.inner.clone(),
         }
     }
     pub fn plastic(&self) -> EResult<f64> {
         plastic_moment(self.thickness, self.stress)
     }
+
+    /// Moment that an action brings to the plate, N·m.
+    pub fn demand(&self, action: &Turn) -> EResult<f64> {
+        let beyond = self.stiffener.as_ref().and_then(|s| s.0.beyond.first());
+        let top = beyond.or(self.outer.as_ref()).unwrap_or(&self.inner[0]);
+        action.about(self.axis, *top)
+    }
 }
 
 piece!(EndPlate, |own| {
     own.plastic()?;
-    if let Some(Object(action)) = own.actions.iter().find(|a| a.0.moment < 0.0) {
+    let mut turned = own.actions.iter();
+    if let Some(Object(action)) = turned.find(|a| a.0.moment < 0.0 && a.0.axial == 0.0) {
         return Err(invalid(format!(
             "action {}: `moment` cannot be negative; for the other sense, give the end plate from the other flange.",
             action.id
         )));
     }
-    own.plate().check()
+    own.plate().check()?;
+    for Object(action) in &own.actions {
+        own.demand(action)?;
+    }
+    Ok(())
 });
 
 impl TubeFace {

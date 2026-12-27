@@ -22,6 +22,12 @@
         "base_plates": [
           {"id": "pedestal", "method": "elastic", "plate": {"size": [0.4, 0.4], "thickness": 0.03}, "modulus": 50000000000, "anchors": [{"grid": {"count": [2, 2], "spacing": [0.28, 0.28]}, "stiffness": 150000000, "strength": 170000, "shear": {"strength": 88000}}], "concrete": {"size": [0.6, 0.6], "thickness": 0.9, "strength": 28000000, "strength_exponent": 0.5}, "anchorage": {"depth": 0.45, "pullout": {"strength": 160000}, "tension_breakout": {"coefficient": 316, "depth_exponent": 1.5, "spread": 1.5, "edge_factor": 0.7, "cracking_factor": 1, "factor": 0.7, "narrow": true}, "pryout": {"coefficient": 2, "factor": 0.7}, "reinforcement": {"tension": {"strength": 135000, "grid": {"count": [2, 2], "spacing": [0.28, 0.48]}, "reach": 0.11}, "shear": [{"direction": [1, 0], "strength": 40000, "count": 4, "offset": 0.05, "arm": 0.4}, {"direction": [-1, 0], "strength": 40000, "count": 4, "offset": 0.05, "arm": 0.4}]}, "interaction": {"exponent": 1.6667, "limit": 1, "ignored": 0.2, "steel": true}}, "actions": [{"id": "wind", "force": [60000, 0, -150000], "moment": [0, 90000, 0]}]}
         ],
+        "end_plates": [
+          {"id": "ribbed plate", "width": 0.229, "gage": 0.146, "flange": [0.582, 0.602], "outer": 0.673, "inner": [0.531], "stiffener": {"end": 0.717}, "axis": 0.296, "thickness": 0.0286, "stress": 310500000, "actions": [{"id": "wind", "moment": 520000, "axial": 125000}]}
+        ],
+        "column_flanges": [
+          {"id": "column flange", "width": 0.37, "gage": 0.146, "rows": [0.673, 0.531], "stiffener": [0.582, 0.602], "axis": 0.296, "thickness": 0.0287, "stress": 310500000, "actions": [{"id": "wind", "moment": 520000, "axial": 125000}]}
+        ],
         "balances": [
           {"id": "truss node", "force": 500, "moment": 500, "actions": [{"id": "wind", "forces": [{"force": [212132, 212132, 0]}, {"force": [212132, -212132, 0], "at": [0.05, 0, 0], "moment": [0, 0, 10606.6]}, {"force": [-424264, 0, 0]}]}]}
         ]

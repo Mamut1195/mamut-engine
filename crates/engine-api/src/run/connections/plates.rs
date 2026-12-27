@@ -49,7 +49,8 @@ pub(super) fn execute(
         let strength = work * own.plastic().map_err(&place)?;
         let mut rows = Rows::new(options.all_limits);
         for Object(action) in &own.actions {
-            rows.compare(&action.id, "plate", (action.moment, strength, "N·m"));
+            let demand = own.demand(action).map_err(&place)?;
+            rows.compare(&action.id, "plate", (demand, strength, "N·m"));
         }
         let mut piece = json!({"id": own.id, "strength": strength});
         rows.write(&mut piece);

@@ -1673,6 +1673,9 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual(len(bars.bars), 4)
         self.assertAlmostEqual(bars.offset or 0, meters_bars.offset * 1e3)
         self.assertAlmostEqual(bars.shear[0] / (60e3 / 4 * 1.125), 1.0)
+        ribbed = found.end_plates[0]
+        self.assertAlmostEqual(ribbed.limits[0].demand / (520e6 + 125e3 * 296), 1.0)
+        self.assertAlmostEqual(ribbed.limits[0].strength, ribbed.strength)
 
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

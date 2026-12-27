@@ -2049,6 +2049,33 @@ sizes that you admit, N and N·m; the actions that leave more are in its `unmet`
 analysis already balances its nodes. A force that goes with `sends` always reaches its piece, and
 `left_out` says what that one does not take of it.
 
+**End plates with a stiffener or an axial force.** The rows outside the tension flange of `end_plates` can
+have a `stiffener`: a plate in line with the web, up to the free edge of the end plate at the height `end`:
+
+```toml
+[[analysis.end_plates]]
+id = "ribbed plate"
+width = 0.229
+gage = 0.146
+flange = [0.582, 0.602]
+outer = 0.673
+inner = [0.531]
+stiffener = { end = 0.717 }
+axis = 0.296
+thickness = 0.0286
+stress = 310.5e6
+actions = [{ id = "wind", moment = 520e3, axial = 125e3 }]
+```
+
+The plate folds about the stiffener as it does about the web inside. `beyond` has more rows above `outer`,
+from the top one down, as in a connection of eight bolts. With a free edge near the bolts, the strength can
+be some 15 % below that of published formulas: the engine finds a pattern of less work, which is the one that
+governs. `end_plates` and `column_flanges` also take the
+`axial` force of the beam, tension positive, at the height of its `axis`. The beam turns about its pressed
+flange, so the demand is `moment + axial × axis`. A tension that can pull both flanges is an error: then
+neither is pressed, and each one goes as a T-stub with its own force. With `axis`, the pieces also take the
+axial force in `connection_design` and from `sends`.
+
 **Doubler plates.** The `thickness` of a panel can have its doubler plates in it. To know what each plate
 takes and check its welds, give them apart; `thickness` is then that of the web alone:
 
@@ -2224,7 +2251,9 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 - A plate of `doublers` is welded along its four edges, inside the panel. One that goes on above and below
   it without the `end_weld` turns, and its side welds take more. The bending of web and plate because the
   plate is at one side, and the thickness against buckling, are not compared.
-- `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`.
+- `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`. Yield lines do not
+  say how much of the force goes through a stiffener: its thickness and its welds follow the rule of your
+  code.
 - Yield lines give the least load of their patterns, and another pattern can be weaker. In `tube_faces`
   the parts of the force and of both moments add up; `punching`, `branch`, and `side_walls` go apart.
 - With `lateral`, a splice passes the torsion as two opposite shears of its flanges. That is what
@@ -2241,7 +2270,7 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 Examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), those for
 the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json), and pieces
 that [take the forces of others, and more tubes](../crates/engine-api/fixtures/input/valid/steel-connection-paths.json). One more
-has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates, layouts, balances, and reinforcement around anchors. Derivation and
+has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates, stiffened end plates, layouts, balances, and reinforcement around anchors. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md),
 [ENG-CNX-004](../provenance/ENG-CNX-004.md), and [ENG-CNX-005](../provenance/ENG-CNX-005.md).
 

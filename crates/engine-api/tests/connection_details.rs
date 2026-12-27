@@ -312,3 +312,77 @@ fn bars_around_the_anchors_of_a_base_plate() {
     let text = refused(json!({"base_plates": [plate("x", Some(bars))]}));
     assert!(text.contains("and their `reach`"), "{text}");
 }
+
+#[test]
+fn a_ribbed_end_plate_takes_moment_and_axial_force() {
+    let plate = |id: &str, more: Value| {
+        let mut own = json!({"id": id, "width": 0.229, "gage": 0.146, "flange": [0.582, 0.602],
+            "outer": 0.673, "inner": [0.531], "axis": 0.296, "thickness": 0.02, "stress": 300e6,
+            "actions": [{"id": "wind", "moment": 300e3, "axial": 100e3}]});
+        for (key, value) in more.as_object().unwrap() {
+            own[key] = value.clone();
+        }
+        own
+    };
+    let flange = json!({"id": "flange", "width": 0.3, "gage": 0.146, "rows": [0.673, 0.531],
+        "axis": 0.296, "thickness": 0.02, "stress": 300e6,
+        "actions": [{"id": "push", "moment": 300e3, "axial": -100e3},
+            {"id": "up", "moment": -50e3, "axial": 20e3}]});
+    let found = solved(json!({"column_flanges": [flange], "end_plates": [
+        plate("bare", json!({})), plate("ribbed", json!({"stiffener": {"end": 0.717}}))]}));
+    let strength = |i: usize| number(&found["end_plates"][i]["strength"]);
+    assert!(strength(1) > 1.1 * strength(0));
+    let row = &found["end_plates"][1]["actions"][0];
+    has(row, "plate", [329.6e3, strength(1)], "N·m");
+    let flange = &found["column_flanges"][0];
+    let own = number(&flange["strength"]);
+    has(
+        &flange["actions"][0],
+        "flange_bending",
+        [270.4e3, own],
+        "N·m",
+    );
+    has(&flange["actions"][1], "flange_bending", [0.0, own], "N·m");
+
+    for (more, says) in [
+        (json!({"axis": null}), "needs `axis`"),
+        (
+            json!({"actions": [{"id": "pull", "moment": 1e3, "axial": 1e5}]}),
+            "both flanges",
+        ),
+        (
+            json!({"actions": [{"id": "up", "moment": -1e3}]}),
+            "cannot be negative",
+        ),
+        (
+            json!({"stiffener": {"end": 0.6}}),
+            "from the edge of the end plate",
+        ),
+    ] {
+        let mut wrong = plate("plate", more);
+        if wrong["axis"].is_null() {
+            wrong.as_object_mut().unwrap().remove("axis");
+        }
+        let text = refused(json!({"end_plates": [wrong]}));
+        assert!(text.contains(says), "{text}");
+    }
+
+    // A splice sends its web, with its axial force, to a piece that knows its axis.
+    let mut taker = plate("plate", json!({"actions": []}));
+    let mut splice = json!({"id": "splice", "sharing": "elastic",
+        "section": {"depth": 0.5, "widths": [0.2, 0.2], "flanges": [0.016, 0.016], "web": 0.01},
+        "sends": [{"part": "web", "to": ["plate"]}],
+        "actions": [{"id": "wind", "axial": 60e3, "moment": 200e3}]});
+    let found = solved(json!({"splices": [splice], "end_plates": [taker]}));
+    let web = &found["splices"][0]["actions"][0]["web"];
+    let row = &found["end_plates"][0]["actions"][0];
+    let demand = number(&web["moment"]) + 0.296 * number(&web["axial"]);
+    has(row, "plate", [demand, strength(0)], "N·m");
+    assert!(row.get("left_out").is_none(), "{row}");
+    taker.as_object_mut().unwrap().remove("axis");
+    splice["id"] = json!("other");
+    let found = solved(json!({"splices": [splice], "end_plates": [taker]}));
+    let row = &found["end_plates"][0]["actions"][0];
+    has(row, "plate", [number(&web["moment"]), strength(0)], "N·m");
+    near(number(&row["left_out"]["axial"]), number(&web["axial"]));
+}

@@ -54,7 +54,8 @@ pub(super) fn execute(
         let strength = work * own.plastic().map_err(&place)?;
         let mut rows = Rows::new(options.all_limits);
         for Object(action) in &own.actions {
-            let compared = (action.moment, strength, "N·m");
+            let demand = own.demand(action).map_err(&place)?;
+            let compared = (demand, strength, "N·m");
             rows.compare(&action.id, "flange_bending", compared);
         }
         let mut piece = json!({"id": own.id, "strength": strength});

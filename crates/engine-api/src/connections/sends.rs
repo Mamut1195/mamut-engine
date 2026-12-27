@@ -206,6 +206,12 @@ impl Options {
             if buckles {
                 piece["buckling"] = json!({});
             }
+            let plates = self.end_plates.iter().map(|p| (&p.0.id, p.0.axis));
+            let flanges = self.column_flanges.iter();
+            let mut turned = plates.chain(flanges.map(|p| (&p.0.id, p.0.axis)));
+            if let Some((_, axis)) = turned.find(|(id, _)| **id == to) {
+                piece["axis"] = json!(axis);
+            }
             let (mut action, taken) = action(to_list, &piece, &pair);
             action["id"] = json!(id);
             let own = |taken: bool, value: f64| if taken { 0.0 } else { value };
@@ -318,6 +324,11 @@ pub(crate) fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 
         ),
         "joints" => (
             json!({"axial": fx, "moment": -mz}),
+            [[yes, no, no], [no, no, yes]],
+        ),
+        // With the height of the axis, they also take the axial force.
+        "end_plates" | "column_flanges" if !piece["axis"].is_null() && fx != 0.0 => (
+            json!({"moment": -mz, "axial": fx}),
             [[yes, no, no], [no, no, yes]],
         ),
         "end_plates" | "column_flanges" => {

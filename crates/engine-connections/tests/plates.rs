@@ -162,6 +162,7 @@ fn end_plate_matches_the_published_parameters() {
         gage: g * inch,
         flange: [22.9 * inch, 23.67 * inch],
         outer: Some(26.5 * inch),
+        rib: None,
         inner: vec![20.9 * inch],
     };
     // Four bolts, extended, without stiffeners: Mpl = Fy t² Y, so the work is 4 Y.
@@ -441,4 +442,131 @@ fn whitmore_width_of_the_aisc_gusset_and_its_edges() {
     let back = whitmore(&plate, &points, [-1.0, 0.0], PI / 6.0).unwrap();
     close(back.ends[0][0], -10.0, 1e-12);
     assert!(whitmore(&plate, &points, [1.0, 0.0], PI / 2.0).is_err());
+}
+
+/// Yield line parameters of the design guides 4 and 39 of the AISC for four bolts with a stiffener,
+/// and for eight. The engine looks for the least pattern, so it cannot pass any of theirs. Near the
+/// free edge it is lower by exactly one of their terms, `b h / (4 de)`: a hinge along the outermost
+/// bolts, that the least pattern does not need because the strip up to the edge stays flat.
+#[test]
+fn a_ribbed_end_plate_is_not_above_the_published_patterns() {
+    // Table 5-11 of the second one, for the edge nearer than s and farther than it.
+    let near = |b: Real, g: Real, [pfo, pfi, de]: [Real; 3], [h1, h2]: [Real; 2]| {
+        let s = 0.5 * math::sqrt(b * g);
+        b / 2.0 * (h1 * (1.0 / pfo + 0.5 / de) + h2 * (1.0 / pfi + 1.0 / s))
+            + 2.0 / g * (h1 * (pfo + de) + h2 * (pfi + s))
+    };
+    let far = |b: Real, g: Real, [pfo, pfi]: [Real; 2], [h1, h2]: [Real; 2]| {
+        let s = 0.5 * math::sqrt(b * g);
+        b / 2.0 * (h1 * (1.0 / pfo + 1.0 / s) + h2 * (1.0 / pfi + 1.0 / s))
+            + 2.0 / g * (h1 * (pfo + s) + h2 * (pfi + s))
+    };
+    let plate = |b: Real, g: Real, [pfo, pfi, de]: [Real; 3], [h1, h2]: [Real; 2]| {
+        let plate = EndPlate {
+            width: b,
+            gage: g,
+            flange: [h2 + pfi, h1 - pfo],
+            outer: Some(h1),
+            rib: Some(Rib {
+                end: h1 + de,
+                beyond: vec![],
+            }),
+            inner: vec![h2],
+        };
+        let found = plate.moment().unwrap();
+        close(2.0 * found.mechanism.work().unwrap(), found.work, 1e-9);
+        found.work / 4.0
+    };
+    // Example 5.3-2 of the second one: 233 in.
+    let (sizes, rows) = ([2.75, 2.0, 1.75], [26.5, 20.9]);
+    let published = near(9.0, 5.75, sizes, rows);
+    close(published, 233.0, 0.5);
+    let found = plate(9.0, 5.75, sizes, rows);
+    close(
+        found,
+        published - 9.0 * 26.5 / (4.0 * 1.75),
+        1e-3 * published,
+    );
+    // Far from the edge it is the same pattern as beside a web.
+    let (sizes, rows) = ([2.5, 1.75, 30.0], [26.3, 21.9]);
+    let published = far(8.0, 3.0, [2.449, 1.75], rows);
+    let found = plate(8.0, 3.0, sizes, rows);
+    close(found, published, 2e-3 * published);
+    let bare = EndPlate {
+        width: 9.0,
+        gage: 5.75,
+        flange: [22.9, 23.75],
+        outer: Some(26.5),
+        rib: None,
+        inner: vec![20.9],
+    };
+    let mut last = bare.moment().unwrap().work / 4.0;
+    // The rib helps, and more plate above the bolts too, until the edge no longer matters.
+    for de in [0.75, 1.75, 3.0, 5.0, 8.0, 12.0, 20.0] {
+        let own = plate(9.0, 5.75, [2.75, 2.0, de], [26.5, 20.9]);
+        assert!(own >= last * (1.0 - 1e-6), "{own} {last}");
+        last = own;
+    }
+
+    // Eight bolts, example 6.3-3 of the second one, equation 6-10.
+    let (b, g, pfo, pfi, pb, de): (Real, Real, Real, Real, Real, Real) =
+        (12.0, 6.0, 2.0, 2.0, 3.75, 1.75);
+    let h = [41.2, 37.45, 32.5, 28.75];
+    let s = 0.5 * math::sqrt(b * g);
+    let published = b / 2.0 * (0.5 * h[0] / de + h[1] / pfo + h[2] / pfi + h[3] / s)
+        + 2.0 / g
+            * (h[0] * (de + 0.75 * pb)
+                + h[1] * (pfo + 0.25 * pb)
+                + h[2] * (pfi + 0.75 * pb)
+                + h[3] * (s + 0.25 * pb))
+        + g;
+    let eight = EndPlate {
+        width: b,
+        gage: g,
+        flange: [h[2] + pfi, h[1] - pfo],
+        outer: Some(h[1]),
+        rib: Some(Rib {
+            end: h[0] + de,
+            beyond: vec![h[0]],
+        }),
+        inner: vec![h[2], h[3]],
+    };
+    let found = eight.moment().unwrap().work / 4.0;
+    close(found, published - b * h[0] / (4.0 * de), 1e-3 * published);
+
+    for (outer, beyond, end) in [
+        (None, vec![], 30.0),
+        (Some(26.5), vec![26.0], 30.0),
+        (Some(26.5), vec![], 26.0),
+    ] {
+        let wrong = EndPlate {
+            outer,
+            rib: Some(Rib { end, beyond }),
+            ..bare.clone()
+        };
+        assert_eq!(wrong.check().unwrap_err().code, "ENG-E-0010");
+    }
+}
+
+/// The moment with an axial force is that of both forces of the flanges, and it stops where the
+/// compression does.
+#[test]
+fn an_axial_force_moves_the_moment_to_the_pressed_flange() {
+    let (depth, top) = (0.5, 0.56);
+    for (moment, axial) in [
+        (200e3, 90e3),
+        (200e3, -300e3),
+        (30e3, -100e3),
+        (90e3, 200e3),
+    ] {
+        // Forces of both flanges, tension positive.
+        let pull = axial / 2.0 + moment / depth;
+        let found = moment_with_axial(moment, axial, depth / 2.0, top).unwrap();
+        close(found, pull.max(0.0) * depth, 1e-6);
+    }
+    let both = moment_with_axial(10e3, 200e3, 0.25, top).unwrap_err();
+    assert!(both.message.contains("both flanges"), "{}", both.message);
+    // The other flange is the pulled one.
+    assert_eq!(moment_with_axial(-100e3, 90e3, 0.25, top).unwrap(), 0.0);
+    assert!(moment_with_axial(1.0, 1.0, 0.6, top).is_err());
 }
