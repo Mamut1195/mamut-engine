@@ -24,6 +24,50 @@ pub struct RigidLink {
     pub dofs: Vec<Dof>,
 }
 
+/// Component of a slave, and what it is of those of its master: `u = Σ coefficient · u_i`.
+pub type Follows = (DofIndex, Vec<(DofIndex, Real)>);
+
+impl RigidLink {
+    /// What each component of one of the slaves follows, in the order of `dofs`.
+    ///
+    /// # Errors
+    /// ENG-E-0003 for a missing node; ENG-E-0011 for a component that a node does not have.
+    pub fn follows(&self, map: &DofMap, slave: NodeId) -> EResult<Vec<Follows>> {
+        let (origin, place) = (map.coordinates(self.master)?, map.coordinates(slave)?);
+        let arm: [Real; 3] = std::array::from_fn(|i| place[i] - origin[i]);
+        let mut all = Vec::with_capacity(self.dofs.len());
+        for &dof in &self.dofs {
+            let index = map.global_index(slave, dof)?;
+            let mut terms = vec![(map.global_index(self.master, dof)?, 1.0)];
+            if dof.index() < 3 {
+                let turns = [Dof::Rx, Dof::Ry, Dof::Rz].into_iter();
+                for (turn, a) in turns.zip(turned(dof.index(), arm)) {
+                    if a != 0.0 {
+                        terms.push((map.global_index(self.master, turn)?, a));
+                    }
+                }
+            }
+            all.push((index, terms));
+        }
+        Ok(all)
+    }
+}
+
+/// Stiffness of a force on the end of an arm that turns, by the rotations of its start. The end
+/// also moves `½ θ × (θ × r)`, and the force `λ` works on it: `½(λrᵀ + rλᵀ) − (λ·r) I`.
+pub fn arm_stiffness(force: [Real; 3], arm: [Real; 3]) -> [[Real; 3]; 3] {
+    let work: Real = force.iter().zip(&arm).map(|(f, a)| f * a).sum();
+    std::array::from_fn(|row| {
+        std::array::from_fn(|col| {
+            let mut value = (force[row] * arm[col] + arm[row] * force[col]) / 2.0;
+            if row == col {
+                value -= work;
+            }
+            value
+        })
+    })
+}
+
 /// What the floors and rigid links of a model transmit in one state, N and N·m.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TieForces {
@@ -113,8 +157,7 @@ impl Ties {
                 }
                 let arm: [Real; 3] = std::array::from_fn(|i| place[i] - origin[i]);
                 finite(&arm)?;
-                for &dof in &link.dofs {
-                    let index = map.global_index(slave, dof)?;
+                for (&dof, (index, terms)) in link.dofs.iter().zip(link.follows(map, slave)?) {
                     if std::mem::replace(&mut tied[index.0 as usize], true) {
                         return Err(wrong(
                             "ENG-E-0010",
@@ -122,17 +165,8 @@ impl Ties {
                             slave,
                         ));
                     }
-                    let mut terms = vec![(map.global_index(link.master, dof)?, 1.0)];
                     let axis = dof.index();
                     if axis < 3 {
-                        for (turn, a) in [Dof::Rx, Dof::Ry, Dof::Rz]
-                            .into_iter()
-                            .zip(turned(axis, arm))
-                        {
-                            if a != 0.0 {
-                                terms.push((map.global_index(link.master, turn)?, a));
-                            }
-                        }
                         arms.push(Arm {
                             slave: index,
                             axis,
@@ -190,20 +224,14 @@ impl Ties {
         actions
     }
 
-    /// Stiffness of the forces of the links when their arms turn, on the rotations of the
-    /// masters. The arm also moves `½ θ × (θ × r)`, and the force `λ` of the link works on it:
-    /// `½(λrᵀ + rλᵀ) − (λ·r) I`.
+    /// [`arm_stiffness`] of the forces of the links, on the rotations of the masters.
     pub fn geometric(&self, carried: &[Real]) -> Vec<Triplet> {
         let mut all = Vec::new();
         for arm in &self.arms {
-            let force = carried[arm.slave.0 as usize];
-            for row in 0..3 {
-                for col in 0..3 {
-                    let at = |k: usize| if k == arm.axis { force } else { 0.0 };
-                    let mut value = (at(row) * arm.arm[col] + arm.arm[row] * at(col)) / 2.0;
-                    if row == col {
-                        value -= force * arm.arm[arm.axis];
-                    }
+            let mut force = [0.0; 3];
+            force[arm.axis] = carried[arm.slave.0 as usize];
+            for (row, values) in arm_stiffness(force, arm.arm).into_iter().enumerate() {
+                for (col, value) in values.into_iter().enumerate() {
                     if let (Some(r), Some(c), true) = (arm.turns[row], arm.turns[col], value != 0.0)
                     {
                         all.push(Triplet {

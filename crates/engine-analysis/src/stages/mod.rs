@@ -27,6 +27,18 @@
 //! total forces, not with their changes, so what is removed discharges by itself and errors do
 //! not accumulate.
 //!
+//! # Rigid links
+//!
+//! A slave starts at its design position, or where the rigid piece takes it with
+//! [`Placement::Deformed`], and from then on it follows its master. What its master had moved
+//! before stays between them: in second order the force of the link has that arm too.
+//!
+//! # Moments at the edges
+//!
+//! The correction of [`EdgeMoments`] takes the twist at a corner from the elements that meet
+//! there. Each change of the moments uses those that exist while it happens, so a new element
+//! without stress changes nothing in its neighbours.
+//!
 //! # Second order
 //!
 //! With [`Job::second_order`], the axial force that each part has at a moment acts on its
@@ -63,6 +75,7 @@
 mod ageing;
 mod combine;
 mod hosts;
+mod links;
 mod parts;
 mod read;
 mod second_order;
@@ -76,7 +89,8 @@ pub use parts::{Body, Part};
 pub use shortening::{shortening, ColumnLevel};
 pub use solve::{run, Outcome, StageState};
 
-use engine_assembly::{PrescribedDof, RigidDiaphragm};
+use crate::edge_moments::EdgeMoments;
+use engine_assembly::{PrescribedDof, RigidDiaphragm, RigidLink};
 use engine_core::{EResult, EngineError, MemberId, Real};
 use engine_model::Model;
 
@@ -138,6 +152,12 @@ pub struct Job<'a> {
     pub model: &'a Model,
     /// Rigid floors; each one joins its nodes as they appear.
     pub diaphragms: &'a [RigidDiaphragm],
+    /// Rigid links; each slave joins its master when some part reaches it. One that no part ever
+    /// reaches, as the end of an arm that only carries a load, exists while its master does.
+    pub links: &'a [RigidLink],
+    /// Walls and slabs whose moments at the corners are corrected, as those of
+    /// [`crate::cuts::Cuts::edges`], which are not used here.
+    pub edges: &'a EdgeMoments,
     /// Every member, spring, and surface element.
     pub parts: &'a [Part<'a>],
     /// Materials of [`Part::ageing`].

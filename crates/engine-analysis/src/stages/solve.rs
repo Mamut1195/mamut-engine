@@ -2,16 +2,20 @@
 use super::ageing::steps;
 use super::combine::{add, Combination};
 use super::hosts::Placed;
+use super::links::{Arm, Link};
 use super::parts::{product, Applied, Fixed, Strain};
 use super::second_order::{born, unloaded, Factored, Tension};
 use super::{invalid, within, Job, Placement, Stage};
+use crate::edge_moments::Corners;
 use crate::{equilibrium, finite, EquilibriumReport};
-use engine_assembly::{DofMap, LinearSystem, PrescribedDof, Reaction, RigidDiaphragm};
+use engine_assembly::{
+    Constraints, DofMap, LinearSystem, PrescribedDof, Reaction, RigidDiaphragm, RigidLink,
+};
 use engine_contracts::MemberLoad;
-use engine_core::{Dof, DofIndex, EResult, EngineError, NodeId, Real};
+use engine_core::{Dof, DofIndex, EResult, EngineError, MemberId, NodeId, Real};
 use engine_linalg::{DMat, LinAlgBackend, SymFactorization};
 use engine_model::{Model, Support};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PLANE: [Dof; 3] = [Dof::Ux, Dof::Uy, Dof::Rz];
 
@@ -38,6 +42,12 @@ pub(super) struct Track {
     pub parts: Vec<Option<PartState>>,
     /// Force of each chord of each tendon; none before it is stressed.
     pub tendons: Vec<Option<Vec<Real>>>,
+    /// How each link started, for the second order; none without it or while it does not act.
+    pub arms: Vec<Option<Arm>>,
+    /// Twists at the corners of each element of [`Job::edges`].
+    pub twist: Vec<[Real; 4]>,
+    /// Moments that those twists already count.
+    pub corners: BTreeMap<MemberId, Corners>,
 }
 
 /// Change of the elastic displacement and strain of a part in each step since it appeared.
@@ -48,6 +58,10 @@ pub(super) struct Constant {
     pub map: DofMap,
     pub fixed: Vec<Fixed>,
     pub placed: Vec<Vec<Placed>>,
+    /// One for each slave.
+    pub links: Vec<Link>,
+    /// Parts that the correction of the edges reads.
+    pub edged: Vec<usize>,
 }
 
 /// The structure at the end of a stage.
@@ -61,6 +75,8 @@ pub struct StageState {
     pub(super) equilibrium: EquilibriumReport,
     pub(super) reactions: Vec<Reaction>,
     pub(super) held: Vec<bool>,
+    /// Force of each link on its slave; none if it does not act.
+    pub(super) links: Vec<Option<[Real; 6]>>,
     pub(super) long_term: Option<Real>,
 }
 
@@ -108,6 +124,8 @@ pub(super) struct Config<B: LinAlgBackend> {
     pub(super) system: LinearSystem<B>,
     /// Ones in the degrees of freedom of a rigid floor that no part holds.
     pub(super) idle: Vec<DofIndex>,
+    /// Links that act, by position: those of the system, in the same order.
+    pub(super) on: Vec<usize>,
     /// Imposed movements of the instant.
     settled: Vec<Real>,
     factor: Option<(Vec<u64>, Box<dyn SymFactorization>)>,
@@ -147,6 +165,8 @@ struct Runner<'a, B> {
     cast: Vec<Option<(Real, usize)>>,
     spans: Vec<[Real; 2]>,
     active: Vec<bool>,
+    /// Links that act.
+    on: Vec<bool>,
     supports: Vec<bool>,
     stressed: Vec<Real>,
     scale: Option<Scale>,
@@ -282,19 +302,36 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             tendon.check()?;
             placed.push(tendon.place(job.parts, &fixed, job.second_order)?);
         }
+        let links = Link::all(&job, &map)?;
+        let takes = job.edges.takes();
+        let edged = job.parts.iter().enumerate();
+        let edged: Vec<_> = edged
+            .filter(|(_, part)| takes.contains(&part.id))
+            .map(|(p, _)| p)
+            .collect();
         let (parts, size) = (job.parts.len(), map.len());
         let empty = Track {
             u: vec![0.0; size],
             nodal: vec![0.0; size],
             parts: vec![None; parts],
             tendons: vec![None; job.tendons.len()],
+            arms: vec![None; links.len()],
+            twist: job.edges.twists(&BTreeMap::new()),
+            corners: BTreeMap::new(),
         };
         // A support holds from the start unless some stage adds it.
         let later = |s: &Support| job.stages.iter().any(|t| t.add_supports.contains(&s.id));
         Ok(Self {
             job,
             backend,
-            constant: Constant { map, fixed, placed },
+            on: vec![false; links.len()],
+            constant: Constant {
+                map,
+                fixed,
+                placed,
+                links,
+                edged,
+            },
             prestress: (!job.tendons.is_empty() && !job.second_order).then(|| empty.clone()),
             total: empty,
             history: [vec![vec![]; parts], vec![vec![]; parts]],
@@ -490,13 +527,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
                 }
             }
         }
-        let floors = self.floors()?;
-        // A master often has no parts of its own.
-        for floor in &floors {
-            for dof in PLANE {
-                self.active[self.constant.map.global_index(floor.master, dof)?.0 as usize] = true;
-            }
-        }
+        let floors = self.join()?;
         let new: Vec<_> = self
             .active
             .iter()
@@ -517,6 +548,14 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         if stage.placement == Placement::Deformed && new_parts.len() < job.parts.len() {
             self.follow(&new_parts, &before, &new)?;
         }
+        let links = self.constant.links.iter().zip(&self.on);
+        for (arm, (link, on)) in self.total.arms.iter_mut().zip(links) {
+            *arm = match (on, *arm) {
+                (true, None) if job.second_order => Some(link.arm(stage.placement, &self.total.u)),
+                (true, arm) => arm,
+                (false, _) => None,
+            };
+        }
         if job.second_order {
             for &p in &new_parts {
                 let fixed = &self.constant.fixed[p];
@@ -527,7 +566,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             }
         }
         let mut config = self.config(&floors)?;
-        config.settled = self.settlements(stage, &floors)?;
+        config.settled = self.settlements(stage, config.system.constraints())?;
         if let Some(scale) = &self.scale {
             config.settled.iter_mut().for_each(|v| *v *= scale.factor);
         }
@@ -606,6 +645,27 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         Ok(floors)
     }
 
+    /// Rigid floors and links that act, with the components that they need. A master often has no
+    /// parts of its own.
+    fn join(&mut self) -> EResult<Vec<RigidDiaphragm>> {
+        loop {
+            let before = self.active.clone();
+            let floors = self.floors()?;
+            for floor in &floors {
+                for dof in PLANE {
+                    let index = self.constant.map.global_index(floor.master, dof)?;
+                    self.active[index.0 as usize] = true;
+                }
+            }
+            for (link, on) in self.constant.links.iter().zip(&mut self.on) {
+                *on = link.join(&mut self.active);
+            }
+            if self.constant.links.is_empty() || self.active == before {
+                return Ok(floors);
+            }
+        }
+    }
+
     fn model(&self, supports: Vec<Support>) -> Model {
         let mut model = Model::new();
         model.nodes.clone_from(&self.job.model.nodes);
@@ -624,9 +684,21 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             .iter()
             .flat_map(|f| f.slaves.iter().copied())
             .collect();
+        let on: Vec<_> = (0..self.on.len()).filter(|&l| self.on[l]).collect();
+        let links: Vec<_> = on
+            .iter()
+            .map(|&l| self.constant.links[l].rigid.clone())
+            .collect();
+        let mut tied = vec![false; self.active.len()];
+        for &l in &on {
+            for (slave, _) in &self.constant.links[l].follows {
+                tied[slave.0 as usize] = true;
+            }
+        }
         let (mut idle, mut prescribed) = (vec![], vec![]);
         for (i, active) in self.active.iter().enumerate() {
-            if !active {
+            // A tied component is not in the system: it is what its master makes it.
+            if !active && !tied[i] {
                 let index = DofIndex(i as u32);
                 let (node, dof) = map.label(index)?;
                 if !slaves.contains(&node) {
@@ -640,16 +712,18 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
                 }
             }
         }
-        let system = LinearSystem::from_model_with_diaphragms(
+        let system = LinearSystem::from_model_with_links(
             (self.backend)(),
             &self.model(supports),
             &[],
             &prescribed,
             floors,
+            &links,
         )?;
         Ok(Config {
             system,
             idle,
+            on,
             settled: vec![0.0; map.len()],
             factor: None,
             bent: None,
@@ -660,24 +734,48 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
     /// take the shape of least energy that joins the nodes that were there.
     fn follow(&mut self, new_parts: &[usize], before: &[bool], new: &[bool]) -> EResult<()> {
         let map = &self.constant.map;
-        let mut prescribed = Vec::new();
+        let mut known = Vec::with_capacity(new.len());
         for i in 0..new.len() {
             let (node, dof) = map.label(DofIndex(i as u32))?;
             let held = self.job.model.supports.iter().zip(&self.supports);
             let mut held = held.filter(|(s, on)| **on && s.node == node);
-            if !new[i] || held.any(|(s, _)| s.restrained.contains(&dof)) {
-                prescribed.push(PrescribedDof {
-                    node,
-                    dof,
-                    value: if before[i] { self.total.u[i] } else { 0.0 },
-                });
-            }
+            known.push(!new[i] || held.any(|(s, _)| s.restrained.contains(&dof)));
         }
+        // What follows nodes that were there goes with them; the rest, with the new parts.
+        let links = self.constant.links.iter().zip(&self.on);
+        let links: Vec<_> = links.filter(|(_, on)| **on).map(|(link, _)| link).collect();
+        while links
+            .iter()
+            .any(|link| link.follow(&mut known, &mut self.total.u))
+        {}
+        let mut prescribed = Vec::new();
+        for (i, _) in known.iter().enumerate().filter(|(_, known)| **known) {
+            let (node, dof) = map.label(DofIndex(i as u32))?;
+            prescribed.push(PrescribedDof {
+                node,
+                dof,
+                value: if before[i] || new[i] {
+                    self.total.u[i]
+                } else {
+                    0.0
+                },
+            });
+        }
+        let links: Vec<_> = links
+            .iter()
+            .filter_map(|link| link.unknown(&known))
+            .collect::<Vec<RigidLink>>();
         if prescribed.len() == new.len() {
             return Ok(());
         }
-        let mut system =
-            LinearSystem::from_model((self.backend)(), &self.model(vec![]), &[], &prescribed)?;
+        let mut system = LinearSystem::from_model_with_links(
+            (self.backend)(),
+            &self.model(vec![]),
+            &[],
+            &prescribed,
+            &[],
+            &links,
+        )?;
         let blocks: Vec<_> = new_parts
             .iter()
             .map(|&p| {
@@ -712,7 +810,9 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
         Ok(())
     }
 
-    fn settlements(&self, stage: &Stage, floors: &[RigidDiaphragm]) -> EResult<Vec<Real>> {
+    /// Movements that a stage imposes, with those of what follows them.
+
+    fn settlements(&self, stage: &Stage, constraints: &Constraints) -> EResult<Vec<Real>> {
         let map = &self.constant.map;
         let mut settled = vec![0.0; map.len()];
         for s in &stage.settlements {
@@ -729,25 +829,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             }
             settled[index] += s.value;
         }
-        for floor in floors {
-            let at = |dof| -> EResult<Real> {
-                Ok(settled[map.global_index(floor.master, dof)?.0 as usize])
-            };
-            let [x, y, turn] = [at(Dof::Ux)?, at(Dof::Uy)?, at(Dof::Rz)?];
-            let origin = map.coordinates(floor.master)?;
-            for &node in &floor.slaves {
-                let place = map.coordinates(node)?;
-                let moved = [
-                    x - (place[1] - origin[1]) * turn,
-                    y + (place[0] - origin[0]) * turn,
-                    turn,
-                ];
-                for (dof, value) in PLANE.into_iter().zip(moved) {
-                    settled[map.global_index(node, dof)?.0 as usize] = value;
-                }
-            }
-        }
-        Ok(settled)
+        constraints.dependent(&settled)
     }
 
     fn load(
@@ -916,6 +998,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
                 let coupled = whole.then_some((relaxed.as_slice(), changes.jacked.as_slice()));
                 known.advance(config, track, &mut added, coupled)?;
             }
+            known.turn(track)?;
             if whole {
                 forces = track.tendons.clone();
             }
@@ -971,7 +1054,11 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             ratios: &[],
             settled: &[],
         };
-        let (mut reactions, equilibrium) = known.balance(config, &total)?;
+        let Balance {
+            mut reactions,
+            equilibrium,
+            links,
+        } = known.balance(config, &total)?;
         let map = &self.constant.map;
         reactions.retain(|r| {
             let index = map.global_index(r.node, r.dof);
@@ -988,6 +1075,7 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             equilibrium,
             reactions,
             held,
+            links,
             long_term: None,
         })
     }
@@ -1050,6 +1138,9 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
             nodal: vec![0.0; self.active.len()],
             parts: self.total.parts.clone(),
             tendons: self.total.tendons.clone(),
+            arms: self.total.arms.clone(),
+            twist: vec![[0.0; 4]; self.total.twist.len()],
+            corners: BTreeMap::new(),
         };
         for part in live.parts.iter_mut().flatten() {
             part.w.fill(0.0);
@@ -1133,6 +1224,13 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
     }
 }
 
+/// What holds a state.
+struct Balance {
+    reactions: Vec<Reaction>,
+    equilibrium: EquilibriumReport,
+    links: Vec<Option<[Real; 6]>>,
+}
+
 /// What one track needs to advance.
 pub(super) struct Known<'k, 'a> {
     pub(super) job: &'k Job<'a>,
@@ -1142,6 +1240,44 @@ pub(super) struct Known<'k, 'a> {
 }
 
 impl Known<'_, '_> {
+    /// Adds to the twists at the corners what the moments have changed since the last time,
+    /// between the elements that exist.
+    fn turn(&self, track: &mut Track) -> EResult<()> {
+        let mut now = BTreeMap::new();
+        for &p in &self.constant.edged {
+            if let Some(found) = self.constant.surface(self.job, p, track)? {
+                let moments = found.points[1..].iter().map(|point| {
+                    let [_, _, _, x, y, xy, ..] = point.resultants;
+                    [x, y, xy]
+                });
+                let mut corners = [[0.0; 3]; 4];
+                for (corner, moments) in corners.iter_mut().zip(moments) {
+                    *corner = moments;
+                }
+                now.insert(found.id, corners);
+            }
+        }
+        if now.is_empty() {
+            track.corners = now;
+            return Ok(());
+        }
+        let mut change = now.clone();
+        for (id, corners) in &mut change {
+            let Some(before) = track.corners.get(id) else {
+                continue;
+            };
+            for (now, before) in corners.iter_mut().zip(before) {
+                add(now, before, -1.0);
+            }
+        }
+        let twists = self.job.edges.twists(&change);
+        for (sum, more) in track.twist.iter_mut().zip(twists) {
+            add(sum, &more, 1.0);
+        }
+        track.corners = now;
+        Ok(())
+    }
+
     /// Forces of the elements on the nodes, less all the loads: zero in equilibrium. The
     /// `added` displacements and strains count too.
     pub(super) fn unbalanced(
@@ -1338,11 +1474,7 @@ impl Known<'_, '_> {
     }
 
     /// Reactions of the supports, and the balance of the whole structure.
-    fn balance<B: LinAlgBackend>(
-        &self,
-        config: &Config<B>,
-        track: &Track,
-    ) -> EResult<(Vec<Reaction>, EquilibriumReport)> {
+    fn balance<B: LinAlgBackend>(&self, config: &Config<B>, track: &Track) -> EResult<Balance> {
         let map = &self.constant.map;
         let mut left = self.unbalanced(track, &[])?;
         // Moments that the axial forces add on the displaced structure.
@@ -1358,6 +1490,11 @@ impl Known<'_, '_> {
                     for (index, place) in line.location.iter().zip(&line.places) {
                         bent[index.0 as usize] += found[*place];
                     }
+                }
+            }
+            for arm in self.arms(config, track, &left)? {
+                for (index, f) in arm.location.iter().zip(&arm.force) {
+                    bent[index.0 as usize] += f;
                 }
             }
             add(&mut left, &bent, 1.0);
@@ -1404,7 +1541,16 @@ impl Known<'_, '_> {
                 ));
             }
         }
-        for floor in constraints.diaphragms() {
+        let mut links = vec![None; self.constant.links.len()];
+        if !config.on.is_empty() {
+            // It brings also what the floors carry.
+            left = constraints.carry(&left)?;
+            for (&l, force) in config.on.iter().zip(config.system.link_forces(&left)?) {
+                links[l] = Some(force);
+            }
+        }
+        let floors = constraints.diaphragms().iter();
+        for floor in floors.filter(|_| config.on.is_empty()) {
             let origin = map.coordinates(floor.master)?;
             let index = |node: NodeId, dof| -> EResult<usize> {
                 Ok(map.global_index(node, dof)?.0 as usize)
@@ -1436,7 +1582,11 @@ impl Known<'_, '_> {
         if self.job.second_order {
             add(&mut force, &bent, -1.0);
         }
-        let report = equilibrium(&config.system, &force, &reactions, [0.0; 3])?;
-        Ok((reactions, report))
+        let equilibrium = equilibrium(&config.system, &force, &reactions, [0.0; 3])?;
+        Ok(Balance {
+            reactions,
+            equilibrium,
+            links,
+        })
     }
 }

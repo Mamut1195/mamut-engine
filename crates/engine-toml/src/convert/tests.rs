@@ -1286,6 +1286,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "pushover-angle.json",
         "pushover-law-strains.json",
         "edge-moments.json",
+        "staged-ties.json",
         "modal-single-dof.json",
         "response-spectrum.json",
         "sfc010-soil.json",

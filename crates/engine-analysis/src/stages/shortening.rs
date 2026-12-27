@@ -63,7 +63,9 @@ pub fn shortening(
             let index = map.global_index(node, up)?.0 as usize;
             let holds = |s: &super::StageState| {
                 let mut parts = s.total.parts.iter().zip(outcome.job.parts);
+                let mut links = s.links.iter().zip(&outcome.constant.links);
                 parts.any(|(state, part)| state.is_some() && part.nodes.contains(&node))
+                    || links.any(|(force, link)| force.is_some() && link.joins(node))
             };
             let built = outcome.stages[..=stage].iter().position(holds);
             let built = built

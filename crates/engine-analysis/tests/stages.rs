@@ -3,7 +3,9 @@ use engine_analysis::cuts::Cuts;
 use engine_analysis::results::CaseResults;
 use engine_analysis::stages::*;
 use engine_analysis::StaticLinear;
-use engine_assembly::{DofMap, ElementContribution, ElementLoad, LinearSystem, PrescribedDof};
+use engine_assembly::{
+    DofMap, ElementContribution, ElementLoad, LinearSystem, PrescribedDof, RigidLink,
+};
 use engine_contracts::{CaseRef, Element, ElementCtx, ElementParams, MemberLoad};
 use engine_core::math;
 use engine_core::{Dim, Dof, MemberId, NodeId};
@@ -35,6 +37,7 @@ struct Frame {
     ageing: Vec<Ageing>,
     tendons: Vec<Tendon>,
     params: ElementParams,
+    links: Vec<RigidLink>,
     second_order: bool,
 }
 
@@ -134,6 +137,8 @@ impl Frame {
         let job = Job {
             model: &self.model,
             diaphragms: &[],
+            links: &self.links,
+            edges: &Default::default(),
             parts: &parts,
             ageing: &self.ageing,
             tendons: &self.tendons,

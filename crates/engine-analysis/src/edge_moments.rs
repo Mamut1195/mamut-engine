@@ -44,6 +44,9 @@ struct Element {
     twist: [Vec<(MemberId, usize, [Real; 3])>; 4],
 }
 
+/// `[Mx, My, Mxy]` at each corner of an element.
+pub(crate) type Corners = [[Real; 3]; 4];
+
 /// Panels whose moments are corrected. Empty by default.
 #[derive(Clone, Debug, Default)]
 pub struct EdgeMoments {
@@ -92,9 +95,9 @@ impl EdgeMoments {
             let found = surfaces.binary_search_by_key(&id, |s| s.id);
             found.map_err(|_| wrong("ENG-E-0012", "has no results", id))
         };
-        let mut found = Vec::with_capacity(self.elements.len());
+        let mut twists = Vec::with_capacity(self.elements.len());
         for element in &self.elements {
-            let own = find(surfaces, element.id)?;
+            find(surfaces, element.id)?;
             let mut twist = [0.0; 4];
             for (sum, parts) in twist.iter_mut().zip(&element.twist) {
                 for (id, corner, factors) in parts {
@@ -107,9 +110,23 @@ impl EdgeMoments {
                         .sum::<Real>();
                 }
             }
-            found.push((own, element.corrections(&surfaces[own], twist)));
+            twists.push(twist);
         }
-        for (own, corrections) in found {
+        self.correct_with(surfaces, &twists)
+    }
+
+    /// [`Self::correct`] with the twists at the corners of each element already known. An
+    /// element without results is left out.
+    pub(crate) fn correct_with(
+        &self,
+        surfaces: &mut [SurfaceResult],
+        twists: &[[Real; 4]],
+    ) -> EResult<()> {
+        for (element, twist) in self.elements.iter().zip(twists) {
+            let Ok(own) = surfaces.binary_search_by_key(&element.id, |s| s.id) else {
+                continue;
+            };
+            let corrections = element.corrections(&surfaces[own], *twist);
             for (point, added) in surfaces[own].points[1..].iter_mut().zip(corrections) {
                 for (value, added) in point.resultants[3..6].iter_mut().zip(added) {
                     *value += added;
@@ -118,6 +135,40 @@ impl EdgeMoments {
             }
         }
         Ok(())
+    }
+
+    /// Every element that takes part, also those that only count in the mean of others.
+    pub(crate) fn takes(&self) -> std::collections::BTreeSet<MemberId> {
+        let parts = self.elements.iter().flat_map(|e| e.twist.iter().flatten());
+        parts.map(|(id, ..)| *id).collect()
+    }
+
+    /// Twists at the corners of each element from the moments of those that exist: the mean of
+    /// the ones that meet there. Zero for an element that does not.
+    pub(crate) fn twists(&self, corners: &BTreeMap<MemberId, Corners>) -> Vec<[Real; 4]> {
+        let of = |element: &Element| {
+            if !corners.contains_key(&element.id) {
+                return [0.0; 4];
+            }
+            element.twist.each_ref().map(|parts| {
+                let (mut sum, mut there) = (0.0, 0);
+                for (id, corner, factors) in parts {
+                    let Some(moments) = corners.get(id) else {
+                        continue;
+                    };
+                    let moments = &moments[*corner];
+                    sum += factors
+                        .iter()
+                        .zip(moments)
+                        .map(|(f, m)| f * m)
+                        .sum::<Real>();
+                    there += 1;
+                }
+                // The factors already count all of them.
+                sum * parts.len() as Real / there as Real
+            })
+        };
+        self.elements.iter().map(of).collect()
     }
 }
 

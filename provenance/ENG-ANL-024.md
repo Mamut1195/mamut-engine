@@ -42,4 +42,16 @@ Todo es lineal en los resultados, de modo que se aplica a cada modo antes de com
 | Placa cuadrada empotrada, 8 × 8, centro del lado | `0,0513 q a²`; sin corregir queda más de un 10 % por debajo | 3e-2 |
 | Barras de `concrete_design.slabs` en la ménsula | `P L` | 1e-6 |
 
-Límites: los triángulos conservan sus momentos, aunque cuentan en la media de torsores. En un apoyo puntual el momento no tiene límite, con corrección o sin ella. `stagedConstruction` lo rechaza.
+Límites: los triángulos conservan sus momentos, aunque cuentan en la media de torsores. En un apoyo puntual el momento no tiene límite, con corrección o sin ella.
+
+## 4. Por etapas
+
+`stagedConstruction` admite la corrección. La parte de cada elemento, momentos y cortantes propios, es lineal y se aplica al total. La media de torsores en una esquina depende de qué elementos existen, así que no se puede sacar del total: al hormigonar un paño sin tensión, la media de su vecino bajaría a la mitad sin que hubiera pasado nada. Se acumula por incrementos, `T ← T + media(Δm)`, con los elementos presentes en cada paso. La fluencia y la retracción entran solas, porque el cambio de momentos de cada paso ya las lleva. El torsor acumulado se combina con los mismos factores que el resto del estado, y el de `change` es la diferencia de los dos.
+
+`crates/engine-api/tests/staged_ties.rs`:
+
+| Caso | Referencia | Tolerancia |
+|---|---|---|
+| Ménsula en dos vertidos, cargas en tres etapas, fluencia y retracción, primer y segundo orden | `Σ P (L − x)` en cada etapa, en la combinación y en `change` | 1e-6 |
+| Placa que se tuerce, en una etapa | `linearStatic` corregido | 1e-9 |
+| La misma en dos mitades: la segunda sin carga | Los momentos de la primera no cambian; la carga siguiente da los de la placa entera | 1e-9 |

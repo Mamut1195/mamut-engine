@@ -235,6 +235,19 @@ impl Constraints {
         Ok(expanded)
     }
 
+    /// Movements of every component when the independent ones move as in `values`; what `values`
+    /// has for the ones that follow others does not count.
+    /// ENG-E-0010 for size; ENG-E-0008 for nonfinite values.
+    pub fn dependent(&self, values: &[Real]) -> EResult<Vec<Real>> {
+        size(values.len(), self.relations.len())?;
+        let rows = self.relations.iter();
+        let found: Vec<_> = rows
+            .map(|row| row.iter().map(|&(i, a)| a * values[i.0 as usize]).sum())
+            .collect();
+        finite(&found)?;
+        Ok(found)
+    }
+
     /// Global independent DOFs, including prescribed ones, in stable order.
     pub fn independent_dofs(&self) -> &[DofIndex] {
         &self.independent

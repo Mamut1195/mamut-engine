@@ -32,12 +32,13 @@ pub(super) struct Factored {
 }
 
 /// Geometric stiffness on some displacements.
-struct Geometric<'c> {
+pub(super) struct Geometric<'c> {
     /// The part, if they are its own ones.
-    part: Option<usize>,
-    location: &'c [DofIndex],
-    kg: DMat,
-    moved: Vec<Real>,
+    pub(super) part: Option<usize>,
+    pub(super) location: &'c [DofIndex],
+    pub(super) kg: DMat,
+    /// Its forces there.
+    pub(super) force: Vec<Real>,
 }
 
 /// What the second order of a part needs.
@@ -349,19 +350,20 @@ impl Known<'_, '_> {
                 continue;
             };
             let fixed = &self.constant.fixed[p];
+            let kg = self.constant.geometric(part, p, track, &bend)?;
             found.push(Geometric {
                 part: Some(p),
                 location: &fixed.location,
-                kg: self.constant.geometric(part, p, track, &bend)?,
-                moved: bend.moved,
+                force: product(&kg, &bend.moved),
+                kg,
             });
             if let (Some(line), Some((kg, moved))) = (&fixed.line, self.constant.slanted(p, track)?)
             {
                 found.push(Geometric {
                     part: None,
                     location: &line.location,
+                    force: product(&kg, &moved),
                     kg,
-                    moved,
                 });
             }
         }
@@ -384,11 +386,12 @@ impl Known<'_, '_> {
         let mut stale = STALE;
         for _ in 0..CORRECTIONS {
             let next = self.trial(track, added, &moved, tension);
-            let kg = self.geometric(&next)?;
-            self.renew(config, &kg, stale).map_err(|e| at(when, e))?;
             let mut left = self.unbalanced(&next, &[])?;
+            let mut kg = self.geometric(&next)?;
+            kg.extend(self.arms(config, &next, &left)?);
+            self.renew(config, &kg, stale).map_err(|e| at(when, e))?;
             for found in &kg {
-                for (index, f) in found.location.iter().zip(product(&found.kg, &found.moved)) {
+                for (index, f) in found.location.iter().zip(&found.force) {
                     left[index.0 as usize] += f;
                 }
             }
@@ -574,7 +577,8 @@ impl Known<'_, '_> {
         config: &mut Config<B>,
         track: &Track,
     ) -> EResult<Option<Real>> {
-        let kg = self.geometric(track)?;
+        let mut kg = self.geometric(track)?;
+        kg.extend(self.arms(config, track, &self.unbalanced(track, &[])?)?);
         let mut stands = |share| match self.factored(config, &kg, share) {
             Ok((_, negative)) => Ok(negative == 0),
             Err(e) if e.code == "ENG-E-0006" => Ok(false),

@@ -149,4 +149,18 @@ Comprobado en `crates/engine-api/tests/rigid_links.rs`:
 
 En el espacio, `Kg` de los enlaces y de `offset_i` no coinciden si la fuerza no va según el brazo: el elemento solo cuenta la parte según el brazo, como una barra rígida, y el enlace también la que lo cruza, que acopla dos giros. En el pórtico del espacio de la prueba las reacciones de P-Delta difieren en 8e-4. En el plano las dos matrices son la misma.
 
-Límite: `stagedConstruction` los rechaza.
+**Por etapas.** Un enlace actúa desde que alguna pieza llega a su esclavo. Entonces activa las componentes del maestro que necesita, y así por la cadena y los pisos hasta que nada cambia. Un esclavo al que ninguna pieza llega nunca existe mientras existe su maestro. Los desplazamientos se suman por incrementos, así que un esclavo nuevo parte de su posición de proyecto, o de `u_m + θ_m × r` con `deformed`, y luego sigue al maestro. La fluencia y la retracción están en las piezas y no cambian las filas del enlace. Un maestro que se asienta mueve a los suyos.
+
+En segundo orden el brazo real de un esclavo nuevo es `r + a`, con `a = u_s − u_m − θ₀ × r` del momento en que nace, y su giro cuenta desde entonces. El maestro recibe además `a × λ`, y la matriz de arriba actúa sobre `θ − θ₀`. `a` no cambia después. Como en P-Delta, `λ` sale de las fuerzas de primer orden de las piezas.
+
+Comprobado en `crates/engine-api/tests/staged_ties.rs`:
+
+| Caso | Referencia | Tolerancia |
+|---|---|---|
+| Pórtico, en el espacio y en el plano, cuya viga y enlaces llegan en la segunda etapa; viento, asiento, 5000 días de fluencia y retracción, retirada de la viga, combinación y `change` | El mismo con `offset_i` y `offset_j` | 1e-7 |
+| El mismo en el plano con segundo orden y `deformed` | Lo mismo | 1e-7 |
+| Ménsula ya doblada que recibe un brazo en su sitio de proyecto, segundo orden | Momento en la base, `Σ P (x + u)`; sin `a` faltaría más de 1e-3 | 1e-4 |
+| Piso, brazo encadenado con carga y enlaces en una etapa | `linearStatic` | 1e-9 |
+| Maestro que se asienta y gira | A mano | 1e-9 |
+
+El tercer caso no llega a 1e-8 porque `λ` es de primer orden: falta un término `λ r θ²`, 4e-5 con 0,012 rad y 4e-4 con 0,034 rad.

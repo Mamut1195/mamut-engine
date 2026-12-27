@@ -1,0 +1,638 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          4
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 5,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0.2,
+          3.6
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 6,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0.2,
+          3.6
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 7,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 11,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          -2,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 12,
+        "dim": "D3",
+        "coordinates": [
+          -1,
+          -2,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 13,
+        "dim": "D3",
+        "coordinates": [
+          -2,
+          -2,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 14,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          -3,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 15,
+        "dim": "D3",
+        "coordinates": [
+          -1,
+          -3,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 16,
+        "dim": "D3",
+        "coordinates": [
+          -2,
+          -3,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          7
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          4
+        ],
+        "section": "column",
+        "law": "steel",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          5,
+          6
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          0,
+          0,
+          1
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.008
+          },
+          {
+            "name": "Iy",
+            "value": 2e-05
+          },
+          {
+            "name": "Iz",
+            "value": 7e-05
+          },
+          {
+            "name": "J",
+            "value": 1e-06
+          }
+        ]
+      },
+      {
+        "id": "column",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.01
+          },
+          {
+            "name": "Iy",
+            "value": 4e-05
+          },
+          {
+            "name": "Iz",
+            "value": 9e-05
+          },
+          {
+            "name": "J",
+            "value": 1e-06
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "steel",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000
+          },
+          {
+            "name": "G",
+            "value": 77000000000
+          },
+          {
+            "name": "rho",
+            "value": 0
+          }
+        ]
+      },
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 30000000000
+          },
+          {
+            "name": "G",
+            "value": 12500000000
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s11",
+        "node": 11,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s14",
+        "node": 14,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [],
+    "rigid_links": [
+      {
+        "master": 3,
+        "slaves": [
+          5,
+          7
+        ]
+      },
+      {
+        "master": 4,
+        "slaves": [
+          6
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx"
+        ]
+      }
+    ],
+    "stories": [
+      {
+        "id": "one",
+        "bottom": 0,
+        "top": 4
+      }
+    ],
+    "shells": [
+      {
+        "id": 21,
+        "nodes": [
+          11,
+          12,
+          15,
+          14
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      },
+      {
+        "id": 22,
+        "nodes": [
+          12,
+          13,
+          16,
+          15
+        ],
+        "thickness": 0.2,
+        "law": "concrete"
+      }
+    ],
+    "edge_moments": [
+      {
+        "shells": [
+          21,
+          22
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "gravity",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -300000
+            }
+          ]
+        },
+        {
+          "node": 4,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -300000
+            }
+          ]
+        }
+      ],
+      "member_loads": [
+        {
+          "member": 3,
+          "force_per_length": [
+            0,
+            0,
+            -5000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "surface_loads": [
+        {
+          "shell": 21,
+          "force_per_area": [
+            0,
+            0,
+            -5000
+          ]
+        },
+        {
+          "shell": 22,
+          "force_per_area": [
+            0,
+            0,
+            -5000
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 5000
+            },
+            {
+              "dof": "Uy",
+              "value": 1000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "stagedConstruction",
+      "options": {
+        "stages": [
+          {
+            "id": "columns",
+            "time": 10,
+            "age": 10,
+            "add": [
+              1,
+              2
+            ],
+            "loads": [
+              {
+                "case": "gravity"
+              }
+            ]
+          },
+          {
+            "id": "beam",
+            "time": 40,
+            "age": 5,
+            "add": [
+              3,
+              21,
+              22
+            ],
+            "loads": [
+              {
+                "case": "gravity",
+                "only_new": true
+              }
+            ]
+          },
+          {
+            "id": "use",
+            "time": 300,
+            "loads": [
+              {
+                "case": "wind"
+              }
+            ]
+          },
+          {
+            "id": "old",
+            "time": 10000
+          }
+        ],
+        "materials": [
+          {
+            "id": "c",
+            "parts": [
+              21,
+              22
+            ],
+            "creep": {
+              "terms": [
+                {
+                  "factor": 2,
+                  "age_shift": 0.1,
+                  "age_power": 0.2,
+                  "delay": 400,
+                  "power": 1,
+                  "exponent": 0.3
+                }
+              ]
+            },
+            "shrinkage": {
+              "growth": {
+                "final": -0.0003,
+                "start": 1,
+                "delay": 90,
+                "power": 1,
+                "exponent": 1
+              }
+            }
+          }
+        ],
+        "combinations": [
+          {
+            "id": "U",
+            "stage": "old",
+            "factor": 1.3,
+            "loads": [
+              {
+                "case": "wind",
+                "factor": 1.5
+              }
+            ]
+          }
+        ],
+        "steps": 4,
+        "changes": true
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

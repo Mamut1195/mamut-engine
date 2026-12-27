@@ -55,6 +55,9 @@ impl Track {
     pub(super) fn add(&mut self, other: &Track, factor: Real) -> EResult<()> {
         add(&mut self.u, &other.u, factor);
         add(&mut self.nodal, &other.nodal, factor);
+        for (mine, theirs) in self.twist.iter_mut().zip(&other.twist) {
+            add(mine, theirs, factor);
+        }
         for (mine, theirs) in self.parts.iter_mut().zip(&other.parts) {
             let Some(theirs) = theirs else { continue };
             let mine = mine.get_or_insert_with(|| PartState {

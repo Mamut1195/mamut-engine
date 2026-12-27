@@ -426,7 +426,8 @@ divides a slab. Only the bending moments at the corners change, in every case, c
 spectrum before they are combined, and `concrete_design.slabs` takes them. Triangles keep theirs, and the
 correction follows skewed quadrilaterals by their middle lines. A cantilever of four elements has the
 exact moment at its support instead of 7/8 of it. At a point support the moment has no limit and grows
-with the mesh, as without the correction. From Rust and Python, `Structure.edge_moments(shells)`.
+with the mesh, as without the correction. In `stagedConstruction` each change of the moments is corrected with
+the shells that exist then, so a new pour without load does not change those of its neighbours. From Rust and Python, `Structure.edge_moments(shells)`.
 Derivation: [ENG-ANL-024](../provenance/ENG-ANL-024.md).
 
 `cases[].pressure_loads` pushes shells with water or soil, along the local +z of each one:
@@ -664,9 +665,14 @@ reaches its face, a column under the edge of a footing, or a machine on its base
 - A component follows only one node. A master can follow another one, and a node of `diaphragms` can be a
   master, or a slave in the components that the floor leaves free, `Uz`, `Rx`, and `Ry`.
 - A component that follows another cannot have a support or an imposed movement: put them on the master.
-- They work in every method of frames and shells but `stagedConstruction`. `pDelta`, `pDeltaCombinations`, and
-  `buckling.linear` count how the force of the link turns with its arm; `nonlinearStatic`, `pushover`, and
+- They work in every method of frames and shells. `pDelta`, `pDeltaCombinations`, and
+  `buckling.linear`, and `stagedConstruction` with `second_order` count how the force of the link turns
+  with its arm; `nonlinearStatic`, `pushover`, and
   `timeHistory` do not, so keep short the vertical arms with much load there.
+- In `stagedConstruction` a link acts from the stage in which some part reaches its slave, and while one
+  does. The slave starts where the drawings have it, or with `position = "deformed"` where the rigid piece
+  takes it, and from then on follows its master. A slave that no part ever reaches, as the end of an arm
+  with a load, exists while its master does.
 - `stories` count what a link carries across a level. The strips count only their members and shells.
 - For the size of a joint at the end of one member, `offset_i` and `offset_j` need no more nodes.
 

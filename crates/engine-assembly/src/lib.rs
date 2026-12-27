@@ -77,7 +77,7 @@ pub use assemble::{ElementContribution, ElementLoad};
 pub use constraints::{Constraints, PrescribedDof};
 pub use diaphragm::{DiaphragmForces, DiaphragmNodalForce, RigidDiaphragm};
 pub use dofmap::DofMap;
-pub use link::{RigidLink, TieForces};
+pub use link::{arm_stiffness, Follows, RigidLink, TieForces};
 pub use reactions::Reaction;
 pub use system::{GeometricEval, GeometricProducer, LinearSystem};
 pub use tangent::TangentPlan;

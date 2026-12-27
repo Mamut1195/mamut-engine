@@ -3,7 +3,8 @@ use super::combine::add;
 use super::hosts::END;
 use super::parts::{product, Body, Fixed, Part};
 use super::second_order::Bend;
-use super::solve::{Outcome, PartState, StageState, Track};
+use super::solve::{Constant, Outcome, PartState, StageState, Track};
+use super::Job;
 use crate::cuts::{CutResults, Cuts};
 use crate::finite;
 use crate::results::{
@@ -56,6 +57,7 @@ impl Outcome<'_> {
             equilibrium: state.equilibrium.clone(),
             reactions: state.reactions.clone(),
             held: state.held.clone(),
+            links: state.links.clone(),
             long_term: None,
         };
         let mut earlier = None;
@@ -76,6 +78,11 @@ impl Outcome<'_> {
                     .iter()
                     .find(same)
                     .map_or(0.0, |old| old.value);
+            }
+            for (now, old) in held.links.iter_mut().zip(&before.links) {
+                if let (Some(now), Some(old)) = (now, old) {
+                    add(now, old, -1.0);
+                }
             }
         }
         let id = &self.job.stages[index].id;
@@ -149,7 +156,7 @@ impl Outcome<'_> {
             Some(moved)
         };
         cuts.along(&mut found, seen)?;
-        let (mut members, mut surfaces) = (BTreeMap::new(), BTreeMap::new());
+        let (mut members, mut surfaces) = (BTreeMap::new(), Vec::new());
         let mut pushed: Vec<Vec<MemberLoad>> = vec![vec![]; self.job.parts.len()];
         for (placed, forces) in self.constant.placed.iter().zip(&track.tendons) {
             for (segment, force) in placed.iter().zip(forces.iter().flatten()) {
@@ -158,6 +165,8 @@ impl Outcome<'_> {
                 }
             }
         }
+        let forces: Vec<_> = state.links.iter().map(|f| f.unwrap_or_default()).collect();
+        cuts.add_links(&mut found, map, &forces)?;
         for (p, state) in track.parts.iter().enumerate() {
             let Some(state) = state else { continue };
             let (part, fixed) = (&self.job.parts[p], &self.constant.fixed[p]);
@@ -172,18 +181,8 @@ impl Outcome<'_> {
                         let result = member(part, e, fixed, state, (&pushed[p], &bends), primary)?;
                         members.insert(part.id, result);
                     }
-                    Body::Surface(e) => {
-                        let mut loads = state.loads.clone();
-                        loads.extend(part.strain_load(&state.strain));
-                        let points =
-                            e.recover_loaded_surface(&part.ctx(&fixed.coords), &state.w, &loads)?;
-                        surfaces.insert(
-                            part.id,
-                            SurfaceResult {
-                                id: part.id,
-                                points,
-                            },
-                        );
+                    Body::Surface(_) => {
+                        surfaces.extend(self.constant.surface(&self.job, p, track)?)
                     }
                 }
                 let mut internal = product(&fixed.stiffness, &state.w);
@@ -216,16 +215,41 @@ impl Outcome<'_> {
             };
             read().map_err(|e| part.named(e))?;
         }
+        surfaces.sort_by_key(|s| s.id);
+        self.job.edges.correct_with(&mut surfaces, &track.twist)?;
         Ok(CaseResults {
             case: CaseRef(name.into()),
             factor: 1.0,
             nodes: nodes.into_values().collect(),
             members: members.into_values().collect(),
-            surfaces: surfaces.into_values().collect(),
+            surfaces,
             stories: found.stories,
             strips: found.strips,
             beds: found.beds,
         })
+    }
+}
+
+impl Constant {
+    /// Resultants of a wall or slab element that is there.
+    pub(super) fn surface(
+        &self,
+        job: &Job<'_>,
+        p: usize,
+        track: &Track,
+    ) -> EResult<Option<SurfaceResult>> {
+        let part = &job.parts[p];
+        let (Body::Surface(e), Some(state)) = (part.body, &track.parts[p]) else {
+            return Ok(None);
+        };
+        let mut loads = state.loads.clone();
+        loads.extend(part.strain_load(&state.strain));
+        let ctx = part.ctx(&self.fixed[p].coords);
+        let points = e.recover_loaded_surface(&ctx, &state.w, &loads);
+        Ok(Some(SurfaceResult {
+            id: part.id,
+            points: points.map_err(|e| part.named(e))?,
+        }))
     }
 }
 
