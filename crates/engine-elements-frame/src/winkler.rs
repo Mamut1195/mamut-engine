@@ -7,7 +7,8 @@ use engine_core::{ContractId, Dof, EResult, Real};
 use engine_geo::winkler;
 use engine_linalg::DMat;
 
-/// `frame2d.winkler` beam, bilateral linear foundation attached to ground, with no mass of its own.
+/// `frame2d.winkler` beam, bilateral linear foundation attached to ground, with no mass of its own,
+/// unless [`Self::only_pushing`].
 /// k in N/m² per beam length: local reaction −k·displacement (N/m).
 /// Local transverse y direction.
 /// Does not support end releases. Retains frame mass, loads, and Kg.
@@ -18,6 +19,8 @@ use engine_linalg::DMat;
 pub struct WinklerFrame2D {
     beam: EulerFrame2D,
     k: Real,
+    /// 1 or −1 if the ground only pushes, as it is along local y or against it.
+    loose: Option<Real>,
 }
 impl WinklerFrame2D {
     /// Adds a foundation to the frame without releases; ENG-E-0010 for releases or k<0,
@@ -30,21 +33,47 @@ impl WinklerFrame2D {
         if beam.shear.is_some() {
             return Err(invalid("Winkler: shear areas are not supported."));
         }
-        Ok(Self { beam, k })
+        Ok(Self {
+            beam,
+            k,
+            loose: None,
+        })
     }
-    /// Foundation matrix in local axes and frame nodal order, without EI.
+    /// The ground does not pull: the beam comes off it where it moves away. `toward` is 1 if the
+    /// ground is on the positive side of local y and −1 if not. The response is then nonlinear,
+    /// and its matrix is that of the parts in contact. ENG-E-0010 for another side.
+    pub fn only_pushing(mut self, toward: Real) -> EResult<Self> {
+        if toward.abs() != 1.0 {
+            return Err(invalid("Winkler: ground that only pushes needs a side."));
+        }
+        self.loose = Some(toward);
+        Ok(self)
+    }
+    /// Parts of the length with ground, for the displacements of its cubic.
+    fn parts(&self, l: Real, d: [Real; 4]) -> EResult<Vec<[Real; 2]>> {
+        match self.loose {
+            Some(toward) => winkler::pressed(l, d.map(|v| toward * v)),
+            None => Ok(vec![[0.0, 1.0]]),
+        }
+    }
+    /// Foundation matrix in local axes and frame nodal order, without EI, at rest: with the whole
+    /// beam on the ground.
     pub fn foundation_matrix(&self, ctx: &ElementCtx<'_>) -> EResult<DMat> {
         let g = geometry::Geometry::new(ctx)?;
         DMat::new(
             6,
             6,
-            self.local_matrix(g.length)?.into_iter().flatten().collect(),
+            self.local_matrix(g.length, &[0.0; 6])?
+                .into_iter()
+                .flatten()
+                .collect(),
         )
     }
-    fn local_matrix(&self, l: Real) -> EResult<Matrix> {
+    fn local_matrix(&self, l: Real, u: &[Real; 6]) -> EResult<Matrix> {
         let mut out = [[0.0; 6]; 6];
         for (ids, sign, k) in [([1, 2, 4, 5], 1.0, self.k)] {
-            let block = winkler::matrix(k, l)?;
+            let d = [u[ids[0]], sign * u[ids[1]], u[ids[2]], sign * u[ids[3]]];
+            let block = winkler::partial_matrix(k, l, &self.parts(l, d)?)?;
             let signs = [1.0, sign, 1.0, sign];
             for (i, &r) in ids.iter().enumerate() {
                 for (j, &s) in ids.iter().enumerate() {
@@ -77,8 +106,9 @@ impl Element for WinklerFrame2D {
         // History, geometry, and vector validation identical to the base frame.
         let mut response = self.beam.respond(ctx, u_e, committed)?;
         let g = geometry::Geometry::new(ctx)?;
-        let bed = self.local_matrix(g.length)?;
-        let force = g.global_vector(&geometry::multiply(&bed, &g.local_vector(u_e)?)?)?;
+        let u = g.local_vector(u_e)?;
+        let bed = self.local_matrix(g.length, &u)?;
+        let force = g.global_vector(&geometry::multiply(&bed, &u)?)?;
         let global = g.global_matrix(&bed)?;
         let values = response
             .tangent
@@ -143,17 +173,19 @@ impl Element for WinklerFrame2D {
         let mut out = self.beam.recover(ctx, u, committed, loads, stations)?;
         let g = geometry::Geometry::new(ctx)?;
         let u = g.local_vector(u)?;
-        let bed = geometry::multiply(&self.local_matrix(g.length)?, &u)?;
+        let bed = geometry::multiply(&self.local_matrix(g.length, &u)?, &u)?;
         for (f, b) in out.end_forces_local.iter_mut().zip(bed) {
             *f = finite(*f + b, "Winkler end")?;
         }
         for (ids, sign, k) in [([1, 2, 4, 5], 1.0, self.k)] {
             let d = [u[ids[0]], sign * u[ids[1]], u[ids[2]], sign * u[ids[3]]];
+            let parts = self.parts(g.length, d)?;
             let shear = if ids[0] == 1 { 1 } else { 2 };
             let moment = if ids[0] == 1 { 5 } else { 4 };
             for station in &mut out.stations {
                 let x = station.position * g.length;
-                let [force, torque] = winkler::integrals(k, g.length, d, station.position)?;
+                let [force, torque] =
+                    winkler::partial_integrals(k, g.length, d, &parts, station.position)?;
                 station.forces_local[shear] = finite(
                     station.forces_local[shear] - bed[ids[0]] + force,
                     "Winkler shear",

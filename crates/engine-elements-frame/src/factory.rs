@@ -19,7 +19,8 @@ impl ElementFactory for FrameFactory {
     }
 }
 
-fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame2D> {
+/// The elastic beam of these properties, as [`FrameFactory`] builds it.
+pub fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame2D> {
     if model.dim != Dim::D2 {
         return Err(invalid("Beam factory: requires D2."));
     }

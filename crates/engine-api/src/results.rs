@@ -393,6 +393,10 @@ pub struct MemberGround {
     /// The least one; negative where the ground would have to pull.
     #[serde(default)]
     pub min: Option<MemberPressure>,
+    /// With [`MemberBed::compression_only`](crate::MemberBed::compression_only), part of the
+    /// length that presses the ground.
+    #[serde(default)]
+    pub contact: Option<f64>,
     /// In the order of the bed.
     pub members: Vec<GroundAlong>,
 }

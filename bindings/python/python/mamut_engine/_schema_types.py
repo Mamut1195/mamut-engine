@@ -1000,15 +1000,20 @@ class InputMember_bedRequired(TypedDict):
 class InputMember_bed(InputMember_bedRequired, total=False):
     """Members with winkler whose ground is wanted, taken as one foundation beam: its force, its
     moment about their middle, and its load by stations, in member_ground of every case,
-    combination, and spectrum. It changes nothing in the structure."""
+    combination, and spectrum. It changes nothing in the structure, except with compression_only."""
     # Width of the contact, m, positive. With it the results have the pressure, positive where the
     # ground pushes.
     width: float
-    # Only with width: global direction from the members to the ground. By default down: [0, 0, -1]
-    # in D3 and [0, -1, 0] in D2. The pressure is that of the local axis nearest to it.
+    # Only with width or compression_only: global direction from the members to the ground. By
+    # default down: [0, 0, -1] in D3 and [0, -1, 0] in D2. The pressure is that of the local axis
+    # nearest to it.
     toward: InputVector3
     # Even places along each member, both ends included.
     stations: int
+    # The ground does not pull: the members come off it where they move away, only in
+    # nonlinearStatic. It is that of the local axis nearest to toward; the other axis still pushes
+    # and pulls.
+    compression_only: bool
 
 class InputConsolidation_loadRequired(TypedDict):
     time_s: float
@@ -8438,6 +8443,8 @@ class ResultMember_ground(ResultMember_groundRequired, total=False):
     max: ResultMember_pressure
     # Negative where the ground would have to pull.
     min: ResultMember_pressure
+    # Only with compression_only: part of the length of the members that presses the ground.
+    contact: float
 
 ResultEnvelope_member_pressure = TypedDict("ResultEnvelope_member_pressure", {
     "member": "ResultId",

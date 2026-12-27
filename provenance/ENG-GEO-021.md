@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, límites de las zapatas con fuerzas dadas. Sin PR.
 - Autor: Amp, subagente · 2026-12-27.
 - Rol: implementador.
-- Contrato implementado: extremos escritos en `footings` con varias columnas y con vigas de enlace; `piles` en `footings`; `strip_length` en las zapatas.
+- Contrato implementado: extremos escritos en `footings` con varias columnas y con vigas de enlace; `piles` en `footings`; `strip_length` en las zapatas; `compression_only` en `member_beds`.
 - Fuentes permitidas usadas: ninguna nueva. Equilibrio y la búsqueda de [ENG-GEO-015](ENG-GEO-015.md) y [ENG-GEO-019](ENG-GEO-019.md).
 - Derivaciones propias: las de este documento.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -42,3 +42,43 @@ Comprobado: el grupo es idéntico, bit a bit, al del método `piles` con esas ca
 La franja no tiene longitud, y el asiento depende de ella. `strip_length` da la de la zapata entera, con la franja en el centro. La presión neta es la de la franja, y el rectángulo cargado, el entero. Lo demás no la usa.
 
 Comprobado: una franja de 1 m de una zapata de 12 m, junto a otra aislada, da el asiento de las dos y la distorsión de la zapata entera, a 1e-12.
+
+## 4. Suelo que no tira bajo barras Winkler
+
+Con `w` el descenso hacia el suelo, la reacción por longitud es `k·max(0, w)`. Dentro de una barra, `w` es el mismo cúbico de Hermite de ENG-GEO-002:
+
+- El contacto son los tramos con `w ≥ 0`. Se parte el cúbico en sus puntos de giro, que salen de una ecuación de segundo grado, y en cada tramo monótono hay como mucho un cero, por bisección hasta el último dígito.
+- La matriz es `∫ k N Nᵀ dx` en esos tramos, con cuatro puntos de Gauss en cada uno, exactos para grado seis.
+- La reacción es cero donde acaba el contacto. Por eso la fuerza es la matriz por los desplazamientos, y la derivada no lleva término por el movimiento de ese borde: la matriz es la tangente.
+- En reposo, toda la barra apoya, y Newton empieza con la matriz bilateral. Si toda apoya, se usan las mismas funciones cerradas y el resultado es idéntico al bilateral.
+
+`member_ground` lee el suelo bilateral y le quita la fuerza y el momento de los tramos que tiran.
+
+Comprobado, en el plano y en el espacio:
+
+| Caso | Referencia | Error máximo admitido |
+| --- | --- | --- |
+| Viga larga sin peso, carga de 400 kN en el centro, barras de 0,5 m | Se despega en `x = π/(2λ)`, donde la viga libre de Hetényi de longitud `π/λ` tiene flecha nula en sus extremos; flecha `Pλ/(2k)·(cosh π + 1)/senh π` y momento `P/(4λ)` por el mismo factor | 1e-3 en contacto y momento, 1e-4 en flecha y presión |
+| Una sola barra muy rígida con la carga fuera del núcleo central | Triángulo de longitud `3(L/2 − e)` y máximo `2P/(3(L/2 − e))` | 1e-6 en contacto, 1 Pa en presión |
+| Todo en contacto | El suelo bilateral | Idéntico |
+
+Medido en la viga larga, en 12 m, con Newton en seis vueltas:
+
+| Barras | Contacto | Presión máxima | Momento |
+| --- | --- | --- | --- |
+| 1 m | −2,8e-5 | −8,3e-5 | −2,6e-5 |
+| 0,5 m | −1,7e-6 | −5,2e-6 | −1,7e-6 |
+| 0,25 m | −1,0e-7 | −3,3e-7 | −1,1e-7 |
+
+Límites: solo `nonlinearStatic`, un caso de cargas por documento. No hay hueco inicial ni segundo parámetro. El suelo del otro eje local sigue siendo bilateral aunque la viga se despegue.
+
+## 5. Límites que siguen, y por qué
+
+- `strip` sin momento ni asiento a lo largo del muro por el par `t·H`: un muro que flecta en su plano no trabaja como franja. La zapata entera, sin `strip`, ya lo calcula.
+- `strip` sin punzonamiento, resortes ni arrancamiento: un muro no punzona su zapata, y los otros dos dependen de la longitud y de la forma enteras.
+- `strip` con una viga de enlace: la viga une puntos, y su separación a lo largo del muro es un dato que la franja no tiene.
+- Un caso con oscilación en `settlement.service`: los extremos no son un estado, y repartirlos entre zapatas inventaría una correlación. El asiento con un estado sísmico se pide con ese estado escrito.
+- Bajo la columna, los diagramas de `cuts` y `stations` suponen la carga en su eje. Lo que se comprueba y arma son las caras, y ahí y fuera de la columna los valores son exactos.
+- `results_by_case` con un espectro da un solo plano de contacto, el de mayor presión: cada comprobación tiene su propio estado y no hay un plano común.
+- `breakdown` da el alzado en su pie y sus presiones por tramos. Los esfuerzos en otra altura salen de `concrete.stem`, que ya admite una lista de alturas.
+- `max` y `min` de `member_beds` son los de las estaciones: entre ellas el error baja con el cuadrado de su separación, y `stations` llega a 101.

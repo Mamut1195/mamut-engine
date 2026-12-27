@@ -3777,6 +3777,7 @@ pub(super) const MEMBER_BED: &[Field] = &[
     may("width", Number),
     may("toward", Numbers),
     may("stations", Integer),
+    may("compression_only", Flag),
 ];
 
 pub(super) const SHELL_MATERIAL: &[Field] = &[

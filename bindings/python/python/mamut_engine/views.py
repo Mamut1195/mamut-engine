@@ -463,6 +463,11 @@ class MemberGround(_View[ResultMember_ground]):
         return self._pressure(self.data.get("min"))
 
     @property
+    def contact(self) -> float | None:
+        """Parte de la longitud que aprieta el suelo; None sin compression_only."""
+        return self.data.get("contact")
+
+    @property
     def members(self) -> dict[int, tuple[GroundStation, ...]]:
         """Las secciones de cada barra."""
         found = {}

@@ -571,12 +571,14 @@ class Structure:
         self._shell_beds.append(bed)
 
     def member_bed(self, id: str, members: Iterable[int], *, width: Value | None = None,
-                   toward: Vector | None = None, stations: int | None = None) -> None:
+                   toward: Vector | None = None, stations: int | None = None,
+                   compression_only: bool = False) -> None:
         """Pide el suelo a lo largo de barras con winkler, como una sola viga de cimentación:
         case(...).member_ground(id) da su fuerza, su momento y su carga por estaciones.
 
         width: ancho de contacto; con él sale también la presión. toward: dirección global hacia
-        el suelo; por defecto, abajo. stations: secciones iguales en cada barra, 5 por defecto."""
+        el suelo; por defecto, abajo. stations: secciones iguales en cada barra, 5 por defecto.
+        compression_only: el suelo no tira y las barras se despegan, para static_nonlinear."""
         bed: dict[str, Any] = {"id": id, "members": _ids(members)}
         if width is not None:
             bed["width"] = self._si(width, "length")
@@ -584,6 +586,8 @@ class Structure:
             bed["toward"] = _vector(toward)
         if stations is not None:
             bed["stations"] = index(stations)
+        if compression_only:
+            bed["compression_only"] = True
         self._member_beds.append(bed)
 
     def spring(self, id: int, nodes: Sequence[int], dof: InputDof, stiffness: Value) -> None:

@@ -662,6 +662,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
         }
     }
     let hinges = crate::hinges::Hinges::build(execution)?;
+    let loose = crate::member_beds::loose(execution)?;
     let mut members = Vec::new();
     for (index, (m, beam)) in model.members.iter().zip(&execution.elements).enumerate() {
         let kind = &beam.kind;
@@ -769,7 +770,9 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                 engine_core::math::sqrt(dx * dx + dy * dy + dz * dz)
             };
             let hinged = beam.hinges != [None, None];
+            let pushing = loose.get(&m.id.0).copied();
             let variable = crate::fibers::is(kind)
+                || pushing.is_some()
                 || (kind == "frame3d.euler_elastic" && (second_order || hinged));
             // One part of the member; only the first and the last one reach its ends.
             let make = |first: bool, last: bool| -> Result<Box<dyn Element>, EngineError> {
@@ -807,6 +810,10 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                         let bar =
                             fibers.space(&execution.laws, orientation, second_order, length)?;
                         Box::new(bar.with_hinges(hinges.of(&beam.hinges)?)?)
+                    }
+                    None if pushing.is_some() => {
+                        let view = ModelView { dim, nodes: &nodes };
+                        crate::member_beds::pushing(fields, &view, pushing)?
                     }
                     None if variable => {
                         let view = ModelView { dim, nodes: &nodes };

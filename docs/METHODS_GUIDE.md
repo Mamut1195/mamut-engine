@@ -296,9 +296,18 @@ positive where the ground pushes, with its `max` and `min` among the stations; `
 of the ground, down unless given. With the reactions and the loads, the force and the moment balance. In
 the extremes of a spectrum each value is combined between modes by itself, so they do not act together.
 In `load_envelopes` it has the peaks of the force, the moment, and the pressure. The ground also pulls:
-a negative `min` where the loads act together gives `API-W-GROUND-TENSION`.
+a negative `min` where the loads act together gives `API-W-GROUND-TENSION`. `max` and `min` are those of
+the stations: between them the load may be a little larger, so ask for more, up to 101, or divide the
+beam.
+
+With `compression_only = true` the ground does not pull, and the beam comes off it. It needs
+`nonlinearStatic`, with the loads that act together in one case, their weight too. It acts along the local
+axis nearest to `toward`; the ground of the other axis still pushes and pulls. `contact` is the part of
+the length that presses the ground. Divide the beam at least at the loads: inside a member the contact
+ends where its cubic comes off, not at a node, but one member cannot follow a beam that bends much. If
+the whole beam lifts, there is no equilibrium.
 [Example](../crates/engine-api/fixtures/input/valid/member-beds.json). Derivation:
-[ENG-GEO-020](../provenance/ENG-GEO-020.md).
+[ENG-GEO-020](../provenance/ENG-GEO-020.md) and [ENG-GEO-021](../provenance/ENG-GEO-021.md).
 
 Complete examples:
 [Winkler 2D](../crates/engine-api/fixtures/input/valid/sfc010-winkler2d.json),

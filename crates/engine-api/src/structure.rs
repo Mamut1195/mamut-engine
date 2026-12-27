@@ -652,6 +652,9 @@ pub struct MemberBed {
     pub toward: Option<[f64; 3]>,
     /// Even places along each member, both ends included; by default 5.
     pub stations: Option<usize>,
+    /// The ground does not pull, and the members come off it. Only for
+    /// [`Structure::static_nonlinear`].
+    pub compression_only: bool,
 }
 
 /// Options of the member just added. The defaults are none of them.
@@ -1428,6 +1431,9 @@ impl Structure {
         }
         if let Some(stations) = bed.stations {
             value["stations"] = json!(stations);
+        }
+        if bed.compression_only {
+            value["compression_only"] = json!(true);
         }
         self.member_beds.push(value);
         self

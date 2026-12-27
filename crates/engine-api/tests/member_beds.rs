@@ -4,6 +4,7 @@ use engine_api::*;
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
 use serde_json::json;
+use std::f64::consts::PI;
 
 const KY: f64 = 6e6;
 const KZ: f64 = 30e6;
@@ -224,6 +225,139 @@ fn the_ground_of_a_new_member_starts_with_it() {
     near(force("two", "B") + force("two", "new"), 1150e3, 1.0);
     let new = results.case("two").unwrap().member_ground("new").unwrap();
     assert!(new.max.is_none() && new.members[0].stations[0].pressure.is_none());
+}
+
+/// A long beam without weight under a load comes off the ground at `π/(2λ)` on each side, where the
+/// deflection and what it carries are zero at once: a beam of that length with free ends.
+#[test]
+fn a_long_beam_comes_off_where_theory_says() {
+    use engine_core::math;
+    let (load, inertia, modulus) = (400e3, 0.0125, 30e9);
+    let lambda = math::sqrt(math::sqrt(KZ / (4.0 * modulus * inertia)));
+    let (half, parts) = (6.0, 12u32);
+    let step = 2.0 * half / f64::from(2 * parts);
+    let shape = (math::cosh(PI) + 1.0) / math::sinh(PI);
+    for flat in [false, true] {
+        let mut s = if flat {
+            Structure::plane()
+        } else {
+            Structure::space()
+        };
+        let mut members = vec![];
+        if flat {
+            s.material("c", &[("E", modulus)]);
+            s.section("s", &[("A", 0.6), ("I", inertia)]);
+        } else {
+            s.material("c", &[("E", modulus), ("G", 12.5e9)]);
+            s.section(
+                "s",
+                &[("A", 0.6), ("Iy", inertia), ("Iz", 0.072), ("J", 0.03)],
+            );
+        }
+        for i in 0..=2 * parts {
+            s.node(i + 1, [step * f64::from(i), 0.0, 0.0]);
+            if i > 0 {
+                let ground: &[f64] = if flat { &[KZ] } else { &[KY, KZ] };
+                s.member(i, [i, i + 1], "s", "c").winkler(ground);
+                members.push(i);
+            }
+        }
+        let middle = parts + 1;
+        if flat {
+            s.support(1, &[Dof::Ux]);
+            s.node_load("P", middle, [0.0, -load, 0.0, 0.0, 0.0, 0.0]);
+        } else {
+            s.support(1, &[Dof::Ux, Dof::Uy, Dof::Rx, Dof::Rz]);
+            s.node_load("P", middle, [0.0, 0.0, -load, 0.0, 0.0, 0.0]);
+        }
+        let bed = MemberBed {
+            members,
+            width: Some(WIDTH),
+            compression_only: true,
+            ..MemberBed::default()
+        };
+        s.member_bed("B", &bed);
+        s.allow_experimental();
+        let results = s.static_nonlinear("P", &[0.5, 1.0], load).unwrap();
+        let case = results.case("P").unwrap();
+        let ground = case.member_ground("B").unwrap();
+        let up = if flat { 1 } else { 2 };
+        near(ground.force[up], load, 1.0);
+        near(ground.moment[0], 0.0, 1.0);
+        near(ground.moment[3 - up], 0.0, 1.0);
+        let contact = PI / (2.0 * lambda) / half;
+        near(ground.contact.unwrap(), contact, 1e-3 * contact);
+        let settled = load * lambda / (2.0 * KZ) * shape;
+        let node = case.node(middle).unwrap().displacements;
+        near(-node[up], settled, 1e-4 * settled);
+        near(
+            ground.max.unwrap().pressure,
+            KZ * settled / WIDTH,
+            1e-4 * KZ * settled / WIDTH,
+        );
+        assert_eq!(ground.min.unwrap().pressure, 0.0);
+        let bent = load / (4.0 * lambda) * shape;
+        let stations = &case.member(parts).unwrap().stations;
+        let row = if flat { 5 } else { 4 };
+        near(
+            stations.last().unwrap().forces[row].abs(),
+            bent,
+            1e-3 * bent,
+        );
+        // Beyond the contact nothing bends it.
+        near(case.member(2).unwrap().stations[0].forces[row], 0.0, 1.0);
+    }
+}
+
+/// One stiff member whose load is out of the middle third: the triangle of a rigid footing.
+#[test]
+fn a_stiff_beam_presses_with_a_triangle() {
+    let (length, off, load) = (4.0, 1.2, 300e3);
+    let mut s = Structure::plane();
+    s.material("c", &[("E", 1e13)]);
+    s.section("s", &[("A", 1.0), ("I", 1.0)]);
+    s.node(1, [0.0, 0.0, 0.0]).node(2, [length, 0.0, 0.0]);
+    s.support(1, &[Dof::Ux]);
+    s.member(1, [1, 2], "s", "c").winkler(&[KZ]);
+    let forces = |s: &mut Structure, case: &str, moment: f64| {
+        s.node_load(case, 1, [0.0, -load / 2.0, 0.0, 0.0, 0.0, 0.0]);
+        s.node_load(case, 2, [0.0, -load / 2.0, 0.0, 0.0, 0.0, -moment]);
+    };
+    forces(&mut s, "P", load * off);
+    forces(&mut s, "still", load * 0.5);
+    let mut bed = MemberBed {
+        members: vec![1],
+        width: Some(1.0),
+        ..MemberBed::default()
+    };
+    s.allow_experimental();
+    let mut both = s.clone();
+    both.member_bed("B", &bed);
+    bed.compression_only = true;
+    s.member_bed("B", &bed);
+    let results = s.static_nonlinear("P", &[1.0], load).unwrap();
+    let ground = results.case("P").unwrap().member_ground("B").unwrap();
+    let touching = 3.0 * (length / 2.0 - off);
+    near(ground.contact.unwrap(), touching / length, 1e-5);
+    let most = ground.max.unwrap();
+    near(most.pressure, 2.0 * load / touching, 5.0);
+    assert_eq!(most.position, 1.0);
+    near(ground.force[1], load, 1e-2);
+    near(ground.moment[2], load * off, 1e-2);
+    // With the whole beam on the ground, both are the same.
+    let results = s.static_nonlinear("still", &[1.0], load).unwrap();
+    let held = both.static_nonlinear("still", &[1.0], load).unwrap();
+    let [own, linear] =
+        [&results, &held].map(|r| r.case("still").unwrap().member_ground("B").unwrap());
+    assert_eq!(own.contact, Some(1.0));
+    assert_eq!((own.force, own.moment), (linear.force, linear.moment));
+
+    let fault = s.static_linear().unwrap_err().to_string();
+    assert!(fault.contains("nonlinearStatic"), "{fault}");
+    bed.compression_only = false;
+    s.member_bed("other", &bed);
+    let fault = s.static_nonlinear("P", &[1.0], load).unwrap_err();
+    assert!(fault.to_string().contains("give it here too"), "{fault}");
 }
 
 #[test]

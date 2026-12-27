@@ -1,8 +1,11 @@
 //! Ground along Winkler members (`model.member_beds`): input, readings, and results.
+use crate::analysis_input::Analysis;
 use crate::concrete_line::{axes, ends};
 use crate::input::{Execution, Object};
 use engine_analysis::ground::{Bed as Readings, BedResult, Line, LineMember, LineStation, Reading};
+use engine_contracts::{Element, JsonValue, ModelView};
 use engine_core::{Dim, EResult, EngineError, NodeId};
+use engine_geo::winkler;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +25,9 @@ pub(crate) struct Bed {
     /// Even places along each member, both ends included.
     #[serde(default = "five")]
     stations: usize,
+    /// The ground does not pull, and the members come off it.
+    #[serde(default)]
+    compression_only: bool,
 }
 
 fn five() -> usize {
@@ -308,6 +314,31 @@ impl Along {
 }
 
 impl Bed {
+    /// What ground that does not pull needs.
+    fn check_loose(&self, e: &Execution) -> EResult<()> {
+        if !matches!(e.analyses.first(), Some(Analysis::Nonlinear { .. })) {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "`compression_only` needs nonlinearStatic, because where the members come off depends on all the loads together; put them in one case.",
+            ));
+        }
+        for id in &self.members {
+            let index = e.model.members.iter().position(|m| m.id.0 == *id);
+            let sprung = |i: usize| {
+                let ends = e.elements[i]
+                    .springs
+                    .map(crate::extensions::EndSprings::all);
+                ends.iter().flatten().any(Option::is_some)
+            };
+            if index.is_some_and(sprung) {
+                return Err(invalid(format!(
+                    "member {id} has springs at its ends, which do not go with `compression_only`: put them between two nodes."
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn read(&self, e: &Execution, joints: &Joints<'_>) -> EResult<Readings> {
         if self.members.is_empty() {
             return Err(invalid("list its `members`.".into()));
@@ -322,10 +353,14 @@ impl Bed {
         if self.width.is_some_and(|w| !(w.is_finite() && w > 0.0)) {
             return Err(invalid("`width` must be positive, in m.".into()));
         }
-        if self.toward.is_some() && self.width.is_none() {
+        if self.toward.is_some() && self.width.is_none() && !self.compression_only {
             return Err(invalid(
-                "`toward` is for the pressure, which needs `width`.".into(),
+                "`toward` is for the pressure, which needs `width`, or for `compression_only`."
+                    .into(),
             ));
+        }
+        if self.compression_only {
+            self.check_loose(e)?;
         }
         if !(2..=MAX_STATIONS).contains(&self.stations) {
             return Err(invalid(format!(
@@ -353,6 +388,139 @@ impl Bed {
                 members: members.collect::<EResult<_>>()?,
             }),
         })
+    }
+}
+
+/// Whether some ground does not pull.
+pub(crate) fn lifts(e: &Execution) -> bool {
+    e.member_beds.iter().any(|b| b.0.compression_only)
+}
+
+/// Members whose ground does not pull: the local axis where it acts, 1 for y and 2 for z, and 1
+/// or −1 as it is along that axis or against it.
+pub(crate) fn loose(e: &Execution) -> EResult<BTreeMap<u32, (usize, f64)>> {
+    let mut found = BTreeMap::new();
+    for Object(bed) in e.member_beds.iter().filter(|b| b.0.compression_only) {
+        for id in &bed.members {
+            let (axis, push) = Along::new(e, *id, &|_| vec![])?.facing(bed.toward)?;
+            let own = (axis + 1, 0.0 - push);
+            if found.insert(*id, own).is_some_and(|other| other != own) {
+                return Err(invalid(format!(
+                    "member {id} is in two `member_beds` with `compression_only` that push it in different directions."
+                )));
+            }
+        }
+    }
+    for Object(bed) in e.member_beds.iter().filter(|b| !b.0.compression_only) {
+        if let Some(id) = bed.members.iter().find(|id| found.contains_key(id)) {
+            return Err(invalid(format!(
+                "member_beds {}: another bed gives `compression_only` to member {id}; give it here too.",
+                bed.id
+            )));
+        }
+    }
+    Ok(found)
+}
+
+/// Winkler beam whose ground does not pull, with the properties of its factory.
+pub(crate) fn pushing(
+    mut fields: BTreeMap<String, JsonValue>,
+    view: &ModelView<'_>,
+    side: Option<(usize, f64)>,
+) -> EResult<Box<dyn Element>> {
+    let Some((axis, toward)) = side else {
+        return Err(EngineError::new("ENG-E-0012", "Winkler: there is no side."));
+    };
+    let mut stiffness = |name: &str| match fields.remove(name) {
+        Some(JsonValue::Number(value)) => Ok(value),
+        _ => Err(invalid(format!("Winkler: `{name}` is missing."))),
+    };
+    if view.dim == Dim::D2 {
+        let k = stiffness("k")?;
+        let beam = engine_elements_frame::build_frame(&JsonValue::Object(fields), view)?;
+        let beam = engine_elements_frame::WinklerFrame2D::new(beam, k)?;
+        return Ok(Box::new(beam.only_pushing(toward)?));
+    }
+    let [ky, kz] = [stiffness("ky")?, stiffness("kz")?];
+    let beam = engine_elements_frame3d::build_frame(&JsonValue::Object(fields), view)?;
+    let beam = engine_elements_frame3d::WinklerFrame3D::new(beam, ky, kz)?;
+    Ok(Box::new(beam.only_pushing(axis, toward)?))
+}
+
+/// Takes from the results of the beds the pull that their ground does not give, and returns the
+/// part of the length of each of those beds that presses it.
+pub(crate) fn press(
+    e: &Execution,
+    beds: &mut [BedResult],
+    displacement: impl Fn(NodeId) -> [f64; 6],
+) -> EResult<Vec<(String, f64)>> {
+    let mut contacts = Vec::new();
+    for Object(bed) in e.member_beds.iter().filter(|b| b.0.compression_only) {
+        let found = beds.iter_mut().find(|b| b.id == bed.id && b.line.is_some());
+        let Some(BedResult {
+            force,
+            line: Some(line),
+            ..
+        }) = found
+        else {
+            return Err(EngineError::new("ENG-E-0012", "A bed has no results."));
+        };
+        let (mut touching, mut whole) = (0.0, 0.0);
+        for id in &bed.members {
+            let member = Along::new(e, *id, &|_| vec![])?;
+            let (which, push) = member.facing(bed.toward)?;
+            let way = &member.ways[which];
+            for part in &member.parts {
+                let (l, start) = (part.length, part.ends[0].at);
+                let moves = part.ends.map(|end| {
+                    let [ux, uy, uz, rx, ry, rz] = displacement(end.node);
+                    let (moved, turned) = ([ux, uy, uz], [rx, ry, rz]);
+                    let swing = cross(end.arm, way.axis);
+                    [
+                        dot(way.axis, moved) + dot(swing, turned),
+                        dot(way.turn, turned),
+                    ]
+                });
+                let v = [moves[0][0], moves[0][1], moves[1][0], moves[1][1]];
+                // It pulls where the member goes away from the ground.
+                let pulled = winkler::pressed(l, v.map(|v| push * v))?;
+                let pressed = winkler::pressed(l, v.map(|v| 0.0 - push * v))?;
+                let length = |parts: &[[f64; 2]]| parts.iter().map(|p| p[1] - p[0]).sum::<f64>();
+                touching += l * length(&pressed);
+                whole += l;
+                if length(&pressed) >= 1.0 {
+                    continue;
+                }
+                let [sum, last] = winkler::partial_integrals(way.stiffness, l, v, &pulled, 1.0)?;
+                let first = l * sum - last;
+                let along = [0, 1, 2].map(|i| (part.ends[1].at[i] - start[i]) / l);
+                let arm = [0, 1, 2].map(|i| start[i] - line.about[i]);
+                let (still, moving) = (cross(arm, way.axis), cross(along, way.axis));
+                for i in 0..3 {
+                    force[i] += way.axis[i] * sum;
+                    line.moment[i] += still[i] * sum + moving[i] * first;
+                }
+            }
+            for station in line.stations.iter_mut().filter(|s| s.member.0 == *id) {
+                if push * station.load[which] <= 0.0 {
+                    station.load[which] = 0.0;
+                    station.pressure = station.pressure.map(|_| 0.0);
+                }
+            }
+        }
+        contacts.push((bed.id.clone(), (touching / whole).min(1.0)));
+    }
+    Ok(contacts)
+}
+
+/// Adds `contact` to the `member_ground` of a case.
+pub(crate) fn add_contacts(case: &mut Value, contacts: &[(String, f64)]) {
+    // An index would write a null in a case without beds.
+    let beds = case.get_mut("member_ground").and_then(Value::as_array_mut);
+    for bed in beds.into_iter().flatten() {
+        if let Some((_, contact)) = contacts.iter().find(|(id, _)| bed["id"] == *id) {
+            bed["contact"] = json!(contact);
+        }
     }
 }
 

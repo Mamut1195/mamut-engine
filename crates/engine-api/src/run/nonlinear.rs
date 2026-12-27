@@ -34,6 +34,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     options.shorten = !e.fibers.is_empty()
         || !e.hinges.is_empty()
         || !e.isolators.is_empty()
+        || crate::member_beds::lifts(e)
         || shells.iter().any(Built::sudden);
     let mut system = system(e, members, shells, contributions, cancel)?;
     // The ground under shells has no history to publish.
@@ -555,7 +556,17 @@ pub(super) fn snapshot(
             }
         }
     }
+    let contacts = crate::member_beds::press(e, &mut read.beds, |node| {
+        let mut values = [0.0; 6];
+        for dof in crate::areas::FORCES {
+            if let Ok(index) = map.global_index(node, dof) {
+                values[dof.index()] = displacements[index.0 as usize];
+            }
+        }
+        values
+    })?;
     crate::member_beds::add(&mut object, &read.beds);
+    crate::member_beds::add_contacts(&mut object, &contacts);
     if !e.shell_beds.is_empty() {
         object["ground"] = crate::shell_beds::mixed_results(e, read.beds, &reactions);
     }
