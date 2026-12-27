@@ -66,6 +66,7 @@ mod shells;
 mod silos;
 mod site_response;
 mod slopes;
+mod soil_tests;
 mod solids;
 mod staged;
 mod steel;
@@ -158,6 +159,7 @@ pub use results::{
     PressurePeak, PressurePeaks, RowPeaks, ShellPeaks, ShellPointPeaks, StationPeaks, StoryPeaks,
 };
 pub use results::{RecordSpectrum, SpectrumPoint};
+pub use results::{SoilTest, SoilTestAashto, SoilTestUnified, SoilTestValue};
 pub use run::{
     exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
     PreparedLinear, Status,
@@ -336,7 +338,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, compositeBeams, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, piles, footings, and solids are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, compositeBeams, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, piles, footings, and solids are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

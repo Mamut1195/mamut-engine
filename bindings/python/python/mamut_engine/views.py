@@ -11,7 +11,7 @@ from .types import (
     InputDof,
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
-    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
+    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSoil_test, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_station, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultPropped_case, ResultPropped_wall, ResultRetaining_counterforts, ResultRetaining_joint, ResultRetaining_joint_stress,
@@ -5953,6 +5953,83 @@ class RecordSpectrum(_View[ResultRecord_spectrum]):
                               value(p["acceleration"], "acceleration"),
                               value(p["pseudo_acceleration"], "acceleration"))
                 for p in self.data["points"]]
+
+
+@dataclass(frozen=True)
+class SoilTestValue:
+    """Valor de un ensayo. dimension: ratio, angle (rad), stress, unit_weight o velocity. origin:
+    measured, assumed, calculated, fitted o estimated. Si es estimado, correlation dice con cuál,
+    range, dónde tiene datos, e in_range, si este valor está ahí; None si su fuente no lo dice."""
+
+    quantity: str
+    value: float
+    dimension: str
+    origin: str
+    correlation: str | None = None
+    range: str | None = None
+    in_range: bool | None = None
+
+
+# Una velocidad cambia como su longitud: el tiempo va siempre en s.
+_SOIL_TEST_UNITS: dict[str, Quantity] = {
+    "stress": "stress", "unit_weight": "unit_weight", "velocity": "length"}
+
+
+class SoilTest(_View[ResultSoil_test]):
+    """Ensayo de soilTests con todo lo que sale de él."""
+
+    __slots__ = ()
+
+    @property
+    def test(self) -> str:
+        return self.data["test"]
+
+    @property
+    def kind(self) -> str:
+        """sample, blow_count, cone, shear_wave, oedometer o shear_strength."""
+        return self.data["kind"]
+
+    @property
+    def behaviour(self) -> str | None:
+        """Cómo se comporta el suelo según el cono; no sustituye a una muestra."""
+        return self.data.get("behaviour")
+
+    @property
+    def unified(self) -> tuple[str, str] | None:
+        """Símbolo y nombre del grupo unificado, de una muestra con tamices."""
+        found = self.data.get("unified")
+        return None if found is None else (found["symbol"], found["name"])
+
+    @property
+    def aashto(self) -> tuple[str, int] | None:
+        """Grupo de AASHTO y su índice, de una muestra con tamices."""
+        found = self.data.get("aashto")
+        return None if found is None else (found["group"], found["index"])
+
+    @property
+    def values(self) -> list[SoilTestValue]:
+        """En el orden hallado: primero los datos y lo que sale de ellos, después lo estimado."""
+        found = []
+        for v in self.data["values"]:
+            unit = _SOIL_TEST_UNITS.get(v["dimension"])
+            value = v["value"] if unit is None else self._value(v["value"], unit)
+            found.append(SoilTestValue(v["quantity"], value, v["dimension"], v["origin"],
+                                       v.get("correlation"), v.get("range"), v.get("in_range")))
+        return found
+
+    def value(self, quantity: str) -> float:
+        """Primer valor de una magnitud; medido, calculado o ajustado antes que estimado."""
+        for v in self.values:
+            if v.quantity == quantity:
+                return v.value
+        raise KeyError(quantity)
+
+    def estimate(self, correlation: str) -> SoilTestValue:
+        """Lo que dio una correlación pedida."""
+        for v in self.values:
+            if v.correlation == correlation:
+                return v
+        raise KeyError(correlation)
 
 
 class SiteColumn(_View[ResultSite_column]):

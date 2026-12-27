@@ -40,6 +40,7 @@
 //! assert!(sand.factor().unwrap() < 1.0); // it liquefied
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
+use crate::soil_tests::REFERENCE;
 use engine_core::{EResult, EngineError, Real};
 
 mod andrus_stokoe;
@@ -53,9 +54,6 @@ pub use boulanger_idriss::{boulanger_idriss_cpt, boulanger_idriss_spt};
 pub use potential::{potential_index, PotentialLayer};
 pub use reconsolidation::{reconsolidation, Density, SandLayer, Settlement, Strain};
 pub use youd::{youd_cpt, youd_spt, MagnitudeScaling, YoudFactors};
-
-/// Reference stress of all the correlations, Pa.
-const REFERENCE: Real = 100e3;
 
 /// Point of the ground and the earthquake that shakes it.
 #[derive(Clone, Copy, Debug, PartialEq)]

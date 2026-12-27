@@ -215,6 +215,9 @@ pub struct Results {
     /// Spectra of `recordSpectrum`: the damping ratios of each record, in the order given.
     #[serde(default)]
     pub record_spectra: Vec<RecordSpectrum>,
+    /// Tests of `soilTests`, by kinds and in the order given.
+    #[serde(default)]
+    pub soil_tests: Vec<SoilTest>,
     /// Single piles of `piles`, in the order given.
     #[serde(default)]
     pub piles: Vec<Pile>,
@@ -3426,6 +3429,75 @@ pub struct SpectrumPoint {
     pub pseudo_acceleration: f64,
 }
 
+/// A test of `soilTests` with all that comes from it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SoilTest {
+    /// Its id.
+    pub test: String,
+    /// `sample`, `blow_count`, `cone`, `shear_wave`, `oedometer`, or `shear_strength`.
+    pub kind: String,
+    /// What the cone says that the soil behaves as.
+    pub behaviour: Option<String>,
+    /// Group of the unified system, of a sample with sieves.
+    pub unified: Option<SoilTestUnified>,
+    /// Group of AASHTO, of a sample with sieves.
+    pub aashto: Option<SoilTestAashto>,
+    /// In the order found.
+    pub values: Vec<SoilTestValue>,
+}
+
+impl SoilTest {
+    /// The first value of a quantity: the measured, calculated, or fitted one before those of
+    /// the correlations.
+    pub fn value(&self, quantity: &str) -> Option<f64> {
+        let found = self.values.iter().find(|v| v.quantity == quantity);
+        found.map(|v| v.value)
+    }
+
+    /// What a correlation gave.
+    pub fn estimate(&self, correlation: &str) -> Option<&SoilTestValue> {
+        let same = |v: &&SoilTestValue| v.correlation.as_deref() == Some(correlation);
+        self.values.iter().find(same)
+    }
+}
+
+/// Group of the unified system.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SoilTestUnified {
+    /// Such as `SP-SM`.
+    pub symbol: String,
+    /// Such as `poorly graded sand with silt`.
+    pub name: String,
+}
+
+/// Group of AASHTO.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SoilTestAashto {
+    /// Such as `A-2-6`.
+    pub group: String,
+    /// Group index.
+    pub index: u32,
+}
+
+/// A value of a test.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SoilTestValue {
+    /// Such as `friction_angle`.
+    pub quantity: String,
+    /// In the unit of its dimension; an angle in rad.
+    pub value: f64,
+    /// `ratio`, `angle`, `stress`, `unit_weight`, or `velocity`.
+    pub dimension: String,
+    /// `measured`, `assumed`, `calculated`, `fitted`, or `estimated`.
+    pub origin: String,
+    /// The one that estimated it.
+    pub correlation: Option<String>,
+    /// Where that correlation has data.
+    pub range: Option<String>,
+    /// Whether this value is there; `None` if its source gives no limit.
+    pub in_range: Option<bool>,
+}
+
 /// A column of `siteResponse`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SiteColumn {
@@ -6542,6 +6614,15 @@ impl Results {
             ] {
                 *value = scale.length.from_si(*value);
             }
+        }
+        for v in self.soil_tests.iter_mut().flat_map(|t| &mut t.values) {
+            v.value = match v.dimension.as_str() {
+                "stress" => scale.stress.from_si(v.value),
+                // Force per volume.
+                "unit_weight" => scale.length.to_si(scale.stress.from_si(v.value)),
+                "velocity" => scale.length.from_si(v.value),
+                _ => v.value,
+            };
         }
         for pile in &mut self.piles {
             scale.pile(pile);

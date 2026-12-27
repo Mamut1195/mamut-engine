@@ -2,11 +2,9 @@
 use super::{
     fines_percentage, not_negative, positive, Assessment, Demand, Normalized, Resistance, REFERENCE,
 };
+use crate::soil_tests::{cpt, spt};
 use engine_core::math;
 use engine_core::{EResult, Real};
-
-/// Largest overburden correction of a test.
-const LARGEST_CORRECTION: Real = 1.7;
 
 /// Boulanger and Idriss (2014) with the standard penetration test, deterministic curve.
 ///
@@ -20,14 +18,8 @@ const LARGEST_CORRECTION: Real = 1.7;
 pub fn boulanger_idriss_spt(demand: &Demand, blows: Real, fines: Real) -> EResult<Assessment> {
     demand.check()?;
     not_negative(blows, "blow count")?;
-    let t = 1.0 / (fines_percentage(fines)? + 0.01);
-    let added = math::exp(1.63 + 9.7 * t - 15.7 * 15.7 * t * t);
-    let clean = |n: Real| n + added;
-    let normalized = blows
-        * correction(demand, |c| {
-            0.784 - 0.0768 * math::sqrt(clean(c * blows).min(46.0))
-        });
-    let n = clean(normalized);
+    let fines = fines_percentage(fines)?;
+    let [normalized, n] = spt::boulanger_idriss_percent(demand.effective_stress, blows, fines);
     let r = math::sqrt(n.min(37.0));
     let m = n / 31.5;
     let test = Normalized {
@@ -54,14 +46,8 @@ pub fn boulanger_idriss_spt(demand: &Demand, blows: Real, fines: Real) -> EResul
 pub fn boulanger_idriss_cpt(demand: &Demand, tip: Real, fines: Real) -> EResult<Assessment> {
     demand.check()?;
     let tip = positive(tip, "tip resistance (Pa)")? / REFERENCE;
-    let t = 1.0 / (fines_percentage(fines)? + 2.0);
-    let shape = math::exp(1.63 - 9.7 * t - 15.7 * 15.7 * t * t);
-    let clean = |q: Real| q + (11.9 + q / 14.6) * shape;
-    let normalized = tip
-        * correction(demand, |c| {
-            1.338 - 0.249 * math::powf(clean(c * tip).clamp(21.0, 254.0), 0.264)
-        });
-    let q = clean(normalized);
+    let fines = fines_percentage(fines)?;
+    let [normalized, q] = cpt::boulanger_idriss(demand.effective_stress, tip, fines);
     let m = q / 180.0;
     let r = math::powf(q.min(211.0), 0.264);
     let test = Normalized {
@@ -86,22 +72,6 @@ fn reduction(demand: &Demand) -> EResult<Real> {
         let beta = 0.106 + 0.118 * math::sin(z / 11.28 + 5.142);
         math::exp(alpha + beta * demand.magnitude).min(1.0)
     })
-}
-
-/// Overburden correction `C = (100 kPa/σ'v)^m(C)`, up to 1.7. `m` falls with `C`, so the
-/// difference between both sides changes sign once, and it is halved to rounding.
-fn correction(demand: &Demand, exponent: impl Fn(Real) -> Real) -> Real {
-    let stress = REFERENCE / demand.effective_stress;
-    let (mut low, mut high) = (0.0, LARGEST_CORRECTION);
-    for _ in 0..60 {
-        let middle = (low + high) / 2.0;
-        if math::powf(stress, exponent(middle)) > middle {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    high
 }
 
 fn overburden_factor(demand: &Demand, coefficient: Real) -> Real {

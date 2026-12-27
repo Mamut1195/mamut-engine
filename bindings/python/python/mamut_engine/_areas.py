@@ -82,6 +82,13 @@ from .types import (
     InputSlope,
     InputSlope_soil,
     InputSoil_curve,
+    InputSoil_test_blows,
+    InputSoil_test_cone,
+    InputSoil_test_ground,
+    InputSoil_test_oedometer,
+    InputSoil_test_sample,
+    InputSoil_test_strength,
+    InputSoil_test_wave,
     InputSolid_heat,
     InputSolid_mesh,
     InputSolid_seepage,
@@ -115,6 +122,7 @@ MODULES = {
     "sheetWalls": "sheet_walls",
     "siteResponse": "site_response",
     "recordSpectrum": "record_spectrum",
+    "soilTests": "soil_tests",
     "piles": "piles",
     "concreteSections": "concrete",
     "solids": "solids",
@@ -584,6 +592,50 @@ def record_spectrum(
     """
     return run_alone("recordSpectrum",
         {"records": records, "damping": damping, "periods": periods}, units, cancel)
+
+
+def soil_tests(
+        *, water_unit_weight: float | None = None,
+        grounds: list[InputSoil_test_ground] | None = None,
+        samples: list[InputSoil_test_sample] | None = None,
+        blow_counts: list[InputSoil_test_blows] | None = None,
+        cones: list[InputSoil_test_cone] | None = None,
+        shear_waves: list[InputSoil_test_wave] | None = None,
+        oedometers: list[InputSoil_test_oedometer] | None = None,
+        shear_strengths: list[InputSoil_test_strength] | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. From field and laboratory tests to the data of a calculation: weights and
+    voids, groups of soils, corrected blows and cone, and lines fitted to laboratory tests. A
+    correlation is used only where its name is asked. Without water_unit_weight it is 9810
+    N/m³.
+
+    water_unit_weight: In N/m³
+
+    grounds: Weights of a borehole, that give the vertical stresses of the tests at a depth.
+
+    samples: Sample of a laboratory.
+
+    blow_counts: Standard penetration test: blows per 0.3 m as counted, and energy_ratio, the
+    fraction of the energy that reaches the rods.
+
+    cones: One reading of the cone.
+
+    shear_waves: Shear wave velocity.
+
+    oedometers: Readings of an oedometer on each branch, rows of effective stress and void
+    ratio.
+
+    shear_strengths: Specimens at failure: normal and shear stress, direct, or minor and major
+    principal stress, triaxial.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("soilTests",
+        {"water_unit_weight": water_unit_weight, "grounds": grounds, "samples": samples,
+         "blow_counts": blow_counts, "cones": cones, "shear_waves": shear_waves,
+         "oedometers": oedometers, "shear_strengths": shear_strengths}, units, cancel)
 
 
 def piles(

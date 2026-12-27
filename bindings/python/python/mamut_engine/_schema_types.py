@@ -757,6 +757,10 @@ class RecordSpectrumAnalysis(TypedDict):
     method: Literal['recordSpectrum']
     options: InputRecord_spectrum_options
 
+class SoilTestsAnalysis(TypedDict):
+    method: Literal['soilTests']
+    options: InputSoil_tests_options
+
 class PilesAnalysis(TypedDict):
     method: Literal['piles']
     options: InputPiles
@@ -6310,6 +6314,132 @@ class InputRecord_spectrum_options(TypedDict):
     damping: list[float]
     periods: list[float]  # s
 
+class InputSoil_test_ground(TypedDict):
+    """Weights of a borehole, that give the vertical stresses of the tests at a depth."""
+    id: str
+    profile: InputLiquefaction_ground
+
+class InputSoil_test_sampleRequired(TypedDict):
+    id: str
+
+class InputSoil_test_sample(InputSoil_test_sampleRequired, total=False):
+    """Sample of a laboratory. Contents, limits, and saturation are fractions. At most three of
+    water_content, specific_gravity, void_ratio, saturation, unit_weight, and dry_unit_weight,
+    that do not repeat each other, give the rest. void_range has the least and greatest void
+    ratios, for the relative density. sieves, rows of size, m, and fraction finer, give the groups
+    of the unified system and of AASHTO, with the limits unless the soil is not plastic. organic:
+    its liquid limit falls under three quarters after drying in the oven. assumed names the fields
+    that nobody measured. mean_stress is (σ'v + 2·σ'h)/3, for hardin."""
+    water_content: float
+    specific_gravity: float
+    void_ratio: float
+    saturation: float
+    unit_weight: float  # N/m³
+    dry_unit_weight: float  # N/m³
+    void_range: list[float]
+    sieves: list[list[float]]  # [m, 1]
+    liquid_limit: float
+    plastic_limit: float
+    organic: bool
+    effective_stress: float  # Pa
+    mean_stress: float  # Pa
+    overconsolidation: float
+    correlations: list[Literal['tiwari_ajmera', 'sorensen_okkels', 'sorensen_okkels_low', 'jamiolkowski', 'hardin']]
+    assumed: list[Literal['water_content', 'specific_gravity', 'void_ratio', 'saturation', 'unit_weight', 'dry_unit_weight', 'liquid_limit', 'plastic_limit']]
+
+class InputSoil_test_blowsRequired(TypedDict):
+    id: str
+    blows: float
+    energy_ratio: float
+
+class InputSoil_test_blows(InputSoil_test_blowsRequired, total=False):
+    """Standard penetration test: blows per 0.3 m as counted, and energy_ratio, the fraction of the
+    energy that reaches the rods. Factors not given are 1; rod_length and borehole_diameter take
+    them from the table of Skempton. overburden brings N60 to 100 kPa, by boulanger_idriss with
+    fines, a fraction. The effective stress is given or comes from ground and depth. kulhawy_mayne
+    needs mean_size, that of half of the sand, age in years, and overconsolidation."""
+    rod_length: float  # m
+    borehole_diameter: float  # m
+    rod_factor: float
+    borehole_factor: float
+    sampler_factor: float
+    ground: str
+    depth: float  # m
+    effective_stress: float  # Pa
+    overburden: Literal['liao_whitman', 'boulanger_idriss']
+    fines: float
+    mean_size: float  # m
+    age: float
+    overconsolidation: float
+    correlations: list[Literal['hatanaka_uchida', 'kulhawy_mayne', 'wair', 'wair_clay', 'wair_sand']]
+
+class InputSoil_test_coneRequired(TypedDict):
+    id: str
+    tip: float  # Pa
+    sleeve: float  # Pa
+
+class InputSoil_test_cone(InputSoil_test_coneRequired, total=False):
+    """One reading of the cone. pore is the pressure behind it, with area_ratio, to correct the tip;
+    without them the tip counts as it was read. Both stresses are given or come from ground and
+    depth. robertson_friction needs constant_volume_angle, some 33° in quartz sands,
+    robertson_cabal, specific_gravity, and the correlation cone_factor, that of the site."""
+    pore: float  # Pa
+    area_ratio: float
+    ground: str
+    depth: float  # m
+    total_stress: float  # Pa
+    effective_stress: float  # Pa
+    constant_volume_angle: float  # rad
+    cone_factor: float
+    specific_gravity: float
+    correlations: list[Literal['robertson_campanella', 'kulhawy_mayne_friction', 'robertson_friction', 'mayne_friction', 'cone_factor', 'robertson_strength', 'mayne_peuchen', 'kulhawy_mayne_preconsolidation', 'robertson_yield', 'robertson_density', 'robertson_cabal', 'robertson_constrained', 'robertson_young', 'robertson_velocity', 'mayne_velocity', 'robertson_blows']]
+
+class InputSoil_test_waveRequired(TypedDict):
+    id: str
+    velocity: float  # m/s
+
+class InputSoil_test_wave(InputSoil_test_waveRequired, total=False):
+    """Shear wave velocity. With density it gives the shear modulus at small strain, density times
+    its square."""
+    density: float  # kg/m³
+    correlations: list[Literal['dickenson']]
+
+class InputSoil_test_oedometerRequired(TypedDict):
+    id: str
+    recompression: list[list[float]]  # [Pa, 1]
+    compression: list[list[float]]  # [Pa, 1]
+
+class InputSoil_test_oedometer(InputSoil_test_oedometerRequired, total=False):
+    """Readings of an oedometer on each branch, rows of effective stress and void ratio. Each branch
+    has a line against the logarithm of the stress; those of recompression and compression meet at
+    the preconsolidation. Which readings are on each branch is for the caller to say."""
+    swelling: list[list[float]]  # [Pa, 1]
+
+class InputSoil_test_strengthRequired(TypedDict):
+    id: str
+    kind: Literal['direct', 'triaxial']
+    specimens: list[list[float]]  # [Pa, Pa]
+
+class InputSoil_test_strength(InputSoil_test_strengthRequired, total=False):
+    """Specimens at failure: normal and shear stress, direct, or minor and major principal stress,
+    triaxial. Least squares give the cohesion and the friction angle, in effective stresses if
+    these are. With cohesionless the line has no cohesion."""
+    cohesionless: bool
+
+class InputSoil_tests_options(TypedDict, total=False):
+    """Experimental. From field and laboratory tests to the data of a calculation: weights and voids,
+    groups of soils, corrected blows and cone, and lines fitted to laboratory tests. A correlation
+    is used only where its name is asked. Without water_unit_weight it is 9810 N/m³. The
+    structural model, cases, and combinations must be empty."""
+    water_unit_weight: float  # N/m³
+    grounds: list[InputSoil_test_ground]
+    samples: list[InputSoil_test_sample]
+    blow_counts: list[InputSoil_test_blows]
+    cones: list[InputSoil_test_cone]
+    shear_waves: list[InputSoil_test_wave]
+    oedometers: list[InputSoil_test_oedometer]
+    shear_strengths: list[InputSoil_test_strength]
+
 class InputSite_response_optionsRequired(TypedDict):
     columns: list[InputSite_column]
     records: list[InputSite_record]
@@ -7961,9 +8091,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | RecordSpectrumAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | RecordSpectrumAnalysis | SoilTestsAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -12314,6 +12444,41 @@ class ResultRecord_spectrum(TypedDict):
     damping: float
     points: list[ResultSpectrum_point]
 
+class ResultSoil_test_valueRequired(TypedDict):
+    quantity: Literal['water_content', 'specific_gravity', 'void_ratio', 'saturation', 'unit_weight', 'dry_unit_weight', 'porosity', 'saturated_unit_weight', 'relative_density', 'liquid_limit', 'plastic_limit', 'plasticity_index', 'liquidity_index', 'gravel', 'sand', 'fines', 'uniformity', 'curvature', 'blows', 'n60', 'n1_60', 'n1_60_clean_sand', 'tip', 'sleeve', 'pore', 'total_tip', 'normalized_tip', 'friction_ratio', 'stress_exponent', 'behaviour_index', 'pore_ratio', 'shear_wave_velocity', 'shear_modulus', 'young_modulus', 'constrained_modulus', 'undrained_strength', 'friction_angle', 'cohesion', 'strength_fit', 'preconsolidation', 'compression_index', 'compression_fit', 'recompression_index', 'recompression_fit', 'swelling_index', 'swelling_fit']
+    value: float
+    dimension: Literal['ratio', 'angle', 'stress', 'unit_weight', 'velocity']
+    origin: Literal['measured', 'assumed', 'calculated', 'fitted', 'estimated']
+
+class ResultSoil_test_value(ResultSoil_test_valueRequired, total=False):
+    """Value of a test, in SI, an angle in rad. origin: measured and assumed are data, calculated
+    follows from them, fitted is a line of least squares, and estimated comes from a correlation.
+    Then range says where that one has data, and in_range whether this value is there, if its
+    source gives limits. The fits are coefficients of determination."""
+    correlation: str
+    range: str
+    in_range: bool
+
+class ResultSoil_test_unified(TypedDict):
+    symbol: str
+    name: str
+
+class ResultSoil_test_aashto(TypedDict):
+    group: str
+    index: int
+
+class ResultSoil_testRequired(TypedDict):
+    test: str
+    kind: Literal['sample', 'blow_count', 'cone', 'shear_wave', 'oedometer', 'shear_strength']
+    values: list[ResultSoil_test_value]
+
+class ResultSoil_test(ResultSoil_testRequired, total=False):
+    """Test of soilTests. behaviour is what the index of a cone says, not a sample. unified and
+    aashto are the groups of a sample with sieves."""
+    behaviour: Literal['gravelly_sand', 'sand', 'sand_mixture', 'silt_mixture', 'clay', 'organic']
+    unified: ResultSoil_test_unified
+    aashto: ResultSoil_test_aashto
+
 class ResultSite_column_largest(TypedDict):
     record: str
     surface_acceleration: float
@@ -13149,7 +13314,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -13232,6 +13397,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     anchor_lengths: list[ResultAnchor_length]
     site_response: list[ResultSite_column]
     record_spectra: list[ResultRecord_spectrum]
+    soil_tests: list[ResultSoil_test]
     piles: list[ResultPile]
     pile_groups: list[ResultPile_group]
     harmonic: ResultHarmonic_result

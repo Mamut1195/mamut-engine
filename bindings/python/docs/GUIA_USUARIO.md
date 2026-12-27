@@ -202,6 +202,7 @@ experimental y devuelve `Results`.
 | `liquefaction` | `liquefaction` | `liquefaction` |
 | `site_response` | `siteResponse` | `site_response` |
 | `record_spectrum` | `recordSpectrum` | `record_spectra` |
+| `soil_tests` | `soilTests` | `soil_tests` |
 | `tanks` | `tanks` | `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids`, `elevated_tanks` |
 | `composite_beams` | `compositeBeams` | `composite_beams` |
 | `silos` | `silos` | `silos` |
@@ -374,6 +375,21 @@ found = record_spectrum.run(
     units="kN-m", records=[{"id": "sine", "time_step": 0.01, "accelerations": shaking}],
     damping=[0.05], periods=[0, 0.5, 1])
 print([(p.period, p.pseudo_acceleration) for p in found.record_spectra[0].points])
+```
+
+**Ensayos del terreno.** Cada valor dice si es medido, supuesto, calculado, ajustado o estimado.
+
+```python
+import math
+from mamut_engine import soil_tests
+
+found = soil_tests.run(
+    units="kN-m",
+    blow_counts=[{"id": "N 7 m", "blows": 14, "energy_ratio": 0.72, "rod_length": 8,
+                  "effective_stress": 80, "overburden": "liao_whitman",
+                  "correlations": ["hatanaka_uchida"]}])
+angle = found.soil_tests[0].estimate("hatanaka_uchida")
+print(math.degrees(angle.value), angle.range, angle.in_range)
 ```
 
 **Depósitos.**

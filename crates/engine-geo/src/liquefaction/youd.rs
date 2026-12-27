@@ -3,13 +3,9 @@ use super::{
     fines_percentage, finite, invalid, not_negative, positive, Assessment, Demand, Normalized,
     Resistance, REFERENCE,
 };
+use crate::soil_tests::{cpt, spt};
 use engine_core::math;
 use engine_core::{EResult, Real};
-
-/// Largest overburden correction of a test.
-const LARGEST_CORRECTION: Real = 1.7;
-/// Soil behaviour index that parts sands from clays.
-const CLAY_INDEX: Real = 2.6;
 
 /// End, for magnitudes under 7.5, of the range of magnitude factors that the workshops recommend.
 /// From 7.5 up both are the one of Idriss.
@@ -95,8 +91,7 @@ pub fn youd_spt(
     factors.check()?;
     not_negative(blows, "blow count")?;
     let fines = fines_percentage(fines)?;
-    let correction = math::sqrt(REFERENCE / demand.effective_stress).min(LARGEST_CORRECTION);
-    let normalized = blows * correction;
+    let normalized = blows * spt::liao_whitman(demand.effective_stress);
     let (add, times) = if fines <= 5.0 {
         (0.0, 1.0)
     } else if fines < 35.0 {
@@ -145,33 +140,18 @@ pub fn youd_cpt(
             "the tip resistance must be above the total stress; give it in Pa.",
         ));
     }
-    let stress = REFERENCE / demand.effective_stress;
-    let index = |exponent: Real| {
-        let q = 3.47 - math::log10(net / REFERENCE * math::powf(stress, exponent));
-        let f = 1.22 + math::log10(100.0 * sleeve / net);
-        math::sqrt(q * q + f * f)
-    };
-    let clay = index(1.0) > CLAY_INDEX;
-    let exponent = if clay {
-        1.0
-    } else if index(0.5) > CLAY_INDEX {
-        0.7
-    } else {
-        0.5
-    };
-    let correction = math::powf(stress, exponent).min(LARGEST_CORRECTION);
+    let (exponent, index) = cpt::robertson_wride(net, sleeve, demand.effective_stress);
+    let correction = cpt::overburden(demand.effective_stress, exponent);
     let normalized = tip / REFERENCE * correction;
-    if clay {
+    // Only a clay takes the whole exponent; a silty sand over the index stays a sand.
+    if exponent == 1.0 {
         let test = factors.normalized(demand, normalized, normalized);
         return demand.assess(reduction(demand)?, test, Resistance::Clay);
     }
-    let i = index(exponent);
-    let grains = if i <= 1.64 {
-        1.0
-    } else {
-        (((-0.403 * i + 5.581) * i - 21.63) * i + 33.75) * i - 17.88
-    };
-    let q = finite(grains * normalized, "corrected tip resistance")?;
+    let q = finite(
+        cpt::clean_sand_factor(index) * normalized,
+        "corrected tip resistance",
+    )?;
     let t = q / 1000.0;
     let resistance = if q < 50.0 {
         Resistance::Ratio(0.833 * t + 0.05)

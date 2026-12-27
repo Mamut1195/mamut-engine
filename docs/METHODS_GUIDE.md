@@ -2945,6 +2945,58 @@ and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md),
 [ENG-GEO-023](../provenance/ENG-GEO-023.md) for the nails, and
 [ENG-GEO-024](../provenance/ENG-GEO-024.md) for the earth dams.
 
+### From tests of the ground to data
+
+`soilTests` takes field and laboratory tests and gives what a calculation needs, without a structure.
+Any of its lists is enough: `samples`, `blow_counts`, `cones`, `shear_waves`, `oedometers`, and
+`shear_strengths`. In TOML:
+
+```toml
+[analysis]
+method = "soilTests"
+[[analysis.samples]]
+id = "clay 4 m"
+water_content = 0.30
+specific_gravity = 2.7
+unit_weight = 18.9e3
+assumed = ["specific_gravity"]
+sieves = [[4.75e-3, 1.0], [2e-3, 0.99], [0.425e-3, 0.96], [75e-6, 0.88]]
+liquid_limit = 0.45
+plastic_limit = 0.22
+[[analysis.blow_counts]]
+id = "N 7 m"
+blows = 14.0
+energy_ratio = 0.72
+rod_length = 8.0
+effective_stress = 80e3
+overburden = "liao_whitman"
+correlations = ["hatanaka_uchida"]
+```
+
+**Results.** `soil_tests` has one entry per test, by lists and in their order. Each of its `values` has the
+`quantity`, its `value` in SI, and its `origin`: `measured`, `assumed`, `calculated` from the data, `fitted`,
+or `estimated`. An estimate also has its `correlation`, the `range` where that one has data, and
+`in_range`. Out of range the value is still there: decide before you use it.
+
+**Correlations.** Only those named in `correlations` run, so nothing is filled in silence. One that
+lacks a datum is an error that names it. Ask for several and compare them: they scatter widely, and a
+local calibration is better. `cone_factor` takes the `Nkt` of the site.
+
+**Samples.** Three of the contents and weights give the rest. `sieves`, with the limits, give the groups of
+the unified system and of AASHTO. All are fractions: 45 % is 0.45.
+
+**Penetration.** `energy_ratio` is the fraction of the energy that reaches the rods. `overburden` brings
+the blows to 100 kPa. The stresses are given, or come from `ground` and `depth` with the weights in
+`grounds`. `liquefaction` and `piles` make their own corrections with the same formulas, so give them the test
+as they ask for it: `n60` for `blows` of `liquefaction`, not `n1_60`.
+
+**Laboratory.** Say which readings are on each branch of the oedometer. The `preconsolidation` is where
+both lines meet, and is too low in a disturbed sample. A line of strength with a negative cohesion is an error:
+ask for `cohesionless`. In Python it is `mamut_engine.soil_tests.run`.
+
+Example: [soil tests](../crates/engine-api/fixtures/input/valid/soil-tests.json). Formulas, sources, and limits:
+[ENG-GEO-025](../provenance/ENG-GEO-025.md).
+
 ### 7.6.11. Piles and pile caps
 
 `piles` takes single piles and groups under a rigid cap, without a structure: the model, cases, and

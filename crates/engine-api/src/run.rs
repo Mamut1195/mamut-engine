@@ -34,6 +34,7 @@ pub(crate) mod sheet_walls;
 pub(crate) mod silos;
 pub(crate) mod site_response;
 pub(crate) mod slopes;
+pub(crate) mod soil_tests;
 pub(crate) mod solids;
 mod spectrum_combinations;
 pub(crate) mod staged;
@@ -304,6 +305,7 @@ pub fn run_parsed(
                 object.remove("anchor_lengths");
                 object.remove("site_response");
                 object.remove("record_spectra");
+                object.remove("soil_tests");
                 object.remove("piles");
                 object.remove("pile_groups");
                 object.remove("solids");
@@ -1351,6 +1353,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         crate::sheet_walls::validate,
         crate::site_response::validate,
         crate::record_spectrum::validate,
+        crate::soil_tests::validate,
     ] {
         if let Err(error) = validate(e) {
             append_extension_error(&mut diagnostics, error);

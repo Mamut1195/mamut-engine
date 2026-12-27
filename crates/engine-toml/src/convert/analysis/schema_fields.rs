@@ -4023,6 +4023,99 @@ pub(super) const RECORD_SPECTRUM_OPTIONS: &[Field] = &[
     need("periods", Numbers),
 ];
 
+const SOIL_TEST_GROUND: &[Field] = &[
+    need("id", Text),
+    need("profile", Table(LIQUEFACTION_GROUND)),
+];
+
+const SOIL_TEST_SAMPLE: &[Field] = &[
+    need("id", Text),
+    may("water_content", Number),
+    may("specific_gravity", Number),
+    may("void_ratio", Number),
+    may("saturation", Number),
+    may("unit_weight", Number),
+    may("dry_unit_weight", Number),
+    may("void_range", Numbers),
+    may("sieves", Pairs),
+    may("liquid_limit", Number),
+    may("plastic_limit", Number),
+    may("organic", Flag),
+    may("effective_stress", Number),
+    may("mean_stress", Number),
+    may("overconsolidation", Number),
+    may("correlations", Texts),
+    may("assumed", Texts),
+];
+
+const SOIL_TEST_BLOWS: &[Field] = &[
+    need("id", Text),
+    need("blows", Number),
+    need("energy_ratio", Number),
+    may("rod_length", Number),
+    may("borehole_diameter", Number),
+    may("rod_factor", Number),
+    may("borehole_factor", Number),
+    may("sampler_factor", Number),
+    may("ground", Text),
+    may("depth", Number),
+    may("effective_stress", Number),
+    may("overburden", Text),
+    may("fines", Number),
+    may("mean_size", Number),
+    may("age", Number),
+    may("overconsolidation", Number),
+    may("correlations", Texts),
+];
+
+const SOIL_TEST_CONE: &[Field] = &[
+    need("id", Text),
+    need("tip", Number),
+    need("sleeve", Number),
+    may("pore", Number),
+    may("area_ratio", Number),
+    may("ground", Text),
+    may("depth", Number),
+    may("total_stress", Number),
+    may("effective_stress", Number),
+    may("constant_volume_angle", Number),
+    may("cone_factor", Number),
+    may("specific_gravity", Number),
+    may("correlations", Texts),
+];
+
+const SOIL_TEST_WAVE: &[Field] = &[
+    need("id", Text),
+    need("velocity", Number),
+    may("density", Number),
+    may("correlations", Texts),
+];
+
+const SOIL_TEST_OEDOMETER: &[Field] = &[
+    need("id", Text),
+    need("recompression", Pairs),
+    need("compression", Pairs),
+    may("swelling", Pairs),
+];
+
+const SOIL_TEST_STRENGTH: &[Field] = &[
+    need("id", Text),
+    need("kind", Text),
+    need("specimens", Pairs),
+    may("cohesionless", Flag),
+];
+
+pub(super) const SOIL_TESTS_OPTIONS: &[Field] = &[
+    may("water_unit_weight", Number),
+    may("grounds", Tables(SOIL_TEST_GROUND)),
+    may("samples", Tables(SOIL_TEST_SAMPLE)),
+    may("blow_counts", Tables(SOIL_TEST_BLOWS)),
+    may("cones", Tables(SOIL_TEST_CONE)),
+    may("shear_waves", Tables(SOIL_TEST_WAVE)),
+    may("oedometers", Tables(SOIL_TEST_OEDOMETER)),
+    may("shear_strengths", Tables(SOIL_TEST_STRENGTH)),
+];
+
 pub(super) const SHELL_TEMPERATURE: &[Field] = &[
     need("shells", Integers),
     need("delta_t_kelvin", Number),

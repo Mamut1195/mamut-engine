@@ -51,7 +51,7 @@ pub(crate) struct Profile {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Ground {
+pub(crate) struct Ground {
     water_depth: f64,
     water_unit_weight: f64,
     layers: Vec<Object<Weight>>,
@@ -112,6 +112,11 @@ pub(crate) struct Stress {
 }
 
 impl Ground {
+    /// Total and effective vertical stresses at a depth, Pa.
+    pub fn vertical(&self, depth: f64) -> EResult<[f64; 2]> {
+        vertical(&self.build()?, depth)
+    }
+
     fn build(&self) -> EResult<StratifiedProfile> {
         let given = |value: f64| Some(Parameter::new(value, Provenance::Measured));
         let layer = |Object(l): &Object<Weight>| {
@@ -151,6 +156,18 @@ impl Ground {
     }
 }
 
+fn vertical(ground: &StratifiedProfile, depth: f64) -> EResult<[f64; 2]> {
+    let own = ground.stresses_at(depth).map_err(|_| {
+        invalid(format!(
+            "`ground` does not reach its depth, {depth} m; extend its last layer."
+        ))
+    })?;
+    Ok([
+        own.total_vertical_kpa * KILO,
+        own.effective_vertical_kpa * KILO,
+    ])
+}
+
 impl Profile {
     /// Vertical stresses at the depth of each layer, `None` in the excluded ones.
     pub fn stresses(&self) -> EResult<Vec<Option<Stress>>> {
@@ -171,15 +188,8 @@ impl Profile {
                     )))
                 }
                 ([total, effective], Some(ground)) => {
-                    let own = ground.stresses_at(depth).map_err(|_| {
-                        place(invalid(format!(
-                            "`ground` does not reach its depth, {depth} m; extend its last layer."
-                        )))
-                    })?;
-                    [
-                        total.unwrap_or(own.total_vertical_kpa * KILO),
-                        effective.unwrap_or(own.effective_vertical_kpa * KILO),
-                    ]
+                    let own = vertical(ground, depth).map_err(&place)?;
+                    [total.unwrap_or(own[0]), effective.unwrap_or(own[1])]
                 }
             };
             Ok(Some(Stress {

@@ -10,6 +10,7 @@
 //! does not depend on how often the cone was read.
 use super::super::check::{finite, invalid, non_negative, positive};
 use super::Friction;
+use crate::soil_tests::cpt::effective_tip;
 use engine_core::math;
 use engine_core::{EResult, Real};
 
@@ -100,7 +101,7 @@ impl Sounding {
         if area_ratio > 1.0 {
             return Err(invalid("the area ratio of the cone cannot exceed 1."));
         }
-        let lines = self.lines(depths, |r| r.cone - area_ratio * r.pore)?;
+        let lines = self.lines(depths, |r| effective_tip(r.cone, r.pore, area_ratio))?;
         if lines.iter().flat_map(|l| l.resistance).any(|q| q <= 0.0) {
             return Err(invalid(
                 "the effective cone stress is not positive; check the pore pressures, or use another method in this soft ground.",

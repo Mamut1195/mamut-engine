@@ -223,6 +223,23 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(found.pushover.steps[-1].displacement, 0.1)
         self.assertAlmostEqual(found.case("final").node(1).displacements[1], 0.02, places=6)
 
+    def test_soil_tests_say_what_is_measured_and_what_estimated(self):
+        from mamut_engine import soil_tests
+        found = soil_tests.run(
+            units="kN-m",
+            samples=[{"id": "S1", "water_content": 0.24, "specific_gravity": 2.7,
+                      "unit_weight": 19.2, "assumed": ["specific_gravity"]}],
+            blow_counts=[{"id": "N1", "blows": 15, "energy_ratio": 0.6, "effective_stress": 100,
+                          "overburden": "liao_whitman",
+                          "correlations": ["hatanaka_uchida"]}]).soil_tests
+        sample, blows = found
+        self.assertAlmostEqual(sample.value("dry_unit_weight"), 19.2 / 1.24)
+        self.assertEqual([v.origin for v in sample.values[:3]],
+                         ["measured", "assumed", "calculated"])
+        angle = blows.estimate("hatanaka_uchida")
+        self.assertAlmostEqual(math.degrees(angle.value), 231 ** 0.5 + 20)
+        self.assertEqual((angle.origin, angle.in_range), ("estimated", True))
+
     def test_a_rigid_link_carries_the_moment_of_its_arm(self):
         s = engine.Structure(units="kN-m")
         for id, xyz in ((1, (0, 0, 0)), (2, (0, 0, 3)), (3, (0.5, 0, 3.5))):

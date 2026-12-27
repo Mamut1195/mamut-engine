@@ -1,0 +1,286 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "options": {
+    "allow_experimental": true
+  },
+  "analyses": [
+    {
+      "method": "soilTests",
+      "options": {
+        "grounds": [
+          {
+            "id": "BH-1",
+            "profile": {
+              "water_depth": 2,
+              "water_unit_weight": 9810,
+              "layers": [
+                {
+                  "thickness": 3,
+                  "unit_weight": 17500,
+                  "saturated_unit_weight": 18500
+                },
+                {
+                  "thickness": 12,
+                  "unit_weight": 18000,
+                  "saturated_unit_weight": 19500
+                }
+              ]
+            }
+          }
+        ],
+        "samples": [
+          {
+            "id": "clay 4 m",
+            "water_content": 0.3,
+            "specific_gravity": 2.7,
+            "unit_weight": 18900,
+            "assumed": [
+              "specific_gravity"
+            ],
+            "sieves": [
+              [
+                0.00475,
+                1
+              ],
+              [
+                0.002,
+                0.99
+              ],
+              [
+                0.000425,
+                0.96
+              ],
+              [
+                7.5e-05,
+                0.88
+              ]
+            ],
+            "liquid_limit": 0.45,
+            "plastic_limit": 0.22,
+            "effective_stress": 52000,
+            "mean_stress": 36000,
+            "overconsolidation": 1.8,
+            "correlations": [
+              "tiwari_ajmera",
+              "sorensen_okkels",
+              "sorensen_okkels_low",
+              "jamiolkowski",
+              "hardin"
+            ]
+          },
+          {
+            "id": "sand 7 m",
+            "void_ratio": 0.62,
+            "specific_gravity": 2.65,
+            "saturation": 1,
+            "void_range": [
+              0.45,
+              0.85
+            ],
+            "sieves": [
+              [
+                0.019,
+                1
+              ],
+              [
+                0.00475,
+                0.94
+              ],
+              [
+                0.002,
+                0.85
+              ],
+              [
+                0.000425,
+                0.42
+              ],
+              [
+                0.00015,
+                0.12
+              ],
+              [
+                7.5e-05,
+                0.06
+              ]
+            ]
+          }
+        ],
+        "blow_counts": [
+          {
+            "id": "N 7 m",
+            "blows": 14,
+            "energy_ratio": 0.72,
+            "rod_length": 8,
+            "borehole_diameter": 0.1,
+            "ground": "BH-1",
+            "depth": 7,
+            "overburden": "liao_whitman",
+            "mean_size": 0.0005,
+            "age": 1000,
+            "overconsolidation": 1,
+            "correlations": [
+              "hatanaka_uchida",
+              "kulhawy_mayne",
+              "wair_sand"
+            ]
+          },
+          {
+            "id": "N 9 m",
+            "blows": 9,
+            "energy_ratio": 0.6,
+            "effective_stress": 95000,
+            "overburden": "boulanger_idriss",
+            "fines": 0.15
+          }
+        ],
+        "cones": [
+          {
+            "id": "qc 4 m",
+            "tip": 900000,
+            "sleeve": 22000,
+            "pore": 360000,
+            "area_ratio": 0.8,
+            "ground": "BH-1",
+            "depth": 4,
+            "cone_factor": 14,
+            "correlations": [
+              "cone_factor",
+              "robertson_strength",
+              "mayne_peuchen",
+              "kulhawy_mayne_preconsolidation",
+              "robertson_constrained",
+              "mayne_friction"
+            ]
+          },
+          {
+            "id": "qc 7 m",
+            "tip": 12000000,
+            "sleeve": 60000,
+            "ground": "BH-1",
+            "depth": 7,
+            "constant_volume_angle": 0.5759586531581288,
+            "specific_gravity": 2.65,
+            "correlations": [
+              "robertson_campanella",
+              "kulhawy_mayne_friction",
+              "robertson_friction",
+              "robertson_density",
+              "robertson_cabal",
+              "robertson_young",
+              "robertson_velocity",
+              "robertson_blows"
+            ]
+          }
+        ],
+        "shear_waves": [
+          {
+            "id": "Vs 4 m",
+            "velocity": 150,
+            "density": 1920,
+            "correlations": [
+              "dickenson"
+            ]
+          }
+        ],
+        "oedometers": [
+          {
+            "id": "clay 4 m, oedometer",
+            "recompression": [
+              [
+                12500,
+                0.861
+              ],
+              [
+                25000,
+                0.848
+              ],
+              [
+                50000,
+                0.831
+              ]
+            ],
+            "compression": [
+              [
+                200000,
+                0.752
+              ],
+              [
+                400000,
+                0.641
+              ],
+              [
+                800000,
+                0.528
+              ]
+            ],
+            "swelling": [
+              [
+                800000,
+                0.528
+              ],
+              [
+                200000,
+                0.552
+              ],
+              [
+                50000,
+                0.579
+              ]
+            ]
+          }
+        ],
+        "shear_strengths": [
+          {
+            "id": "clay 4 m, triaxial",
+            "kind": "triaxial",
+            "specimens": [
+              [
+                50000,
+                146000
+              ],
+              [
+                100000,
+                247000
+              ],
+              [
+                200000,
+                471000
+              ]
+            ]
+          },
+          {
+            "id": "sand 7 m, direct",
+            "kind": "direct",
+            "specimens": [
+              [
+                50000,
+                36000
+              ],
+              [
+                100000,
+                69000
+              ],
+              [
+                200000,
+                141000
+              ]
+            ],
+            "cohesionless": true
+          }
+        ]
+      }
+    }
+  ]
+}

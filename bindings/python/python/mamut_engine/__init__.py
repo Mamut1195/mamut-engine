@@ -287,6 +287,8 @@ from .views import (
     SiteMotion as SiteMotion,
     SiteColumn as SiteColumn,
     RecordSpectrum as RecordSpectrum,
+    SoilTest as SoilTest,
+    SoilTestValue as SoilTestValue,
     SpectrumPoint as SpectrumPoint,
     CapForce as CapForce,
     CapPunching as CapPunching,
