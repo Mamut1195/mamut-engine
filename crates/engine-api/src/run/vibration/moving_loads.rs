@@ -59,6 +59,11 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             path.read_at(MemberId(member), x);
         }
     }
+    for member in site.members {
+        for &place in member.stations.iter().flatten() {
+            path.read_at(member.id, place);
+        }
+    }
     let state = site.state_at(system, constant, &path.stations())?;
     let mut check = || check_cancel(cancel);
     let path = site.recover(|model| {

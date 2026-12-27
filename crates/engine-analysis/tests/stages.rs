@@ -121,6 +121,7 @@ impl Frame {
             params: &self.params,
             body: Body::Member(body.as_ref()),
             loads,
+            places: &[],
             ageing: *ageing,
         })
         .collect()

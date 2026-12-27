@@ -60,9 +60,13 @@ pub(super) fn solve(
             members: members
                 .iter()
                 .zip(loads)
-                .map(|(m, loads)| MemberRecovery {
-                    stations: stations.get(&m.id).map(Vec::as_slice),
-                    ..loaded_view(m, loads)
+                .map(|(m, loads)| {
+                    let view = loaded_view(m, loads);
+                    let own = stations.get(&m.id).map(Vec::as_slice);
+                    MemberRecovery {
+                        stations: own.or(view.stations),
+                        ..view
+                    }
                 })
                 .collect(),
             surfaces: crate::shells::views_with(shells, surfaces.iter().map(Vec::as_slice)),

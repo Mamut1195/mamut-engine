@@ -597,6 +597,7 @@ each response over the cases and combinations that you name:
 [[load_envelopes]]
 id = "strength"
 of = ["U1", "U2", "U3", "U4"]
+stations = 21                      # optional: the curve of each member, at 21 places
 [options]
 allow_experimental = true
 ```
@@ -610,8 +611,22 @@ allow_experimental = true
 - `from[i]` is the case or combination that gives it. On a tie, the first name of `of` governs.
 - `at[i]`, only in the `extremes` of a member or strip, is its x/L.
 
-`stations` has the sections that all the cases share. `extremes` also looks at those where the diagrams
-of only one combination turn, so it can be larger. With a spectrum, name its `combinations`: only the
+`extremes` of a member has its true peaks: it looks at every section where the diagrams of any of the
+combinations turn. `stations` is the curve along the member. Without the field of the same name in the
+input, it has the sections that all the cases share, often only the quarters of the span, and the line
+between two of them can pass up to `w s²/8` inside the diagram, with `s` the distance between them. With
+`stations = n`, from 2 to 1001, it has `n` places evenly spaced from end to end, each one with the greatest and
+the least of all the combinations there.
+
+- In `linearStatic` the results of the cases do not grow. The other methods read their own `stations` at
+  those places too, and search there the extremes in time.
+- With a spectrum the greatest moment of a loaded member is not where that of its loads is. With the
+  field, it is searched there and read again; without it, the sections are at most 1/16 of the member apart.
+- Strips keep their own cuts.
+
+From Rust, `Structure::load_envelope_curve`; from Python, `structure.load_envelope(id, of, stations=21)`.
+
+With a spectrum, name its `combinations`: only the
 axial force and both moments are known to act together, and the rest of the row is null. An envelope is
 not a state in equilibrium: design with its rows, not with its extremes joined.
 

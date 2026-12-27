@@ -386,6 +386,7 @@ pub(super) fn snapshot(
         let mut stations =
             engine_analysis::results::critical_stations(element, &ctx, &u, state, &loads)?;
         stations.extend(engine_analysis::results::DEFAULT_STATIONS);
+        stations.extend(m.stations.iter().flatten());
         stations.sort_by(f64::total_cmp);
         stations.dedup();
         let out = element.recover(&ctx, &u, state, &loads, &stations)?;

@@ -4109,6 +4109,7 @@ pub(super) const SOLIDS: &[Field] = &[
 pub(super) const LOAD_ENVELOPE: &[Field] = &[
     need("id", Text),
     need("of", Texts),
+    may("stations", Integer),
 ];
 
 const CONNECTION_CHECK_AXES: &[Field] = &[

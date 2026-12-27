@@ -2230,6 +2230,14 @@ impl Structure {
         self
     }
 
+    /// [`Self::load_envelope`] with the curves of the members at `stations` places, evenly
+    /// spaced from end to end.
+    pub fn load_envelope_curve(&mut self, id: &str, of: &[&str], stations: usize) -> &mut Self {
+        self.load_envelopes
+            .push(json!({"id": id, "of": of, "stations": stations}));
+        self
+    }
+
     /// Runs one entry of `analyses`, with the options of the `engine-input/1` schema, in SI.
     /// The other methods are shortcuts for this one.
     pub fn run(&self, analysis: Value) -> Result<Results, AnalysisFault> {

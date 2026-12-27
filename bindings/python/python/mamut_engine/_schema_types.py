@@ -5559,13 +5559,19 @@ class InputConnection_design(InputConnection_designRequired, total=False):
     # Of the checks with semi_rigid.
     iteration: InputConnection_design_iteration
 
-class InputLoad_envelope(TypedDict):
-    """Experimental. Greatest and least value of each response over some cases and combinations of
-    any analysis that gives forces, with what causes it and what acts at the same time. It covers
-    nodes, members, shells, stories, strips, and ground."""
+class InputLoad_envelopeRequired(TypedDict):
     id: str
     # On a tie, the first one governs.
     of: list[str]
+
+class InputLoad_envelope(InputLoad_envelopeRequired, total=False):
+    """Experimental. Greatest and least value of each response over some cases and combinations of
+    any analysis that gives forces, with what causes it and what acts at the same time. It covers
+    nodes, members, shells, stories, strips, and ground."""
+    # Places of members[].stations, evenly spaced from end to end, with the greatest and the least
+    # of every case there. Without it, those that all the cases share. extremes has the peaks
+    # wherever they are.
+    stations: int
 
 class InputSteel_design(TypedDict):
     """Experimental. Steel members compared with the forces of the analysis in every station of the

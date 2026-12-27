@@ -95,6 +95,18 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             cases[index] = recovered?;
         }
     }
+    if let Some(places) = crate::load_envelopes::places(execution) {
+        let mut rows = Vec::with_capacity(solutions.len());
+        for (index, solution) in solutions.iter().enumerate() {
+            let heated = super::temperature::recovery_bars(members, index)?;
+            let views = member_views(members, &heated, index, None);
+            let (map, global) = (system.dof_map(), &solution.global_displacements);
+            let read = |view| engine_analysis::results::recover_at(view, map, global, &places);
+            rows.push(views.iter().map(read).collect::<Result<Vec<_>, _>>()?);
+            cancel.check()?;
+        }
+        super::load_envelopes::curves(execution, &places, &rows, cancel, document)?;
+    }
     system.settle(&[])?;
     let mut found = Value::Array(cases.iter().map(case_json).collect());
     super::seismic::add_stiffness(&mut found, &cuts.stories, &cases, seismic);

@@ -1071,14 +1071,19 @@ class Structure:
         self._reads_si("masonry_design")
         self._masonry_design = deepcopy(cast("dict[str, Any]", design))
 
-    def load_envelope(self, id: str, of: Sequence[str]) -> None:
+    def load_envelope(self, id: str, of: Sequence[str], stations: int | None = None) -> None:
         """Envolvente de los análisis que siguen sobre algunos de sus casos y combinaciones.
 
         Da el mayor y el menor de cada respuesta de nudos, barras, muros, losas, pisos, bandas y
         suelo, qué la causa y qué actúa a la vez. Si dos empatan, manda el primero de of. Los
         resultados están en Results.load_envelopes. modal, buckling, random_vibration y footfall
-        la omiten. Requiere allow_experimental."""
-        self._load_envelopes.append({"id": id, "of": list(of)})
+        la omiten. stations dice en cuántos puntos repartidos de extremo a extremo se quiere la
+        curva de cada barra; sin él son las secciones comunes a todos. Requiere
+        allow_experimental."""
+        envelope: dict[str, Any] = {"id": id, "of": list(of)}
+        if stations is not None:
+            envelope["stations"] = index(stations)
+        self._load_envelopes.append(envelope)
 
     def foundations(self, foundations: InputFoundations) -> None:
         """Compara zapatas rígidas bajo apoyos con su suelo en los análisis que siguen.

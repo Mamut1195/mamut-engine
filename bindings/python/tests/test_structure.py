@@ -1810,6 +1810,9 @@ class ConcreteDesign(unittest.TestCase):
         peaks = envelope.member(1).extremes
         self.assertAlmostEqual(max(abs(peaks.maximum[4].value), abs(peaks.minimum[4].value)), 60)
         self.assertEqual({peaks.maximum[4].at, peaks.minimum[4].at}, {0.0})
+        beam.load_envelope("curve", ["up", "down"], stations=4)
+        curve = beam.static_linear().load_envelopes[1].member(1)
+        self.assertEqual([place for place, _ in curve.stations], [0, 1 / 3, 2 / 3, 1])
 
     def geotechnical(self, name: str) -> tuple[engine.Results, engine.Results]:
         """Los resultados de un ejemplo en N y mm, y en SI."""

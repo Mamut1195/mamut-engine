@@ -917,6 +917,37 @@ fn recover_member(
     })
 }
 
+/// Forces `[N, Vy, Vz, T, My, Mz]` of a member at some places, x/L, from the displacements of
+/// every global DOF, without the places that a case adds by itself. [`MemberRecovery::stations`]
+/// is not read.
+/// ENG-E-0010 for a place outside `[0, 1]`; propagates element errors.
+pub fn recover_at(
+    m: &MemberRecovery<'_>,
+    map: &engine_assembly::DofMap,
+    global: &[Real],
+    places: &[Real],
+) -> EResult<Vec<[Real; 6]>> {
+    if places.iter().any(|s| !(0.0..=1.0).contains(s)) {
+        return Err(error("ENG-E-0010", "Station is outside [0,1]."));
+    }
+    size(global.len(), map.len())?;
+    let mut coords = Vec::with_capacity(m.nodes.len());
+    let mut u = Vec::with_capacity(m.nodes.len() * m.element.dofs_per_node().len());
+    for &node in m.nodes {
+        coords.push(map.coordinates(node)?);
+        for &dof in m.element.dofs_per_node() {
+            u.push(global[map.global_index(node, dof)?.0 as usize]);
+        }
+    }
+    let ctx = ElementCtx {
+        dim: m.dim,
+        coords: &coords,
+        params: m.params,
+    };
+    let output = recover_output(m, &ctx, &u, m.loads, places)?;
+    Ok(output.stations.iter().map(|s| s.forces_local).collect())
+}
+
 /// Adds to every member of a combination the stations where its own diagrams turn.
 ///
 /// The extrema of a sum are not at those of its terms. `results` holds the combined

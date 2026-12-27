@@ -323,6 +323,10 @@ fn mistakes_say_where_they_are() {
         "ENG-E",
         "strength",
     );
+    for stations in [0, 1, 1002] {
+        let set = |i: &mut Value| i["load_envelopes"][0]["stations"] = json!(stations);
+        rejected(&set, "ENG-E-0010", "from 2 to 1001");
+    }
     rejected(
         &|i| i["options"] = json!({}),
         "ENG-E-0013",
@@ -333,4 +337,318 @@ fn mistakes_say_where_they_are() {
     input["load_envelopes"] = json!([{"id": "a", "of": ["D"]}]);
     let failure = PreparedLinear::prepare(&input.to_string(), &CancelToken::new()).unwrap_err();
     assert!(failure.to_string().contains("load_envelopes"), "{failure}");
+}
+
+/// Loads of the beam of [`portal`]: uniform, a force at 0.37, and one that grows from 0.2 to 0.8,
+/// all of them upwards, N and m.
+const SPAN: f64 = 8.0;
+const EVEN: f64 = -18e3;
+const FORCE: f64 = -40e3;
+const GROWS: [f64; 2] = [-5e3, 30e3];
+
+fn portal() -> Structure {
+    let mut s = Structure::plane();
+    s.allow_experimental();
+    s.material("c", &[("E", 30e9)]);
+    s.section("s", &[("A", 0.12), ("I", 1.6e-3)]);
+    s.node(1, [0.0; 3]).node(2, [0.0, 4.0, 0.0]);
+    s.node(3, [SPAN, 4.0, 0.0]).node(4, [SPAN, 0.0, 0.0]);
+    s.fixed(1).fixed(4);
+    for (id, ends) in [(1, [1, 2]), (2, [2, 3]), (3, [4, 3])] {
+        s.member(id, ends, "s", "c");
+    }
+    s.uniform_load("even", 2, [0.0, EVEN, 0.0]);
+    s.point_load("force", 2, 0.37, [0.0, FORCE, 0.0, 0.0, 0.0, 0.0]);
+    let [a, b] = GROWS.map(|q| [0.0, q, 0.0]);
+    s.trapezoidal_load("grows", 2, [0.2, 0.8], a, b);
+    s.node_load("wind", 2, [70e3, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    s
+}
+
+/// `[V, M]` that the loads of a case add at `x`, by statics.
+fn added(case: &str, x: f64) -> [f64; 2] {
+    let (from, to) = (0.2 * SPAN, 0.8 * SPAN);
+    let [a, b] = GROWS;
+    // Force of the loads before `x`, and its moment about it.
+    let [sum, moment] = match case {
+        "even" => [EVEN * x, EVEN * x * x / 2.0],
+        "force" if x > 0.37 * SPAN => [FORCE, FORCE * (x - 0.37 * SPAN)],
+        "grows" if x > from => {
+            let d = x.min(to) - from;
+            let end = a + (b - a) * d / (to - from);
+            let sum = (a + end) / 2.0 * d;
+            let inside = d * d * (2.0 * a + end) / 6.0;
+            [sum, inside + sum * (x - from - d)]
+        }
+        _ => [0.0; 2],
+    };
+    [-sum, moment]
+}
+
+/// The curves and peaks of many combinations against statics from the end of the beam, at any
+/// place.
+#[test]
+fn an_envelope_has_the_true_peaks_and_the_places_asked_for() {
+    let factors = [
+        [1.4, 0.0, 0.0, 0.0],
+        [1.2, 1.6, 0.0, 0.8],
+        [1.2, 0.3, -1.6, -0.8],
+        [0.9, 0.0, 1.0, 1.6],
+        [0.9, 1.0, -2.5, -1.6],
+    ];
+    let loads = ["even", "force", "grows", "wind"];
+    let mut s = portal();
+    let mut names = vec!["grows".to_string()];
+    let mut all = vec![[0.0, 0.0, 1.0, 0.0]];
+    for (i, factors) in factors.iter().enumerate() {
+        let terms: Vec<_> = loads.iter().copied().zip(*factors).collect();
+        s.combination(&format!("U{i}"), &terms);
+        names.push(format!("U{i}"));
+        all.push(*factors);
+    }
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let plain = s.static_linear().unwrap();
+    s.load_envelope_curve("curve", &names, 33);
+    s.load_envelope("common", &names);
+    let found = s.static_linear().unwrap();
+    // The cases do not grow with it.
+    assert_eq!(found.cases, plain.cases);
+    let start = |case: &str| {
+        let case = plain.case(case).unwrap();
+        let station = &case.members[1].stations[0];
+        [station.forces[0], station.forces[1], station.forces[5]]
+    };
+    let starts = loads.map(start);
+    // `[N, V, M]` of each name at x/L.
+    let states = |place: f64| -> Vec<[f64; 3]> {
+        let x = place * SPAN;
+        let each = all.iter().map(|factors| {
+            let mut sum = [0.0; 3];
+            for ((case, factor), [n, v, m]) in loads.iter().zip(factors).zip(starts) {
+                let [dv, dm] = added(case, x);
+                let own = [n, v + dv, m - v * x + dm];
+                for (sum, own) in sum.iter_mut().zip(own) {
+                    *sum += factor * own;
+                }
+            }
+            sum
+        });
+        each.collect()
+    };
+    let size = [1e5, 1e5, 3e5];
+    let fields = [0, 1, 5];
+    let curve = &found.load_envelopes[0].members[1];
+    let common = &found.load_envelopes[1].members[1];
+    assert_eq!(curve.stations.len(), 33);
+    assert!(common.stations.len() < 33);
+    for (k, station) in curve.stations.iter().enumerate() {
+        assert_eq!(station.position, k as f64 / 32.0);
+        let states = states(station.position);
+        for (i, field) in fields.into_iter().enumerate() {
+            let most = states.iter().map(|s| s[i]).fold(f64::MIN, f64::max);
+            let least = states.iter().map(|s| s[i]).fold(f64::MAX, f64::min);
+            let own = [&station.maximum, &station.minimum].map(|s| s.value(field).unwrap());
+            for (own, expected) in own.iter().zip([most, least]) {
+                assert!((own - expected).abs() < 1e-9 * size[i], "{own} {expected}");
+            }
+        }
+    }
+    // The peaks are not at those places. A fine walk never passes them, and almost reaches them.
+    let steps = 20_000;
+    let walk: Vec<_> = (0..=steps)
+        .map(|k| states(f64::from(k) / f64::from(steps)))
+        .collect();
+    for (i, field) in fields.into_iter().enumerate() {
+        for (side, sign) in [
+            (&curve.extremes.maximum, 1.0),
+            (&curve.extremes.minimum, -1.0),
+        ] {
+            let values = walk.iter().flatten().map(|s| sign * s[i]);
+            let most = values.fold(f64::MIN, f64::max);
+            let own = sign * side.value(field).unwrap();
+            assert!(own >= most - 1e-9 * size[i], "{field} {own} {most}");
+            // V jumps at the force and is steep: one step of the walk.
+            let near = [1e-9, 1e-4, 1e-7][i] * size[i];
+            assert!(own <= most + near, "{field} {own} {most}");
+        }
+    }
+    assert_eq!(curve.extremes, common.extremes);
+    // What a line between the sections that the cases share would lose here.
+    let seen = common.stations.iter().map(|s| s.maximum.value(5).unwrap());
+    let lost = curve.extremes.maximum.value(5).unwrap() - seen.fold(f64::MIN, f64::max);
+    assert!(lost > 200.0, "{lost}");
+}
+
+/// The earthquake moves the greatest moment of a loaded beam between sections. Its own moments
+/// are straight in each mode, so their combination squared is a parabola.
+#[test]
+fn an_envelope_finds_the_peaks_with_a_spectrum() {
+    let mut s = Structure::space();
+    s.allow_experimental();
+    s.material("c", &[("E", 30e9), ("G", 12e9)]);
+    let square = [("A", 0.16), ("Iy", 2.1e-3), ("Iz", 2.1e-3), ("J", 3.6e-3)];
+    s.section("s", &square);
+    for (id, x, z) in [(1, 0.0, 0.0), (2, 0.0, 4.0), (3, 7.0, 4.0), (4, 7.0, 0.0)] {
+        s.node(id, [x, 0.0, z]);
+    }
+    s.node(5, [0.0, 0.0, 7.0]);
+    s.fixed(1).fixed(4);
+    for (id, ends) in [(1, [1, 2]), (2, [2, 3]), (3, [4, 3]), (4, [2, 5])] {
+        s.member(id, ends, "s", "c");
+    }
+    for (node, mass) in [(2, 3e4), (3, 1e4), (5, 2e4)] {
+        s.mass(node, [mass, mass, mass, 0.0, 0.0, 0.0]);
+    }
+    s.uniform_load("dead", 2, [0.0, 0.0, -30e3]);
+    let table = json!({"pairs": [[0.0, 2.0], [9.0, 2.0]], "damping": 0.05,
+        "units": "periodSecondsAccelerationMetersPerSecondSquared",
+        "interpolation": "linear", "extrapolation": "error"});
+    let loads = json!([{"case": "dead", "factor": 1.0}]);
+    let options = json!({"mode_count": 6, "mass_kind": "lumped", "modal_combination": "cqc",
+        "directional_combination": "srss", "directional_factors": [1.0],
+        "directions": [{"direction": [1.0, 0.0, 0.0], "spectra": [table]}],
+        "combinations": [
+            {"id": "still", "static_loads": loads, "spectrum_factor": 0.0},
+            {"id": "shaken", "static_loads": loads, "spectrum_factor": 1.0}]});
+    let run = |s: &Structure| {
+        s.run(json!({"method": "responseSpectrum", "options": options}))
+            .unwrap()
+    };
+    let plain = {
+        let mut s = s.clone();
+        s.load_envelope("all", &["shaken", "still"]);
+        run(&s)
+    };
+    s.load_envelope_curve("all", &["shaken", "still"], 9);
+    let found = run(&s);
+    let at = |stations: &[engine_api::Station], x: f64| {
+        let same = |s: &&engine_api::Station| (s.position - x).abs() < 1e-12;
+        stations.iter().find(same).unwrap().forces[4]
+    };
+    let still = &found.seismic_combinations[0].maximum.members[1].stations;
+    let quake = &found.envelopes.last().unwrap().members[1].stations;
+    let parabola = |[a, m, b]: [f64; 3], x: f64| {
+        a * (1.0 - x) * (1.0 - 2.0 * x) + 4.0 * m * x * (1.0 - x) + b * x * (2.0 * x - 1.0)
+    };
+    let loads = [0.0, 0.5, 1.0].map(|x| at(still, x));
+    let squares = [0.0, 0.5, 1.0].map(|x| at(quake, x) * at(quake, x));
+    let steps = 100_000;
+    let own = &found.load_envelopes[0].members[1];
+    assert_eq!(own.stations.len(), 9);
+    for (side, before, sign) in [
+        (
+            &own.extremes.maximum,
+            &plain.load_envelopes[0].members[1].extremes.maximum,
+            1.0,
+        ),
+        (
+            &own.extremes.minimum,
+            &plain.load_envelopes[0].members[1].extremes.minimum,
+            -1.0,
+        ),
+    ] {
+        let mut most = f64::MIN;
+        for k in 0..=steps {
+            let x = f64::from(k) / f64::from(steps);
+            let quake = engine_core::math::sqrt(parabola(squares, x).max(0.0));
+            most = most.max(sign * parabola(loads, x) + quake);
+        }
+        let value = sign * side.value(4).unwrap();
+        assert!((value - most).abs() < 1e-6 * most, "{value} {most}");
+        assert!(sign * before.value(4).unwrap() <= value);
+    }
+    let inside = [&own.extremes.maximum, &own.extremes.minimum].map(|s| s.at[4]);
+    assert!(inside.iter().any(|x| *x > 0.0 && *x < 1.0), "{inside:?}");
+}
+
+/// The other analyses read their cases at those places, so the curve is theirs.
+#[test]
+fn every_analysis_reads_the_places_asked_for() {
+    let examples = [
+        (
+            "p-delta",
+            include_str!("../fixtures/input/valid/p-delta.json"),
+        ),
+        (
+            "p-delta-combinations",
+            include_str!("../fixtures/input/valid/p-delta-combinations.json"),
+        ),
+        ("spectrum", SPECTRUM),
+        (
+            "stages",
+            include_str!("../fixtures/input/valid/staged-ties.json"),
+        ),
+        (
+            "second order",
+            include_str!("../fixtures/input/valid/staged-second-order.json"),
+        ),
+        (
+            "history",
+            include_str!("../fixtures/input/valid/time-forces.json"),
+        ),
+        (
+            "motion",
+            include_str!("../fixtures/input/valid/time-history.json"),
+        ),
+        (
+            "harmonic",
+            include_str!("../fixtures/input/valid/harmonic.json"),
+        ),
+        (
+            "moving",
+            include_str!("../fixtures/input/valid/moving-loads.json"),
+        ),
+        ("raft", include_str!("../fixtures/input/valid/raft.json")),
+        (
+            "pushover",
+            include_str!("../fixtures/input/valid/pushover-building.json"),
+        ),
+        (
+            "nonlinear",
+            include_str!("../fixtures/input/valid/nonlinear-history.json"),
+        ),
+    ];
+    let mut with_members = 0;
+    for (what, text) in examples {
+        let mut input = parse(text);
+        input["options"]["allow_experimental"] = json!(true);
+        input.as_object_mut().unwrap().remove("load_envelopes");
+        let plain = solved(&input);
+        let names = |key: &str, id: &str| -> Vec<Value> {
+            let all = plain[key].as_array().into_iter().flatten();
+            all.map(|c| c[id].clone()).collect()
+        };
+        let mut all = names("combinations", "id");
+        all.extend(names("seismic_combinations", "id"));
+        // The extremes in time do not act together.
+        let act = |c: &Value| {
+            let name = c.as_str().unwrap();
+            !["maximum", "minimum"].contains(&name) && !name.ends_with("maximum")
+        };
+        all.extend(names("cases", "case").into_iter().filter(act));
+        let mut done = false;
+        for name in &all {
+            input["load_envelopes"] = json!([{"id": "e", "of": [name], "stations": 7}]);
+            let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+            let document = parse(&outcome.document);
+            if !matches!(outcome.status, Status::Ok | Status::Warning) {
+                // An extreme over the crossings of a load.
+                assert_eq!(what, "moving", "{}", document["diagnostics"]);
+                continue;
+            }
+            done = true;
+            for member in list(&document["load_envelopes"][0]["members"]) {
+                with_members += 1;
+                let places: Vec<_> = list(&member["stations"])
+                    .iter()
+                    .map(|s| s["position"].as_f64().unwrap())
+                    .collect();
+                let expected: Vec<_> = (0..7).map(|k| f64::from(k) / 6.0).collect();
+                assert_eq!(places, expected, "{what}");
+            }
+            break;
+        }
+        assert!(done, "{what}");
+    }
+    assert!(with_members > 20);
 }

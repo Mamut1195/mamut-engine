@@ -278,7 +278,7 @@ pub(super) fn unloaded_view(m: &Member) -> MemberRecovery<'_> {
         params: &m.params,
         committed: &[],
         loads: &[],
-        stations: None,
+        stations: m.stations.as_deref(),
     }
 }
 
@@ -832,25 +832,38 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         }).collect::<Result<Vec<Value>, Failure>>()?);
     }
     document["modes"] = json!(modes);
-    let states = super::static_state::solve(
-        &super::spectrum_combinations::terms(execution, o)?,
-        system,
-        (members, &BTreeMap::new()),
-        (shells, cuts),
-        execution,
-        cancel,
-    )?;
-    let mut views: Vec<_> = members.iter().map(unloaded_view).collect();
-    // The earthquake is read at the sections of the static loads.
-    if let Some(state) = states.first() {
-        views = state.at_sections(&views);
-    }
     let surfaces = crate::shells::views_with(shells, shells.iter().map(|_| &[][..]));
     let torsions = torsions(o)?;
-    let recovered = result.recover(system, &views, &surfaces, cuts, &torsions, &mut || {
-        check_cancel(cancel)
-    });
-    cancel.check()?;
+    let refined = crate::load_envelopes::places(execution).is_some();
+    let mut crests = BTreeMap::new();
+    let (states, recovered) = loop {
+        let states = super::static_state::solve(
+            &super::spectrum_combinations::terms(execution, o)?,
+            system,
+            (members, &crests),
+            (shells, cuts),
+            execution,
+            cancel,
+        )?;
+        let mut views: Vec<_> = members.iter().map(unloaded_view).collect();
+        // The earthquake is read at the sections of the static loads.
+        if let Some(state) = states.first() {
+            views = state.at_sections(&views);
+        }
+        let recovered = result.recover(system, &views, &surfaces, cuts, &torsions, &mut || {
+            check_cancel(cancel)
+        });
+        cancel.check()?;
+        let recovered = recovered?;
+        if let (Some(all), true, true) = (recovered.last(), refined, crests.is_empty()) {
+            // The earthquake moves the greatest moments of the loads: read them where they are.
+            crests = super::spectrum_combinations::crests(o, &states, all, members, cuts)?;
+            if !crests.is_empty() {
+                continue;
+            }
+        }
+        break (states, recovered);
+    };
     let directions = result.directions.iter().zip(&o.directional_factors);
     let directions = directions
         .map(|(d, factor)| {
@@ -861,7 +874,6 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             )
         })
         .chain([(Value::Null, Value::Null, result.combined.base_shear)]);
-    let recovered = recovered?;
     let mut envelopes: Vec<_> = recovered
         .iter()
         .zip(directions)

@@ -215,6 +215,8 @@ pub(crate) struct Member {
     loads: Vec<Vec<engine_contracts::MemberLoad>>,
     // Per case. None leaves recovery mechanical. The assembled element stays cold.
     temperature: Vec<Option<temperature::Change>>,
+    // Where its forces are read besides the critical places. None are those of any case.
+    stations: Option<Vec<f64>>,
 }
 
 /// Runs linearStatic, pDelta, pDeltaCombinations, modal, or responseSpectrum with explicit options.
@@ -635,6 +637,16 @@ pub(crate) fn element_kinds() -> Vec<&'static str> {
 fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Member>, Failure> {
     let model = &execution.model;
     let mut divider = divide::Divider::new(model, parts);
+    // linearStatic reads the places of its envelopes apart.
+    let linear = matches!(execution.analyses.first(), Some(Analysis::LinearStatic {}));
+    let stations = crate::load_envelopes::places(execution)
+        .filter(|_| !linear)
+        .map(|mut places| {
+            places.extend(engine_analysis::results::DEFAULT_STATIONS);
+            places.sort_by(f64::total_cmp);
+            places.dedup();
+            places
+        });
     let map = DofMap::new(&model.nodes)?;
     let second_order = execution
         .analyses
@@ -885,6 +897,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                 params,
                 loads,
                 temperature,
+                stations: stations.clone(),
             })
         };
         members.push(build().map_err(|mut e| {
@@ -908,6 +921,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
             params: ElementParams::default(),
             loads: vec![vec![]; model.cases.len()],
             temperature: vec![None; model.cases.len()],
+            stations: stations.clone(),
         });
     }
     for isolator in &execution.isolators {
@@ -925,6 +939,7 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
             params: ElementParams::default(),
             loads: vec![vec![]; model.cases.len()],
             temperature: vec![None; model.cases.len()],
+            stations: stations.clone(),
         });
     }
     Ok(members)

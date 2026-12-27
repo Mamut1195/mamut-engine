@@ -265,6 +265,7 @@ fn member(
     let mut loads = state.loads.clone();
     loads.extend(part.strain_load(&state.strain));
     let mut places = DEFAULT_STATIONS.to_vec();
+    places.extend(part.places);
     // The loads, and what the axial forces do on the displaced member.
     let recover = |loads: &[MemberLoad], stations: &[Real]| -> EResult<_> {
         let mut output = element.recover(&ctx, &state.w, &[], loads, stations)?;

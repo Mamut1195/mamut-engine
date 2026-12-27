@@ -23,8 +23,9 @@ struct Row<'d> {
     concurrent: Option<(&'d Value, [usize; 3])>,
 }
 
-/// Finds the stations of a member or strip in the results of a case.
-struct Line<'l>(&'l dyn Fn(&Value) -> &Value);
+/// Finds the stations of a member or strip in the results of a case, and says which ones the
+/// curve has; none are all those that the cases share.
+struct Line<'l>(&'l dyn Fn(&Value) -> &Value, Option<&'l [f64]>);
 
 /// Axial force and moments among the six forces of a section.
 const SECTION: [usize; 3] = [0, 4, 5];
@@ -38,6 +39,11 @@ pub(super) fn execute(
     // The axial force and both moments of a cut across a story.
     let cut = if flat { [1, 3, 5] } else { [2, 3, 4] };
     let mut found = Vec::with_capacity(e.load_envelopes.len());
+    // What [`curves`] left.
+    let mut curves = match document["load_envelopes"].take() {
+        Value::Array(curves) => curves.into_iter(),
+        _ => vec![].into_iter(),
+    };
     for Object(envelope) in &e.load_envelopes {
         cancel.check()?;
         let sources = sources(envelope, document)?;
@@ -45,9 +51,69 @@ pub(super) fn execute(
             envelope,
             sources: &sources,
         };
-        found.push(reader.read(cut)?);
+        found.push(reader.read(cut, curves.next())?);
     }
     document["load_envelopes"] = json!(found);
+    Ok(())
+}
+
+/// Curves of the envelopes that choose their places, from the forces of each case of the model
+/// at all of them: `rows[case][member][place]`. A case would take much more memory with them.
+/// It leaves them for [`execute`].
+pub(super) fn curves(
+    e: &input::Execution,
+    places: &[f64],
+    rows: &[Vec<Vec<[f64; 6]>>],
+    cancel: &CancelToken,
+    document: &mut Value,
+) -> Result<(), Failure> {
+    let case = |name: &str| e.model.cases.iter().position(|c| c.name == name);
+    let mut found = Vec::with_capacity(e.load_envelopes.len());
+    for Object(envelope) in &e.load_envelopes {
+        let Some(own) = envelope.places() else {
+            found.push(Value::Null);
+            continue;
+        };
+        let mut terms: Vec<Vec<(usize, f64)>> = Vec::with_capacity(envelope.of.len());
+        for name in &envelope.of {
+            let mut all = e.model.combinations.iter();
+            terms.push(match (case(name), all.find(|c| c.id == *name)) {
+                (Some(case), _) => vec![(case, 1.0)],
+                (None, combination) => combination
+                    .into_iter()
+                    .flat_map(|c| &c.terms)
+                    .filter_map(|t| Some((case(&t.case)?, t.factor)))
+                    .collect(),
+            });
+        }
+        let members = rows.first().map_or(0, Vec::len);
+        let mut lines = Vec::with_capacity(members);
+        for member in 0..members {
+            cancel.check()?;
+            let mut stations = Vec::with_capacity(own.len());
+            for place in &own {
+                let Some(at) = places.iter().position(|p| p == place) else {
+                    continue;
+                };
+                let mut line = RowEnvelope::new(6);
+                for (source, terms) in terms.iter().enumerate() {
+                    let mut row = [0.0; 6];
+                    for &(case, factor) in terms {
+                        for (sum, value) in row.iter_mut().zip(rows[case][member][at]) {
+                            *sum += factor * value;
+                        }
+                    }
+                    line.add(source, *place, &row)?;
+                }
+                let mut record = write(envelope, &line, false);
+                record["position"] = json!(place);
+                stations.push(record);
+            }
+            lines.push(Value::Array(stations));
+        }
+        found.push(Value::Array(lines));
+    }
+    document["load_envelopes"] = Value::Array(found);
     Ok(())
 }
 
@@ -72,7 +138,7 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     /// Every response of the results.
-    fn read(&self, cut: [usize; 3]) -> Result<Value, Failure> {
+    fn read(&self, cut: [usize; 3], curves: Option<Value>) -> Result<Value, Failure> {
         let mut found = json!({"id": self.envelope.id, "of": self.envelope.of});
         found["nodes"] = self.each("nodes", |i| {
             Ok(json!({
@@ -80,10 +146,22 @@ impl Reader<'_> {
                 "reactions": self.row(&|c| plain(&c["nodes"][i]["reactions"]))?,
             }))
         })?;
+        let places = self.envelope.places();
+        let curves = match curves {
+            Some(Value::Array(curves)) => Some(curves),
+            _ => None,
+        };
         found["members"] = self.each("members", |i| {
-            let line = Line(&|c| &c["members"][i]["stations"]);
-            Ok(json!({"stations": self.stations(&line)?, "extremes": self.along(&line)?}))
+            let line = Line(&|c| &c["members"][i]["stations"], places.as_deref());
+            let stations = match curves.is_some() {
+                true => vec![],
+                false => self.stations(&line)?,
+            };
+            Ok(json!({"stations": stations, "extremes": self.along(&line)?}))
         })?;
+        for (i, curve) in curves.into_iter().flatten().enumerate() {
+            found["members"][i]["stations"] = curve;
+        }
         if self.has("shells") {
             found["shells"] = self.each("shells", |i| {
                 let points = self.list(&|c| &c["shells"][i]["points"], |p, first| {
@@ -121,7 +199,7 @@ impl Reader<'_> {
         }
         if self.has("strips") {
             found["strips"] = self.each("strips", |i| {
-                let line = Line(&|c| &c["strips"][i]["stations"]);
+                let line = Line(&|c| &c["strips"][i]["stations"], None);
                 Ok(json!({"stations": self.stations(&line)?, "extremes": self.along(&line)?}))
             })?;
         }
@@ -202,10 +280,10 @@ impl Reader<'_> {
             let known = found.get_or_insert_with(|| RowEnvelope::new(row.values.len()));
             add(known, source, 0.0, &row)?;
         }
-        Ok(found.map_or(Value::Null, |f| self.write(&f, false)))
+        Ok(found.map_or(Value::Null, |f| write(self.envelope, &f, false)))
     }
 
-    /// Envelope at each station that all the cases have. A combination also has the places where
+    /// Envelope at each station of the curve, or at those that all the cases have. A combination also has the places where
     /// its own diagrams turn, and those only count for [`Self::along`].
     fn stations(&self, line: &Line<'_>) -> Result<Vec<Value>, Failure> {
         // A cut inside a strip has two stations in the same place.
@@ -220,7 +298,8 @@ impl Reader<'_> {
         };
         let all: Vec<_> = self.sources.iter().map(|s| places(s.case)).collect();
         let mut found = Vec::new();
-        for place in all.first().into_iter().flatten() {
+        let asked = |(p, side): &(f64, usize)| line.1.is_none_or(|a| *side == 0 && a.contains(p));
+        for place in all.first().into_iter().flatten().filter(|p| asked(p)) {
             let mut envelope = RowEnvelope::new(6);
             let mut whole = true;
             for (source, places) in self.sources.iter().zip(&all) {
@@ -232,10 +311,13 @@ impl Reader<'_> {
                 add(&mut envelope, source, place.0, &row)?;
             }
             if whole {
-                let mut record = self.write(&envelope, false);
+                let mut record = write(self.envelope, &envelope, false);
                 record["position"] = json!(place.0);
                 found.push(record);
             }
+        }
+        if line.1.is_some_and(|asked| asked.len() != found.len()) {
+            return Err(self.unlike("stations"));
         }
         Ok(found)
     }
@@ -249,7 +331,7 @@ impl Reader<'_> {
                 add(&mut found, source, position, &section(station))?;
             }
         }
-        Ok(self.write(&found, true))
+        Ok(write(self.envelope, &found, true))
     }
 
     /// Envelope of a record that already has the greatest and the least of some nodes.
@@ -284,21 +366,21 @@ impl Reader<'_> {
         }
         Ok(found)
     }
+}
 
-    fn write(&self, found: &RowEnvelope, along: bool) -> Value {
-        let mut record = json!({});
-        for (side, name) in [(Side::Maximum, "maximum"), (Side::Minimum, "minimum")] {
-            let peaks: Vec<_> = found.peaks(side).iter().flatten().collect();
-            let from: Vec<_> = peaks.iter().map(|p| &self.envelope.of[p.source]).collect();
-            let mut own = json!({"rows": peaks.iter().map(|p| &p.row).collect::<Vec<_>>(),
-                "from": from});
-            if along {
-                own["at"] = json!(peaks.iter().map(|p| p.at).collect::<Vec<_>>());
-            }
-            record[name] = own;
+fn write(envelope: &Envelope, found: &RowEnvelope, along: bool) -> Value {
+    let mut record = json!({});
+    for (side, name) in [(Side::Maximum, "maximum"), (Side::Minimum, "minimum")] {
+        let peaks: Vec<_> = found.peaks(side).iter().flatten().collect();
+        let from: Vec<_> = peaks.iter().map(|p| &envelope.of[p.source]).collect();
+        let mut own = json!({"rows": peaks.iter().map(|p| &p.row).collect::<Vec<_>>(),
+            "from": from});
+        if along {
+            own["at"] = json!(peaks.iter().map(|p| p.at).collect::<Vec<_>>());
         }
-        record
+        record[name] = own;
     }
+    record
 }
 
 fn numbers(list: &Value) -> Vec<f64> {

@@ -33,8 +33,25 @@ Se lee de los resultados ya terminados, así que vale igual para `linearStatic`,
 | Espectro con dos combinaciones | Igual, y `null` donde no hay terna | Ninguna |
 | Viga biapoyada con carga hacia abajo y hacia arriba, en kN y m | `qL²/8`, `qL/2` y `qL³/(24EI)` | Menos de 10⁻⁹ |
 
-## 3. Límites
+## 3. Curva a lo largo de la barra (`stations`)
 
+Los picos de `extremes` ya eran los verdaderos en estático: cada caso y combinación añade las secciones donde giran N, V y M, y se recorren todas. Lo que se perdía era la curva: `stations` solo tenía las secciones comunes, a L/4, y la cuerda entre dos deja fuera hasta `w (L/4)²/8`.
+
+Con `load_envelopes[].stations = n` la curva tiene los `n` puntos `k/(n − 1)`. En `linearStatic` se recupera cada caso en esos puntos desde sus desplazamientos y cada combinación es la suma `Σ γ F`, también con asientos y temperatura. No se guardan en los casos: con cien combinaciones ocuparían más que todo el resto. En los demás métodos los puntos se piden antes de resolver y salen también en las `stations` de cada caso. Si un caso no los tiene, falla en vez de callar.
+
+**Espectro.** En una barra sin cargas dinámicas cada modo da un momento lineal, así que el cuadrado de su combinación es una parábola y el momento total es `M(x) ± √(a x² + b x + c)`. Su máximo no está donde el de `M`. Se busca con la parábola que pasa por la mayor de las secciones y sus dos vecinas, se añade ese punto y se lee todo otra vez. Solo se hace con el campo, porque añade secciones a los resultados.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Viga de pórtico con carga uniforme, puntual y trapezoidal y viento, 5 combinaciones y un caso, 33 puntos | Estática desde el extremo de la viga | Menos de 10⁻⁹ |
+| Los picos de la misma | Recorrido de 20 001 puntos de esas fórmulas | Ninguno lo pasa; menos de 10⁻⁷ en M |
+| Viga cargada con sismo horizontal, dos sentidos | Máximo de `M ± √(…)` en 100 001 puntos | Menos de 10⁻⁶ |
+| P-Delta y sus combinaciones, espectro, etapas en primer y segundo orden, historia, armónico, cargas móviles, losa sobre el terreno, pushover y no lineal | Los 7 puntos pedidos, sin que falte ninguno | — |
+
+## 4. Límites
+
+- La curva entre dos puntos puede perder `w s²/8`, con `s = L/(n − 1)`. Los picos están en `extremes`.
+- En el tiempo el máximo se busca en las secciones leídas: hasta L/16 en barras cargadas, o las de `stations`.
 - Una envolvente no está en equilibrio: hay que diseñar con sus filas.
 - Con espectro no se sabe qué cortante acompaña al mayor momento.
 - `modal`, `buckling.linear`, `randomVibration` y `footfall` no dan fuerzas que actúen juntas, y la rechazan.

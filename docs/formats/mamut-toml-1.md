@@ -228,7 +228,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | steel_design | [steel_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura. Los campos de steel_design, con los nombres y el anidamiento de JSON: [[steel_design.profiles]], [[steel_design.steels]], [[steel_design.rules]] y [[steel_design.members]], los cuatro obligatorios. |
 | connection_design | [connection_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura; pieces y checks obligatorios: [connection_design.pieces] con las listas de connections, como [[connection_design.pieces.joints]], sin actions, y [[connection_design.checks]]; opcional, [connection_design.iteration]. |
 | masonry_design | [masonry_design] | R | Tabla de la raíz, opcional, junto a un análisis de estructura; masonries obligatorio, y walls, struts o ambos: [[masonry_design.masonries]], [[masonry_design.walls]], [[masonry_design.infills]] sin demands, [[masonry_design.struts]] y [masonry_design.concrete_design]. |
-| load_envelope | [[load_envelopes]] | R | Tabla de la raíz, opcional, junto a un análisis de estructura; id y of obligatorios. |
+| load_envelope | [[load_envelopes]] | R | Tabla de la raíz, opcional, junto a un análisis de estructura; id y of obligatorios, stations opcional. |
 | buckling_options | [analysis], buckling.linear | R | Se aplana options; mode_count y reference obligatorios. reference es {case,factor} de un caso existente. mode_count es entero 0..16384. No se inventa factor. member_parts es opcional. |
 
 Los rechazos adicionales de esta representación incluyen el límite de id,

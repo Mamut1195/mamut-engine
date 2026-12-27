@@ -53,6 +53,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             params: &m.params,
             body: Body::Member(m.element.as_ref()),
             loads,
+            places: m.stations.as_deref().unwrap_or(&[]),
             ageing: material(m.id),
         })
         .collect();
@@ -63,6 +64,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         params: &bare,
         body: Body::Surface(s.element()),
         loads,
+        places: &[],
         ageing: material(s.id()),
     }));
     let tendons = o

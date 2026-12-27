@@ -50,6 +50,8 @@ pub struct Part<'a> {
     pub body: Body<'a>,
     /// Loads of each case of the model. An initial strain of a truss is allowed here.
     pub loads: &'a [Vec<MemberLoad>],
+    /// Places of a member, x/L, where its forces are read besides those of any case.
+    pub places: &'a [Real],
     /// Position in [`super::Job::ageing`]; none is elastic.
     pub ageing: Option<usize>,
 }

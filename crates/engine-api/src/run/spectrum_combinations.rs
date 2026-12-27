@@ -1,11 +1,14 @@
 //! `combinations` of a spectrum: static loads together with the earthquake in both senses.
-use super::{case_json, input, static_state, ApiError, Failure};
+use super::{case_json, input, static_state, ApiError, Failure, Member};
 use crate::analysis_input::{Analysis, Spectrum};
 use crate::input::Object;
 use engine_analysis::cuts::Cuts;
+use engine_analysis::results::StationResult;
 use engine_analysis::spectrum::{Concurrent, SeismicExtreme, SpectrumEnvelope};
 use engine_analysis::static_state::StaticState;
+use engine_core::MemberId;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// What `validate` and `run` reject before solving.
 pub(super) fn validate(execution: &input::Execution) -> Result<(), Failure> {
@@ -75,6 +78,64 @@ pub(super) fn results(
         }));
     }
     Ok(Value::Array(rows))
+}
+
+/// Places of the members where the greatest moments of each combination are, between the
+/// sections of `states`, together with the ones that the members already ask for.
+pub(super) fn crests(
+    options: &Spectrum,
+    states: &[StaticState],
+    all: &SpectrumEnvelope,
+    members: &[Member],
+    cuts: &Cuts,
+) -> Result<BTreeMap<MemberId, Vec<f64>>, Failure> {
+    let mut found: BTreeMap<MemberId, Vec<f64>> = BTreeMap::new();
+    for (Object(c), state) in options.combinations.iter().zip(states) {
+        let sides = all.with_static(state, c.spectrum_factor, cuts)?;
+        for (values, sign) in sides.iter().zip([1.0, -1.0]) {
+            for member in &values.results.members {
+                for moment in [4, 5] {
+                    if let Some(place) = crest(&member.stations, moment, sign) {
+                        found.entry(member.id).or_default().push(place);
+                    }
+                }
+            }
+        }
+    }
+    for member in members {
+        if let Some(own) = found.get_mut(&member.id) {
+            own.extend(member.stations.iter().flatten());
+        }
+    }
+    Ok(found)
+}
+
+/// Top of the parabola through the greatest value and those at its sides.
+fn crest(stations: &[StationResult], field: usize, sign: f64) -> Option<f64> {
+    let at = |i: usize| {
+        let s: &StationResult = &stations[i];
+        (s.position, sign * s.forces_local[field])
+    };
+    let mut top = 0;
+    for i in 1..stations.len() {
+        if at(i).1 > at(top).1 {
+            top = i;
+        }
+    }
+    let (x, y) = if stations.is_empty() {
+        return None;
+    } else {
+        at(top)
+    };
+    // Two sections share the place of a load.
+    let left = (0..top).rev().map(at).find(|(p, _)| x - p > 1e-9)?;
+    let right = (top..stations.len()).map(at).find(|(p, _)| p - x > 1e-9)?;
+    let [a, b] = [left, right].map(|(p, v)| (p - x, (v - y) / (p - x)));
+    let curvature = (b.1 - a.1) / (b.0 - a.0);
+    let slope = a.1 - curvature * a.0;
+    let place = x - slope / (2.0 * curvature);
+    let inside = curvature < 0.0 && place > left.0 && place < right.0;
+    (inside && (place - x).abs() > 1e-9).then_some(place)
 }
 
 fn extreme(values: &SeismicExtreme) -> Value {
