@@ -1108,7 +1108,8 @@ steel yields at once, for any shape and curves:
   it limits, and to what part of it.
 - The farthest steel yields where its curve leaves its first straight line; give `yield_strain` for steel
   without a yield point. A tendon counts the strain that it has before. With profiles there is no `steel`.
-- As `diagrams`, it is given for a section with options only if it has demands.
+- As `diagrams`, a section with options needs demands to ask for it: without them each member chooses its
+  own bars, and the input is rejected.
 
 In Python, `sections.SectionStrength.balanced(angle, axial)`; in Rust,
 `engine_design::section::SectionStrength::balanced`. Derivation:

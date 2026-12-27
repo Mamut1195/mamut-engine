@@ -338,6 +338,12 @@ fn mistakes_say_where_they_are() {
         error.contains("nothing would check its `stirrup_options`"),
         "{error}"
     );
+    // Each member would have its own diagram.
+    let mut drawn = with_options(json!([one]));
+    drawn["sections"][0]["strength"]["diagrams"] = json!([{"angle": 0.0, "points": 9}]);
+    s.concrete_design(drawn);
+    let error = s.static_linear().unwrap_err().to_string();
+    assert!(error.contains("need fixed bars"), "{error}");
     // A case and a combination with one name.
     s.combination("dead", &[("dead", 1.0)]);
     s.concrete_design(design(json!([one])));

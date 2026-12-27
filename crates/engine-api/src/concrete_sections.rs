@@ -829,6 +829,13 @@ impl Input {
                 ));
             }
         }
+        let draws = |s: &StrengthInput| !(s.diagrams.is_empty() && s.balanced.is_empty());
+        let drawn = self.strength.iter().any(|s| draws(&s.0));
+        if drawn && self.has_options() && !self.has_demands() {
+            return Err(invalid(
+                "`diagrams` and `balanced` need fixed bars, or `demands` of the section that choose among its options: each member that has it chooses its own.",
+            ));
+        }
         for (group, Object(b)) in self.bars.iter().enumerate() {
             b.check_anchorage()
                 .map_err(within(format!("bars of group {group}")))?;
