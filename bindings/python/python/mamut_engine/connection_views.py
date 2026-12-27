@@ -15,7 +15,8 @@ from .types import (
     ResultConnection_limit, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
     ResultConnection_splice, ResultConnection_tee, ResultConnection_tube_face,
-    ResultConnection_whitmore_section, ResultConnection_yield_plate, ResultConnections,
+    ResultConnection_web_force, ResultConnection_whitmore_section, ResultConnection_yield_plate,
+    ResultConnections,
 )
 from .units import Quantity
 from .views import Scale, _View
@@ -423,7 +424,7 @@ class _Simple(_Piece[_D]):
 
 
 class YieldPlate(_Simple[ResultConnection_yield_plate]):
-    """Placa por líneas de rotura: held_bolts, end_plates o yield_lines."""
+    """Placa por líneas de rotura: held_bolts, end_plates, yield_lines o column_flanges."""
 
     __slots__ = ("_unit",)
 
@@ -434,7 +435,7 @@ class YieldPlate(_Simple[ResultConnection_yield_plate]):
 
     @property
     def strength(self) -> float:
-        """Fuerza, o momento en end_plates."""
+        """Fuerza, o momento en end_plates y column_flanges."""
         return self._value(self.data["strength"], self._unit)
 
     @property
@@ -721,6 +722,37 @@ class ConnectionJoint(_Piece[ResultConnection_joint]):
         return list(self.data.get("unstable", []))
 
 
+@dataclass(frozen=True)
+class WebForceState:
+    """Alma bajo una acción. force: la que cuenta con el momento, positiva si tira.
+    stiffener_force: lo que toman los rigidizadores, si los hay."""
+
+    action: str
+    force: float
+    stiffener_force: float | None
+    governing: ConnectionLimit | None
+
+
+class WebForce(_Piece[ResultConnection_web_force]):
+    """Alma de una barra con una fuerza a través del ala."""
+
+    __slots__ = ()
+
+    @property
+    def strengths(self) -> dict[str, float]:
+        """Fuerza de cada límite sin rigidizadores: yielding, crippling, buckling y
+        flange_bending."""
+        data: Mapping[str, Any] = self.data
+        return {name: self._value(data[name], "force")
+                for name in ("yielding", "crippling", "buckling", "flange_bending") if name in data}
+
+    @property
+    def actions(self) -> list[WebForceState]:
+        return [WebForceState(a["action"], self._value(a["force"], "force"),
+                              self._maybe(a.get("stiffener_force"), "force"),
+                              _limit(a.get("governing"))) for a in self.data["actions"]]
+
+
 class Connections(_View[ResultConnections]):
     """Piezas de connections, una lista por tipo y en el orden pedido."""
 
@@ -799,6 +831,14 @@ class Connections(_View[ResultConnections]):
     @property
     def joints(self) -> list[ConnectionJoint]:
         return [ConnectionJoint(p, self._scale) for p in self.data.get("joints", [])]
+
+    @property
+    def web_forces(self) -> list[WebForce]:
+        return [WebForce(p, self._scale) for p in self.data.get("web_forces", [])]
+
+    @property
+    def column_flanges(self) -> list[YieldPlate]:
+        return self._plates(self.data.get("column_flanges", []), "moment")
 
 
 @dataclass(frozen=True)

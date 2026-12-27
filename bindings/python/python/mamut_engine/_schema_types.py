@@ -2290,6 +2290,166 @@ class InputConnection_pull(TypedDict):
     id: str
     force: float  # N
 
+class InputConnection_buckling_rule(TypedDict):
+    """What turns the elastic load that buckles a part into its strength: the reduction of the code
+    and its factors."""
+    curve: InputSteel_curve
+    factors: InputSteel_factors
+
+class InputConnection_web_yieldingRequired(TypedDict):
+    depth: float  # m
+    slope: float
+    stress: float  # Pa
+
+class InputConnection_web_yielding(InputConnection_web_yieldingRequired, total=False):
+    """The force spreads over depth, from the face of the flange to the web, slope to each side, and
+    yields the web at stress, Pa. Up to end_zone from the end of the member, m, the side of the
+    end gains nothing; the web needs it when it has end."""
+    end_zone: float  # m
+
+class InputConnection_web_crippling(TypedDict):
+    """Fit of tests, N, for each web of thickness t: coefficient·t²·(1 + (slope·bearing/depth +
+    offset)·(t/flange)^exponent)·√(modulus·stress·flange/t). flange is the thickness of the flange
+    and depth that of the section, m. A code can have other coefficients near the end of a member."""
+    coefficient: float
+    slope: float
+    offset: float
+    exponent: float
+    flange: float  # m
+    depth: float  # m
+    modulus: float  # Pa
+    stress: float  # Pa
+
+class InputConnection_web_bucklingRequired(TypedDict):
+    height: float  # m
+    modulus: float  # Pa
+    stress: float  # Pa
+
+class InputConnection_web_buckling(InputConnection_web_bucklingRequired, total=False):
+    """Two opposite forces, over the height of web between flanges, m. With coefficient, a fit, N,
+    for each web of thickness t: coefficient·t³·√(modulus·stress)/height. Without it, the elastic
+    load of the plate with its edges on hinges, at any distance from the end, and rule with the
+    yield of the width of web that works, m."""
+    coefficient: float
+    poisson: float
+    width: float  # m
+    rule: InputConnection_buckling_rule
+
+class InputConnection_web_flange(TypedDict, total=False):
+    """What the flange resists when it is pulled, N: strength, or the fit
+    coefficient·thickness²·stress."""
+    strength: float  # N
+    coefficient: float
+    thickness: float  # m
+    stress: float  # Pa
+
+class InputConnection_webRequired(TypedDict):
+    thickness: float  # m
+    bearing: float  # m
+
+class InputConnection_web(InputConnection_webRequired, total=False):
+    """Web of a member under a force across its flange, over a length bearing of the member, m, and
+    end from the middle of that length to the end of the member; without end, it is far. count
+    webs share the force, 1 unless given, 2 in a tube. A push can yield, cripple, or buckle the
+    web, and a pull can yield it or bend the flange; only what is given is compared."""
+    count: int
+    end: float  # m
+    # The force spreads over depth, from the face of the flange to the web, slope to each side, and
+    # yields the web at stress, Pa. Up to end_zone from the end of the member, m, the side of the
+    # end gains nothing; the web needs it when it has end.
+    yielding: InputConnection_web_yielding
+    # Fit of tests, N, for each web of thickness t: coefficient·t²·(1 + (slope·bearing/depth +
+    # offset)·(t/flange)^exponent)·√(modulus·stress·flange/t). flange is the thickness of the flange
+    # and depth that of the section, m. A code can have other coefficients near the end of a member.
+    crippling: InputConnection_web_crippling
+    # Two opposite forces, over the height of web between flanges, m. With coefficient, a fit, N,
+    # for each web of thickness t: coefficient·t³·√(modulus·stress)/height. Without it, the elastic
+    # load of the plate with its edges on hinges, at any distance from the end, and rule with the
+    # yield of the width of web that works, m.
+    buckling: InputConnection_web_buckling
+    # What the flange resists when it is pulled, N: strength, or the fit
+    # coefficient·thickness²·stress.
+    flange: InputConnection_web_flange
+    stiffeners: InputConnection_stiffeners
+
+class InputConnection_stiffeners_flange_weld(TypedDict):
+    """Of each line of weld, two for each plate."""
+    throat: float  # m
+    strength: float  # Pa
+
+class InputConnection_stiffeners_web_weld(TypedDict):
+    """Of each line of weld, two for each plate."""
+    throat: float  # m
+    strength: float  # Pa
+
+class InputConnection_stiffeners_buckling(TypedDict):
+    """Column of the plates and a strip of web, m, out of the web. length is that for buckling, with
+    its factor."""
+    strip: float  # m
+    length: float  # m
+    modulus: float  # Pa
+    stress: float  # Pa
+    rule: InputConnection_buckling_rule
+
+class InputConnection_stiffenersRequired(TypedDict):
+    count: int
+    width: float  # m
+    thickness: float  # m
+    length: float  # m
+    stress: float  # Pa
+    shear_stress: float  # Pa
+
+class InputConnection_stiffeners(InputConnection_stiffenersRequired, total=False):
+    """Equal plates between flange and web, as continuity plates: count of all, width of each from
+    the web, length along the web, and clip, the corner cut to clear the fillet, 0 unless given,
+    m. They take what passes the least strength of the web and flange, and at least least, N, 0
+    unless given. stress is what the contact with the flange resists, and shear_stress what the
+    plate does along the web, Pa."""
+    clip: float  # m
+    least: float  # N
+    # Of each line of weld, two for each plate.
+    flange_weld: InputConnection_stiffeners_flange_weld
+    # Of each line of weld, two for each plate.
+    web_weld: InputConnection_stiffeners_web_weld
+    # Column of the plates and a strip of web, m, out of the web. length is that for buckling, with
+    # its factor.
+    buckling: InputConnection_stiffeners_buckling
+
+class InputConnection_pushRequired(TypedDict):
+    id: str
+    force: float  # N
+
+class InputConnection_push(InputConnection_pushRequired, total=False):
+    """Force across the flange, N, positive when it pulls, and moment about the middle of its length,
+    N·m: each half takes its part, and the worse one counts over the whole length."""
+    moment: float  # N·m
+
+class InputConnection_web_forceRequired(TypedDict):
+    id: str
+    web: InputConnection_web
+
+class InputConnection_web_force(InputConnection_web_forceRequired, total=False):
+    """Concentrated force on a member, as that of a beam flange on a column."""
+    actions: list[InputConnection_push]
+
+class InputConnection_column_flangeRequired(TypedDict):
+    id: str
+    width: float  # m
+    gage: float  # m
+    rows: list[float]  # m
+    thickness: float  # m
+    stress: float  # Pa
+
+class InputConnection_column_flange(InputConnection_column_flangeRequired, total=False):
+    """Flange of a column that the bolts of an end plate pull, by yield lines: two columns of bolts,
+    gage apart, at both sides of the web. Heights go from the center of the compression flange of
+    the beam, m: rows, from the top one down; stiffener, the lower and upper faces of a continuity
+    plate between two of them; and end, the free end of the column above them, far unless given.
+    Only the flange is compared."""
+    actions: list[InputConnection_turn]
+    stiffener: list[float]  # m
+    end: float  # m
+
 class InputConnection_gridRequired(TypedDict):
     count: list[int]
     spacing: list[float]  # m
@@ -3062,6 +3222,8 @@ class InputConnections(TypedDict, total=False):
     # Whether every action also lists each limit with its demand and its strength, and not only the
     # one that governs; false unless given.
     all_limits: bool
+    web_forces: list[InputConnection_web_force]
+    column_flanges: list[InputConnection_column_flange]
 
 class InputCable_nodeRequired(TypedDict):
     id: str
@@ -8435,7 +8597,7 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
 
 class ResultConnection_limitRequired(TypedDict):
     action: str
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
     utilization: float
 
 class ResultConnection_limit(ResultConnection_limitRequired, total=False):
@@ -8515,6 +8677,29 @@ class ResultConnection_check_limit(ResultConnection_check_limitRequired, total=F
     anchors: list[int]
     body: ResultConnection_body
     piece: str
+
+class ResultConnection_web_force_stateRequired(TypedDict):
+    action: str
+    force: float
+
+class ResultConnection_web_force_state(ResultConnection_web_force_stateRequired, total=False):
+    """force is the one that counts with the moment, N, positive when it pulls, and stiffener_force
+    what the stiffeners take of it."""
+    stiffener_force: float
+    governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+
+class ResultConnection_web_forceRequired(TypedDict):
+    id: str
+    actions: list[ResultConnection_web_force_state]
+
+class ResultConnection_web_force(ResultConnection_web_forceRequired, total=False):
+    """Force that each limit of the web and flange resists, N, without stiffeners."""
+    yielding: float
+    crippling: float
+    buckling: float
+    flange_bending: float
+    governing: ResultConnection_limit
 
 class ResultConnection_motion(TypedDict):
     """Movement of the loaded part at the origin, m and rad."""
@@ -8649,8 +8834,9 @@ class ResultConnection_yield_plateRequired(TypedDict):
     actions: list[ResultConnection_use]
 
 class ResultConnection_yield_plate(ResultConnection_yield_plateRequired, total=False):
-    """strength is a force, N, in held_bolts and yield_lines, and a moment, N·m, in end_plates.
-    effective_length is that of the flange of a T-stub with the strength of a held bolt, m."""
+    """strength is a force, N, in held_bolts and yield_lines, and a moment, N·m, in end_plates and
+    column_flanges. effective_length is that of the flange of a T-stub with the strength of a held
+    bolt, m."""
     mechanism: Literal['fan', 'straight']
     effective_length: float
     governing: ResultConnection_limit
@@ -8850,6 +9036,8 @@ class ResultConnections(TypedDict, total=False):
     double_angles: list[ResultConnection_double_angle]
     panels: list[ResultConnection_panel]
     joints: list[ResultConnection_joint]
+    web_forces: list[ResultConnection_web_force]
+    column_flanges: list[ResultConnection_yield_plate]
     governing: ResultConnection_limit
     unstable: list[str]
 

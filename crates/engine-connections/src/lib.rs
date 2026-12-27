@@ -18,6 +18,8 @@
 //! | [`block_shear`], [`bearing`], [`whitmore`] | Plate limits that depend on its holes |
 //! | [`shares`] | Forces in flanges and web, and the piece that governs |
 //! | [`shear`], [`splice`], [`bracing`], [`panel`] | Forces in whole connections |
+//! | [`web`] | Concentrated force on a web |
+//! | [`buckling`] | Plates that buckle |
 //! | [`components`] | Springs in series and parallel, and moment against rotation |
 //!
 //! # Units, axes, and signs
@@ -46,6 +48,7 @@ pub mod base_plate;
 pub mod bearing;
 pub mod block_shear;
 pub mod bracing;
+pub mod buckling;
 pub mod components;
 pub mod contact;
 pub mod group;
@@ -55,6 +58,7 @@ pub mod shares;
 pub mod shear;
 pub mod splice;
 pub mod tee;
+pub mod web;
 pub mod whitmore;
 pub mod yield_line;
 

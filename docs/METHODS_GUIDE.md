@@ -1454,6 +1454,8 @@ right-hand rule.
 | `gussets`, `splices`, `shear_plates`, `double_angles` | Forces in each piece by equilibrium |
 | `panels` | Shear and stiffness of a panel zone |
 | `joints` | Rows of components in series and in parallel: strength, stiffness, and moment against rotation |
+| `web_forces` | Force across the flange of a member: the web yields, cripples, or buckles, the flange bends, and stiffeners take the rest |
+| `column_flanges` | Flange of a column that up to four rows of bolts pull, by yield lines, with or without a continuity plate |
 
 **Forces that go to groups.** `gussets`, `splices`, `shear_plates`, and `double_angles` name groups and
 send them their forces, in the axes of the connection, whose origin the schema gives for each type. The
@@ -1464,6 +1466,30 @@ the `utilization`: the part of the strength in use when the whole action grows, 
 its own, and `connections.governing` is the worst of all. Without a strength there are forces and no
 `governing`. Look at `unstable` first: it names the actions that nothing balances, which `governing`
 does not count.
+
+**Forces across a flange.** Each limit of `web_forces` is there only if its data are. In a joint with a
+moment, give one piece for each flange of the beam, with `end` when the column stops near it:
+
+```toml
+[[analysis.web_forces]]
+id = "column at the bottom flange"
+[analysis.web_forces.web]
+thickness = 0.0125
+bearing = 0.035
+yielding = { depth = 0.043, slope = 2.5, stress = 345e6 }
+crippling = { coefficient = 0.6, slope = 3, offset = 0, exponent = 1.5, flange = 0.0195, depth = 0.36, modulus = 200e9, stress = 345e6 }
+buckling = { height = 0.274, coefficient = 21.6, modulus = 200e9, stress = 345e6 }
+flange = { strength = 610e3 }
+[[analysis.web_forces.actions]]
+id = "sway"
+force = -950e3
+```
+
+The numbers of `slope`, `crippling`, and `coefficient` belong to a code, here only as an example, and have no
+default. `buckling` without `coefficient` takes the elastic load of the plate, exact at any distance from
+the end, and a `rule` with the curve of the code. `flange.strength` can be that of a `column_flanges`
+over the depth between flanges. With `stiffeners`, `stiffener_force` is what passes the least strength of
+the web and flange, or `least`; then their contact, shear, welds, and buckling govern.
 
 **All the limits.** With `all_limits = true`, each action also has `limits`: every limit that the engine
 compared, with its `demand`, `strength`, `unit` in SI, and `utilization`, which is always demand over

@@ -1,10 +1,12 @@
 //! `connections`: pieces of steel connections and base plates, each with its own actions.
 //!
 //! Here are the input and its checks: the shared geometry and the groups in this file, the plates
-//! in [`plates`], what holds a base plate in [`anchorage`], and the connections that send forces
+//! in [`plates`], what holds a base plate in [`anchorage`], the forces across a
+//! member in [`forces`], and the connections that send forces
 //! to groups in [`joints`]. [`crate::run`] computes them with `engine-connections`. The method
 //! needs no structure.
 mod anchorage;
+mod forces;
 mod joints;
 mod plates;
 
@@ -18,9 +20,11 @@ use engine_core::{EResult, EngineError};
 use serde::Deserialize;
 
 pub(crate) use anchorage::Holding;
+pub(crate) use forces::{ColumnFlange, Web, WebForce, WebStrengths};
 pub(crate) use joints::{DoubleAngle, Gusset, Joint, Panel, ShearPlate, Splice};
 pub(crate) use plates::{
-    BasePlate, BlockShear, EndPlate, HeldBolt, PlateMethod, Tee, TubeFace, Whitmore, YieldLine,
+    BasePlate, BlockShear, EndPlate, HeldBolt, PlateMethod, Tee, TubeFace, Turn, Whitmore,
+    YieldLine,
 };
 
 /// Pieces of each weld for the instantaneous center.
@@ -47,6 +51,8 @@ pub(crate) struct Options {
     pub double_angles: Vec<Object<DoubleAngle>>,
     pub panels: Vec<Object<Panel>>,
     pub joints: Vec<Object<Joint>>,
+    pub web_forces: Vec<Object<WebForce>>,
+    pub column_flanges: Vec<Object<ColumnFlange>>,
 }
 
 /// What every item of the lists has.
@@ -524,6 +530,8 @@ impl Options {
         add(&mut all, "double angle", &self.double_angles);
         add(&mut all, "panel", &self.panels);
         add(&mut all, "joint", &self.joints);
+        add(&mut all, "web force", &self.web_forces);
+        add(&mut all, "column flange", &self.column_flanges);
         all
     }
 

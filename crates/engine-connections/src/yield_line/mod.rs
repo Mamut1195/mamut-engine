@@ -10,12 +10,14 @@
 //! [`plastic_moment`].
 
 mod bolt;
+mod column_flange;
 mod end_plate;
 mod mechanism;
 mod minimum;
 mod tube;
 
 pub use bolt::HeldBolt;
+pub use column_flange::ColumnFlange;
 pub use end_plate::EndPlate;
 pub use mechanism::{Mechanism, Node};
 pub use minimum::least;

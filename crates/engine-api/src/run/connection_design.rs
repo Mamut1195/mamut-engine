@@ -301,6 +301,8 @@ fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 3]; 2]) {
                 [[slides, slides, yes], [yes, yes, turns]],
             )
         }
+        // The height of the member goes along y, and the flange under the force across it.
+        "web_forces" => (json!({"force": fz}), [[no, no, yes], none]),
         "tube_faces" => (
             json!({"force": fz, "moments": [mx, my]}),
             [[no, no, yes], [yes, yes, no]],
@@ -314,7 +316,9 @@ fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 3]; 2]) {
             json!({"axial": fx, "moment": -mz}),
             [[yes, no, no], [no, no, yes]],
         ),
-        "end_plates" => (json!({"moment": (-mz).max(0.0)}), [none, [no, no, yes]]),
+        "end_plates" | "column_flanges" => {
+            (json!({"moment": (-mz).max(0.0)}), [none, [no, no, yes]])
+        }
         "shear_plates" | "double_angles" => (json!({"force": [fx, fy]}), [[yes, yes, no], none]),
         "gussets" => (json!({"force": fx}), [[yes, no, no], none]),
         "block_shears" | "whitmore_sections" => {

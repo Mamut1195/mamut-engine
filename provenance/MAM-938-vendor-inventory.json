@@ -3,7 +3,7 @@
     "package_count": 90,
     "path": "Cargo.lock",
     "registry_package_count": 60,
-    "sha256": "0f5707c531d89f87c437d36ade094533173034c1fcc3eaa0a261e111915dd0bb"
+    "sha256": "869f5ee5dbd68fbd11ff14be8ca1db1942c188c77903749838cd9bc9105221a8"
   },
   "directories": [
     "vendor-crates",

@@ -259,6 +259,17 @@ fn check_pulls(actions: &[Object<Pull>]) -> EResult<()> {
     }
 }
 
+/// A piece that resists a moment in one sense.
+pub(super) fn check_turns(actions: &[Object<Turn>]) -> EResult<()> {
+    match actions.iter().find(|a| a.0.moment < 0.0) {
+        Some(Object(action)) => Err(invalid(format!(
+            "action {}: `moment` cannot be negative; for the other sense, measure the rows from the other flange.",
+            action.id
+        ))),
+        None => Ok(()),
+    }
+}
+
 macro_rules! piece {
     ($type:ty, |$own:ident| $check:block) => {
         impl Piece for $type {

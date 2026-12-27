@@ -23,3 +23,32 @@ Ninguna norma se nombra en el motor. Sus coeficientes son datos obligatorios de 
 | El peor límite de cada comprobación en una estructura | Lo que gobierna y su combinación | 10⁻⁹ |
 
 Pruebas en `crates/engine-api/tests/connection_limits.rs` y en `bindings/python/tests/test_structure.py`.
+
+## 2. Fuerza concentrada
+
+**Fluencia.** La fuerza se abre a los dos lados sobre una profundidad con una pendiente, que son datos, y nunca pasa del extremo de la barra. `end_zone` es la distancia hasta la que una norma no cuenta el lado del extremo.
+
+**Arrugamiento.** No tiene teoría cerrada. Se programa la forma `c t² (1 + (a N/d + b)(t/t_f)^e) √(E f t_f/t)`, con c, a, b y e como datos.
+
+**Pandeo.** Placa entre las alas, articulada en ellas, con dos fuerzas iguales en la línea x = 0. Con `w = f(x) sen(πy/h)` y `k = π/h`:
+
+```text
+D (f'''' − 2k² f'' + k⁴ f) = P k² f(0) δ(x)
+extremo libre:  f'' = ν k² f,   f''' = (2 − ν) k² f'
+```
+
+Lejos del extremo sale `P = 4πD/h`; en el mismo extremo, `(1 − ν)(3 + ν) πD/2h`; entre medias, la solución que se anula lejos. Con una sola onda entre alas la carga es la menor, porque crece con el número de ondas.
+
+**Ala.** El patrón es el de la placa de extremo, con la placa de continuidad como límite de las charnelas, el extremo libre de la columna y los grupos de filas separados. La primera versión solo buscaba un patrón con todas las filas y daba de más con filas a más de `2√(bg)`; lo encontró la prueba a mano. `end_plates` tiene esa limitación, que no importa con las separaciones usuales entre filas.
+
+**Placas.** Toman `F − mín(resistencias)`, o la fuerza que mande el dato. En pandeo trabajan con una franja de alma.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Pandeo a seis distancias del extremo, con ν = 0 y 0,3 | Elementos finitos de la franja, en la prueba | 10⁻⁵ |
+| Una fila en un ala larga | `16 mₚ √(b/g)`, a mano | 10⁻⁴ |
+| Dos filas lejanas; dos filas con una placa a 40 mm | Suma de grupos, a mano | 10⁻³ y 10⁻⁴ |
+| Extremo libre | Mecanismo a mano: la supera como mucho 10⁻⁶ | Cota |
+| Longitudes, área e inercia de las placas, y cada límite por JSON | A mano | 10⁻⁹ |
+
+Pruebas en `crates/engine-connections/tests/webs.rs` y `crates/engine-api/tests/connection_checks.rs`.

@@ -39,6 +39,10 @@ pub struct Connections {
     pub panels: Vec<Panel>,
     /// Joints by components.
     pub joints: Vec<Joint>,
+    /// Webs under a force across their flange.
+    pub web_forces: Vec<WebForce>,
+    /// Flanges of columns that bolts pull; `strength` is a moment.
+    pub column_flanges: Vec<YieldPlate>,
     /// The worst of all the pieces that give a strength.
     pub governing: Option<Limit>,
     /// Pieces with some action that nothing balances: `governing` does not count it.
@@ -782,6 +786,48 @@ pub struct JointState {
     pub limits: Vec<LimitState>,
 }
 
+/// Web of a member under a force across its flange. Its strengths are forces, without stiffeners.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WebForce {
+    /// ID.
+    pub id: String,
+    /// That yields the web.
+    #[serde(default)]
+    pub yielding: Option<f64>,
+    /// That cripples it.
+    #[serde(default)]
+    pub crippling: Option<f64>,
+    /// That buckles it, with an equal one at the other flange.
+    #[serde(default)]
+    pub buckling: Option<f64>,
+    /// That bends the flange when it is pulled.
+    #[serde(default)]
+    pub flange_bending: Option<f64>,
+    /// In the order given.
+    pub actions: Vec<WebForceState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`WebForce`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WebForceState {
+    /// ID of the action.
+    pub action: String,
+    /// Force that counts, with the moment; positive when it pulls.
+    pub force: f64,
+    /// Part of it that the stiffeners take, if there are any.
+    #[serde(default)]
+    pub stiffener_force: Option<f64>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
+}
+
 impl Scale {
     fn lengths<const M: usize>(&self, values: &mut [f64; M]) {
         *values = values.map(|v| self.length.from_si(v));
@@ -900,6 +946,7 @@ impl Scale {
         }
         each!(groups base_plates tees held_bolts end_plates tube_faces yield_lines block_shears);
         each!(whitmore_sections gussets splices shear_plates double_angles panels joints);
+        each!(web_forces column_flanges);
     }
 
     pub(super) fn connections(&self, found: &mut Connections) {
@@ -951,7 +998,7 @@ impl Scale {
             force(&mut plate.strength);
             plate.effective_length = plate.effective_length.map(|v| self.length.from_si(v));
         }
-        for plate in &mut found.end_plates {
+        for plate in found.end_plates.iter_mut().chain(&mut found.column_flanges) {
             moment(&mut plate.strength);
         }
         for face in &mut found.tube_faces {
@@ -1017,6 +1064,19 @@ impl Scale {
         }
         for joint in &mut found.joints {
             self.joint(joint);
+        }
+        for web in &mut found.web_forces {
+            let own = [
+                &mut web.yielding,
+                &mut web.crippling,
+                &mut web.buckling,
+                &mut web.flange_bending,
+            ];
+            own.into_iter().flatten().for_each(force);
+            for s in &mut web.actions {
+                force(&mut s.force);
+                s.stiffener_force.iter_mut().for_each(force);
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ from .types import (
     InputComposite_beam,
     InputConnection_base_plate,
     InputConnection_block_shear,
+    InputConnection_column_flange,
     InputConnection_double_angle,
     InputConnection_end_plate,
     InputConnection_group,
@@ -21,6 +22,7 @@ from .types import (
     InputConnection_splice,
     InputConnection_tee,
     InputConnection_tube_face,
+    InputConnection_web_force,
     InputConnection_whitmore_section,
     InputConnection_yield_line,
     InputDesign_concrete,
@@ -141,6 +143,8 @@ def connections(
         panels: list[InputConnection_panel] | None = None,
         joints: list[InputConnection_joint] | None = None,
         all_limits: bool | None = None,
+        web_forces: list[InputConnection_web_force] | None = None,
+        column_flanges: list[InputConnection_column_flange] | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
@@ -185,6 +189,11 @@ def connections(
     all_limits: Whether every action also lists each limit with its demand and its strength,
     and not only the one that governs; false unless given.
 
+    web_forces: Concentrated force on a member, as that of a beam flange on a column.
+
+    column_flanges: Flange of a column that the bolts of an end plate pull, by yield lines:
+    two columns of bolts, gage apart, at both sides of the web.
+
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
     """
@@ -194,7 +203,8 @@ def connections(
          yield_lines, "block_shears": block_shears, "whitmore_sections":
          whitmore_sections, "gussets": gussets, "splices": splices, "shear_plates":
          shear_plates, "double_angles": double_angles, "panels": panels, "joints":
-         joints, "all_limits": all_limits}, units, cancel)
+         joints, "all_limits": all_limits, "web_forces": web_forces, "column_flanges":
+         column_flanges}, units, cancel)
 
 
 def cable_network(

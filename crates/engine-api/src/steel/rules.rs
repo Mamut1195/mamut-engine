@@ -39,7 +39,7 @@ struct Tension {
 /// All of them are written, 1 included, so that none is forgotten.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Factors {
+pub(crate) struct Factors {
     yield_stress: f64,
     stiffness: f64,
     strength: f64,
@@ -168,7 +168,7 @@ struct Condition {
 }
 
 impl Factors {
-    fn build(&self) -> Safety {
+    pub fn build(&self) -> Safety {
         Safety {
             yield_stress: self.yield_stress,
             stiffness: self.stiffness,

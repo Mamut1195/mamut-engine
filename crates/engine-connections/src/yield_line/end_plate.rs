@@ -101,56 +101,7 @@ impl EndPlate {
     /// Half of the pattern inside the flange. Movements are relative to the beam: zero where
     /// the plate follows it, and minus the height where the bolts hold the plate.
     fn inside(&self, p: &[Real]) -> Mechanism {
-        let (first, last) = (self.inner[0], self.inner[self.inner.len() - 1]);
-        let (bolt, edge) = (self.gage / 2.0, self.width / 2.0);
-        let with_beam = |x: Real, y: Real| Node {
-            at: [x, y],
-            lift: 0.0,
-        };
-        let held = |x: Real, y: Real| Node {
-            at: [x, y],
-            lift: -y,
-        };
-        let rows = self.inner.len();
-        // Points at the web, from the top hinge to the lowest one, and then the bolts.
-        let mut nodes = vec![with_beam(0.0, first + p[0])];
-        nodes.extend(p[2..].iter().map(|y| with_beam(0.0, *y)));
-        nodes.push(with_beam(0.0, last - p[1]));
-        nodes.extend(self.inner.iter().map(|y| held(bolt, *y)));
-        let (web, row) = (|i: usize| i, |i: usize| rows + 1 + i);
-        let mut pieces = Vec::new();
-        let mut fixed = Vec::new();
-        for i in 0..rows {
-            pieces.push(vec![web(i), row(i), web(i + 1)]);
-            fixed.push([web(i), web(i + 1)]);
-            if i + 1 < rows {
-                pieces.push(vec![web(i + 1), row(i), row(i + 1)]);
-            }
-        }
-        // The same heights at the edge of the plate.
-        let side = nodes.len();
-        nodes.extend([
-            with_beam(edge, first + p[0]),
-            held(edge, first),
-            held(edge, last),
-            with_beam(edge, last - p[1]),
-        ]);
-        pieces.push(vec![web(0), side, side + 1, row(0)]);
-        fixed.push([web(0), side]);
-        if rows > 1 {
-            let mut plate = vec![side + 1, side + 2];
-            plate.extend((0..rows).rev().map(row));
-            pieces.push(plate);
-            pieces.push(vec![row(rows - 1), side + 2, side + 3, web(rows)]);
-        } else {
-            pieces.push(vec![row(0), side + 1, side + 3, web(1)]);
-        }
-        fixed.push([web(rows), side + 3]);
-        Mechanism {
-            nodes,
-            pieces,
-            fixed,
-        }
+        rows([self.gage, self.width], &self.inner, p)
     }
 
     /// Half of the pattern outside the flange: hinges at the row and at a distance `gap` below.
@@ -173,7 +124,7 @@ impl EndPlate {
     }
 }
 
-fn append(to: &mut Mechanism, other: Mechanism) {
+pub(super) fn append(to: &mut Mechanism, other: Mechanism) {
     let start = to.nodes.len();
     to.nodes.extend(other.nodes);
     let pieces = other.pieces.into_iter();
@@ -181,4 +132,61 @@ fn append(to: &mut Mechanism, other: Mechanism) {
         .extend(pieces.map(|p| p.into_iter().map(|i| i + start).collect()));
     let fixed = other.fixed.into_iter();
     to.fixed.extend(fixed.map(|f| f.map(|i| i + start)));
+}
+
+/// Half of the pattern around some rows of bolts, from the top one down, beside a web that holds
+/// the plate. The plate follows its web, and the bolts take it away in proportion to their
+/// height. `p` has the distances of the hinges above and below, and the points at the web between
+/// rows.
+pub(super) fn rows([gage, width]: [Real; 2], inner: &[Real], p: &[Real]) -> Mechanism {
+    let (first, last) = (inner[0], inner[inner.len() - 1]);
+    let (bolt, edge) = (gage / 2.0, width / 2.0);
+    let with_beam = |x: Real, y: Real| Node {
+        at: [x, y],
+        lift: 0.0,
+    };
+    let held = |x: Real, y: Real| Node {
+        at: [x, y],
+        lift: -y,
+    };
+    let rows = inner.len();
+    // Points at the web, from the top hinge to the lowest one, and then the bolts.
+    let mut nodes = vec![with_beam(0.0, first + p[0])];
+    nodes.extend(p[2..].iter().map(|y| with_beam(0.0, *y)));
+    nodes.push(with_beam(0.0, last - p[1]));
+    nodes.extend(inner.iter().map(|y| held(bolt, *y)));
+    let (web, row) = (|i: usize| i, |i: usize| rows + 1 + i);
+    let mut pieces = Vec::new();
+    let mut fixed = Vec::new();
+    for i in 0..rows {
+        pieces.push(vec![web(i), row(i), web(i + 1)]);
+        fixed.push([web(i), web(i + 1)]);
+        if i + 1 < rows {
+            pieces.push(vec![web(i + 1), row(i), row(i + 1)]);
+        }
+    }
+    // The same heights at the edge of the plate.
+    let side = nodes.len();
+    nodes.extend([
+        with_beam(edge, first + p[0]),
+        held(edge, first),
+        held(edge, last),
+        with_beam(edge, last - p[1]),
+    ]);
+    pieces.push(vec![web(0), side, side + 1, row(0)]);
+    fixed.push([web(0), side]);
+    if rows > 1 {
+        let mut plate = vec![side + 1, side + 2];
+        plate.extend((0..rows).rev().map(row));
+        pieces.push(plate);
+        pieces.push(vec![row(rows - 1), side + 2, side + 3, web(rows)]);
+    } else {
+        pieces.push(vec![row(0), side + 1, side + 3, web(1)]);
+    }
+    fixed.push([web(rows), side + 3]);
+    Mechanism {
+        nodes,
+        pieces,
+        fixed,
+    }
 }

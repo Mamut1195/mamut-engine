@@ -93,12 +93,13 @@ pub(crate) struct Axes {
 }
 
 /// Lists whose plane is across the member.
-const ACROSS: [&str; 5] = [
+const ACROSS: [&str; 6] = [
     "base_plates",
     "tees",
     "held_bolts",
     "tube_faces",
     "yield_lines",
+    "web_forces",
 ];
 
 fn invalid(message: impl Into<String>) -> EngineError {

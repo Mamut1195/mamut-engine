@@ -1644,6 +1644,115 @@ const CONNECTION_JOINT: &[Field] = &[
     may("rotations", Numbers),
 ];
 
+const CONNECTION_WEB_YIELDING: &[Field] = &[
+    need("depth", Number),
+    need("slope", Number),
+    need("stress", Number),
+    may("end_zone", Number),
+];
+
+const CONNECTION_WEB_CRIPPLING: &[Field] = &[
+    need("coefficient", Number),
+    need("slope", Number),
+    need("offset", Number),
+    need("exponent", Number),
+    need("flange", Number),
+    need("depth", Number),
+    need("modulus", Number),
+    need("stress", Number),
+];
+
+const STEEL_FACTORS: &[Field] = &[
+    need("yield_stress", Number),
+    need("stiffness", Number),
+    need("strength", Number),
+];
+
+const CONNECTION_BUCKLING_RULE: &[Field] = &[
+    need("curve", Table(STEEL_CURVE)),
+    need("factors", Table(STEEL_FACTORS)),
+];
+
+const CONNECTION_WEB_BUCKLING: &[Field] = &[
+    need("height", Number),
+    need("modulus", Number),
+    need("stress", Number),
+    may("coefficient", Number),
+    may("poisson", Number),
+    may("width", Number),
+    may("rule", Table(CONNECTION_BUCKLING_RULE)),
+];
+
+const CONNECTION_WEB_FLANGE: &[Field] = &[
+    may("strength", Number),
+    may("coefficient", Number),
+    may("thickness", Number),
+    may("stress", Number),
+];
+
+const CONNECTION_STIFFENERS_FLANGE_WELD: &[Field] = &[
+    need("throat", Number),
+    need("strength", Number),
+];
+
+const CONNECTION_STIFFENERS_BUCKLING: &[Field] = &[
+    need("strip", Number),
+    need("length", Number),
+    need("modulus", Number),
+    need("stress", Number),
+    need("rule", Table(CONNECTION_BUCKLING_RULE)),
+];
+
+const CONNECTION_STIFFENERS: &[Field] = &[
+    need("count", Integer),
+    need("width", Number),
+    need("thickness", Number),
+    need("length", Number),
+    need("stress", Number),
+    need("shear_stress", Number),
+    may("clip", Number),
+    may("least", Number),
+    may("flange_weld", Table(CONNECTION_STIFFENERS_FLANGE_WELD)),
+    may("web_weld", Table(CONNECTION_STIFFENERS_FLANGE_WELD)),
+    may("buckling", Table(CONNECTION_STIFFENERS_BUCKLING)),
+];
+
+const CONNECTION_WEB: &[Field] = &[
+    need("thickness", Number),
+    need("bearing", Number),
+    may("count", Integer),
+    may("end", Number),
+    may("yielding", Table(CONNECTION_WEB_YIELDING)),
+    may("crippling", Table(CONNECTION_WEB_CRIPPLING)),
+    may("buckling", Table(CONNECTION_WEB_BUCKLING)),
+    may("flange", Table(CONNECTION_WEB_FLANGE)),
+    may("stiffeners", Table(CONNECTION_STIFFENERS)),
+];
+
+const CONNECTION_PUSH: &[Field] = &[
+    need("id", Text),
+    need("force", Number),
+    may("moment", Number),
+];
+
+const CONNECTION_WEB_FORCE: &[Field] = &[
+    need("id", Text),
+    need("web", Table(CONNECTION_WEB)),
+    may("actions", Tables(CONNECTION_PUSH)),
+];
+
+const CONNECTION_COLUMN_FLANGE: &[Field] = &[
+    need("id", Text),
+    need("width", Number),
+    need("gage", Number),
+    need("rows", Numbers),
+    need("thickness", Number),
+    need("stress", Number),
+    may("actions", Tables(CONNECTION_TURN)),
+    may("stiffener", Numbers),
+    may("end", Number),
+];
+
 pub(super) const CONNECTIONS: &[Field] = &[
     may("groups", Tables(CONNECTION_GROUP)),
     may("base_plates", Tables(CONNECTION_BASE_PLATE)),
@@ -1661,6 +1770,8 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("panels", Tables(CONNECTION_PANEL)),
     may("joints", Tables(CONNECTION_JOINT)),
     may("all_limits", Flag),
+    may("web_forces", Tables(CONNECTION_WEB_FORCE)),
+    may("column_flanges", Tables(CONNECTION_COLUMN_FLANGE)),
 ];
 
 const CABLE_NODE: &[Field] = &[
@@ -2445,12 +2556,6 @@ const STEEL_GRADE: &[Field] = &[
 const STEEL_RULES_TENSION: &[Field] = &[
     need("yielding", Number),
     may("rupture", Number),
-];
-
-const STEEL_FACTORS: &[Field] = &[
-    need("yield_stress", Number),
-    need("stiffness", Number),
-    need("strength", Number),
 ];
 
 const STEEL_RULES_COMPRESSION_WALLS: &[Field] = &[
