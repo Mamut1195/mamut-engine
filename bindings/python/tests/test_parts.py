@@ -361,6 +361,11 @@ class PartsTest(unittest.TestCase):
                          * math.exp(-((2 * i + 1) * math.pi / 2)**2 * 0.2) for i in range(50))
         self.close(middle.degree, degree, 0.01)
         self.close(last.settlement, mv * 100 * height, 1e-6)
+        # Con cv y mv, sin k: el mismo estrato.
+        cv = k / (mv * 9.81)
+        again, _ = soils.consolidation([soils.ClayLayer(height, mv=mv, cv=cv, elements=40)],
+                                       100, [time, 40 * time])
+        self.close(again.settlement, middle.settlement, 1e-9)
 
     def test_units(self):
         for system in typing.get_args(units.UnitSystem):

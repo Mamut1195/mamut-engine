@@ -3,7 +3,9 @@
 //! Contract `consolidation/1`: z in m, positive downward; t in s; excess u and
 //! Δσ in kPa, positive in compression. mv in 1/kPa, k in m/s, cv in m²/s, and γw in
 //! kN/m³. Requires cv=k/(mv γw), with maximum relative discrepancy 1e-10.
-//! No missing parameter is derived or substituted. Geometry is independent of the
+//! Two of the three are enough: the third follows from that relation and is
+//! reported in `ConsolidationResult::derived`. Nothing else is derived or
+//! substituted. Geometry is independent of the
 //! geostatic profile: its thicknesses can be reused without requiring γ/γsat/zw,
 //! which do not enter this saturated incremental problem.
 //!
@@ -42,11 +44,12 @@ use engine_linalg::{
 pub struct ConsolidationLayer {
     /// Positive thickness in m, contiguous with the preceding layer from z=0.
     pub thickness_m: Parameter,
-    /// Positive cv in m²/s, required and checked against k/(mv γw).
+    /// Positive cv in m²/s. At least two of cv, mv and k are required; with all
+    /// three, cv is checked against k/(mv γw), and with two the third is derived.
     pub cv_m2_s: Option<Parameter>,
-    /// Positive mv in 1/kPa, required.
+    /// Positive mv in 1/kPa.
     pub mv_per_kpa: Option<Parameter>,
-    /// Positive hydraulic conductivity k in m/s, required.
+    /// Positive hydraulic conductivity k in m/s.
     pub k_m_s: Option<Parameter>,
     /// Positive number of uniform elements in this layer.
     pub elements: usize,
@@ -105,6 +108,28 @@ pub struct ConsolidationState {
     pub mean_degree: Option<Real>,
 }
 
+/// Which of the three related soil properties was derived from the other two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DerivedProperty {
+    /// cv = k/(mv γw), in m²/s.
+    Cv,
+    /// mv = k/(cv γw), in 1/kPa.
+    Mv,
+    /// k = cv mv γw, in m/s.
+    K,
+}
+
+/// Property left out of a layer and derived from cv = k/(mv γw).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DerivedParameter {
+    /// Layer index, from the top.
+    pub layer: usize,
+    /// Property derived.
+    pub property: DerivedProperty,
+    /// Its value, in the unit of the property.
+    pub value: Real,
+}
+
 /// Outputs and complete provenance of the incremental calculation.
 #[derive(Clone, Debug)]
 pub struct ConsolidationResult {
@@ -114,6 +139,8 @@ pub struct ConsolidationResult {
     pub states: Vec<ConsolidationState>,
     /// Paths of all parameters declared Assumed, without duplicates.
     pub assumed_parameters: Vec<String>,
+    /// Properties derived from the other two of their layer; empty when all were given.
+    pub derived: Vec<DerivedParameter>,
 }
 impl ConsolidationResult {
     /// Interpolates u(z,t) linearly at a depth within the profile.
@@ -156,6 +183,7 @@ pub struct ConsolidationProfile {
     elements: Vec<Element>,
     drainage: Drainage,
     assumed: Vec<String>,
+    derived: Vec<DerivedParameter>,
 }
 fn diagnostic(code: &'static str, hint: impl Into<String>) -> Diagnostic {
     let mut d = match Diagnostic::from_code(code) {
@@ -246,6 +274,7 @@ impl ConsolidationProfile {
                 "Double drainage requires at least two elements (one free node).",
             ));
         }
+        let mut derived = Vec::new();
         let mut depths = Vec::with_capacity(count + 1);
         let mut elements = Vec::with_capacity(count);
         depths.push(0.0);
@@ -260,22 +289,54 @@ impl ConsolidationProfile {
                 )?,
                 "espesor",
             )?;
-            let cv = positive(
-                parameter(layer.cv_m2_s, &format!("{prefix}.cv_m2_s"), &mut assumed)?,
-                "cv",
-            )?;
-            let mv = positive(
-                parameter(
-                    layer.mv_per_kpa,
-                    &format!("{prefix}.mv_per_kpa"),
-                    &mut assumed,
-                )?,
-                "mv",
-            )?;
-            let k = positive(
-                parameter(layer.k_m_s, &format!("{prefix}.k_m_s"), &mut assumed)?,
-                "k",
-            )?;
+            let given = [layer.cv_m2_s, layer.mv_per_kpa, layer.k_m_s];
+            if given.iter().flatten().count() < 2 {
+                return Err(diagnostic(
+                    "ENG-E-0003",
+                    format!(
+                        "{prefix}: provide at least two of cv_m2_s, mv_per_kpa and k_m_s, each with its Provenance; the third follows from cv = k/(mv γw)."
+                    ),
+                ));
+            }
+            let mut read = |given: Option<Parameter>, name: &str, symbol: &str| match given {
+                Some(_) => positive(
+                    parameter(given, &format!("{prefix}.{name}"), &mut assumed)?,
+                    symbol,
+                )
+                .map(Some),
+                None => Ok(None),
+            };
+            let cv = read(given[0], "cv_m2_s", "cv")?;
+            let mv = read(given[1], "mv_per_kpa", "mv")?;
+            let k = read(given[2], "k_m_s", "k")?;
+            let mut derive = |property, value: Real, name: &str| {
+                derived.push(DerivedParameter {
+                    layer: i,
+                    property,
+                    value: positive(value, name)?,
+                });
+                Ok::<Real, Diagnostic>(value)
+            };
+            let (cv, mv, k) = match (cv, mv, k) {
+                (Some(cv), Some(mv), Some(k)) => (cv, mv, k),
+                (None, Some(mv), Some(k)) => (
+                    derive(DerivedProperty::Cv, k / water / mv, "k/(γw mv)")?,
+                    mv,
+                    k,
+                ),
+                (Some(cv), None, Some(k)) => (
+                    cv,
+                    derive(DerivedProperty::Mv, k / water / cv, "k/(γw cv)")?,
+                    k,
+                ),
+                (Some(cv), Some(mv), None) => (
+                    cv,
+                    mv,
+                    derive(DerivedProperty::K, cv * mv * water, "cv mv γw")?,
+                ),
+                // Fewer than two were rejected above.
+                _ => return Err(invalid("At least two of cv, mv and k are required.")),
+            };
             if layer.elements == 0 {
                 return Err(invalid("Each layer requires at least one element."));
             }
@@ -314,6 +375,7 @@ impl ConsolidationProfile {
             elements,
             drainage,
             assumed,
+            derived,
         })
     }
 
@@ -600,6 +662,7 @@ impl ConsolidationProfile {
             depths_m: self.depths.clone(),
             states,
             assumed_parameters: assumed,
+            derived: self.derived.clone(),
         })
     }
 }

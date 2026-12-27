@@ -406,9 +406,9 @@ hacia abajo y tensiones en kPa, con compresión positiva.
 En consolidation1d, layers tiene entre 1 y 2048 entradas; history,
 entre 2 y 257; output_times_s, entre 1 y 16384 valores ≥ 0;
 theta está entre 0 y 1 y max_step_s > 0. drainage es top, bottom
-o double. El motor exige cv_m2_s, mv_per_kpa, k_m_s y
-water_unit_weight_kn_m3 explícitos con procedencia y conserva
-cv = k/(mv·γw). history es creciente y empieza en cero; los tiempos
+o double. El motor exige water_unit_weight_kn_m3 y al menos dos de cv_m2_s,
+mv_per_kpa y k_m_s, con procedencia: el tercero sale de cv = k/(mv·γw) y se
+devuelve en derived; con los tres, tienen que cumplir esa relación. history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
 En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada

@@ -1,7 +1,7 @@
 //! Geotechnical dispatch and serialization, without changing domain calculations.
 use super::*;
 use crate::{analysis_input::Analysis, input::Object};
-use engine_geo::{ParameterId, StressProfile};
+use engine_geo::{consolidation::DerivedProperty, ParameterId, StressProfile};
 
 pub(crate) fn budget(_: &input::Execution) -> usize {
     4
@@ -50,9 +50,21 @@ pub(crate) fn execute(
                         Failure::from(d)
                     }
                 })?;
-            json!({"method": "consolidation1d", "depths_m": result.depths_m, "assumed_parameters": result.assumed_parameters,
+            let mut found = json!({"method": "consolidation1d", "depths_m": result.depths_m, "assumed_parameters": result.assumed_parameters,
                 "states": result.states.iter().map(|s| json!({"time_s": s.time_s, "delta_stress_kpa": s.delta_stress_kpa,
-                    "excess_pore_pressure_kpa": s.excess_pore_pressure_kpa, "settlement_m": s.settlement_m, "mean_degree": s.mean_degree})).collect::<Vec<_>>()})
+                    "excess_pore_pressure_kpa": s.excess_pore_pressure_kpa, "settlement_m": s.settlement_m, "mean_degree": s.mean_degree})).collect::<Vec<_>>()});
+            if !result.derived.is_empty() {
+                found["derived"] = result
+                    .derived
+                    .iter()
+                    .map(|d| match d.property {
+                        DerivedProperty::Cv => json!({"layer": d.layer, "cv_m2_s": d.value}),
+                        DerivedProperty::Mv => json!({"layer": d.layer, "mv_per_kpa": d.value}),
+                        DerivedProperty::K => json!({"layer": d.layer, "k_m_s": d.value}),
+                    })
+                    .collect();
+            }
+            found
         }
         _ => {
             return Err(

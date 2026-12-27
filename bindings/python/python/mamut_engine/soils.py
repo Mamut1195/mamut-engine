@@ -37,14 +37,16 @@ class Stress:
 
 @dataclass(frozen=True)
 class ClayLayer:
-    """Estrato que consolida: espesor (m), mv (1/kPa) y permeabilidad k (m/s).
+    """Estrato que consolida: espesor (m), mv (1/kPa), permeabilidad k (m/s) y coeficiente
+    de consolidación cv (m²/s).
 
-    El coeficiente de consolidación es cv = k / (mv γw)."""
+    Bastan dos de los tres: el otro sale de cv = k / (mv γw)."""
 
     thickness: float
-    mv: float
-    k: float
+    mv: float | None = None
+    k: float | None = None
     elements: int = 20
+    cv: float | None = None
 
 
 @dataclass(frozen=True)
@@ -96,8 +98,9 @@ def consolidation(layers: Sequence[ClayLayer], load: float, times: Sequence[floa
     last = float(times[-1])
     options = {
         "layers": [{"thickness_m": _datum(layer.thickness),
-                    "cv_m2_s": _datum(layer.k / (layer.mv * water_unit_weight)),
-                    "mv_per_kpa": _datum(layer.mv), "k_m_s": _datum(layer.k),
+                    **{name: _datum(value) for name, value in (
+                        ("cv_m2_s", layer.cv), ("mv_per_kpa", layer.mv), ("k_m_s", layer.k))
+                       if value is not None},
                     "elements": layer.elements} for layer in layers],
         "water_unit_weight_kn_m3": _datum(water_unit_weight), "drainage": drainage,
         "history": [{"time_s": 0.0, "delta_stress_kpa": _datum(load)},

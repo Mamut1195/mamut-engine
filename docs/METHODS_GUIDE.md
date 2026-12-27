@@ -3434,8 +3434,10 @@ the profile, without extrapolation. `states[]` returns `total_vertical_kpa`,
 [Hydrostatic fixture](../crates/engine-api/fixtures/input/valid/sfc010-soil.json).
 
 `consolidation1d` receives layers with `thickness_m`, `cv_m2_s`, `mv_per_kpa`,
-`k_m_s` (all with provenance) and `elements`. `water_unit_weight_kn_m3`
-and the relation `cv=k/(mv γw)` are required; missing data are not computed. `drainage` accepts
+`k_m_s` (all with provenance) and `elements`. `water_unit_weight_kn_m3` is required.
+The three soil properties are related by `cv=k/(mv γw)`: give two and the result returns the
+third in `derived`, as `{"layer": 0, "k_m_s": 1.96e-9}`; give all three and they must agree
+to 1e-10. With fewer than two the layer is rejected with `ENG-E-0003`. `drainage` accepts
 `top`, `bottom` or `double`. The `history` contains
 `time_s`/`delta_stress_kpa` points with increasing time from zero; interpolation is linear.
 `output_times_s` is increasing, nonnegative and within the history.

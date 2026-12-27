@@ -1,6 +1,7 @@
 use engine_geo::{
     consolidation::{
-        ConsolidationLayer, ConsolidationOptions, ConsolidationProfile, Drainage, LoadPoint,
+        ConsolidationLayer, ConsolidationOptions, ConsolidationProfile, DerivedProperty, Drainage,
+        LoadPoint,
     },
     Parameter, Provenance,
 };
@@ -313,11 +314,16 @@ fn provenance_reports_every_assumed_physical_parameter_including_history() {
 #[test]
 fn missing_parameters_are_errors_even_in_deep_layers() {
     for field in 0..3 {
+        // One of the three is not enough.
         let mut l = layer(2);
-        match field {
-            0 => l.cv_m2_s = None,
-            1 => l.mv_per_kpa = None,
-            _ => l.k_m_s = None,
+        if field != 0 {
+            l.cv_m2_s = None;
+        }
+        if field != 1 {
+            l.mv_per_kpa = None;
+        }
+        if field != 2 {
+            l.k_m_s = None;
         }
         let e = ConsolidationProfile::new(vec![layer(2), l], Some(p(10.0)), Drainage::Top)
             .expect_err("ausente");
@@ -347,6 +353,50 @@ fn missing_parameters_are_errors_even_in_deep_layers() {
             .code,
         "ENG-E-0003"
     );
+}
+
+#[test]
+fn two_of_three_properties_give_the_third() {
+    // By hand: k = cv·mv·γw = 2.25 · 0.001 · 10 = 0.0225.
+    let full = [2.25, 0.001, 0.0225];
+    let solve = |given: [Option<f64>; 3]| {
+        ConsolidationProfile::new(
+            vec![ConsolidationLayer {
+                thickness_m: p(1.5),
+                cv_m2_s: given[0].map(p),
+                mv_per_kpa: given[1].map(p),
+                k_m_s: given[2].map(p),
+                elements: 8,
+            }],
+            Some(p(10.0)),
+            Drainage::Top,
+        )
+        .expect("two are enough")
+        .solve(
+            &[point(0.0, 100.0), point(1.0, 100.0)],
+            &[0.5],
+            ConsolidationOptions::new(0.01),
+        )
+        .expect("solve")
+    };
+    let reference = solve(full.map(Some));
+    assert!(reference.derived.is_empty());
+    for (missing, property) in [DerivedProperty::Cv, DerivedProperty::Mv, DerivedProperty::K]
+        .into_iter()
+        .enumerate()
+    {
+        let mut given = full.map(Some);
+        given[missing] = None;
+        let found = solve(given);
+        assert_eq!(found.derived.len(), 1);
+        assert_eq!(
+            (found.derived[0].layer, found.derived[0].property),
+            (0, property)
+        );
+        assert!((found.derived[0].value / full[missing] - 1.0).abs() < 1e-14);
+        let (a, b) = (&found.states[0], &reference.states[0]);
+        assert!((a.settlement_m / b.settlement_m - 1.0).abs() < 1e-12);
+    }
 }
 
 #[test]

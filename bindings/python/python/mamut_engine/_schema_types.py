@@ -943,6 +943,9 @@ class InputConsolidation_layerRequired(TypedDict):
     elements: int
 
 class InputConsolidation_layer(InputConsolidation_layerRequired, total=False):
+    """Layer that consolidates. Give at least two of cv_m2_s, mv_per_kpa and k_m_s: with cv =
+    k/(mv·γw), the third is derived and reported in derived. With all three, cv may differ from
+    that by 1e-10 relative at most."""
     cv_m2_s: InputGeo_parameter
     mv_per_kpa: InputGeo_parameter
     k_m_s: InputGeo_parameter
@@ -7609,11 +7612,24 @@ class ResultConsolidation_state(TypedDict):
     settlement_m: float
     mean_degree: float | None
 
-class ResultConsolidation_result(TypedDict):
+class ResultConsolidation_derivedRequired(TypedDict):
+    layer: int
+
+class ResultConsolidation_derived(ResultConsolidation_derivedRequired, total=False):
+    """Property derived from the other two given for the layer, with cv = k/(mv·γw): exactly one of
+    cv_m2_s, m²/s, mv_per_kpa, 1/kPa, and k_m_s, m/s. layer is its index from the top."""
+    cv_m2_s: float
+    mv_per_kpa: float
+    k_m_s: float
+
+class ResultConsolidation_resultRequired(TypedDict):
     method: Literal['consolidation1d']
     depths_m: list[float]
     assumed_parameters: list[str]
     states: list[ResultConsolidation_state]
+
+class ResultConsolidation_result(ResultConsolidation_resultRequired, total=False):
+    derived: list[ResultConsolidation_derived]
 
 class ResultStory_identity(TypedDict):
     """Stories of the model; only when it has them. bottom_point and top_point are the centroids of

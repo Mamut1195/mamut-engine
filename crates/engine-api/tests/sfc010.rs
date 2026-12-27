@@ -201,6 +201,33 @@ fn terzaghi_mean_degree_and_multilayer_drained_settlement_match_analytic_limits(
     assert!((last["settlement_m"].as_f64().unwrap() - 0.03).abs() < 1e-6);
 }
 #[test]
+fn consolidation_returns_the_property_left_out() {
+    let full = input("consolidation");
+    let reference = result(&full);
+    assert!(reference["geotechnical"].get("derived").is_none());
+    for name in ["cv_m2_s", "mv_per_kpa", "k_m_s"] {
+        let mut v = full.clone();
+        let layers = v["analyses"][0]["options"]["layers"]
+            .as_array_mut()
+            .unwrap();
+        let gone = layers[1].as_object_mut().unwrap().remove(name).unwrap();
+        let found = result(&v);
+        let derived = found["geotechnical"]["derived"].as_array().unwrap();
+        assert_eq!(derived.len(), 1);
+        assert_eq!(derived[0]["layer"], 1);
+        close(&derived[0][name], gone["value"].as_f64().unwrap());
+        let last = |d: &Value| {
+            d["geotechnical"]["states"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["settlement_m"]
+                .clone()
+        };
+        close(&last(&found), last(&reference).as_f64().unwrap());
+    }
+}
+#[test]
 fn newton_stops_at_failed_step_preserves_accepted_history_and_cancels_between_steps() {
     let mut v = input("steel");
     v["analyses"][0]["options"]["max_iterations"] = json!(1);
