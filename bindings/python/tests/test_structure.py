@@ -210,6 +210,19 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(rigid.acceleration, 1.5)
         self.assertAlmostEqual(half.pseudo_acceleration, 3.0, places=4)
 
+    def test_a_footing_sinks_lifts_and_is_pushed_along_an_angle(self):
+        s = engine.Structure(units="kN-m")
+        s.node(1, (0, 0, 0))
+        s.support(1, ("Uz",))
+        s.limited_spring(1, (1,), "Ux", stiffness=1000, positive=20)
+        s.limited_spring(2, (1,), "Uy", stiffness=1000, positive=30, negative=30)
+        s.node_load("P", 1, fx=1, fy=1)
+        s.allow_experimental()
+        found = s.pushover("P", (1, math.pi / 4), [0.1], step=0.01, second_order=False)
+        self.assertAlmostEqual(found.pushover.steps[-1].load_factor, 20, places=5)
+        self.assertAlmostEqual(found.pushover.steps[-1].displacement, 0.1)
+        self.assertAlmostEqual(found.case("final").node(1).displacements[1], 0.02, places=6)
+
     def test_a_rigid_link_carries_the_moment_of_its_arm(self):
         s = engine.Structure(units="kN-m")
         for id, xyz in ((1, (0, 0, 0)), (2, (0, 0, 3)), (3, (0.5, 0, 3.5))):

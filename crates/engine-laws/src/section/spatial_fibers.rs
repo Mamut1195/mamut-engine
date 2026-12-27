@@ -54,6 +54,8 @@ pub struct SpatialFiberSection {
     lengths: Vec<usize>,
     state_len: usize,
     torsion: Real,
+    /// Ratio of [`Self::over_length`].
+    stretch: Real,
 }
 
 /// `[N, My, Mz]` and their derivative with respect to `[ε0, κy, κz]`.
@@ -87,6 +89,7 @@ impl SpatialFiberSection {
             lengths,
             state_len,
             torsion,
+            stretch: 1.0,
         })
     }
 
@@ -97,6 +100,7 @@ impl SpatialFiberSection {
         };
         Ok(Self {
             laws: self.laws.iter().map(law).collect::<EResult<_>>()?,
+            stretch: self.stretch * ratio,
             ..self.clone()
         })
     }
@@ -158,6 +162,13 @@ impl SpatialFiberSection {
             finite(*value, "Section response")?;
         }
         Ok((sum, stiffness))
+    }
+
+    /// Those of `strain_range` on the laws as they were written, before [`Self::over_length`].
+    pub fn written(&self, ranges: &[[Real; 2]]) -> Vec<[Real; 2]> {
+        let laws = self.laws.iter().zip(ranges);
+        laws.map(|(law, range)| range.map(|strain| law.written_strain(strain, self.stretch)))
+            .collect()
     }
 
     /// Least and greatest strain of the fibers of each law for `[ε0, κy, κz]`; `[0, 0]` for an

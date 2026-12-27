@@ -181,7 +181,8 @@ fn a_cracked_wall_balances_its_weight_on_the_deformed_shape() -> Checked {
                 let found = w.s.pushover(&PushoverOptions {
                     gravity: vec![("P".into(), 1.0)],
                     lateral: "H".into(),
-                    control: (w.top, control),
+                    eccentricity: 0.0,
+                    control: (w.top, control).into(),
                     targets: vec![sense * target],
                     step: target / 10.0,
                     second_order,

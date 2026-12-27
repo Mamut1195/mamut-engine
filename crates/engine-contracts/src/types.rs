@@ -328,6 +328,9 @@ pub struct SectionState {
     pub about_y: Option<[Real; 2]>,
     /// Least and greatest fiber strain per law, in the order of the section.
     pub strains: Vec<[Real; 2]>,
+    /// The same on each law as it was written, before
+    /// [`UniaxialLaw::over_length`](crate::UniaxialLaw::over_length).
+    pub written: Vec<[Real; 2]>,
 }
 /// State of a plastic hinge at one end of a bar.
 #[derive(Clone, Debug, PartialEq)]

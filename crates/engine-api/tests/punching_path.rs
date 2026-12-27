@@ -122,7 +122,8 @@ fn a_pushover_tells_where_each_column_punches_first() -> Checked {
         let options = PushoverOptions {
             gravity: vec![("G".into(), 1.0)],
             lateral: "H".into(),
-            control: (id(4, 4), Dof::Ux),
+            eccentricity: 0.0,
+            control: (id(4, 4), Dof::Ux).into(),
             targets: vec![sense * 0.02],
             step: 0.05,
             second_order,

@@ -6,6 +6,7 @@ use engine_api::{
     validate, CancelToken, Dimension, Dof, FiberBar, FiberPatch, PushoverOptions, Results,
     SeismicLoad, SeismicShear, Status, Structure, UnitSystem,
 };
+use engine_core::math;
 use serde_json::{json, Value};
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -58,7 +59,8 @@ fn pushed(units: UnitSystem) -> Result<Results, Box<dyn std::error::Error>> {
     Ok(column(units).pushover(&PushoverOptions {
         gravity: vec![("P".into(), 1.0)],
         lateral: "H".into(),
-        control: (8, Dof::Ux),
+        eccentricity: 0.0,
+        control: (8, Dof::Ux).into(),
         targets: vec![length(SWAY)],
         step: length(0.01),
         second_order: true,
@@ -304,7 +306,8 @@ fn a_seismic_load_pushes_the_building_and_each_story_answers() -> Checked {
     let results = portal().pushover(&PushoverOptions {
         gravity: vec![("D".into(), 1.0), ("Q".into(), 0.5)],
         lateral: "E".into(),
-        control: (20, Dof::Ux),
+        eccentricity: 0.0,
+        control: (20, Dof::Ux).into(),
         targets: vec![0.3],
         step: 0.01,
         second_order: true,
@@ -374,5 +377,126 @@ fn a_linear_structure_has_the_same_stories_in_newton() -> Checked {
     }
     let [a, b] = [a, b].map(|s| s.drift_x.map_or(0.0, |d| d.max.value));
     assert!((a / b - 1.0).abs() < 1e-9, "{a} {b}");
+    Ok(())
+}
+
+#[test]
+fn a_spring_with_other_limits_on_each_side_follows_its_law() -> Checked {
+    // A footing that lifts, and sinks at 30 kN; beside it, a weak spring that always holds.
+    for (limits, path) in [
+        (
+            [Some(0.0), Some(30.0)],
+            [(-0.05, -30.0), (0.1, 0.0), (-0.03, -10.0)],
+        ),
+        (
+            [Some(20.0), Some(30.0)],
+            [(0.05, 20.0), (-0.05, -30.0), (0.0, 20.0)],
+        ),
+        (
+            [None, Some(30.0)],
+            [(0.05, 50.0), (-0.05, -30.0), (0.0, 20.0)],
+        ),
+    ] {
+        for (units, kilo) in [(UnitSystem::KilonewtonMeter, 1.0), (UnitSystem::Si, 1e3)] {
+            let mut s = Structure::plane().with_units(units);
+            s.node(1, [0.0; 3]).support(1, &[Dof::Ux]);
+            let limits = limits.map(|l| l.map(|v| v * kilo));
+            s.limited_spring(1, &[1], Dof::Uy, 1e3 * kilo, limits);
+            s.spring(2, &[1], Dof::Uy, 10.0 * kilo);
+            s.node_load("P", 1, [0.0, kilo, 0.0, 0.0, 0.0, 0.0]);
+            s.allow_experimental();
+            let found = s.pushover(&PushoverOptions {
+                gravity: vec![],
+                lateral: "P".into(),
+                eccentricity: 0.0,
+                control: (1, Dof::Uy).into(),
+                targets: path.iter().map(|(u, _)| *u).collect(),
+                step: 0.01,
+                second_order: false,
+                states: vec![],
+                performance: None,
+            })?;
+            let steps = &found.pushover().ok_or("curve")?.steps;
+            let mut from = 0;
+            for (u, force) in path {
+                let at = steps[from..]
+                    .iter()
+                    .position(|s| (s.displacement - u).abs() < 1e-12);
+                from += at.ok_or("point")?;
+                let expected = force + 10.0 * u;
+                assert!(
+                    (steps[from].load_factor - expected).abs() < 1e-6,
+                    "{u} {expected}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_fiber_section_gives_its_strains_on_the_law_as_written() -> Checked {
+    // Weights of the seven sections of Gauss-Lobatto over [0, 1].
+    let root = 7.0 * math::sqrt(15.0);
+    let [a, b] = [(124.0 - root) / 700.0, (124.0 + root) / 700.0];
+    let weights = [1.0 / 42.0, a, b, 128.0 / 525.0, b, a, 1.0 / 42.0];
+    let (height, depth, peak) = (3.0, 0.4, 2e-3);
+    let mut s = Structure::plane();
+    s.concrete(
+        "concrete",
+        &[("fc", 25e6), ("ec0", peak), ("fcu", 5e6), ("ecu", 4e-3)],
+    );
+    s.steel("bars", &[("E", 200e9), ("fy", 420e6), ("b", 0.01)]);
+    let patch = FiberPatch {
+        material: "concrete".into(),
+        y: [-depth / 2.0, depth / 2.0],
+        z: [-0.2, 0.2],
+        strips: 20,
+    };
+    let bars = [-0.16, 0.16].map(|y| FiberBar {
+        material: "bars".into(),
+        area: 8e-4,
+        y,
+    });
+    s.fiber_section("column", &[patch], &bars, None);
+    s.node(1, [0.0; 3]).node(2, [0.0, height, 0.0]).fixed(1);
+    s.fiber_member(1, [1, 2], "column");
+    s.node_load("G", 2, [0.0, -6e5, 0.0, 0.0, 0.0, 0.0]);
+    s.node_load("E", 2, [1e3, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    let options = PushoverOptions {
+        gravity: vec![("G".into(), 1.0)],
+        lateral: "E".into(),
+        eccentricity: 0.0,
+        control: (2, Dof::Ux).into(),
+        targets: vec![0.06],
+        step: 0.005,
+        second_order: true,
+        states: vec![],
+        performance: None,
+    };
+    let plain = s.pushover(&options)?;
+    s.law_strains("column");
+    let found = s.pushover(&options)?;
+    let mut crushed = 0;
+    for (before, after) in plain.cases.iter().zip(&found.cases) {
+        let sections = before.members[0].sections.iter();
+        for (k, (old, new)) in sections.zip(&after.members[0].sections).enumerate() {
+            for (old, s) in old.strains.iter().zip(&new.strains) {
+                assert_eq!((old.min, old.max, old.law_min), (s.min, s.max, None));
+                let (low, high) = (s.law_min.ok_or("min")?, s.law_max.ok_or("max")?);
+                let past = -s.min - peak;
+                if s.material != "concrete" || past <= 0.0 {
+                    assert_eq!((low, high), (s.min, s.max));
+                    continue;
+                }
+                crushed += 1;
+                let stretch = (depth / (weights[k] * height)).max(1.0);
+                assert!((low + peak + past / stretch).abs() < 1e-12, "{low}");
+            }
+        }
+    }
+    assert!(crushed > 0);
+    assert!(s.law_strains("missing").pushover(&options).is_err());
     Ok(())
 }

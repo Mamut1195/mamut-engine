@@ -343,6 +343,7 @@ an optional `kind`:
 | `multilinear_elastic` | `parameters: []`; `points: [[δ,F],...]`; optional `mode` | Increasing table containing `[0,0]`, nonnegative slopes, extrapolation with the end segment |
 | `concrete.parabolic` | `fc`, `ec0`, `fcu`, `ecu` | Positive magnitudes. Parabola up to `fc` at `ec0`, line down to `fcu` at `ecu`, no tension; unloads with slope `2fc/ec0` |
 | `elastic.cubic` | `E`, `C` | `F=Eδ+Cδ³`, `E>0`, `C≥0` |
+| `elastic_plastic` | `E`; optional `positive`, `negative` | `F=E(δ−δp)` up to a limit on each side, as magnitudes; beyond it the force stays and `δp` grows |
 
 `mode` values are `both` (default), `compression_only` and
 `tension_only`. Points are not mirrored and symmetry is not assumed. In springs the law
@@ -363,6 +364,13 @@ group springs by kind and labels to preserve their widths and units.
 
 A hysteretic damper is a `spring.nonlinear` with a `steel.bilinear_kinematic` law, whose `E` is then its
 stiffness, `fy` its force, and `b` its hardening; `yielding_spring` of Python and Rust writes both.
+
+Ground is a `spring.nonlinear` with `elastic_plastic`, with a different capacity in each sense and elastic
+unloading. Without a limit that side is elastic. With `positive` or `negative` equal to zero, that side
+lets go without force and leaves no gap: a footing along `Uz` with `positive: 0` lifts, and with
+`negative` as its bearing force it sinks and keeps what it sank. Springs of one node act alone, without
+interaction between them. `limited_spring` of Python and Rust writes both. Example:
+[building on ground that lifts](../crates/engine-api/fixtures/input/valid/pushover-angle.json).
 
 Examples: [linear series](../crates/engine-api/fixtures/input/valid/sfc010-spring-series.json),
 [3D springs](../crates/engine-api/fixtures/input/valid/sfc010-spring3d.json),
@@ -899,6 +907,19 @@ mass is not centered. The lateral pattern is one of:
   `{"kind": "uniform", "direction": [1, 0, 0]}` is the mass times the direction, and
   `{"kind": "modal", "direction": [1, 0, 0], "mode_count": 3}` the mass times the mode with the most
   mass along it, or times `mode`. Its resultant along the direction is 1 N for a factor of 1.
+
+  With `model.stories`, `eccentricity` moves the force of each floor sideways by that share of its width
+  across the direction, from -1 to 1: a moment about +Z when it is positive, shared by the masses.
+
+`control` is a node with its `dof`, or with `angle`, rad, from global X towards Y: the displacement and
+the base shear of the curve are then along that angle, which may differ from that of the pattern.
+
+A plastic hinge inside a bar needs no field: divide the bar there with a node, and give `hinge_j` to
+the first part or `hinge_i` to the second, not both. The node adds nothing to an elastic bar.
+
+The falling branch of concrete is stretched so that it crushes over `crushing_length`, so a strain of
+`sections[].strains` past the peak is not one of the law as it was written. `law_strains: true` in the `fibers` of the
+section adds `law_min` and `law_max`, which are, to compare them with `ecu`.
 
 `states` lists displacements of the control whose results are wanted, as cases `state1`, `state2`…
 

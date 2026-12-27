@@ -519,12 +519,14 @@ class InputFibers(TypedDict, total=False):
     of the section along y and, in frame3d.fiber, the lesser of its depths along y and z. torsion
     is GJ in N·m2, elastic: frame3d.fiber requires it and frame2d.fiber does not use it. density,
     in kg/m3 over the area without bars, is only for self_weight. The properties of the section
-    are not used."""
+    are not used. law_strains also gives law_min and law_max in strains: those of the laws as they
+    are written, before the falling branch of the concrete is stretched to crushing_length."""
     patches: list[InputFiber_patch]
     polygons: list[InputFiber_polygon]
     circles: list[InputFiber_circle]
     bars: list[InputFiber_bar]
     crushing_length: float
+    law_strains: bool
     torsion: float
     density: float
 
@@ -582,8 +584,11 @@ class InputLaw(InputLawRequired, total=False):
     # If absent, preserves historical parameter handling. Nonlinear laws connect to spring.nonlinear
     # and to the fibers of a section. concrete.parabolic takes fc, ec0, fcu, and ecu as positive
     # magnitudes, Pa and strain: a parabola up to fc at ec0, a line down to fcu at ecu, and no
-    # tension; it unloads with slope 2 fc/ec0.
-    kind: Literal['elastic', 'steel.bilinear_kinematic', 'concrete.parabolic', 'multilinear_elastic', 'elastic.cubic']
+    # tension; it unloads with slope 2 fc/ec0. elastic_plastic takes the stiffness E and the limits
+    # positive and negative, magnitudes: beyond them the force stays and unloading follows E;
+    # without one there is no limit on that side, and with zero that side lets go and leaves no gap,
+    # as ground under a footing.
+    kind: Literal['elastic', 'steel.bilinear_kinematic', 'concrete.parabolic', 'multilinear_elastic', 'elastic.cubic', 'elastic_plastic']
     points: list[list[float]]
     mode: Literal['both', 'compression_only', 'tension_only']
 
@@ -1074,12 +1079,19 @@ class InputTime_history_options(InputTime_history_optionsRequired, total=False):
     static_loads: list[InputTerm]
     mass_source: InputMassSource
 
-class InputPushoverControl(TypedDict):
+class InputPushoverControlRequired(TypedDict):
     node: InputId
+
+class InputPushoverControl(InputPushoverControlRequired, total=False):
+    """Displacement of a node that is controlled: either dof, or the horizontal one along angle, rad,
+    from global X towards Y, which needs a node in D3. The base shear of the curve is along it."""
     dof: InputDof
+    angle: float  # rad
 
 class InputPushover_optionsRequired(TypedDict):
     gravity: list[InputTerm]
+    # Displacement of a node that is controlled: either dof, or the horizontal one along angle, rad,
+    # from global X towards Y, which needs a node in D3. The base shear of the curve is along it.
     control: InputPushoverControl
     targets: list[float]
     step: float
@@ -1119,11 +1131,15 @@ class InputPushover_pattern(InputPushover_patternRequired, total=False):
     along direction. modal needs mode_count. combination is the modal pushover: it pushes up to
     the only target with each of the first mode_count modes that has mass along direction, finds
     the performance point of each, and combines what they add to gravity. It needs performance;
-    cqc needs damping, over the critical one, and takes the period of each bilinear curve."""
+    cqc needs damping, over the critical one, and takes the period of each bilinear curve.
+    eccentricity is a share of the width of each floor across the direction, from -1 to 1: it adds
+    the force of the floor times it as a moment, about +Z when positive, shared by the masses. It
+    needs model.stories in D3 and a horizontal direction."""
     mode_count: int
     mode: int
     combination: Literal['srss', 'cqc']
     damping: float
+    eccentricity: float
 
 class InputPushover_performanceRequired(TypedDict):
     direction: list[float]
@@ -8332,10 +8348,14 @@ class ResultHistory_peak(ResultHistory_peakRequired, total=False):
     axis, without static_loads, s. The case has every response at that instant."""
     direction: list[float]
 
-class ResultStrainRange(TypedDict):
+class ResultStrainRangeRequired(TypedDict):
     law: str
     min: float
     max: float
+
+class ResultStrainRange(ResultStrainRangeRequired, total=False):
+    law_min: float
+    law_max: float
 
 class ResultSection_stateRequired(TypedDict):
     position: float
@@ -8349,7 +8369,9 @@ class ResultSection_state(ResultSection_stateRequired, total=False):
     """Integrated section of a fiber member at x/L: strain at the member axis, curvature about local
     z in 1/m, the axial force and the moment about local z its fibers resist in N and N·m, in
     space curvature_y and moment_y about local y, and the least and greatest fiber strain of each
-    law."""
+    law. law_min and law_max, only with law_strains, are those strains on the law as it is
+    written: the part past the peak of the concrete, divided by what its falling branch was
+    stretched."""
     curvature_y: float
     moment_y: float
 
@@ -8385,16 +8407,16 @@ class ResultPushover_resultRequired(TypedDict):
     stopped: str | None
 
 class ResultPushover_result(ResultPushover_resultRequired, total=False):
-    """Curve from the end of gravity: displacement of the control DOF, factor of the lateral case,
-    and the sum of that case along the control DOF, which is the base shear it causes. unit_force
-    is the resultant of the lateral pattern for a factor of 1, N, along the global axes; it is
-    missing with only a case in lateral. mode is that of a modal pattern. modes, only with the
-    combination of a modal pattern, has the curve of each one, and the others are those of the
-    mode with the most mass; the cases are then gravity and the performance point of each mode,
-    mode1, mode2, and so on, and envelopes has their combination, without gravity or sign.
-    Combined forces can pass the resistance of a member that has yielded; displacements and drifts
-    are what this method estimates. stopped has the cause when the curve ends before the last
-    target. The cases gravity, peak, and final have the results at the start, at the greatest
+    """Curve from the end of gravity: displacement of the control, along its dof or its angle, factor
+    of the lateral case, and the sum of that case along the control, which is the base shear it
+    causes. unit_force is the resultant of the lateral pattern for a factor of 1, N, along the
+    global axes; it is missing with only a case in lateral. mode is that of a modal pattern.
+    modes, only with the combination of a modal pattern, has the curve of each one, and the others
+    are those of the mode with the most mass; the cases are then gravity and the performance point
+    of each mode, mode1, mode2, and so on, and envelopes has their combination, without gravity or
+    sign. Combined forces can pass the resistance of a member that has yielded; displacements and
+    drifts are what this method estimates. stopped has the cause when the curve ends before the
+    last target. The cases gravity, peak, and final have the results at the start, at the greatest
     absolute factor, and at the end."""
     unit_force: list[float]
     mode: int

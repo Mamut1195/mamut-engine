@@ -7,7 +7,7 @@ use engine_contracts::{Element, UniaxialLaw};
 use engine_core::{Dim, EResult, EngineError, NodeId};
 use engine_elements_spring::{LinearSpring, NonlinearSpring, SpringAxes, SpringConnection};
 use engine_laws::uniaxial::{
-    CubicElastic, Elastic, MultilinearElastic, MultilinearMode, ParabolicConcrete,
+    CubicElastic, Elastic, ElasticPlastic, MultilinearElastic, MultilinearMode, ParabolicConcrete,
     ParabolicConcreteParams, SteelBilinearKinematic,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
@@ -125,6 +125,21 @@ const LAWS: &[LawEntry] = &[
                 law.number("E")?,
                 law.number("fy")?,
                 law.number("b")?,
+            )?))
+        },
+    },
+    LawEntry {
+        kind: "elastic_plastic",
+        parameters: &["E", "positive", "negative"],
+        build: |law| {
+            let limit = |key: &str| {
+                let mut all = law.parameters.iter();
+                all.find(|(name, _)| name == key).map(|(_, value)| *value)
+            };
+            Ok(Arc::new(ElasticPlastic::new(
+                law.number("E")?,
+                limit("positive"),
+                limit("negative"),
             )?))
         },
     },

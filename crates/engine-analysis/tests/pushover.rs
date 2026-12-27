@@ -86,7 +86,7 @@ fn cantilever(
         lateral: vec![(CaseRef("H".into()), 1.0)],
         forces: vec![],
         states: vec![],
-        control: map.global_index(NodeId(count), Dof::Ux).unwrap(),
+        control: vec![(map.global_index(NodeId(count), Dof::Ux).unwrap(), 1.0)],
         targets: targets.to_vec(),
         step,
         tolerance: 1e-9,

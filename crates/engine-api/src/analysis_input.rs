@@ -1,5 +1,7 @@
 //! Explicit analysis options, without default factors or spectra.
 use crate::input::Object;
+use engine_core::math;
+use engine_core::EResult;
 use serde::{Deserialize, Deserializer};
 
 #[derive(Deserialize)]
@@ -245,7 +247,29 @@ pub(crate) struct Pushover {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Control {
     pub node: u32,
-    pub dof: crate::input::Component,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub dof: Option<crate::input::Component>,
+    /// In plan, from global X towards Y, rad.
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    pub angle: Option<f64>,
+}
+
+impl Control {
+    /// Components of the node with the weights of the controlled displacement.
+    pub fn weights(&self) -> EResult<Vec<(engine_core::Dof, f64)>> {
+        use engine_core::Dof;
+        match (&self.dof, self.angle) {
+            (Some(dof), None) => Ok(vec![(dof.dof(), 1.0)]),
+            (None, Some(angle)) if angle.is_finite() => {
+                let parts = [(Dof::Ux, math::cos(angle)), (Dof::Uy, math::sin(angle))];
+                // A right angle leaves nothing of the other axis.
+                Ok(parts.into_iter().filter(|(_, w)| w.abs() > 1e-12).collect())
+            }
+            _ => Err(crate::extensions::invalid(
+                "Pushover: control needs either dof or angle.",
+            )),
+        }
+    }
 }
 /// `mode_count` lowest finite factors of `K + λ Kg = 0`.
 /// `reference` is an existing load case and factor. Its linear solution is the

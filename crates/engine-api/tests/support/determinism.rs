@@ -374,6 +374,14 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/record-spectrum.json"),
     ),
     (
+        "pushover-angle",
+        include_str!("../../fixtures/input/valid/pushover-angle.json"),
+    ),
+    (
+        "pushover-law-strains",
+        include_str!("../../fixtures/input/valid/pushover-law-strains.json"),
+    ),
+    (
         "edge-moments",
         include_str!("../../fixtures/input/valid/edge-moments.json"),
     ),

@@ -100,7 +100,8 @@ fn push(
     Ok(s.pushover(&PushoverOptions {
         gravity: vec![("P".into(), 1.0)],
         lateral: "H".into(),
-        control,
+        eccentricity: 0.0,
+        control: control.into(),
         targets: targets.to_vec(),
         step,
         second_order: true,

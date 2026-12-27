@@ -1,5 +1,5 @@
 //! `uniaxial/1` laws: elastic (`elastic`, `elastic.cubic`, `multilinear_elastic`),
-//! plasticity with history (`steel.bilinear_kinematic`), concrete that unloads
+//! plasticity with history (`steel.bilinear_kinematic`, `elastic_plastic`), concrete that unloads
 //! (`concrete.parabolic`), and the monotonic concrete envelope `concrete.kent_park`.
 
 mod cubic_elastic;
@@ -9,6 +9,8 @@ pub use multilinear::{
     MultilinearElastic, MultilinearElasticFactory, MultilinearElasticParams, MultilinearMode,
     MULTILINEAR_ELASTIC,
 };
+mod elastic_plastic;
+pub use elastic_plastic::{ElasticPlastic, ELASTIC_PLASTIC};
 mod kent_park;
 pub use kent_park::{KentPark, KentParkFactory, KentParkParams, KENT_PARK};
 mod parabolic_concrete;

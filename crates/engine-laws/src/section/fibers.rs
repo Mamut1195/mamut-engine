@@ -46,6 +46,8 @@ pub struct FiberSection {
     laws: Vec<Arc<dyn UniaxialLaw>>,
     fibers: Arc<[Fiber]>,
     state_len: usize,
+    /// Ratio of [`Self::over_length`].
+    stretch: Real,
 }
 
 impl FiberSection {
@@ -68,6 +70,7 @@ impl FiberSection {
             laws,
             fibers: fibers.into(),
             state_len,
+            stretch: 1.0,
         })
     }
 
@@ -78,6 +81,7 @@ impl FiberSection {
         };
         Ok(Self {
             laws: self.laws.iter().map(law).collect::<EResult<_>>()?,
+            stretch: self.stretch * ratio,
             ..self.clone()
         })
     }
@@ -85,6 +89,13 @@ impl FiberSection {
     /// Fibers in history order.
     pub fn fibers(&self) -> &[Fiber] {
         &self.fibers
+    }
+
+    /// Those of `strain_range` on the laws as they were written, before [`Self::over_length`].
+    pub fn written(&self, ranges: &[[Real; 2]]) -> Vec<[Real; 2]> {
+        let laws = self.laws.iter().zip(ranges);
+        laws.map(|(law, range)| range.map(|strain| law.written_strain(strain, self.stretch)))
+            .collect()
     }
 
     /// Least and greatest strain of the fibers of each law; `[0, 0]` for an unused law.

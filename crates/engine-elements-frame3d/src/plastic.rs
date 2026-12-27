@@ -769,6 +769,7 @@ impl Element for PlasticFrame3D {
             let strain = about([x[0], x[1] / self.radius, x[2] / self.radius]);
             let start = self.unknowns() + k * one;
             let (sum, _) = section.bend(strain, &committed[start..start + one], &mut trial)?;
+            let strains = section.strain_range(strain);
             out.push(SectionState {
                 position: self.rule.position[k],
                 axial_strain: strain[0],
@@ -776,7 +777,8 @@ impl Element for PlasticFrame3D {
                 axial_force: sum[0],
                 moment: sum[2],
                 about_y: Some([strain[1], sum[1]]),
-                strains: section.strain_range(strain),
+                written: section.written(&strains),
+                strains,
             });
         }
         Ok(out)

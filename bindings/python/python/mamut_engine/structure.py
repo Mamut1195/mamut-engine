@@ -225,7 +225,7 @@ class Structure:
                       bars: Iterable[Sequence[Any]] = (),
                       torsion: float | None = None,
                       crushing_length: Value | None = None,
-                      density: Value | None = None) -> None:
+                      density: Value | None = None, law_strains: bool = False) -> None:
         """Sección de fibras para fiber_member, con y y z locales medidas desde el eje.
 
         Las franjas son un número, según y, o (según y, según z); en el espacio hacen falta
@@ -241,7 +241,8 @@ class Structure:
         crushing_length: longitud de barra en la que el hormigón se aplasta con las
         deformaciones de su ley; por defecto, el canto, y en el espacio el lado menor. De ella
         depende la resistencia después del máximo, y no de en cuántas barras se divida la
-        columna. density: la de toda el área menos bars, para self_weight."""
+        columna. density: la de toda el área menos bars, para self_weight. law_strains: los
+        resultados dan también law_min y law_max, las deformaciones en las leyes escritas."""
         def strips(count: int | tuple[int, int]) -> dict[str, int]:
             if isinstance(count, tuple):
                 return {"strips": index(count[0]), "strips_z": index(count[1])}
@@ -276,6 +277,8 @@ class Structure:
             fibers["crushing_length"] = self._si(crushing_length, "length")
         if density is not None:
             fibers["density"] = self._si(density, "density")
+        if law_strains:
+            fibers["law_strains"] = True
         self._sections.append({"id": name, "properties": [], "fibers": fibers})
 
     def fiber_member(self, id: int, nodes: Sequence[int], section: str, *,
@@ -591,6 +594,25 @@ class Structure:
         self._springs.append({"id": index(id), "kind": "spring.linear",
                               "nodes": self._activate(nodes, (dof,)),
                               "dof": dof, "k": self._si(stiffness, quantity)})
+
+    def limited_spring(self, id: int, nodes: Sequence[int], dof: InputDof, *, stiffness: Value,
+                       positive: Value | None = None, negative: Value | None = None) -> None:
+        """Resorte en un GDL global con una fuerza máxima, o un momento, en cada sentido.
+
+        positive y negative son magnitudes, para desplazamientos positivos y negativos; None no
+        tiene límite. Al pasarlo la fuerza sigue igual, y descarga con stiffness. Cero suelta sin
+        dejar holgura: una zapata que se levanta y se hunde es dof="Uz", positive=0 y negative su
+        carga de hundimiento. A tierra con un nudo, o entre dos. Lo usan static_nonlinear,
+        pushover y time_history con nonlinear."""
+        turns = dof[0] == "R"
+        name = f"limited_spring {index(id)}"
+        values = {"E": self._si(stiffness, "rotational_stiffness" if turns else "force_per_length")}
+        for key, limit in (("positive", positive), ("negative", negative)):
+            if limit is not None:
+                values[key] = self._si(limit, "moment" if turns else "force")
+        self._nonlinear(name, "elastic_plastic", **values)
+        self._springs.append({"id": index(id), "kind": "spring.nonlinear", "law": name,
+                              "nodes": self._activate(nodes, (dof,)), "dof": dof})
 
     def yielding_spring(self, id: int, nodes: Sequence[int], direction: Vector, *,
                         stiffness: Value, yield_force: Value, hardening: float) -> None:
@@ -1516,7 +1538,7 @@ class Structure:
         return self._dynamic("footfall", options)
 
     def pushover(self, lateral: str | InputPushover_pattern | Iterable[str | tuple[str, float]],
-                 control: tuple[int, InputDof], targets: Iterable[Value], *,
+                 control: tuple[int, InputDof | float], targets: Iterable[Value], *,
                  step: Value, gravity: Iterable[str | tuple[str, float]] = (),
                  second_order: bool = True, states: Iterable[Value] = (),
                  performance: PushoverDemand | None = None) -> Results:
@@ -1530,6 +1552,10 @@ class Structure:
         ..., "mode_count": 3}, con el modo de más masa o el que diga "mode". Un reparto modal
         con "combination": "srss", o "cqc" y "damping", empuja con cada modo hasta su punto de
         desempeño; envelopes[0] tiene la combinación de lo que cada uno suma a la gravedad.
+        Un reparto según la masa admite "eccentricity", la parte del ancho de cada piso, de -1 a
+        1, que mueve su fuerza a un lado: añade un momento, positivo según +Z, y pide story.
+        control es un nudo y su GDL, o un nudo y un ángulo en planta, en rad, desde X hacia Y:
+        el desplazamiento y el cortante de la curva van según él.
         Varios targets hacen ciclos. second_order suma P-Delta y exige barras de fibras, o
         elásticas en el espacio; en láminas basta con varias por piso. states pide los resultados en otros
         desplazamientos: case("state1"), case("state2")... performance busca lo que pide un
@@ -1538,11 +1564,13 @@ class Structure:
         pushover tiene la curva; case("gravity"), case("peak") y case("final"), los resultados
         al empezar, con el mayor factor y al acabar. Si no llega al último objetivo, acaba
         antes y pushover.stopped dice por qué. Basta una barra por viga o columna."""
-        node, dof = control
-        quantity: Quantity = "angle" if dof[0] == "R" else "length"
+        node, along = control
+        turns = isinstance(along, str) and along[0] == "R"
+        quantity: Quantity = "angle" if turns else "length"
         options: dict[str, Any] = {
             "gravity": [_term(case) for case in gravity],
-            "control": {"node": index(node), "dof": dof},
+            "control": ({"node": index(node), "dof": along} if isinstance(along, str)
+                        else {"node": index(node), "angle": float(along)}),
             "targets": [self._si(t, quantity) for t in targets],
             "step": self._si(step, quantity), "second_order": bool(second_order),
             "tolerance": 1e-8, "max_iterations": 25}

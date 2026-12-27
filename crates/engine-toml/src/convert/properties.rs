@@ -5,12 +5,13 @@
 use super::analysis::{fibers, profile};
 use super::*;
 
-const KINDS: [&str; 5] = [
+const KINDS: [&str; 6] = [
     "elastic",
     "steel.bilinear_kinematic",
     "concrete.parabolic",
     "multilinear_elastic",
     "elastic.cubic",
+    "elastic_plastic",
 ];
 
 const MODES: [&str; 3] = ["both", "compression_only", "tension_only"];

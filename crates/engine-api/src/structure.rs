@@ -484,6 +484,22 @@ pub struct ReinforcedSection {
     pub bars: Vec<ShellBars>,
 }
 
+/// Displacement that a pushover controls. A node and its DOF turn into the first one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PushoverControl {
+    /// A DOF of a node.
+    Dof(u32, Dof),
+    /// The horizontal displacement of a node along an angle, rad, from global X towards Y. The
+    /// base shear of the curve is along it.
+    Angle(u32, f64),
+}
+
+impl From<(u32, Dof)> for PushoverControl {
+    fn from((node, dof): (u32, Dof)) -> Self {
+        Self::Dof(node, dof)
+    }
+}
+
 /// Options of [`Structure::pushover`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct PushoverOptions {
@@ -491,8 +507,12 @@ pub struct PushoverOptions {
     pub gravity: Vec<(String, f64)>,
     /// Lateral pattern, scaled along the curve.
     pub lateral: LateralPattern,
-    /// Node and DOF whose displacement is controlled, usually the roof.
-    pub control: (u32, Dof),
+    /// Eccentricity of a pattern by the mass, as a share of the width of each floor across its
+    /// direction, from -1 to 1: it adds the moment about Z of the force of the floor. Positive
+    /// moments are about +Z. It needs [`Structure::story`]; zero for none.
+    pub eccentricity: f64,
+    /// Displacement that is controlled, usually that of the roof.
+    pub control: PushoverControl,
     /// Displacements to go through, length or rad; several make cycles.
     pub targets: Vec<f64>,
     /// Greatest increment between points of the curve, length or rad.
@@ -1026,6 +1046,19 @@ impl Structure {
         self
     }
 
+    /// Asks for the strains of a fiber section on its laws as they were written, besides those of
+    /// its fibers: [`crate::StrainRange::law_min`] and `law_max`. The section is already added.
+    pub fn law_strains(&mut self, section: &str) -> &mut Self {
+        match self.sections.iter_mut().find(|s| s["id"] == section) {
+            Some(found) => found["fibers"]["law_strains"] = json!(true),
+            // The analysis says that it has no areas.
+            None => self
+                .sections
+                .push(json!({"id": section, "properties": [], "fibers": {"law_strains": true}})),
+        }
+        self
+    }
+
     /// Adds a section of fibers of any shape, for [`Self::fiber_member`] in space. Bars add to
     /// the areas. `torsion` is the elastic GJ, force·length². `crushing_length` is as in
     /// [`Self::fiber_section`]; without it, the lesser depth of the section.
@@ -1410,6 +1443,43 @@ impl Structure {
         self.springs
             .push(json!({"id": id, "nodes": nodes, "kind": "spring.linear",
             "dof": format!("{dof:?}"), "k": stiffness}));
+        self
+    }
+
+    /// Adds a spring in one global DOF that is elastic up to a greatest force, or moment, with
+    /// positive and with negative displacement, and unloads with the same `stiffness`. Beyond
+    /// it the force stays, and what it moved is permanent. `None` has no limit, and zero lets
+    /// go without a gap: a footing with `[Some(0.0), Some(bearing)]` along Z can lift and can
+    /// sink. To the ground with one node, or between two. For [`Self::static_nonlinear`],
+    /// [`Self::pushover`], and [`TimeHistoryOptions::nonlinear`].
+    pub fn limited_spring(
+        &mut self,
+        id: u32,
+        nodes: &[u32],
+        dof: Dof,
+        stiffness: f64,
+        limits: [Option<f64>; 2],
+    ) -> &mut Self {
+        let name = format!("limited_spring {id}");
+        let (rate, force) = match TRANSLATIONS.contains(&dof) {
+            true => (Dimension::FORCE_PER_LENGTH, Dimension::FORCE),
+            false => (Dimension::ROTATIONAL_STIFFNESS, Dimension::MOMENT),
+        };
+        let [stiffness] = si(self.units, [stiffness], rate);
+        let mut values = vec![json!({"name": "E", "value": stiffness})];
+        for (side, limit) in ["positive", "negative"].into_iter().zip(limits) {
+            if let Some(limit) = limit {
+                let [limit] = si(self.units, [limit], force);
+                values.push(json!({"name": side, "value": limit}));
+            }
+        }
+        self.laws
+            .push(json!({"name": name, "kind": "elastic_plastic", "parameters": values}));
+        self.activate(nodes, &[dof]);
+        self.springs.push(
+            json!({"id": id, "nodes": nodes, "kind": "spring.nonlinear", "law": name,
+                "dof": format!("{dof:?}")}),
+        );
         self
     }
 
@@ -2282,11 +2352,17 @@ impl Structure {
     /// reach the last target, the curve ends earlier and [`Results::warnings`] says why.
     /// One member per beam or column is enough. Needs [`Self::allow_experimental`].
     pub fn pushover(&self, options: &PushoverOptions) -> Result<Results, AnalysisFault> {
-        let (node, dof) = options.control;
-        let quantity = if TRANSLATIONS.contains(&dof) {
-            Dimension::LENGTH
-        } else {
-            Dimension::ANGLE
+        let (control, quantity) = match options.control {
+            PushoverControl::Angle(node, angle) => {
+                (json!({"node": node, "angle": angle}), Dimension::LENGTH)
+            }
+            PushoverControl::Dof(node, dof) => (
+                json!({"node": node, "dof": format!("{dof:?}")}),
+                match TRANSLATIONS.contains(&dof) {
+                    true => Dimension::LENGTH,
+                    false => Dimension::ANGLE,
+                },
+            ),
         };
         let unit = self.units.unit(quantity);
         let targets: Vec<_> = options.targets.iter().map(|t| unit.to_si(*t)).collect();
@@ -2296,7 +2372,7 @@ impl Structure {
             .collect();
         let mut fields = json!({
             "gravity": gravity,
-            "control": {"node": node, "dof": format!("{dof:?}")}, "targets": targets,
+            "control": control, "targets": targets,
             "step": unit.to_si(options.step), "second_order": options.second_order,
             "tolerance": 1e-8, "max_iterations": 25});
         match &options.lateral {
@@ -2330,6 +2406,10 @@ impl Structure {
                     fields["lateral_pattern"]["damping"] = json!(damping);
                 }
             }
+        }
+        if options.eccentricity != 0.0 {
+            // With cases it is refused: their moments are theirs.
+            fields["lateral_pattern"]["eccentricity"] = json!(options.eccentricity);
         }
         if !options.states.is_empty() {
             fields["states"] = options.states.iter().map(|t| unit.to_si(*t)).collect();

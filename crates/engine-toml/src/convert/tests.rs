@@ -1283,6 +1283,8 @@ fn published_analysis_fixtures_keep_their_branch() {
         "profile-properties.json",
         "rigid-links.json",
         "record-spectrum.json",
+        "pushover-angle.json",
+        "pushover-law-strains.json",
         "edge-moments.json",
         "modal-single-dof.json",
         "response-spectrum.json",

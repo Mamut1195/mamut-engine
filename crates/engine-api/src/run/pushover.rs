@@ -24,6 +24,9 @@ pub(crate) struct Pattern {
     combination: Option<String>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     damping: Option<f64>,
+    /// Share of the width of each floor across the direction.
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    eccentricity: Option<f64>,
 }
 
 /// What an earthquake asks of the structure.
@@ -109,6 +112,7 @@ fn patterns(
     pattern: &Pattern,
     system: &mut LinearSystem<Backend>,
     kind: engine_contracts::MassKind,
+    stories: &engine_analysis::stories::Stories,
     cancel: &CancelToken,
 ) -> Result<Vec<Shape>, Failure> {
     let invalid = crate::extensions::invalid;
@@ -182,6 +186,10 @@ fn patterns(
             .into());
         }
         out.iter_mut().for_each(|f| *f /= total);
+        if let Some(share) = pattern.eccentricity.filter(|share| *share != 0.0) {
+            let turns = stories.eccentric(system, &out, pattern.direction, share)?;
+            out.iter_mut().zip(turns).for_each(|(f, turn)| *f += turn);
+        }
         patterns.push((out, mode));
     }
     if patterns.is_empty() {
@@ -252,7 +260,17 @@ pub(crate) fn validate(e: &input::Execution, o: &analysis_input::Pushover) -> ER
             ));
         }
     }
-    if o.performance.is_some() && o.control.0.dof.dof().index() > 2 {
+    if let Some(Object(p)) = &o.lateral_pattern {
+        let level = p.direction[2] == 0.0 && !e.stories.stories.is_empty();
+        let share = p.eccentricity.unwrap_or(0.0);
+        if !(-1.0..=1.0).contains(&share) || (share != 0.0 && !level) {
+            return Err(invalid(
+                "Pushover: eccentricity goes from -1 to 1, and needs stories and a horizontal direction.",
+            ));
+        }
+    }
+    let weights = o.control.0.weights()?;
+    if o.performance.is_some() && weights.iter().any(|(dof, _)| dof.index() > 2) {
         return Err(invalid(
             "Pushover: performance needs a translation as control.",
         ));
@@ -263,18 +281,20 @@ pub(crate) fn validate(e: &input::Execution, o: &analysis_input::Pushover) -> ER
         return Err(EngineError::new("ENG-E-0003", "Pushover: missing case."));
     }
     let control = &o.control.0;
-    let (node, dof) = (NodeId(control.node), control.dof.dof());
+    let node = NodeId(control.node);
     let found = e.model.nodes.iter().find(|n| n.id == node);
-    let held = |n: NodeId, d| n == node && d == dof;
-    if !found.is_some_and(|n| n.dofs.contains(&dof))
-        || e.model
-            .supports
-            .iter()
-            .any(|s| s.restrained.iter().any(|&d| held(s.node, d)))
-        || e.prescribed.iter().any(|p| held(p.node, p.dof))
+    let held = |dof: Dof| {
+        let mut supports = e.model.supports.iter().filter(|s| s.node == node);
+        let mut moved = e.prescribed.iter();
+        supports.any(|s| s.restrained.contains(&dof))
+            || moved.any(|p| p.node == node && p.dof == dof)
+    };
+    let has = |dof: &Dof| found.is_some_and(|n| n.dofs.contains(dof));
+    let flat = control.angle.is_some() && !found.is_some_and(|n| n.dim == engine_core::Dim::D3);
+    if flat || !weights.iter().all(|(dof, _)| has(dof)) || weights.iter().all(|(dof, _)| held(*dof))
     {
         return Err(invalid(
-            "Pushover: control must be a displacement of the model without support.",
+            "Pushover: control must be a displacement of the model without support, and an angle needs a node in D3.",
         ));
     }
     if !e.model.combinations.is_empty() || e.temperature.iter().any(|case| !case.is_empty()) {
@@ -362,9 +382,13 @@ impl Job<'_> {
         let start =
             |job: &Self| nonlinear::system(e, job.members, job.shells, job.contributions, cancel);
         let mut system = start(self)?;
-        let (node, dof) = (NodeId(o.control.0.node), o.control.0.dof.dof());
+        let node = NodeId(o.control.0.node);
+        let weights = o.control.0.weights()?;
         let map = system.linear_system().dof_map();
-        let control = map.global_index(node, dof)?;
+        let control = weights
+            .iter()
+            .map(|(dof, w)| Ok((map.global_index(node, *dof)?, *w)));
+        let control = control.collect::<EResult<Vec<_>>>()?;
         let terms = |list: &[Object<analysis_input::CaseFactor>]| -> Vec<(CaseRef, f64)> {
             list.iter()
                 .map(|term| (CaseRef(term.0.case.clone()), term.0.factor))
@@ -384,8 +408,8 @@ impl Job<'_> {
         let mut unit = [0.0; 3];
         for (index, force) in pattern.iter().enumerate() {
             let own = map.label(engine_core::DofIndex(index as u32))?.1;
-            if own == dof {
-                along += force;
+            if let Some((_, weight)) = weights.iter().find(|(dof, _)| *dof == own) {
+                along += weight * force;
             }
             if let Some(sum) = unit.get_mut(own.index()) {
                 *sum += force;
@@ -395,7 +419,7 @@ impl Job<'_> {
             gravity: terms(&o.gravity),
             lateral,
             forces: extra.to_vec(),
-            control,
+            control: control.clone(),
             targets: o.targets.clone(),
             step: o.step,
             states: if states { o.states.clone() } else { vec![] },
@@ -464,7 +488,10 @@ impl Job<'_> {
         });
         let mut stopped = result.stopped.map(|error| error.message);
         let mut curve = with_arrays(
-            json!({"control": {"node": node.0, "dof": format!("{dof:?}")}}),
+            json!({"control": match (o.control.0.angle, weights.first()) {
+                (Some(angle), _) => json!({"node": node.0, "angle": angle}),
+                (_, dof) => json!({"node": node.0, "dof": dof.map(|(d, _)| format!("{d:?}"))}),
+            }}),
             [("steps", steps.collect())],
         );
         if o.lateral.is_none() || o.performance.is_some() {
@@ -479,7 +506,7 @@ impl Job<'_> {
                 asked,
                 linear,
                 *kind,
-                (&pattern, control, dof),
+                (&pattern, &control, &weights),
                 &result.steps,
             )?;
             curve["performance"] = json!({"mass": oscillator.mass,
@@ -592,7 +619,9 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         massive,
     };
     let patterns = match (&o.lateral_pattern, &mut job.massive) {
-        (Some(pattern), Some((system, kind))) => patterns(&pattern.0, system, *kind, cancel)?,
+        (Some(pattern), Some((system, kind))) => {
+            patterns(&pattern.0, system, *kind, &cuts.stories, cancel)?
+        }
         _ => vec![(vec![], None)],
     };
     let combination = o
@@ -667,7 +696,7 @@ fn performance(
     asked: &Performance,
     system: &mut LinearSystem<Backend>,
     kind: engine_contracts::MassKind,
-    (pattern, control, dof): (&[f64], engine_core::DofIndex, Dof),
+    (pattern, control, weights): (&[f64], &[(engine_core::DofIndex, f64)], &[(Dof, f64)]),
     steps: &[engine_analysis::pushover::PushoverStep],
 ) -> Result<
     (
@@ -678,7 +707,10 @@ fn performance(
     Failure,
 > {
     let demand = asked.demand()?;
-    if asked.direction[dof.index()] == 0.0 {
+    let toward = weights
+        .iter()
+        .map(|(dof, w)| w * asked.direction[dof.index()]);
+    if toward.sum::<f64>() == 0.0 {
         return Err(crate::extensions::invalid(
             "Pushover: the control must move along the direction of performance.",
         )

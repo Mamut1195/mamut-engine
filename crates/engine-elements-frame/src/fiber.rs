@@ -722,6 +722,7 @@ impl Element for FiberFrame2D {
             let x = &solved.unknowns;
             let (axial_strain, curvature) = (x[2 * k], x[2 * k + 1] / self.radius);
             let resultants = &solved.responses[k].resultants;
+            let strains = self.sections[k].strain_range(axial_strain, curvature);
             SectionState {
                 position: self.rule.position[k],
                 axial_strain,
@@ -729,7 +730,8 @@ impl Element for FiberFrame2D {
                 axial_force: resultants[0],
                 moment: resultants[1],
                 about_y: None,
-                strains: self.sections[k].strain_range(axial_strain, curvature),
+                written: self.sections[k].written(&strains),
+                strains,
             }
         };
         Ok((0..SECTIONS).map(state).collect())

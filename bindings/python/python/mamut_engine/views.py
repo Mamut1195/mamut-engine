@@ -265,6 +265,13 @@ class FiberState(_View[ResultSection_state]):
         """Deformación menor y mayor de cada material, por su nombre."""
         return {s["law"]: (s["min"], s["max"]) for s in self.data["strains"]}
 
+    @property
+    def law_strains(self) -> dict[str, tuple[float, float]]:
+        """Las mismas en cada ley como está escrita, solo con law_strains en fiber_section: lo
+        que pasa del máximo del hormigón va referido a su crushing_length, y se compara con ecu."""
+        return {s["law"]: (s["law_min"], s["law_max"])
+                for s in self.data["strains"] if "law_min" in s}
+
 
 class _Bar(_View[_B]):
     """Lo que dan igual una barra y una banda: sus fuerzas internas en ejes locales."""
@@ -1689,7 +1696,7 @@ class PushoverCurve(_View[ResultPushover_result]):
     @property
     def steps(self) -> list[PushoverPoint]:
         """Puntos de la curva."""
-        turns = self.data["control"]["dof"][0] == "R"
+        turns = self.data["control"].get("dof", "U")[0] == "R"
         motion: Quantity = "angle" if turns else "length"
         action: Quantity = "moment" if turns else "force"
         return [PushoverPoint(self._value(s["displacement"], motion), s["load_factor"],

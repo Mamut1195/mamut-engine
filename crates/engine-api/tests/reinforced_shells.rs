@@ -54,7 +54,8 @@ fn push(
     Ok(s.pushover(&PushoverOptions {
         gravity: gravity.iter().map(|g| (g.to_string(), 1.0)).collect(),
         lateral: "H".into(),
-        control,
+        eccentricity: 0.0,
+        control: control.into(),
         targets: vec![target],
         step: target.abs() / 40.0,
         second_order: false,
@@ -338,7 +339,8 @@ fn a_wall_that_cracks_reaches_its_target_with_any_step() -> Checked {
         let found = s.pushover(&PushoverOptions {
             gravity: vec![("P".into(), 1.0)],
             lateral: "H".into(),
-            control: (id(1, rows), Dof::Ux),
+            eccentricity: 0.0,
+            control: (id(1, rows), Dof::Ux).into(),
             targets,
             step,
             second_order: false,

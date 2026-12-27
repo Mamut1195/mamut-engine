@@ -733,6 +733,16 @@ pub struct StrainRange {
     pub min: f64,
     /// Greatest strain.
     pub max: f64,
+    /// Least strain on the law as it was written, only with [`Structure::law_strains`]: what
+    /// goes past the peak of a concrete is given for its `crushing_length`, to compare it with
+    /// the strain that crushes it.
+    ///
+    /// [`Structure::law_strains`]: crate::Structure::law_strains
+    #[serde(default)]
+    pub law_min: Option<f64>,
+    /// Greatest strain on that law.
+    #[serde(default)]
+    pub law_max: Option<f64>,
 }
 
 /// Internal forces at one section.
@@ -4562,17 +4572,19 @@ pub struct PerformancePoint {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 struct Control {
+    /// Empty when the control follows an angle.
+    #[serde(default)]
     dof: String,
 }
 
 /// Point of a pushover curve.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct PushoverPoint {
-    /// Displacement of the control DOF: length or rad.
+    /// Displacement of the control, along its DOF or its angle: length or rad.
     pub displacement: f64,
     /// Factor of the lateral case.
     pub load_factor: f64,
-    /// Sum of the lateral case along the control DOF: the base shear that it causes.
+    /// Sum of the lateral pattern along the control: the base shear that it causes.
     pub lateral_force: f64,
 }
 

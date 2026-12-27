@@ -77,7 +77,8 @@ fn push(
     Ok(column(units, force).pushover(&PushoverOptions {
         gravity: vec![("P".into(), 1.0)],
         lateral: "H".into(),
-        control: (1, dof),
+        eccentricity: 0.0,
+        control: (1, dof).into(),
         targets: vec![length(target)],
         step: length(0.005),
         second_order: true,
@@ -157,4 +158,66 @@ fn hinges_say_where_they_do_not_belong() {
         .release_i([false, true, false]);
     let text = run(&released, nonlinear);
     assert!(text.contains("a release and a hinge"), "{text}");
+}
+
+/// A hinge inside a bar is one at the end of one of its two parts; the node adds nothing.
+#[test]
+fn a_hinge_inside_a_beam_is_at_the_end_of_a_part() -> Checked {
+    let (left, right, strength, stiffness) = (2.4, 3.6, 90.0, 200e6 * 4e-4);
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.material("m", &[("E", 200e6), ("G", 77e6)]);
+    s.section("s", &[("A", 0.01), ("J", 1e-4), ("Iy", 4e-4), ("Iz", 8e-4)]);
+    let point = |axial| HingePoint {
+        axial,
+        about_y: [strength; 2],
+        about_z: [strength; 2],
+    };
+    s.hinge(
+        "h",
+        &Hinge {
+            capacity: vec![point(-1e4), point(1e4)],
+            exponent: 2.0,
+            curve_y: vec![[0.0, 1.0], [1.0, 1.0]],
+            curve_z: vec![[0.0, 1.0], [1.0, 1.0]],
+            repeated: 0.0,
+        },
+    );
+    s.node(1, [0.0; 3]).node(2, [left, 0.0, 0.0]);
+    s.node(3, [left + right, 0.0, 0.0]);
+    s.support(1, &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx]);
+    s.support(3, &[Dof::Uy, Dof::Uz]);
+    s.member(1, [1, 2], "s", "m").hinges(None, Some("h"));
+    s.member(2, [2, 3], "s", "m");
+    s.node_load("P", 2, [0.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    // By hand: k = 3 E I L/(a² b²), and M = P a b/L stops at the strength of the hinge.
+    let length = left + right;
+    let k = 3.0 * stiffness * length / (left * left * right * right);
+    let most = strength * length / (left * right);
+    let found = s.pushover(&PushoverOptions {
+        gravity: vec![],
+        lateral: "P".into(),
+        eccentricity: 0.0,
+        control: (2, Dof::Uz).into(),
+        targets: vec![-0.5 * most / k, -4.0 * most / k],
+        step: most / k,
+        second_order: false,
+        states: vec![],
+        performance: None,
+    })?;
+    let steps = &found.pushover().ok_or("curve")?.steps;
+    let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-6, "{a} is not {b}");
+    near(steps[1].load_factor, 0.5 * most);
+    near(steps.last().ok_or("last")?.load_factor, most);
+    let end = found.case("final").ok_or("final")?;
+    let hinges = &end.member(1).ok_or("member")?.hinges;
+    assert_eq!(hinges.len(), 1);
+    assert_eq!(hinges[0].position, 1.0);
+    near(hinges[0].moment[0].abs(), strength);
+    // What the elastic beam does not move is the turn of both parts.
+    near(
+        hinges[0].plastic_rotation[0].abs(),
+        3.0 * most / k * (1.0 / left + 1.0 / right),
+    );
+    Ok(())
 }

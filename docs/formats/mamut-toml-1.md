@@ -293,7 +293,7 @@ rotación tiene tres filas de tres números.
 | [options] | allow_experimental | Opcional, booleano; ausente: false. |
 
 Las leyes conservan kind ∈ {elastic, steel.bilinear_kinematic, concrete.parabolic,
-multilinear_elastic, elastic.cubic}, mode ∈ {both, compression_only,
+multilinear_elastic, elastic.cubic, elastic_plastic}, mode ∈ {both, compression_only,
 tension_only} y points con entre 2 y 16384 pares numéricos.
 El conversor no añade parámetros para completar una ley.
 
@@ -369,7 +369,7 @@ siga desconocida y ENG-ANL-006 no tenga firma de J4.
 | --- | --- | --- |
 | [analysis.gravity], [analysis.lateral], pDelta | case, factor | Ambas en cada tabla. case referencia un caso existente. |
 | [[analysis.gravity]], pushover | case, factor | Ambas. lateral es el nombre de un caso, sin factor. |
-| analysis.control, pushover | node, dof | Ambas. |
+| analysis.control, pushover | node, y dof o angle | node y una de las otras dos. |
 | [analysis.reference], buckling.linear | case, factor | Ambas. case referencia un caso existente. factor es un número finito; no se inventa. |
 | [analysis.mass_source], modal, responseSpectrum, timeHistory, harmonic, randomVibration, movingLoads o footfall | method, case, factor, direction, gravity, additional_cases | Todas menos additional_cases. method: masses_from_case, system_case o masses_from_system_case; case existente; factor ≥ 0; direction de tres números; gravity > 0. |
 | [[analysis.directions]], responseSpectrum | direction, spectra, residual_acceleration, minimum_base_shear, eccentricity, torsion_amplification | direction y spectra. direction de tres números; spectra con al menos un espectro. |

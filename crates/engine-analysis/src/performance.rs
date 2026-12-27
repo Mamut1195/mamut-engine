@@ -42,7 +42,7 @@ pub struct EquivalentOscillator {
 
 impl EquivalentOscillator {
     /// For a lateral `pattern`, by global index, along `direction`; `control` is the
-    /// displacement of the curve.
+    /// displacement of the curve, a sum with weights.
     ///
     /// ENG-E-0010 for a force on a displacement without mass, a pattern that does not move
     /// the control displacement, or a shape against the direction.
@@ -51,7 +51,7 @@ impl EquivalentOscillator {
         kind: MassKind,
         pattern: &[Real],
         direction: [Real; 3],
-        control: DofIndex,
+        control: &[(DofIndex, Real)],
     ) -> EResult<Self> {
         let mut rigid = engine_loads::mass::rigid_translation(system.dof_map(), direction)?;
         for (value, held) in rigid
@@ -102,8 +102,15 @@ impl EquivalentOscillator {
         let factor = system.factorize_reduced(&mass)?;
         let shape = factor.solve(&DMat::new(n, 1, force.clone())?)?;
         let shape = shape.values();
-        let row = system.constraints().free_transformation_row(control)?;
-        let at: Real = row.iter().map(|(i, a)| a * shape[i.0 as usize]).sum();
+        let mut at = 0.0;
+        for (dof, weight) in control {
+            let row = system.constraints().free_transformation_row(*dof)?;
+            at += weight
+                * row
+                    .iter()
+                    .map(|(i, a)| a * shape[i.0 as usize])
+                    .sum::<Real>();
+        }
         // φ = shape/at, so M φ = force/at.
         let own: Real = shape.iter().zip(&force).map(|(s, f)| s * f).sum::<Real>() / (at * at);
         let along: Real = shape.iter().zip(&moved).map(|(s, m)| s * m).sum::<Real>() / at;

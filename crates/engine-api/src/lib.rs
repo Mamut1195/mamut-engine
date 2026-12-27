@@ -173,11 +173,12 @@ pub use structure::{
     FootfallOptions, GroundLayer, GroundMotion, Gust, Gusts, HarmonicFactor, HarmonicLoad,
     HarmonicOptions, Hinge, HingePoint, InitialMotion, Isolator, IsolatorBehavior, LateralPattern,
     LocalDamping, MemberBed, MemberOptions, Modes, MovingLoadsOptions, NonlinearHistory,
-    PartDamping, PowerDamper, PushoverDemand, PushoverOptions, RaftOptions, RandomCorrelation,
-    RandomSource, RandomVibrationOptions, Rayleigh, ReinforcedSection, RibbedSection, SeismicLoad,
-    SeismicShear, ShellBars, ShellBed, ShellDeck, ShellLayer, ShellMaterial, ShellRibs,
-    SpatialFiberBar, Spectrum, SpectrumCombination, SpectrumOptions, StepHarmonic, StepImpulse,
-    StepRule, StiffnessSection, Strip, Structure, TimeForce, TimeHistoryOptions, Train, Walk,
+    PartDamping, PowerDamper, PushoverControl, PushoverDemand, PushoverOptions, RaftOptions,
+    RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh, ReinforcedSection,
+    RibbedSection, SeismicLoad, SeismicShear, ShellBars, ShellBed, ShellDeck, ShellLayer,
+    ShellMaterial, ShellRibs, SpatialFiberBar, Spectrum, SpectrumCombination, SpectrumOptions,
+    StepHarmonic, StepImpulse, StepRule, StiffnessSection, Strip, Structure, TimeForce,
+    TimeHistoryOptions, Train, Walk,
 };
 
 use engine_core::{Datum, EntityRef, Severity};

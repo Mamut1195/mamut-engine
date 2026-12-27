@@ -3,7 +3,8 @@
 //! The unknowns are the displacements and the factor λ of the pattern. Each step imposes the
 //! displacement of one control DOF, so the curve continues past the greatest resistance,
 //! where a load-controlled analysis stops. With one factorization per iteration:
-//! K δr = R, K δf = F, δλ = (target − u_c − δr_c) / δf_c, δu = δr + δλ δf. Where the lateral
+//! K δr = R, K δf = F, δλ = (target − u_c − δr_c) / δf_c, δu = δr + δλ δf. The control may also be
+//! a sum of displacements with weights, `u_c = cᵀu`, such as the one along an angle in plan. Where the lateral
 //! force no longer grows K is singular: then a spring at the control DOF that pulls to its target
 //! joins K and R, which changes nothing at the solution.
 //!
@@ -43,8 +44,9 @@ pub struct PushoverOptions {
     pub lateral: Vec<(CaseRef, Real)>,
     /// Nodal forces by global index that add to that pattern; empty without them.
     pub forces: Vec<Real>,
-    /// Global index of the controlled displacement; it must be free.
-    pub control: DofIndex,
+    /// Controlled displacement, as global indices and their weights: one alone, or the sum of
+    /// several, such as `cos θ` of X and `sin θ` of Y. Some must be free, or follow a free one.
+    pub control: Vec<(DofIndex, Real)>,
     /// Displacements the control DOF visits in order, m or rad. Several make cycles.
     pub targets: Vec<Real>,
     /// Greatest increment between reported points, positive.
@@ -103,14 +105,16 @@ pub struct Pushover;
 /// Loads of a step: `part` of gravity + λ `lateral`, with the control displacement if any.
 struct Goal {
     part: Real,
-    /// Position among the free DOFs and its displacement.
-    control: Option<(usize, Real)>,
+    /// Displacement of the control.
+    control: Option<Real>,
 }
 
 /// Accepted path: the system and what moves with it.
 struct Path<'a, B> {
     system: &'a mut NewtonSystem<B>,
     options: &'a PushoverOptions,
+    /// Free displacements that make up the control, with their weights.
+    control: Vec<(usize, Real)>,
     gravity: Vec<Real>,
     lateral: Vec<Real>,
     load_factor: Real,
@@ -188,11 +192,7 @@ impl Pushover {
                 "Pushover: targets, step, tolerance, and iterations must be positive.",
             ));
         }
-        let free = system.linear.constraints().free_dofs();
-        let control = free
-            .iter()
-            .position(|dof| *dof == options.control)
-            .ok_or_else(|| invalid("Pushover: the control DOF is not free."))?;
+        let control = controlled(system, &options.control)?;
         if options.forces.len() > system.linear.dof_map().len()
             || options.lateral.is_empty() && options.forces.is_empty()
         {
@@ -200,7 +200,7 @@ impl Pushover {
                 "Pushover: the lateral pattern needs a case, or one force per displacement.",
             ));
         }
-        let mut path = Path::new(system, options, check)?;
+        let mut path = Path::new(system, options, control.clone(), check)?;
         let (_, iterations, failure) = path.advance(|part| Goal {
             part,
             control: None,
@@ -209,7 +209,7 @@ impl Pushover {
             return Err(error);
         }
         let start = path.state();
-        let mut at = start.free_displacements[control];
+        let mut at = along(&start.free_displacements, &control);
         let mut steps = vec![PushoverStep {
             displacement: at,
             load_factor: 0.0,
@@ -242,10 +242,10 @@ impl Pushover {
                 let start = at;
                 let (done, iterations, failure) = path.advance(|part| Goal {
                     part: 1.0,
-                    control: Some((control, start + (to - start) * part)),
+                    control: Some(start + (to - start) * part),
                 })?;
                 if done > 0.0 {
-                    at = path.system.linear.accepted_displacement()[control];
+                    at = start + (to - start) * done;
                     let step = PushoverStep {
                         displacement: at,
                         load_factor: path.load_factor,
@@ -292,14 +292,14 @@ pub(crate) fn hold<B: LinAlgBackend>(
         gravity: cases.to_vec(),
         lateral: vec![],
         forces: vec![],
-        control: DofIndex(0),
+        control: vec![],
         targets: vec![],
         step: 1.0,
         states: vec![],
         tolerance,
         max_iterations,
     };
-    let mut path = Path::new(system, &options, check)?;
+    let mut path = Path::new(system, &options, vec![], check)?;
     let still = |part| Goal {
         part,
         control: None,
@@ -312,6 +312,7 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
     fn new(
         system: &'a mut NewtonSystem<B>,
         options: &'a PushoverOptions,
+        control: Vec<(usize, Real)>,
         check: &'a mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Self> {
         let sum = |mut total: Vec<Real>, cases: &[(CaseRef, Real)]| -> EResult<Vec<Real>> {
@@ -330,6 +331,7 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
         Ok(Self {
             system,
             options,
+            control,
             gravity,
             lateral,
             load_factor: 0.0,
@@ -410,16 +412,17 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
     fn equilibrate(&mut self, goal: &Goal, attempt: Attempt, iterations: &mut u32) -> EResult<()> {
         let mut u = self.system.linear.accepted_displacement().to_vec();
         let mut factor = self.load_factor;
-        if let (true, Some((control, target)), Some((before, load_factor))) =
+        if let (true, Some(target), Some((before, load_factor))) =
             (attempt.ahead, goal.control, &self.before)
         {
-            let ratio = (target - u[control]) / (u[control] - before[control]);
+            let now = along(&u, &self.control);
+            let ratio = (target - now) / (now - along(before, &self.control));
             if ratio > 0.0 && ratio.is_finite() {
                 for (u, before) in u.iter_mut().zip(before) {
                     *u += ratio * (*u - before);
                 }
                 factor += ratio * (factor - load_factor);
-                u[control] = target;
+                impose(&mut u, &self.control, target);
             }
         }
         // Span loads change the interior of an element, so its force depends on λ.
@@ -452,21 +455,24 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
             }
             let tangent = self.system.tangent(&evaluation)?;
             let linear = &mut self.system.linear;
-            let (mut change, mut correction) = if let Some((control, target)) = goal.control {
-                let missing = target - u[control];
+            let (mut change, mut correction) = if let Some(target) = goal.control {
+                let missing = target - along(&u, &self.control);
                 let plain = [residual.as_slice(), &pattern];
                 let [mut from_residual, from_pattern] =
                     match linear.solve_corrections_with_check(&tangent, plain, self.check) {
                         Err(error) if error.code == "ENG-E-0006" => {
-                            let (tangent, spring) = held(&tangent, control)?;
+                            let (tangent, spring) = held(&tangent, &self.control)?;
                             let mut pulled = residual.clone();
-                            pulled[control] += spring * missing;
+                            for (i, weight) in &self.control {
+                                pulled[*i] += spring * weight * missing;
+                            }
                             let pulled = [pulled.as_slice(), &pattern];
                             linear.solve_corrections_with_check(&tangent, pulled, self.check)?
                         }
                         other => other?,
                     };
-                let change = (missing - from_residual[control]) / from_pattern[control];
+                let change = (missing - along(&from_residual, &self.control))
+                    / along(&from_pattern, &self.control);
                 if !change.is_finite() {
                     return Err(EngineError::new(
                         "ENG-E-0006",
@@ -501,9 +507,9 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
                     *u = from + part * a;
                 }
                 factor = start + part * change;
-                if let Some((control, target)) = goal.control {
+                if let Some(target) = goal.control {
                     // Removes the rounding of the sum: the control is imposed, not solved.
-                    u[control] = target;
+                    impose(&mut u, &self.control, target);
                 }
                 finite(&u)?;
                 evaluation = self.system.evaluate(&u, &cases(factor), rate, self.check)?;
@@ -579,19 +585,81 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
 /// The tangent with a spring at the control DOF, and its stiffness. The spring pulls towards the
 /// target, so it does not change the solution, where its force is zero. Without it a mechanism
 /// that keeps its force, as with perfect plasticity, would have a singular tangent.
-fn held(tangent: &SymMatrix, control: usize) -> EResult<(SymMatrix, Real)> {
+fn held(tangent: &SymMatrix, control: &[(usize, Real)]) -> EResult<(SymMatrix, Real)> {
     let Some(lower) = tangent.lower() else {
         return Ok((tangent.clone(), 0.0));
     };
-    // The diagonal is the last term of each row of the lower triangle.
-    let last = lower.row_offsets()[control + 1].checked_sub(1);
-    let Some(at) = last.filter(|&i| lower.column_indices().get(i) == Some(&control)) else {
-        return Ok((tangent.clone(), 0.0));
+    let place = |row: usize, col: usize| {
+        let mut own = lower.row_offsets()[row]..lower.row_offsets()[row + 1];
+        own.find(|&i| lower.column_indices()[i] == col)
     };
-    let spring = lower.values()[at].abs();
     let mut values = lower.values().to_vec();
-    values[at] += spring;
+    let mut spring: Real = 0.0;
+    for (i, _) in control {
+        let Some(at) = place(*i, *i) else {
+            return Ok((tangent.clone(), 0.0));
+        };
+        spring = spring.max(values[at].abs());
+    }
+    for (n, (i, a)) in control.iter().enumerate() {
+        for (j, b) in &control[..=n] {
+            if let Some(at) = place(*i.max(j), *i.min(j)) {
+                values[at] += spring * a * b;
+            }
+        }
+    }
     Ok((SymMatrix::from_lower(lower.with_values(values)?)?, spring))
+}
+
+/// Free displacements that make up a control, with their weights.
+fn controlled<B: LinAlgBackend>(
+    system: &NewtonSystem<B>,
+    control: &[(DofIndex, Real)],
+) -> EResult<Vec<(usize, Real)>> {
+    let constraints = system.linear.constraints();
+    let still = constraints.expand(&vec![0.0; constraints.free_dofs().len()])?;
+    let mut sum = std::collections::BTreeMap::new();
+    for (dof, weight) in control {
+        finite(&[*weight])?;
+        for (free, share) in constraints.free_transformation_row(*dof)? {
+            *sum.entry(free.0 as usize).or_insert(0.0) += weight * share;
+        }
+        if weight * still[dof.0 as usize] != 0.0 {
+            return Err(EngineError::new(
+                "ENG-E-0010",
+                "Pushover: the control moves with an imposed displacement.",
+            ));
+        }
+    }
+    let most = sum.values().fold(0.0, |most: Real, w| most.max(w.abs()));
+    if most == 0.0 {
+        return Err(EngineError::new(
+            "ENG-E-0010",
+            "Pushover: the control DOF is not free.",
+        ));
+    }
+    Ok(sum.into_iter().filter(|(_, w)| *w != 0.0).collect())
+}
+
+/// Displacement of a control.
+fn along(u: &[Real], control: &[(usize, Real)]) -> Real {
+    match control {
+        [(i, weight)] => weight * u[*i],
+        all => all.iter().map(|(i, weight)| weight * u[*i]).sum(),
+    }
+}
+
+/// Puts the control exactly at its displacement.
+fn impose(u: &mut [Real], control: &[(usize, Real)], target: Real) {
+    if let [(i, weight)] = control {
+        u[*i] = target / weight;
+        return;
+    }
+    let missing = target - along(u, control);
+    let size: Real = control.iter().map(|(_, w)| w * w).sum();
+    for (i, weight) in control {
+        u[*i] += weight * missing / size;
+    }
 }
 
 fn work(correction: &[Real], residual: &[Real]) -> Real {

@@ -61,6 +61,7 @@ for (const required of [
   'shell-triangles', 'shell-raft', 'shell-sections', 'raft', 'slab-uplift', 'staged-construction', 'staged-second-order',
   'composite-sections', 'slender-steel-sections', 'composite-beams', 'prestressed-design',
   'case-settlements', 'concrete-stations', 'profile-properties', 'rigid-links', 'edge-moments', 'record-spectrum',
+  'pushover-angle', 'pushover-law-strains',
 ]) {
   assert(names.has(required), `Missing required coverage: ${required}`);
 }

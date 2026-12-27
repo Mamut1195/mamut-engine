@@ -76,7 +76,8 @@ fn a_cycle_follows_its_two_branches_and_the_weight_bends_its_ends() -> Checked {
             let found = s.pushover(&PushoverOptions {
                 gravity: vec![("W".into(), 1.0)],
                 lateral: LateralPattern::Cases(vec![("P".into(), 1.0)]),
-                control: (2, Dof::Ux),
+                eccentricity: 0.0,
+                control: (2, Dof::Ux).into(),
                 targets: [1.0, -1.0, 1.0].map(|t| 0.6 * sense * t * reach).to_vec(),
                 step: 0.6 * reach / 8.0,
                 second_order: false,
@@ -425,7 +426,8 @@ fn a_yielding_damper_hardens_and_comes_back_elastic() -> Checked {
     let found = s.pushover(&PushoverOptions {
         gravity: vec![],
         lateral: LateralPattern::Cases(vec![("P".into(), 1.0)]),
-        control: (2, Dof::Ux),
+        eccentricity: 0.0,
+        control: (2, Dof::Ux).into(),
         targets: vec![0.05, -0.05, 0.03],
         step: 0.01,
         second_order: false,

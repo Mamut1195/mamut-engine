@@ -42,6 +42,9 @@ pub(crate) struct Input {
     bars: Vec<Object<Bar>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     crushing_length: Option<f64>,
+    /// Whether the results also give the strains on the laws as they are written.
+    #[serde(default)]
+    pub law_strains: bool,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     torsion: Option<f64>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]

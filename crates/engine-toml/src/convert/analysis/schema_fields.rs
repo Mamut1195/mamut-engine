@@ -4120,6 +4120,7 @@ pub(super) const FIBERS: &[Field] = &[
     may("circles", Tables(FIBER_CIRCLE)),
     may("bars", Tables(FIBER_BAR)),
     may("crushing_length", Number),
+    may("law_strains", Flag),
     may("torsion", Number),
     may("density", Number),
 ];
@@ -4170,11 +4171,13 @@ const PUSHOVER_PATTERN: &[Field] = &[
     may("mode", Integer),
     may("combination", Text),
     may("damping", Number),
+    may("eccentricity", Number),
 ];
 
 const PUSHOVER_OPTIONS_CONTROL: &[Field] = &[
     need("node", Integer),
-    need("dof", Text),
+    may("dof", Text),
+    may("angle", Number),
 ];
 
 const SPECTRUMTABLE: &[Field] = &[

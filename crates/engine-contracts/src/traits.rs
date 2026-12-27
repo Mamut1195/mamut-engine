@@ -57,6 +57,11 @@ pub trait UniaxialLaw: Send + Sync {
     fn over_length(&self, _ratio: Real) -> EResult<Option<Arc<dyn UniaxialLaw>>> {
         Ok(None)
     }
+    /// Strain that has in the law as it was written the stress that `strain` has in a law of
+    /// [`Self::over_length`] with that `ratio`.
+    fn written_strain(&self, strain: Real, _ratio: Real) -> Real {
+        strain
+    }
 }
 
 /// Pure, thread-safe section law, section/1 contract.

@@ -589,10 +589,15 @@ fn sections_json(
     let fibers = member.and_then(|m| e.fibers.get(&m.section));
     let laws = fibers.map_or_else(Vec::new, |f| f.laws());
     let row = |s: engine_contracts::SectionState| {
-        let strains = laws
-            .iter()
-            .zip(s.strains)
-            .map(|(law, [min, max])| json!({"law": law, "min": min, "max": max}));
+        let written = fibers.is_some_and(|f| f.law_strains);
+        let strains = laws.iter().zip(s.strains.iter().zip(&s.written));
+        let strains = strains.map(|(law, ([min, max], [law_min, law_max]))| {
+            let mut row = json!({"law": law, "min": min, "max": max});
+            if written {
+                (row["law_min"], row["law_max"]) = (json!(law_min), json!(law_max));
+            }
+            row
+        });
         let mut row = json!({"position": s.position, "axial_strain": s.axial_strain,
             "curvature": s.curvature, "axial_force": s.axial_force, "moment": s.moment,
             "strains": strains.collect::<Vec<_>>()});

@@ -4,7 +4,8 @@
 //! the plane frame, and against the plastic mechanism by hand.
 use engine_api::{
     DemandRule, Directions, Dof, FiberArea, FiberPatch, Hinge, HingePoint, LateralPattern,
-    PushoverDemand, PushoverOptions, Spectrum, SpectrumOptions, Structure, UnitSystem,
+    PushoverControl, PushoverDemand, PushoverOptions, Spectrum, SpectrumOptions, Structure,
+    UnitSystem,
 };
 use engine_core::math;
 use std::f64::consts::TAU;
@@ -64,7 +65,8 @@ fn options(lateral: LateralPattern, control: (u32, Dof), target: f64) -> Pushove
     PushoverOptions {
         gravity: vec![],
         lateral,
-        control,
+        eccentricity: 0.0,
+        control: control.into(),
         targets: vec![target],
         step: target.abs() / 5.0,
         second_order: false,
@@ -468,5 +470,113 @@ fn a_tower_with_yielding_beams_resists_what_its_mechanism_says() -> Checked {
         let most = steps.iter().filter_map(|step| step["iterations"].as_u64());
         assert!(most.max() <= Some(8));
     }
+    Ok(())
+}
+
+#[test]
+fn the_control_may_follow_any_angle_in_plan() -> Checked {
+    // Elastic: the static analysis gives the factor that moves a corner along the angle, also
+    // in a node that follows the floor.
+    let s = building(2, false);
+    let linear = s.static_linear()?;
+    let lateral = LateralPattern::Cases(vec![("X".into(), 1.0), ("Y".into(), 0.6)]);
+    for (node, angle) in [(23, 0.5), (21, 2.2), (22, -std::f64::consts::FRAC_PI_2)] {
+        let (c, s_) = (math::cos(angle), math::sin(angle));
+        let along = |case: &str| {
+            let u = linear.case(case).and_then(|r| r.node(node));
+            u.map(|n| c * n.displacements[0] + s_ * n.displacements[1])
+        };
+        let unit = along("X").ok_or("X")? + 0.6 * along("Y").ok_or("Y")?;
+        let mut options = options(lateral.clone(), (node, Dof::Ux), 0.02);
+        options.control = PushoverControl::Angle(node, angle);
+        let found = s.pushover(&options)?;
+        let curve = found.pushover().ok_or("curve")?;
+        let last = curve.steps.last().ok_or("last")?;
+        assert_eq!(curve.steps.len(), 6);
+        assert!((last.displacement - 0.02).abs() < 1e-15);
+        assert!((last.load_factor * unit / 0.02 - 1.0).abs() < 1e-9);
+        // 3 along X and 2 along Y, the last one with 0.6.
+        let shear = last.load_factor * (3.0 * c + 0.6 * 2.0 * s_);
+        assert!((last.lateral_force - shear).abs() < 1e-9 * shear.abs());
+        let moved = found.case("final").and_then(|r| r.node(node));
+        let u = moved.ok_or("node")?.displacements;
+        assert!((c * u[0] + s_ * u[1] - 0.02).abs() < 1e-14);
+    }
+    let mut both = options(lateral, (23, Dof::Rz), 0.01);
+    both.control = PushoverControl::Angle(99, 0.0);
+    assert!(s.pushover(&both).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_mechanism_goes_on_along_an_angle() -> Checked {
+    // Two springs without hardening: the one along X stops at 20 kN, and with it the pattern,
+    // so the rest of the way is all along X, where nothing resists more.
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.node(1, [0.0; 3]);
+    s.limited_spring(1, &[1], Dof::Ux, 1000.0, [Some(20.0), None]);
+    s.limited_spring(2, &[1], Dof::Uy, 1000.0, [Some(30.0); 2]);
+    s.node_load("P", 1, [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+    s.support(1, &[Dof::Uz]);
+    s.allow_experimental();
+    let angle = std::f64::consts::FRAC_PI_4;
+    let mut options = options("P".into(), (1, Dof::Ux), 0.1);
+    options.control = PushoverControl::Angle(1, angle);
+    let found = s.pushover(&options)?;
+    let curve = found.pushover().ok_or("curve")?;
+    assert_eq!(curve.stopped, None);
+    let last = curve.steps.last().ok_or("last")?;
+    assert!(
+        (last.load_factor - 20.0).abs() < 1e-6,
+        "{}",
+        last.load_factor
+    );
+    let end = found.case("final").and_then(|r| r.node(1)).ok_or("end")?;
+    assert!((end.displacements[1] - 0.02).abs() < 1e-8);
+    assert!((end.displacements[0] - (0.1 / math::cos(angle) - 0.02)).abs() < 1e-8);
+    Ok(())
+}
+
+#[test]
+fn an_eccentric_pattern_adds_the_moment_of_each_floor() -> Checked {
+    // The mass of each floor is 40 t, so in the uniform pattern each node has its mass over 80.
+    // Across X the floors are 5 m wide, and across Y, 6 m.
+    for (direction, width) in [([1.0, 0.0, 0.0], 5.0), ([0.0, 2.0, 0.0], 6.0)] {
+        for share in [0.05, -0.3] {
+            let mut s = building(2, false);
+            let d = direction.map(|v: f64| if v == 0.0 { 0.0 } else { 1.0 });
+            for floor in [10, 20] {
+                for (i, mass) in [(1, 12.0), (2, 9.0), (3, 8.0), (4, 11.0)] {
+                    let force = mass / 80.0;
+                    s.node_load(
+                        "E",
+                        floor + i,
+                        [d[0] * force, d[1] * force, 0.0, 0.0, 0.0, 0.0],
+                    );
+                }
+                let turn = 0.5 * share * width;
+                s.node_load("E", floor + 1, [0.0, 0.0, 0.0, 0.0, 0.0, turn]);
+            }
+            let linear = s.static_linear()?;
+            let dof = if d[0] == 1.0 { Dof::Ux } else { Dof::Uy };
+            let mut options = options(LateralPattern::Uniform(direction), (23, dof), 0.02);
+            options.eccentricity = share;
+            let found = s.pushover(&options)?;
+            let end = found.case("final").ok_or("final")?;
+            let static_ = linear.case("E").ok_or("E")?;
+            let axis = dof.index();
+            let factor = 0.02 / static_.node(23).ok_or("23")?.displacements[axis];
+            for node in &static_.nodes {
+                let moved = end.node(node.id).ok_or("node")?;
+                for (a, b) in moved.displacements.iter().zip(node.displacements) {
+                    assert!((a - factor * b).abs() < 1e-9, "{a} {}", factor * b);
+                }
+            }
+        }
+    }
+    // Cases have their own moments.
+    let mut wrong = options("X".into(), (23, Dof::Ux), 0.02);
+    wrong.eccentricity = 0.05;
+    assert!(building(2, false).pushover(&wrong).is_err());
     Ok(())
 }

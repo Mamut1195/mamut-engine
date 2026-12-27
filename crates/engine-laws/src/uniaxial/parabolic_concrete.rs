@@ -180,4 +180,12 @@ impl UniaxialLaw for ParabolicConcrete {
             ..self.params
         })?)))
     }
+
+    fn written_strain(&self, strain: Real, ratio: Real) -> Real {
+        // Only what goes past the peak is longer.
+        match -strain - self.params.ec0 {
+            past if past > 0.0 => -self.params.ec0 - past / ratio,
+            _ => strain,
+        }
+    }
 }

@@ -11,6 +11,7 @@ use super::{invalid, SpectrumResults};
 use crate::finite;
 use crate::stories::Stories;
 use engine_assembly::LinearSystem;
+use engine_core::math;
 use engine_core::{Dof, EResult, Real};
 use engine_linalg::{LinAlgBackend, SymFactorization};
 use engine_loads::seismic::{twist, TorsionAmplification};
@@ -165,5 +166,49 @@ impl SpectrumResults {
         }
         let patterns = residual::solve(system, factor, forces, check)?;
         Ok(Some(Torsions { floors, patterns }))
+    }
+}
+
+impl Stories {
+    /// Forces that move the part of a global `force` that acts on each floor sideways, by
+    /// `eccentricity` times the width of the floor across the horizontal `direction`: moments
+    /// about Z, positive when the force and the eccentricity are, shared by the masses as
+    /// [`twist`] does.
+    ///
+    /// # Errors
+    /// ENG-E-0010 without stories in D3, for a direction that is not horizontal, and for a node
+    /// with mass above the lowest level that is in no story or in two.
+    pub fn eccentric<B: LinAlgBackend>(
+        &self,
+        system: &LinearSystem<B>,
+        force: &[Real],
+        direction: [Real; 3],
+        eccentricity: Real,
+    ) -> EResult<Vec<Real>> {
+        finite(&direction)?;
+        finite(&[eccentricity])?;
+        let norm = math::hypot(direction[0], direction[1]);
+        if self.is_empty() || !self.spatial() || direction[2] != 0.0 || norm == 0.0 {
+            return Err(invalid(
+                "The eccentricity of a lateral pattern needs stories in D3 and a horizontal direction.",
+            ));
+        }
+        let map = system.dof_map();
+        let unit = direction.map(|d| d / norm);
+        let floors = self.steps(&self.shears(map, force, unit)?);
+        let widths = self.widths(map, unit)?;
+        let mut global = vec![0.0; map.len()];
+        for ((floor, width), nodes) in floors.iter().zip(widths).zip(self.masses(system, unit)?) {
+            let plan: Vec<_> = nodes.values().map(|(p, m)| ([p[0], p[1]], *m)).collect();
+            for (node, turn) in nodes.keys().zip(twist(&plan, floor * eccentricity * width)) {
+                for (dof, value) in [(Dof::Ux, turn[0]), (Dof::Uy, turn[1]), (Dof::Rz, turn[5])] {
+                    if value != 0.0 {
+                        global[map.global_index(*node, dof)?.0 as usize] += value;
+                    }
+                }
+            }
+        }
+        finite(&global)?;
+        Ok(global)
     }
 }

@@ -121,3 +121,27 @@ Con 6 × 12 elementos y pasos de 0,8 a 0,1 mm la fuerza cambia un 1 % como mucho
 ## 6. Límites
 
 No acepta diafragmas, temperatura, láminas ni combinaciones. `second_order` exige que todas las barras sean `frame2d.fiber`, porque una elástica dejaría fuera su propio efecto P-Delta. El patrón lateral es fijo.
+
+## 7. Control según un ángulo, excentricidad y suelo (fase E)
+
+- Autor: Amp, subagente · 2026-12-27. Fuentes: ninguna externa. Revisor de sala limpia: PENDING.
+
+**Control.** El desplazamiento controlado puede ser una suma con pesos, `u_c = cᵀu`: según un ángulo, `c = (cos θ, sin θ)` en X e Y de un nudo. Si el nudo sigue a un piso rígido, `c` se lleva a los desplazamientos libres con la transformación de los enlaces. La iteración es la de la sección 1 con `cᵀδr` y `cᵀδf`. Donde la tangente es singular, el resorte que tira del control es `s c cᵀ`, sin fuerza en la solución. El cortante de la curva es `λ cᵀF`. Con un solo grado de libertad las operaciones son las mismas que antes.
+
+**Excentricidad.** La fuerza de cada piso es lo que su cortante suma al de encima. Se añade el momento `fuerza × eccentricity × ancho`, con el ancho del piso a través de la dirección, repartido por las masas como la torsión accidental de ENG-ANL-012.
+
+**Rótulas en el vano.** No se programan: una rótula dentro de una barra es la de un extremo de una de sus dos partes. `a_hinge_inside_a_beam_is_at_the_end_of_a_part` compara una viga biapoyada con `k = 3EIL/(a²b²)`, `P = M L/(a b)` y el giro `δp (1/a + 1/b)`, a 1e-6.
+
+**Suelo.** `elastic_plastic`: `σ = E(ε − ε_p)` hasta el límite de cada lado, y después `ε_p = ε − σ_y/E`. Con límite cero ese lado se suelta y `ε_p` no cambia, así que vuelve a tocar donde se soltó y no crece una holgura en cada ciclo.
+
+**Deformación en la ley escrita.** La rama que baja del hormigón se alarga `r = max(1, crushing_length/(w L))`, con `w` el peso de la sección. `law_strains` deshace lo que pasa del máximo, `ε_c0 + (ε − ε_c0)/r`: las dos deformaciones tienen la misma tensión, cada una en su ley.
+
+Comprobado en `crates/engine-laws/tests/elastic_plastic.rs`, y en `pushover.rs`, `pushover_space.rs` y `hinges.rs` de `crates/engine-api/tests`:
+
+| Caso | Referencia | Tolerancia |
+|---|---|---|
+| Edificio elástico empujado según tres ángulos, en nudos maestro y esclavo | `linearStatic` | 1e-9 |
+| Dos resortes, uno agotado, empujados a 45° | A mano | 1e-6 |
+| Reparto uniforme con excentricidad 0,05 y −0,3, en X e Y | `linearStatic` con el momento de cada piso | 1e-9 m |
+| Ciclos de un resorte con límites distintos, cero y sin límite | A mano | 1e-6 |
+| Deformación escrita de cada sección de una columna aplastada | La fórmula con los pesos de Gauss-Lobatto | 1e-12 |
