@@ -1,7 +1,7 @@
 //! Checks of `connections` on webs, plates, tubes, and hinges, against hand calculations; see
 //! `provenance/ENG-CNX-003.md`.
 use engine_api::{run, CancelToken, Status};
-use engine_core::math::sqrt;
+use engine_core::math;
 use serde_json::{json, Value};
 
 fn run_lists(lists: Value) -> (bool, Value) {
@@ -75,7 +75,7 @@ fn a_flange_force_meets_the_web_the_flange_and_their_plates() {
         {"id": "least", "web": least, "actions": [{"id": "small", "force": 10e3}]}]}));
     let bare = &found["web_forces"][0];
     // 0.17 m of web; 1e-4 √(200e9·200e6) = 632 kN; 20·1e-6·√(4e19)/0.4 = 316 kN.
-    let root = engine_core::math::sqrt(4e19);
+    let root = math::sqrt(4e19);
     let (yielding, crippling, buckling) = (510e3, 1e-4 * root, 20e-6 * root / 0.4);
     near(bare["yielding"].as_f64().unwrap(), yielding);
     let (push, pull) = (&bare["actions"][0], &bare["actions"][1]);
@@ -228,7 +228,8 @@ fn a_whitmore_section_breaks_and_buckles() {
     assert_eq!(pull["governing"]["limit"], "net_section");
     assert_eq!(push["governing"]["limit"], "buckling");
     // λ of a strip of 10 mm over 150 mm.
-    let slenderness = 0.15 / (0.01 / sqrt(12.0)) * sqrt(250e6 / 200e9) / std::f64::consts::PI;
+    let slenderness =
+        0.15 / (0.01 / math::sqrt(12.0)) * math::sqrt(250e6 / 200e9) / std::f64::consts::PI;
     near(
         own["buckling"]["slenderness"].as_f64().unwrap(),
         slenderness,
@@ -275,7 +276,7 @@ fn a_gusset_compares_its_edges_and_the_webs_behind() {
     let shear = of(row, "on_beam", 0).abs() / 0.005;
     has(row, "beam_face_normal", [normal, 225e6], "Pa");
     has(row, "beam_face_shear", [shear, 150e6], "Pa");
-    let used = engine_core::math::hypot(normal / 225e6, shear / 150e6);
+    let used = math::hypot(normal / 225e6, shear / 150e6);
     has(row, "beam_face", [used, 1.0], "1");
     has(
         row,
@@ -508,17 +509,17 @@ fn a_k_joint_takes_two_branches() {
     fit["actions"][0]["chord_stress"] = json!(-0.6);
     let found = solved(json!({"tube_joints": [lines, fit]}));
     let row = &found["tube_joints"][1]["actions"][0];
-    let normal = 300e3 * sqrt(0.5);
+    let normal = 300e3 * math::sqrt(0.5);
     near(row["normal"][0].as_f64().unwrap(), normal);
     near(row["normal"][1].as_f64().unwrap(), -normal);
     assert!(row["out_of_balance"].as_f64().unwrap().abs() < 1e-6);
     near(row["along"].as_f64().unwrap(), 2.0 * normal);
     // β = 0.5, γ = 12.5, and 1.3 − 0.4 · 0.6/0.5.
     let left = 0.82;
-    let plate = left * 9.0 * 0.5 * sqrt(12.5) * 350e6 * 64e-6;
+    let plate = left * 9.0 * 0.5 * math::sqrt(12.5) * 350e6 * 64e-6;
     has(row, "plate", [normal, plate], "N");
     // 10 · 8/200 of the far side, the near one, and both along the chord.
-    let around = 2.0 * 0.1 / sqrt(0.5) + 0.1 + 0.04;
+    let around = 2.0 * 0.1 / math::sqrt(0.5) + 0.1 + 0.04;
     has(row, "punching", [normal / around, 210e6 * 0.008], "N/m");
     has(
         row,
@@ -529,8 +530,8 @@ fn a_k_joint_takes_two_branches() {
     has(row, "gap_shear", [normal, 800e3], "N");
     // Yield lines by hand, as in the test of `GapFace`: 46 mm from each branch to the walls.
     let (side, ends) = (0.046, 2.0 * 0.1 + 4.0 * 0.046);
-    let lines_work = 4.0 * 0.1 / sqrt(0.5) / side
-        + 2.0 * sqrt(4.0 / side * ends)
+    let lines_work = 4.0 * 0.1 / math::sqrt(0.5) / side
+        + 2.0 * math::sqrt(4.0 / side * ends)
         + 2.0 * 0.03 / side
         + ends / 0.03;
     let row = &found["tube_joints"][0]["actions"][0];
@@ -566,7 +567,7 @@ fn a_through_plate_loads_both_faces_of_its_tube() {
         near(row["faces"][i][1].as_f64().unwrap(), by_hand[1]);
     }
     let of = |i: usize| &found["groups"][i]["actions"][0];
-    let near_face = engine_core::math::hypot(100e3, 750e3);
+    let near_face = math::hypot(100e3, 750e3);
     has(of(0), "weld", [near_face, 1.1e6], "N/m");
     has(of(1), "weld", [250e3, 1.1e6], "N/m");
     plate["through"]["faces"] = json!([-0.3, -0.1]);
@@ -648,4 +649,78 @@ fn a_cut_beam_sends_its_hinges_to_the_column() {
     beam["hinge"]["cut"] = json!(0.1);
     let text = refused(json!({"beam_hinges": [beam]}));
     assert!(text.contains("reaches the web"), "{text}");
+}
+
+#[test]
+fn components_come_from_their_geometry() {
+    let bar = json!({"part": {"kind": "bar", "count": 2, "area": 245e-6, "length": 0.06,
+        "modulus": 200e9, "stress": 800e6, "share": 1}});
+    let tee = json!({"part": {"kind": "tee", "bolts": 2, "arm": 0.042, "overhang": 0.045,
+        "lengths": [0.11, 0.084], "thickness": 0.018, "stress": 250e6, "bolt": 150e3,
+        "modulus": 200e9, "bolt_area": 245e-6, "bolt_length": 0.03}});
+    let panel = json!({"part": {"kind": "panel", "width": 0.34, "height": 0.48,
+        "thickness": 0.013, "shear_modulus": 77e9, "yield_stress": 135e6, "shear_ratio": 0.8,
+        "corner": {"stiffness": 4e6, "moment": 30e3}}});
+    let web = json!({"part": {"kind": "web", "push": true, "width": 0.2, "height": 0.4,
+        "modulus": 200e9, "share": 0.7, "web": {"thickness": 0.01, "bearing": 0.02,
+            "yielding": {"depth": 0.03, "slope": 2.5, "stress": 300e6},
+            "buckling": {"height": 0.4, "modulus": 200e9, "stress": 200e6, "coefficient": 20}}}});
+    let mut joint = json!({"id": "J", "secant": true, "rows": [
+        {"height": 0.4, "side": "tension", "components": [tee, bar]},
+        {"height": 0, "side": "compression", "components": [panel, web]}],
+        "actions": [{"id": "M", "moment": 40e3}]});
+    // The same T-stub, for one bolt, with the stiffness of its shank.
+    let alone = json!({"id": "T", "arm": 0.042, "overhang": 0.045, "lengths": [0.11, 0.084],
+        "thickness": 0.018, "stress": 250e6, "bolt": 150e3,
+        "stiffness": {"modulus": 200e9, "bolt": 200e9 * 245e-6 / 0.03}});
+    let found = solved(json!({"joints": [joint], "tees": [alone]}));
+    let own = &found["joints"][0];
+    let of = |i: usize, k: usize, name: &str| own["components"][i][k][name].as_f64().unwrap();
+    let tee = |name: &str| 2.0 * found["tees"][0][name].as_f64().unwrap();
+    near(of(0, 0, "stiffness"), tee("stiffness"));
+    near(of(0, 0, "strength"), tee("strength"));
+    near(of(0, 1, "stiffness"), 2.0 * 200e9 * 245e-6 / 0.06);
+    near(of(0, 1, "strength"), 392e3);
+    // The strain of the panel, times its height, is what the row moves.
+    let frame = 4.0 * 4e6 / 0.48;
+    let stiffness = (77e9 * 0.34 * 0.013 + frame) / (0.8 * 0.48);
+    near(of(1, 0, "stiffness"), stiffness);
+    let strength = (135e6 * 0.34 * 0.013 + 4.0 * 30e3 / 0.48) / 0.8;
+    near(of(1, 0, "strength"), strength);
+    near(of(1, 1, "stiffness"), 0.7 * 200e9 * 0.01 * 0.2 / 0.4);
+    let buckling = 20e-6 * math::sqrt(4e19) / 0.4;
+    near(of(1, 1, "strength"), buckling);
+    // Four springs in series over 0.4 m.
+    let soft: f64 = [(0, 0), (0, 1), (1, 0), (1, 1)]
+        .iter()
+        .map(|(i, k)| 1.0 / of(*i, *k, "stiffness"))
+        .sum();
+    let row = &own["actions"][0];
+    near(row["initial_stiffness"].as_f64().unwrap(), 0.16 / soft);
+    near(row["secant_stiffness"].as_f64().unwrap(), 0.16 / soft);
+    let weakest = tee("strength").min(buckling).min(392e3);
+    near(row["strength"].as_f64().unwrap(), 0.4 * weakest);
+    joint["rows"][0]["components"][1]["stiffness"] = json!(1e9);
+    let text = refused(json!({"joints": [joint]}));
+    assert!(text.contains("takes no `stiffness`"), "{text}");
+}
+
+#[test]
+fn a_secant_goes_down_with_the_moment() {
+    let joint = json!({"id": "J", "secant": true, "rows": [
+        {"height": 0.5, "side": "tension",
+            "components": [{"points": [[0.0002, 180e3], [0.0006, 240e3]]}]},
+        {"height": 0, "side": "compression",
+            "components": [{"stiffness": 2e9, "strength": 1e6}]}],
+        "actions": [{"id": "low", "moment": 50e3}, {"id": "high", "moment": 110e3},
+            {"id": "none", "moment": 0}]});
+    let found = solved(json!({"joints": [joint]}));
+    let rows = &found["joints"][0]["actions"];
+    let secant = |i: usize| rows[i]["secant_stiffness"].as_f64().unwrap();
+    let initial = 0.25 / (0.0002 / 180e3 + 1.0 / 2e9);
+    near(secant(0), initial);
+    near(secant(2), initial);
+    // 220 kN: two thirds of the way from 0.2 to 0.6 mm, and 0.11 mm at the other row.
+    let opening = 0.0002 + 0.0004 * 2.0 / 3.0 + 220e3 / 2e9;
+    near(secant(1), 110e3 * 0.5 / opening);
 }

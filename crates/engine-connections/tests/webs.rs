@@ -125,8 +125,10 @@ fn numerical(end: f64, height: f64, plate: f64, poisson: f64) -> f64 {
     for i in 0..n {
         for j in i + 1..n.min(i + 4) {
             let ratio = matrix[j][i] / matrix[i][i];
-            for m in i..n.min(i + 4) {
-                matrix[j][m] -= ratio * matrix[i][m];
+            let (above, below) = matrix.split_at_mut(j);
+            let pairs = below[0].iter_mut().zip(&above[i]);
+            for (own, pivot) in pairs.take(n.min(i + 4)).skip(i) {
+                *own -= ratio * pivot;
             }
             force[j] -= ratio * force[i];
         }

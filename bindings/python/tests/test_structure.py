@@ -1391,6 +1391,42 @@ class ConcreteDesign(unittest.TestCase):
             math.hypot(shear[0] + found.base_shear.lugs[0][0], shear[1])
             + found.base_shear.friction, math.hypot(70.0, 20.0), places=2)
 
+    def test_steel_connections(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "steel-connections.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).connections
+        si = engine.run(document).connections
+        names = [n for n in document["analyses"][0]["options"] if n != "all_limits"]
+        pieces = [p for n in names for p in getattr(found, n)]
+        self.assertTrue(all(p.id and p.actions and p.governing and p.limits for p in pieces))
+        for limit in (x for p in pieces for x in p.limits):
+            self.assertAlmostEqual(limit.demand / limit.strength, limit.utilization)
+        hinge, plain = found.beam_hinges[0], si.beam_hinges[0]
+        self.assertAlmostEqual(hinge.modulus / 1e9 / plain.modulus, 1.0)
+        self.assertAlmostEqual(hinge.moment / 1e3 / plain.moment, 1.0)
+        side, bare = hinge.actions[0].with_gravity, plain.actions[0].with_gravity
+        self.assertAlmostEqual(side.face_shear / bare.face_shear, 1.0)
+        self.assertAlmostEqual(side.axis_moment / 1e3 / bare.axis_moment, 1.0)
+        joint, same = found.column_beams[0].actions[0], si.column_beams[0].actions[0]
+        assert joint.ratio
+        self.assertAlmostEqual(joint.columns / joint.beams, joint.ratio)
+        self.assertAlmostEqual(joint.columns / 1e3 / same.columns, 1.0)
+        tubes, equal = found.tube_joints[0].actions[0], si.tube_joints[0].actions[0]
+        self.assertAlmostEqual(tubes.normal[0] / equal.normal[0], 1.0)
+        self.assertEqual(found.tube_faces[0].states[0].chord_factor,
+                         si.tube_faces[0].states[0].chord_factor)
+        through = found.shear_plates[0].actions[0].faces
+        assert through
+        self.assertAlmostEqual(through[0][1] + through[1][1], -130e3, places=6)
+        part, other = found.joints[0].components[0][0], si.joints[0].components[0][0]
+        self.assertAlmostEqual(part.stiffness * 1e3 / other.stiffness, 1.0)
+        self.assertAlmostEqual(part.strength / other.strength, 1.0)
+        turn, start = found.joints[0].actions[0], si.joints[0].actions[0]
+        assert turn.secant_stiffness and start.secant_stiffness
+        self.assertAlmostEqual(turn.secant_stiffness / 1e3 / start.secant_stiffness, 1.0)
+
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "cable-network.json").read_text())

@@ -1,14 +1,16 @@
 //! Connections of members: what reaches each of their pieces, and the groups that take it.
-use super::forces::Web;
+use super::forces::{single, Web};
 use super::members::{Checked, Distribution, Net, PanelInput, Resisted, Sized};
 use super::{invalid, missing, named, one, Object, Options, Piece};
 use crate::concrete_sections::within;
 use crate::extensions::{nonempty, optional};
 use engine_connections::bracing;
-use engine_connections::components::{self, Law, Row, RowGroup, Side};
+use engine_connections::components::{self, bar_stiffness, Law, Row, RowGroup, Side};
 use engine_connections::net::{flanged, Slab};
 use engine_connections::panel::{self, Corner};
 use engine_connections::shares::{combined, EndForces, Flanged, Sharing};
+use engine_connections::tee::{ElasticTee, Tee};
+use engine_connections::yield_line::plastic_moment;
 use engine_core::EResult;
 use serde::Deserialize;
 
@@ -324,6 +326,9 @@ pub(crate) struct Joint {
     /// At which each action gives the moment, rad.
     #[serde(default)]
     pub rotations: Vec<f64>,
+    /// Whether each action gives its moment over its rotation.
+    #[serde(default)]
+    pub secant: bool,
     #[serde(default)]
     pub actions: Vec<Object<JointLoad>>,
 }
@@ -355,6 +360,9 @@ struct Component {
     points: Vec<[f64; 2]>,
     #[serde(default, deserialize_with = "optional")]
     capacity: Option<f64>,
+    /// In place of `stiffness` and `strength`.
+    #[serde(default, deserialize_with = "optional")]
+    part: Option<Object<Part>>,
     /// Side by side, in place of the other fields.
     #[serde(default)]
     parallel: Vec<Object<Spring>>,
@@ -371,6 +379,155 @@ struct Spring {
     points: Vec<[f64; 2]>,
     #[serde(default, deserialize_with = "optional")]
     capacity: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    part: Option<Object<Part>>,
+}
+
+/// Component by its geometry.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Part {
+    Bar {
+        #[serde(default = "single")]
+        count: usize,
+        area: f64,
+        length: f64,
+        modulus: f64,
+        stress: f64,
+        share: f64,
+    },
+    Tee {
+        #[serde(default = "single")]
+        bolts: usize,
+        arm: f64,
+        overhang: f64,
+        lengths: [f64; 2],
+        thickness: f64,
+        stress: f64,
+        bolt: f64,
+        modulus: f64,
+        bolt_area: f64,
+        bolt_length: f64,
+    },
+    Panel {
+        width: f64,
+        height: f64,
+        thickness: f64,
+        shear_modulus: f64,
+        yield_stress: f64,
+        shear_ratio: f64,
+        #[serde(default, deserialize_with = "optional")]
+        corner: Option<Object<PanelCorner>>,
+    },
+    Web {
+        web: Box<Object<Web>>,
+        push: bool,
+        width: f64,
+        height: f64,
+        modulus: f64,
+        share: f64,
+    },
+}
+
+impl Part {
+    /// Stiffness, N/m, and strength, N.
+    fn spring(&self) -> EResult<[f64; 2]> {
+        match self {
+            Self::Bar {
+                count,
+                area,
+                length,
+                modulus,
+                stress,
+                share,
+            } => Ok([
+                bar_stiffness(*count, *modulus, [*area, *length], *share)?,
+                *count as f64 * area * stress,
+            ]),
+            Self::Tee {
+                bolts,
+                arm,
+                overhang,
+                lengths,
+                thickness,
+                stress,
+                bolt,
+                modulus,
+                bolt_area,
+                bolt_length,
+            } => {
+                let moment = plastic_moment(*thickness, *stress)?;
+                let flange = Tee {
+                    arm: *arm,
+                    overhang: *overhang,
+                    stem: moment * lengths[0],
+                    bolt_line: moment * lengths[1],
+                    bolt: *bolt,
+                };
+                let shank = bar_stiffness(1, *modulus, [*bolt_area, *bolt_length], 1.0)?;
+                let sizes = [lengths[0], *thickness];
+                let elastic = ElasticTee::flange([*arm, *overhang], sizes, *modulus, shank)?;
+                let count = *bolts as f64;
+                Ok([
+                    count * elastic.stiffness()?,
+                    count * flange.strength()?.total,
+                ])
+            }
+            Self::Panel {
+                width,
+                height,
+                thickness,
+                shear_modulus,
+                yield_stress,
+                shear_ratio,
+                corner,
+            } => {
+                let panel = panel::Panel {
+                    width: *width,
+                    height: *height,
+                    thickness: *thickness,
+                    shear_modulus: *shear_modulus,
+                    yield_stress: *yield_stress,
+                    corners: corner.as_ref().map(|Object(c)| Corner {
+                        stiffness: c.stiffness,
+                        moment: c.moment,
+                    }),
+                };
+                if *shear_ratio <= 0.0 {
+                    return Err(invalid("`shear_ratio` must be strictly positive."));
+                }
+                // The row moves the strain of the panel times its height.
+                Ok([
+                    panel.stiffness()? / (shear_ratio * height),
+                    panel.strength()? / shear_ratio,
+                ])
+            }
+            Self::Web {
+                web,
+                push,
+                width,
+                height,
+                modulus,
+                share,
+            } => {
+                let Object(web) = web.as_ref();
+                web.check()?;
+                if web.stiffeners.is_some() {
+                    return Err(invalid(
+                        "a component of web takes no `stiffeners`: give them as a `bar` in `parallel`.",
+                    ));
+                }
+                let strengths = web.strengths()?;
+                let least = strengths.against(*push).map(|(_, s)| s).reduce(f64::min);
+                let strength = least.ok_or_else(|| {
+                    missing("the `web` of a component has no strength for this sense of the force.")
+                })?;
+                let area = web.thickness * width;
+                let stiffness = bar_stiffness(web.count, *modulus, [area, *height], *share)?;
+                Ok([stiffness, strength])
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -577,14 +734,24 @@ fn law(
     [stiffness, strength]: [Option<f64>; 2],
     points: &[[f64; 2]],
     capacity: Option<f64>,
+    part: Option<&Object<Part>>,
 ) -> EResult<Law> {
+    if let Some(Object(part)) = part {
+        if stiffness.is_some() || strength.is_some() || !points.is_empty() {
+            return Err(invalid(
+                "a component with `part` takes no `stiffness`, `strength`, or `points`.",
+            ));
+        }
+        let [stiffness, strength] = part.spring()?;
+        return Law::elastic_plastic(stiffness, strength, capacity);
+    }
     match (stiffness, strength, points.is_empty()) {
         (Some(stiffness), Some(strength), true) => {
             Law::elastic_plastic(stiffness, strength, capacity)
         }
         (None, None, false) => Law::points(points, capacity),
         _ => Err(invalid(
-            "a component needs `stiffness` and `strength`, or only `points`.",
+            "a component needs `stiffness` and `strength`, or only `points`, or a `part`.",
         )),
     }
 }
@@ -592,21 +759,43 @@ fn law(
 impl Component {
     fn law(&self) -> EResult<Law> {
         if self.parallel.is_empty() {
-            return law([self.stiffness, self.strength], &self.points, self.capacity);
+            let own = [self.stiffness, self.strength];
+            return law(own, &self.points, self.capacity, self.part.as_ref());
         }
         let own = [self.stiffness, self.strength, self.capacity];
-        if own.iter().any(Option::is_some) || !self.points.is_empty() {
+        if own.iter().any(Option::is_some) || !self.points.is_empty() || self.part.is_some() {
             return Err(invalid(
                 "a component with `parallel` takes no other field: they go in its springs.",
             ));
         }
         let springs = self.parallel.iter();
-        let laws = springs.map(|Object(s)| law([s.stiffness, s.strength], &s.points, s.capacity));
+        let laws = springs.map(|Object(s)| {
+            let own = [s.stiffness, s.strength];
+            law(own, &s.points, s.capacity, s.part.as_ref())
+        });
         Law::parallel(&laws.collect::<EResult<Vec<_>>>()?)
     }
 }
 
 impl Joint {
+    /// Stiffness and strength of the components of each row, if some come from their geometry.
+    pub fn components(&self) -> EResult<Option<Vec<Vec<[f64; 2]>>>> {
+        let from_part = |c: &Object<Component>| {
+            c.0.part.is_some() || c.0.parallel.iter().any(|s| s.0.part.is_some())
+        };
+        if !self
+            .rows
+            .iter()
+            .any(|r| r.0.components.iter().any(from_part))
+        {
+            return Ok(None);
+        }
+        let one = |c: &Object<Component>| c.0.law().map(|l| [l.stiffness(), l.strength()]);
+        let rows = self.rows.iter();
+        let rows = rows.map(|Object(row)| row.components.iter().map(one).collect());
+        rows.collect::<EResult<_>>().map(Some)
+    }
+
     /// The joint for moments that pull the rows above, or below if it is `turned`.
     pub fn joint(&self, turned: bool) -> EResult<components::Joint> {
         let rows = self.rows.iter().enumerate().map(|(i, Object(row))| {

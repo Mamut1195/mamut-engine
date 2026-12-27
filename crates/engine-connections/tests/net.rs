@@ -205,10 +205,11 @@ fn the_free_length_goes_to_the_edges_ahead() {
 fn slots_change_the_clear_distance_and_the_block() {
     let plate = Plate::rectangle([0.3, 0.2], 0.01).unwrap();
     let bolts = Bolt::grid([2, 1], [0.1, 0.1], 0.02, 0.022).unwrap();
-    let along = Some(Slot {
+    let slot = Slot {
         length: 0.04,
         angle: 0.0,
-    });
+    };
+    let along = Some(slot);
     let across = Some(Slot {
         length: 0.04,
         angle: FRAC_PI_2,
@@ -229,7 +230,6 @@ fn slots_change_the_clear_distance_and_the_block() {
         let hole = clear_distance(&plate, &bolts, 0, direction).unwrap();
         near(clear(round, 0, direction), hole, 1e-9);
     }
-    let slot = along.unwrap();
     near(slot.size(0.022, [1.0, 0.0]), 0.04, 1e-12);
     let slanted = Slot {
         angle: FRAC_PI_4,

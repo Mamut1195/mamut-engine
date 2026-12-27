@@ -773,6 +773,9 @@ pub struct PanelState {
 pub struct Joint {
     /// ID.
     pub id: String,
+    /// Those of each row, when some are given by their geometry.
+    #[serde(default)]
+    pub components: Vec<Vec<Component>>,
     /// In the order given.
     pub actions: Vec<JointState>,
     /// The worst of them.
@@ -794,6 +797,9 @@ pub struct JointState {
     /// Moment over rotation at the start, without axial force.
     #[serde(default)]
     pub initial_stiffness: Option<f64>,
+    /// Moment over rotation, if the input asks for it.
+    #[serde(default)]
+    pub secant_stiffness: Option<f64>,
     /// At which a row breaks, rad; `None` if all of them yield without end.
     #[serde(default)]
     pub rotation_capacity: Option<f64>,
@@ -1070,6 +1076,15 @@ pub struct ColumnBeamState {
     pub limits: Vec<LimitState>,
 }
 
+/// Component of a row of a [`Joint`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Component {
+    /// At the start, force per displacement.
+    pub stiffness: f64,
+    /// Force.
+    pub strength: f64,
+}
+
 impl Scale {
     fn section_size(&self, size: &mut SectionSize) {
         size.area = self.area.from_si(size.area);
@@ -1169,9 +1184,15 @@ impl Scale {
     }
 
     fn joint(&self, joint: &mut Joint) {
+        for part in joint.components.iter_mut().flatten() {
+            part.stiffness = self.per_length.from_si(part.stiffness);
+            part.strength = self.force.from_si(part.strength);
+        }
         for s in &mut joint.actions {
-            for moment in [&mut s.strength, &mut s.initial_stiffness]
+            let stiffness = [&mut s.initial_stiffness, &mut s.secant_stiffness];
+            for moment in [&mut s.strength]
                 .into_iter()
+                .chain(stiffness)
                 .flatten()
                 .chain(s.curve.iter_mut().map(|p| &mut p[1]))
             {

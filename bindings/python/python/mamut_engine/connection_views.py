@@ -745,6 +745,11 @@ class JointState(_Action[ResultConnection_joint_state]):
         return self._maybe(self.data.get("initial_stiffness"), "moment")
 
     @property
+    def secant_stiffness(self) -> float | None:
+        """Momento entre giro, si la entrada pide secant. None si el axil la gira al revés."""
+        return self._maybe(self.data.get("secant_stiffness"), "moment")
+
+    @property
     def rotation(self) -> float | None:
         """Bajo la acción, rad; None si no resiste."""
         return self.data.get("rotation")
@@ -770,10 +775,25 @@ class JointState(_Action[ResultConnection_joint_state]):
         return [(r, self._value(m, "moment")) for r, m in self.data.get("curve", [])]
 
 
+@dataclass(frozen=True)
+class JointComponent:
+    """Rigidez inicial y resistencia de un componente."""
+
+    stiffness: float
+    strength: float
+
+
 class ConnectionJoint(_Piece[ResultConnection_joint]):
     """Unión por componentes."""
 
     __slots__ = ()
+
+    @property
+    def components(self) -> list[list[JointComponent]]:
+        """Los de cada fila, si alguno se da por su geometría."""
+        return [[JointComponent(self._value(c["stiffness"], "force_per_length"),
+                                self._value(c["strength"], "force")) for c in row]
+                for row in self.data.get("components", [])]
 
     @property
     def actions(self) -> list[JointState]:

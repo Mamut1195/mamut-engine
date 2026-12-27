@@ -568,3 +568,25 @@ pub fn limit_rows(alone: &[Real], groups: &[RowGroup]) -> EResult<Vec<Real>> {
     }
     Ok(limited)
 }
+
+/// Stiffness of parts that stretch or shorten, N/m: `n E A/L`, as bolts, plates, or a strip of
+/// web between two flanges. `share` is what a code leaves of it for the spread of the stress, 1
+/// in theory.
+///
+/// # Errors
+/// `ENG-E-0008` or `ENG-E-0010` for values that are not positive.
+pub fn bar_stiffness(
+    count: usize,
+    modulus: Real,
+    [area, length]: [Real; 2],
+    share: Real,
+) -> EResult<Real> {
+    if count == 0 {
+        return Err(invalid("A component needs at least one part."));
+    }
+    Ok(count as Real
+        * positive(modulus, "modulus of the component (Pa)")?
+        * positive(area, "area of the component (m²)")?
+        * positive(share, "share of the stiffness")?
+        / positive(length, "length of the component (m)")?)
+}

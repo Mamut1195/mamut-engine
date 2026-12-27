@@ -1529,6 +1529,12 @@ have only the gravity between hinges: the sway comes from the hinges. `with_grav
 give `face_moment` and `face_shear` as actions of the plates, welds, and panel of the joint.
 `column_beams` takes the moments at the axis from the `beams` that it names, by the `id` of the action.
 
+**Components by their geometry.** In `joints`, `part` takes the place of `stiffness` and `strength`: a
+`bar` for bolts, plates, and stiffeners, a `tee` for a flange or an end plate that bends with its bolts, a
+`panel` zone, or a strip of `web`. `share` is what a code leaves of the stiffness of theory. The piece then
+has `components`, with the stiffness and strength of each. `secant = true` gives the `secant_stiffness` of
+each action, its moment over its rotation, for a spring in a linear model.
+
 `distribution` says whether a moment goes over a section as `elastic`, the default, on the safe side, or
 `plastic`. Every `rule` has the `curve` and `factors` of `steelMembers`.
 
@@ -1559,8 +1565,9 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 - `tube_joints` takes two branches with a gap on one face. It does not cover branches that overlap, round
   tubes, nor the moments of the branches.
 
-[Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
-limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).
+Two examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), and those for
+the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json). Derivation and
+limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md) and [ENG-CNX-003](../provenance/ENG-CNX-003.md).
 
 **Anchors in concrete and shear of a base plate.** These fields of `base_plates` are optional. With
 `all_limits`, `limits` has the worst case of each of their limits.

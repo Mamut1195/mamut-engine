@@ -1,5 +1,6 @@
 //! Statics of the hinges of a beam, and columns under axial force; see
 //! `provenance/ENG-CNX-003.md`.
+use engine_connections::components::bar_stiffness;
 use engine_connections::plastic_hinge::{ColumnEnd, HingedBeam};
 
 fn near(a: f64, b: f64) {
@@ -50,4 +51,12 @@ fn a_column_loses_moment_to_its_axial_force() {
     );
     assert_eq!(column(None).moment(20e6).unwrap(), 0.0);
     assert!(column(Some([0.3, 0.2])).moment(0.0).is_err());
+}
+
+#[test]
+fn a_bar_stretches() {
+    // Two bolts of 245 mm² over 60 mm.
+    let stiffness = bar_stiffness(2, 200e9, [245e-6, 0.06], 1.0).unwrap();
+    near(stiffness, 2.0 * 200e9 * 245e-6 / 0.06);
+    assert!(bar_stiffness(0, 200e9, [245e-6, 0.06], 1.0).is_err());
 }

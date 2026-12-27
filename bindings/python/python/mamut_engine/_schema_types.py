@@ -2778,6 +2778,59 @@ class InputConnection_column_beam(InputConnection_column_beamRequired, total=Fal
     actions: list[InputConnection_joint_axials]
     beams: list[str]
 
+class InputConnection_part_0Required(TypedDict):
+    kind: Literal['bar']
+    area: float  # m²
+    length: float  # m
+    modulus: float  # Pa
+    stress: float  # Pa
+    share: float
+
+class InputConnection_part_0(InputConnection_part_0Required, total=False):
+    count: int
+
+class InputConnection_part_1Required(TypedDict):
+    kind: Literal['tee']
+    arm: float  # m
+    overhang: float  # m
+    lengths: list[float]  # m
+    thickness: float  # m
+    stress: float  # Pa
+    bolt: float  # N
+    modulus: float  # Pa
+    bolt_area: float  # m²
+    bolt_length: float  # m
+
+class InputConnection_part_1(InputConnection_part_1Required, total=False):
+    bolts: int
+
+class InputConnection_part_2_corner(TypedDict):
+    """One of the four corners of the frame around the panel: N·m/rad and N·m."""
+    stiffness: float  # N·m/rad
+    moment: float  # N·m
+
+class InputConnection_part_2Required(TypedDict):
+    kind: Literal['panel']
+    width: float  # m
+    height: float  # m
+    thickness: float  # m
+    shear_modulus: float  # Pa
+    yield_stress: float  # Pa
+    shear_ratio: float
+
+class InputConnection_part_2(InputConnection_part_2Required, total=False):
+    # One of the four corners of the frame around the panel: N·m/rad and N·m.
+    corner: InputConnection_part_2_corner
+
+class InputConnection_part_3(TypedDict):
+    kind: Literal['web']
+    web: InputConnection_web
+    push: bool
+    width: float  # m
+    height: float  # m
+    modulus: float  # Pa
+    share: float
+
 class InputConnection_gridRequired(TypedDict):
     count: list[int]
     spacing: list[float]  # m
@@ -3589,15 +3642,17 @@ class InputConnection_spring(TypedDict, total=False):
     strength: float  # N
     points: list[list[float]]  # [m, N]
     capacity: float  # m
+    part: InputConnection_part
 
 class InputConnection_component(TypedDict, total=False):
     """Component of a row, as a spring, or several of them side by side in parallel, in place of the
-    other fields."""
+    other fields. part goes in place of stiffness and strength, with its geometry."""
     stiffness: float  # N/m
     strength: float  # N
     points: list[list[float]]  # [m, N]
     capacity: float  # m
     parallel: list[InputConnection_spring]
+    part: InputConnection_part
 
 class InputConnection_joint_row(TypedDict):
     """Components in series at a height from the axis of the member, m. side is the way in which the
@@ -3630,6 +3685,8 @@ class InputConnection_joint(InputConnection_jointRequired, total=False):
     actions: list[InputConnection_joint_load]
     row_groups: list[InputConnection_row_group]
     rotations: list[float]  # rad
+    # Whether each action also has its secant_stiffness; false unless given.
+    secant: bool
 
 class InputConnections(TypedDict, total=False):
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions. The
@@ -7247,6 +7304,8 @@ InputWinkler: TypeAlias = InputWinklerK | InputWinklerKyKz
 
 InputSection_outline: TypeAlias = InputOutline_rectangle | InputOutline_circle | InputOutline_polygon
 
+InputConnection_part: TypeAlias = InputConnection_part_0 | InputConnection_part_1 | InputConnection_part_2 | InputConnection_part_3
+
 InputCable_form: TypeAlias = InputCable_form_force_density | InputCable_form_relaxation
 
 InputCable_control: TypeAlias = InputCable_control_load | InputCable_control_displacement | InputCable_control_arc_length
@@ -9261,6 +9320,11 @@ class ResultConnection_column_beamRequired(TypedDict):
 class ResultConnection_column_beam(ResultConnection_column_beamRequired, total=False):
     governing: ResultConnection_limit
 
+class ResultConnection_component(TypedDict):
+    """Initial stiffness, N/m, and strength, N."""
+    stiffness: float
+    strength: float
+
 class ResultConnection_motion(TypedDict):
     """Movement of the loaded part at the origin, m and rad."""
     translation: list[float]
@@ -9564,7 +9628,9 @@ class ResultConnection_joint_state(ResultConnection_joint_stateRequired, total=F
     action, and initial_stiffness that without axial force, N·m/rad. rotation, opening, m, and
     forces of the rows, N, are those under the action, and are absent past the strength.
     rotation_capacity is that at which a row breaks. curve has [rotation, moment] up to there. An
-    unstable action has only its name."""
+    unstable action has only its name. secant_stiffness is the moment over the rotation, N·m/rad,
+    or initial_stiffness without moment; it is not there when an axial force turns the joint
+    against its moment."""
     strength: float
     initial_stiffness: float
     rotation_capacity: float
@@ -9575,6 +9641,7 @@ class ResultConnection_joint_state(ResultConnection_joint_stateRequired, total=F
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
     unstable: Literal[True]
+    secant_stiffness: float
 
 class ResultConnection_jointRequired(TypedDict):
     id: str
@@ -9582,9 +9649,11 @@ class ResultConnection_jointRequired(TypedDict):
 
 class ResultConnection_joint(ResultConnection_jointRequired, total=False):
     """unstable names the actions whose axial force alone passes what the rows resist, or whose
-    moment has no rows."""
+    moment has no rows. components are those of each row, when some of them are given by their
+    geometry."""
     governing: ResultConnection_limit
     unstable: list[str]
+    components: list[list[ResultConnection_component]]
 
 class ResultConnections(TypedDict, total=False):
     """Pieces of connections, in the order given. governing is the worst of those that have a

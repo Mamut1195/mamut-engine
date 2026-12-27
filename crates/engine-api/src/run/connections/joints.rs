@@ -342,11 +342,17 @@ fn joint(
         if let Some(most) = joint.rotation_capacity(action.axial).map_err(place)? {
             row["rotation_capacity"] = json!(sign * most);
         }
+        if own.secant && moment == 0.0 {
+            row["secant_stiffness"] = row["initial_stiffness"].clone();
+        }
         if used <= 1.0 {
             let turn = joint.rotation(moment, action.axial).map_err(place)?;
             if let Some(turn) = turn {
                 let state = joint.at(turn, action.axial).map_err(place)?;
                 row["rotation"] = json!(sign * turn);
+                if own.secant && moment > 0.0 && turn > 0.0 {
+                    row["secant_stiffness"] = json!(moment / turn);
+                }
                 row["opening"] = json!(state.opening);
                 row["forces"] = json!(state.forces);
                 for (i, (row, force)) in joint.rows().iter().zip(&state.forces).enumerate() {
@@ -370,6 +376,13 @@ fn joint(
         rows.add(row, worst);
     }
     let mut piece = json!({"id": own.id});
+    if let Some(rows) = own.components().map_err(place)? {
+        let one = |[stiffness, strength]: &[f64; 2]| json!({"stiffness": stiffness, "strength": strength});
+        piece["components"] = rows
+            .iter()
+            .map(|row| row.iter().map(one).collect::<Value>())
+            .collect();
+    }
     rows.write(&mut piece);
     Ok(piece)
 }

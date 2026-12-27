@@ -34,7 +34,7 @@ impl BucklingRule {
 pub(crate) struct Web {
     pub thickness: f64,
     #[serde(default = "single")]
-    count: usize,
+    pub count: usize,
     /// Length of the member that takes the force, m.
     pub bearing: f64,
     /// From the middle of that length to the end of the member, m.
@@ -52,7 +52,7 @@ pub(crate) struct Web {
     pub stiffeners: Option<Object<Stiffeners>>,
 }
 
-fn single() -> usize {
+pub(super) fn single() -> usize {
     1
 }
 

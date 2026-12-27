@@ -1816,11 +1816,38 @@ const CONNECTION_PANEL: &[Field] = &[
     may("corner", Table(CONNECTION_PANEL_CORNER)),
 ];
 
+const CONNECTION_PART: &[Field] = &[
+    need("kind", Text),
+    may("area", Number),
+    may("length", Number),
+    may("modulus", Number),
+    may("stress", Number),
+    may("share", Number),
+    may("count", Integer),
+    may("arm", Number),
+    may("overhang", Number),
+    may("lengths", Numbers),
+    may("thickness", Number),
+    may("bolt", Number),
+    may("bolt_area", Number),
+    may("bolt_length", Number),
+    may("bolts", Integer),
+    may("width", Number),
+    may("height", Number),
+    may("shear_modulus", Number),
+    may("yield_stress", Number),
+    may("shear_ratio", Number),
+    may("corner", Table(CONNECTION_PANEL_CORNER)),
+    may("web", Table(CONNECTION_WEB)),
+    may("push", Flag),
+];
+
 const CONNECTION_SPRING: &[Field] = &[
     may("stiffness", Number),
     may("strength", Number),
     may("points", Pairs),
     may("capacity", Number),
+    may("part", Table(CONNECTION_PART)),
 ];
 
 const CONNECTION_COMPONENT: &[Field] = &[
@@ -1829,6 +1856,7 @@ const CONNECTION_COMPONENT: &[Field] = &[
     may("points", Pairs),
     may("capacity", Number),
     may("parallel", Tables(CONNECTION_SPRING)),
+    may("part", Table(CONNECTION_PART)),
 ];
 
 const CONNECTION_JOINT_ROW: &[Field] = &[
@@ -1854,6 +1882,7 @@ const CONNECTION_JOINT: &[Field] = &[
     may("actions", Tables(CONNECTION_JOINT_LOAD)),
     may("row_groups", Tables(CONNECTION_ROW_GROUP)),
     may("rotations", Numbers),
+    may("secant", Flag),
 ];
 
 const CONNECTION_PUSH: &[Field] = &[

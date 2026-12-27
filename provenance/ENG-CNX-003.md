@@ -122,3 +122,26 @@ Pruebas en `crates/engine-connections/tests/tubes.rs` y `crates/engine-api/tests
 | Pilar con compresión, con tracción y sin nada que dar | A mano | 10⁻¹² |
 
 Pruebas en `crates/engine-connections/tests/hinges.rs` y `crates/engine-api/tests/connection_checks.rs`.
+
+## 6. Componentes por su geometría
+
+Cada componente es un muelle elástico y perfectamente plástico, y la geometría da sus dos números:
+
+| Tipo | Rigidez | Resistencia |
+| --- | --- | --- |
+| `bar` | `β n E A/L` | `n A f` |
+| `tee` | La de `ElasticTee`, con `E A/L` del vástago, por el número de tornillos | La de `Tee`, igual |
+| `panel` | `K/(β_v h)`, con `K` de `Panel` como cortante entre deformación | Cortante entre `β_v` |
+| `web` | `β E t b/h` | El menor límite de `web_forces` en ese sentido |
+
+`β` es lo que una norma deja de la rigidez teórica y `β_v` el cortante del panel entre la fuerza de la fila; los dos son datos. En el panel, la fila se mueve `γ h` y toma `V/β_v`.
+
+La secante es el momento entre el giro que ya daba la curva; sin momento, la rigidez inicial. Si el axil gira la unión contra su momento, no hay secante.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Rigidez y resistencia de los cuatro tipos | A mano, y la T contra la lista `tees` | 10⁻⁹ |
+| Rigidez inicial de cuatro muelles en serie | A mano | 10⁻⁹ |
+| Secante en la rama elástica, sin momento y pasada la fluencia | A mano | 10⁻⁹ |
+
+Pruebas en `crates/engine-connections/tests/hinges.rs` y `crates/engine-api/tests/connection_checks.rs`.

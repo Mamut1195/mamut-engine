@@ -1,0 +1,63 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {"axes": "Z-up", "nodes": [], "members": [], "sections": [], "laws": [], "supports": [], "masses": []},
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "connections",
+      "options": {
+        "all_limits": true,
+        "groups": [
+          {"id": "tab bolts", "method": "elastic", "bolts": [{"points": [[-0.02, -0.075], [-0.02, 0], [-0.02, 0.075]], "diameter": 0.022, "hole": 0.024, "strength": {"shear": 140000, "tension": 230000, "interaction": 2}, "slip": {"pretension": 176000, "friction": 0.3, "surfaces": 1, "factor": 1.13, "loss": 1}}], "plates": [{"size": [0.12, 0.23], "thickness": 0.01, "crushing": 900000000, "tearing": 450000000, "loaded": true, "slot": {"length": 0.03}}]},
+          {"id": "near face", "method": "elastic", "welds": [{"path": [[-0.1, -0.115], [-0.1, 0.115]], "throat": 0.0055, "strength": 220000000, "base": [{"thickness": 0.005, "strength": 200000000}, {"thickness": 0.01, "strength": 207000000}]}]},
+          {"id": "far face", "method": "elastic", "welds": [{"path": [[-0.3, -0.115], [-0.3, 0.115]], "throat": 0.0055, "strength": 220000000}]}
+        ],
+        "tube_faces": [
+          {"id": "tab on tube", "width": 0.19, "face_width": 0.2, "patch": [0, 0.23], "offset": 0, "thickness": 0.01, "stress": 315000000, "chord": {"constant": 1, "linear": 0, "square": 1, "exponent": 0.5, "over_width": false, "free_in_tension": true}, "punching": {"stress": 180000000, "coefficient": 10, "ratio": 1, "full_sides": 0}, "side_walls": {"thickness": 0.01, "count": 2, "bearing": 0.23, "yielding": {"depth": 0.01, "slope": 2.5, "stress": 315000000}}, "actions": [{"id": "dead", "force": 8000, "moments": [2000, 0], "chord_stress": -0.45}]}
+        ],
+        "block_shears": [
+          {"id": "slotted end", "plate": {"size": [0.4, 0.3], "thickness": 0.012}, "weld_ends": [[-0.05, 0.06], [-0.05, -0.06]], "direction": [1, 0], "tension": 330000000, "shear_net": 200000000, "shear_gross": 124000000, "attached": [0, 2], "actions": [{"id": "wind", "force": 420000}]}
+        ],
+        "whitmore_sections": [
+          {"id": "gusset end", "direction": [-1, 0], "angle": 0.5235987755982988, "plate": {"outline": [[0, 0], [0.6, 0], [0.6, 0.4], [0, 0.4]], "thickness": 0.012}, "points": [[0.4, 0.15], [0.4, 0.25], [0.3, 0.15], [0.3, 0.25]], "stress": 225000000, "net": {"hole": 0.024, "stress": 300000000}, "buckling": {"edges": [{"ends": [[0, 0], [0, 0.4]]}, {"ends": [[0, 0], [0.6, 0]]}], "lengths": "mean", "factor": 0.65, "modulus": 200000000000, "stress": 250000000, "rule": {"curve": {"kind": "exponential", "base": 0.658, "limit": 1.5, "elastic": 0.877}, "factors": {"yield_stress": 1, "stiffness": 1, "strength": 0.9}}}, "actions": [{"id": "pull", "force": 380000}, {"id": "push", "force": -350000}]}
+        ],
+        "gussets": [
+          {"id": "brace", "beam": 0.225, "column": 0.18, "along_beam": 0.25, "along_column": 0.2, "angle": 0.8, "beam_face": {"length": 0.48, "thickness": 0.012, "normal_stress": 225000000, "shear_stress": 150000000, "interaction": 2}, "column_face": {"length": 0.38, "thickness": 0.012, "normal_stress": 225000000, "shear_stress": 150000000, "interaction": 2, "distribution": "plastic"}, "beam_web": {"thickness": 0.009, "bearing": 0.48, "yielding": {"depth": 0.03, "slope": 2.5, "stress": 345000000, "end_zone": 0.4}, "crippling": {"coefficient": 0.6, "slope": 3, "offset": 0, "exponent": 1.5, "flange": 0.018, "depth": 0.36, "modulus": 200000000000, "stress": 345000000}}, "column_web": {"thickness": 0.0117, "bearing": 0.38, "yielding": {"depth": 0.03, "slope": 2.5, "stress": 345000000, "end_zone": 0.4}, "crippling": {"coefficient": 0.6, "slope": 3, "offset": 0, "exponent": 1.5, "flange": 0.018, "depth": 0.36, "modulus": 200000000000, "stress": 345000000}}, "actions": [{"id": "push", "force": -500000, "shift": 20000, "beam_shear": 90000, "beam_axial": 30000}]}
+        ],
+        "splices": [
+          {"id": "column splice", "sharing": "elastic", "contact": {"stress": 400000000, "share": 0.5}, "section": {"depth": 0.36, "widths": [0.36, 0.36], "flanges": [0.02, 0.02], "web": 0.0125}, "flange_strengths": [1200000, 1200000], "top_plates": [0.0022, 0.004], "actions": [{"id": "sway", "axial": -2100000, "moment": 160000, "shear": 40000}]}
+        ],
+        "shear_plates": [
+          {"id": "through tab", "hinge": [0, 0], "through": {"faces": [-0.1, -0.3], "groups": ["near face", "far face"]}, "groups": ["tab bolts"], "sections": [{"at": [-0.02, 0], "height": 0.23, "thickness": 0.01, "normal_stress": 225000000, "shear_stress": 150000000, "interaction": 2, "net": {"holes": [[-0.087, -0.063, 0.01], [-0.012, 0.012, 0.01], [0.063, 0.087, 0.01]], "normal_stress": 300000000, "shear_stress": 180000000, "interaction": 2}, "buckling": {"length": 0.08, "thickness": 0.01, "edges": ["free", "free"], "modulus": 200000000000, "shear_modulus": 77000000000, "stress": 250000000, "rule": {"curve": {"kind": "exponential", "base": 0.658, "limit": 1.5, "elastic": 0.877}, "factors": {"yield_stress": 1, "stiffness": 1, "strength": 0.9}}}}], "actions": [{"id": "dead", "force": [15000, -130000]}]}
+        ],
+        "joints": [
+          {"id": "end plate", "secant": true, "rows": [{"height": 0.44, "side": "tension", "components": [{"part": {"kind": "tee", "bolts": 2, "arm": 0.042, "overhang": 0.045, "lengths": [0.11, 0.084], "thickness": 0.025, "stress": 250000000, "bolt": 170000, "modulus": 200000000000, "bolt_area": 0.000303, "bolt_length": 0.032}}, {"parallel": [{"part": {"kind": "web", "push": false, "width": 0.2, "height": 0.29, "modulus": 200000000000, "share": 0.7, "web": {"thickness": 0.0125, "bearing": 0.0145, "yielding": {"depth": 0.03, "slope": 2.5, "stress": 345000000, "end_zone": 0.4}}}}, {"part": {"kind": "bar", "count": 2, "area": 0.0011, "length": 0.32, "modulus": 200000000000, "stress": 345000000, "share": 1}}]}]}, {"height": 0, "side": "compression", "components": [{"part": {"kind": "panel", "width": 0.34, "height": 0.44, "thickness": 0.0125, "shear_modulus": 77000000000, "yield_stress": 200000000, "shear_ratio": 0.9}}, {"stiffness": 2600000000, "strength": 900000}]}], "rotations": [0.002, 0.01], "actions": [{"id": "dead", "moment": 60000}, {"id": "sway", "moment": 120000}]}
+        ],
+        "web_forces": [
+          {"id": "bottom flange", "web": {"thickness": 0.0125, "bearing": 0.0145, "end": 0.3, "yielding": {"depth": 0.03, "slope": 2.5, "stress": 345000000, "end_zone": 0.4}, "crippling": {"coefficient": 0.6, "slope": 3, "offset": 0, "exponent": 1.5, "flange": 0.018, "depth": 0.36, "modulus": 200000000000, "stress": 345000000}, "buckling": {"height": 0.29, "modulus": 200000000000, "stress": 345000000, "coefficient": 24}, "flange": {"coefficient": 6.25, "thickness": 0.02, "stress": 345000000}, "stiffeners": {"count": 2, "width": 0.09, "thickness": 0.012, "length": 0.3, "clip": 0.02, "stress": 225000000, "shear_stress": 150000000, "flange_weld": {"throat": 0.0085, "strength": 220000000}, "web_weld": {"throat": 0.0055, "strength": 220000000}, "buckling": {"strip": 0.31, "length": 0.22, "modulus": 200000000000, "stress": 250000000, "rule": {"curve": {"kind": "exponential", "base": 0.658, "limit": 1.5, "elastic": 0.877}, "factors": {"yield_stress": 1, "stiffness": 1, "strength": 0.9}}}}}, "actions": [{"id": "push", "force": -700000}, {"id": "pull", "force": 700000}]}
+        ],
+        "column_flanges": [
+          {"id": "column flange", "width": 0.36, "gage": 0.14, "rows": [0.49, 0.39], "thickness": 0.02, "stress": 345000000, "stiffener": [0.434, 0.446], "end": 0.75, "actions": [{"id": "sway", "moment": 300000}]}
+        ],
+        "sections": [
+          {"id": "coped beam", "slabs": [[0, 0.0145, 0.19], [0.0145, 0.4, 0.009]], "web": 0.009, "eccentricity": 0.11, "gross": {"normal_stress": 310000000, "shear_stress": 207000000}, "buckling": {"length": 0.1, "range": [0.0145, 0.4], "thickness": 0.009, "edges": ["free", "clamped"], "modulus": 200000000000, "shear_modulus": 77000000000, "stress": 345000000, "rule": {"curve": {"kind": "exponential", "base": 0.658, "limit": 1.5, "elastic": 0.877}, "factors": {"yield_stress": 1, "stiffness": 1, "strength": 0.9}}}, "actions": [{"id": "dead", "shear": -150000}]}
+        ],
+        "ties": [
+          {"id": "brace angles", "area": 0.003, "stress": 225000000, "net_stress": 300000000, "parts": [{"width": 0.1, "thickness": 0.01, "count": 2, "holes": [{"at": [0, 0.055], "size": 0.024}]}], "lag": {"eccentricity": 0.028, "length": 0.14}, "actions": [{"id": "pull", "force": 380000}]}
+        ],
+        "tube_joints": [
+          {"id": "K", "width": 0.2, "thickness": 0.01, "stress": 315000000, "gap": 0.04, "branches": [{"size": [0.1, 0.1], "angle": 0.7853981633974483, "walls": {"thickness": 0.006, "stress": 315000000, "coefficient": 10, "ratio": 1, "full_sides": 1}}, {"size": [0.12, 0.08], "angle": 2.356194490192345}], "punching": {"stress": 180000000, "coefficient": 10, "ratio": 1, "full_sides": 1}, "gap_shear": {"area": 0.0046, "stress": 189000000}, "chord": {"constant": 1.3, "linear": 0.4, "square": 0, "exponent": 1, "over_width": true, "free_in_tension": true}, "actions": [{"id": "wind", "forces": [190000, -190000], "chord_stress": -0.5}]}
+        ],
+        "beam_hinges": [
+          {"id": "reduced beam", "hinge": {"modulus": 0.0017, "section": {"depth": 0.45, "widths": [0.19, 0.19], "flanges": [0.0145, 0.0145], "web": 0.009}, "cut": 0.04, "stress": 345000000, "factor": 1.265}, "distance": 0.3, "clear_span": 7.2, "column": 0.18, "face_strength": 850000, "shear_strength": 800000, "actions": [{"id": "sway", "load": 25000}]}
+        ],
+        "column_beams": [
+          {"id": "joint", "beams": ["reduced beam", "reduced beam"], "ratio": 1, "columns": [{"modulus": 0.004, "area": 0.022, "stress": 345000000, "reach": [0.225, 1.75]}, {"modulus": 0.004, "area": 0.022, "stress": 345000000, "reach": [0.225, 1.75]}], "actions": [{"id": "sway", "compressions": [1200000, 1500000]}]}
+        ]
+      }
+    }
+  ],
+  "options": {"allow_experimental": true}
+}
