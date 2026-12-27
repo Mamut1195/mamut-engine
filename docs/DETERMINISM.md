@@ -592,6 +592,12 @@ native/wasm and debug/release:
 | edge-moments | `0ecf5f73d10ffa0eee7fd6bba580004275cf4941454b63404894350182af21e5` |
 | staged-ties | `15b7987ce82bf945bb5440e14b910606496d3844abc1f54cf05e1909921dafb4` |
 | one-document | `edbe40af6e3234b9610e1d0c05c795656ac98e4df4cb3f61f331af2897c88369` |
+| steel-connection-details | `a866d4b5a75ebb66d53664cb029ff3effc82bd3a5724b0bdb04317403d4823d0` |
+| sheet-walls-clay | `9288050a253411aaa2dff8fc2ffbd8398ac3ac977de5022891b21d5d31fd5232` |
+| soil-data-origins | `6705ba27d02a51b236be46d611122aa86e6604768abccd0b287503b5426ceb90` |
+| typed-passive | `bb7a41cf82ade7c633c07c5170137bc6ab0370e74c037ac2c2f273e7bb9f42fd` |
+| anchored-bars | `c31d9eb2b169069fb8cea140bf68c2930ddce9e34b1bee576215624969d0e2a1` |
+| chosen-cuts | `56e0b9d8efe062ffb4cc40d3f11f0e6c64608e0d4bb34fcd5f31ae1fa44c9848` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare
