@@ -1,10 +1,9 @@
 //! `diagnostics[].data`: which limit was passed, and its numbers, without reading the message.
-use engine_api::{run, CancelToken, Structure};
+use engine_api::{CancelToken, Structure};
 use engine_core::math;
 use engine_core::Dof;
 use serde_json::{json, Value};
 
-#[path = "support/mod.rs"]
 mod support;
 
 const E: f64 = 200e9;
@@ -13,9 +12,8 @@ const I: f64 = 8e-5;
 /// The first diagnostic of a document that fails, which must follow the schema.
 #[track_caller]
 fn failure(document: &Value) -> Value {
-    let output = run(&document.to_string(), &CancelToken::new(), &mut |_| {});
+    let output = support::checked_run(&document.to_string(), &CancelToken::new(), |_| {});
     let mut found: Value = serde_json::from_str(&output.document).unwrap();
-    support::assert_results(&found);
     found["diagnostics"][0].take()
 }
 
