@@ -280,6 +280,7 @@ pub fn run_parsed(
                 object.remove("concrete_straps");
                 object.remove("footings");
                 object.remove("retaining_walls");
+                object.remove("propped_walls");
                 object.remove("connections");
                 object.remove("cable_networks");
                 object.remove("power_lines");

@@ -72,7 +72,7 @@ fn whole() -> f64 {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Layer {
+pub(super) struct Layer {
     thickness: f64,
     unit_weight: f64,
     /// Under water, with the water.
@@ -105,6 +105,9 @@ pub(crate) struct Theory {
     /// Mononobe-Okabe.
     #[serde(default)]
     seismic_increments: Vec<f64>,
+    /// From 0, that of rankine, to 1, that of at_rest, for `intermediate`.
+    #[serde(default, deserialize_with = "optional")]
+    rest_share: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -126,15 +129,15 @@ pub(crate) struct Seismic {
 
 /// Plane that the soil touches.
 #[derive(Clone, Copy)]
-struct Face {
-    batter: f64,
-    slope: f64,
-    passive: bool,
+pub(super) struct Face {
+    pub batter: f64,
+    pub slope: f64,
+    pub passive: bool,
 }
 
 /// Pressure of a layer and what an earthquake adds to its coefficient.
-struct Laterals {
-    still: Vec<Lateral>,
+pub(super) struct Laterals {
+    pub still: Vec<Lateral>,
     increments: Vec<f64>,
     /// Of the force from the horizontal, rad.
     inclination: f64,
@@ -142,15 +145,15 @@ struct Laterals {
 
 /// Layers with their water, before their pressure.
 #[derive(Clone, Copy)]
-struct Soils<'a> {
-    layers: &'a [Object<Layer>],
-    water: Option<Water>,
-    surcharge: f64,
+pub(super) struct Soils<'a> {
+    pub layers: &'a [Object<Layer>],
+    pub water: Option<Water>,
+    pub surcharge: f64,
 }
 
-struct Acting {
-    cause: Cause,
-    pressure: Distribution,
+pub(super) struct Acting {
+    pub cause: Cause,
+    pub pressure: Distribution,
     inclination: f64,
 }
 
@@ -178,6 +181,8 @@ pub(crate) struct Model {
     stem: Vec<Acting>,
     uplift: Option<[f64; 2]>,
     inertia: f64,
+    ties: Vec<retaining::Tie>,
+    top: Option<retaining::TopLoad>,
     /// Coefficients of each layer, by face.
     pub coefficients: Value,
     /// Height of the plane, and depths of the cracks on it and on the stem, m.
@@ -200,6 +205,22 @@ impl Layer {
 }
 
 impl Theory {
+    pub(super) fn rankine() -> Self {
+        Self {
+            method: "rankine".into(),
+            wall_friction: None,
+            coefficients: Vec::new(),
+            inclination: None,
+            seismic_increments: Vec::new(),
+            rest_share: None,
+        }
+    }
+
+    /// Whether its force may not be horizontal.
+    pub(super) fn leans(&self) -> bool {
+        self.method == "coulomb" || self.inclination.is_some()
+    }
+
     /// Coefficient of a layer and what the earthquake adds to it.
     fn lateral(
         &self,
@@ -243,6 +264,21 @@ impl Theory {
                 };
                 (still, Some(backfill(face.slope, 0.0)?))
             }
+            "intermediate" => {
+                if !level || face.passive {
+                    return Err(invalid("intermediate needs level ground that pushes."));
+                }
+                let phi = layer.friction()?;
+                let active = Lateral::rankine_active(phi, layer.cohesion)?;
+                let rest = Lateral::at_rest(phi, layer.overconsolidation_ratio)?;
+                let share = self.rest_share.unwrap_or(0.0);
+                let between = |a: f64, b: f64| a + share * (b - a);
+                let still = Lateral {
+                    coefficient: between(active.coefficient, rest.coefficient),
+                    cohesion: between(active.cohesion, rest.cohesion),
+                };
+                (still, None)
+            }
             "coulomb" => {
                 layer.without_cohesion("coulomb")?;
                 let friction = self.wall_friction;
@@ -285,17 +321,37 @@ impl Theory {
         Ok((still, k * (1.0 - seismic.vertical) - still.coefficient))
     }
 
-    fn laterals(
+    pub(super) fn laterals(
         &self,
         layers: &[Object<Layer>],
         face: Face,
         seismic: Option<&Seismic>,
     ) -> EResult<Laterals> {
         let method = self.method.as_str();
-        if !["at_rest", "rankine", "coulomb", "coefficients"].contains(&method) {
+        if ![
+            "at_rest",
+            "intermediate",
+            "rankine",
+            "coulomb",
+            "coefficients",
+        ]
+        .contains(&method)
+        {
             return Err(invalid(format!(
-                "method {method} is not at_rest, rankine, coulomb, or coefficients."
+                "method {method} is not at_rest, intermediate, rankine, coulomb, or coefficients."
             )));
+        }
+        match self.rest_share {
+            None if method == "intermediate" => {
+                return Err(missing("`rest_share` is missing."));
+            }
+            Some(_) if method != "intermediate" => {
+                return Err(invalid("`rest_share` is for intermediate."));
+            }
+            Some(share) if !(0.0..=1.0).contains(&share) => {
+                return Err(invalid("`rest_share` must be from 0 to 1."));
+            }
+            _ => {}
         }
         if self.wall_friction.is_some() && method != "coulomb" {
             return Err(invalid("`wall_friction` is for coulomb."));
@@ -363,7 +419,7 @@ impl Laterals {
 
 impl Soils<'_> {
     /// `needed` is how deep the wall goes below the surface, m.
-    fn check(&self, needed: f64) -> EResult<()> {
+    pub(super) fn check(&self, needed: f64) -> EResult<()> {
         let mut depth = 0.0;
         for (i, Object(layer)) in self.layers.iter().enumerate() {
             let place = within(format!("layer {}", i + 1));
@@ -413,8 +469,21 @@ impl Soils<'_> {
         self.ground(&vec![Lateral::cohesionless(0.0); self.layers.len()])
     }
 
+    /// Total vertical stress of the soil alone at a depth, Pa.
+    pub(super) fn weight_over(&self, depth: f64) -> f64 {
+        let (mut top, mut sum) = (0.0, 0.0);
+        for Object(layer) in self.layers {
+            let bottom = (top + layer.thickness).min(depth);
+            let dry = self.water.map_or(bottom, |w| w.depth.max(top).min(bottom));
+            let saturated = layer.saturated_unit_weight.unwrap_or(layer.unit_weight);
+            sum += layer.unit_weight * (dry - top) + saturated * (bottom - dry);
+            top = bottom;
+        }
+        sum
+    }
+
     /// What pushes a face `height` high, m.
-    fn pushes(
+    pub(super) fn pushes(
         &self,
         laterals: &Laterals,
         crack: Crack,
@@ -554,6 +623,17 @@ impl Resistance {
 }
 
 impl Seismic {
+    /// The push of the soil alone, for a wall that takes its inertia apart.
+    pub(super) fn of_soil(horizontal: f64, height_ratio: f64) -> Self {
+        Self {
+            horizontal,
+            vertical: 0.0,
+            height_ratio,
+            inertia: None,
+            surcharge: None,
+        }
+    }
+
     fn check(&self) -> EResult<()> {
         check_not_negative(&[
             ("horizontal", self.horizontal),
@@ -640,6 +720,8 @@ impl Model {
             stem: &stem,
             uplift: self.uplift,
             inertia: self.inertia,
+            ties: &self.ties,
+            top: self.top,
         })
     }
 }
@@ -787,7 +869,20 @@ impl Wall {
         if let Some([toe, heel]) = self.uplift {
             check_not_negative(&[("uplift", toe), ("uplift", heel)])?;
         }
+        let tie = |Object(tie): &Object<super::Tie>| retaining::Tie {
+            height: tie.height,
+            inclination: tie.inclination,
+            force: tie.force,
+        };
         Ok(Model {
+            ties: self.ties.iter().map(tie).collect(),
+            top: self
+                .top_load
+                .as_ref()
+                .map(|Object(top)| retaining::TopLoad {
+                    force: top.force,
+                    eccentricity: top.eccentricity,
+                }),
             passive,
             fill: plane.weights(),
             height: backfill.height,

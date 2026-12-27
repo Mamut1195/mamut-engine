@@ -17,7 +17,7 @@ from .solid_views import Solids
 from .staged_views import Staged
 from .views import (
     CableNetwork, PowerLine,
-    BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, Pile, PileGroup, PushoverCurve, RetainingWall, Scale,
+    BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, Pile, PileGroup, PushoverCurve, ProppedWall, RetainingWall, Scale,
     ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall, SteelMember, SteelProfile, LoadEnvelope,
     AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
     RecordSpectrum, SiteColumn, Slope,
@@ -438,6 +438,12 @@ class Results:
         self.assert_current()
         items = self._data.get("retaining_walls", [])
         return [RetainingWall(item, self._scale) for item in items]
+
+    @property
+    def propped_walls(self) -> list[ProppedWall]:
+        """Muros de propped_walls de retainingWalls, en el orden pedido."""
+        self.assert_current()
+        return [ProppedWall(item, self._scale) for item in self._data.get("propped_walls", [])]
 
     @property
     def connections(self) -> Connections:

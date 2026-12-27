@@ -88,4 +88,4 @@ Quedan:
 - Superficies curvas de rotura en el pasivo: no se ha verificado una fórmula. Se avisa con `API-W-PASSIVE-FRICTION` y se admite el coeficiente de quien llama.
 - Terreno horizontal delante, y agua que no pasa de la superficie en ninguno de los dos lados.
 - `kv` cambia solo el empuje; los pesos los cambian los factores del caso.
-- Muros con contrafuertes, con tirantes o de gravedad: no.
+- Muros con contrafuertes, con tirantes, de gravedad y de sótano: en [ENG-GEO-021](ENG-GEO-021.md).

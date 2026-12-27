@@ -1,7 +1,8 @@
-"""Muros de contención en voladizo con su suelo: estabilidad, flexión y cortante.
+"""Muros de contención con su suelo: en voladizo, de gravedad, con contrafuertes o tirantes, y
+sujetos por forjados o anclajes. Estabilidad, flexión y cortante.
 
 run no necesita una estructura: sus argumentos son los campos del método en el esquema, y sus
-resultados se leen en retaining_walls. Con units, los números que recibe y los resultados van en
+resultados se leen en retaining_walls y propped_walls. Con units, los números que recibe y los resultados van en
 ese sistema.
 """
 from ._areas import retaining_walls as run
@@ -21,9 +22,28 @@ from .views import (
     RetainingSlabSum as RetainingSlabSum,
     RetainingStemForces as RetainingStemForces,
     RetainingSums as RetainingSums,
+    JointStress as JointStress,
+    JointEccentricity as JointEccentricity,
+    RetainingJoint as RetainingJoint,
+    CounterfortMoment as CounterfortMoment,
+    CounterfortSection as CounterfortSection,
+    HeelPull as HeelPull,
+    RetainingCounterforts as RetainingCounterforts,
+    ProppedSupport as ProppedSupport,
+    ProppedFoot as ProppedFoot,
+    ProppedPeak as ProppedPeak,
+    ProppedSpan as ProppedSpan,
+    ProppedFooting as ProppedFooting,
+    ProppedPressure as ProppedPressure,
+    ProppedCase as ProppedCase,
+    ProppedWall as ProppedWall,
 )
 
 __all__ = ["run", "RetainingBending", "RetainingPart", "RetainingPressure", "RetainingService",
            "RetainingShear", "RetainingState", "RetainingWall", "RetainingBaseAction",
            "RetainingBreakdown", "RetainingFace", "RetainingFacePressure", "RetainingSlabForces",
-           "RetainingSlabSum", "RetainingStemForces", "RetainingSums"]
+           "RetainingSlabSum", "RetainingStemForces", "RetainingSums",
+           "JointStress", "JointEccentricity", "RetainingJoint", "CounterfortMoment",
+           "CounterfortSection", "HeelPull", "RetainingCounterforts", "ProppedSupport",
+           "ProppedFoot", "ProppedPeak", "ProppedSpan", "ProppedFooting", "ProppedPressure",
+           "ProppedCase", "ProppedWall"]

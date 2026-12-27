@@ -151,6 +151,7 @@ fn cut<'a>(
             cut.shear = state.factors.passive() * load.force;
             return Ok(Some(cut));
         }
+        Place::Propped(_) => return Ok(None),
         Place::Toe => Slab::Toe,
         Place::Heel => Slab::Heel,
     };

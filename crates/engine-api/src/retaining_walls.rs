@@ -1,8 +1,10 @@
-//! `retainingWalls`: cantilever walls, their cases, and the sections of their concrete.
+//! `retainingWalls`: walls that stand by their weight or that floors hold, their cases, and their
+//! sections.
 //!
 //! Here are the input and its checks, and in [`ground`] the pressures of the soil.
 //! [`crate::run`] compares each wall. The method needs no structure.
 mod ground;
+mod propped;
 
 use crate::analysis_input::Analysis;
 use crate::concrete_members::named;
@@ -17,6 +19,7 @@ use serde::Deserialize;
 use std::f64::consts::FRAC_PI_2;
 
 pub(crate) use ground::Model;
+pub(crate) use propped::{Held, ProppedWall};
 
 /// Thickness that a section may have over that of the wall, as rounded data.
 const THICKER: f64 = 1.01;
@@ -24,7 +27,11 @@ const THICKER: f64 = 1.01;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Options {
+    #[serde(default)]
     pub walls: Vec<Object<Wall>>,
+    /// Held by floors, struts or ties.
+    #[serde(default)]
+    pub propped_walls: Vec<Object<ProppedWall>>,
     pub cases: Vec<Object<Case>>,
     #[serde(default)]
     pub soils: Vec<Object<Soil>>,
@@ -77,6 +84,12 @@ pub(crate) struct Factors {
     /// Passive pressure on the key, as a load that bends it.
     #[serde(deserialize_with = "optional")]
     passive: Option<f64>,
+    /// Load on the top of the stem, or that floors put on a wall.
+    #[serde(deserialize_with = "optional")]
+    top_load: Option<f64>,
+    /// Force of the ties.
+    #[serde(deserialize_with = "optional")]
+    tie: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -87,7 +100,20 @@ pub(crate) struct Wall {
     pub toe: f64,
     pub heel: f64,
     base_thickness: f64,
-    stem: Object<Stem>,
+    #[serde(default, deserialize_with = "optional")]
+    stem: Option<Object<Stem>>,
+    /// Instead of `stem`, from the base up.
+    #[serde(default)]
+    courses: Vec<Object<Course>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub counterforts: Option<Object<Counterforts>>,
+    #[serde(default)]
+    ties: Vec<Object<Tie>>,
+    #[serde(default, deserialize_with = "optional")]
+    top_load: Option<Object<TopLoad>>,
+    /// Sections without bars that `strength` compares.
+    #[serde(default)]
+    pub joints: Vec<Object<Joint>>,
     #[serde(default, deserialize_with = "optional")]
     key: Option<Object<Key>>,
     /// Of the concrete, N/m³.
@@ -139,6 +165,72 @@ struct Stem {
     front_batter: f64,
     #[serde(default)]
     back_batter: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Course {
+    height: f64,
+    width: f64,
+    /// Of its front face from that of the course below, m.
+    #[serde(default)]
+    setback: f64,
+    /// N/m³; without it, that of the wall.
+    #[serde(default, deserialize_with = "optional")]
+    unit_weight: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Counterforts {
+    spacing: f64,
+    thickness: f64,
+    /// On the heel, m; without it, the whole heel.
+    #[serde(default, deserialize_with = "optional")]
+    length: Option<f64>,
+    /// At the top of the stem, m.
+    #[serde(default)]
+    top: f64,
+    /// Of the concrete, for the slabs between them.
+    pub poisson: f64,
+    /// Heights above the base where their forces are given, m.
+    #[serde(default)]
+    pub heights: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tie {
+    height: f64,
+    #[serde(default)]
+    inclination: f64,
+    /// Along it, per metre of wall, N/m.
+    force: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TopLoad {
+    force: f64,
+    #[serde(default)]
+    eccentricity: f64,
+}
+
+/// Section of the stem without bars, with what its material resists.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Joint {
+    /// Above the base, m.
+    #[serde(default)]
+    pub height: f64,
+    pub friction: f64,
+    #[serde(default)]
+    pub cohesion: f64,
+    #[serde(default, deserialize_with = "optional")]
+    pub compression: Option<f64>,
+    /// Without it, the section opens instead of pulling.
+    #[serde(default, deserialize_with = "optional")]
+    pub tension: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +299,8 @@ pub(crate) enum Place {
     Toe,
     Heel,
     Key,
+    /// Of a propped wall, at this depth from its top, m.
+    Propped(f64),
 }
 
 impl Place {
@@ -216,13 +310,14 @@ impl Place {
             Self::Toe => "toe",
             Self::Heel => "heel",
             Self::Key => "key",
+            Self::Propped(_) => "wall",
         }
     }
 
     /// Faces of the concrete on the −z and the +z side of its section.
     pub fn faces(self) -> [&'static str; 2] {
         match self {
-            Self::Stem(_) | Self::Key => ["front", "back"],
+            Self::Stem(_) | Self::Key | Self::Propped(_) => ["front", "back"],
             Self::Toe | Self::Heel => ["bottom", "top"],
         }
     }
@@ -230,6 +325,7 @@ impl Place {
     fn describe(self) -> String {
         match self {
             Self::Stem(height) => format!("stem at {height} m"),
+            Self::Propped(depth) => format!("section at {depth} m"),
             _ => self.name().into(),
         }
     }
@@ -281,6 +377,8 @@ impl Factors {
             Action::Push(Cause::Water) => ("water", self.water),
             Action::Push(Cause::Seismic) => ("seismic", self.seismic),
             Action::ConcreteInertia | Action::SoilInertia => ("inertia", self.inertia),
+            Action::TopLoad => ("top_load", self.top_load),
+            Action::Tie => ("tie", self.tie),
         }
     }
 
@@ -341,6 +439,22 @@ impl<'a> Part<'a> {
         check_not_negative(&[("shear_distance", self.shear_distance)])?;
         let solid = &model.wall;
         let thickness = match self.place {
+            Place::Stem(_) if !wall.courses.is_empty() => {
+                return Err(invalid(
+                    "a stem of `courses` has no bars: its sections go in `joints`.",
+                ));
+            }
+            Place::Stem(_) | Place::Heel if solid.counterforts.is_some() => {
+                return Err(invalid(
+                    "with `counterforts`, the stem and the heel span between them and are not cantilevers: their moments are in `counterforts` of the results.",
+                ));
+            }
+            Place::Propped(_) => {
+                return Err(EngineError::new(
+                    "ENG-E-0012",
+                    "A wall has no such section.",
+                ));
+            }
             Place::Stem(height) => {
                 if height > 0.0 && self.shear_distance > 0.0 {
                     return Err(invalid(
@@ -371,6 +485,11 @@ impl<'a> Part<'a> {
         let concrete = wall.concrete.as_ref().map(|c| &c.0);
         let (serves, pulls) =
             concrete.map_or((false, false), |c| (!c.service.is_empty(), c.shear_tension));
+        self.fits(options, thickness, serves, pulls)
+    }
+
+    /// Whether its section can be that of a wall of this thickness, m.
+    fn fits(&self, options: &Options, thickness: f64, serves: bool, pulls: bool) -> EResult<()> {
         let Some((section, design)) = self.section(options)? else {
             if serves || pulls {
                 return Err(invalid("`service` and `shear_tension` need its `section`."));
@@ -399,21 +518,59 @@ impl<'a> Part<'a> {
 type Design<'o> = &'o concrete_sections::Options;
 
 impl Wall {
+    /// Its stem, whose height and top are those of its courses if it has them.
+    fn stem(&self) -> EResult<(retaining::Stem, Vec<retaining::Course>)> {
+        let mut courses = Vec::with_capacity(self.courses.len());
+        for (i, Object(course)) in self.courses.iter().enumerate() {
+            let unit_weight = course.unit_weight.unwrap_or(self.unit_weight);
+            let place = within(format!("course {}", i + 1));
+            check_positive(&[
+                ("height", course.height),
+                ("width", course.width),
+                ("unit_weight", unit_weight),
+            ])
+            .map_err(&place)?;
+            check_not_negative(&[("setback", course.setback)]).map_err(&place)?;
+            courses.push(retaining::Course {
+                height: course.height,
+                width: course.width,
+                setback: course.setback,
+                unit_weight,
+            });
+        }
+        let stem = match (&self.stem, courses.last()) {
+            (Some(Object(stem)), None) => {
+                check_positive(&[("stem.height", stem.height), ("stem.top", stem.top)])?;
+                check_not_negative(&[
+                    ("stem.front_batter", stem.front_batter),
+                    ("stem.back_batter", stem.back_batter),
+                ])?;
+                retaining::Stem {
+                    height: stem.height,
+                    top: stem.top,
+                    front_batter: stem.front_batter,
+                    back_batter: stem.back_batter,
+                }
+            }
+            (None, Some(last)) => retaining::Stem {
+                height: courses.iter().map(|c| c.height).sum(),
+                top: last.width,
+                front_batter: 0.0,
+                back_batter: 0.0,
+            },
+            _ => return Err(missing("it needs `stem` or `courses`, and not both.")),
+        };
+        Ok((stem, courses))
+    }
+
     /// The concrete alone.
     fn solid(&self) -> EResult<retaining::Wall> {
-        let Object(stem) = &self.stem;
         check_positive(&[
             ("base_thickness", self.base_thickness),
             ("unit_weight", self.unit_weight),
-            ("stem.height", stem.height),
-            ("stem.top", stem.top),
         ])?;
-        check_not_negative(&[
-            ("toe", self.toe),
-            ("heel", self.heel),
-            ("stem.front_batter", stem.front_batter),
-            ("stem.back_batter", stem.back_batter),
-        ])?;
+        check_not_negative(&[("toe", self.toe), ("heel", self.heel)])?;
+        let (stem, courses) = self.stem()?;
         if let Some(Object(key)) = &self.key {
             check_positive(&[("key.width", key.width), ("key.depth", key.depth)])?;
             check_not_negative(&[("key.from_toe", key.from_toe)])?;
@@ -422,18 +579,23 @@ impl Wall {
             toe: self.toe,
             heel: self.heel,
             base_thickness: self.base_thickness,
-            stem: retaining::Stem {
-                height: stem.height,
-                top: stem.top,
-                front_batter: stem.front_batter,
-                back_batter: stem.back_batter,
-            },
+            stem,
             key: self.key.as_ref().map(|Object(key)| retaining::Key {
                 from_toe: key.from_toe,
                 width: key.width,
                 depth: key.depth,
             }),
             unit_weight: self.unit_weight,
+            courses,
+            counterforts: self
+                .counterforts
+                .as_ref()
+                .map(|Object(c)| retaining::Counterforts {
+                    spacing: c.spacing,
+                    thickness: c.thickness,
+                    length: c.length.unwrap_or(self.heel),
+                    top: c.top,
+                }),
         };
         wall.plan()?;
         Ok(wall)
@@ -453,12 +615,7 @@ impl Wall {
     }
 
     pub fn soil<'o>(&self, options: &'o Options) -> EResult<Option<&'o Soil>> {
-        let Some(id) = &self.soil else {
-            return Ok(None);
-        };
-        let soil = options.soils.iter().find(|s| s.0.id == *id);
-        let soil = soil.ok_or_else(|| missing(format!("soil {id} is missing.")))?;
-        Ok(Some(&soil.0))
+        options.soil(self.soil.as_deref())
     }
 
     fn check(&self, options: &Options, known: &[&str]) -> EResult<()> {
@@ -496,6 +653,7 @@ impl Wall {
                 )));
             }
         }
+        self.check_parts(&model)?;
         let depths = [("depth", self.depth), ("overburden", self.overburden)];
         for (name, value) in depths {
             check_not_negative(&[(name, value.unwrap_or(0.0))])?;
@@ -526,9 +684,65 @@ impl Wall {
         Ok(())
     }
 
+    /// Its joints and its counterforts.
+    fn check_parts(&self, model: &Model) -> EResult<()> {
+        let height = model.wall.stem.height;
+        let inside = |h: f64| (0.0..height).contains(&h);
+        if !self.joints.is_empty() && self.strength.is_empty() {
+            return Err(invalid("`joints` needs `strength`."));
+        }
+        for (i, Object(joint)) in self.joints.iter().enumerate() {
+            let place = within(format!("joint {}", i + 1));
+            if !inside(joint.height) {
+                return Err(place(invalid(
+                    "`height` must be in the stem, below its top.",
+                )));
+            }
+            check_not_negative(&[
+                ("friction", joint.friction),
+                ("cohesion", joint.cohesion),
+                ("tension", joint.tension.unwrap_or(0.0)),
+            ])
+            .map_err(&place)?;
+            check_positive(&[("compression", joint.compression.unwrap_or(1.0))]).map_err(&place)?;
+        }
+        if let Some(Object(counterforts)) = &self.counterforts {
+            let place = within("counterforts".into());
+            if self.strength.is_empty() {
+                return Err(place(invalid("they need `strength`.")));
+            }
+            if !self.courses.is_empty() {
+                return Err(place(invalid("they need a `stem`, not `courses`.")));
+            }
+            if !self.ties.is_empty() {
+                return Err(place(invalid(
+                    "their slabs do not take the point forces of `ties`.",
+                )));
+            }
+            if !(0.0..0.5).contains(&counterforts.poisson) {
+                return Err(place(invalid("`poisson` must be from 0 to less than 0.5.")));
+            }
+            if !counterforts.heights.iter().all(|h| inside(*h)) {
+                return Err(place(invalid(
+                    "`heights` must be in the stem, below its top.",
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// What was not asked for, or lacks the data to compare it.
     fn unchecked(&self, options: &Options) -> EResult<Vec<String>> {
         let mut left = Vec::new();
+        if !self.courses.is_empty() && self.joints.is_empty() {
+            left.push("the joints between its courses, without `joints`".to_owned());
+        }
+        if self.counterforts.is_some() {
+            left.push("the sections of its counterforts and of the slabs between them".to_owned());
+        }
+        if !self.ties.is_empty() {
+            left.push("the strength of its ties and of the ground that holds them".to_owned());
+        }
         if !self.strength.is_empty() {
             let soil = self.soil(options)?;
             if soil.is_none_or(|s| s.sliding.is_none()) {
@@ -557,10 +771,11 @@ impl Wall {
             }
         }
         let has = |name| parts.iter().any(|p| p.place.name() == name);
+        let spans = self.counterforts.is_some();
         for (name, there) in [
-            ("stem", true),
+            ("stem", !spans && self.courses.is_empty()),
             ("toe", self.toe > 0.0),
-            ("heel", self.heel > 0.0),
+            ("heel", !spans && self.heel > 0.0),
             ("key", self.key.is_some()),
         ] {
             if there && !has(name) {
@@ -572,6 +787,15 @@ impl Wall {
 }
 
 impl Options {
+    fn soil(&self, id: Option<&str>) -> EResult<Option<&Soil>> {
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let soil = self.soils.iter().find(|s| s.0.id == *id);
+        let soil = soil.ok_or_else(|| missing(format!("soil {id} is missing.")))?;
+        Ok(Some(&soil.0))
+    }
+
     pub fn case(&self, id: &str) -> EResult<&Case> {
         let found = self.cases.iter().find(|c| c.0.id == id);
         let found = found.ok_or_else(|| missing(format!("case {id} is missing.")))?;
@@ -591,14 +815,21 @@ impl Options {
             let asked = asked.saturating_mul(each);
             w.strength.len() + asked
         });
-        cases.fold(0, usize::saturating_add)
+        let propped = self.propped_walls.iter().map(|w| w.0.rows());
+        cases.chain(propped).fold(0, usize::saturating_add)
     }
 
     fn check(&self) -> EResult<()> {
-        if self.walls.is_empty() {
-            return Err(invalid("it needs at least one of `walls`."));
+        if self.walls.is_empty() && self.propped_walls.is_empty() {
+            return Err(invalid(
+                "it needs at least one of `walls` or `propped_walls`.",
+            ));
         }
-        unique("wall", self.walls.iter().map(|w| &w.0.id))?;
+        let ids = self.walls.iter().map(|w| &w.0.id);
+        unique(
+            "wall",
+            ids.chain(self.propped_walls.iter().map(|w| &w.0.id)),
+        )?;
         unique("case", self.cases.iter().map(|c| &c.0.id))?;
         unique("soil", self.soils.iter().map(|s| &s.0.id))?;
         let known: Vec<_> = self.cases.iter().map(|c| c.0.id.as_str()).collect();
@@ -626,6 +857,10 @@ impl Options {
             wall.check(self, &known)
                 .map_err(within(format!("wall {}", wall.id)))?;
         }
+        for Object(wall) in &self.propped_walls {
+            wall.check(self, &known)
+                .map_err(within(format!("wall {}", wall.id)))?;
+        }
         Ok(())
     }
 
@@ -641,6 +876,13 @@ impl Options {
             if !left.is_empty() {
                 let text = format!("not compared: {}.", left.join("; "));
                 warn("API-W-UNCHECKED-WALL", text);
+            }
+        }
+        for Object(wall) in &self.propped_walls {
+            let left = wall.unchecked(self)?;
+            if !left.is_empty() {
+                let text = format!("Wall {}: not compared: {}.", wall.id, left.join("; "));
+                found.push(("API-W-UNCHECKED-WALL", text));
             }
         }
         Ok(found)

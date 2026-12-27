@@ -2285,18 +2285,20 @@ class InputRetaining_layer(InputRetaining_layerRequired, total=False):
     overconsolidation_ratio: float
 
 class InputRetaining_pressureRequired(TypedDict):
-    method: Literal['at_rest', 'rankine', 'coulomb', 'coefficients']
+    method: Literal['at_rest', 'intermediate', 'rankine', 'coulomb', 'coefficients']
 
 class InputRetaining_pressure(InputRetaining_pressureRequired, total=False):
     """Pressure of the soil on a face from its vertical stress. wall_friction, rad, is for coulomb.
     coefficients has one value per layer, and inclination is the angle of their force from the
     horizontal, rad, positive when it pushes the wall down. seismic_increments is what the
     earthquake adds to the coefficient of each layer; without it, Mononobe-Okabe gives it to
-    rankine and coulomb. Only rankine on level ground takes cohesion."""
+    rankine and coulomb. Only rankine on level ground takes cohesion. intermediate is between
+    rankine and at_rest on level ground: rest_share, from 0, rankine, to 1, at_rest, says where."""
     wall_friction: float  # rad
     coefficients: list[float]
     inclination: float  # rad
     seismic_increments: list[float]
+    rest_share: float
 
 class InputRetaining_backfillRequired(TypedDict):
     height: float  # m
@@ -2396,25 +2398,32 @@ class InputRetaining_wallRequired(TypedDict):
     toe: float  # m
     heel: float  # m
     base_thickness: float  # m
-    # top is the thickness at the top, and front_batter and back_batter what each face adds to it at
-    # the foot, m.
-    stem: InputRetaining_stem
     unit_weight: float  # N/m³
     backfill: InputRetaining_backfill
     plane_pressure: InputRetaining_pressure
 
 class InputRetaining_wall(InputRetaining_wallRequired, total=False):
-    """Cantilever retaining wall per metre, SI. toe and heel are the lengths of the base in front of
-    the stem and behind it. uplift is the pressure of the water under their tips, Pa; it is needed
-    when there is water above the underside of the base. plane_pressure acts on the vertical plane
-    through the tip of the heel, for the stability and the base, and stem_pressure on the back of
-    the stem; without it, both take the same method. soil, one of soils, resists under the base in
-    the cases of strength. depth is that of the base below the ground in front, m, and overburden
-    the effective vertical stress there, Pa, both for bearing. breakdown asks for each action
-    apart, without its factor, on the base, at the foot of the stem, and at the faces of the toe
-    and the heel, with its pressures along both faces, and for what they add up to in every case
-    that the wall names. stations, with breakdown, asks for as many even sections along the stem,
-    the toe, and the heel, with their forces in every case."""
+    """Cantilever, gravity, counterfort, or tied retaining wall per metre, SI. It has stem or
+    courses. toe and heel are the lengths of the base in front of the stem and behind it. uplift
+    is the pressure of the water under their tips, Pa; it is needed when there is water above the
+    underside of the base. plane_pressure acts on the vertical plane through the tip of the heel,
+    for the stability and the base, and stem_pressure on the back of the stem; without it, both
+    take the same method. soil, one of soils, resists under the base in the cases of strength.
+    depth is that of the base below the ground in front, m, and overburden the effective vertical
+    stress there, Pa, both for bearing. breakdown asks for each action apart, without its factor,
+    on the base, at the foot of the stem, and at the faces of the toe and the heel, with its
+    pressures along both faces, and for what they add up to in every case that the wall names.
+    stations, with breakdown, asks for as many even sections along the stem, the toe, and the
+    heel, with their forces in every case."""
+    # top is the thickness at the top, and front_batter and back_batter what each face adds to it at
+    # the foot, m.
+    stem: InputRetaining_stem
+    # Instead of stem, from the base up: steps of stone, masonry, concrete, or gabions.
+    courses: list[InputRetaining_course]
+    counterforts: InputRetaining_counterforts
+    ties: list[InputRetaining_tie]
+    top_load: InputRetaining_top_load
+    joints: list[InputRetaining_joint]
     key: InputRetaining_key
     front: InputRetaining_front
     water_unit_weight: float  # N/m³
@@ -2431,12 +2440,177 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     breakdown: bool
     stations: int
 
+class InputRetaining_courseRequired(TypedDict):
+    height: float  # m
+    width: float  # m
+
+class InputRetaining_course(InputRetaining_courseRequired, total=False):
+    """Course of a wall, m. setback is that of its front face from the one below, or from the edge of
+    the toe. unit_weight is that of the wall unless given; that of gabions counts their voids. The
+    soil behind it rests on its steps."""
+    setback: float  # m
+    unit_weight: float  # N/m³
+
+class InputRetaining_counterfortsRequired(TypedDict):
+    spacing: float  # m
+    thickness: float  # m
+    poisson: float
+
+class InputRetaining_counterforts(InputRetaining_counterfortsRequired, total=False):
+    """Triangular walls behind the stem that join it to the heel, m. spacing is between their
+    middles. length is that on the heel, the whole of it unless given, and top that at the top of
+    the stem, 0 unless given. poisson, of the concrete, is for the slabs between them. heights,
+    above the base, are where the forces of a counterfort are given. They need strength."""
+    length: float  # m
+    top: float  # m
+    heights: list[float]  # m
+
+class InputRetaining_tieRequired(TypedDict):
+    height: float  # m
+    force: float  # N/m
+
+class InputRetaining_tie(InputRetaining_tieRequired, total=False):
+    """Tie or anchor with a known force along it, per metre of wall, at a height above the base.
+    inclination is that below the horizontal, rad. It pulls the wall toward the soil. The engine
+    does not check the tie or the ground that holds it."""
+    inclination: float  # rad
+
+class InputRetaining_top_loadRequired(TypedDict):
+    force: float  # N/m
+
+class InputRetaining_top_load(InputRetaining_top_loadRequired, total=False):
+    """Vertical load on the top of the stem, downward. eccentricity is from the middle of the top
+    toward the toe, m."""
+    eccentricity: float  # m
+
+class InputRetaining_jointRequired(TypedDict):
+    friction: float
+
+class InputRetaining_joint(InputRetaining_jointRequired, total=False):
+    """Section without bars at a height above the base, 0 unless given: a joint between courses or a
+    section of plain concrete, compared in the cases of strength. friction is the coefficient.
+    cohesion acts on the length that presses. compression and tension are what the material
+    resists, Pa; without tension the section opens, and the whole force goes to the part that
+    presses."""
+    height: float  # m
+    cohesion: float  # Pa
+    compression: float  # Pa
+    tension: float  # Pa
+
+class InputPropped_piece(TypedDict):
+    """Piece of a wall with one thickness, m."""
+    height: float  # m
+    thickness: float  # m
+
+class InputPropped_supportRequired(TypedDict):
+    depth: float  # m
+
+class InputPropped_support(InputPropped_supportRequired, total=False):
+    """Floor, strut, or anchor that does not move, at a depth from the top of the wall, m. load is
+    what a floor puts on the wall, downward, at eccentricity from its middle toward the front, m.
+    inclination is that of an anchor below the horizontal, rad."""
+    load: float  # N/m
+    eccentricity: float  # m
+    inclination: float  # rad
+
+class InputPropped_backfillRequired(TypedDict):
+    layers: list[InputRetaining_layer]
+
+class InputPropped_backfill(InputPropped_backfillRequired, total=False):
+    """Level soil behind the wall. depth is that of its surface below the top of the wall, 0 unless
+    given, and water_depth that of the water below the surface, m."""
+    depth: float  # m
+    water_depth: float  # m
+    surcharge: float  # Pa
+
+class InputPropped_pressure(TypedDict):
+    """Straight piece of a pressure that pushes toward the front, Pa, between two depths from the top
+    of the wall, m."""
+    top: float  # m
+    bottom: float  # m
+    at_top: float  # Pa
+    at_bottom: float  # Pa
+
+class InputPropped_seismicRequired(TypedDict):
+    horizontal: float
+    methods: list[Literal['wood', 'ostadan', 'seed_whitman', 'candia_sitar', 'mononobe_okabe']]
+
+class InputPropped_seismic(InputPropped_seismicRequired, total=False):
+    """What the earthquake adds, once by each method. The methods do not agree and none suits every
+    basement: compare several. wood is for a stiff wall on rock or very firm ground, as an upper
+    bound. ostadan is for a stiff box on firm ground, with spectral, the acceleration of the soil
+    column over gravity at the depth of the base with 30 % of damping, and the poisson of the
+    soil. seed_whitman and mononobe_okabe are for a wall that yields, and unsafe for a stiff one
+    on firm ground; they need height_ratio, where the push acts over the height, from one half to
+    two thirds. candia_sitar is the upper bound of centrifuge tests, for a basement on soil that
+    moves with it, and not on rock. horizontal is the acceleration at the surface over gravity,
+    and gives the inertia of the wall too."""
+    height_ratio: float
+    spectral: float
+    poisson: float
+
+class InputPropped_footingRequired(TypedDict):
+    front: float  # m
+    back: float  # m
+    thickness: float  # m
+
+class InputPropped_footing(InputPropped_footingRequired, total=False):
+    """Strip under the wall. front and back are what it has beyond each face, m. With slab, a slab
+    takes the horizontal force of the foot, and the strip does not slide. uplift is the pressure
+    of the water under its front and back edges, Pa; it is needed when there is water behind the
+    wall."""
+    slab: bool
+    uplift: list[float]  # Pa
+
+class InputPropped_cutRequired(TypedDict):
+    depth: float  # m
+
+class InputPropped_cut(InputPropped_cutRequired, total=False):
+    """Section of the wall at a depth from its top, m. shear_distance is from there to where the
+    shear is compared, at both sides, m."""
+    section: str
+    shear_distance: float  # m
+
+class InputPropped_wall_concreteRequired(TypedDict):
+    strength: list[str]
+    sections: list[InputPropped_cut]
+
+class InputPropped_wall_concrete(InputPropped_wall_concreteRequired, total=False):
+    """Where the concrete is compared. strength and service name cases."""
+    service: list[str]
+
+class InputPropped_wallRequired(TypedDict):
+    id: str
+    pieces: list[InputPropped_piece]
+    unit_weight: float  # N/m³
+    supports: list[InputPropped_support]
+    foot: Literal['fixed', 'pinned']
+    strength: list[str]
+
+class InputPropped_wall(InputPropped_wallRequired, total=False):
+    """Vertical wall held at several depths, per metre, SI: a beam on supports that do not move,
+    whose foot is fixed or pinned. pieces go from the top down. pressure takes that of the
+    backfill, and a wall whose floors do not let it move needs at_rest or intermediate. pressures
+    are added to it as they are, with the factor earth: the apparent pressure of an excavation
+    with several rows of anchors, for example. soil, one of soils, resists under the footing with
+    pressure and sliding."""
+    backfill: InputPropped_backfill
+    water_unit_weight: float  # N/m³
+    pressure: InputRetaining_pressure
+    pressures: list[InputPropped_pressure]
+    seismic: InputPropped_seismic
+    footing: InputPropped_footing
+    soil: str
+    # Where the concrete is compared. strength and service name cases.
+    concrete: InputPropped_wall_concrete
+
 class InputRetaining_factors(TypedDict, total=False):
     """Factor of each action. One that a wall has and the case lacks is an error; 0 leaves it out.
     earth, surcharge, and water are pushes; heel_soil, toe_soil, and surcharge_weight, weights.
     seismic is what the earthquake adds to the push, and inertia that of the concrete and of the
     soil above the heel. passive is the pressure of the ground in front on the key, as a load that
-    bends it."""
+    bends it. top_load is the load on the top of the stem or of the floors on a wall, and tie the
+    force of the ties of walls."""
     concrete: float
     heel_soil: float
     toe_soil: float
@@ -2448,6 +2622,8 @@ class InputRetaining_factors(TypedDict, total=False):
     inertia: float
     uplift: float
     passive: float
+    top_load: float
+    tie: float
 
 class InputRetaining_case(TypedDict):
     id: str
@@ -2455,7 +2631,8 @@ class InputRetaining_case(TypedDict):
     # earth, surcharge, and water are pushes; heel_soil, toe_soil, and surcharge_weight, weights.
     # seismic is what the earthquake adds to the push, and inertia that of the concrete and of the
     # soil above the heel. passive is the pressure of the ground in front on the key, as a load that
-    # bends it.
+    # bends it. top_load is the load on the top of the stem or of the floors on a wall, and tie the
+    # force of the ties of walls.
     factors: InputRetaining_factors
 
 class InputRetaining_design(TypedDict, total=False):
@@ -2464,14 +2641,17 @@ class InputRetaining_design(TypedDict, total=False):
     sections: list[InputDesign_section]
 
 class InputRetaining_wallsRequired(TypedDict):
-    walls: list[InputRetaining_wall]
     cases: list[InputRetaining_case]
 
 class InputRetaining_walls(InputRetaining_wallsRequired, total=False):
-    """Experimental. Cantilever retaining walls with their soil: stability, and bending and shear of
-    the stem, the toe, the heel, and the key. The structural model, cases, and combinations must
-    be empty. resistance_factors multiplies what the ground resists; each is 1 unless given. The
-    input gives every factor: the engine knows no code."""
+    """Experimental. Retaining walls with their soil: walls that stand by their weight, as
+    cantilever, gravity, counterfort, and tied ones, and propped_walls, that floors, struts, or
+    anchors hold, as those of a basement. It gives their stability, their pressure on the ground,
+    and the forces of their sections. It needs walls, propped_walls, or both. The structural
+    model, cases, and combinations must be empty. resistance_factors multiplies what the ground
+    resists; each is 1 unless given. The input gives every factor: the engine knows no code."""
+    walls: list[InputRetaining_wall]
+    propped_walls: list[InputPropped_wall]
     soils: list[InputFoundation_soil]
     resistance_factors: InputFoundation_resistance_factors
     concrete_design: InputRetaining_design
@@ -9739,7 +9919,7 @@ class ResultRetaining_base_action(TypedDict):
     and horizontal, positive toward the toe, with their moments about the tip of the toe at the
     underside of the base, N·m/m. restoring holds the wall down, and overturning tips it over its
     toe. Two actions with the same name add up, as the water of both sides."""
-    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia', 'top_load', 'tie']
     vertical: float
     restoring: float
     horizontal: float
@@ -9749,7 +9929,7 @@ class ResultRetaining_stem_action(TypedDict):
     """One action at the foot of the stem, per metre and without its factor: compression, N/m, shear,
     positive toward the toe, and moment about the middle of the thickness, N·m/m, positive when it
     stretches the face on the side of the heel."""
-    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia', 'top_load', 'tie']
     compression: float
     shear: float
     moment: float
@@ -9758,7 +9938,7 @@ class ResultRetaining_slab_action(TypedDict):
     """One action on the toe or the heel at the face of the stem, per metre and without its factor:
     force on what is beyond, N/m, positive upward, and moment, N·m/m, positive when it stretches
     the bottom."""
-    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia', 'top_load', 'tie']
     force: float
     moment: float
 
@@ -9792,7 +9972,7 @@ class ResultRetaining_face_pressure_actions_segments(TypedDict):
     at_bottom: float
 
 class ResultRetaining_face_pressure_actions(TypedDict):
-    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia', 'top_load', 'tie']
     inclination: float
     segments: list[ResultRetaining_face_pressure_actions_segments]
 
@@ -9928,19 +10108,92 @@ class ResultRetaining_crack(ResultRetaining_crackRequired, total=False):
     axial: float
 
 class ResultRetaining_partRequired(TypedDict):
-    part: Literal['stem', 'toe', 'heel', 'key']
+    part: Literal['stem', 'toe', 'heel', 'key', 'wall']
     bending: list[ResultRetaining_bending]
 
 class ResultRetaining_part(ResultRetaining_partRequired, total=False):
     """Section of the concrete of a wall, each value in the case where it is worst. height, m, is
-    that of a section of the stem above the base."""
+    that of a section of the stem above the base. wall is a section of one of propped_walls, at
+    depth from its top, m."""
     height: float
+    depth: float
     section: str
     shear: ResultRetaining_shear
     concrete_stress: ResultRetaining_stress
     steel_stress: ResultRetaining_stress
     crack_width: ResultRetaining_crack
     chosen: ResultChosen_options
+
+ResultRetaining_joint_stressRequired = TypedDict("ResultRetaining_joint_stressRequired", {
+    "from": "str",
+    "stress": "float",
+})
+
+class ResultRetaining_joint_stress(ResultRetaining_joint_stressRequired, total=False):
+    """Largest compression, or tension, of a section without bars, Pa."""
+    resisted: float
+    utilization: float
+
+ResultRetaining_joint_eccentricity = TypedDict("ResultRetaining_joint_eccentricity", {
+    "from": "str",
+    "eccentricity": "float",
+    "length": "float",
+})
+
+class ResultRetaining_jointRequired(TypedDict):
+    height: float
+    thickness: float
+
+class ResultRetaining_joint(ResultRetaining_jointRequired, total=False):
+    """Section of a wall without bars at a height above the base, m, each value in the case where it
+    is worst. shear is per metre."""
+    # Farthest force from the middle of the section, m, positive toward the front, and the length
+    # that presses.
+    eccentricity: ResultRetaining_joint_eccentricity
+    compression: ResultRetaining_joint_stress
+    tension: ResultRetaining_joint_stress
+    shear: ResultFooting_check
+
+ResultRetaining_slab_momentRequired = TypedDict("ResultRetaining_slab_momentRequired", {
+    "place": "Literal['counterfort', 'middle', 'foot', 'along']",
+    "from": "str",
+    "moment": "float",
+    "face": "Literal['front', 'back', 'bottom', 'top']",
+})
+
+class ResultRetaining_slab_moment(ResultRetaining_slab_momentRequired, total=False):
+    """Largest moment of the stem or the heel between counterforts, N·m/m, with the face that it
+    stretches. counterfort and middle bend across the span: at the edge that a counterfort holds
+    and midway. foot and along bend the other way: at the edge where the stem and the heel meet
+    and inside the slab. height, above the base, is for the stem, and from_stem for the heel, m."""
+    height: float
+    from_stem: float
+
+ResultRetaining_counterfort_section = TypedDict("ResultRetaining_counterfort_section", {
+    "height": "float",
+    "depth": "float",
+    "from": "str",
+    "moment": "float",
+    "shear": "float",
+    "compression": "float",
+    "pull": "float",
+})
+
+ResultRetaining_counterforts_heel_pull = TypedDict("ResultRetaining_counterforts_heel_pull", {
+    "from": "str",
+    "pull": "float",
+    "from_stem": "float",
+})
+
+class ResultRetaining_counterfortsRequired(TypedDict):
+    stem: list[ResultRetaining_slab_moment]
+    heel: list[ResultRetaining_slab_moment]
+    sections: list[ResultRetaining_counterfort_section]
+
+class ResultRetaining_counterforts(ResultRetaining_counterfortsRequired, total=False):
+    """Forces of a wall with counterforts, each in the case where it is worst."""
+    # Largest force with which the heel pulls from a counterfort, N/m, and where, m.
+    heel_pull: ResultRetaining_counterforts_heel_pull
 
 class ResultRetaining_coefficientsRequired(TypedDict):
     plane: list[float]
@@ -9971,7 +10224,93 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
     sliding: ResultFooting_check
     uplift: ResultFooting_check
     bearing: list[ResultFooting_bearing]
+    joints: list[ResultRetaining_joint]
+    counterforts: ResultRetaining_counterforts
     breakdown: ResultRetaining_breakdown
+    concrete: list[ResultRetaining_part]
+    unstable: list[str]
+
+class ResultPropped_span(TypedDict):
+    """Wall between two supports, from top to bottom, m from its top, with the largest moment that
+    stretches each face and the largest shear."""
+    top: float
+    bottom: float
+    back: ResultPropped_moment
+    front: ResultPropped_moment
+    shear: ResultPropped_shear
+
+class ResultPropped_moment(TypedDict):
+    """N·m/m, at a depth from the top of the wall, m."""
+    moment: float
+    depth: float
+
+class ResultPropped_shear(TypedDict):
+    """N/m, at a depth from the top of the wall, m."""
+    force: float
+    depth: float
+
+class ResultPropped_case_supports(TypedDict):
+    """Horizontal force of a support on the wall, N/m, positive when it holds it against the soil,
+    and the force along an inclined one."""
+    depth: float
+    reaction: float
+    along: float
+
+class ResultPropped_case_foot(TypedDict):
+    """Forces of the wall at its foot, N/m and N·m/m: horizontal, which what is under it resists,
+    vertical, downward, and moment, positive when it stretches the back."""
+    horizontal: float
+    vertical: float
+    moment: float
+
+class ResultPropped_case_footingRequired(TypedDict):
+    vertical: float
+
+class ResultPropped_case_footing(ResultPropped_case_footingRequired, total=False):
+    """Strip under the wall: vertical force, N/m, its place from the front edge, m, the pressure
+    under the front and the back edges, Pa, and the part in contact; only the force without
+    equilibrium."""
+    from_front: float
+    pressures: list[float]
+    fraction: float
+
+class ResultPropped_caseRequired(TypedDict):
+    case: str
+    supports: list[ResultPropped_case_supports]
+    # Forces of the wall at its foot, N/m and N·m/m: horizontal, which what is under it resists,
+    # vertical, downward, and moment, positive when it stretches the back.
+    foot: ResultPropped_case_foot
+    spans: list[ResultPropped_span]
+
+class ResultPropped_case(ResultPropped_caseRequired, total=False):
+    """Propped wall in one case, per metre, and with one seismic method if the earthquake acts in it."""
+    seismic_method: Literal['wood', 'ostadan', 'seed_whitman', 'candia_sitar', 'mononobe_okabe']
+    # Strip under the wall: vertical force, N/m, its place from the front edge, m, the pressure
+    # under the front and the back edges, Pa, and the part in contact; only the force without
+    # equilibrium.
+    footing: ResultPropped_case_footing
+
+ResultPropped_wall_pressureRequired = TypedDict("ResultPropped_wall_pressureRequired", {
+    "from": "str",
+    "pressure": "float",
+    "from_front": "float",
+})
+
+class ResultPropped_wall_pressure(ResultPropped_wall_pressureRequired, total=False):
+    """Largest pressure under the strip, Pa, and its distance from the front edge, m."""
+    utilization: float
+
+class ResultPropped_wallRequired(TypedDict):
+    wall: str
+    cases: list[ResultPropped_case]
+
+class ResultPropped_wall(ResultPropped_wallRequired, total=False):
+    """Wall of propped_walls, per metre. coefficients are those of the pressure of each layer.
+    unstable names the cases that the ground cannot balance."""
+    coefficients: list[float]
+    # Largest pressure under the strip, Pa, and its distance from the front edge, m.
+    pressure: ResultPropped_wall_pressure
+    sliding: ResultFooting_check
     concrete: list[ResultRetaining_part]
     unstable: list[str]
 
@@ -12731,6 +13070,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     concrete_capacity_shears: list[ResultConcrete_capacity_shear]
     concrete_joints: list[ResultConcrete_joint]
     retaining_walls: list[ResultRetaining_wall]
+    propped_walls: list[ResultPropped_wall]
     connections: ResultConnections
     cable_networks: list[ResultCable_network]
     power_lines: list[ResultPower_line]

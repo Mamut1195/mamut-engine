@@ -128,6 +128,9 @@ pub struct Results {
     /// Walls of `retainingWalls`, in the order given.
     #[serde(default)]
     pub retaining_walls: Vec<RetainingWall>,
+    /// Walls of `retainingWalls` that floors, struts, or anchors hold, in the order given.
+    #[serde(default)]
+    pub propped_walls: Vec<ProppedWall>,
     /// Pieces of `connections`, or of [`Structure::connection_design`] with the actions that
     /// govern.
     ///
@@ -1739,12 +1742,256 @@ pub struct RetainingWall {
     /// Each action apart, if the wall asks for its `breakdown`.
     #[serde(default)]
     pub breakdown: Option<RetainingBreakdown>,
+    /// Its sections without bars, in the order given.
+    #[serde(default)]
+    pub joints: Vec<RetainingJoint>,
+    /// Forces for the bars of a wall with counterforts.
+    #[serde(default)]
+    pub counterforts: Option<RetainingCounterforts>,
     /// Sections of its concrete, in the order stem, toe, heel, key.
     #[serde(default)]
     pub concrete: Vec<RetainingPart>,
     /// Cases that something in the ground cannot balance: they have no utilization there.
     #[serde(default)]
     pub unstable: Vec<String>,
+}
+
+/// Section of a [`RetainingWall`] without bars, each value in the case where it is worst.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingJoint {
+    /// Above the base.
+    pub height: f64,
+    /// Of the wall there.
+    pub thickness: f64,
+    /// Farthest force from the middle.
+    #[serde(default)]
+    pub eccentricity: Option<JointEccentricity>,
+    /// Largest compression.
+    #[serde(default)]
+    pub compression: Option<JointStress>,
+    /// Largest tension, if the joint gives its strength.
+    #[serde(default)]
+    pub tension: Option<JointStress>,
+    /// Force per length.
+    #[serde(default)]
+    pub shear: Option<FootingCheck>,
+}
+
+/// Where the force of a [`RetainingJoint`] acts.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct JointEccentricity {
+    /// Case.
+    pub from: String,
+    /// From the middle, positive toward the front.
+    pub eccentricity: f64,
+    /// Of the section that presses.
+    pub length: f64,
+}
+
+/// Stress of a [`RetainingJoint`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct JointStress {
+    /// Case.
+    pub from: String,
+    /// Stress.
+    pub stress: f64,
+    /// By the material, if the joint gives it.
+    #[serde(default)]
+    pub resisted: Option<f64>,
+    /// Demand over strength: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Forces of a [`RetainingWall`] with counterforts, each in the case where it is worst.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingCounterforts {
+    /// Of the stem between them.
+    pub stem: Vec<CounterfortMoment>,
+    /// Of the heel between them.
+    pub heel: Vec<CounterfortMoment>,
+    /// Of one counterfort, at each height asked for.
+    pub sections: Vec<CounterfortSection>,
+    /// Largest force with which the heel pulls from a counterfort.
+    #[serde(default)]
+    pub heel_pull: Option<HeelPull>,
+}
+
+/// Largest moment of a slab between counterforts, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CounterfortMoment {
+    /// `counterfort` or `middle`, across the span; `foot` or `along`, the other way.
+    pub place: String,
+    /// Case.
+    pub from: String,
+    /// Moment.
+    pub moment: f64,
+    /// Face that it stretches: `front` or `back` in the stem, `bottom` or `top` in the heel.
+    pub face: String,
+    /// In the stem, above the base.
+    #[serde(default)]
+    pub height: Option<f64>,
+    /// In the heel, from the stem.
+    #[serde(default)]
+    pub from_stem: Option<f64>,
+}
+
+/// Forces of one counterfort with its part of the stem, not per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CounterfortSection {
+    /// Above the base.
+    pub height: f64,
+    /// From the front of the stem to the back of the counterfort.
+    pub depth: f64,
+    /// Case.
+    pub from: String,
+    /// Positive when it stretches the back.
+    pub moment: f64,
+    /// Positive toward the toe.
+    pub shear: f64,
+    /// Compression.
+    pub compression: f64,
+    /// Force per height with which the stem pulls from it.
+    pub pull: f64,
+}
+
+/// Force per length with which the heel pulls from a counterfort.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct HeelPull {
+    /// Case.
+    pub from: String,
+    /// Force.
+    pub pull: f64,
+    /// Where it is.
+    pub from_stem: f64,
+}
+
+/// A wall of `propped_walls` of `retainingWalls`, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedWall {
+    /// Wall ID.
+    pub wall: String,
+    /// Of the pressure of each layer.
+    #[serde(default)]
+    pub coefficients: Vec<f64>,
+    /// Each case, once with each seismic method if the earthquake acts in it.
+    pub cases: Vec<ProppedCase>,
+    /// Largest pressure under its strip.
+    #[serde(default)]
+    pub pressure: Option<ProppedPressure>,
+    /// Horizontal force of its foot per length.
+    #[serde(default)]
+    pub sliding: Option<FootingCheck>,
+    /// Its sections, in the order given.
+    #[serde(default)]
+    pub concrete: Vec<RetainingPart>,
+    /// Cases that the ground cannot balance.
+    #[serde(default)]
+    pub unstable: Vec<String>,
+}
+
+/// A [`ProppedWall`] in one case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedCase {
+    /// Case.
+    pub case: String,
+    /// `wood`, `ostadan`, `seed_whitman`, `candia_sitar`, or `mononobe_okabe`.
+    #[serde(default)]
+    pub seismic_method: Option<String>,
+    /// From the top down.
+    pub supports: Vec<ProppedSupport>,
+    /// Forces of its foot.
+    pub foot: ProppedFoot,
+    /// Between supports, from the top down.
+    pub spans: Vec<ProppedSpan>,
+    /// Strip under it.
+    #[serde(default)]
+    pub footing: Option<ProppedFooting>,
+}
+
+/// What a support does to a [`ProppedWall`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedSupport {
+    /// From the top of the wall.
+    pub depth: f64,
+    /// Horizontal, positive when it holds the wall against the soil.
+    pub reaction: f64,
+    /// Force along an inclined support.
+    pub along: f64,
+}
+
+/// Forces of a [`ProppedWall`] at its foot.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedFoot {
+    /// That what is under it resists.
+    pub horizontal: f64,
+    /// Downward.
+    pub vertical: f64,
+    /// Positive when it stretches the back.
+    pub moment: f64,
+}
+
+/// A [`ProppedWall`] between two supports; depths are from its top.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedSpan {
+    /// Its upper end.
+    pub top: f64,
+    /// Its lower end.
+    pub bottom: f64,
+    /// Largest moment that stretches the back.
+    pub back: ProppedMoment,
+    /// Largest moment that stretches the front.
+    pub front: ProppedMoment,
+    /// Largest shear.
+    pub shear: ProppedShear,
+}
+
+/// Moment of a [`ProppedSpan`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedMoment {
+    /// Moment.
+    pub moment: f64,
+    /// Where it is.
+    pub depth: f64,
+}
+
+/// Shear of a [`ProppedSpan`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedShear {
+    /// Force.
+    pub force: f64,
+    /// Where it is.
+    pub depth: f64,
+}
+
+/// Strip under a [`ProppedWall`] in one case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedFooting {
+    /// Vertical force.
+    pub vertical: f64,
+    /// Place of the force from the front edge; `None` without equilibrium.
+    #[serde(default)]
+    pub from_front: Option<f64>,
+    /// Under the front and the back edges.
+    #[serde(default)]
+    pub pressures: Option<[f64; 2]>,
+    /// Part in contact.
+    #[serde(default)]
+    pub fraction: Option<f64>,
+}
+
+/// Largest pressure under a [`ProppedWall`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProppedPressure {
+    /// Case.
+    pub from: String,
+    /// Pressure.
+    pub pressure: f64,
+    /// Where it is, from the front edge.
+    pub from_front: f64,
+    /// Over the `pressure` of its soil: up to 1 it resists.
+    #[serde(default)]
+    pub utilization: Option<f64>,
 }
 
 /// Actions on a [`RetainingWall`] without their factors, and their sums in each case.
@@ -2013,14 +2260,17 @@ pub struct RetainingPressure {
     pub utilization: Option<f64>,
 }
 
-/// Section of the concrete of a [`RetainingWall`].
+/// Section of the concrete of a [`RetainingWall`] or of a [`ProppedWall`].
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct RetainingPart {
-    /// `stem`, `toe`, `heel`, or `key`.
+    /// `stem`, `toe`, `heel`, or `key`; `wall` in a [`ProppedWall`].
     pub part: String,
     /// Of a section of the stem, above the base.
     #[serde(default)]
     pub height: Option<f64>,
+    /// Of a section of a [`ProppedWall`], from its top.
+    #[serde(default)]
+    pub depth: Option<f64>,
     /// ID of its section.
     #[serde(default)]
     pub section: Option<String>,
@@ -4987,8 +5237,88 @@ impl Scale {
         if let Some(b) = &mut wall.breakdown {
             self.breakdown(b);
         }
-        for part in &mut wall.concrete {
+        for joint in &mut wall.joints {
+            joint.height = self.length.from_si(joint.height);
+            joint.thickness = self.length.from_si(joint.thickness);
+            if let Some(e) = &mut joint.eccentricity {
+                e.eccentricity = self.length.from_si(e.eccentricity);
+                e.length = self.length.from_si(e.length);
+            }
+            for s in [&mut joint.compression, &mut joint.tension]
+                .into_iter()
+                .flatten()
+            {
+                s.stress = self.stress.from_si(s.stress);
+                s.resisted = s.resisted.map(|v| self.stress.from_si(v));
+            }
+            if let Some(c) = &mut joint.shear {
+                c.demand = self.per_length.from_si(c.demand);
+                c.resisted = self.per_length.from_si(c.resisted);
+            }
+        }
+        if let Some(c) = &mut wall.counterforts {
+            for m in c.stem.iter_mut().chain(&mut c.heel) {
+                m.moment = self.force.from_si(m.moment);
+                m.height = m.height.map(|v| self.length.from_si(v));
+                m.from_stem = m.from_stem.map(|v| self.length.from_si(v));
+            }
+            for s in &mut c.sections {
+                s.height = self.length.from_si(s.height);
+                s.depth = self.length.from_si(s.depth);
+                s.moment = self.moment.from_si(s.moment);
+                s.shear = self.force.from_si(s.shear);
+                s.compression = self.force.from_si(s.compression);
+                s.pull = self.per_length.from_si(s.pull);
+            }
+            if let Some(p) = &mut c.heel_pull {
+                p.pull = self.per_length.from_si(p.pull);
+                p.from_stem = self.length.from_si(p.from_stem);
+            }
+        }
+        self.wall_parts(&mut wall.concrete);
+    }
+
+    fn propped_wall(&self, wall: &mut ProppedWall) {
+        for case in &mut wall.cases {
+            for s in &mut case.supports {
+                s.depth = self.length.from_si(s.depth);
+                s.reaction = self.per_length.from_si(s.reaction);
+                s.along = self.per_length.from_si(s.along);
+            }
+            case.foot.horizontal = self.per_length.from_si(case.foot.horizontal);
+            case.foot.vertical = self.per_length.from_si(case.foot.vertical);
+            case.foot.moment = self.force.from_si(case.foot.moment);
+            for s in &mut case.spans {
+                for m in [&mut s.back, &mut s.front] {
+                    m.moment = self.force.from_si(m.moment);
+                    m.depth = self.length.from_si(m.depth);
+                }
+                s.shear.force = self.per_length.from_si(s.shear.force);
+                for depth in [&mut s.top, &mut s.bottom, &mut s.shear.depth] {
+                    *depth = self.length.from_si(*depth);
+                }
+            }
+            if let Some(f) = &mut case.footing {
+                f.vertical = self.per_length.from_si(f.vertical);
+                f.from_front = f.from_front.map(|v| self.length.from_si(v));
+                f.pressures = f.pressures.map(|p| p.map(|v| self.stress.from_si(v)));
+            }
+        }
+        if let Some(p) = &mut wall.pressure {
+            p.pressure = self.stress.from_si(p.pressure);
+            p.from_front = self.length.from_si(p.from_front);
+        }
+        if let Some(c) = &mut wall.sliding {
+            c.demand = self.per_length.from_si(c.demand);
+            c.resisted = self.per_length.from_si(c.resisted);
+        }
+        self.wall_parts(&mut wall.concrete);
+    }
+
+    fn wall_parts(&self, parts: &mut [RetainingPart]) {
+        for part in parts {
             part.height = part.height.map(|v| self.length.from_si(v));
+            part.depth = part.depth.map(|v| self.length.from_si(v));
             self.per_metre(
                 &mut part.bending,
                 &mut part.shear,
@@ -6023,6 +6353,9 @@ impl Results {
         }
         for wall in &mut self.retaining_walls {
             scale.retaining_wall(wall);
+        }
+        for wall in &mut self.propped_walls {
+            scale.propped_wall(wall);
         }
         scale.connections(&mut self.connections);
         for net in &mut self.cable_networks {

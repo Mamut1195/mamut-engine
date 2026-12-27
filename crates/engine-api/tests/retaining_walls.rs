@@ -1043,3 +1043,268 @@ fn the_fixture_resists() {
         }
     }
 }
+
+const NEW: &str = include_str!("../fixtures/input/valid/gravity-walls.json");
+
+/// `plain` with a load on the top and the force of ties, 1 in its case unless told.
+fn with_more_factors(mut options: Value) -> Value {
+    for name in ["top_load", "tie"] {
+        options["cases"][0]["factors"][name] = json!(1.0);
+    }
+    options
+}
+
+/// Three courses of gabions, with the soil on their steps: the joint over the first, by hand.
+#[test]
+fn a_joint_between_gabions() {
+    let mut options = plain();
+    let w = &mut options["walls"][0];
+    w.as_object_mut().unwrap().remove("stem");
+    w["toe"] = json!(0.5);
+    w["heel"] = json!(0.3);
+    w["backfill"]["height"] = json!(3);
+    w["courses"] = json!([{"height": 1, "width": 2}, {"height": 1, "width": 1.5, "setback": 0.2},
+        {"height": 1, "width": 1, "setback": 0.2, "unit_weight": 15e3}]);
+    w["unit_weight"] = json!(16e3);
+    w["joints"] = json!([{"height": 1, "friction": 0.7, "compression": 200e3}]);
+    let found = wall(&options);
+    let joint = &found["joints"][0];
+    let n = 24e3 + 15e3 + 0.3 * 18e3;
+    let m = 15e3 * 0.05 - 5.4e3 * 0.6 + 6e3 * 8.0 / 6.0;
+    let most = n / 1.5 + 6.0 * m / 2.25;
+    close(&joint["thickness"], 1.5);
+    close(&joint["eccentricity"]["eccentricity"], m / n);
+    close(&joint["eccentricity"]["length"], 1.5);
+    close(&joint["compression"]["stress"], most);
+    close(&joint["compression"]["utilization"], most / 200e3);
+    close(&joint["shear"]["demand"], 12e3);
+    close(&joint["shear"]["resisted"], 0.7 * n);
+    // Without soil on the steps the force leaves the middle third, and the section opens or pulls.
+    options["cases"][0]["factors"]["heel_soil"] = json!(0);
+    options["cases"][0]["factors"]["earth"] = json!(2);
+    let (n, m) = (39e3, 750.0 + 16e3);
+    let edge = 0.75 - m / n;
+    let joint = &wall(&options)["joints"][0];
+    close(&joint["eccentricity"]["length"], 3.0 * edge);
+    close(&joint["compression"]["stress"], 2.0 * n / (3.0 * edge));
+    options["walls"][0]["joints"][0]["tension"] = json!(50e3);
+    let joint = &wall(&options)["joints"][0];
+    close(&joint["tension"]["stress"], 6.0 * m / 2.25 - n / 1.5);
+    close(&joint["compression"]["stress"], 6.0 * m / 2.25 + n / 1.5);
+    options["walls"][0]["stem"] = json!({"height": 3, "top": 1});
+    rejected(&options, "ENG-E-0003", "`stem` or `courses`, and not both");
+}
+
+/// A tie of 40 kN/m, 30° below the horizontal at 3 m, and 25 kN/m on the top toward the soil.
+#[test]
+fn a_tie_and_a_load_on_the_top() {
+    let mut options = with_more_factors(with_concrete(
+        plain(),
+        json!({"strength": ["all"], "stem": [{}]}),
+        json!([section("s", 0.4, 1e-3)]),
+    ));
+    options["walls"][0]["ties"] = json!([{"height": 3, "inclination": PHI, "force": 40e3}]);
+    options["walls"][0]["top_load"] = json!({"force": 25e3, "eccentricity": -0.1});
+    options["walls"][0]["breakdown"] = json!(true);
+    let w = wall(&options);
+    let along = 20e3 * math::sqrt(3.0);
+    let n: f64 = WEIGHTS.iter().map(|w| w[0]).sum::<f64>() + 45e3;
+    let holds: f64 = WEIGHTS.iter().map(|w| w[0] * w[1]).sum::<f64>() + 25e3 * 1.2 + 20e3 * 0.9;
+    let case = &w["cases"][0];
+    close(&case["vertical"], n);
+    close(&case["horizontal"], PUSH - along);
+    close(&case["from_toe"], (holds - PUSH * 1.5 + along * 3.5) / n);
+    let moment = 64e3 - along * 3.0 + 20e3 * 0.2 - 25e3 * 0.1;
+    let stem = &w["concrete"][0]["bending"][0];
+    assert_eq!(stem["face"], "front");
+    close(&stem["moment"], -moment);
+    close(&stem["axial"], -WEIGHTS[1][0] - 45e3);
+    let base = w["breakdown"]["base"].as_array().unwrap();
+    let tie = base.iter().find(|a| a["action"] == "tie").unwrap();
+    close(&tie["horizontal"], -along);
+    options["cases"][0]["factors"]
+        .as_object_mut()
+        .unwrap()
+        .remove("tie");
+    rejected(&options, "ENG-E-0003", "case all has no factor `tie`");
+}
+
+/// Counterforts of 0.4 m each 3 m, triangular from the top to the tip of the heel.
+#[test]
+fn forces_of_a_counterfort() {
+    let mut options = plain();
+    options["walls"][0]["counterforts"] =
+        json!({"spacing": 3, "thickness": 0.4, "poisson": 0.2, "heights": [0, 1]});
+    let w = wall(&options);
+    let found = &w["counterforts"];
+    // The triangle weighs 24 instead of the 18 of the soil whose place it takes.
+    let more = 0.4 * (2.1 * 4.0 / 2.0) / 3.0 * 6e3;
+    let n = WEIGHTS.iter().map(|w| w[0]).sum::<f64>() + more;
+    close(&w["cases"][0]["vertical"], n);
+    let [foot, up] = [0, 1].map(|i| &found["sections"][i]);
+    close(&foot["depth"], 2.5);
+    close(&foot["shear"], 3.0 * 48e3);
+    close(&up["shear"], 3.0 * 27e3);
+    near(&up["pull"], 2.6 * 18e3, 1e-6);
+    // The heel hangs from the counterfort with what its load has over the ground, most at its tip.
+    let heel = w["cases"][0]["pressures"][1].as_f64().unwrap();
+    let toe = w["cases"][0]["pressures"][0].as_f64().unwrap();
+    let from = 3.4 - 1.3 - found["heel_pull"]["from_stem"].as_f64().unwrap();
+    let ground = heel + (toe - heel) * from / 3.4;
+    near(&found["heel_pull"]["pull"], 2.6 * (84e3 - ground), 1e-6);
+    let faces = |slab: &str| -> Vec<Value> {
+        let all = found[slab].as_array().unwrap();
+        all.iter().map(|m| json!([m["place"], m["face"]])).collect()
+    };
+    let expected = |held: &str, free: &str| {
+        [
+            ("counterfort", held),
+            ("middle", free),
+            ("foot", held),
+            ("along", free),
+        ]
+        .map(|(place, face)| json!([place, face]))
+    };
+    assert_eq!(faces("stem"), expected("back", "front"));
+    assert_eq!(faces("heel"), expected("top", "bottom"));
+    options["walls"][0]["ties"] = json!([{"height": 3, "force": 1e3}]);
+    options = with_more_factors(options);
+    rejected(&options, "ENG-E-0010", "do not take the point forces");
+}
+
+/// Wall of 4 m fixed at its foot and held at its top by a floor of 20 kN/m, 0.1 m off its middle;
+/// a triangle of 36 kPa: wL/10, wL²/15, and the couple M, of which the foot takes half.
+fn held() -> Value {
+    json!({
+        "propped_walls": [{"id": "B", "pieces": [{"height": 4, "thickness": 0.3}],
+            "unit_weight": 24e3, "foot": "fixed",
+            "supports": [{"depth": 0, "load": 20e3, "eccentricity": 0.1}],
+            "backfill": {"layers": [
+                {"thickness": 5, "unit_weight": 18e3, "friction_angle": PHI}]},
+            "pressure": {"method": "at_rest"},
+            "footing": {"front": 1, "back": 0.5, "thickness": 0.5},
+            "soil": "s", "strength": ["all"],
+            "concrete": {"strength": ["all"], "sections": [{"depth": 4, "shear_distance": 1}]}}],
+        "cases": [{"id": "all", "factors": factors([1.0; 11])}],
+        "soils": [{"id": "s", "pressure": 300e3, "sliding": {"friction": 0.6, "adhesion": 0}}]
+    })
+}
+
+fn propped(options: &Value) -> Value {
+    outcome(&document(options), Status::Warning)["propped_walls"][0].take()
+}
+
+#[test]
+fn a_basement_wall_and_its_strip() {
+    let options = with_more_factors(held());
+    let w = propped(&options);
+    let case = &w["cases"][0];
+    close(&w["coefficients"][0], 0.5);
+    let (top, foot, moment) = (14.4e3 + 750.0, 57.6e3 - 750.0, 38.4e3 - 1e3);
+    close(&case["supports"][0]["reaction"], top);
+    close(&case["foot"]["horizontal"], foot);
+    close(&case["foot"]["moment"], moment);
+    close(&case["foot"]["vertical"], 48.8e3);
+    close(&case["spans"][0]["back"]["moment"], moment);
+    // Shear 1 m above the foot: the triangle leaves 9 kPa·3 m/2 of its 27 kPa.
+    let near_foot = &w["concrete"][0];
+    assert_eq!(near_foot["part"], "wall");
+    assert_eq!(near_foot["bending"][0]["face"], "back");
+    close(&near_foot["shear"]["force"], 27e3 * 1.5 - top);
+    let n = 48.8e3 + 21.6e3 + 36e3;
+    let holds = 48.8e3 * 1.15 + 21.6e3 * 0.9 + 36e3 * 1.55;
+    let x = (holds - moment - foot * 0.5) / n;
+    close(&case["footing"]["vertical"], n);
+    close(&case["footing"]["from_front"], x);
+    let most = n / 1.8 * (1.0 + 6.0 * (0.9 - x) / 1.8);
+    close(&w["pressure"]["pressure"], most);
+    close(&w["pressure"]["utilization"], most / 300e3);
+    close(&w["sliding"]["demand"], foot);
+    close(&w["sliding"]["resisted"], 0.6 * n);
+}
+
+/// Every method of the earthquake, with the whole force that its author gives and the inertia of
+/// the wall; and halfway between the active and the at-rest pressure.
+#[test]
+fn a_basement_with_an_earthquake() {
+    let mut options = with_more_factors(held());
+    let w = &mut options["propped_walls"][0];
+    w["pressure"] = json!({"method": "intermediate", "rest_share": 0.5});
+    w["seismic"] = json!({"horizontal": 0.2, "height_ratio": 0.6, "methods":
+        ["wood", "seed_whitman", "candia_sitar", "mononobe_okabe"]});
+    let w = propped(&options);
+    let share = (0.5 + 1.0 / 3.0) / 2.0;
+    close(&w["coefficients"][0], share);
+    let still = share * 18e3 * 8.0 + 0.2 * 24e3 * 0.3 * 4.0;
+    // tan θ = 0.2 and Kae = cos²(φ − θ) / (cos θ·cos θ·(1 + √(sin φ·sin(φ − θ)/cos θ))²).
+    let theta = math::atan2(0.2, 1.0);
+    let root = math::sqrt(0.5 * math::sin(PHI - theta) / math::cos(theta));
+    let kae = math::powi(math::cos(PHI - theta) / math::cos(theta) / (1.0 + root), 2);
+    let whole = 0.2 * 18e3 * 16.0;
+    let more = [
+        whole,
+        0.375 * whole,
+        0.34 * whole,
+        (kae - 1.0 / 3.0) * 18e3 * 8.0,
+    ];
+    let cases = w["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    for (case, more) in cases.iter().zip(more) {
+        let sum = case["supports"][0]["reaction"].as_f64().unwrap()
+            + case["foot"]["horizontal"].as_f64().unwrap();
+        near(&json!(sum), still + more, 1e-9);
+    }
+    options["propped_walls"][0]["seismic"]["methods"] = json!(["ostadan"]);
+    rejected(&options, "ENG-E-0003", "`spectral` is missing");
+    let w = options["propped_walls"][0].as_object_mut().unwrap();
+    w.remove("seismic");
+    w["backfill"]["water_depth"] = json!(2);
+    w["backfill"]["layers"][0]["saturated_unit_weight"] = json!(20e3);
+    w.insert("water_unit_weight".into(), json!(9810));
+    rejected(&options, "ENG-E-0003", "`uplift` is missing");
+}
+
+/// The example in N and mm.
+#[test]
+fn units_of_the_new_walls() {
+    let input: Value = serde_json::from_str(NEW).unwrap();
+    let si = outcome(&input, Status::Warning);
+    let mut s = Structure::space().with_units(UnitSystem::NewtonMillimeter);
+    s.allow_experimental();
+    let found = s.run(input["analyses"][0].clone()).unwrap();
+    let same = |actual: f64, size: f64, value: &Value| {
+        near(&json!(actual * size), value.as_f64().unwrap(), 1e-12);
+    };
+    let [gabions, _, held, _] = [0, 1, 2, 3].map(|i| &found.retaining_walls[i]);
+    let plain = &si["retaining_walls"][0]["joints"][0];
+    let joint = &gabions.joints[0];
+    let pressed = joint.compression.as_ref().unwrap();
+    same(pressed.stress, 1e6, &plain["compression"]["stress"]);
+    same(joint.thickness, 1e-3, &plain["thickness"]);
+    let sheared = joint.shear.as_ref().unwrap();
+    same(sheared.demand, 1e3, &plain["shear"]["demand"]);
+    let plain = &si["retaining_walls"][2]["counterforts"];
+    let held = held.counterforts.as_ref().unwrap();
+    same(held.stem[0].moment, 1.0, &plain["stem"][0]["moment"]);
+    let up = held.stem[0].height.unwrap();
+    same(up, 1e-3, &plain["stem"][0]["height"]);
+    same(
+        held.sections[0].moment,
+        1e-3,
+        &plain["sections"][0]["moment"],
+    );
+    same(held.sections[0].pull, 1e3, &plain["sections"][0]["pull"]);
+    let (wall, plain) = (&found.propped_walls[0], &si["propped_walls"][0]);
+    let (case, plain_case) = (&wall.cases[0], &plain["cases"][0]);
+    let reaction = &plain_case["supports"][1]["reaction"];
+    same(case.supports[1].reaction, 1e3, reaction);
+    let span = &plain_case["spans"][1];
+    same(case.spans[1].front.moment, 1.0, &span["front"]["moment"]);
+    same(case.spans[1].front.depth, 1e-3, &span["front"]["depth"]);
+    same(case.spans[1].shear.force, 1e3, &span["shear"]["force"]);
+    let ground = wall.pressure.as_ref().unwrap();
+    same(ground.pressure, 1e6, &plain["pressure"]["pressure"]);
+    let part = &wall.concrete[1];
+    same(part.depth.unwrap(), 1e-3, &plain["concrete"][1]["depth"]);
+    assert_eq!(wall.cases.len(), 6);
+}

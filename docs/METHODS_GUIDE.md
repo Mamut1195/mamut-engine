@@ -1692,8 +1692,9 @@ are empty, and `options` has the forces; the rest of its fields are those of `fo
 
 ### 7.6.1. Retaining walls
 
-`retainingWalls` checks cantilever walls with their soil, per metre, without a structure: the
-model, cases, and combinations must be empty. In TOML:
+`retainingWalls` checks walls with their soil, per metre, without a structure: the model, cases, and
+combinations must be empty. `walls` stand by their weight: cantilever, gravity, counterfort, and tied
+walls. `propped_walls` are held by floors, struts, or anchors. In TOML:
 
 ```toml
 [analysis]
@@ -1720,7 +1721,8 @@ sliding = { friction = 0.6 }
 
 **Pressures.** `plane_pressure` acts on the vertical plane through the tip of the heel, for the
 stability and the base, and `stem_pressure` on the back of the stem. Each takes `at_rest`,
-`rankine`, `coulomb`, or `coefficients`, one per layer. `seismic` adds the push of an earthquake,
+`intermediate`, `rankine`, `coulomb`, or `coefficients`, one per layer. `intermediate` is between
+Rankine and at rest: `rest_share` goes from 0, active, to 1, at rest. `seismic` adds the push of an earthquake,
 by Mononobe-Okabe or with `seismic_increments`, at the height that `height_ratio` says.
 
 **Cases.** Each one has a factor for every action that the wall has. A missing one is an error, and
@@ -1743,6 +1745,60 @@ base. A section with `options` takes the least bars that resist. At the foot of 
 base, `shear_distance` is where the shear is compared. In `utilization` the moment, the axial force,
 and the tension of `shear_tension` grow together.
 
+**Gravity walls.** `courses`, instead of `stem`, are rectangles from the base up: gabions, masonry, or
+concrete, each with its `width`, `setback`, and `unit_weight`. The soil behind rests on their steps.
+`joints` compares sections without bars, of courses or of a `stem`: how far the force is from the
+middle, the compression, the tension, and the shear. With `tension` the section stays whole, as plain
+concrete; without it, it opens, as gabions or a dry joint.
+
+**Counterforts.** `counterforts = { spacing = 3, thickness = 0.4, poisson = 0.2, heights = [0, 2] }`
+joins the stem to the heel with triangular walls behind it. The result gives the largest moments of
+the stem and of the heel as slabs held on three edges, the forces of one counterfort at each of
+`heights`, and what the stem and the heel pull from it. The moment `counterfort` is the mean over a
+tenth of the shorter side of the slab: at the corner the elastic moment has no limit. The toe is still
+a cantilever, compared in `concrete`.
+
+**Ties.** `ties` pull the wall toward the soil with the `force` that you give, per metre, as that of
+their lock-off, and `top_load` presses the top of the stem. Neither takes part in the active pressure:
+if the ties keep the wall from moving, use `intermediate` or `at_rest`. The anchor itself is checked in
+`sheetWalls` (7.6.10).
+
+**Basements and rows of anchors.** Each of `propped_walls` is a beam on supports that do not move, with
+its foot `fixed` or `pinned`:
+
+```toml
+[[analysis.propped_walls]]
+id = "basement"
+pieces = [{ height = 3, thickness = 0.3 }, { height = 3.4, thickness = 0.4 }]
+unit_weight = 24e3
+supports = [{ depth = 0.1, load = 40e3, eccentricity = 0.05 }, { depth = 3.1, load = 45e3 }]
+foot = "fixed"
+backfill = { layers = [{ thickness = 8, unit_weight = 18e3, friction_angle = 0.56 }] }
+pressure = { method = "at_rest" }
+seismic = { horizontal = 0.2, methods = ["wood", "candia_sitar"] }
+footing = { front = 1, back = 0.5, thickness = 0.5, slab = true }
+strength = ["still", "shaken"]
+```
+
+It gives the reaction of each support, the forces of the foot, the largest moment that stretches each
+face and the largest shear of every span, the strip under the wall, and the sections of `concrete`.
+Calculate `fixed` and `pinned` if the foot is between both. `pressures` takes a diagram as it is: the
+apparent pressures of an excavation with several rows of anchors, for example.
+
+**Earthquake on a basement.** No method is accepted by all. Name one or several, and each case where
+the earthquake acts is calculated once with each:
+
+| `methods` | Force that it adds | Use it |
+| --- | --- | --- |
+| `wood` (1973) | `k·γ·H²` at 0.6 H | Stiff wall on rock or very firm ground, as an upper bound |
+| `ostadan` | From the response `spectral` of the soil column, at about 0.6 H | Stiff box on firm ground |
+| `seed_whitman` (1970) | `0.375·k·γ·H²` at `height_ratio` | Wall that yields; **unsafe** for a stiff wall on firm ground |
+| `mononobe_okabe` | Active wedge, at `height_ratio` | As `seed_whitman`; it has no solution when the friction angle does not exceed `atan k` |
+| `candia_sitar` (2013) | `0.34·k·γ·H²` at H/3 | Basement on soil that moves with it, as in its centrifuge tests; not on rock |
+
+None of them has the inertia of the floors above, liquefaction, or the water that moves with the
+earthquake. The inertia of the wall is added with the factor `inertia`.
+
 **Breakdown.** `breakdown = true` in a wall adds `breakdown` to its result, with every action apart
 and without its factor: `base`, with the moments about the tip of the toe; `stem`, at its foot;
 `toe` and `heel`, at the faces of the stem; and `pressures`, along the vertical plane and the back
@@ -1756,8 +1812,10 @@ them. `stations = 11` beside it gives the diagrams of each case, to decide where
 that a passive Coulomb pressure has a wall friction above a third of the friction angle: it resists
 more than the ground does. `unstable` names the cases that something in the ground cannot balance.
 
-[Example](../crates/engine-api/fixtures/input/valid/retaining-walls.json). Derivation and limits:
-[ENG-GEO-016](../provenance/ENG-GEO-016.md) and [ENG-GEO-014](../provenance/ENG-GEO-014.md).
+Examples: [cantilever](../crates/engine-api/fixtures/input/valid/retaining-walls.json), and [gravity,
+counterfort, tied, and propped](../crates/engine-api/fixtures/input/valid/gravity-walls.json).
+Derivation and limits: [ENG-GEO-021](../provenance/ENG-GEO-021.md),
+[ENG-GEO-016](../provenance/ENG-GEO-016.md), and [ENG-GEO-014](../provenance/ENG-GEO-014.md).
 
 ### 7.6.2. Steel connections and base plates
 

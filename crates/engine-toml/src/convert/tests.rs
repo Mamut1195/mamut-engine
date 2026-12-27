@@ -1305,6 +1305,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "footings.json",
         "tower-foundations.json",
         "retaining-walls.json",
+        "gravity-walls.json",
         "connections.json",
         "base-plate-anchorage.json",
         "steel-connections.json",

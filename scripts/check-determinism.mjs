@@ -48,7 +48,7 @@ for (const required of [
   'p-delta-combinations', 'member-parts', 'spectrum-gravity',
   'concrete-sections', 'concrete-design', 'concrete-reinforcement', 'concrete-capacity',
   'concrete-walls',
-  'strips', 'concrete-trusses', 'concrete-slabs', 'foundations', 'combined-foundations', 'retaining-walls', 'connections',
+  'strips', 'concrete-trusses', 'concrete-slabs', 'foundations', 'combined-foundations', 'retaining-walls', 'gravity-walls', 'connections',
   'base-plate-anchorage', 'steel-connections', 'steel-connection-paths',
   'cable-network', 'power-lines',
   'tanks', 'silos', 'gravity-dams',

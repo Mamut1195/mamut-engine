@@ -1073,6 +1073,41 @@ const RETAINING_WALL_STEM: &[Field] = &[
     may("back_batter", Number),
 ];
 
+const RETAINING_COURSE: &[Field] = &[
+    need("height", Number),
+    need("width", Number),
+    may("setback", Number),
+    may("unit_weight", Number),
+];
+
+const RETAINING_COUNTERFORTS: &[Field] = &[
+    need("spacing", Number),
+    need("thickness", Number),
+    may("length", Number),
+    may("top", Number),
+    need("poisson", Number),
+    may("heights", Numbers),
+];
+
+const RETAINING_TIE: &[Field] = &[
+    need("height", Number),
+    may("inclination", Number),
+    need("force", Number),
+];
+
+const RETAINING_TOP_LOAD: &[Field] = &[
+    need("force", Number),
+    may("eccentricity", Number),
+];
+
+const RETAINING_JOINT: &[Field] = &[
+    may("height", Number),
+    need("friction", Number),
+    may("cohesion", Number),
+    may("compression", Number),
+    may("tension", Number),
+];
+
 const RETAINING_WALL_KEY: &[Field] = &[
     need("from_toe", Number),
     need("width", Number),
@@ -1103,6 +1138,7 @@ const RETAINING_PRESSURE: &[Field] = &[
     may("coefficients", Numbers),
     may("inclination", Number),
     may("seismic_increments", Numbers),
+    may("rest_share", Number),
 ];
 
 const RETAINING_FRONT_PASSIVE: &[Field] = &[
@@ -1152,7 +1188,12 @@ const RETAINING_WALL: &[Field] = &[
     need("toe", Number),
     need("heel", Number),
     need("base_thickness", Number),
-    need("stem", Table(RETAINING_WALL_STEM)),
+    may("stem", Table(RETAINING_WALL_STEM)),
+    may("courses", Tables(RETAINING_COURSE)),
+    may("counterforts", Table(RETAINING_COUNTERFORTS)),
+    may("ties", Tables(RETAINING_TIE)),
+    may("top_load", Table(RETAINING_TOP_LOAD)),
+    may("joints", Tables(RETAINING_JOINT)),
     may("key", Table(RETAINING_WALL_KEY)),
     need("unit_weight", Number),
     need("backfill", Table(RETAINING_BACKFILL)),
@@ -1171,6 +1212,77 @@ const RETAINING_WALL: &[Field] = &[
     may("stations", Integer),
 ];
 
+const PROPPED_PIECE: &[Field] = &[
+    need("height", Number),
+    need("thickness", Number),
+];
+
+const PROPPED_SUPPORT: &[Field] = &[
+    need("depth", Number),
+    may("load", Number),
+    may("eccentricity", Number),
+    may("inclination", Number),
+];
+
+const PROPPED_BACKFILL: &[Field] = &[
+    may("depth", Number),
+    need("layers", Tables(RETAINING_LAYER)),
+    may("water_depth", Number),
+    may("surcharge", Number),
+];
+
+const PROPPED_PRESSURE: &[Field] = &[
+    need("top", Number),
+    need("bottom", Number),
+    need("at_top", Number),
+    need("at_bottom", Number),
+];
+
+const PROPPED_SEISMIC: &[Field] = &[
+    need("horizontal", Number),
+    need("methods", Texts),
+    may("height_ratio", Number),
+    may("spectral", Number),
+    may("poisson", Number),
+];
+
+const PROPPED_FOOTING: &[Field] = &[
+    need("front", Number),
+    need("back", Number),
+    need("thickness", Number),
+    may("slab", Flag),
+    may("uplift", Numbers),
+];
+
+const PROPPED_CUT: &[Field] = &[
+    need("depth", Number),
+    may("section", Text),
+    may("shear_distance", Number),
+];
+
+const PROPPED_WALL_CONCRETE: &[Field] = &[
+    need("strength", Texts),
+    may("service", Texts),
+    need("sections", Tables(PROPPED_CUT)),
+];
+
+const PROPPED_WALL: &[Field] = &[
+    need("id", Text),
+    need("pieces", Tables(PROPPED_PIECE)),
+    need("unit_weight", Number),
+    need("supports", Tables(PROPPED_SUPPORT)),
+    need("foot", Text),
+    may("backfill", Table(PROPPED_BACKFILL)),
+    may("water_unit_weight", Number),
+    may("pressure", Table(RETAINING_PRESSURE)),
+    may("pressures", Tables(PROPPED_PRESSURE)),
+    may("seismic", Table(PROPPED_SEISMIC)),
+    may("footing", Table(PROPPED_FOOTING)),
+    may("soil", Text),
+    need("strength", Texts),
+    may("concrete", Table(PROPPED_WALL_CONCRETE)),
+];
+
 const RETAINING_CASE_FACTORS: &[Field] = &[
     may("concrete", Number),
     may("heel_soil", Number),
@@ -1183,6 +1295,8 @@ const RETAINING_CASE_FACTORS: &[Field] = &[
     may("inertia", Number),
     may("uplift", Number),
     may("passive", Number),
+    may("top_load", Number),
+    may("tie", Number),
 ];
 
 const RETAINING_CASE: &[Field] = &[
@@ -1191,7 +1305,8 @@ const RETAINING_CASE: &[Field] = &[
 ];
 
 pub(super) const RETAINING_WALLS: &[Field] = &[
-    need("walls", Tables(RETAINING_WALL)),
+    may("walls", Tables(RETAINING_WALL)),
+    may("propped_walls", Tables(PROPPED_WALL)),
     need("cases", Tables(RETAINING_CASE)),
     may("soils", Tables(FOUNDATION_SOIL)),
     may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),
@@ -2380,13 +2495,6 @@ const TANK_WALL_LOAD_LIQUID: &[Field] = &[
     need("unit_weight", Number),
 ];
 
-const TANK_SEGMENT: &[Field] = &[
-    need("top", Number),
-    need("bottom", Number),
-    need("at_top", Number),
-    need("at_bottom", Number),
-];
-
 const TANK_WALL_LOAD_TEMPERATURE: &[Field] = &[
     may("mean", Number),
     may("inner_minus_outer", Number),
@@ -2395,7 +2503,7 @@ const TANK_WALL_LOAD_TEMPERATURE: &[Field] = &[
 const TANK_WALL_LOAD: &[Field] = &[
     need("id", Text),
     may("liquid", Table(TANK_WALL_LOAD_LIQUID)),
-    may("pressures", Tables(TANK_SEGMENT)),
+    may("pressures", Tables(PROPPED_PRESSURE)),
     may("temperature", Table(TANK_WALL_LOAD_TEMPERATURE)),
 ];
 
@@ -2435,7 +2543,7 @@ const TANK_CELLS: &[Field] = &[
     need("along_y", Numbers),
     need("height", Number),
     need("unit_weight", Number),
-    may("outside", Tables(TANK_SEGMENT)),
+    may("outside", Tables(PROPPED_PRESSURE)),
     need("fillings", Tables(TANK_FILLING)),
 ];
 
@@ -3348,7 +3456,7 @@ const SHEET_WALL_CONDITIONS: &[Field] = &[
     may("water_behind", Number),
     may("water_front", Number),
     may("seepage", Flag),
-    may("pressures", Tables(TANK_SEGMENT)),
+    may("pressures", Tables(PROPPED_PRESSURE)),
 ];
 
 const SHEET_WALL_STATE: &[Field] = &[

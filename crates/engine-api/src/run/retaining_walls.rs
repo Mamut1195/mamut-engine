@@ -2,6 +2,9 @@
 //! ground. [`concrete`] compares the sections.
 mod breakdown;
 pub(super) mod concrete;
+mod counterforts;
+mod joints;
+mod propped;
 
 use super::concrete_members::Worst;
 use super::foundations::compare;
@@ -14,7 +17,7 @@ use crate::retaining_walls::{Case, Factors, Model, Options, Wall};
 use engine_core::math;
 use engine_geo::bearing::{self, Method};
 use engine_geo::footing::{self, Contact, Friction, Load, Plan, Pressure, SlidingInput};
-use engine_geo::retaining::combine;
+use engine_geo::retaining::{combine, Action, Cause};
 
 /// Horizontal forces under this part of the vertical one are what rounding leaves.
 const ROUNDING: f64 = 1e-9;
@@ -62,6 +65,12 @@ pub(crate) fn execute(
         if !wall.strength.is_empty() {
             let states = states(options, &model, &wall.strength).map_err(&place)?;
             unstable = stability(&mut record, options, wall, &model, &states).map_err(&place)?;
+            for case in joints::execute(&mut record, wall, &model, &states).map_err(&place)? {
+                if !unstable.contains(&case) {
+                    unstable.push(case);
+                }
+            }
+            counterforts::execute(&mut record, wall, &model, &states).map_err(&place)?;
         }
         if wall.breakdown {
             record["breakdown"] = breakdown::execute(options, wall, &model).map_err(&place)?;
@@ -80,8 +89,14 @@ pub(crate) fn execute(
         }
         found.push(record);
     }
+    let propped = propped::execute(options, cancel)?;
     step(cancel, progress, "retainingWalls", total - 1, total)?;
-    document["retaining_walls"] = json!(found);
+    if !options.walls.is_empty() {
+        document["retaining_walls"] = json!(found);
+    }
+    if !propped.is_empty() {
+        document["propped_walls"] = json!(propped);
+    }
     Ok(())
 }
 
@@ -235,6 +250,21 @@ fn stability<'a>(
         record["bearing"] = json!(capacities);
     }
     Ok(unstable)
+}
+
+/// Forces of a section of the stem in a case, per metre: compression, shear and moment, with the
+/// signs of [`engine_geo::retaining::StemAction`].
+fn in_stem(model: &Model, state: &State<'_>, height: f64) -> Result<[f64; 3], EngineError> {
+    let wall = &model.wall;
+    let depth = (wall.stem.height - height).max(0.0);
+    let mut sum = [0.0; 3];
+    for a in model.with_loading(|loading| wall.stem_actions(loading, depth))? {
+        let factor = state.factors.of(a.action);
+        for (sum, own) in sum.iter_mut().zip([a.axial, a.shear, a.moment]) {
+            *sum += factor * own;
+        }
+    }
+    Ok(sum)
 }
 
 /// Force of the ground in front against the sliding, if the wall moves toward it.

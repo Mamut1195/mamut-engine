@@ -176,10 +176,11 @@ another steel. The same in Rust is `engine_design::section` and `engine_design::
 and TOML it is the method `concreteSections`
 ([example](crates/engine-api/fixtures/input/valid/concrete-sections.json)).
 
-**Retaining walls.** The method `retainingWalls` checks cantilever walls with their soil, without a
-structure: stability, and bending and shear of the stem, the toe, the heel, and the key, in
-`results.retaining_walls`
-([example](crates/engine-api/fixtures/input/valid/retaining-walls.json)).
+**Retaining walls.** The method `retainingWalls` checks walls with their soil, without a structure:
+cantilever, gravity, counterfort, tied, and basement walls. It gives their stability and the forces
+of their sections, in `results.retaining_walls` and `results.propped_walls`
+([cantilever](crates/engine-api/fixtures/input/valid/retaining-walls.json),
+[others](crates/engine-api/fixtures/input/valid/gravity-walls.json)).
 
 **Steel connections.** The method `connections` checks pieces of steel connections and base plates,
 without a structure: groups of bolts and welds, prying, yield lines, block shear, gussets, splices,

@@ -404,7 +404,7 @@ class AreasTest(unittest.TestCase):
     """Un método sin estructura desde su módulo, sin escribir el documento."""
 
     VIEWS = {
-        "retainingWalls": ["retaining_walls"], "connections": ["connections"],
+        "retainingWalls": ["retaining_walls", "propped_walls"], "connections": ["connections"],
         "cableNetwork": ["cable_networks"], "powerLines": ["power_lines"],
         "tanks": ["tank_walls", "tank_cells", "tank_flotation", "tank_liquids", "elevated_tanks"],
         "compositeBeams": ["composite_beams"],

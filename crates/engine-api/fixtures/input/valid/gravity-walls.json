@@ -1,0 +1,1159 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "retainingWalls",
+      "options": {
+        "walls": [
+          {
+            "id": "gabions",
+            "toe": 0,
+            "heel": 0.2,
+            "base_thickness": 0.3,
+            "unit_weight": 24000,
+            "courses": [
+              {
+                "height": 1,
+                "width": 2.5,
+                "unit_weight": 16000
+              },
+              {
+                "height": 1,
+                "width": 2,
+                "setback": 0.1,
+                "unit_weight": 16000
+              },
+              {
+                "height": 1,
+                "width": 1.5,
+                "setback": 0.1,
+                "unit_weight": 16000
+              },
+              {
+                "height": 1,
+                "width": 1,
+                "setback": 0.1,
+                "unit_weight": 16000
+              }
+            ],
+            "backfill": {
+              "height": 4,
+              "surcharge": 5000,
+              "layers": [
+                {
+                  "thickness": 6,
+                  "unit_weight": 18000,
+                  "friction_angle": 0.58
+                }
+              ]
+            },
+            "plane_pressure": {
+              "method": "coulomb",
+              "wall_friction": 0.38
+            },
+            "joints": [
+              {
+                "height": 0,
+                "friction": 0.7,
+                "compression": 500000
+              },
+              {
+                "height": 1,
+                "friction": 0.7,
+                "compression": 500000
+              },
+              {
+                "height": 2,
+                "friction": 0.7,
+                "compression": 500000
+              },
+              {
+                "height": 3,
+                "friction": 0.7,
+                "compression": 500000
+              }
+            ],
+            "soil": "gravel",
+            "depth": 0.5,
+            "overburden": 9000,
+            "strength": [
+              "still",
+              "shaken"
+            ],
+            "seismic": {
+              "horizontal": 0.1,
+              "height_ratio": 0.5
+            }
+          },
+          {
+            "id": "mass",
+            "toe": 0.4,
+            "heel": 0.4,
+            "base_thickness": 0.6,
+            "unit_weight": 23000,
+            "stem": {
+              "height": 3.5,
+              "top": 0.5,
+              "front_batter": 0.3,
+              "back_batter": 0.9
+            },
+            "backfill": {
+              "height": 3.5,
+              "layers": [
+                {
+                  "thickness": 6,
+                  "unit_weight": 18000,
+                  "friction_angle": 0.58
+                }
+              ]
+            },
+            "plane_pressure": {
+              "method": "rankine"
+            },
+            "joints": [
+              {
+                "friction": 0.6,
+                "cohesion": 100000,
+                "compression": 5000000,
+                "tension": 200000
+              },
+              {
+                "height": 2,
+                "friction": 0.6,
+                "cohesion": 100000,
+                "compression": 5000000,
+                "tension": 200000
+              }
+            ],
+            "soil": "gravel",
+            "depth": 1,
+            "overburden": 18000,
+            "strength": [
+              "still",
+              "heavy"
+            ]
+          },
+          {
+            "id": "counterforts",
+            "toe": 1.2,
+            "heel": 3.6,
+            "base_thickness": 0.6,
+            "unit_weight": 24000,
+            "stem": {
+              "height": 7.4,
+              "top": 0.3
+            },
+            "counterforts": {
+              "spacing": 3,
+              "thickness": 0.4,
+              "poisson": 0.2,
+              "heights": [
+                0,
+                2.5,
+                5
+              ]
+            },
+            "backfill": {
+              "height": 7.4,
+              "surcharge": 10000,
+              "layers": [
+                {
+                  "thickness": 9,
+                  "unit_weight": 18000,
+                  "friction_angle": 0.58
+                }
+              ]
+            },
+            "plane_pressure": {
+              "method": "rankine"
+            },
+            "soil": "gravel",
+            "depth": 1,
+            "overburden": 18000,
+            "strength": [
+              "still",
+              "heavy"
+            ]
+          },
+          {
+            "id": "tied",
+            "toe": 0.8,
+            "heel": 1.2,
+            "base_thickness": 0.5,
+            "unit_weight": 24000,
+            "stem": {
+              "height": 5,
+              "top": 0.4
+            },
+            "ties": [
+              {
+                "height": 3.4,
+                "inclination": 0.26,
+                "force": 40000
+              }
+            ],
+            "top_load": {
+              "force": 30000,
+              "eccentricity": -0.05
+            },
+            "backfill": {
+              "height": 5,
+              "layers": [
+                {
+                  "thickness": 7,
+                  "unit_weight": 18000,
+                  "friction_angle": 0.58
+                }
+              ]
+            },
+            "plane_pressure": {
+              "method": "rankine"
+            },
+            "stem_pressure": {
+              "method": "intermediate",
+              "rest_share": 0.5
+            },
+            "soil": "gravel",
+            "depth": 1,
+            "overburden": 18000,
+            "strength": [
+              "still",
+              "heavy"
+            ],
+            "breakdown": true
+          }
+        ],
+        "propped_walls": [
+          {
+            "id": "basement",
+            "pieces": [
+              {
+                "height": 3,
+                "thickness": 0.3
+              },
+              {
+                "height": 3.4,
+                "thickness": 0.4
+              }
+            ],
+            "unit_weight": 24000,
+            "supports": [
+              {
+                "depth": 0.1,
+                "load": 40000,
+                "eccentricity": 0.05
+              },
+              {
+                "depth": 3.1,
+                "load": 45000
+              }
+            ],
+            "foot": "fixed",
+            "backfill": {
+              "depth": 0.3,
+              "surcharge": 10000,
+              "water_depth": 4,
+              "layers": [
+                {
+                  "thickness": 8,
+                  "unit_weight": 18000,
+                  "saturated_unit_weight": 20000,
+                  "friction_angle": 0.56
+                }
+              ]
+            },
+            "water_unit_weight": 9810,
+            "pressure": {
+              "method": "at_rest"
+            },
+            "seismic": {
+              "horizontal": 0.2,
+              "methods": [
+                "wood",
+                "ostadan",
+                "seed_whitman",
+                "candia_sitar",
+                "mononobe_okabe"
+              ],
+              "height_ratio": 0.6,
+              "spectral": 0.35,
+              "poisson": 0.33
+            },
+            "footing": {
+              "front": 1,
+              "back": 0.5,
+              "thickness": 0.5,
+              "slab": true,
+              "uplift": [
+                20601,
+                20601
+              ]
+            },
+            "soil": "gravel",
+            "strength": [
+              "heavy",
+              "shaken"
+            ],
+            "concrete": {
+              "strength": [
+                "heavy",
+                "shaken"
+              ],
+              "service": [
+                "service"
+              ],
+              "sections": [
+                {
+                  "depth": 1.5,
+                  "section": "basement"
+                },
+                {
+                  "depth": 3,
+                  "section": "basement",
+                  "shear_distance": 0.25
+                },
+                {
+                  "depth": 6.4,
+                  "section": "foot"
+                }
+              ]
+            }
+          },
+          {
+            "id": "anchored",
+            "pieces": [
+              {
+                "height": 10,
+                "thickness": 0.5
+              }
+            ],
+            "unit_weight": 24000,
+            "supports": [
+              {
+                "depth": 2.5,
+                "inclination": 0.26
+              },
+              {
+                "depth": 5,
+                "inclination": 0.26
+              },
+              {
+                "depth": 7.5,
+                "inclination": 0.26
+              }
+            ],
+            "foot": "pinned",
+            "pressures": [
+              {
+                "top": 0,
+                "bottom": 1.7,
+                "at_top": 0,
+                "at_bottom": 43600
+              },
+              {
+                "top": 1.7,
+                "bottom": 8.3,
+                "at_top": 43600,
+                "at_bottom": 43600
+              },
+              {
+                "top": 8.3,
+                "bottom": 10,
+                "at_top": 43600,
+                "at_bottom": 0
+              }
+            ],
+            "strength": [
+              "still"
+            ]
+          }
+        ],
+        "cases": [
+          {
+            "id": "still",
+            "factors": {
+              "concrete": 1,
+              "heel_soil": 1,
+              "toe_soil": 1,
+              "surcharge_weight": 0,
+              "earth": 1,
+              "surcharge": 1,
+              "water": 1,
+              "seismic": 0,
+              "inertia": 0,
+              "uplift": 1,
+              "passive": 0,
+              "top_load": 1,
+              "tie": 1
+            }
+          },
+          {
+            "id": "heavy",
+            "factors": {
+              "concrete": 1.2,
+              "heel_soil": 1.35,
+              "toe_soil": 0.9,
+              "surcharge_weight": 1.75,
+              "earth": 1.5,
+              "surcharge": 1.75,
+              "water": 1,
+              "seismic": 0,
+              "inertia": 0,
+              "uplift": 1,
+              "passive": 1,
+              "top_load": 1.6,
+              "tie": 1
+            }
+          },
+          {
+            "id": "shaken",
+            "factors": {
+              "concrete": 1,
+              "heel_soil": 1,
+              "toe_soil": 1,
+              "surcharge_weight": 0,
+              "earth": 1,
+              "surcharge": 0,
+              "water": 1,
+              "seismic": 1,
+              "inertia": 1,
+              "uplift": 1,
+              "passive": 1,
+              "top_load": 1,
+              "tie": 1
+            }
+          },
+          {
+            "id": "service",
+            "factors": {
+              "concrete": 1,
+              "heel_soil": 1,
+              "toe_soil": 1,
+              "surcharge_weight": 1,
+              "earth": 1,
+              "surcharge": 1,
+              "water": 1,
+              "seismic": 0,
+              "inertia": 0,
+              "uplift": 1,
+              "passive": 0,
+              "top_load": 1,
+              "tie": 1
+            }
+          }
+        ],
+        "soils": [
+          {
+            "id": "gravel",
+            "pressure": 400000,
+            "sliding": {
+              "friction": 0.6,
+              "adhesion": 0
+            }
+          }
+        ],
+        "resistance_factors": {
+          "overturning": 0.9,
+          "sliding": 0.9,
+          "uplift": 0.9,
+          "bearing": 0.5
+        },
+        "concrete_design": {
+          "concretes": [
+            {
+              "id": "c",
+              "curve": {
+                "kind": "block",
+                "stress": 20400000,
+                "depth_ratio": 0.85
+              },
+              "service_modulus": 25000000000
+            }
+          ],
+          "steels": [
+            {
+              "id": "s",
+              "curve": {
+                "kind": "elastic_plastic",
+                "modulus": 200000000000,
+                "yield_stress": 420000000
+              },
+              "service_modulus": 200000000000
+            }
+          ],
+          "sections": [
+            {
+              "id": "basement",
+              "concrete": "c",
+              "shape": {
+                "kind": "rectangle",
+                "width": 0.3,
+                "height": 1
+              },
+              "bars": [
+                {
+                  "steel": "s",
+                  "options": [
+                    {
+                      "area": 0.000113,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.1
+                          ],
+                          [
+                            -0.2,
+                            0.1
+                          ],
+                          [
+                            0,
+                            0.1
+                          ],
+                          [
+                            0.2,
+                            0.1
+                          ],
+                          [
+                            0.4,
+                            0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000201,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.1
+                          ],
+                          [
+                            -0.2,
+                            0.1
+                          ],
+                          [
+                            0,
+                            0.1
+                          ],
+                          [
+                            0.2,
+                            0.1
+                          ],
+                          [
+                            0.4,
+                            0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000314,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.1
+                          ],
+                          [
+                            -0.2,
+                            0.1
+                          ],
+                          [
+                            0,
+                            0.1
+                          ],
+                          [
+                            0.2,
+                            0.1
+                          ],
+                          [
+                            0.4,
+                            0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000491,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.1
+                          ],
+                          [
+                            -0.2,
+                            0.1
+                          ],
+                          [
+                            0,
+                            0.1
+                          ],
+                          [
+                            0.2,
+                            0.1
+                          ],
+                          [
+                            0.4,
+                            0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000804,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.1
+                          ],
+                          [
+                            -0.2,
+                            0.1
+                          ],
+                          [
+                            0,
+                            0.1
+                          ],
+                          [
+                            0.2,
+                            0.1
+                          ],
+                          [
+                            0.4,
+                            0.1
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "steel": "s",
+                  "options": [
+                    {
+                      "area": 0.000113,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.1
+                          ],
+                          [
+                            -0.2,
+                            -0.1
+                          ],
+                          [
+                            0,
+                            -0.1
+                          ],
+                          [
+                            0.2,
+                            -0.1
+                          ],
+                          [
+                            0.4,
+                            -0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000201,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.1
+                          ],
+                          [
+                            -0.2,
+                            -0.1
+                          ],
+                          [
+                            0,
+                            -0.1
+                          ],
+                          [
+                            0.2,
+                            -0.1
+                          ],
+                          [
+                            0.4,
+                            -0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000314,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.1
+                          ],
+                          [
+                            -0.2,
+                            -0.1
+                          ],
+                          [
+                            0,
+                            -0.1
+                          ],
+                          [
+                            0.2,
+                            -0.1
+                          ],
+                          [
+                            0.4,
+                            -0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000491,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.1
+                          ],
+                          [
+                            -0.2,
+                            -0.1
+                          ],
+                          [
+                            0,
+                            -0.1
+                          ],
+                          [
+                            0.2,
+                            -0.1
+                          ],
+                          [
+                            0.4,
+                            -0.1
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000804,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.1
+                          ],
+                          [
+                            -0.2,
+                            -0.1
+                          ],
+                          [
+                            0,
+                            -0.1
+                          ],
+                          [
+                            0.2,
+                            -0.1
+                          ],
+                          [
+                            0.4,
+                            -0.1
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "strength": {
+                "crushing": 0.003,
+                "uniform": 0.002,
+                "factors": [
+                  [
+                    0.002,
+                    0.65
+                  ],
+                  [
+                    0.005,
+                    0.9
+                  ]
+                ]
+              },
+              "service": {
+                "cracks": {
+                  "spacing": 0.25,
+                  "stiffening": 0.0003
+                },
+                "widest_crack": 0.0004
+              },
+              "shear": {
+                "plain": {
+                  "z": 180000
+                }
+              }
+            },
+            {
+              "id": "foot",
+              "concrete": "c",
+              "shape": {
+                "kind": "rectangle",
+                "width": 0.4,
+                "height": 1
+              },
+              "bars": [
+                {
+                  "steel": "s",
+                  "options": [
+                    {
+                      "area": 0.000113,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.14
+                          ],
+                          [
+                            -0.2,
+                            0.14
+                          ],
+                          [
+                            0,
+                            0.14
+                          ],
+                          [
+                            0.2,
+                            0.14
+                          ],
+                          [
+                            0.4,
+                            0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000201,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.14
+                          ],
+                          [
+                            -0.2,
+                            0.14
+                          ],
+                          [
+                            0,
+                            0.14
+                          ],
+                          [
+                            0.2,
+                            0.14
+                          ],
+                          [
+                            0.4,
+                            0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000314,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.14
+                          ],
+                          [
+                            -0.2,
+                            0.14
+                          ],
+                          [
+                            0,
+                            0.14
+                          ],
+                          [
+                            0.2,
+                            0.14
+                          ],
+                          [
+                            0.4,
+                            0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000491,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.14
+                          ],
+                          [
+                            -0.2,
+                            0.14
+                          ],
+                          [
+                            0,
+                            0.14
+                          ],
+                          [
+                            0.2,
+                            0.14
+                          ],
+                          [
+                            0.4,
+                            0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000804,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            0.14
+                          ],
+                          [
+                            -0.2,
+                            0.14
+                          ],
+                          [
+                            0,
+                            0.14
+                          ],
+                          [
+                            0.2,
+                            0.14
+                          ],
+                          [
+                            0.4,
+                            0.14
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "steel": "s",
+                  "options": [
+                    {
+                      "area": 0.000113,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.14
+                          ],
+                          [
+                            -0.2,
+                            -0.14
+                          ],
+                          [
+                            0,
+                            -0.14
+                          ],
+                          [
+                            0.2,
+                            -0.14
+                          ],
+                          [
+                            0.4,
+                            -0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000201,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.14
+                          ],
+                          [
+                            -0.2,
+                            -0.14
+                          ],
+                          [
+                            0,
+                            -0.14
+                          ],
+                          [
+                            0.2,
+                            -0.14
+                          ],
+                          [
+                            0.4,
+                            -0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000314,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.14
+                          ],
+                          [
+                            -0.2,
+                            -0.14
+                          ],
+                          [
+                            0,
+                            -0.14
+                          ],
+                          [
+                            0.2,
+                            -0.14
+                          ],
+                          [
+                            0.4,
+                            -0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000491,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.14
+                          ],
+                          [
+                            -0.2,
+                            -0.14
+                          ],
+                          [
+                            0,
+                            -0.14
+                          ],
+                          [
+                            0.2,
+                            -0.14
+                          ],
+                          [
+                            0.4,
+                            -0.14
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.000804,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.4,
+                            -0.14
+                          ],
+                          [
+                            -0.2,
+                            -0.14
+                          ],
+                          [
+                            0,
+                            -0.14
+                          ],
+                          [
+                            0.2,
+                            -0.14
+                          ],
+                          [
+                            0.4,
+                            -0.14
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "strength": {
+                "crushing": 0.003,
+                "uniform": 0.002,
+                "factors": [
+                  [
+                    0.002,
+                    0.65
+                  ],
+                  [
+                    0.005,
+                    0.9
+                  ]
+                ]
+              },
+              "service": {
+                "cracks": {
+                  "spacing": 0.25,
+                  "stiffening": 0.0003
+                },
+                "widest_crack": 0.0004
+              },
+              "shear": {
+                "plain": {
+                  "z": 180000
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

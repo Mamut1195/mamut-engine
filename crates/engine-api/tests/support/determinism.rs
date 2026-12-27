@@ -193,6 +193,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/retaining-walls.json"),
     ),
     (
+        "gravity-walls",
+        include_str!("../../fixtures/input/valid/gravity-walls.json"),
+    ),
+    (
         "connections",
         include_str!("../../fixtures/input/valid/connections.json"),
     ),

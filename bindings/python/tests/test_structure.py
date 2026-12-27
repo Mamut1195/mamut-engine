@@ -1425,6 +1425,36 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(stem.bending[0].axial * 1e3, bare.bending[0].axial, places=4)
         self.assertAlmostEqual(stem.steel_stress.value * 1e6, bare.steel_stress.value, places=2)
 
+    def test_gravity_and_propped_walls(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "gravity-walls.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found, si = s.run(document["analyses"][0]), engine.run(document)
+        self.assertEqual([w.wall for w in found.retaining_walls],
+                         ["gabions", "mass", "counterforts", "tied"])
+        joint, plain = (r.retaining_walls[0].joints[0] for r in (found, si))
+        assert joint.compression and plain.compression and joint.shear and plain.shear
+        self.assertEqual(joint.thickness, 2500)
+        self.assertAlmostEqual(joint.compression.stress * 1e6, plain.compression.stress, places=4)
+        self.assertAlmostEqual(joint.shear.demand * 1e3, plain.shear.demand, places=4)
+        held, bare = (r.retaining_walls[2].counterforts for r in (found, si))
+        assert held and bare and held.heel_pull and bare.heel_pull
+        self.assertEqual([m.face for m in held.stem], ["back", "front", "back", "front"])
+        self.assertAlmostEqual(held.stem[0].at / 1e3, bare.stem[0].at)
+        self.assertAlmostEqual(held.sections[0].moment / 1e3, bare.sections[0].moment, places=3)
+        self.assertAlmostEqual(held.heel_pull.pull * 1e3, bare.heel_pull.pull, places=4)
+        wall, same = found.propped_walls[0], si.propped_walls[0]
+        self.assertEqual([c.seismic_method for c in wall.cases], [
+            None, "wood", "ostadan", "seed_whitman", "candia_sitar", "mononobe_okabe"])
+        case, plain_case = wall.cases[1], same.cases[1]
+        self.assertAlmostEqual(case.supports[1].reaction * 1e3, plain_case.supports[1].reaction,
+                               places=4)
+        self.assertAlmostEqual(case.spans[1].back.depth / 1e3, plain_case.spans[1].back.depth)
+        assert wall.pressure and same.pressure and case.footing
+        self.assertAlmostEqual(wall.pressure.pressure * 1e6, same.pressure.pressure, places=4)
+        self.assertEqual([p.depth for p in wall.concrete], [1500, 3000, 6400])
+
     def test_connections(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "connections.json").read_text())

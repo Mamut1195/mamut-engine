@@ -69,6 +69,8 @@ fn complete_example_of_the_usace() {
         },
         key: None,
         unit_weight: 150.0 * PCF,
+        courses: vec![],
+        counterforts: None,
     };
     let loading = Loading {
         fill: Fill {
@@ -81,6 +83,8 @@ fn complete_example_of_the_usace() {
         stem: &push,
         uplift: None,
         inertia: 0.0,
+        ties: &[],
+        top: None,
     };
     let near = |actual: f64, expected: f64, tolerance: f64| {
         assert!(
@@ -203,6 +207,8 @@ fn sloping_example_of_the_fhwa() {
         },
         key: None,
         unit_weight: 150.0 * PCF,
+        courses: vec![],
+        counterforts: None,
     };
     let loading = Loading {
         fill: Fill {
@@ -215,6 +221,8 @@ fn sloping_example_of_the_fhwa() {
         stem: &push,
         uplift: None,
         inertia: 0.0,
+        ties: &[],
+        top: None,
     };
     let near = |actual: f64, expected: f64, tolerance: f64| {
         assert!(
@@ -296,6 +304,8 @@ impl Case {
                 depth: 0.7,
             }),
             unit_weight: 24.5e3,
+            courses: vec![],
+            counterforts: None,
         };
         let ground = Ground {
             layers: vec![layer(1.4, 17e3, 19e3), layer(9.0, 18.5e3, 20.5e3)],
@@ -378,6 +388,8 @@ impl Case {
             stem: &stem,
             uplift: Some([4e3, 11e3]),
             inertia: 0.12,
+            ties: &[],
+            top: None,
         };
         test(&self.wall, &loading)
     }
@@ -681,6 +693,8 @@ fn the_wall_is_in_equilibrium() {
         stem: &push,
         uplift: Some([4e3, 11e3]),
         inertia: 0.0,
+        ties: &[],
+        top: None,
     };
     let actions = wall.base_actions(&loading).unwrap();
     let total = combine(&actions, factor).unwrap();
@@ -812,7 +826,7 @@ fn factors_and_loads_for_the_footing() {
 fn errors() {
     let good = Case::new();
     let geometry = |change: &dyn Fn(&mut Wall), code: &str, text: &str| {
-        let mut wall = good.wall;
+        let mut wall = good.wall.clone();
         change(&mut wall);
         fails(wall.plan(), code, text);
     };
@@ -839,7 +853,7 @@ fn errors() {
         "ENG-E-0010",
         "beyond the heel",
     );
-    let mut edge = good.wall;
+    let mut edge = good.wall.clone();
     edge.key.as_mut().unwrap().from_toe = 3.22;
     assert!(edge.plan().is_ok());
 
@@ -1065,4 +1079,232 @@ fn a_line_with_its_resultant() {
     }
     let high = Distribution::with_resultant(3.0, 30e3, 2.1);
     fails(high, "ENG-E-0010", "two thirds");
+}
+
+/// Wall of three courses with soil and surcharge on its steps, a load on its top and a tie, by
+/// hand; per metre, in kN.
+#[test]
+fn courses_with_their_steps_a_load_and_a_tie() {
+    let course = |height, width, setback, unit_weight| Course {
+        height,
+        width,
+        setback,
+        unit_weight,
+    };
+    let ground = Ground {
+        layers: vec![Layer {
+            thickness: 4.0,
+            unit_weight: 18.0,
+            saturated_unit_weight: 20.0,
+            lateral: Lateral::cohesionless(0.3),
+        }],
+        water: None,
+        surcharge: 10.0,
+    };
+    let soil = ground.pressure(Crack::Dry).unwrap().soil;
+    let push = [Push {
+        cause: Cause::Earth,
+        thrust: &soil,
+        inclination: 0.0,
+    }];
+    let ties = [Tie {
+        height: 2.5,
+        inclination: rad(30.0),
+        force: 40.0,
+    }];
+    let wall = Wall {
+        toe: 0.3,
+        heel: 0.2,
+        base_thickness: 1.0,
+        stem: Stem {
+            height: 3.0,
+            top: 1.0,
+            front_batter: 0.0,
+            back_batter: 0.0,
+        },
+        key: None,
+        unit_weight: 17.0,
+        courses: vec![
+            course(1.0, 2.0, 0.0, 17.0),
+            course(1.0, 1.5, 0.1, 17.0),
+            course(1.0, 1.0, 0.2, 16.0),
+        ],
+        counterforts: None,
+    };
+    let loading = Loading {
+        fill: Fill {
+            ground: &ground,
+            height: 3.0,
+            slope: 0.0,
+        },
+        cover: None,
+        plane: &push,
+        stem: &push,
+        uplift: None,
+        inertia: 0.1,
+        ties: &ties,
+        top: Some(TopLoad {
+            force: 25.0,
+            eccentricity: 0.2,
+        }),
+    };
+    let actions = wall.base_actions(&loading).unwrap();
+    // Backs at 2.3, 1.9 and 1.6 m, and the plane at 2.5 m.
+    let concrete = base(&actions, Action::Concrete);
+    close(concrete.vertical, 17.0 * (2.5 + 2.0 + 1.5) + 16.0, 1e-12);
+    let moment = 42.5 * 1.25 + 34.0 * 1.3 + 25.5 * 1.15 + 16.0 * 1.1;
+    close(concrete.restoring, moment, 1e-12);
+    let fill = base(&actions, Action::HeelSoil);
+    let steps = [[0.2, 3.0, 2.4], [0.4, 2.0, 2.1], [0.3, 1.0, 1.75]];
+    let weight = steps.iter().map(|s| 18.0 * s[0] * s[1]).sum();
+    close(fill.vertical, weight, 1e-12);
+    let moment = steps.iter().map(|s| 18.0 * s[0] * s[1] * s[2]).sum();
+    close(fill.restoring, moment, 1e-12);
+    close(base(&actions, Action::SurchargeWeight).vertical, 9.0, 1e-12);
+    let top = base(&actions, Action::TopLoad);
+    close(top.restoring, 25.0 * (1.1 - 0.2), 1e-12);
+    let tie = base(&actions, Action::Tie);
+    let along = 40.0 * math::cos(rad(30.0));
+    close(tie.vertical, 20.0, 1e-12);
+    close(tie.restoring, 20.0 * 0.6, 1e-12);
+    close(tie.horizontal, -along, 1e-12);
+    close(tie.overturning, -along * 3.5, 1e-12);
+
+    // Joint at the foot of the second course: 1.5 m thick, its middle at 1.15 m.
+    let cut = wall.stem_actions(&loading, 2.0).unwrap();
+    let find = |action| cut.iter().find(|a| a.action == action).unwrap();
+    close(find(Action::Concrete).axial, 41.5, 1e-12);
+    close(find(Action::Concrete).moment, 16.0 * 0.05, 1e-12);
+    close(find(Action::HeelSoil).axial, 18.0 * 0.3, 1e-12);
+    close(find(Action::HeelSoil).moment, -18.0 * 0.3 * 0.6, 1e-12);
+    close(find(Action::SurchargeWeight).axial, 3.0, 1e-12);
+    close(find(Action::SoilInertia).moment, 0.1 * 5.4 * 1.5, 1e-12);
+    let earth = find(Action::Push(Cause::Earth)).moment;
+    close(earth, 0.3 * 18.0 * 8.0 / 6.0, 1e-12);
+    close(find(Action::TopLoad).moment, 25.0 * 0.25, 1e-12);
+    close(find(Action::Tie).moment, 20.0 * 0.55 - along * 1.5, 1e-12);
+    close(find(Action::Tie).shear, -along, 1e-12);
+    let over = wall.stem_actions(&loading, 0.4).unwrap();
+    assert!(over.iter().all(|a| a.action != Action::Tie));
+
+    let mut other = wall.clone();
+    other.courses[2].setback = 0.6;
+    fails(other.plan(), "ENG-E-0010", "lie whole");
+    other = wall.clone();
+    other.stem.height = 3.1;
+    fails(other.plan(), "ENG-E-0010", "their height");
+}
+
+/// Counterforts of 0.4 m each 4 m on a straight wall: they weigh 25 and take soil of 18 kN/m³.
+#[test]
+fn counterforts_take_the_place_of_soil() {
+    let ground = Ground {
+        layers: vec![Layer {
+            thickness: 8.0,
+            unit_weight: 18.0,
+            saturated_unit_weight: 20.0,
+            lateral: Lateral::cohesionless(0.3),
+        }],
+        water: None,
+        surcharge: 0.0,
+    };
+    let mut wall = Wall {
+        toe: 1.0,
+        heel: 3.0,
+        base_thickness: 0.5,
+        stem: Stem {
+            height: 6.0,
+            top: 0.3,
+            front_batter: 0.0,
+            back_batter: 0.0,
+        },
+        key: None,
+        unit_weight: 25.0,
+        courses: vec![],
+        counterforts: None,
+    };
+    let loading = Loading {
+        fill: Fill {
+            ground: &ground,
+            height: 6.0,
+            slope: 0.0,
+        },
+        cover: None,
+        plane: &[],
+        stem: &[],
+        uplift: None,
+        inertia: 0.0,
+        ties: &[],
+        top: None,
+    };
+    let before = wall.base_actions(&loading).unwrap();
+    wall.counterforts = Some(Counterforts {
+        spacing: 4.0,
+        thickness: 0.4,
+        length: 3.0,
+        top: 0.0,
+    });
+    let after = wall.base_actions(&loading).unwrap();
+    for (action, weight) in [(Action::Concrete, 25.0), (Action::HeelSoil, -18.0)] {
+        let (a, b) = (base(&after, action), base(&before, action));
+        close(a.vertical - b.vertical, 0.1 * 9.0 * weight, 1e-12);
+        close(a.restoring - b.restoring, 0.1 * 9.0 * weight * 2.3, 1e-12);
+    }
+    close(wall.counterfort_depth(2.0), 0.3 + 2.0, 1e-12);
+}
+
+/// A panel far taller than wide is a strip held at both ends, and one far wider than tall a
+/// cantilever. Between them, against finite elements of Kirchhoff written apart, whose mesh of
+/// 160 × 160 is within 0.3 % of that of 80 × 80.
+#[test]
+fn panels_between_counterforts() {
+    let even = |q: f64| {
+        move |d: f64| {
+            Ok(Cut {
+                force: q * d,
+                moment: q * d * d / 2.0,
+            })
+        }
+    };
+    let panel = |width, height, poisson| panel::Panel {
+        width,
+        height,
+        poisson,
+    };
+    let m = panel(2.0, 16.0, 0.0).moments(even(1e3)).unwrap();
+    close(m.counterfort.moment, -1e3 * 4.0 / 12.0, 1e-2);
+    close(m.middle.moment, 1e3 * 4.0 / 24.0, 1e-2);
+    let wide = panel(40.0, 3.0, 0.2);
+    close(wide.moments(even(1e3)).unwrap().foot.moment, -4.5e3, 3e-3);
+    let edge = wide.moments(|d| {
+        Ok(Cut {
+            force: 1e3,
+            moment: 1e3 * d,
+        })
+    });
+    close(edge.unwrap().foot.moment, -3e3, 1e-2);
+
+    let growing = |d: f64| {
+        Ok(Cut {
+            force: 1e3 * d * d / 2.0,
+            moment: 1e3 * d * d * d / 6.0,
+        })
+    };
+    let table = [
+        (4.0, 3.0, [-1.0700, 0.4760, -1.4019, 0.3854]),
+        (2.0, 4.0, [-0.7972, 0.3783, -0.7316, 0.2066]),
+        (4.0, 1.5, [-0.2997, 0.0907, -0.3896, 0.0436]),
+    ];
+    for (width, height, expected) in table {
+        let m = panel(width, height, 0.2).moments(growing).unwrap();
+        let found = [m.counterfort, m.middle, m.foot, m.height];
+        for (found, expected) in found.iter().zip(expected) {
+            close(found.moment, 1e3 * expected, 1e-2);
+        }
+    }
+    fails(
+        panel(3.0, 3.0, 0.5).moments(even(1e3)),
+        "ENG-E-0010",
+        "Poisson",
+    );
 }

@@ -71,6 +71,7 @@ from .types import (
     InputPile_soil,
     InputPiles_concrete_design,
     InputPower_line,
+    InputPropped_wall,
     InputRetaining_case,
     InputRetaining_design,
     InputRetaining_wall,
@@ -122,18 +123,25 @@ MODULES = {
 
 
 def retaining_walls(
-        *, walls: list[InputRetaining_wall],
-        cases: list[InputRetaining_case],
+        *, cases: list[InputRetaining_case],
+        walls: list[InputRetaining_wall] | None = None,
+        propped_walls: list[InputPropped_wall] | None = None,
         soils: list[InputFoundation_soil] | None = None,
         resistance_factors: InputFoundation_resistance_factors | None = None,
         concrete_design: InputRetaining_design | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
-    """Experimental. Cantilever retaining walls with their soil: stability, and bending and shear
-    of the stem, the toe, the heel, and the key. resistance_factors multiplies what the ground
-    resists; each is 1 unless given. The input gives every factor: the engine knows no code.
+    """Experimental. Retaining walls with their soil: walls that stand by their weight, as
+    cantilever, gravity, counterfort, and tied ones, and propped_walls, that floors, struts,
+    or anchors hold, as those of a basement. It gives their stability, their pressure on the
+    ground, and the forces of their sections. It needs walls, propped_walls, or both.
+    resistance_factors multiplies what the ground resists; each is 1 unless given. The input
+    gives every factor: the engine knows no code.
 
-    walls: Cantilever retaining wall per metre, SI.
+    walls: Cantilever, gravity, counterfort, or tied retaining wall per metre, SI.
+
+    propped_walls: Vertical wall held at several depths, per metre, SI: a beam on supports
+    that do not move, whose foot is fixed or pinned.
 
     soils: What the ground resists, SI.
 
@@ -141,8 +149,9 @@ def retaining_walls(
     quantity a number is.
     """
     return run_alone("retainingWalls",
-        {"walls": walls, "cases": cases, "soils": soils, "resistance_factors":
-         resistance_factors, "concrete_design": concrete_design}, units, cancel)
+        {"walls": walls, "propped_walls": propped_walls, "cases": cases, "soils": soils,
+         "resistance_factors": resistance_factors, "concrete_design": concrete_design},
+         units, cancel)
 
 
 def connections(

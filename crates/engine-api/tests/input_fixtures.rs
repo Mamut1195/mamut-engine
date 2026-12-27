@@ -30,7 +30,12 @@ fn valid_fixtures_validate_and_run() {
         let input = fs::read_to_string(&path).unwrap();
         let diagnostics = validate(&input).unwrap_or_else(|e| panic!("{path:?}: {e}"));
         // The methods with a geometric stiffness warn of diaphragms here too.
-        let known = |code: &str| code == "API-W-DIAPHRAGM-RECOVERY";
+        // Counterforts, ties and floors always leave something for another calculation.
+        let known =
+            |code: &str| ["API-W-DIAPHRAGM-RECOVERY", "API-W-UNCHECKED-WALL"].contains(&code);
+        let walls = diagnostics.iter().map(|d| d.code);
+        let walls: Vec<_> = walls.filter(|c| *c == "API-W-UNCHECKED-WALL").collect();
+        assert_eq!(walls.is_empty(), !path.ends_with("gravity-walls.json"));
         assert!(
             diagnostics.iter().all(|d| known(d.code)),
             "{path:?}: {diagnostics:?}"
@@ -40,7 +45,7 @@ fn valid_fixtures_validate_and_run() {
         let input: Value = serde_json::from_str(&input).unwrap();
         let combinations = input["combinations"].as_array().unwrap().len();
         let combined = combinations > 0;
-        let mut expected = Vec::new();
+        let mut expected = walls;
         // #84: a model with diaphragms has its own warning first.
         if input["model"].get("diaphragms").is_some() {
             expected.push("API-W-DIAPHRAGM-RECOVERY");

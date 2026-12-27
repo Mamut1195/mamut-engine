@@ -15,6 +15,7 @@
 //! - [`Ground::pressure`] turns layers, water and a uniform surcharge into three
 //!   [`Distribution`]s, exact and linear by pieces: soil, surcharge and water.
 //! - [`LineLoad`] and [`StripLoad`] are elastic pressures, with closed forms for their resultant.
+//! - [`basement`] has what an earthquake adds on a wall that its building holds.
 //! - All of them are a [`Thrust`]: the force above any depth and its moment there.
 //!
 //! No method here says where a seismic increment acts: give it as a [`PointForce`] at the depth
@@ -44,6 +45,7 @@
 //! ```
 use engine_core::{EResult, EngineError, Real};
 
+pub mod basement;
 mod coefficients;
 mod distribution;
 mod ground;

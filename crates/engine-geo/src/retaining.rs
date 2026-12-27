@@ -1,5 +1,9 @@
-//! Cantilever retaining wall, per metre: actions on its base, and forces in the stem, the toe
-//! and the heel. Each action stays apart, unfactored.
+//! Retaining wall that stands by its weight, per metre: actions on its base, and forces in the
+//! stem, the toe and the heel. Each action stays apart, unfactored.
+//!
+//! The stem is a trapezoid of concrete, or [`Course`]s of masonry, blocks or gabions. It can have
+//! [`Counterforts`] and [`Tie`]s, and carry a [`TopLoad`]. [`joint`] checks a section that has no
+//! bars, and [`panel`](mod@panel) gives the moments of a slab between counterforts.
 //!
 //! # Axes and signs
 //!
@@ -42,11 +46,13 @@
 //! let push = [Push { cause: Cause::Earth, thrust: &soil, inclination: 0.0 }];
 //! let wall = Wall {
 //!     toe: 0.7, heel: 1.9, base_thickness: 0.5, key: None, unit_weight: 24e3,
+//!     courses: vec![], counterforts: None,
 //!     stem: Stem { height: 4.0, top: 0.4, front_batter: 0.0, back_batter: 0.0 },
 //! };
 //! let loading = Loading {
 //!     fill: Fill { ground: &ground, height: 4.0, slope: 0.0 },
 //!     cover: None, plane: &push, stem: &push, uplift: None, inertia: 0.0,
+//!     ties: &[], top: None,
 //! };
 //! let total = combine(&wall.base_actions(&loading)?, |_| 1.0)?;
 //! assert!((total.load.n - (18e3 * 1.9 * 4.0 + 24e3 * (0.4 * 4.0 + 3.0 * 0.5))).abs() < 1e-6);
@@ -66,12 +72,18 @@ use engine_core::math;
 use engine_core::{EResult, Real};
 use std::f64::consts::FRAC_PI_2;
 
+mod courses;
+mod joint;
+pub mod panel;
+pub mod propped;
 mod shape;
 
+pub use courses::Course;
+pub use joint::{joint, Joint};
 use shape::{clip, weigh, Area, Body};
 
-/// Section of a cantilever wall.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Section of a wall.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Wall {
     /// Length of the toe from its tip to the front face of the stem, m, not negative.
     pub toe: Real,
@@ -85,6 +97,47 @@ pub struct Wall {
     pub key: Option<Key>,
     /// Unit weight of the concrete, N/m³.
     pub unit_weight: Real,
+    /// What makes the stem, from the base up, if it is not a trapezoid: then `stem` has their
+    /// height and no batter, and its `top` is not used.
+    pub courses: Vec<Course>,
+    /// Slabs across the back of the stem, if any.
+    pub counterforts: Option<Counterforts>,
+}
+
+/// Slabs that join the stem to the heel, buried in the fill, one every `spacing` of wall. Here
+/// they count with their weight, and with that of the soil whose place they take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Counterforts {
+    /// From centre to centre, m.
+    pub spacing: Real,
+    /// Of each one, m, less than the spacing.
+    pub thickness: Real,
+    /// On the heel, from the back of the stem, m, up to its tip.
+    pub length: Real,
+    /// At the top of the stem, where they end, from its back, m, not negative.
+    pub top: Real,
+}
+
+/// Anchor that holds the stem from the ground behind, with a force that the caller gives, such
+/// as that of its lock-off. Its head bears on the front face.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tie {
+    /// Of its head above the base, m, up to the height of the stem.
+    pub height: Real,
+    /// Of the anchor below the horizontal, rad, in `(−π/2, π/2)`: positive, it presses the wall
+    /// down.
+    pub inclination: Real,
+    /// Along the anchor, per metre of wall, N/m, not negative.
+    pub force: Real,
+}
+
+/// Vertical load on the top of the stem.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TopLoad {
+    /// N/m, positive downward.
+    pub force: Real,
+    /// From the middle of the top toward the toe, m, up to half its thickness.
+    pub eccentricity: Real,
 }
 
 /// Stem, wider at its foot by the two batters.
@@ -177,6 +230,10 @@ pub struct Loading<'a> {
     /// Horizontal seismic coefficient of the concrete and of the soil above the heel, toward the
     /// toe; 0 without an earthquake. For a vertical one, factor the weights.
     pub inertia: Real,
+    /// Anchors of the stem.
+    pub ties: &'a [Tie],
+    /// Load on the top of the stem, if any. It has no inertia.
+    pub top: Option<TopLoad>,
 }
 
 /// Passive pressure of the ground in front of the base and of the key, on the vertical plane
@@ -262,6 +319,10 @@ pub enum Action {
     /// Horizontal inertia of the soil above the heel. That of the toe and of the surcharge is
     /// not counted.
     SoilInertia,
+    /// The [`TopLoad`].
+    TopLoad,
+    /// A [`Tie`]; two of them are two entries, in the order given.
+    Tie,
 }
 
 /// One action on the base, with its moments about the tip of the toe at the underside.
@@ -372,6 +433,9 @@ impl Wall {
 
     /// `x` of the back face of the stem at its foot, m.
     fn back(&self) -> Real {
+        if let Some(course) = self.courses.first() {
+            return self.toe + course.width;
+        }
         self.toe + self.stem.front_batter + self.stem.top + self.stem.back_batter
     }
 
@@ -408,7 +472,8 @@ impl Wall {
     }
 
     /// Each action on the base: concrete, soil above the heel, and then those present among soil
-    /// above the toe, surcharge, uplift, pushes on the virtual plane, and inertias.
+    /// above the toe, surcharge, uplift, pushes on the virtual plane, inertias, load on the top,
+    /// and ties.
     ///
     /// # Errors
     /// Those of [`Self::plane_height`], of the ground and of each [`Thrust`], and `ENG-E-0010`
@@ -458,6 +523,25 @@ impl Wall {
                 });
             }
         }
+        if let Some((force, x)) = self.top_load(loading)? {
+            actions.push(BaseAction {
+                action: Action::TopLoad,
+                vertical: force,
+                restoring: force * x,
+                horizontal: 0.0,
+                overturning: 0.0,
+            });
+        }
+        for tie in loading.ties {
+            let (down, along, x) = self.tie(tie)?;
+            actions.push(BaseAction {
+                action: Action::Tie,
+                vertical: down,
+                restoring: down * x,
+                horizontal: -along,
+                overturning: -along * (self.base_thickness + tie.height),
+            });
+        }
         for a in &actions {
             for v in [a.vertical, a.restoring, a.horizontal, a.overturning] {
                 finite(v, "action on the base")?;
@@ -467,7 +551,11 @@ impl Wall {
     }
 
     /// Each action in the section of the stem at a depth below its top, m, up to its height:
-    /// concrete, then the pushes on the stem in order, then the inertia of the concrete.
+    /// concrete, then the pushes on the stem in order, the inertia of the concrete, the load on
+    /// the top, and the ties above the section.
+    ///
+    /// In a stem of courses the pushes act on the vertical plane through the back of the section,
+    /// and the soil and the surcharge on the steps above it come after the concrete.
     ///
     /// # Errors
     /// Those of [`Self::base_actions`] that concern the stem, and `ENG-E-0010` for a depth
@@ -483,15 +571,33 @@ impl Wall {
         }
         let height = stem.height - depth;
         let cut_y = self.base_thickness + height;
-        let (front, back) = (self.front_at(height), self.back_at(height));
+        let [front, back] = self.section_at(height);
         let middle = (front + back) / 2.0;
-        let above = self.stem_body().weight(Some([-cut_y, 0.0, 1.0]));
-        let mut actions = vec![StemAction {
-            action: Action::Concrete,
-            axial: above.size,
+        let above = weigh(&self.stem_bodies(), Some([-cut_y, 0.0, 1.0]));
+        let weight = |action, w: &Area| StemAction {
+            action,
+            axial: w.size,
             shear: 0.0,
-            moment: middle * above.size - above.x,
-        }];
+            moment: middle * w.size - w.x,
+        };
+        let mut actions = vec![weight(Action::Concrete, &above)];
+        let mut soil = Area::default();
+        if !self.courses.is_empty() {
+            soil = weigh(&self.fill_bodies(&loading.fill)?, Some([back, -1.0, 0.0]));
+            if soil.size > 0.0 {
+                actions.push(weight(Action::HeelSoil, &soil));
+            }
+            let from = self.back_at(loading.fill.height);
+            let force = loading.fill.ground.surcharge * (back - from);
+            if force > 0.0 {
+                let w = Area {
+                    size: force,
+                    x: force * (back + from) / 2.0,
+                    y: 0.0,
+                };
+                actions.push(weight(Action::SurchargeWeight, &w));
+            }
+        }
         let buried = loading.fill.height - height;
         for push in loading.stem {
             let (mut cut, sin, cos) = push.at(buried.max(0.0))?;
@@ -515,6 +621,33 @@ impl Wall {
                 shear: kh * above.size,
                 moment: kh * (above.y - cut_y * above.size),
             });
+            if soil.size > 0.0 {
+                actions.push(StemAction {
+                    action: Action::SoilInertia,
+                    axial: 0.0,
+                    shear: kh * soil.size,
+                    moment: kh * (soil.y - cut_y * soil.size),
+                });
+            }
+        }
+        if let Some((force, x)) = self.top_load(loading)? {
+            actions.push(StemAction {
+                action: Action::TopLoad,
+                axial: force,
+                shear: 0.0,
+                moment: (middle - x) * force,
+            });
+        }
+        for tie in loading.ties {
+            let (down, along, x) = self.tie(tie)?;
+            if tie.height > height {
+                actions.push(StemAction {
+                    action: Action::Tie,
+                    axial: down,
+                    shear: -along,
+                    moment: (middle - x) * down - along * (tie.height - height),
+                });
+            }
         }
         for a in &actions {
             for v in [a.axial, a.shear, a.moment] {
@@ -612,7 +745,17 @@ impl Wall {
 
     /// Thickness of the stem at a height above the base, m.
     pub fn stem_thickness(&self, height: Real) -> Real {
-        self.back_at(height) - self.front_at(height)
+        let [front, back] = self.section_at(height);
+        back - front
+    }
+
+    /// Distance from the front face of the stem to the back of a counterfort at a height above
+    /// the base, m; that of the stem alone without them.
+    pub fn counterfort_depth(&self, height: Real) -> Real {
+        let behind = self.counterforts.map_or(0.0, |c| {
+            c.length + (c.top - c.length) * (height / self.stem.height)
+        });
+        self.stem_thickness(height) + behind
     }
 
     /// Contact pressure on the same part, from the plane that [`Plan::contact`] gives for the
@@ -666,7 +809,53 @@ impl Wall {
                 return Err(invalid("Retaining wall: the key goes beyond the heel."));
             }
         }
+        courses::check(self)?;
+        if let Some(c) = self.counterforts {
+            positive(c.spacing, "spacing of the counterforts (m)")?;
+            positive(c.thickness, "thickness of a counterfort (m)")?;
+            positive(c.length, "length of a counterfort (m)")?;
+            not_negative(c.top, "length of the top of a counterfort (m)")?;
+            if c.thickness >= c.spacing
+                || c.length > self.heel * (1.0 + DEPTH_TOLERANCE)
+                || c.top > c.length
+            {
+                return Err(invalid(
+                    "Retaining wall: the counterforts must be thinner than their spacing, end on \
+                     the heel, and narrow upward.",
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// Force down of the load on the top and its `x`.
+    fn top_load(&self, loading: &Loading) -> EResult<Option<(Real, Real)>> {
+        let Some(top) = loading.top else {
+            return Ok(None);
+        };
+        finite(top.force, "load on the top of the stem (N/m)")?;
+        let half = self.stem_thickness(self.stem.height) / 2.0;
+        if finite(top.eccentricity, "eccentricity of the load on the top (m)")?.abs() > half {
+            return Err(invalid(
+                "Retaining wall: the load on the top must be over the stem.",
+            ));
+        }
+        let middle = self.back_at(self.stem.height) - half;
+        Ok(Some((top.force, middle - top.eccentricity)))
+    }
+
+    /// Forces down and toward the heel of a tie, and the `x` of its head.
+    fn tie(&self, tie: &Tie) -> EResult<(Real, Real, Real)> {
+        self.check_height(tie.height, "head of a tie")?;
+        not_negative(tie.force, "force of a tie (N/m)")?;
+        if finite(tie.inclination, "inclination of a tie (rad)")?.abs() >= FRAC_PI_2 {
+            return Err(invalid(
+                "Retaining wall: the inclination of a tie must be in (−π/2, π/2); give it in \
+                 radians.",
+            ));
+        }
+        let (sin, cos) = math::sin_cos(tie.inclination);
+        Ok((tie.force * sin, tie.force * cos, self.front_at(tie.height)))
     }
 
     fn check_height(&self, height: Real, name: &str) -> EResult<()> {
@@ -680,11 +869,17 @@ impl Wall {
 
     /// `x` of the front face at a height above the base.
     fn front_at(&self, height: Real) -> Real {
+        if let Some([front, _]) = self.course_under(height) {
+            return front;
+        }
         self.toe + self.stem.front_batter * (height / self.stem.height)
     }
 
     /// `x` of the back face at a height above the base.
     fn back_at(&self, height: Real) -> Real {
+        if let Some([_, back]) = self.course_under(height) {
+            return back;
+        }
         self.back() - self.stem.back_batter * (height / self.stem.height)
     }
 
@@ -695,20 +890,37 @@ impl Wall {
         }
     }
 
-    fn stem_body(&self) -> Body {
+    /// `x` of both faces of the section at a height above the base: in a joint between two
+    /// courses, that of the upper one.
+    fn section_at(&self, height: Real) -> [Real; 2] {
+        self.course_over(height)
+            .unwrap_or_else(|| [self.front_at(height), self.back_at(height)])
+    }
+
+    fn stem_bodies(&self) -> Vec<Body> {
+        if !self.courses.is_empty() {
+            return self.course_bodies();
+        }
         let (h, y) = (self.stem.height, self.base_thickness);
-        self.concrete(vec![
+        vec![self.concrete(vec![
             [self.front_at(0.0), y],
             [self.back_at(0.0), y],
             [self.back_at(h), y + h],
             [self.front_at(h), y + h],
-        ])
+        ])]
     }
 
     /// The bodies of each action that is their weight.
     fn bodies(&self, loading: &Loading) -> EResult<Vec<(Action, Vec<Body>)>> {
         let (b, t) = (self.width(), self.base_thickness);
-        let mut concrete = vec![self.concrete(rectangle(0.0, b, 0.0, t)), self.stem_body()];
+        let mut concrete = vec![self.concrete(rectangle(0.0, b, 0.0, t))];
+        concrete.extend(self.stem_bodies());
+        if let Some((shape, share)) = self.counterfort_shape() {
+            concrete.push(Body {
+                shape,
+                unit_weight: share * self.unit_weight,
+            });
+        }
         if let Some(k) = self.key {
             let shape = rectangle(k.from_toe, k.from_toe + k.width, -k.depth, 0.0);
             concrete.push(self.concrete(shape));
@@ -727,8 +939,13 @@ impl Wall {
                 [0.0, surface],
             ];
             reaches(cover.ground, cover.height, "above the toe")?;
-            let bodies_of_cover = layered(&whole, cover.ground, surface, surface, 0.0);
-            bodies.push((Action::ToeSoil, bodies_of_cover));
+            let shapes = self
+                .steps_in_front(cover.height)
+                .unwrap_or_else(|| vec![whole.to_vec()]);
+            let layers = shapes
+                .iter()
+                .flat_map(|shape| layered(shape, cover.ground, surface, surface, 0.0));
+            bodies.push((Action::ToeSoil, layers.collect()));
         }
         Ok(bodies)
     }
@@ -745,13 +962,37 @@ impl Wall {
             [self.back_at(fill.height), t + fill.height],
         ];
         let tan = math::tan(fill.slope);
-        Ok(layered(
-            &whole,
-            fill.ground,
-            surface,
-            surface - tan * b,
-            tan,
-        ))
+        let origin = surface - tan * b;
+        let shapes = self
+            .steps_behind(surface)
+            .unwrap_or_else(|| vec![whole.to_vec()]);
+        let mut bodies: Vec<Body> = shapes
+            .iter()
+            .flat_map(|shape| layered(shape, fill.ground, surface, origin, tan))
+            .collect();
+        // The counterforts take the place of soil.
+        if let Some((shape, share)) = self.counterfort_shape() {
+            let taken = layered(&shape, fill.ground, surface, origin, tan);
+            bodies.extend(taken.into_iter().map(|body| Body {
+                unit_weight: -share * body.unit_weight,
+                ..body
+            }));
+        }
+        Ok(bodies)
+    }
+
+    /// Side of a counterfort, and the part of the length of the wall that they take.
+    fn counterfort_shape(&self) -> Option<(Vec<Point>, Real)> {
+        let c = self.counterforts?;
+        let (h, y) = (self.stem.height, self.base_thickness);
+        let (foot, head) = (self.back(), self.back_at(h));
+        let shape = vec![
+            [foot, y],
+            [foot + c.length, y],
+            [head + c.top, y + h],
+            [head, y + h],
+        ];
+        Some((shape, c.thickness / c.spacing))
     }
 
     /// Weights with their first moments, the surcharge included.
