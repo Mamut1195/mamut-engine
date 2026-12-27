@@ -194,9 +194,14 @@ fn check_value(value: &Json, kind: &Kind, pointer: &str) -> Result<(), Failure> 
     }
 }
 
-/// Whether a table has lists of tables, which need a header of their own.
+/// Whether a table has lists of tables, itself or in a table inside it, which need a header of
+/// their own.
 fn deep(fields: &[Field]) -> bool {
-    let nested = |field: &Field| matches!(field.kind, Tables(_));
+    let nested = |field: &Field| match field.kind {
+        Tables(_) => true,
+        Table(fields) => deep(fields),
+        _ => false,
+    };
     fields.iter().any(nested)
 }
 
