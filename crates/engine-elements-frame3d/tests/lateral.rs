@@ -2,8 +2,10 @@
 mod fixtures;
 use engine_contracts::{Element, ElementParams, MemberLoad, SectionReference};
 use engine_core::math;
-use engine_elements_frame::{ElasticEnds, RigidOffsets};
-use engine_elements_frame3d::{EulerFrame3D, MomentReleases, WinklerFrame3D};
+use engine_elements_frame::{DividedMember, ElasticEnds, RigidOffsets};
+use engine_elements_frame3d::{
+    EulerFrame3D, MomentReleases, ThinWalledFrame3D, ThinWalls, WinklerFrame3D,
+};
 use fixtures::*;
 
 type Vector = [f64; 3];
@@ -39,41 +41,56 @@ fn beam(releases: MomentReleases) -> EulerFrame3D {
         .unwrap()
 }
 
+/// The same beam with a section without symmetry.
+fn thin(releases: MomentReleases) -> ThinWalledFrame3D {
+    let walls = ThinWalls {
+        warping: 0.02 * IY * A,
+        shear_center: [0.11, -0.07],
+        monosymmetry: [-0.2, 0.13],
+    };
+    ThinWalledFrame3D::new(beam(releases), walls).unwrap()
+}
+
 #[test]
 fn a_rigid_rotation_turns_the_actions_of_the_ends() {
     let p = ElementParams::default();
     let c = ctx(&COORDS, &p);
-    let b = beam(MomentReleases::default());
-    let along = axes(b.orientation())[0];
-    let own = b.respond(&c, &MOVED, &[]).unwrap().internal_force;
-    let reference = SectionReference {
-        displacements: &MOVED,
-        loads: &[],
-        inside: &[],
-    };
-    let axial = b.geometric_stiffness(&c, &MOVED, &[]).unwrap().unwrap();
-    let lateral = b.lateral_stiffness(&c, &reference).unwrap().unwrap();
-    let size = own.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
-    for turn in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.3, -0.7, 1.1]] {
-        let arm = [0, 1, 2].map(|i| COORDS[1][i] - COORDS[0][i]);
-        let u = [[0.0; 3], turn, cross(turn, arm), turn].concat();
-        let times = |row: usize| -> f64 {
-            let k = |j: usize| axial.values()[12 * row + j] + lateral.values()[12 * row + j];
-            u.iter().enumerate().map(|(j, u)| k(j) * u).sum()
+    let along = axes([0.3, 0.1, 1.0])[0];
+    let bodies: [Box<dyn Element>; 2] = [
+        Box::new(beam(MomentReleases::default())),
+        Box::new(thin(MomentReleases::default())),
+    ];
+    for b in bodies {
+        let own = b.respond(&c, &MOVED, &[]).unwrap().internal_force;
+        let reference = SectionReference {
+            displacements: &MOVED,
+            loads: &[],
+            inside: &[],
         };
-        for first in [0, 3, 6, 9] {
-            let old = [0, 1, 2].map(|i| own[first + i]);
-            let new = cross(turn, old);
-            let mut left = [0, 1, 2].map(|i| times(first + i) - new[i]);
-            if first % 6 == 3 {
-                // Half of the turn of a moment is in how rotations are measured.
-                left = [0, 1, 2].map(|i| times(first + i) - new[i] / 2.0);
-            } else {
-                // The shear that inclines along the member is left out.
-                let out: f64 = left.iter().zip(along).map(|(l, x)| l * x).sum();
-                left = [0, 1, 2].map(|i| left[i] - out * along[i]);
+        let axial = b.geometric_stiffness(&c, &MOVED, &[]).unwrap().unwrap();
+        let lateral = b.lateral_stiffness(&c, &reference).unwrap().unwrap();
+        let size = own.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+        for turn in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.3, -0.7, 1.1]] {
+            let arm = [0, 1, 2].map(|i| COORDS[1][i] - COORDS[0][i]);
+            let u = [[0.0; 3], turn, cross(turn, arm), turn].concat();
+            let times = |row: usize| -> f64 {
+                let k = |j: usize| axial.values()[12 * row + j] + lateral.values()[12 * row + j];
+                u.iter().enumerate().map(|(j, u)| k(j) * u).sum()
+            };
+            for first in [0, 3, 6, 9] {
+                let old = [0, 1, 2].map(|i| own[first + i]);
+                let new = cross(turn, old);
+                let mut left = [0, 1, 2].map(|i| times(first + i) - new[i]);
+                if first % 6 == 3 {
+                    // Half of the turn of a moment is in how rotations are measured.
+                    left = [0, 1, 2].map(|i| times(first + i) - new[i] / 2.0);
+                } else {
+                    // The shear that inclines along the member is left out.
+                    let out: f64 = left.iter().zip(along).map(|(l, x)| l * x).sum();
+                    left = [0, 1, 2].map(|i| left[i] - out * along[i]);
+                }
+                assert!(left.iter().all(|v| v.abs() < 1e-12 * size), "{left:?}");
             }
-            assert!(left.iter().all(|v| v.abs() < 1e-12 * size), "{left:?}");
         }
     }
 }
@@ -81,7 +98,6 @@ fn a_rigid_rotation_turns_the_actions_of_the_ends() {
 #[test]
 fn stations_balance_the_ends_with_loads_releases_and_elastic_ends() {
     let p = ElementParams::default();
-    let c = ctx(&COORDS, &p);
     let loads = [
         MemberLoad::Uniform {
             force_per_length: [30.0, -20.0, 50.0],
@@ -98,6 +114,12 @@ fn stations_balance_the_ends_with_loads_releases_and_elastic_ends() {
             force: [70.0, -90.0, 20.0],
             moment: [15.0, -8.0, 11.0],
         },
+        MemberLoad::Uniform {
+            force_per_length: [10.0, 60.0, -40.0],
+            moment_per_length: [0.0; 3],
+        }
+        .beside([0.03, -0.12, 0.2])
+        .unwrap(),
     ];
     let hinge = MomentReleases {
         i: [false, true, false],
@@ -111,6 +133,9 @@ fn stations_balance_the_ends_with_loads_releases_and_elastic_ends() {
     ];
     let elastic = |k| ElasticEnds::new(Box::new(beam(MomentReleases::default())), axes(up), k);
     let hard = [[Some(1e25); 3]; 2];
+    let part = || -> Box<dyn Element> { Box::new(thin(MomentReleases::default()).part()) };
+    let whole = Box::new(thin(MomentReleases::default()));
+    let divided = DividedMember::new(whole.clone(), vec![part(), part()]).unwrap();
     let arms = [[0.1, 0.2, -0.3], [-0.2, 0.1, 0.05]];
     let inner = Box::new(beam(MomentReleases::default()));
     let bodies: Vec<Box<dyn Element>> = vec![
@@ -120,15 +145,27 @@ fn stations_balance_the_ends_with_loads_releases_and_elastic_ends() {
         Box::new(elastic(soft).unwrap()),
         Box::new(RigidOffsets::new(inner, arms).unwrap()),
         Box::new(WinklerFrame3D::new(bare(MomentReleases::default()), 2e6, 3e6).unwrap()),
+        whole,
+        Box::new(thin(hinge)),
+        Box::new(divided),
     ];
+    let middle = [0, 1, 2].map(|i| (COORDS[0][i] + COORDS[1][i]) / 2.0);
+    let places = [COORDS[0], COORDS[1], middle];
+    let displacements = [
+        MOVED.to_vec(),
+        vec![-0.004, 0.002, 0.003, 0.002, 0.001, -0.005],
+    ]
+    .concat();
     let mut first = None;
     for (k, body) in bodies.iter().enumerate() {
+        let nodes = body.n_nodes();
+        let (c, moved) = (ctx(&places[..nodes], &p), &displacements[..6 * nodes]);
         let reference = SectionReference {
-            displacements: &MOVED,
+            displacements: moved,
             loads: &loads,
             inside: &[],
         };
-        let u = MOVED.map(|u| 0.7 * u + 1e-3);
+        let u: Vec<_> = moved.iter().map(|u| 0.7 * u + 1e-3).collect();
         let all = [0.0, 0.3, 0.45, 1.0];
         let out = body.lateral_recover(&c, &reference, &u, &all).unwrap();
         let out = out.unwrap();

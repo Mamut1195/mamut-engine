@@ -1,11 +1,13 @@
 //! Internal SI schema; owned parameters independent of ModelView.
-use crate::{finite, invalid, EulerFrame3D, MomentReleases};
+use crate::{finite, invalid, EulerFrame3D, MomentReleases, ThinWalledFrame3D, ThinWalls};
 use engine_contracts::{Element, ElementFactory, JsonValue, ModelView};
 use engine_core::{Dim, EResult, EngineError};
 use std::collections::BTreeSet;
 
 /// frame3d.euler_elastic factory; E,G,A,J,Iy,Iz,rho and orientation required.
 /// Optional Asy, Asz: shear areas. Optional release_i/j: arrays of three local booleans `[T,My,Mz]`.
+/// With any of Iw, ys, zs, beta_y, and beta_z it builds a [`ThinWalledFrame3D`], where those not
+/// given are zero.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameFactory;
 impl ElementFactory for FrameFactory {
@@ -13,14 +15,49 @@ impl ElementFactory for FrameFactory {
         "frame3d.euler_elastic"
     }
     fn params_schema(&self) -> String {
-        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Young (Pa)"},"G":{"type":"number","exclusiveMinimum":0,"description":"Corte (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"J":{"type":"number","exclusiveMinimum":0,"description":"Saint-Venant (m⁴)"},"Iy":{"type":"number","exclusiveMinimum":0},"Iz":{"type":"number","exclusiveMinimum":0},"rho":{"type":"number","minimum":0},"Asy":{"type":"number","exclusiveMinimum":0,"description":"Área de cortante en y local (m²); sin ella ese plano no se deforma por cortante"},"Asz":{"type":"number","exclusiveMinimum":0,"description":"Área de cortante en z local (m²)"},"orientation":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"Referencia global de z local, no nula ni paralela al miembro"},"release_i":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]},"release_j":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]}},"required":["E","G","A","J","Iy","Iz","rho","orientation"],"additionalProperties":false}"#.into()
+        r#"{"type":"object","properties":{"E":{"type":"number","exclusiveMinimum":0,"description":"Young (Pa)"},"G":{"type":"number","exclusiveMinimum":0,"description":"Corte (Pa)"},"A":{"type":"number","exclusiveMinimum":0,"description":"Área (m²)"},"J":{"type":"number","exclusiveMinimum":0,"description":"Saint-Venant (m⁴)"},"Iy":{"type":"number","exclusiveMinimum":0},"Iz":{"type":"number","exclusiveMinimum":0},"rho":{"type":"number","minimum":0},"Asy":{"type":"number","exclusiveMinimum":0,"description":"Área de cortante en y local (m²); sin ella ese plano no se deforma por cortante"},"Asz":{"type":"number","exclusiveMinimum":0,"description":"Área de cortante en z local (m²)"},"Iw":{"type":"number","minimum":0,"description":"Constante de alabeo (m⁶)"},"ys":{"type":"number","description":"Centro de cortante en y local desde el centroide (m)"},"zs":{"type":"number","description":"Centro de cortante en z local desde el centroide (m)"},"beta_y":{"type":"number","description":"∫y(y²+z²)dA/Iz − 2ys (m)"},"beta_z":{"type":"number","description":"∫z(y²+z²)dA/Iy − 2zs (m)"},"orientation":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"Referencia global de z local, no nula ni paralela al miembro"},"release_i":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]},"release_j":{"type":"array","items":{"type":"boolean"},"minItems":3,"maxItems":3,"default":[false,false,false]}},"required":["E","G","A","J","Iy","Iz","rho","orientation"],"additionalProperties":false}"#.into()
     }
     fn build(&self, params: &JsonValue, model: &ModelView<'_>) -> EResult<Box<dyn Element>> {
-        Ok(Box::new(build_frame(params, model)?))
+        build_member(params, model, false)
     }
 }
 
-/// The beam that [`FrameFactory`] builds, with its own type. Errors are the same.
+/// Names of what [`ThinWalls`] has.
+pub const THIN_WALLS: [&str; 5] = ["Iw", "ys", "zs", "beta_y", "beta_z"];
+
+/// The element of [`FrameFactory`]. `part` says that it is one of those of a divided member.
+pub fn build_member(
+    params: &JsonValue,
+    model: &ModelView<'_>,
+    part: bool,
+) -> EResult<Box<dyn Element>> {
+    let mut plain = params.clone();
+    let mut found = [None; 5];
+    if let JsonValue::Object(fields) = &mut plain {
+        for (value, key) in found.iter_mut().zip(THIN_WALLS) {
+            *value = match fields.remove(key) {
+                None => None,
+                Some(JsonValue::Number(v)) => Some(v),
+                Some(_) => return Err(invalid(&format!("Beam: {key} must be a number."))),
+            };
+        }
+    }
+    let beam = build_frame(&plain, model)?;
+    if found == [None; 5] {
+        return Ok(Box::new(beam));
+    }
+    let [warping, ys, zs, beta_y, beta_z] = found.map(|v| v.unwrap_or(0.0));
+    let walls = ThinWalls {
+        warping,
+        shear_center: [ys, zs],
+        monosymmetry: [beta_y, beta_z],
+    };
+    let member = ThinWalledFrame3D::new(beam, walls)?;
+    Ok(Box::new(if part { member.part() } else { member }))
+}
+
+/// The beam that [`FrameFactory`] builds without the names of [`THIN_WALLS`], which it rejects,
+/// with its own type.
 pub fn build_frame(params: &JsonValue, model: &ModelView<'_>) -> EResult<EulerFrame3D> {
     if model.dim != Dim::D3 {
         return Err(invalid("Spatial beam factory: requires D3."));

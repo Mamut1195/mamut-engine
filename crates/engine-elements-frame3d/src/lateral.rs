@@ -1,8 +1,8 @@
 //! Kg of the moments, shears, and torsion of a member: with it, a beam can turn over sideways.
 //!
 //! Second variation of the work of the section forces with the rotations taken as a vector:
-//! ∫ Vy(θw′+½θβ) + Vz(½θγ−θv′) − ½T(βγ′−γβ′) − ½My(γθ′−θγ′) − ½Mz(θβ′−βθ′)
-//! + ½(My·bz − Mz·by)θ′² dx,
+//! ∫ Vy(θw′+½θβ) + Vz(½θγ−θv′) − ½T(βγ′−γβ′) − ½My(γθ′−θγ′) − ½Mz(θβ′−βθ′) +
+//! ½(My·bz − Mz·by)θ′² dx,
 //! where v and w are those of the axis, θ,β,γ turn the section about x,y,z, and by, bz are the
 //! monosymmetry of the section. A nodal moment is then semitangential, so the members of a joint
 //! add up whatever their directions. A force F that acts at `a` from the axis adds

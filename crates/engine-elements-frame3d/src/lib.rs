@@ -76,7 +76,7 @@ use engine_contracts::{
 use engine_core::{ContractId, Dof, EResult, EngineError, Real};
 use engine_laws::uniaxial::Elastic;
 use engine_linalg::DMat;
-pub use factory::{build_frame, FrameFactory, WinklerFactory};
+pub use factory::{build_frame, build_member, FrameFactory, WinklerFactory, THIN_WALLS};
 pub use plastic::PlasticFrame3D;
 pub use producer::geometric_producer;
 pub use release::MomentReleases;
