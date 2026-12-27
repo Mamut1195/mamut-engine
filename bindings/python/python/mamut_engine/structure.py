@@ -1123,9 +1123,13 @@ class Structure:
             self._reads_si(method, "; Structure.staged_construction los convierte")
         return self._run(analysis, cancel)
 
-    def _run(self, analysis: Mapping[str, Any], cancel: CancelToken | None = None) -> Results:
+    def _run(self, analysis: Mapping[str, Any], cancel: CancelToken | None = None,
+             with_loads: bool = False) -> Results:
         """run para un atajo que ya convirtió sus opciones a SI."""
-        results = _execute_own(cast(ModelDocument, self._document(analysis)), cancel)
+        document = self._document(analysis)
+        if with_loads:
+            document["combinations"] = self._combinations
+        results = _execute_own(cast(ModelDocument, document), cancel)
         for diagnostic in results._data["diagnostics"]:
             if diagnostic["code"] in _SCALE_WARNINGS:
                 # Señala la línea de quien llama, también a través de los atajos.
@@ -1157,10 +1161,10 @@ class Structure:
             options["second_order"] = True
         return self._run({"method": "nonlinearStatic", "options": options})
 
-    def _dynamic(self, method: str, options: dict[str, Any]) -> Results:
+    def _dynamic(self, method: str, options: dict[str, Any], with_loads: bool = False) -> Results:
         if self._mass_source is not None:
             options["mass_source"] = self._mass_source
-        return self._run({"method": method, "options": options})
+        return self._run({"method": method, "options": options}, with_loads=with_loads)
 
     def modal(self, modes: int) -> Results:
         """Los primeros modos de vibración, con participación según X e Y. Los de igual
@@ -1178,7 +1182,8 @@ class Structure:
                           eccentricity: float = 0.0,
                           amplification: tuple[float, float] | None = None,
                           combinations: Iterable[tuple[
-                              str, Iterable[str | tuple[str, float]], float]] = ()) -> Results:
+                              str, Iterable[str | tuple[str, float]], float]] = (),
+                          with_loads: bool = False) -> Results:
         """Espectro de respuesta.
 
         spectra: pares (dirección, tabla), con la tabla en (periodo en s, aceleración).
@@ -1198,7 +1203,9 @@ class Structure:
 
         combinations: ternas (id, cargas estáticas, factor del sismo), como
         ("1.2D+L+E", [("D", 1.2), "L"], 1.0). seismic_combination(id) tiene el mayor y el
-        menor valor de cada respuesta con el sismo en los dos sentidos.
+        menor valor de cada respuesta con el sismo en los dos sentidos. with_loads resuelve
+        además las de combination, sin sismo, en Results.combinations: así las envolventes y
+        los diseños las toman todas juntas.
 
         envelopes tiene los máximos de cada dirección y, al final, los de todas. No tienen
         signo ni actúan juntos."""
@@ -1231,7 +1238,7 @@ class Structure:
         options["combinations"] = [
             {"id": id, "static_loads": [_term(case) for case in cases],
              "spectrum_factor": float(factor)} for id, cases, factor in combinations]
-        return self._dynamic("responseSpectrum", options)
+        return self._dynamic("responseSpectrum", options, with_loads)
 
     def _vibration(self, modes: int | None, damping: Damping | None,
                    static_loads: Iterable[str | tuple[str, float]]) -> dict[str, Any]:

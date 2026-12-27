@@ -151,6 +151,9 @@ pub struct SpectrumOptions {
     pub directions: Directions,
     /// Static loads that act with the earthquake, for the design of the members.
     pub combinations: Vec<SpectrumCombination>,
+    /// Solves also the combinations of [`Structure::combination`], without the earthquake, in
+    /// [`Results::combinations`]: the envelopes and designs then take them all.
+    pub with_loads: bool,
 }
 
 /// Static loads together with the earthquake of all the directions, in both senses.
@@ -2241,8 +2244,11 @@ impl Structure {
     /// Runs one entry of `analyses`, with the options of the `engine-input/1` schema, in SI.
     /// The other methods are shortcuts for this one.
     pub fn run(&self, analysis: Value) -> Result<Results, AnalysisFault> {
-        let document = self.document(analysis).to_string();
-        Ok(Results::read(complete(&document)?, self.units)?)
+        self.solve(&self.document(analysis))
+    }
+
+    fn solve(&self, document: &Value) -> Result<Results, AnalysisFault> {
+        Ok(Results::read(complete(&document.to_string())?, self.units)?)
     }
 
     /// Linear static analysis of every case and combination.
@@ -2250,10 +2256,14 @@ impl Structure {
         self.run(json!({"method": "linearStatic"}))
     }
 
-    fn dynamic(&self, mut analysis: Value) -> Result<Results, AnalysisFault> {
+    fn weigh(&self, analysis: &mut Value) {
         if let Some(source) = &self.mass_source {
             analysis["options"]["mass_source"] = source.clone();
         }
+    }
+
+    fn dynamic(&self, mut analysis: Value) -> Result<Results, AnalysisFault> {
+        self.weigh(&mut analysis);
         self.run(analysis)
     }
 
@@ -2314,7 +2324,12 @@ impl Structure {
                 "spectrum_factor": c.spectrum_factor})
         });
         analysis["options"]["combinations"] = combinations.collect();
-        self.dynamic(analysis)
+        self.weigh(&mut analysis);
+        let mut document = self.document(analysis);
+        if options.with_loads {
+            document["combinations"] = json!(self.combinations);
+        }
+        self.solve(&document)
     }
 
     /// Response in time to recorded ground motions and forces acting together, from rest or

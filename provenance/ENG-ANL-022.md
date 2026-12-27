@@ -39,6 +39,15 @@ Los picos de `extremes` ya eran los verdaderos en estático: cada caso y combina
 
 Con `load_envelopes[].stations = n` la curva tiene los `n` puntos `k/(n − 1)`. En `linearStatic` se recupera cada caso en esos puntos desde sus desplazamientos y cada combinación es la suma `Σ γ F`, también con asientos y temperatura. No se guardan en los casos: con cien combinaciones ocuparían más que todo el resto. En los demás métodos los puntos se piden antes de resolver y salen también en las `stations` de cada caso. Si un caso no los tiene, falla en vez de callar.
 
+Coste en un pórtico de 343 nudos, 798 barras, 8 casos y 40 combinaciones en `linearStatic`, compilado con optimización y con la máquina ocupada (menor tiempo de CPU de tres):
+
+| Envolvente | CPU | Memoria | Salida |
+| --- | --- | --- | --- |
+| Ninguna | 7,6 s | 1979 MB | 87 MB |
+| Secciones comunes | 8,6 s | 2123 MB | 98 MB |
+| 21 puntos | 9,5 s | 2310 MB | 115 MB |
+| 33 puntos | 10,4 s | 2446 MB | 130 MB |
+
 **Espectro.** En una barra sin cargas dinámicas cada modo da un momento lineal, así que el cuadrado de su combinación es una parábola y el momento total es `M(x) ± √(a x² + b x + c)`. Su máximo no está donde el de `M`. Se busca con la parábola que pasa por la mayor de las secciones y sus dos vecinas, se añade ese punto y se lee todo otra vez. Solo se hace con el campo, porque añade secciones a los resultados.
 
 | Qué | Contra qué | Diferencia |
@@ -48,7 +57,13 @@ Con `load_envelopes[].stations = n` la curva tiene los `n` puntos `k/(n − 1)`.
 | Viga cargada con sismo horizontal, dos sentidos | Máximo de `M ± √(…)` en 100 001 puntos | Menos de 10⁻⁶ |
 | P-Delta y sus combinaciones, espectro, etapas en primer y segundo orden, historia, armónico, cargas móviles, losa sobre el terreno, pushover y no lineal | Los 7 puntos pedidos, sin que falte ninguno | — |
 
-## 4. Límites
+## 4. Cargas, espectro y apoyos que se mueven en un documento
+
+`cases[].prescribed` ya entraba en `static_loads` del espectro. Quedaban fuera las combinaciones sin sismo: `responseSpectrum` rechazaba las del documento. Con `spectrum_factor: 0` se podían escribir como sísmicas, pero sus filas salían como extremos, sin el cortante que acompaña al momento. Ahora se resuelven con la misma factorización, en las mismas secciones, y salen en `combinations` como en `linearStatic`.
+
+`crates/engine-api/tests/one_document.rs`: pórtico de dos vanos con cuatro combinaciones de cargas, una con un asiento, y dos con sismo, una de ellas con el asiento. La envolvente única es, en 13 puntos y en los picos, el mayor de las de dos documentos, uno `linearStatic` y otro con el espectro solo: 10⁻⁵ N o N·m. Un muro de `concrete_design` da lo mismo que en `linearStatic` con esa combinación.
+
+## 5. Límites
 
 - La curva entre dos puntos puede perder `w s²/8`, con `s = L/(n − 1)`. Los picos están en `extremes`.
 - En el tiempo el máximo se busca en las secciones leídas: hasta L/16 en barras cargadas, o las de `stations`.

@@ -408,6 +408,11 @@ class StructureTest(unittest.TestCase):
             r = s.response_spectrum(1, [((1, 0), table)], damping=0.05, combinations=[
                 ("D+E", ["D"], 1.0), ("D+W+E", [("D", 1.2), ("W", 0.5)], 1.5)])
             self.assertEqual([c.id for c in r.seismic_combinations], ["D+E", "D+W+E"])
+            s.combination("U", {"D": 1.4, "W": 1.0})
+            both = s.response_spectrum(1, [((1, 0), table)], damping=0.05, with_loads=True,
+                                       combinations=[("D+E", ["D"], 1.0)])
+            self.assertEqual([c.id for c in both.seismic_combinations], ["D+E"])
+            self.close(both.combination("U").node(1).reactions[1] * force, 70e3)
             found = r.seismic_combination("D+W+E")
             self.assertEqual(found.spectrum_factor, 1.5)
             # A force toward +X turns the base about -Z.

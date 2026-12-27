@@ -356,7 +356,7 @@ pub(crate) fn loads(e: &Execution) -> EResult<Option<Vec<&str>>> {
         Some(Analysis::PDelta { .. }) => Some(vec!["pDelta"]),
         Some(Analysis::Spectrum { options }) => {
             let ids = options.0.combinations.iter().map(|c| c.0.id.as_str());
-            Some(ids.collect())
+            Some(ids.chain(combinations).collect())
         }
         Some(Analysis::Nonlinear { .. } | Analysis::Pushover { .. }) => None,
         Some(Analysis::TimeHistory { .. } | Analysis::Harmonic { .. }) => None,

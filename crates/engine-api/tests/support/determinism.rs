@@ -393,6 +393,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         "staged-ties",
         include_str!("../../fixtures/input/valid/staged-ties.json"),
     ),
+    (
+        "one-document",
+        include_str!("../../fixtures/input/valid/one-document.json"),
+    ),
 ];
 
 pub fn case_count() -> usize {

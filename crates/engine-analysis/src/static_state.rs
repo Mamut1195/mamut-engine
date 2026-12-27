@@ -154,6 +154,11 @@ impl StaticState {
         })
     }
 
+    /// Nodes, members, surfaces, stories, strips, and ground under these loads alone.
+    pub fn results(&self) -> &CaseResults {
+        &self.results
+    }
+
     /// Sections of every member.
     pub(crate) fn sections(&self) -> &BTreeMap<MemberId, Vec<Real>> {
         &self.sections

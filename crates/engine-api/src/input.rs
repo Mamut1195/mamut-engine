@@ -716,7 +716,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     // A spectrum gives the change that the ground motion causes: supports do not settle.
     // With static loads they would, and the method rejects it.
     let still = matches!(analyses.first(), Some(Analysis::Spectrum { options })
-        if options.0.combinations.is_empty());
+        if options.0.combinations.is_empty() && input.combinations.is_empty());
     let prescribed = source
         .prescribed
         .into_iter()

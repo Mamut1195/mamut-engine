@@ -4617,7 +4617,7 @@ class EnvelopeLine:
     """Barra o banda de una envolvente: (N, Vy, Vz, T, My, Mz)."""
 
     stations: tuple[tuple[float, EnvelopeRows], ...]
-    """Posición x/L y valores de cada sección que todos los casos tienen."""
+    """x/L y valores: las secciones que todos los casos tienen o, con `stations`, las pedidas."""
     extremes: EnvelopeRows
     """Sobre todas las secciones, también las que solo tiene una combinación."""
 

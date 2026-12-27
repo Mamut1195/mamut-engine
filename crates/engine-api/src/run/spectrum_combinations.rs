@@ -20,6 +20,7 @@ pub(super) fn validate(execution: &input::Execution) -> Result<(), Failure> {
     };
     let invalid = |message: String| Err(ApiError::InvalidInput(message).into());
     let combinations = &options.combinations;
+    let alone = &execution.model.combinations;
     // Without combinations the input has already left the settlements out.
     if execution.prescribed.iter().any(|p| p.value != 0.0) {
         return invalid(
@@ -33,6 +34,12 @@ pub(super) fn validate(execution: &input::Execution) -> Result<(), Failure> {
     for (i, Object(c)) in combinations.iter().enumerate() {
         if combinations[..i].iter().any(|earlier| earlier.0.id == c.id) {
             return invalid(format!("Spectrum combination {} is repeated", c.id));
+        }
+        if alone.iter().any(|other| other.id == c.id) {
+            return invalid(format!(
+                "{} is a combination of the loads and also one with the spectrum",
+                c.id
+            ));
         }
         if c.static_loads.is_empty() {
             return invalid(format!("Spectrum combination {} has no static_loads", c.id));
@@ -48,15 +55,43 @@ pub(super) fn validate(execution: &input::Execution) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The terms of each combination.
+/// The terms of each combination with the earthquake, and then of those of the loads alone.
 pub(super) fn terms<'a>(
-    execution: &input::Execution,
+    execution: &'a input::Execution,
     options: &'a Spectrum,
 ) -> Result<Vec<Vec<(&'a str, f64)>>, Failure> {
     let combinations = options.combinations.iter();
-    combinations
+    let mut all = combinations
         .map(|c| static_state::terms(execution, &c.0.static_loads))
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    for combination in &execution.model.combinations {
+        let mut terms: Vec<(&str, f64)> = Vec::with_capacity(combination.terms.len());
+        for term in &combination.terms {
+            // A case may come twice, as in linearStatic.
+            match terms.iter_mut().find(|(case, _)| *case == term.case) {
+                Some((_, factor)) => *factor += term.factor,
+                None => terms.push((&term.case, term.factor)),
+            }
+        }
+        all.push(terms);
+    }
+    Ok(all)
+}
+
+/// `combinations` of the results: those of the loads alone, whose states are the last ones.
+pub(super) fn still(
+    execution: &input::Execution,
+    options: &Spectrum,
+    states: &[StaticState],
+) -> Value {
+    let states = states.iter().skip(options.combinations.len());
+    let rows = execution.model.combinations.iter().zip(states);
+    rows.map(|(combination, state)| {
+        let mut results = case_json(state.results());
+        results["case"] = json!(combination.id);
+        json!({"id": combination.id, "results": results})
+    })
+    .collect()
 }
 
 /// `seismic_combinations` of the results. `all` is the envelope of every direction together.

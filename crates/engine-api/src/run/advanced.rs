@@ -438,7 +438,10 @@ pub(crate) fn geometric_gate(execution: &input::Execution) -> Result<(), Failure
     if let Some(Analysis::PDeltaCombinations { options }) = execution.analyses.first() {
         return super::pdelta_combinations::gate(execution, &options.0);
     }
-    reject_combinations(execution)?;
+    // A spectrum solves them beside its own.
+    if !matches!(execution.analyses.first(), Some(Analysis::Spectrum { .. })) {
+        reject_combinations(execution)?;
+    }
     match execution.analyses.first() {
         Some(Analysis::PDelta {
             options: input::Object(options),
@@ -742,7 +745,6 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         total,
         ..
     } = context;
-    reject_combinations(execution)?;
     let Analysis::Spectrum {
         options: input::Object(o),
     } = &execution.analyses[0]
@@ -906,11 +908,12 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         }
     }
     document["envelopes"] = json!(envelopes);
-    if let (Some(all), false) = (recovered.last(), states.is_empty()) {
+    if let (Some(all), false) = (recovered.last(), o.combinations.is_empty()) {
         document["seismic_combinations"] =
             super::spectrum_combinations::results(o, &states, all, cuts)?;
         cancel.check()?;
     }
+    document["combinations"] = super::spectrum_combinations::still(execution, o, &states);
     Ok(())
 }
 

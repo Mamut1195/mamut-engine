@@ -657,8 +657,8 @@ sinks = 1.0
 - `linearStatic`, with its combinations, `pDeltaCombinations`, `nonlinearStatic`, where the load factor
   multiplies them too, and the `static_loads` of `responseSpectrum` take them. The other methods refuse them.
 - An earthquake with settlements is a combination of `responseSpectrum` whose `static_loads` have the case.
-  With `spectrum_factor = 0` the combination has no earthquake, so one document can hold every combination of
-  a building, and `concrete_design` then chooses the same bars for all of them.
+  The `combinations` of the document go beside them, so one document holds every combination of a building,
+  and `load_envelopes` and `concrete_design` take them all.
 - `model.prescribed` must then have no values other than zero. From Rust, `Structure::case_settlement`; from
   Python, `structure.settlement(node, dof, value, case="sinks")`.
 
@@ -771,9 +771,30 @@ the root of `a·C·a`, where `C[i][j] = concurrent[i][j] · concurrent[i][i]`.
 
 The static part is linear, without P-Delta. Loaded members are read at 17 sections and where
 the static moment turns in any of the combinations. With rigid offsets, the first and last
-sections are the faces of the joint. Imposed displacements of the supports are rejected here:
-the spectrum leaves them out. The model `combinations`, without an earthquake, need
-`linearStatic`.
+sections are the faces of the joint. Imposed displacements of the model are rejected here:
+those of a case, `cases[].prescribed`, act with its factor.
+
+**Everything in one document.** The `combinations` of the document, without an earthquake, are solved
+too, and `combinations` in the results has them as `linearStatic` does, with all the forces of a row acting
+together. `load_envelopes` and `concrete_design` then take loads, earthquake, and supports that move by
+their names:
+
+```toml
+[combinations.U1]
+dead = 1.4
+[combinations.U2]
+dead = 1.2
+sinks = 1.0                        # a case with `prescribed`
+
+[[load_envelopes]]
+id = "strength"
+of = ["U1", "U2", "1.2D+0.5L+E"]   # the last one is of the options of the spectrum
+stations = 21
+```
+
+A name cannot be in both lists. From Rust, `SpectrumOptions::with_loads`; from Python,
+`response_spectrum(..., with_loads=True)`: without it they leave out the combinations of the structure.
+Example: [one document](../crates/engine-api/fixtures/input/valid/one-document.json).
 
 Examples: [building](../crates/engine-api/fixtures/input/valid/spectrum-building.json) and
 [with gravity](../crates/engine-api/fixtures/input/valid/spectrum-gravity.json).
