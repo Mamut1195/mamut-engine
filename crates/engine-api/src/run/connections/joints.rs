@@ -3,7 +3,7 @@ use super::*;
 use crate::connections::{Gusset, Joint, Panel};
 use engine_connections::bracing::GussetForces;
 use engine_connections::shares::{combined, EndForces};
-use engine_connections::shear::{double_angle, plate_stress, Hinged};
+use engine_connections::shear::{double_angle, plate_stress, through_plate, Hinged};
 use engine_connections::splice::{plates, splice};
 use engine_connections::Action;
 
@@ -236,7 +236,20 @@ fn shear_plates(options: &Options, groups: &mut Groups<'_>) -> Found {
                 let sent = groups.send(id, &own.id, &action.id, &load);
                 worst.merge(sent.map_err(place)?);
             }
-            rows.add(json!({"action": action.id, "sections": sections}), worst);
+            let mut row = json!({"action": action.id, "sections": sections});
+            if let Some(Object(through)) = &own.through {
+                let [near, far] = through.faces;
+                let distance = own.hinge[0] - near;
+                let faces = through_plate(action.force, distance, near - far).map_err(place)?;
+                for (k, id) in through.groups.iter().flatten().enumerate() {
+                    let at = [through.faces[k], own.hinge[1]];
+                    let load = Action::in_plane(faces[k], at);
+                    let sent = groups.send(id, &own.id, &action.id, &load);
+                    worst.merge(sent.map_err(place)?);
+                }
+                row["faces"] = json!(faces);
+            }
+            rows.add(row, worst);
         }
         let mut piece = json!({"id": own.id});
         rows.write(&mut piece);

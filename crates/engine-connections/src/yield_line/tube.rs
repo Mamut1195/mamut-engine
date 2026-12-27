@@ -141,6 +141,15 @@ impl TubeFace {
         Ok(())
     }
 
+    /// Work of the pattern for a force whose hinges are not farther than a distance from the
+    /// rectangle, m.
+    pub(super) fn force_within(&self, reach: Real) -> EResult<Real> {
+        self.check()?;
+        let low = (1e-3 * self.width).min(reach / 2.0);
+        let work = |p: &[Real]| self.mechanism(Move::Out, p).work();
+        Ok(least(&[[low, reach]], work)?.1)
+    }
+
     fn search(&self, how: Move) -> EResult<Pattern> {
         self.check()?;
         let reach = [1e-3 * self.width, 3.0 * self.width];

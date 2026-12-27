@@ -10,6 +10,7 @@ mod forces;
 mod joints;
 mod members;
 mod plates;
+mod tubes;
 
 use crate::analysis_input::Analysis;
 use crate::concrete_sections::{unique, within};
@@ -28,6 +29,8 @@ pub(crate) use plates::{
     BasePlate, BlockShear, EndPlate, HeldBolt, PlateMethod, Tee, TubeFace, Turn, Whitmore,
     YieldLine,
 };
+
+pub(crate) use tubes::TubeJoint;
 
 /// Pieces of each weld for the instantaneous center.
 const WELD_PIECES: usize = 20;
@@ -57,6 +60,7 @@ pub(crate) struct Options {
     pub column_flanges: Vec<Object<ColumnFlange>>,
     pub sections: Vec<Object<MemberSection>>,
     pub ties: Vec<Object<Tie>>,
+    pub tube_joints: Vec<Object<TubeJoint>>,
 }
 
 /// What every item of the lists has.
@@ -609,6 +613,7 @@ impl Options {
         add(&mut all, "column flange", &self.column_flanges);
         add(&mut all, "section", &self.sections);
         add(&mut all, "tie", &self.ties);
+        add(&mut all, "tube joint", &self.tube_joints);
         all
     }
 

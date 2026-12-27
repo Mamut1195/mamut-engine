@@ -18,7 +18,7 @@
 //! | [`block_shear`], [`bearing`], [`whitmore`] | Plate limits that depend on its holes |
 //! | [`shares`] | Forces in flanges and web, and the piece that governs |
 //! | [`shear`], [`splice`], [`bracing`], [`panel`] | Forces in whole connections |
-//! | [`web`] | Concentrated force on a web |
+//! | [`web`], [`tube_joint`] | Concentrated force on a web, and joints of rectangular tubes |
 //! | [`buckling`], [`net`] | Plates that buckle, and sections with holes |
 //! | [`components`] | Springs in series and parallel, and moment against rotation |
 //!
@@ -59,6 +59,7 @@ pub mod shares;
 pub mod shear;
 pub mod splice;
 pub mod tee;
+pub mod tube_joint;
 pub mod web;
 pub mod whitmore;
 pub mod yield_line;

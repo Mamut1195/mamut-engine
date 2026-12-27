@@ -78,3 +78,33 @@ Pruebas en `crates/engine-connections/tests/webs.rs` y `crates/engine-api/tests/
 | Cada límite por JSON | A mano | 10⁻⁹ |
 
 Pruebas en `crates/engine-connections/tests/net.rs` y `crates/engine-api/tests/connection_checks.rs`. `k = 4` y `k = 1,43` son conocimiento general.
+
+## 4. Tubos
+
+**Cara.** `tube_faces` conserva sus líneas de rotura. El esfuerzo del cordón las multiplica por `(a − b n − c n²)^e ≤ 1`, con b entre el ancho relativo cuando el dato lo pide; los cuatro números son de ensayos y entran como datos.
+
+**Punzonamiento y ramas.** Los lados a lo largo del tubo trabajan enteros. Los otros dos, `c (t/B) r b`, o enteros los que diga `full_sides`. La fuerza por longitud es la de una línea alrededor de la rama, con su fuerza y sus dos momentos sumados en su peor punto. Las paredes de la rama usan la misma línea, menos cuatro espesores.
+
+**Paredes laterales.** Son dos almas de la sección 2.
+
+**Nudo con dos ramas.** Se buscan las líneas de rotura con cuatro variables: dónde acaba el pliegue a cada lado, a qué punto de la pared van los de la separación, y la proporción entre los movimientos de las dos ramas. Con ramas iguales y fuerzas opuestas, por rama:
+
+```text
+4L/b + 2 √(4(2c + 4b)/b) + 2g/b + (2c + 4b)/g
+```
+
+L y c son el largo y el ancho de la rama, b la distancia a la pared y g la separación. Con la separación pequeña la resistencia sube, porque las ramas no se inclinan; la menor separación permitida es cosa de la norma. `fit` pone en su lugar `c β^p γ^q f t²`.
+
+**Placa pasante.** Las paredes giran, así que cada una toma solo una fuerza: con el cortante a una distancia e de la cara cercana y d entre caras, la lejana toma `V e/d` hacia el otro lado.
+
+Al hacerlo se vio que un alma con momento daba dos veces el límite que vale en los dos sentidos. Ahora sale una vez, con el peor.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Dos ramas iguales con dos separaciones | La fórmula de arriba | 10⁻⁶ |
+| Dos ramas lejanas; dos ramas juntas en el mismo sentido | `TubeFace` con una; con una más larga | 10⁻⁴ y 2·10⁻³ |
+| Línea alrededor de la rama, entera, en parte y como placa | Módulos resistentes, a mano | 10⁻¹² |
+| Anchos eficaces, efecto del cordón, ajuste y placa pasante | A mano | 10⁻¹² |
+| Cada límite por JSON | A mano | 10⁻⁹ |
+
+Pruebas en `crates/engine-connections/tests/tubes.rs` y `crates/engine-api/tests/connection_checks.rs`.

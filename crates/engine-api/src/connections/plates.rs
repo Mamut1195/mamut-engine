@@ -1,7 +1,8 @@
 //! Plates that bend, press, or tear: base plates, T-stubs, yield lines, and holes.
 use super::anchorage::{AnchorPrying, AnchorShear, Anchorage, Concrete, Friction, Lug};
-use super::forces::BucklingRule;
+use super::forces::{BucklingRule, Web};
 use super::members::Axial;
+use super::tubes::{Chord, Punching, Walls};
 use super::{
     invalid, missing, named, places, Grid, Holes, Load, Object, Options, Piece, Pull, Shape,
 };
@@ -12,6 +13,7 @@ use engine_connections::block_shear::{block_shear, block_shear_at, Opening, Tear
 use engine_connections::buckling::{free_lengths, Strut};
 use engine_connections::contact::{Anchor, Bearing, Contact};
 use engine_connections::tee::{ElasticTee, Tee as Flange};
+use engine_connections::tube_joint::Perimeter;
 use engine_connections::whitmore::{last_row, whitmore, Whitmore as Section};
 use engine_connections::yield_line::{self, plastic_moment, Mechanism, Node};
 use engine_connections::Action;
@@ -171,6 +173,17 @@ pub(crate) struct TubeFace {
     offset: f64,
     thickness: f64,
     stress: f64,
+    /// Whole width of the face, m; `width` and one thickness without it.
+    #[serde(default, deserialize_with = "optional")]
+    face_width: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub chord: Option<Object<Chord>>,
+    #[serde(default, deserialize_with = "optional")]
+    punching: Option<Object<Punching>>,
+    #[serde(default, deserialize_with = "optional")]
+    branch: Option<Object<Walls>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub side_walls: Option<Object<Web>>,
     #[serde(default)]
     pub actions: Vec<Object<FaceLoad>>,
 }
@@ -185,6 +198,9 @@ pub(crate) struct FaceLoad {
     /// Along and across the tube, N·m.
     #[serde(default)]
     pub moments: [f64; 2],
+    /// Of the tube over what it resists, tension positive.
+    #[serde(default)]
+    pub chord_stress: f64,
 }
 
 /// Mechanism of flat pieces that the caller draws.
@@ -581,8 +597,63 @@ impl TubeFace {
     }
 }
 
+impl TubeFace {
+    fn whole(&self) -> f64 {
+        self.face_width.unwrap_or(self.width + self.thickness)
+    }
+
+    /// Width of the branch over that of the tube.
+    pub fn relative_width(&self) -> f64 {
+        self.patch[0] / self.whole()
+    }
+
+    /// Line around the branch, and the force per length that the face takes there.
+    pub fn around(&self) -> EResult<Option<(Perimeter, f64)>> {
+        let around = self.punching.as_ref().map(|Object(p)| {
+            let perimeter = p.perimeter(self.patch, [self.whole(), self.thickness])?;
+            Ok((perimeter, p.stress * self.thickness))
+        });
+        around.transpose()
+    }
+
+    pub fn branch_strength(&self) -> EResult<Option<f64>> {
+        let walls = self.branch.as_ref();
+        walls
+            .map(|Object(w)| w.strength(self.patch, [self.whole(), self.thickness]))
+            .transpose()
+    }
+}
+
 piece!(TubeFace, |own| {
     own.plastic()?;
+    if own.whole() < own.width {
+        return Err(invalid("`face_width` cannot be less than `width`."));
+    }
+    own.around()?;
+    own.branch_strength()?;
+    if let Some(Object(web)) = &own.side_walls {
+        web.check().map_err(within("side_walls".into()))?;
+    }
+    for Object(action) in &own.actions {
+        match &own.chord {
+            Some(Object(chord)) => {
+                chord.factor(action.chord_stress, own.relative_width())?;
+            }
+            None if action.chord_stress != 0.0 => {
+                return Err(missing(format!(
+                    "action {}: `chord_stress` needs `chord`, its effect on the face.",
+                    action.id
+                )))
+            }
+            None => {}
+        }
+        let turned = action.moments[0] != 0.0;
+        if turned && own.side_walls.as_ref().is_some_and(|w| w.0.bearing <= 0.0) {
+            return Err(missing(
+                "a moment along the tube needs the `bearing` length of `side_walls`.",
+            ));
+        }
+    }
     // A moment turns the patch along [1] or across [0] the tube.
     for Object(action) in &own.actions {
         for (moment, size) in action.moments.iter().zip([own.patch[1], own.patch[0]]) {

@@ -188,8 +188,20 @@ pub(crate) struct ShearPlate {
     pub groups: Vec<String>,
     #[serde(default)]
     pub sections: Vec<Object<PlateSection>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub through: Option<Object<Through>>,
     #[serde(default)]
     pub actions: Vec<Object<BeamForce>>,
+}
+
+/// Two faces of a tube that a plate crosses, by their x, and the groups that join it to them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Through {
+    /// The near one and the far one, m.
+    pub faces: [f64; 2],
+    #[serde(default, deserialize_with = "optional")]
+    pub groups: Option<[String; 2]>,
 }
 
 /// Section of the plate across x.
@@ -481,8 +493,19 @@ piece!(Splice, |_| 8, |own, options| {
 });
 
 piece!(ShearPlate, |p| 8 * p.sections.len(), |own, options| {
-    if own.groups.is_empty() && own.sections.is_empty() {
+    if own.groups.is_empty() && own.sections.is_empty() && own.through.is_none() {
         return Err(invalid("it needs `groups`, `sections`, or both."));
+    }
+    if let Some(Object(through)) = &own.through {
+        let [near, far] = through.faces;
+        if !(far < near && near <= own.hinge[0]) {
+            return Err(invalid(
+                "the `faces` of `through` go from the near one to the far one, both before the `hinge`.",
+            ));
+        }
+        for id in through.groups.iter().flatten() {
+            options.group(id)?;
+        }
     }
     for id in &own.groups {
         options.group(id)?;

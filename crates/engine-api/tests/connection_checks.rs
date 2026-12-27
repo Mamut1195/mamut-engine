@@ -448,3 +448,128 @@ fn a_block_can_have_slots_or_welds_and_a_splice_can_touch() {
     near(row["top_plates"][0].as_f64().unwrap(), top / 4.0);
     has(row, "top_flange", [top.abs(), 500e3], "N");
 }
+
+#[test]
+fn a_tube_punches_and_its_walls_yield() {
+    let mut face = json!({"id": "F", "width": 0.19, "face_width": 0.2, "patch": [0.08, 0.12],
+        "offset": 0, "thickness": 0.01, "stress": 355e6,
+        "chord": {"constant": 1, "linear": 0.3, "square": 0.3, "exponent": 1,
+            "over_width": false, "free_in_tension": true},
+        "punching": {"stress": 213e6, "coefficient": 10, "ratio": 1, "full_sides": 0},
+        "branch": {"thickness": 0.005, "stress": 300e6, "coefficient": 10, "ratio": 0.8,
+            "full_sides": 1},
+        "side_walls": {"thickness": 0.01, "count": 2, "bearing": 0.12,
+            "yielding": {"depth": 0.01, "slope": 2.5, "stress": 355e6}},
+        "actions": [{"id": "push", "force": -60e3, "chord_stress": -0.5},
+            {"id": "pull", "force": 60e3, "moments": [3e3, 0], "chord_stress": 0.9}]});
+    let found = solved(json!({"tube_faces": [face]}));
+    let own = &found["tube_faces"][0];
+    let bending = own["force"].as_f64().unwrap();
+    near(own["branch"].as_f64().unwrap(), 498e3);
+    let (push, pull) = (&own["actions"][0], &own["actions"][1]);
+    near(push["chord_factor"].as_f64().unwrap(), 0.775);
+    near(pull["chord_factor"].as_f64().unwrap(), 1.0);
+    has(push, "plate_force", [60e3, 0.775 * bending], "N");
+    has(push, "plate", [60e3 / (0.775 * bending), 1.0], "1");
+    // Two sides of 120 mm, and one half of the two of 80 mm.
+    has(push, "punching", [60e3 / 0.32, 2.13e6], "N/m");
+    has(push, "branch", [60e3, 498e3], "N");
+    // Two walls, 0.12 + 5 · 0.01 long; a moment adds 4 M/N to one half.
+    let walls = 2.0 * 0.01 * 0.17 * 355e6;
+    has(push, "web_yielding", [60e3, walls], "N");
+    has(pull, "web_yielding", [60e3 + 4.0 * 3e3 / 0.12, walls], "N");
+    face["side_walls"]["bearing"] = json!(0);
+    let text = refused(json!({"tube_faces": [face]}));
+    assert!(text.contains("`bearing` length of `side_walls`"), "{text}");
+    face.as_object_mut().unwrap().remove("side_walls");
+    face.as_object_mut().unwrap().remove("chord");
+    let text = refused(json!({"tube_faces": [face]}));
+    assert!(text.contains("`chord_stress` needs `chord`"), "{text}");
+}
+
+#[test]
+fn a_k_joint_takes_two_branches() {
+    use std::f64::consts::FRAC_PI_4;
+    let branch = |angle: f64| {
+        json!({"size": [0.1, 0.1], "angle": angle,
+            "walls": {"thickness": 0.005, "stress": 300e6, "coefficient": 10, "ratio": 1,
+                "full_sides": 1}})
+    };
+    let mut lines = json!({"id": "lines", "width": 0.2, "thickness": 0.008, "stress": 350e6,
+        "gap": 0.03, "branches": [branch(FRAC_PI_4), branch(3.0 * FRAC_PI_4)],
+        "actions": [{"id": "a", "forces": [300e3, -300e3]}]});
+    let mut fit = lines.clone();
+    fit["id"] = json!("fit");
+    fit["fit"] = json!({"coefficient": 9, "width_exponent": 1, "slenderness_exponent": 0.5});
+    fit["chord"] = json!({"constant": 1.3, "linear": 0.4, "square": 0, "exponent": 1,
+        "over_width": true, "free_in_tension": true});
+    fit["punching"] = json!({"stress": 210e6, "coefficient": 10, "ratio": 1, "full_sides": 1});
+    fit["gap_shear"] = json!({"area": 0.004, "stress": 200e6});
+    fit["actions"][0]["chord_stress"] = json!(-0.6);
+    let found = solved(json!({"tube_joints": [lines, fit]}));
+    let row = &found["tube_joints"][1]["actions"][0];
+    let normal = 300e3 * sqrt(0.5);
+    near(row["normal"][0].as_f64().unwrap(), normal);
+    near(row["normal"][1].as_f64().unwrap(), -normal);
+    assert!(row["out_of_balance"].as_f64().unwrap().abs() < 1e-6);
+    near(row["along"].as_f64().unwrap(), 2.0 * normal);
+    // β = 0.5, γ = 12.5, and 1.3 − 0.4 · 0.6/0.5.
+    let left = 0.82;
+    let plate = left * 9.0 * 0.5 * sqrt(12.5) * 350e6 * 64e-6;
+    has(row, "plate", [normal, plate], "N");
+    // 10 · 8/200 of the far side, the near one, and both along the chord.
+    let around = 2.0 * 0.1 / sqrt(0.5) + 0.1 + 0.04;
+    has(row, "punching", [normal / around, 210e6 * 0.008], "N/m");
+    has(
+        row,
+        "branch",
+        [300e3, 300e6 * 0.005 * (0.2 + 0.1 + 0.04 - 0.02)],
+        "N",
+    );
+    has(row, "gap_shear", [normal, 800e3], "N");
+    // Yield lines by hand, as in the test of `GapFace`: 46 mm from each branch to the walls.
+    let (side, ends) = (0.046, 2.0 * 0.1 + 4.0 * 0.046);
+    let lines_work = 4.0 * 0.1 / sqrt(0.5) / side
+        + 2.0 * sqrt(4.0 / side * ends)
+        + 2.0 * 0.03 / side
+        + ends / 0.03;
+    let row = &found["tube_joints"][0]["actions"][0];
+    let used = row["governing"]["utilization"].as_f64().unwrap();
+    assert_eq!(row["limits"][0]["limit"], "plate");
+    let used_by_plate = row["limits"][0]["utilization"].as_f64().unwrap();
+    let by_hand = normal / (350e6 * 64e-6 / 4.0 * lines_work);
+    assert!(
+        (used_by_plate / by_hand - 1.0).abs() < 1e-6,
+        "{used_by_plate}"
+    );
+    assert!(used >= used_by_plate);
+    lines["branches"] = json!([branch(1.0)]);
+    let text = refused(json!({"tube_joints": [lines]}));
+    assert!(text.contains("branches"), "{text}");
+}
+
+#[test]
+fn a_through_plate_loads_both_faces_of_its_tube() {
+    let weld = |id: &str, x: f64| {
+        json!({"id": id, "method": "elastic", "welds": [{"path": [[x, -0.1], [x, 0.1]],
+            "throat": 0.005, "strength": 220e6}]})
+    };
+    let mut plate = json!({"id": "tab", "hinge": [0, 0],
+        "through": {"faces": [-0.1, -0.3], "groups": ["near", "far"]},
+        "actions": [{"id": "V", "force": [20e3, -100e3]}]});
+    let groups = json!([weld("near", -0.1), weld("far", -0.3)]);
+    let found = solved(json!({"groups": groups, "shear_plates": [plate]}));
+    let row = &found["shear_plates"][0]["actions"][0];
+    // 100 kN at 0.1 m of the near face, over 0.2 m between both.
+    for (i, by_hand) in [[20e3, -150e3], [0.0, 50e3]].iter().enumerate() {
+        near(row["faces"][i][0].as_f64().unwrap(), by_hand[0]);
+        near(row["faces"][i][1].as_f64().unwrap(), by_hand[1]);
+    }
+    let of = |i: usize| &found["groups"][i]["actions"][0];
+    let near_face = engine_core::math::hypot(100e3, 750e3);
+    has(of(0), "weld", [near_face, 1.1e6], "N/m");
+    has(of(1), "weld", [250e3, 1.1e6], "N/m");
+    plate["through"]["faces"] = json!([-0.3, -0.1]);
+    let text = refused(json!({"groups": groups, "shear_plates": [plate]}));
+    assert!(text.contains("from the near one to the far one"), "{text}");
+}

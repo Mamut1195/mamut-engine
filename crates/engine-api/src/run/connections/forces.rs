@@ -80,13 +80,21 @@ pub(super) fn press(
     let pulls = with_moment(force, moment, web.bearing)?;
     let pushes = with_moment(-force, moment, web.bearing)?;
     let mut rest = 0.0;
-    let mut sides = Vec::with_capacity(2);
-    for (demand, push) in [(pushes, true), (pulls, false)] {
+    let mut sides = [(pushes, true), (pulls, false)];
+    if pulls > pushes {
+        sides.reverse();
+    }
+    // What both halves can reach goes once, with the worse of them, which comes first.
+    let mut seen = Vec::new();
+    for (demand, push) in sides {
         if demand <= 0.0 {
             continue;
         }
-        sides.push((demand, push));
         for (name, strength) in strengths.against(push) {
+            if seen.contains(&name) {
+                continue;
+            }
+            seen.push(name);
             let compared = (demand, strength, "N");
             if web.stiffeners.is_some() {
                 worst.part(action, name, index, compared);
@@ -104,14 +112,13 @@ pub(super) fn press(
             worst.compare(action, name, index, (rest * share, strength, unit));
         }
     }
-    let most = sides
-        .iter()
-        .fold([0.0; 2], |most: [f64; 2], (demand, push)| {
-            if *demand > most[0].abs() {
-                [if *push { -demand } else { *demand }, 0.0]
-            } else {
-                most
-            }
-        });
-    Ok([most[0], rest])
+    let (most, push) = sides[0];
+    let most = if most <= 0.0 {
+        0.0
+    } else if push {
+        -most
+    } else {
+        most
+    };
+    Ok([most, rest])
 }

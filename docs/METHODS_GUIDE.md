@@ -1457,6 +1457,7 @@ right-hand rule.
 | `web_forces` | Force across the flange of a member: the web yields, cripples, or buckles, the flange bends, and stiffeners take the rest |
 | `sections` | Section of a member or a plate, whole and without its holes, and the buckling of the plate beside it: splice plates, coped webs |
 | `ties` | Bar or plate in tension or compression: gross and net area, shear lag, and buckling |
+| `tube_joints` | Two branches with a gap on a rectangular chord, as in a K joint: face, punching, branches, and shear in the gap |
 | `column_flanges` | Flange of a column that up to four rows of bolts pull, by yield lines, with or without a continuity plate |
 
 **Forces that go to groups.** `gussets`, `splices`, `shear_plates`, and `double_angles` name groups and
@@ -1508,6 +1509,17 @@ that has its forces:
 | Holes and buckling of a shear plate | `net` and `buckling` in its `sections` |
 | Members that touch in a splice | `contact` in `splices`; `top_plates` and `bottom_plates` divide the force of a flange |
 
+**Tubes.** `tube_faces` compares the bending of the face, and near the full width other limits govern. Give
+them in the same piece: `punching` for the shear of the face around the branch, `branch` for its walls,
+which work only in part, and `side_walls` for the webs of the tube, with the fields of `web_forces`.
+`chord` lowers the bending of the face with the `chord_stress` of each action. The coefficients of all of
+them come from the code. A plate along the tube has a `patch` of width 0. When a shear plate crosses the
+tube, `through` divides its force between both faces.
+
+`tube_joints` looks for the yield lines of both branches at once. Codes give that strength as a fit of
+tests, which `fit` uses in its place. The `out_of_balance` force bends the chord as a member: check that
+in `steelMembers`.
+
 `distribution` says whether a moment goes over a section as `elastic`, the default, on the safe side, or
 `plastic`. Every `rule` has the `curve` and `factors` of `steelMembers`.
 
@@ -1532,9 +1544,11 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
   `lugs`, or the `shear` of its anchors, it takes no shear.
 - `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`.
 - Yield lines give the least load of their patterns, and another pattern can be weaker. In `tube_faces`
-  the parts of the force and of both moments add up; punching and the side walls go apart.
+  the parts of the force and of both moments add up; `punching`, `branch`, and `side_walls` go apart.
 - `buckling` compares one plate or strip with its free length; it does not see that of a whole connection,
   nor a gusset that sways.
+- `tube_joints` takes two branches with a gap on one face. It does not cover branches that overlap, round
+  tubes, nor the moments of the branches.
 
 [Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).

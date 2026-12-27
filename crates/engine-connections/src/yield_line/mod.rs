@@ -12,6 +12,7 @@
 mod bolt;
 mod column_flange;
 mod end_plate;
+mod gap_face;
 mod mechanism;
 mod minimum;
 mod tube;
@@ -19,6 +20,7 @@ mod tube;
 pub use bolt::HeldBolt;
 pub use column_flange::ColumnFlange;
 pub use end_plate::EndPlate;
+pub use gap_face::GapFace;
 pub use mechanism::{Mechanism, Node};
 pub use minimum::least;
 pub use tube::{TubeFace, TubeStrength};

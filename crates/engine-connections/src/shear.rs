@@ -76,6 +76,22 @@ pub fn plate_stress(forces: &EndForces, height: Real, thickness: Real) -> EResul
     })
 }
 
+/// Forces of a plate that crosses a tube on its two faces, N: on the near one and on the far one.
+///
+/// The walls are too thin to hold the plate against turning, so each takes only a force in its
+/// own plane, and the force across them goes to the near one. The shear at a `distance` beyond the
+/// near face goes up at one and down at the other.
+///
+/// # Errors
+/// `ENG-E-0008` or `ENG-E-0010` for values out of range.
+pub fn through_plate(force: Point, distance: Real, between: Real) -> EResult<[Point; 2]> {
+    finite(force[0], "axial force (N)")?;
+    finite(force[1], "shear (N)")?;
+    finite(distance, "distance of the force to the face (m)")?;
+    let far = -force[1] * distance / positive(between, "distance between both faces (m)")?;
+    Ok([[force[0], force[1] - far], [0.0, far]])
+}
+
 /// Actions on the connectors of one of two equal angles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AngleActions {

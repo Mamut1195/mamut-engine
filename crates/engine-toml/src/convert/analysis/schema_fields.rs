@@ -1483,109 +1483,31 @@ const CONNECTION_FACE_LOAD: &[Field] = &[
     need("id", Text),
     may("force", Number),
     may("moments", Numbers),
+    may("chord_stress", Number),
 ];
 
-const CONNECTION_TUBE_FACE: &[Field] = &[
-    need("id", Text),
-    need("width", Number),
-    need("patch", Numbers),
+const CONNECTION_CHORD: &[Field] = &[
+    need("constant", Number),
+    need("linear", Number),
+    need("square", Number),
+    need("exponent", Number),
+    need("over_width", Flag),
+    need("free_in_tension", Flag),
+];
+
+const CONNECTION_PUNCHING: &[Field] = &[
+    need("stress", Number),
+    need("coefficient", Number),
+    need("ratio", Number),
+    need("full_sides", Integer),
+];
+
+const CONNECTION_BRANCH_WALLS: &[Field] = &[
     need("thickness", Number),
     need("stress", Number),
-    may("actions", Tables(CONNECTION_FACE_LOAD)),
-    may("offset", Number),
-];
-
-const CONNECTION_CORNERS: &[Field] = &[
-    need("corners", Integers),
-];
-
-const CONNECTION_YIELD_LINE: &[Field] = &[
-    need("id", Text),
-    need("nodes", Rows),
-    need("pieces", Tables(CONNECTION_CORNERS)),
-    need("thickness", Number),
-    need("stress", Number),
-    may("actions", Tables(CONNECTION_PULL)),
-    may("fixed", Tables(CONNECTION_CORNERS)),
-];
-
-const CONNECTION_HOLES: &[Field] = &[
-    need("hole", Number),
-    may("grid", Table(CONNECTION_GRID)),
-    may("points", Pairs),
-    may("slot", Table(CONNECTION_SLOT)),
-];
-
-const CONNECTION_BLOCK_SHEAR: &[Field] = &[
-    need("id", Text),
-    need("plate", Table(CONNECTION_PLATE)),
-    may("holes", Tables(CONNECTION_HOLES)),
-    need("direction", Numbers),
-    need("tension", Number),
-    need("shear_net", Number),
-    need("shear_gross", Number),
-    may("actions", Tables(CONNECTION_PULL)),
-    may("attached", Integers),
-    may("weld_ends", Pairs),
-];
-
-const CONNECTION_WHITMORE_SECTION_NET: &[Field] = &[
-    need("hole", Number),
-    need("stress", Number),
-];
-
-const STEEL_FACTORS: &[Field] = &[
-    need("yield_stress", Number),
-    need("stiffness", Number),
-    need("strength", Number),
-];
-
-const CONNECTION_BUCKLING_RULE: &[Field] = &[
-    need("curve", Table(STEEL_CURVE)),
-    need("factors", Table(STEEL_FACTORS)),
-];
-
-const CONNECTION_WHITMORE_SECTION_BUCKLING_EDGES: &[Field] = &[
-    need("ends", Pairs),
-];
-
-const CONNECTION_WHITMORE_SECTION_BUCKLING: &[Field] = &[
-    need("factor", Number),
-    need("modulus", Number),
-    need("stress", Number),
-    need("rule", Table(CONNECTION_BUCKLING_RULE)),
-    may("edges", Tables(CONNECTION_WHITMORE_SECTION_BUCKLING_EDGES)),
-    may("lengths", Text),
-    may("length", Number),
-];
-
-const CONNECTION_WHITMORE_SECTION: &[Field] = &[
-    need("id", Text),
-    need("plate", Table(CONNECTION_PLATE)),
-    need("points", Pairs),
-    need("direction", Numbers),
-    need("angle", Number),
-    may("stress", Number),
-    may("actions", Tables(CONNECTION_PULL)),
-    may("net", Table(CONNECTION_WHITMORE_SECTION_NET)),
-    may("buckling", Table(CONNECTION_WHITMORE_SECTION_BUCKLING)),
-];
-
-const CONNECTION_BRACE_FORCE: &[Field] = &[
-    need("id", Text),
-    need("force", Number),
-    may("shift", Number),
-    may("beam_shear", Number),
-    may("beam_axial", Number),
-];
-
-const CONNECTION_FACE: &[Field] = &[
-    need("length", Number),
-    need("thickness", Number),
-    need("normal_stress", Number),
-    need("shear_stress", Number),
-    may("interaction", Number),
-    may("distribution", Text),
+    need("coefficient", Number),
+    need("ratio", Number),
+    need("full_sides", Integer),
 ];
 
 const CONNECTION_WEB_YIELDING: &[Field] = &[
@@ -1604,6 +1526,17 @@ const CONNECTION_WEB_CRIPPLING: &[Field] = &[
     need("depth", Number),
     need("modulus", Number),
     need("stress", Number),
+];
+
+const STEEL_FACTORS: &[Field] = &[
+    need("yield_stress", Number),
+    need("stiffness", Number),
+    need("strength", Number),
+];
+
+const CONNECTION_BUCKLING_RULE: &[Field] = &[
+    need("curve", Table(STEEL_CURVE)),
+    need("factors", Table(STEEL_FACTORS)),
 ];
 
 const CONNECTION_WEB_BUCKLING: &[Field] = &[
@@ -1660,6 +1593,103 @@ const CONNECTION_WEB: &[Field] = &[
     may("buckling", Table(CONNECTION_WEB_BUCKLING)),
     may("flange", Table(CONNECTION_WEB_FLANGE)),
     may("stiffeners", Table(CONNECTION_STIFFENERS)),
+];
+
+const CONNECTION_TUBE_FACE: &[Field] = &[
+    need("id", Text),
+    need("width", Number),
+    need("patch", Numbers),
+    need("thickness", Number),
+    need("stress", Number),
+    may("actions", Tables(CONNECTION_FACE_LOAD)),
+    may("offset", Number),
+    may("face_width", Number),
+    may("chord", Table(CONNECTION_CHORD)),
+    may("punching", Table(CONNECTION_PUNCHING)),
+    may("branch", Table(CONNECTION_BRANCH_WALLS)),
+    may("side_walls", Table(CONNECTION_WEB)),
+];
+
+const CONNECTION_CORNERS: &[Field] = &[
+    need("corners", Integers),
+];
+
+const CONNECTION_YIELD_LINE: &[Field] = &[
+    need("id", Text),
+    need("nodes", Rows),
+    need("pieces", Tables(CONNECTION_CORNERS)),
+    need("thickness", Number),
+    need("stress", Number),
+    may("actions", Tables(CONNECTION_PULL)),
+    may("fixed", Tables(CONNECTION_CORNERS)),
+];
+
+const CONNECTION_HOLES: &[Field] = &[
+    need("hole", Number),
+    may("grid", Table(CONNECTION_GRID)),
+    may("points", Pairs),
+    may("slot", Table(CONNECTION_SLOT)),
+];
+
+const CONNECTION_BLOCK_SHEAR: &[Field] = &[
+    need("id", Text),
+    need("plate", Table(CONNECTION_PLATE)),
+    may("holes", Tables(CONNECTION_HOLES)),
+    need("direction", Numbers),
+    need("tension", Number),
+    need("shear_net", Number),
+    need("shear_gross", Number),
+    may("actions", Tables(CONNECTION_PULL)),
+    may("attached", Integers),
+    may("weld_ends", Pairs),
+];
+
+const CONNECTION_WHITMORE_SECTION_NET: &[Field] = &[
+    need("hole", Number),
+    need("stress", Number),
+];
+
+const CONNECTION_WHITMORE_SECTION_BUCKLING_EDGES: &[Field] = &[
+    need("ends", Pairs),
+];
+
+const CONNECTION_WHITMORE_SECTION_BUCKLING: &[Field] = &[
+    need("factor", Number),
+    need("modulus", Number),
+    need("stress", Number),
+    need("rule", Table(CONNECTION_BUCKLING_RULE)),
+    may("edges", Tables(CONNECTION_WHITMORE_SECTION_BUCKLING_EDGES)),
+    may("lengths", Text),
+    may("length", Number),
+];
+
+const CONNECTION_WHITMORE_SECTION: &[Field] = &[
+    need("id", Text),
+    need("plate", Table(CONNECTION_PLATE)),
+    need("points", Pairs),
+    need("direction", Numbers),
+    need("angle", Number),
+    may("stress", Number),
+    may("actions", Tables(CONNECTION_PULL)),
+    may("net", Table(CONNECTION_WHITMORE_SECTION_NET)),
+    may("buckling", Table(CONNECTION_WHITMORE_SECTION_BUCKLING)),
+];
+
+const CONNECTION_BRACE_FORCE: &[Field] = &[
+    need("id", Text),
+    need("force", Number),
+    may("shift", Number),
+    may("beam_shear", Number),
+    may("beam_axial", Number),
+];
+
+const CONNECTION_FACE: &[Field] = &[
+    need("length", Number),
+    need("thickness", Number),
+    need("normal_stress", Number),
+    need("shear_stress", Number),
+    may("interaction", Number),
+    may("distribution", Text),
 ];
 
 const CONNECTION_GUSSET: &[Field] = &[
@@ -1742,12 +1772,18 @@ const CONNECTION_PLATE_SECTION: &[Field] = &[
     may("buckling", Table(CONNECTION_PLATE_BUCKLING)),
 ];
 
+const CONNECTION_SHEAR_PLATE_THROUGH: &[Field] = &[
+    need("faces", Numbers),
+    may("groups", Texts),
+];
+
 const CONNECTION_SHEAR_PLATE: &[Field] = &[
     need("id", Text),
     need("hinge", Numbers),
     may("actions", Tables(SECTION_DEMAND)),
     may("groups", Texts),
     may("sections", Tables(CONNECTION_PLATE_SECTION)),
+    may("through", Table(CONNECTION_SHEAR_PLATE_THROUGH)),
 ];
 
 const CONNECTION_DOUBLE_ANGLE: &[Field] = &[
@@ -1902,6 +1938,44 @@ const CONNECTION_TIE: &[Field] = &[
     may("buckling", Table(CONNECTION_TIE_BUCKLING)),
 ];
 
+const CONNECTION_BRANCH: &[Field] = &[
+    need("size", Numbers),
+    need("angle", Number),
+    may("walls", Table(CONNECTION_BRANCH_WALLS)),
+];
+
+const CONNECTION_BRANCH_FORCES: &[Field] = &[
+    need("id", Text),
+    need("forces", Numbers),
+    may("chord_stress", Number),
+];
+
+const CONNECTION_TUBE_JOINT_FIT: &[Field] = &[
+    need("coefficient", Number),
+    need("width_exponent", Number),
+    need("slenderness_exponent", Number),
+];
+
+const CONNECTION_TUBE_JOINT_GAP_SHEAR: &[Field] = &[
+    need("area", Number),
+    need("stress", Number),
+];
+
+const CONNECTION_TUBE_JOINT: &[Field] = &[
+    need("id", Text),
+    need("width", Number),
+    need("thickness", Number),
+    need("stress", Number),
+    need("gap", Number),
+    need("branches", Tables(CONNECTION_BRANCH)),
+    may("actions", Tables(CONNECTION_BRANCH_FORCES)),
+    may("clear_width", Number),
+    may("fit", Table(CONNECTION_TUBE_JOINT_FIT)),
+    may("punching", Table(CONNECTION_PUNCHING)),
+    may("chord", Table(CONNECTION_CHORD)),
+    may("gap_shear", Table(CONNECTION_TUBE_JOINT_GAP_SHEAR)),
+];
+
 pub(super) const CONNECTIONS: &[Field] = &[
     may("groups", Tables(CONNECTION_GROUP)),
     may("base_plates", Tables(CONNECTION_BASE_PLATE)),
@@ -1923,6 +1997,7 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("column_flanges", Tables(CONNECTION_COLUMN_FLANGE)),
     may("sections", Tables(CONNECTION_MEMBER_SECTION)),
     may("ties", Tables(CONNECTION_TIE)),
+    may("tube_joints", Tables(CONNECTION_TUBE_JOINT)),
 ];
 
 const CABLE_NODE: &[Field] = &[

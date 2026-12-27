@@ -24,6 +24,7 @@ from .types import (
     InputConnection_tee,
     InputConnection_tie,
     InputConnection_tube_face,
+    InputConnection_tube_joint,
     InputConnection_web_force,
     InputConnection_whitmore_section,
     InputConnection_yield_line,
@@ -149,6 +150,7 @@ def connections(
         column_flanges: list[InputConnection_column_flange] | None = None,
         sections: list[InputConnection_member_section] | None = None,
         ties: list[InputConnection_tie] | None = None,
+        tube_joints: list[InputConnection_tube_joint] | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
@@ -203,6 +205,9 @@ def connections(
 
     ties: Bar or plate that a force pulls or pushes, with holes.
 
+    tube_joints: Two branches with a gap on the same face of a rectangular chord, as in a K
+    joint.
+
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
     """
@@ -213,7 +218,8 @@ def connections(
          whitmore_sections, "gussets": gussets, "splices": splices, "shear_plates":
          shear_plates, "double_angles": double_angles, "panels": panels, "joints":
          joints, "all_limits": all_limits, "web_forces": web_forces, "column_flanges":
-         column_flanges, "sections": sections, "ties": ties}, units, cancel)
+         column_flanges, "sections": sections, "ties": ties, "tube_joints":
+         tube_joints}, units, cancel)
 
 
 def cable_network(

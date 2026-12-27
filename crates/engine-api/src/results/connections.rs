@@ -47,6 +47,8 @@ pub struct Connections {
     pub sections: Vec<MemberSection>,
     /// Bars and plates in tension or compression.
     pub ties: Vec<Tie>,
+    /// Tubes with two branches.
+    pub tube_joints: Vec<TubeJoint>,
     /// The worst of all the pieces that give a strength.
     pub governing: Option<Limit>,
     /// Pieces with some action that nothing balances: `governing` does not count it.
@@ -509,8 +511,11 @@ pub struct TubeFace {
     /// Strength to a moment across the tube alone.
     #[serde(default)]
     pub moment_across: Option<f64>,
+    /// Axial strength of the walls of the branch, if the input has them.
+    #[serde(default)]
+    pub branch: Option<f64>,
     /// In the order given; the parts of the three strengths add up.
-    pub actions: Vec<ActionUse>,
+    pub actions: Vec<TubeFaceState>,
     /// The worst of them.
     #[serde(default)]
     pub governing: Option<Limit>,
@@ -671,6 +676,9 @@ pub struct ShearPlateState {
     pub action: String,
     /// Sections of the plate, in the order given.
     pub sections: Vec<PlateSection>,
+    /// Of a through plate: forces on the near face and on the far one.
+    #[serde(default)]
+    pub faces: Option<[[f64; 2]; 2]>,
     /// What governs, in its sections or in its groups.
     #[serde(default)]
     pub governing: Option<Limit>,
@@ -930,6 +938,56 @@ pub struct Tie {
     pub governing: Option<Limit>,
 }
 
+/// A [`TubeFace`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TubeFaceState {
+    /// ID of the action.
+    pub action: String,
+    /// What the stress of the chord leaves of the strength of its face, if the input has it.
+    #[serde(default)]
+    pub chord_factor: Option<f64>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
+}
+
+/// Tube with two branches and a gap between them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TubeJoint {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<TubeJointState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`TubeJoint`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TubeJointState {
+    /// ID of the action.
+    pub action: String,
+    /// Force of each branch across the face.
+    pub normal: [f64; 2],
+    /// Their sum, which the chord takes in bending.
+    pub out_of_balance: f64,
+    /// Force of both along the chord.
+    pub along: f64,
+    /// What the stress of the chord leaves of the strength of its face, if the input has it.
+    #[serde(default)]
+    pub chord_factor: Option<f64>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
+}
+
 impl Scale {
     fn section_size(&self, size: &mut SectionSize) {
         size.area = self.area.from_si(size.area);
@@ -1056,7 +1114,7 @@ impl Scale {
         }
         each!(groups base_plates tees held_bolts end_plates tube_faces yield_lines block_shears);
         each!(whitmore_sections gussets splices shear_plates double_angles panels joints);
-        each!(web_forces column_flanges sections ties);
+        each!(web_forces column_flanges sections ties tube_joints);
     }
 
     pub(super) fn connections(&self, found: &mut Connections) {
@@ -1113,6 +1171,7 @@ impl Scale {
         }
         for face in &mut found.tube_faces {
             force(&mut face.force);
+            face.branch.iter_mut().for_each(force);
             for value in [&mut face.moment_along, &mut face.moment_across] {
                 value.iter_mut().for_each(moment);
             }
@@ -1162,6 +1221,10 @@ impl Scale {
             s.bottom_plates.iter_mut().for_each(force);
         }
         let plates = found.shear_plates.iter_mut().flat_map(|p| &mut p.actions);
+        for value in plates.flat_map(|s| &mut s.faces).flatten().flatten() {
+            force(value);
+        }
+        let plates = found.shear_plates.iter_mut().flat_map(|p| &mut p.actions);
         for s in plates.flat_map(|s| &mut s.sections) {
             force(&mut s.axial);
             force(&mut s.shear);
@@ -1199,6 +1262,11 @@ impl Scale {
             tie.area = self.area.from_si(tie.area);
             tie.net_area = self.area.from_si(tie.net_area);
             tie.buckling.iter_mut().for_each(|b| force(&mut b.strength));
+        }
+        for s in found.tube_joints.iter_mut().flat_map(|j| &mut j.actions) {
+            s.normal.iter_mut().for_each(force);
+            force(&mut s.out_of_balance);
+            force(&mut s.along);
         }
         for web in &mut found.web_forces {
             let own = [

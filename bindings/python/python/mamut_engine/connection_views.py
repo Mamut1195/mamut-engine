@@ -16,6 +16,7 @@ from .types import (
     ResultConnection_limit, ResultConnection_member_section, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
     ResultConnection_section_size, ResultConnection_splice, ResultConnection_tee, ResultConnection_tie, ResultConnection_tube_face,
+    ResultConnection_tube_face_state, ResultConnection_tube_joint,
     ResultConnection_web_force, ResultConnection_whitmore_section, ResultConnection_yield_plate,
     ResultConnections,
 )
@@ -465,6 +466,17 @@ class YieldPlate(_Simple[ResultConnection_yield_plate]):
         return self._maybe(self.data.get("effective_length"), "length")
 
 
+class TubeFaceState(_Action[ResultConnection_tube_face_state]):
+    """Cara de tubo bajo una acción."""
+
+    __slots__ = ()
+
+    @property
+    def chord_factor(self) -> float | None:
+        """Lo que el esfuerzo del cordón deja de la resistencia de su cara."""
+        return self.data.get("chord_factor")
+
+
 class TubeFace(_Simple[ResultConnection_tube_face]):
     """Cara de tubo. Resistencia a cada carga sola; los momentos, a lo largo y a través."""
 
@@ -481,6 +493,15 @@ class TubeFace(_Simple[ResultConnection_tube_face]):
     @property
     def moment_across(self) -> float | None:
         return self._maybe(self.data.get("moment_across"), "moment")
+
+    @property
+    def branch(self) -> float | None:
+        """Fuerza axial que resisten las paredes de la rama."""
+        return self._maybe(self.data.get("branch"), "force")
+
+    @property
+    def states(self) -> list[TubeFaceState]:
+        return [TubeFaceState(a, self._scale) for a in self.data["actions"]]
 
 
 class BlockShear(_Simple[ResultConnection_block_shear]):
@@ -627,6 +648,8 @@ class ShearPlateState:
     action: str
     sections: tuple[PlateSection, ...]
     governing: ConnectionLimit | None
+    faces: tuple[Point, Point] | None = None
+    """De una placa pasante: fuerzas en la cara cercana y en la lejana."""
 
 
 class ShearPlate(_Piece[ResultConnection_shear_plate]):
@@ -643,7 +666,11 @@ class ShearPlate(_Piece[ResultConnection_shear_plate]):
                 self._value(s["moment"], "moment"),
                 (self._value(s["edges"][0], "stress"), self._value(s["edges"][1], "stress")),
                 self._value(s["shear_stress"], "stress")) for s in a["sections"])
-            found.append(ShearPlateState(a["action"], sections, _limit(a.get("governing"))))
+            faces = a.get("faces")
+            pair = None if faces is None else [
+                (self._value(x, "force"), self._value(y, "force")) for x, y in faces]
+            found.append(ShearPlateState(a["action"], sections, _limit(a.get("governing")),
+                                         None if pair is None else (pair[0], pair[1])))
         return found
 
 
@@ -860,6 +887,33 @@ class Tie(_Simple[ResultConnection_tie]):
         return self._buckled(self.data.get("buckling"))
 
 
+@dataclass(frozen=True)
+class TubeJointState:
+    """Nudo de tubos bajo una acción. normal: fuerza de cada rama a través de la cara;
+    out_of_balance: su suma, que toma el cordón a flexión; along: la de las dos a lo largo del
+    cordón; chord_factor: lo que su esfuerzo deja de la resistencia de la cara."""
+
+    action: str
+    normal: Point
+    out_of_balance: float
+    along: float
+    chord_factor: float | None
+    governing: ConnectionLimit | None
+
+
+class TubeJoint(_Piece[ResultConnection_tube_joint]):
+    """Cordón tubular con dos ramas separadas."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[TubeJointState]:
+        return [TubeJointState(
+            a["action"], (self._value(a["normal"][0], "force"), self._value(a["normal"][1], "force")),
+            self._value(a["out_of_balance"], "force"), self._value(a["along"], "force"),
+            a.get("chord_factor"), _limit(a.get("governing"))) for a in self.data["actions"]]
+
+
 class Connections(_View[ResultConnections]):
     """Piezas de connections, una lista por tipo y en el orden pedido."""
 
@@ -954,6 +1008,10 @@ class Connections(_View[ResultConnections]):
     @property
     def ties(self) -> list[Tie]:
         return [Tie(p, self._scale) for p in self.data.get("ties", [])]
+
+    @property
+    def tube_joints(self) -> list[TubeJoint]:
+        return [TubeJoint(p, self._scale) for p in self.data.get("tube_joints", [])]
 
 
 @dataclass(frozen=True)

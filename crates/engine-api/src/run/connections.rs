@@ -6,6 +6,7 @@ mod groups;
 mod joints;
 mod members;
 mod plates;
+mod tubes;
 
 use super::*;
 use crate::analysis_input::Analysis;

@@ -2609,6 +2609,94 @@ class InputConnection_face(InputConnection_faceRequired, total=False):
     interaction: float
     distribution: Literal['elastic', 'plastic']
 
+class InputConnection_punching(TypedDict):
+    """Shear of the face around a branch, at stress, Pa, over its thickness. Both sides along the
+    tube work whole; of the sides across it, full_sides work whole and the others
+    coefficient·(thickness/width)·ratio of their length, up to all of it, for the thickness and
+    width of the face."""
+    stress: float  # Pa
+    coefficient: float
+    ratio: float
+    full_sides: int
+
+class InputConnection_branch_walls(TypedDict):
+    """Walls of the branch, a rectangular tube, m, and the axial stress that they resist, Pa. The
+    walls across the chord work in part, as in punching."""
+    thickness: float  # m
+    stress: float  # Pa
+    coefficient: float
+    ratio: float
+    full_sides: int
+
+class InputConnection_chord(TypedDict):
+    """What the stress of the chord leaves of the strength of its face, from tests: (constant −
+    linear·n − square·n²)^exponent, up to 1, where n is chord_stress without its sign. With
+    over_width, linear goes over the relative width of the branch. With free_in_tension, a chord
+    in tension keeps all of it."""
+    constant: float
+    linear: float
+    square: float
+    exponent: float
+    over_width: bool
+    free_in_tension: bool
+
+class InputConnection_branchRequired(TypedDict):
+    size: list[float]  # m
+    angle: float  # rad
+
+class InputConnection_branch(InputConnection_branchRequired, total=False):
+    """Branch of a rectangular tube: its size across the chord and in the plane of the joint, square
+    to the branch, m, and its angle from the chord, always from the same end of it, rad."""
+    walls: InputConnection_branch_walls
+
+class InputConnection_branch_forcesRequired(TypedDict):
+    id: str
+    forces: list[float]  # N
+
+class InputConnection_branch_forces(InputConnection_branch_forcesRequired, total=False):
+    """Axial force of each branch, N, tension positive, and the stress of the chord over what it
+    resists, tension positive."""
+    chord_stress: float
+
+class InputConnection_tube_joint_fit(TypedDict):
+    """Force normal to the face that each branch can bring, N, from tests, in place of the yield
+    lines: coefficient·β^width_exponent·γ^slenderness_exponent·stress·thickness², where β is the
+    sum of both sizes of both branches over four widths of the chord, and γ half its width over
+    its thickness."""
+    coefficient: float
+    width_exponent: float
+    slenderness_exponent: float
+
+class InputConnection_tube_joint_gap_shear(TypedDict):
+    """Area of the chord that takes the shear between both branches, m², and its stress, Pa."""
+    area: float  # m²
+    stress: float  # Pa
+
+class InputConnection_tube_jointRequired(TypedDict):
+    id: str
+    width: float  # m
+    thickness: float  # m
+    stress: float  # Pa
+    gap: float  # m
+    branches: list[InputConnection_branch]
+
+class InputConnection_tube_joint(InputConnection_tube_jointRequired, total=False):
+    """Two branches with a gap on the same face of a rectangular chord, as in a K joint. width and
+    thickness are those of the face, m, and gap goes along it between the branches. Yield lines
+    look for the best mechanism with both forces at once, between walls clear_width apart, width
+    less thickness unless given. In the limits, index is the branch."""
+    actions: list[InputConnection_branch_forces]
+    clear_width: float  # m
+    # Force normal to the face that each branch can bring, N, from tests, in place of the yield
+    # lines: coefficient·β^width_exponent·γ^slenderness_exponent·stress·thickness², where β is the
+    # sum of both sizes of both branches over four widths of the chord, and γ half its width over
+    # its thickness.
+    fit: InputConnection_tube_joint_fit
+    punching: InputConnection_punching
+    chord: InputConnection_chord
+    # Area of the chord that takes the shear between both branches, m², and its stress, Pa.
+    gap_shear: InputConnection_tube_joint_gap_shear
+
 class InputConnection_gridRequired(TypedDict):
     count: list[int]
     spacing: list[float]  # m
@@ -3115,9 +3203,11 @@ class InputConnection_face_loadRequired(TypedDict):
     id: str
 
 class InputConnection_face_load(InputConnection_face_loadRequired, total=False):
-    """Force normal to the face, N, and moments along and across the tube, N·m."""
+    """Force normal to the face, N, and moments along and across the tube, N·m. chord_stress is that
+    of the tube over what it resists, tension positive."""
     force: float  # N
     moments: list[float]  # N·m
+    chord_stress: float
 
 class InputConnection_tube_faceRequired(TypedDict):
     id: str
@@ -3130,9 +3220,16 @@ class InputConnection_tube_face(InputConnection_tube_faceRequired, total=False):
     """Face of a rectangular tube, by yield lines. width is that between the lines at its walls,
     patch the size of what is welded to it across and along the tube, 0 for the thickness of a
     plate, and offset the distance between their middles, m. The parts of the three strengths add
-    up, which is safe. It does not cover punching nor the walls, which govern near the full width."""
+    up, which is safe. Near the full width, punching, branch, and side_walls govern: give them
+    too. face_width is the whole width of the face for them and for chord, width plus thickness
+    unless given. side_walls are the two webs of the tube under the force and the moment along it."""
     actions: list[InputConnection_face_load]
     offset: float  # m
+    face_width: float  # m
+    chord: InputConnection_chord
+    punching: InputConnection_punching
+    branch: InputConnection_branch_walls
+    side_walls: InputConnection_web
 
 class InputConnection_corners(TypedDict):
     """Places of its nodes, from 0, in order."""
@@ -3337,6 +3434,15 @@ class InputConnection_beam_force(TypedDict):
     id: str
     force: list[float]  # N
 
+class InputConnection_shear_plate_throughRequired(TypedDict):
+    faces: list[float]  # m
+
+class InputConnection_shear_plate_through(InputConnection_shear_plate_throughRequired, total=False):
+    """Plate that crosses a tube and is welded to two of its faces, at these x: the near one and the
+    far one, m. The walls turn, so each face takes only a force: the shear and its distance make a
+    couple between both, and the near one takes the axial force. groups are those of each face."""
+    groups: list[str]
+
 class InputConnection_shear_plateRequired(TypedDict):
     id: str
     hinge: list[float]  # m
@@ -3348,6 +3454,10 @@ class InputConnection_shear_plate(InputConnection_shear_plateRequired, total=Fal
     actions: list[InputConnection_beam_force]
     groups: list[str]
     sections: list[InputConnection_plate_section]
+    # Plate that crosses a tube and is welded to two of its faces, at these x: the near one and the
+    # far one, m. The walls turn, so each face takes only a force: the shear and its distance make a
+    # couple between both, and the near one takes the axial force. groups are those of each face.
+    through: InputConnection_shear_plate_through
 
 class InputConnection_double_angleRequired(TypedDict):
     id: str
@@ -3467,6 +3577,7 @@ class InputConnections(TypedDict, total=False):
     column_flanges: list[InputConnection_column_flange]
     sections: list[InputConnection_member_section]
     ties: list[InputConnection_tie]
+    tube_joints: list[InputConnection_tube_joint]
 
 class InputCable_nodeRequired(TypedDict):
     id: str
@@ -8840,7 +8951,7 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
 
 class ResultConnection_limitRequired(TypedDict):
     action: str
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
     utilization: float
 
 class ResultConnection_limit(ResultConnection_limitRequired, total=False):
@@ -8991,6 +9102,35 @@ class ResultConnection_tie(ResultConnection_tieRequired, total=False):
     buckling: ResultConnection_buckled
     governing: ResultConnection_limit
 
+class ResultConnection_tube_face_stateRequired(TypedDict):
+    action: str
+
+class ResultConnection_tube_face_state(ResultConnection_tube_face_stateRequired, total=False):
+    """chord_factor is what the stress of the chord leaves of the strength of its face."""
+    chord_factor: float
+    governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+
+class ResultConnection_tube_joint_stateRequired(TypedDict):
+    action: str
+    normal: list[float]
+    out_of_balance: float
+    along: float
+
+class ResultConnection_tube_joint_state(ResultConnection_tube_joint_stateRequired, total=False):
+    """normal is what each branch brings across the face, N, and out_of_balance their sum, which the
+    chord takes in bending; along is what both bring along the chord, N."""
+    chord_factor: float
+    governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+
+class ResultConnection_tube_jointRequired(TypedDict):
+    id: str
+    actions: list[ResultConnection_tube_joint_state]
+
+class ResultConnection_tube_joint(ResultConnection_tube_jointRequired, total=False):
+    governing: ResultConnection_limit
+
 class ResultConnection_motion(TypedDict):
     """Movement of the loaded part at the origin, m and rad."""
     translation: list[float]
@@ -9134,13 +9274,15 @@ class ResultConnection_yield_plate(ResultConnection_yield_plateRequired, total=F
 class ResultConnection_tube_faceRequired(TypedDict):
     id: str
     force: float
-    actions: list[ResultConnection_use]
+    actions: list[ResultConnection_tube_face_state]
 
 class ResultConnection_tube_face(ResultConnection_tube_faceRequired, total=False):
-    """Strengths of the face to each load alone, N and N·m."""
+    """Strengths of the face to each load alone, N and N·m. branch is the axial strength of its
+    walls, N."""
     moment_along: float
     moment_across: float
     governing: ResultConnection_limit
+    branch: float
 
 class ResultConnection_block_shearRequired(TypedDict):
     id: str
@@ -9235,8 +9377,10 @@ class ResultConnection_shear_plate_stateRequired(TypedDict):
     sections: list[ResultConnection_plate_section]
 
 class ResultConnection_shear_plate_state(ResultConnection_shear_plate_stateRequired, total=False):
+    """faces are the forces of a through plate on the near face and on the far one, N."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    faces: list[list[float]]
 
 class ResultConnection_shear_plateRequired(TypedDict):
     id: str
@@ -9335,6 +9479,7 @@ class ResultConnections(TypedDict, total=False):
     column_flanges: list[ResultConnection_yield_plate]
     sections: list[ResultConnection_member_section]
     ties: list[ResultConnection_tie]
+    tube_joints: list[ResultConnection_tube_joint]
     governing: ResultConnection_limit
     unstable: list[str]
 
