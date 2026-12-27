@@ -2719,6 +2719,39 @@ class Footing(_FootingChecks[ResultFooting]):
         return list(self.data.get("unstable", []))
 
 
+@dataclass(frozen=True)
+class FootingSection:
+    """Momento y cortante por metro en una sección de la zapata, at desde el primer nudo.
+
+    Cada valor es (menor, mayor): iguales salvo que las fuerzas del caso no actúen a la vez.
+    moment: positivo si estira la cara de abajo. shear: positivo si lo anterior a la sección
+    sube."""
+
+    at: float
+    moment: tuple[float, float]
+    shear: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class FootingCut:
+    """Sección pedida en cuts, con una entrada por caso. node: como en FootingBending."""
+
+    direction: Literal["along", "across"]
+    at: float
+    cases: dict[str, FootingSection]
+    node: int | None = None
+
+
+@dataclass(frozen=True)
+class FootingDiagram:
+    """Momento y cortante a lo largo de un lado, en un caso. node: como en FootingBending."""
+
+    direction: Literal["along", "across"]
+    source: str
+    stations: tuple[FootingSection, ...]
+    node: int | None = None
+
+
 class ConcreteFooting(_View[ResultConcrete_footing]):
     """Hormigón de una zapata: cada valor, en el caso donde es peor."""
 
@@ -2795,6 +2828,28 @@ class ConcreteFooting(_View[ResultConcrete_footing]):
     def chosen(self) -> dict[str, ChosenOptions]:
         """Barras elegidas en along y across, si su sección tiene opciones."""
         return self._sides(self.data.get("chosen", {}))
+
+    def _section(self, at: float, moment: Sequence[float],
+                 shear: Sequence[float]) -> FootingSection:
+        return FootingSection(
+            self._value(at, "length"),
+            (self._value(moment[0], "force"), self._value(moment[1], "force")),
+            (self._value(shear[0], "force_per_length"), self._value(shear[1], "force_per_length")))
+
+    @property
+    def cuts(self) -> list[FootingCut]:
+        """Secciones pedidas en cuts, en cada caso que el suelo equilibra."""
+        return [FootingCut(c["direction"], self._value(c["at"], "length"),
+                           {f["from"]: self._section(c["at"], f["moment"], f["shear"])
+                            for f in c["cases"]}, c.get("node"))
+                for c in self.data.get("cuts", [])]
+
+    @property
+    def force_diagrams(self) -> list[FootingDiagram]:
+        """A lo largo de cada lado y en cada caso, si se pide stations."""
+        return [FootingDiagram(d["direction"], d["from"], tuple(
+            self._section(s["at"], s["moment"], s["shear"]) for s in d["stations"]), d.get("node"))
+            for d in self.data.get("force_diagrams", [])]
 
     @property
     def unstable(self) -> list[str]:

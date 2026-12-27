@@ -1420,9 +1420,66 @@ pub struct ConcreteFooting {
     /// Options that its sections took.
     #[serde(default)]
     pub chosen: SlabOptions,
+    /// Sections asked for in `cuts`.
+    #[serde(default)]
+    pub cuts: Vec<FootingCut>,
+    /// Along both sides in each case, if it asks for `stations`.
+    #[serde(default)]
+    pub force_diagrams: Vec<FootingDiagram>,
     /// Cases without equilibrium with the ground, which are not compared.
     #[serde(default)]
     pub unstable: Vec<String>,
+}
+
+/// Section of a [`ConcreteFooting`] in each case that the ground balances.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingCut {
+    /// `along` or `across`: that of the bars that cross it.
+    pub direction: String,
+    /// Column whose part of the load it has, across the row of a combined footing.
+    #[serde(default)]
+    pub node: Option<u32>,
+    /// From the first node, along that side.
+    pub at: f64,
+    /// One for each case.
+    pub cases: Vec<FootingCutForces>,
+}
+
+/// Forces of a [`FootingCut`] in one case, per width: the least and the largest value, equal
+/// unless the forces of the case do not act together or the section has a jump.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingCutForces {
+    /// Case or combination.
+    pub from: String,
+    /// Positive when it stretches the bottom.
+    pub moment: [f64; 2],
+    /// Positive when what is before the section is pushed up.
+    pub shear: [f64; 2],
+}
+
+/// Forces along one side of a [`ConcreteFooting`] in one case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingDiagram {
+    /// As in [`FootingCut`].
+    pub direction: String,
+    /// As in [`FootingCut`].
+    #[serde(default)]
+    pub node: Option<u32>,
+    /// Case or combination.
+    pub from: String,
+    /// From end to end.
+    pub stations: Vec<FootingStation>,
+}
+
+/// Section of a [`FootingDiagram`], with the signs of [`FootingCutForces`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct FootingStation {
+    /// From the first node, along the side.
+    pub at: f64,
+    /// Least and largest value per width.
+    pub moment: [f64; 2],
+    /// Least and largest value per width.
+    pub shear: [f64; 2],
 }
 
 /// Moment of a [`ConcreteFooting`], per width of its bars.
@@ -4525,6 +4582,23 @@ impl Scale {
             s.force = self.per_length.from_si(s.force);
             s.at = s.at.map(|v| self.length.from_si(v));
             s.resisted = s.resisted.map(|v| self.per_length.from_si(v));
+        }
+        let pair = |unit: UnitExpression, v: [f64; 2]| v.map(|v| unit.from_si(v));
+        for cut in &mut footing.cuts {
+            cut.at = self.length.from_si(cut.at);
+            for c in &mut cut.cases {
+                c.moment = pair(self.force, c.moment);
+                c.shear = pair(self.per_length, c.shear);
+            }
+        }
+        for s in footing
+            .force_diagrams
+            .iter_mut()
+            .flat_map(|d| &mut d.stations)
+        {
+            s.at = self.length.from_si(s.at);
+            s.moment = pair(self.force, s.moment);
+            s.shear = pair(self.per_length, s.shear);
         }
         for p in &mut footing.punching {
             for value in [&mut p.distance, &mut p.length]

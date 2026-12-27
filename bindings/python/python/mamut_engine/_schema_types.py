@@ -1933,6 +1933,10 @@ class InputFooting_column(InputFooting_columnRequired, total=False):
     diameter: float
     punching: InputSlab_punching
 
+class InputFooting_design_cuts(TypedDict):
+    direction: Literal['along', 'across']
+    at: float
+
 class InputFooting_designRequired(TypedDict):
     footing: str
     strength: list[str]
@@ -1950,7 +1954,10 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     inside is taken off, and one that goes beyond every side does not punch. more_columns has the
     columns over the more_nodes of a combined footing, which are in a row along one side: along
     the row it is a beam with all of them, and across it each column takes its load to the ground
-    in its own width of bands, which it needs. overhang and opening_distance are only for slabs."""
+    in its own width of bands, which it needs. overhang and opening_distance are only for slabs.
+    cuts asks for the moment and the shear in any section across the bars of a direction, at m
+    from the node of the footing along that side, and stations, for as many even sections along
+    both sides, with their ends, in every case of strength and service."""
     size: list[float]
     diameter: float
     service: list[str]
@@ -1960,6 +1967,8 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     bands: list[float]
     punching: InputSlab_punching
     more_columns: list[InputFooting_column]
+    cuts: list[InputFooting_design_cuts]
+    stations: int
 
 class InputSlab_designRequired(TypedDict):
     id: str
@@ -8907,6 +8916,46 @@ class ResultFooting_shear(ResultFooting_shearRequired, total=False):
     resisted: float
     utilization: float
 
+class ResultFooting_station(TypedDict):
+    """Forces of a footing in one section, per unit width of the whole footing. moment, N·m/m, is
+    positive when it stretches the bottom, and shear, N/m, when what is before the section is
+    pushed up. Each has its least and its largest value: they are equal except under a load with a
+    jump, or when the forces of the case do not act together."""
+    at: float
+    moment: list[float]
+    shear: list[float]
+
+ResultFooting_cut_cases = TypedDict("ResultFooting_cut_cases", {
+    "from": "str",
+    "moment": "list[float]",
+    "shear": "list[float]",
+})
+
+class ResultFooting_cutRequired(TypedDict):
+    direction: Literal['along', 'across']
+    at: float
+    cases: list[ResultFooting_cut_cases]
+
+class ResultFooting_cut(ResultFooting_cutRequired, total=False):
+    """Section of cuts, at m from the first node along direction, in each case that the ground
+    balances. Across a row of columns there is one for each node, with its part of the load in the
+    width of its bars, and under the column that of its face. moment, N·m/m, is positive when it
+    stretches the bottom, and shear, N/m, when what is before the section is pushed up. Each has
+    its least and its largest value: they are equal except under a load with a jump, or when the
+    forces of the case do not act together."""
+    node: ResultId
+
+ResultFooting_diagramRequired = TypedDict("ResultFooting_diagramRequired", {
+    "direction": "Literal['along', 'across']",
+    "from": "str",
+    "stations": "list[ResultFooting_station]",
+})
+
+class ResultFooting_diagram(ResultFooting_diagramRequired, total=False):
+    """Moment and shear along one side of a footing in one case, at stations from end to end, m from
+    the first node. node is as in footing_cut."""
+    node: ResultId
+
 ResultFooting_punchingRequired = TypedDict("ResultFooting_punchingRequired", {
     "distance": "float",
     "length": "float",
@@ -8972,6 +9021,8 @@ class ResultConcrete_footing(ResultConcrete_footingRequired, total=False):
     steel_stress: ResultFooting_stress
     crack_width: ResultFooting_crack
     chosen: ResultSlab_options
+    cuts: list[ResultFooting_cut]
+    force_diagrams: list[ResultFooting_diagram]
     unstable: list[str]
 
 class ResultConcrete_slabRequired(TypedDict):

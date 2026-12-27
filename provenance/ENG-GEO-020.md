@@ -36,3 +36,13 @@ Comprobado a mano:
 Con un espectro, cada comprobación tiene su peor estado, que no tiene por qué ser el de la carga y el contacto que se dan.
 
 Comprobado a mano, con una zapata de 2,5 × 2,0 m: contacto completo, `N/A ± M/W`; contacto parcial, triángulo de longitud `3·(B/2 − e)` y máximo `2N/(3·L·(B/2 − e))`; vuelco en un solo borde, `M` contra `0,9·N·B/2`. Todo a 1e-9. Cada caso es idéntico, bit a bit, a una zapata con ese único caso.
+
+## 4. Secciones de la zapata
+
+El momento y el cortante de una sección son los que ya se comprobaban en las caras: el suelo que queda a un lado, menos el peso y más el agua. `cuts` y `stations` los piden en otro sitio. A lo largo de una fila de columnas valen los de la viga de ENG-GEO-011; a través, cada columna tiene su parte y su ancho, y bajo ella vale la sección de su cara.
+
+Bajo una sola columna la carga entra en su eje, sin repartir en su sección, y por eso el diagrama salta en `at = 0`. Los valores en las caras y fuera de ellas no dependen de eso.
+
+Momento positivo tracciona abajo; cortante positivo empuja hacia arriba lo que queda antes de la sección. Cada valor es un par, menor y mayor: antes y después de la sección y, con un espectro, sus extremos, que se buscan como los de las demás comprobaciones.
+
+Comprobado con la presión lineal integrada por Simpson, que es exacta para ella y para su primer momento, en secciones a los dos lados, en las dos direcciones y con la zapata descentrada: 1e-9. Los extremos libres dan cero.

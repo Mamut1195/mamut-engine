@@ -50,7 +50,25 @@ pub(crate) struct Footing {
     /// Those over the `more_nodes` of a combined footing.
     #[serde(default)]
     more_columns: Vec<Object<Another>>,
+    /// Sections whose moment and shear are asked for.
+    #[serde(default)]
+    cuts: Vec<Object<Cut>>,
+    /// Even sections of the diagrams along each side, both ends included.
+    #[serde(default, deserialize_with = "optional")]
+    pub stations: Option<usize>,
 }
+
+/// Section across the bars of a direction.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cut {
+    direction: String,
+    /// From the first node, along that side, m.
+    at: f64,
+}
+
+/// Largest number of `stations`.
+const MAX_STATIONS: usize = 101;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -138,6 +156,36 @@ impl Footing {
             return Ok(None);
         };
         Ok(Some([options.section(first)?, options.section(second)?]))
+    }
+
+    /// Side and place of each of its `cuts`.
+    pub fn cuts(&self) -> EResult<Vec<(usize, f64)>> {
+        let cut = |Object(cut): &Object<Cut>| match cut.direction.as_str() {
+            "along" => Ok((0, cut.at)),
+            "across" => Ok((1, cut.at)),
+            other => Err(invalid(format!(
+                "`direction` of `cuts` must be along or across, not {other}."
+            ))),
+        };
+        self.cuts.iter().map(cut).collect()
+    }
+
+    /// Cases of strength and of service, once each.
+    pub fn cases(&self) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for name in self.strength.iter().chain(&self.service) {
+            if !all.contains(name) {
+                all.push(name.clone());
+            }
+        }
+        all
+    }
+
+    /// Rows of its `cuts` and `stations`.
+    pub fn rows(&self) -> usize {
+        let columns = 1 + self.more_columns.len();
+        let places = self.cuts.len() + 2 * self.stations.unwrap_or(0);
+        (self.strength.len() + self.service.len()).saturating_mul(columns * places)
     }
 
     /// Its columns, in the order of the nodes of the footing.
@@ -278,6 +326,23 @@ impl Footing {
                 "`punching` has no meaning with strap {}, which crosses the perimeter and carries part of the load. Compare the shear of the strap in `straps`.",
                 strap.id
             )));
+        }
+        if self
+            .stations
+            .is_some_and(|n| !(2..=MAX_STATIONS).contains(&n))
+        {
+            return Err(invalid(format!(
+                "`stations` must be between 2 and {MAX_STATIONS}."
+            )));
+        }
+        for (side, at) in self.cuts()? {
+            let [low, high] = limits(base, side, [0.0; 2]);
+            if !(low..=high).contains(&at) {
+                let direction = ["along", "across"][side];
+                return Err(invalid(format!(
+                    "a cut {direction} at {at} m is not on the footing, which goes from {low} m to {high} m from its node."
+                )));
+            }
         }
         let distances = self.shear_distances.iter();
         if distances.into_iter().any(|d| !d.is_finite() || *d < 0.0) {

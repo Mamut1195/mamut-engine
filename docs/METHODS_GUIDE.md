@@ -1326,6 +1326,14 @@ worst case of each check:
 - `bands = [2.0, 1.2]` puts the bars of each direction in a width centered on the column, across them, and
   they take the whole moment of the footing. Without it they are spread over the whole width.
 
+- `cuts = [{ direction = "along", at = 0.6 }]` asks for the moment and the shear in any section, `at` m
+  from the node along that side, in every case of `strength` and `service`, and `stations = 21`, for as
+  many even sections along both sides, in `force_diagrams`. They are per unit width of the footing.
+  Positive moment stretches the bottom, and positive shear pushes up what is before the section. Each
+  value is a pair, the least and the largest: with a spectrum they are not equal. The weight of the
+  footing and the water are in them. With a row of columns, across it there is one line for each `node`,
+  in the width of its bars.
+
 With several columns, each of the others goes in `more_columns`, and the beam of a strap has its own table:
 
 ```toml

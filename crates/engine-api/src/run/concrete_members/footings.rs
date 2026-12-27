@@ -166,6 +166,7 @@ pub(super) fn execute(
         if !punched.is_empty() {
             record["punching"] = json!(punched);
         }
+        slab.sections(document, &mut record)?;
         let mut unstable: Vec<&str> = Vec::new();
         for state in strength.iter().chain(&service) {
             if state.contact.is_none() && !unstable.contains(&state.from) {
@@ -573,6 +574,140 @@ impl<'e> Slab<'e> {
                     place: place(at),
                 });
             }
+        }
+        Ok(())
+    }
+
+    /// `[shear, moment]` per unit width before and after a section `at` from the first node.
+    /// Positive shear pushes up what is before it, and positive moment stretches the bottom.
+    ///
+    /// Column `k` has its own part of what crosses a row, in the width of its bars, and there
+    /// the sections under it are that of its face.
+    fn forces_at(
+        &self,
+        state: &State<'_>,
+        (contact, beam): (&Pressure, &Combined),
+        (i, k): (usize, Option<usize>),
+        at: f64,
+    ) -> Result<[[f64; 2]; 2], EngineError> {
+        let width = self.base.size[1 - i];
+        let Some(k) = k else {
+            let [start, end] = limits(self.base, i, [0.0; 2]);
+            let found = beam.section(SIDE[i], (at - start).clamp(0.0, end - start))?;
+            return Ok([found.before, found.after].map(|f| [f.shear / width, f.moment / width]));
+        };
+        let spot = &self.spots[k];
+        let from = at - spot.at[i];
+        let side = SIDES[usize::from(from >= 0.0)];
+        let away = from.abs().max(spot.half[i]);
+        let [force, moment] = self.owned(state, contact, (i, k), side, away)?;
+        let bars = self.footing.width(self.base, &self.spots, i, k);
+        Ok([[-side.1 * force / bars, moment / bars]; 2])
+    }
+
+    /// Adds the forces at the `cuts` and the `stations` asked for, in every case that the
+    /// ground balances.
+    fn sections(&self, document: &Value, record: &mut Value) -> Result<(), Failure> {
+        let cuts = self.footing.cuts()?;
+        let count = self.footing.stations.unwrap_or(0);
+        if cuts.is_empty() && count == 0 {
+            return Ok(());
+        }
+        // Each line of sections has a direction and, across a row, a column.
+        let lines = |i: usize| -> Vec<Option<usize>> {
+            if self.row.is_none_or(|row| row == i) {
+                vec![None]
+            } else {
+                (0..self.spots.len()).map(Some).collect()
+            }
+        };
+        let even = |i: usize| {
+            let [start, end] = limits(self.base, i, [0.0; 2]);
+            let last = count.saturating_sub(1).max(1) as f64;
+            (0..count).map(move |n| start + (end - start) * (n as f64 / last))
+        };
+        let mut places: Vec<(usize, Option<usize>, f64)> = Vec::new();
+        for (i, at) in &cuts {
+            places.extend(lines(*i).into_iter().map(|k| (*i, k, *at)));
+        }
+        let first = places.len();
+        for i in 0..2 {
+            for k in lines(i) {
+                places.extend(even(i).map(|at| (i, k, at)));
+            }
+        }
+        let mut checks = Vec::with_capacity(4 * places.len());
+        for &(i, k, at) in &places {
+            for (part, sign) in [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)] {
+                checks.push(Check::new(true, move |state| {
+                    let (Some(contact), Some(beam)) = (&state.contact, self.beam(state)?) else {
+                        return Ok(f64::INFINITY);
+                    };
+                    let [a, b] = self.forces_at(state, (contact, &beam), (i, k), at)?;
+                    Ok((sign * a[part]).max(sign * b[part]))
+                }));
+            }
+        }
+        let names = self.footing.cases();
+        let states = self.site.states(document, &names, &checks)?;
+        // By case, `[shear, moment]` of each place, from the least to the largest.
+        let mut found: Vec<(&str, Vec<[[f64; 2]; 2]>)> = Vec::new();
+        for own in states.chunk_by(|a, b| a.from == b.from) {
+            let mut ranges = vec![[[f64::INFINITY, f64::NEG_INFINITY]; 2]; places.len()];
+            let mut stands = true;
+            for state in own {
+                let (Some(contact), Some(beam)) = (&state.contact, self.beam(state)?) else {
+                    stands = false;
+                    break;
+                };
+                for (range, &(i, k, at)) in ranges.iter_mut().zip(&places) {
+                    for side in self.forces_at(state, (contact, &beam), (i, k), at)? {
+                        for (range, value) in range.iter_mut().zip(side) {
+                            *range = [range[0].min(value), range[1].max(value)];
+                        }
+                    }
+                }
+            }
+            if stands {
+                found.push((own[0].from, ranges));
+            }
+        }
+        let line = |i: usize, k: Option<usize>| {
+            let mut line = json!({"direction": DIRECTIONS[i]});
+            if let Some(k) = k {
+                line["node"] = json!(self.spots[k].node);
+            }
+            line
+        };
+        if first > 0 {
+            let all = places[..first].iter().enumerate().map(|(p, &(i, k, at))| {
+                let cases = found.iter().map(|(from, ranges)| {
+                    let [shear, moment] = ranges[p];
+                    json!({"from": from, "moment": moment, "shear": shear})
+                });
+                let mut cut = line(i, k);
+                cut["at"] = json!(at);
+                cut["cases"] = json!(cases.collect::<Vec<_>>());
+                cut
+            });
+            record["cuts"] = json!(all.collect::<Vec<_>>());
+        }
+        if count > 0 {
+            let mut diagrams = Vec::new();
+            for (n, own) in places[first..].chunks(count).enumerate() {
+                let (i, k, _) = own[0];
+                for (from, ranges) in &found {
+                    let ranges = &ranges[first + n * count..];
+                    let stations = own.iter().zip(ranges).map(|((_, _, at), range)| {
+                        json!({"at": at, "moment": range[1], "shear": range[0]})
+                    });
+                    let mut diagram = line(i, k);
+                    diagram["from"] = json!(from);
+                    diagram["stations"] = json!(stations.collect::<Vec<_>>());
+                    diagrams.push(diagram);
+                }
+            }
+            record["force_diagrams"] = json!(diagrams);
         }
         Ok(())
     }

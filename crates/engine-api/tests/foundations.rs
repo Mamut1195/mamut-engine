@@ -875,3 +875,63 @@ fn each_case_has_its_contact_its_edges_and_its_checks() {
     near(other.plane.unwrap()[1] * 1e3, q.plane.unwrap()[1]);
     near(other.edges[1].demand * 1e3, q.edges[1].demand);
 }
+
+/// Cuts at the faces, at any other place, and along both sides, against statics by hand.
+#[test]
+fn the_footing_gives_its_moment_and_shear_in_any_section() {
+    let mut s = columns(UnitSystem::Si, &[([0.0; 2], [PUSH, 0.0, -DOWN])]);
+    let foundations = json!({"footings": [footing(json!({"offset": [0.15, 0.0]}))]});
+    let asked = json!({"stations": 6, "cuts": [
+        {"direction": "along", "at": 0.2}, {"direction": "along", "at": -0.7},
+        {"direction": "across", "at": 0.6}]});
+    let plain = solve(&mut s, foundations.clone(), Some(design(json!({}))));
+    let found = solve(&mut s, foundations, Some(design(asked)));
+    let (plain, found) = (&plain.concrete_footings[0], &found.concrete_footings[0]);
+    // Asking for sections changes nothing else.
+    assert_eq!(
+        (&plain.bending, &plain.shear),
+        (&found.bending, &found.shear)
+    );
+    assert!(plain.cuts.is_empty() && plain.force_diagrams.is_empty());
+    // Net pressure, that of the column alone, on a base from -1.1 to 1.4 m.
+    let moment = PUSH * (HEIGHT + THICK) - 0.15 * DOWN;
+    let net = |x: f64| DOWN / 5.0 + moment * (x - 0.15) * 12.0 / (2.0 * math::powi(2.5, 3));
+    let beyond = |from: f64, to: f64, about: f64| {
+        // Simpson is exact for the pressure and its first moment.
+        let middle = (from + to) / 2.0;
+        let sum =
+            |f: &dyn Fn(f64) -> f64| (to - from).abs() / 6.0 * (f(from) + 4.0 * f(middle) + f(to));
+        [sum(&net), sum(&|x| net(x) * (x - about).abs())]
+    };
+    let both = |pair: [f64; 2], value: f64| pair.map(|v| near(v, value));
+    let [face, inner, across] = [0, 1, 2].map(|i| &found.cuts[i].cases[0]);
+    let [force, bends] = beyond(0.2, 1.4, 0.2);
+    both(face.moment, bends);
+    both(face.shear, -force);
+    let [force, bends] = beyond(-1.1, -0.7, -0.7);
+    both(inner.moment, bends);
+    both(inner.shear, force);
+    both(across.moment, DOWN / 5.0 * 0.4 * 0.4 / 2.0);
+    both(across.shear, -DOWN / 5.0 * 0.4);
+    let bottom = found
+        .bending
+        .iter()
+        .find(|b| b.direction == "along")
+        .unwrap();
+    near(bottom.moment, face.moment[0]);
+    // The diagrams go from edge to edge, free at both.
+    assert_eq!(found.force_diagrams.len(), 2);
+    let along = &found.force_diagrams[0].stations;
+    assert_eq!((along.len(), along[0].at, along[5].at), (6, -1.1, 1.4));
+    assert!(along[0].moment[1].abs() < 1e-6 && along[5].moment[1].abs() < 1e-6);
+    let [force, bends] = beyond(-1.1, -0.6, -0.6);
+    near(along[1].at, -0.6);
+    both(along[1].moment, bends);
+    both(along[1].shear, force);
+
+    let mut wrong = columns(UnitSystem::Si, &[([0.0; 2], [PUSH, 0.0, -DOWN])]);
+    wrong.foundations(json!({"footings": [footing(json!({}))]}));
+    wrong.concrete_design(design(json!({"cuts": [{"direction": "along", "at": 1.3}]})));
+    let error = wrong.static_linear().unwrap_err().to_string();
+    assert!(error.contains("not on the footing"), "{error}");
+}

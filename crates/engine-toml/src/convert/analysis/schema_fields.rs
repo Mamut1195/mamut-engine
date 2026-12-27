@@ -468,6 +468,11 @@ const FOOTING_DESIGN_MORE_COLUMNS: &[Field] = &[
     may("punching", Table(SLAB_PUNCHING)),
 ];
 
+const FOOTING_DESIGN_CUTS: &[Field] = &[
+    need("direction", Text),
+    need("at", Number),
+];
+
 const FOOTING_DESIGN: &[Field] = &[
     need("footing", Text),
     may("size", Numbers),
@@ -480,6 +485,8 @@ const FOOTING_DESIGN: &[Field] = &[
     may("bands", Numbers),
     may("punching", Table(SLAB_PUNCHING)),
     may("more_columns", Tables(FOOTING_DESIGN_MORE_COLUMNS)),
+    may("cuts", Tables(FOOTING_DESIGN_CUTS)),
+    may("stations", Integer),
 ];
 
 const STRAP_DESIGN_COLUMNS: &[Field] = &[
