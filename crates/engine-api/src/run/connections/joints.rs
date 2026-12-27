@@ -236,7 +236,8 @@ fn shear_plates(options: &Options, groups: &mut Groups<'_>) -> Found {
                     worst.part(own, "section_shear", at, (stress.shear.abs(), shear, "Pa"));
                 }
                 let place_of = (action.id.as_str(), Some(i));
-                members::compare(&mut worst, &at.checked(), place_of, &inside, 0.0)
+                let checked = at.checked();
+                members::compare(&mut worst, &checked, place_of, &inside, 0.0, rows.every)
                     .map_err(place)?;
             }
             let load = Action::in_plane(action.force, own.hinge);

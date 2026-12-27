@@ -113,7 +113,7 @@ impl Slope {
             w.check(self.ground.range(), self.ground.tolerance())?;
         }
         for s in &self.surcharges {
-            s.check()?;
+            s.check(self.ground.range())?;
         }
         for a in &self.anchors {
             a.check()?;

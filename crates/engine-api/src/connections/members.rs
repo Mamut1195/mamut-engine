@@ -125,11 +125,13 @@ impl Checked<'_> {
         Ok(Some((Section::new(&slabs)?, shear_area(&slabs, self.web)?)))
     }
 
-    /// Strength of the panel, as a factor of the forces; `None` if nothing can buckle it.
-    pub fn buckling(&self, forces: &EndForces, about: f64) -> EResult<Option<MemberStrength>> {
-        let Some(own) = self.panel else {
-            return Ok(None);
-        };
+    /// Panel, with its normal stresses at the top and the bottom, and its shear stress, Pa.
+    fn panel_stresses(
+        &self,
+        own: &PanelInput,
+        forces: &EndForces,
+        about: f64,
+    ) -> EResult<(Panel, [f64; 2], f64)> {
         let (section, area) = self.whole()?;
         let [top, bottom] = section.edges(forces, about)?;
         let [low, high] = own.range.unwrap_or(section.range);
@@ -140,11 +142,38 @@ impl Checked<'_> {
         }
         let slope = (top - bottom) / (section.range[1] - section.range[0]);
         let at = |y: f64| bottom + slope * (y - section.range[0]);
-        own.panel(high - low).strength(
+        Ok((
+            own.panel(high - low),
             [at(high), at(low)],
             forces.shear / area,
-            &own.rule.0.build(),
-        )
+        ))
+    }
+
+    /// Strength of the panel, as a factor of the forces; `None` if nothing can buckle it.
+    pub fn buckling(&self, forces: &EndForces, about: f64) -> EResult<Option<MemberStrength>> {
+        let Some(own) = self.panel else {
+            return Ok(None);
+        };
+        let (panel, normal, shear) = self.panel_stresses(own, forces, about)?;
+        panel.strength(normal, shear, &own.rule.0.build())
+    }
+
+    /// Largest normal stress of the panel and its shear stress, Pa, each with what buckles it
+    /// without the other; `None` if it cannot.
+    pub fn buckling_parts(&self, forces: &EndForces, about: f64) -> EResult<[Option<[f64; 2]>; 2]> {
+        let Some(own) = self.panel else {
+            return Ok([None; 2]);
+        };
+        let (panel, normal, shear) = self.panel_stresses(own, forces, about)?;
+        let rule = own.rule.0.build();
+        let part = |stress: f64, found: Option<MemberStrength>| {
+            found.map(|found| [stress, stress * found.strength])
+        };
+        let peak = normal[0].abs().max(normal[1].abs());
+        Ok([
+            part(peak, panel.strength(normal, 0.0, &rule)?),
+            part(shear.abs(), panel.strength([0.0; 2], shear, &rule)?),
+        ])
     }
 
     pub fn check(&self) -> EResult<()> {

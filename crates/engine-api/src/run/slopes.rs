@@ -346,8 +346,12 @@ fn states(slope: &Slope, solutions: &[Value]) -> Vec<Value> {
 }
 
 fn doubts(solutions: &[Value]) -> Option<String> {
-    let with = |key: &str| solutions.iter().filter(|s| s.get(key).is_some()).count();
-    let (doubtful, failed) = (with("doubts"), with("reason"));
+    let doubtful = solutions.iter().filter(|s| s.get("doubts").is_some());
+    let doubtful = doubtful.count();
+    let (still, failed): (Vec<_>, Vec<_>) = solutions
+        .iter()
+        .filter(|s| s.get("reason").is_some())
+        .partition(|s| s.get("factor").is_some());
     let mut parts = Vec::new();
     if doubtful > 0 {
         parts.push(format!(
@@ -355,11 +359,14 @@ fn doubts(solutions: &[Value]) -> Option<String> {
             solutions.len()
         ));
     }
-    if failed > 0 {
-        parts.push(format!(
-            "{failed} of {} lack a result; see their reason",
-            solutions.len()
-        ));
+    for (own, what) in [(failed, "factor"), (still, "critical coefficient")] {
+        if !own.is_empty() {
+            parts.push(format!(
+                "{} of {} lack a {what}; see their reason",
+                own.len(),
+                solutions.len()
+            ));
+        }
     }
     (!parts.is_empty()).then(|| format!("{}.", parts.join(", and ")))
 }

@@ -100,6 +100,15 @@ pub(super) fn joint(own: &TubeJoint, every: bool) -> Result<Value, EngineError> 
     let turning = own.turning(&joined)?;
     let around = own.around(&joined)?;
     let walls = own.walls()?;
+    // What the face resists of each branch without the other, only to list it.
+    let mut alone = [None; 2];
+    if every && fitted.is_none() {
+        for (i, strength) in alone.iter_mut().enumerate() {
+            let mut force = [0.0; 2];
+            force[i] = 1.0;
+            *strength = joined.face.load_factor(force, joined.plastic)?;
+        }
+    }
     let mut rows = Rows::new(every);
     for Object(action) in &own.actions {
         let id = action.id.as_str();
@@ -134,6 +143,12 @@ pub(super) fn joint(own: &TubeJoint, every: bool) -> Result<Value, EngineError> 
             if force.is_some() || turned > 0.0 {
                 let used = force.unwrap_or(0.0) + turned;
                 worst.add(used, || limit(id, "plate", None, used));
+            }
+            for (i, strength) in alone.iter().enumerate().filter(|(i, _)| normal[*i] != 0.0) {
+                if let Some(strength) = strength {
+                    let compared = (normal[i].abs(), strength * left, "N");
+                    worst.part(id, "plate_branch", Some(i), compared);
+                }
             }
             if let (Some(strengths), true) = (&turning, turns != [false; 2]) {
                 if let Some(used) = force {
@@ -219,10 +234,9 @@ pub(super) fn round(own: &RoundJoint, every: bool) -> Result<Value, EngineError>
                 radius: mean_radius(chord)?,
                 loads: around,
             };
-            // N·m per m.
             let demand = bent.least_moment()? / ring.length;
             let strength = plastic * least.unwrap_or(1.0);
-            worst.compare(id, "ring", None, (demand, strength, "N"));
+            worst.compare(id, "ring", None, (demand, strength, "N·m/m"));
         }
         for (i, (branch, (normal, moments))) in branches.iter().zip(&loads).enumerate() {
             if let (Some(strengths), Some(Object(fit))) = (&fits[i], &own.branches[i].0.fit) {

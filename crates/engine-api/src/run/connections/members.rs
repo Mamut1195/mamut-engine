@@ -25,7 +25,8 @@ pub(super) fn execute(
             let forces = own.forces(action);
             let height = own.height.unwrap_or(whole.0.centroid);
             let mut worst = Worst::default();
-            compare(&mut worst, &checked, (&action.id, None), &forces, height).map_err(place)?;
+            let to = (action.id.as_str(), None);
+            compare(&mut worst, &checked, to, &forces, height, rows.every).map_err(place)?;
             let row = json!({"action": action.id, "axial": forces.axial,
                 "shear": forces.shear, "moment": forces.moment});
             rows.add(row, worst);
@@ -82,13 +83,15 @@ pub(super) fn buckled(found: &engine_design::steel::MemberStrength) -> Value {
 /// Names of a limit of several stresses and of its parts.
 type Names = [&'static str; 3];
 
-/// Compares the forces of a section with its whole area, its net one, and its buckling.
+/// Compares the forces of a section with its whole area, its net one, and its buckling. `every`
+/// also finds what each stress uses of the buckling without the other.
 pub(super) fn compare(
     worst: &mut Worst,
     checked: &Checked<'_>,
     (action, index): (&str, Option<usize>),
     forces: &EndForces,
     height: f64,
+    every: bool,
 ) -> Result<(), EngineError> {
     if let Some(gross) = &checked.gross {
         let names = ["section", "section_normal", "section_shear"];
@@ -116,6 +119,15 @@ pub(super) fn compare(
     if let Some(buckling) = checked.buckling(forces, height)? {
         let used = 1.0 / buckling.strength;
         worst.add(used, || limit(action, "buckling", index, used));
+        if every {
+            let names = ["buckling_normal", "buckling_shear"];
+            let parts = checked.buckling_parts(forces, height)?;
+            for (name, part) in names.into_iter().zip(parts) {
+                if let Some([stress, strength]) = part {
+                    worst.part(action, name, index, (stress, strength, "Pa"));
+                }
+            }
+        }
     }
     Ok(())
 }

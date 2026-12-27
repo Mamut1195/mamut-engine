@@ -5,7 +5,7 @@ governing es la acción y el límite que más usan de su resistencia; None sin r
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable, Literal, Mapping, Sequence, TypeVar
+from typing import Any, Iterable, Literal, Mapping, Sequence, TypeAlias, TypeVar
 
 from .types import (
     ResultConnection_base_plate, ResultConnection_base_plate_action, ResultConnection_block_shear,
@@ -49,9 +49,13 @@ class ConnectionLimit:
     piece: str | None = None
 
 
-# Unidad del documento de cada límite, por su magnitud; None es sin unidad.
-_QUANTITY: dict[str, Quantity | None] = {
-    "1": None, "N": "force", "N/m": "force_per_length", "N·m": "moment", "Pa": "stress"}
+LimitQuantity: TypeAlias = Quantity | Literal["moment_per_length"]
+# Magnitud de la unidad de cada límite, y la que la convierte: un momento por ancho cambia como una
+# fuerza. None es sin unidad.
+_QUANTITY: dict[str, tuple[LimitQuantity, Quantity] | None] = {
+    "1": None, "N": ("force", "force"), "N/m": ("force_per_length", "force_per_length"),
+    "N·m": ("moment", "moment"), "N·m/m": ("moment_per_length", "force"),
+    "Pa": ("stress", "stress")}
 
 
 @dataclass(frozen=True)
@@ -85,7 +89,7 @@ class ConnectionStrength:
     demand: float
     strength: float
     utilization: float
-    quantity: Quantity | None = None
+    quantity: LimitQuantity | None = None
     index: int | None = None
     plate: int | None = None
     piece: str | None = None
@@ -139,12 +143,12 @@ class _Own(_View[_D]):
                    piece: str | None = None) -> list[ConnectionStrength]:
         found = []
         for row in rows:
-            quantity = _QUANTITY[row["unit"]]
-            demand, strength = ((v if quantity is None else self._value(v, quantity))
+            own = _QUANTITY[row["unit"]]
+            demand, strength = ((v if own is None else self._value(v, own[1]))
                                 for v in (row["demand"], row["strength"]))
             found.append(ConnectionStrength(
                 row["from"] if action is None else action, row["limit"], demand, strength,
-                row["utilization"], quantity, row.get("index"), row.get("plate"),
+                row["utilization"], None if own is None else own[0], row.get("index"), row.get("plate"),
                 row.get("piece", piece), tuple(row.get("anchors", [])),
                 self._body(row.get("body"))))
         return found

@@ -162,3 +162,75 @@ fn a_joined_connection_has_the_worst_of_each_limit_in_each_case() {
         }
     }
 }
+
+/// Some options of `connections` with all their limits.
+fn listed(mut options: Value) -> Value {
+    let mut input: Value = serde_json::from_str(ALONE).unwrap();
+    options["all_limits"] = json!(true);
+    input["analyses"][0]["options"] = options;
+    solved(&input)["connections"].take()
+}
+
+fn limit(row: &Value, name: &str, index: Option<usize>) -> Value {
+    let mut all = list(&row["limits"]).iter();
+    let found =
+        all.find(|l| l["limit"] == name && l.get("index") == index.map(|i| json!(i)).as_ref());
+    found
+        .unwrap_or_else(|| panic!("no {name} in {row}"))
+        .clone()
+}
+
+#[test]
+fn a_plate_that_bends_compares_moments_per_width() {
+    let found = listed(json!({"base_plates": [{"id": "B", "method": "elastic",
+        "plate": {"size": [0.4, 0.4], "thickness": 0.02}, "modulus": 1e10,
+        "bending": {"column": [0.2, 0.2], "stress": 250e6},
+        "actions": [{"id": "down", "force": [0, 0, -400e3]}]}]}));
+    let own = limit(&found["base_plates"][0]["actions"][0], "plate", Some(0));
+    assert_eq!(own["unit"], "N·m/m");
+    // 2.5 MPa on an overhang of 100 mm, against a plate of 20 mm.
+    near(number(&own["demand"]), 2.5e6 * 0.1 * 0.1 / 2.0);
+    near(number(&own["strength"]), 250e6 * 0.02 * 0.02 / 4.0);
+}
+
+#[test]
+fn the_parts_of_a_limit_are_what_each_effect_uses_alone() {
+    let found = listed(json!({
+        "sections": [{"id": "S", "slabs": [[-0.15, 0.15, 0.008]], "web": 0.008,
+            "buckling": {"length": 0.3, "thickness": 0.008, "edges": ["simple", "free"],
+                "modulus": 200e9, "shear_modulus": 80e9, "stress": 345e6,
+                "rule": {"curve": {"kind": "exponential", "base": 0.6, "limit": 1.4, "elastic": 0.8},
+                    "factors": {"yield_stress": 1, "stiffness": 1, "strength": 0.9}}},
+            "actions": [{"id": "both", "shear": 150e3, "moment": 20e3},
+                {"id": "bent", "moment": 20e3}, {"id": "cut", "shear": 150e3}]}],
+        "tube_joints": [{"id": "K", "width": 0.2, "gap": 0.05, "thickness": 0.009, "stress": 400e6,
+            "branches": [{"size": [0.1, 0.1], "angle": 2.2}, {"size": [0.12, 0.1], "angle": 0.8}],
+            "actions": [{"id": "both", "forces": [200e3, -215e3]},
+                {"id": "first", "forces": [200e3, 0]}, {"id": "second", "forces": [0, -215e3]}]}]
+    }));
+    for (piece, whole, parts) in [
+        (
+            "sections",
+            "buckling",
+            [("buckling_normal", None), ("buckling_shear", None)],
+        ),
+        (
+            "tube_joints",
+            "plate",
+            [("plate_branch", Some(0)), ("plate_branch", Some(1))],
+        ),
+    ] {
+        let rows = &found[piece][0]["actions"];
+        for (i, (name, index)) in parts.into_iter().enumerate() {
+            let part = limit(&rows[0], name, index);
+            let alone = number(&limit(&rows[i + 1], whole, None)["utilization"]);
+            let used = number(&part["utilization"]);
+            assert!(
+                (used / alone - 1.0).abs() < 1e-5,
+                "{name}: {used} is not {alone}"
+            );
+            assert_ne!(part["unit"], "1");
+            assert!(number(&part["demand"]) > 1.0);
+        }
+    }
+}

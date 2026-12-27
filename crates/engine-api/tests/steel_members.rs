@@ -354,3 +354,19 @@ fn profiles_give_their_shear_areas_when_asked() {
     let area = typed.steel_profiles[1].elastic_shear_areas.unwrap().along[0];
     assert!((area - 150e3).abs() < 1e-3, "{area}");
 }
+
+/// Both axes of a round tube are the same, so its table can give them equal.
+#[test]
+fn a_round_tube_takes_equal_inertias() {
+    let input = |iy: f64, iz: f64| {
+        let mut input = fixture();
+        input["analyses"][0]["options"] = json!({"profiles": [{"id": "p",
+            "shape": {"kind": "tube", "diameter": 0.2, "thickness": 0.01},
+            "properties": {"iy": iy, "iz": iz}}]});
+        input
+    };
+    let inertia = PI / 64.0 * (0.2_f64 * 0.2 * 0.2 * 0.2 - 0.18 * 0.18 * 0.18 * 0.18);
+    for own in [inertia, 0.95 * inertia] {
+        outcome(&input(own, own), Status::Ok);
+    }
+}

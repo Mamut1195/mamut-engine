@@ -81,7 +81,8 @@ pub struct Surcharge {
 }
 
 impl Surcharge {
-    pub(super) fn check(&self) -> EResult<()> {
+    /// Checks the data against the sides of the ground.
+    pub(super) fn check(&self, range: [Real; 2]) -> EResult<()> {
         finite(self.from, "left end of a surcharge (m)")?;
         finite(self.to, "right end of a surcharge (m)")?;
         not_negative(self.pressure, "surcharge (Pa)")?;
@@ -89,6 +90,12 @@ impl Surcharge {
             return Err(invalid(
                 "a surcharge must end to the right of where it starts.",
             ));
+        }
+        if self.to <= range[0] || self.from >= range[1] {
+            return Err(invalid(format!(
+                "the surcharge from {} m to {} m is off the ground, which goes from {} m to {} m.",
+                self.from, self.to, range[0], range[1]
+            )));
         }
         Ok(())
     }

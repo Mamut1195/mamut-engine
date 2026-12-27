@@ -267,12 +267,13 @@ impl Table {
             let strong_is_z = p.gross.iz >= p.gross.iy;
             p.gross.iy = self.iy.unwrap_or(p.gross.iy);
             p.gross.iz = self.iz.unwrap_or(p.gross.iz);
-            if (p.gross.iz >= p.gross.iy) != strong_is_z {
+            let (large, small) = (p.gross.iz.max(p.gross.iy), p.gross.iz.min(p.gross.iy));
+            let equal = large - small <= 1e-9 * large;
+            if !equal && (p.gross.iz >= p.gross.iy) != strong_is_z {
                 return Err(invalid(
                     "`iy` and `iz` change which axis is the strong one: Iz, about z, goes with the height along y.",
                 ));
             }
-            let (large, small) = (p.gross.iz.max(p.gross.iy), p.gross.iz.min(p.gross.iy));
             p.gross.principal = [large, small];
         }
         p.gross.area = self.area.unwrap_or(p.gross.area);

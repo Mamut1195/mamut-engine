@@ -203,7 +203,8 @@ pub struct LimitState {
     pub demand: f64,
     /// What it resists.
     pub strength: f64,
-    /// SI unit of both, which says what quantity they are: `1`, `N`, `N/m`, `N·m`, or `Pa`.
+    /// SI unit of both, which says what quantity they are: `1`, `N`, `N/m`, `N·m`,
+    /// `N·m/m`, or `Pa`.
     /// The values are in the units of the results.
     pub unit: String,
     /// Demand over strength: up to 1 it resists.
@@ -1191,7 +1192,8 @@ impl Scale {
     fn limits(&self, limits: &mut [LimitState]) {
         for limit in limits {
             let unit = match limit.unit.as_str() {
-                "N" => self.force,
+                // A moment per width has the unit of a force.
+                "N" | "N·m/m" => self.force,
                 "N/m" => self.per_length,
                 "N·m" => self.moment,
                 "Pa" => self.stress,

@@ -274,9 +274,8 @@ fn bend(
         if let Some(stress) = asked.stress {
             let strength = plastic_moment(plate.thickness(), stress)?;
             let used = most / strength;
-            // N·m per m.
             worst.add(used, || {
-                limit(action, "plate", Some(i), used).of(most, strength, "N")
+                limit(action, "plate", Some(i), used).of(most, strength, "N·m/m")
             });
         }
     }

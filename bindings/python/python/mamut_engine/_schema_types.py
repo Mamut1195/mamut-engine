@@ -3931,7 +3931,7 @@ class InputConnection_base_plate(InputConnection_base_plateRequired, total=False
     with friction, lugs, or the shear of some anchors, also the shear at the underside of the
     plate; and with that of anchors, the moment about z. Friction takes the shear first, then each
     lug its share, and the anchors the rest. concrete is needed by anchorage and by the breakout
-    of lugs. With any of them, or with prying, the results have checks."""
+    of lugs. With any of them, or with prying, all_limits lists each of their limits."""
     actions: list[InputConnection_action]
     strength: float  # Pa
     anchors: list[InputConnection_anchors]
@@ -10853,7 +10853,7 @@ class ResultConnection_limit_stateRequired(TypedDict):
     limit: str
     demand: float
     strength: float
-    unit: Literal['1', 'N', 'N/m', 'N·m', 'Pa']
+    unit: Literal['1', 'N', 'N/m', 'N·m', 'N·m/m', 'Pa']
     utilization: float
 
 class ResultConnection_limit_state(ResultConnection_limit_stateRequired, total=False):
@@ -10874,7 +10874,7 @@ ResultConnection_check_limitRequired = TypedDict("ResultConnection_check_limitRe
     "limit": "str",
     "demand": "float",
     "strength": "float",
-    "unit": "Literal['1', 'N', 'N/m', 'N·m', 'Pa']",
+    "unit": "Literal['1', 'N', 'N/m', 'N·m', 'N·m/m', 'Pa']",
     "utilization": "float",
 })
 

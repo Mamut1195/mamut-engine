@@ -14,7 +14,7 @@ Ninguna norma se nombra en el motor. Sus coeficientes son datos obligatorios de 
 
 ## 1. Todos los límites
 
-`all_limits` hace que cada acción liste lo que ya se comparaba: demanda, resistencia, unidad y uso, que siempre es la demanda entre la resistencia. Un límite con varios efectos a la vez tiene unidad `1`, su demanda es la parte de la resistencia en uso y su resistencia es 1; detrás van sus partes, que no gobiernan solas. La fila de una unión por componentes puede agotar su resistencia antes que la unión, porque las demás siguen.
+`all_limits` hace que cada acción liste lo que ya se comparaba: demanda, resistencia, unidad y uso, que siempre es la demanda entre la resistencia. Un límite con varios efectos a la vez tiene unidad `1`, su demanda es la parte de la resistencia en uso y su resistencia es 1; detrás van sus partes, que no gobiernan solas. La resistencia de una parte es la que da el mismo cálculo con ese efecto solo: el pandeo de una placa con sus tensiones normales o con su cortante, y la cara de un nudo de tubos con una sola rama. Los momentos por ancho llevan `N·m/m`. Cada límite de los anclajes es el del peor anclaje para ese límite, así que `anchor_shear` y `anchor_combined` pueden tener `index` distintos; las fuerzas de cada anclaje están en `anchor_forces`. La fila de una unión por componentes puede agotar su resistencia antes que la unión, porque las demás siguen.
 
 | Qué | Contra qué | Diferencia |
 | --- | --- | --- |

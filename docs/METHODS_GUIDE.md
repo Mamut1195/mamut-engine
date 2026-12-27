@@ -2100,7 +2100,10 @@ each action, its moment over its rotation, for a spring in a linear model.
 compared, with its `demand`, `strength`, `unit` in SI, and `utilization`, which is always demand over
 strength. The name of a limit and its `index` stay the same from one run to another. A limit of several
 effects at once has unit `1`: its demand is the part of the strength in use, its strength is 1, and its
-parts come behind, as `bolt_shear` and `bolt_tension` behind `bolt`. A part does not govern alone, and a
+parts come behind, as `bolt_shear` and `bolt_tension` behind `bolt`, `buckling_normal` and
+`buckling_shear` behind `buckling`, or the `plate_branch` of each branch behind the `plate` of a tube
+joint. The strength of a part is what the piece resists of it alone; an effect that
+alone never reaches the limit, as the shear of a plate with both edges free, has no part. A part does not govern alone, and a
 `row` of a joint can use all its strength before the joint does. The limits of a group are in the rows of
 that group. An action that nothing balances has `unstable`. In `connection_design`, put it in `pieces`:
 each check then gives the worst of each limit in each combination.

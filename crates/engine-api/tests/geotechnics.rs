@@ -744,3 +744,28 @@ fn a_dam_in_its_states() {
     let wrong = with(&options, &state(0, "replacements/0/by"), json!("sand"));
     rejected("slopes", &wrong, "ENG-E-0003", "soil sand is missing");
 }
+
+#[test]
+fn a_surcharge_off_the_ground_is_not_left_out() {
+    let load = |from: f64, to: f64| {
+        let load = json!([{"from": from, "to": to, "pressure": 10e3}]);
+        with(&clay(), "/slopes/0/states/0/surcharges", load)
+    };
+    for (from, to) in [(100.0, 120.0), (40.0, 45.0), (-30.0, -20.0)] {
+        rejected("slopes", &load(from, to), "ENG-E-0010", "off the ground");
+    }
+    // One that goes beyond the ground still loads it.
+    solve("slopes", &load(10.0, 120.0), Status::Warning);
+}
+
+#[test]
+fn a_slope_that_fails_lacks_only_its_critical_acceleration() {
+    let weak = with(&clay(), "/soils/0/undrained_strength", json!(5e3));
+    let found = solve("slopes", &weak, Status::Warning);
+    for s in found["slopes"][0]["solutions"].as_array().unwrap() {
+        assert!(s["factor"].as_f64().unwrap() < 1.0);
+    }
+    let said = found["diagnostics"].to_string();
+    assert!(said.contains("lack a critical coefficient"), "{said}");
+    assert!(!said.contains("lack a factor"), "{said}");
+}
