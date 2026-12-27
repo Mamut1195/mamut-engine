@@ -163,4 +163,4 @@ Comprobado en `crates/engine-api/tests/staged_ties.rs`:
 | Piso, brazo encadenado con carga y enlaces en una etapa | `linearStatic` | 1e-9 |
 | Maestro que se asienta y gira | A mano | 1e-9 |
 
-El tercer caso no llega a 1e-8 porque `λ` es de primer orden: falta un término `λ r θ²`, 4e-5 con 0,012 rad y 4e-4 con 0,034 rad.
+El tercer caso no llega a 1e-8 porque `λ` es de primer orden: falta un término `λ r θ²`. La diferencia es 4e-5 con las cargas de la prueba y 4e-4 con diez veces más.

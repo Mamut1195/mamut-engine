@@ -68,6 +68,7 @@ pub(super) fn curves(
     document: &mut Value,
 ) -> Result<(), Failure> {
     let case = |name: &str| e.model.cases.iter().position(|c| c.name == name);
+    let forces = |case: usize, member: usize, at: usize| rows[case][member][at];
     let mut found = Vec::with_capacity(e.load_envelopes.len());
     for Object(envelope) in &e.load_envelopes {
         let Some(own) = envelope.places() else {
@@ -99,7 +100,7 @@ pub(super) fn curves(
                 for (source, terms) in terms.iter().enumerate() {
                     let mut row = [0.0; 6];
                     for &(case, factor) in terms {
-                        for (sum, value) in row.iter_mut().zip(rows[case][member][at]) {
+                        for (sum, value) in row.iter_mut().zip(forces(case, member, at)) {
                             *sum += factor * value;
                         }
                     }

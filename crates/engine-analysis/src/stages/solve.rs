@@ -735,11 +735,11 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
     fn follow(&mut self, new_parts: &[usize], before: &[bool], new: &[bool]) -> EResult<()> {
         let map = &self.constant.map;
         let mut known = Vec::with_capacity(new.len());
-        for i in 0..new.len() {
+        for (i, new) in new.iter().enumerate() {
             let (node, dof) = map.label(DofIndex(i as u32))?;
             let held = self.job.model.supports.iter().zip(&self.supports);
             let mut held = held.filter(|(s, on)| **on && s.node == node);
-            known.push(!new[i] || held.any(|(s, _)| s.restrained.contains(&dof)));
+            known.push(!new || held.any(|(s, _)| s.restrained.contains(&dof)));
         }
         // What follows nodes that were there goes with them; the rest, with the new parts.
         let links = self.constant.links.iter().zip(&self.on);
@@ -811,7 +811,6 @@ impl<'a, B: LinAlgBackend> Runner<'a, B> {
     }
 
     /// Movements that a stage imposes, with those of what follows them.
-
     fn settlements(&self, stage: &Stage, constraints: &Constraints) -> EResult<Vec<Real>> {
         let map = &self.constant.map;
         let mut settled = vec![0.0; map.len()];
