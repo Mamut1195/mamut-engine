@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, Sequence, cast
 
 from ._standalone import run_alone
-from .types import ResultConsolidation_result, ResultSoil_result
+from .types import (InputConsolidation_drains, InputConsolidation_goal, InputConsolidation_lift,
+                    InputConsolidation_secondary, ResultConsolidation_result, ResultSoil_result)
 
 
 @dataclass(frozen=True)
@@ -40,23 +41,73 @@ class ClayLayer:
     """Estrato que consolida: espesor (m), mv (1/kPa), permeabilidad k (m/s) y coeficiente
     de consolidación cv (m²/s).
 
-    Bastan dos de los tres: el otro sale de cv = k / (mv γw)."""
+    Bastan dos de los tres: el otro sale de cv = k / (mv γw). kh es la permeabilidad
+    horizontal (m/s), para los drenes, y secondary_ratio es Cα/(1 + e0), la deformación por
+    compresión secundaria cada vez que el tiempo se multiplica por diez."""
 
     thickness: float
     mv: float | None = None
     k: float | None = None
     elements: int = 20
     cv: float | None = None
+    kh: float | None = None
+    secondary_ratio: float | None = None
+
+
+@dataclass(frozen=True)
+class Drains:
+    """Drenes verticales desde la superficie hasta depth (m), que debe ser el final de un
+    estrato o un nudo de su malla.
+
+    La separación va en spacing, en triángulo o en cuadrado, o en influence, el diámetro del
+    suelo de cada dren. El tamaño, en diameter o en band, ancho y grueso de una banda. smear es
+    el diámetro alterado y cuántas veces menos permeable es; discharge, la capacidad del dren
+    con gradiente 1 (m³/s), sin límite si falta."""
+
+    depth: float
+    spacing: float | None = None
+    pattern: Literal["triangle", "square"] = "triangle"
+    influence: float | None = None
+    diameter: float | None = None
+    band: tuple[float, float] | None = None
+    smear: tuple[float, float] | None = None
+    discharge: float | None = None
+
+
+@dataclass(frozen=True)
+class Lift:
+    """Carga (kPa) que se pone en línea recta entre dos tiempos (s), y se quita entre otros dos.
+
+    embankment es medio ancho de la coronación, ancho de cada talud en planta y distancia del
+    eje a la vertical que se estudia, en m: su tensión baja con la profundidad. Sin él no baja."""
+
+    pressure: float
+    placed: tuple[float, float]
+    removed: tuple[float, float] | None = None
+    embankment: tuple[float, float, float] | None = None
 
 
 @dataclass(frozen=True)
 class Consolidation:
-    """Estado en un tiempo: asiento (m), grado medio y exceso de presión (kPa) por nudo."""
+    """Estado en un tiempo: asiento (m), grado medio y exceso de presión (kPa) por nudo.
+
+    secondary es el asiento por compresión secundaria, aparte, y lift_stress la tensión de las
+    cargas de lifts en cada nudo."""
 
     time: float
     settlement: float
     degree: float | None
     excess_pore_pressure: list[float]
+    secondary: float | None = None
+    lift_stress: list[float] | None = None
+
+
+class ConsolidationStates(list[Consolidation]):
+    """Un estado por tiempo pedido. goals tiene el tiempo (s) en que se cumple cada meta, None si
+    no se cumple antes del último, y primary_end cuándo se da por acabada la primaria."""
+
+    goals: list[float | None]
+    primary_end: float | None
 
 
 def _datum(value: float) -> dict[str, Any]:
@@ -90,16 +141,25 @@ def vertical_stress(layers: Sequence[Layer], depths: Sequence[float], *,
 
 def consolidation(layers: Sequence[ClayLayer], load: float, times: Sequence[float], *,
                   drainage: Literal["top", "bottom", "double"] = "double", max_step: float | None = None,
-                  water_unit_weight: float = 9.81) -> list[Consolidation]:
+                  water_unit_weight: float = 9.81, drains: Drains | None = None,
+                  lifts: Sequence[Lift] = (), goals: Sequence[InputConsolidation_goal] = (),
+                  secondary: tuple[float, float] | None = None) -> ConsolidationStates:
     """Consolidación en una dimensión tras aplicar load (kPa) de una vez en el tiempo 0.
 
     drainage: "top", "bottom" o "double". times, en s y crecientes. Sin max_step, cada
-    paso es un milésimo del último tiempo."""
+    paso es un milésimo del último tiempo.
+
+    lifts son cargas que se ponen y se quitan, además de load. goals pregunta cuándo se llega a
+    un asiento, un grado o una tensión efectiva: {"settlement_m": 0.4}, {"degree": 0.9} o
+    {"effective_stress_kpa": 60}; un grado es sobre el asiento final con las cargas del último
+    tiempo. secondary es el tiempo desde el que cuenta la compresión secundaria y el grado con el
+    que la primaria se da por acabada."""
     last = float(times[-1])
     options = {
         "layers": [{"thickness_m": _datum(layer.thickness),
                     **{name: _datum(value) for name, value in (
-                        ("cv_m2_s", layer.cv), ("mv_per_kpa", layer.mv), ("k_m_s", layer.k))
+                        ("cv_m2_s", layer.cv), ("mv_per_kpa", layer.mv), ("k_m_s", layer.k),
+                        ("kh_m_s", layer.kh), ("secondary_ratio", layer.secondary_ratio))
                        if value is not None},
                     "elements": layer.elements} for layer in layers],
         "water_unit_weight_kn_m3": _datum(water_unit_weight), "drainage": drainage,
@@ -107,6 +167,52 @@ def consolidation(layers: Sequence[ClayLayer], load: float, times: Sequence[floa
                     {"time_s": last, "delta_stress_kpa": _datum(load)}],
         "output_times_s": [float(t) for t in times], "theta": 1.0,
         "max_step_s": last / 1000 if max_step is None else float(max_step)}
+    if drains is not None:
+        options["drains"] = _drains(drains)
+    if lifts:
+        options["lifts"] = [_lift(lift) for lift in lifts]
+    if goals:
+        options["goals"] = list(goals)
+    if secondary is not None:
+        origin, degree = secondary
+        options["secondary"] = InputConsolidation_secondary(
+            origin_s=float(origin), primary_degree=float(degree))
     result = cast(ResultConsolidation_result, _run("consolidation1d", options))
-    return [Consolidation(s["time_s"], s["settlement_m"], s["mean_degree"],
-                          s["excess_pore_pressure_kpa"]) for s in result["states"]]
+    states = ConsolidationStates(
+        Consolidation(s["time_s"], s["settlement_m"], s["mean_degree"],
+                      s["excess_pore_pressure_kpa"], s.get("secondary_m"),
+                      s.get("lift_stress_kpa")) for s in result["states"])
+    states.goals = result.get("goals", [])
+    states.primary_end = result.get("primary_end_s")
+    return states
+
+
+def _drains(drains: Drains) -> InputConsolidation_drains:
+    out: InputConsolidation_drains = {"depth_m": float(drains.depth)}
+    if drains.spacing is not None:
+        out["pattern"], out["spacing_m"] = drains.pattern, float(drains.spacing)
+    if drains.influence is not None:
+        out["influence_m"] = float(drains.influence)
+    if drains.diameter is not None:
+        out["diameter_m"] = float(drains.diameter)
+    if drains.band is not None:
+        out["band_m"] = [float(v) for v in drains.band]
+    if drains.smear is not None:
+        diameter, ratio = drains.smear
+        out["smear"] = {"diameter_m": float(diameter), "permeability_ratio": float(ratio)}
+    if drains.discharge is not None:
+        out["discharge_m3_s"] = float(drains.discharge)
+    return out
+
+
+def _lift(lift: Lift) -> InputConsolidation_lift:
+    out: InputConsolidation_lift = {
+        "pressure_kpa": {"value": float(lift.pressure), "provenance": "assumed"},
+        "placed_s": [float(t) for t in lift.placed]}
+    if lift.removed is not None:
+        out["removed_s"] = [float(t) for t in lift.removed]
+    if lift.embankment is not None:
+        half, slope, offset = lift.embankment
+        out["embankment"] = {"half_crest_m": float(half), "slope_m": float(slope),
+                             "offset_m": float(offset)}
+    return out

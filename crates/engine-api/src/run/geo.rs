@@ -51,8 +51,23 @@ pub(crate) fn execute(
                     }
                 })?;
             let mut found = json!({"method": "consolidation1d", "depths_m": result.depths_m, "assumed_parameters": result.assumed_parameters,
-                "states": result.states.iter().map(|s| json!({"time_s": s.time_s, "delta_stress_kpa": s.delta_stress_kpa,
-                    "excess_pore_pressure_kpa": s.excess_pore_pressure_kpa, "settlement_m": s.settlement_m, "mean_degree": s.mean_degree})).collect::<Vec<_>>()});
+                "states": result.states.iter().map(|s| {
+                    let mut state = json!({"time_s": s.time_s, "delta_stress_kpa": s.delta_stress_kpa,
+                        "excess_pore_pressure_kpa": s.excess_pore_pressure_kpa, "settlement_m": s.settlement_m, "mean_degree": s.mean_degree});
+                    if !s.lift_stress_kpa.is_empty() {
+                        state["lift_stress_kpa"] = json!(s.lift_stress_kpa);
+                    }
+                    if let Some(secondary) = s.secondary_m {
+                        state["secondary_m"] = json!(secondary);
+                    }
+                    state
+                }).collect::<Vec<_>>()});
+            if !result.goals.is_empty() {
+                found["goals"] = json!(result.goals);
+            }
+            if o.has_secondary() {
+                found["primary_end_s"] = json!(result.primary_end_s);
+            }
             if !result.derived.is_empty() {
                 found["derived"] = result
                     .derived

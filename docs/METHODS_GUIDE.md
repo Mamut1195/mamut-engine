@@ -4202,6 +4202,64 @@ Operation order, time partitioning and results are preserved;
 progress is still reported before/after integration.
 [Multilayer Terzaghi fixture](../crates/engine-api/fixtures/input/valid/sfc010-consolidation.json).
 
+#### Drains, lifts, preloads, and secondary compression
+
+All of it is optional, in the options of `consolidation1d`, and adds to `history`:
+
+```toml
+[analysis]
+method = "consolidation1d"
+drainage = "double"
+theta = 1
+max_step_s = 172800
+output_times_s = [23328000, 630720000]
+water_unit_weight_kn_m3 = { value = 9.81, provenance = "measured" }
+drains = { pattern = "triangle", spacing_m = 1.4, band_m = [0.1, 0.004], depth_m = 12, smear = { diameter_m = 0.16, permeability_ratio = 2.5 }, discharge_m3_s = 5e-6 }
+secondary = { origin_s = 5184000, primary_degree = 0.95 }
+
+[[analysis.goals]]
+settlement_m = 0.4
+
+[[analysis.lifts]]
+pressure_kpa = { value = 40, provenance = "measured" }
+placed_s = [0, 2592000]
+embankment = { half_crest_m = 9, slope_m = 8 }
+
+[[analysis.lifts]]
+pressure_kpa = { value = 25, provenance = "measured" }
+placed_s = [2592000, 3456000]
+removed_s = [23328000, 24192000]
+
+[[analysis.layers]]
+thickness_m = { value = 12, provenance = "measured" }
+cv_m2_s = { value = 3e-8, provenance = "measured" }
+mv_per_kpa = { value = 0.0009, provenance = "measured" }
+kh_m_s = { value = 5.3e-10, provenance = "assumed" }
+secondary_ratio = { value = 0.006, provenance = "measured" }
+elements = 24
+```
+
+- **`drains`** take water at every depth, by Barron with equal strains and Hansbo. The spacing goes as
+  `pattern` and `spacing_m`, or as `influence_m`; the size, as `diameter_m` or `band_m`. `smear` is the soil
+  disturbed around each one, and `discharge_m3_s` what one carries under a unit gradient: without them there is
+  no smear and no resistance. Every layer needs `kh_m_s`, and the drains must end at a node. The vertical flow
+  goes on at the same time, so do not combine the two degrees by hand.
+- **`lifts`** go on in a straight line between two times and may come off: stages of an embankment, or a
+  surcharge. The same time twice is a sudden load. With `embankment` the stress is that of a long trapezoid on
+  an elastic half-space, and falls with the depth; each state has it in `lift_stress_kpa`. All of the stress goes
+  to the water first. The history must last until the last lift.
+- **`goals`** ask when the ground gets to a `settlement_m`, a `degree` or an `effective_stress_kpa` at every
+  depth. The result has a time for each in `goals`, or null. For a preload, put the surcharge without
+  `removed_s` and ask for the final settlement of the permanent load; then remove it at that time and run again.
+  A `degree` is over the final settlement under the loads at the end of the history, not of that moment.
+- **`secondary`** adds `secondary_ratio·H·log((t − origin_s)/(tp − origin_s))`, with `tp` the time in
+  `primary_end_s`. It goes apart, in `secondary_m`. The engine does not lower the ratio after a surcharge:
+  give the one of the overconsolidated soil if there is one.
+
+`mv` does not change with the stress: for a load that goes over the preconsolidation, give the one between
+the first and the last stress. [Example](../crates/engine-api/fixtures/input/valid/vertical-drains.json).
+Formulas, sources, and limits: [ENG-GEO-026](../provenance/ENG-GEO-026.md).
+
 All three surfaces discover these contracts with `schema("engine-input/1")`,
 `schema("results/1")`, `capabilities` and `explain`; Python also publishes its DTOs
 with optional fields. Parity tests compare canonical bytes of each

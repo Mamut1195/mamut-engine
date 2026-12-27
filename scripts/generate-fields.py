@@ -118,6 +118,7 @@ BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "site_response_options", "piles", "time_history_options", "harmonic_options",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "member_bed", "shell_material", "shell_section",
           "record_spectrum_options", "soil_tests_options",
+          "consolidation_drains", "consolidation_lift", "consolidation_goal", "consolidation_secondary",
           "shell_temperature", "varying_load", "edge_load", "prescribed", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "steel_shape", "hinge", "isolator", "rigid_link", "edge_panel", "pushover_options",
           "staged_options", "footings_options")
 

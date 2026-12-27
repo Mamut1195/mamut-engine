@@ -100,6 +100,148 @@ struct ConsolidationLayer {
     #[serde(default, deserialize_with = "optional")]
     k_m_s: Option<Object<Datum>>,
     elements: usize,
+    #[serde(default, deserialize_with = "optional")]
+    kh_m_s: Option<Object<Datum>>,
+    #[serde(default, deserialize_with = "optional")]
+    secondary_ratio: Option<Object<Datum>>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Pattern {
+    Triangle,
+    Square,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Smear {
+    diameter_m: f64,
+    permeability_ratio: f64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Drains {
+    #[serde(default, deserialize_with = "optional")]
+    pattern: Option<Pattern>,
+    #[serde(default, deserialize_with = "optional")]
+    spacing_m: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    influence_m: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    diameter_m: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    band_m: Option<[f64; 2]>,
+    depth_m: f64,
+    #[serde(default, deserialize_with = "optional")]
+    smear: Option<Object<Smear>>,
+    #[serde(default, deserialize_with = "optional")]
+    discharge_m3_s: Option<f64>,
+}
+impl Drains {
+    fn domain(&self) -> GeoResult<c::VerticalDrains> {
+        let influence_m = match (&self.pattern, self.spacing_m, self.influence_m) {
+            (Some(pattern), Some(spacing), None) => match pattern {
+                Pattern::Triangle => c::Pattern::Triangle,
+                Pattern::Square => c::Pattern::Square,
+            }
+            .influence(spacing),
+            (None, None, Some(influence)) => influence,
+            _ => {
+                return Err(error(
+                    "ENG-E-0010",
+                    "`drains` needs `pattern` with `spacing_m`, or `influence_m` alone.",
+                ))
+            }
+        };
+        let diameter_m = match (self.diameter_m, self.band_m) {
+            (Some(diameter), None) => diameter,
+            (None, Some([width, thickness])) if width > 0.0 && thickness >= 0.0 => {
+                c::band_diameter(width, thickness)
+            }
+            (None, Some(_)) => {
+                return Err(error(
+                    "ENG-E-0010",
+                    "`band_m` is the width and thickness of the band, positive.",
+                ))
+            }
+            _ => {
+                return Err(error(
+                    "ENG-E-0010",
+                    "`drains` needs one of `diameter_m` and `band_m`.",
+                ))
+            }
+        };
+        Ok(c::VerticalDrains {
+            influence_m,
+            diameter_m,
+            depth_m: self.depth_m,
+            smear: self.smear.as_ref().map(|Object(s)| c::Smear {
+                diameter_m: s.diameter_m,
+                permeability_ratio: s.permeability_ratio,
+            }),
+            discharge_m3_s: self.discharge_m3_s,
+        })
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Embankment {
+    half_crest_m: f64,
+    slope_m: f64,
+    #[serde(default)]
+    offset_m: f64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lift {
+    pressure_kpa: Object<Datum>,
+    placed_s: [f64; 2],
+    #[serde(default, deserialize_with = "optional")]
+    removed_s: Option<[f64; 2]>,
+    #[serde(default, deserialize_with = "optional")]
+    embankment: Option<Object<Embankment>>,
+}
+impl Lift {
+    fn domain(&self) -> c::Lift {
+        c::Lift {
+            pressure_kpa: self.pressure_kpa.0.domain(),
+            placed_s: self.placed_s,
+            removed_s: self.removed_s,
+            embankment: self.embankment.as_ref().map(|Object(e)| c::Embankment {
+                half_crest_m: e.half_crest_m,
+                slope_m: e.slope_m,
+                offset_m: e.offset_m,
+            }),
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Goal {
+    #[serde(default, deserialize_with = "optional")]
+    settlement_m: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    degree: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    effective_stress_kpa: Option<f64>,
+}
+impl Goal {
+    fn domain(&self) -> GeoResult<c::Goal> {
+        match (self.settlement_m, self.degree, self.effective_stress_kpa) {
+            (Some(v), None, None) => Ok(c::Goal::Settlement(v)),
+            (None, Some(v), None) => Ok(c::Goal::Degree(v)),
+            (None, None, Some(v)) => Ok(c::Goal::EffectiveStress(v)),
+            _ => Err(error(
+                "ENG-E-0010",
+                "Each of `goals` needs one of `settlement_m`, `degree` and `effective_stress_kpa`.",
+            )),
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Secondary {
+    origin_s: f64,
+    primary_degree: f64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -126,9 +268,96 @@ pub(crate) struct Consolidation {
     pub output_times_s: Vec<f64>,
     theta: f64,
     max_step_s: f64,
+    #[serde(default, deserialize_with = "optional")]
+    drains: Option<Object<Drains>>,
+    #[serde(default)]
+    lifts: Vec<Object<Lift>>,
+    #[serde(default)]
+    goals: Vec<Object<Goal>>,
+    #[serde(default, deserialize_with = "optional")]
+    secondary: Option<Object<Secondary>>,
 }
 impl Consolidation {
     pub fn profile(&self) -> GeoResult<c::ConsolidationProfile> {
+        let mut profile = self.ground()?;
+        let unused = |given: bool, name: &str, block: &str| {
+            if given {
+                return Err(error(
+                    "ENG-E-0010",
+                    &format!("`{name}` of a layer is only used with `{block}`; remove it or add `{block}`."),
+                ));
+            }
+            Ok(())
+        };
+        match &self.drains {
+            Some(Object(drains)) => {
+                let kh = self.layers.iter().enumerate().map(|(i, Object(l))| {
+                    parameter(&l.kh_m_s).ok_or_else(|| {
+                        error(
+                            "ENG-E-0003",
+                            &format!(
+                                "layers[{i}] needs `kh_m_s`, with its provenance, for `drains`."
+                            ),
+                        )
+                    })
+                });
+                let kh = kh.collect::<GeoResult<Vec<_>>>()?;
+                profile = profile.with_drains(&drains.domain()?, &kh)?;
+            }
+            None => unused(
+                self.layers.iter().any(|Object(l)| l.kh_m_s.is_some()),
+                "kh_m_s",
+                "drains",
+            )?,
+        }
+        if !self.lifts.is_empty() {
+            profile =
+                profile.with_lifts(self.lifts.iter().map(|Object(l)| l.domain()).collect())?;
+        }
+        if !self.goals.is_empty() {
+            let goals = self.goals.iter().map(|Object(g)| g.domain());
+            profile = profile.with_goals(goals.collect::<GeoResult<_>>()?)?;
+        }
+        match &self.secondary {
+            Some(Object(s)) => {
+                let none = Parameter::new(0.0, Provenance::Measured);
+                let ratios = self.layers.iter();
+                profile = profile.with_secondary(c::Secondary {
+                    ratios: ratios
+                        .map(|Object(l)| parameter(&l.secondary_ratio).unwrap_or(none))
+                        .collect(),
+                    origin_s: s.origin_s,
+                    primary_degree: s.primary_degree,
+                })?;
+            }
+            None => unused(
+                self.layers
+                    .iter()
+                    .any(|Object(l)| l.secondary_ratio.is_some()),
+                "secondary_ratio",
+                "secondary",
+            )?,
+        }
+        Ok(profile)
+    }
+    pub fn has_secondary(&self) -> bool {
+        self.secondary.is_some()
+    }
+    /// Times where the load of the lifts bends.
+    fn breaks(&self) -> Vec<f64> {
+        let mut breaks: Vec<f64> = self
+            .lifts
+            .iter()
+            .flat_map(|Object(l)| {
+                l.placed_s
+                    .into_iter()
+                    .chain(l.removed_s.into_iter().flatten())
+            })
+            .collect();
+        breaks.sort_by(f64::total_cmp);
+        breaks
+    }
+    fn ground(&self) -> GeoResult<c::ConsolidationProfile> {
         c::ConsolidationProfile::new(
             self.layers
                 .iter()
@@ -209,6 +438,12 @@ impl Consolidation {
             }
             previous = time;
         }
+        if self.breaks().last().is_some_and(|&t| t > end) {
+            return Err(error(
+                "ENG-E-0010",
+                "A lift goes on or off after the end of the history; end the history later.",
+            ));
+        }
         self.validate_work()?;
         Ok(())
     }
@@ -220,6 +455,7 @@ impl Consolidation {
         let mut substeps = 0u128;
         let mut segments = 0u128;
         let mut outputs = self.output_times_s.iter().copied().peekable();
+        let mut breaks = self.breaks().into_iter().peekable();
         for pair in self.history.windows(2) {
             let mut time = pair[0].0.time_s;
             let end = pair[1].0.time_s;
@@ -227,7 +463,11 @@ impl Consolidation {
                 while outputs.peek().is_some_and(|&t| t <= time) {
                     outputs.next();
                 }
-                let stop = outputs.peek().copied().unwrap_or(end).min(end);
+                while breaks.peek().is_some_and(|&t| t <= time) {
+                    breaks.next();
+                }
+                let next = breaks.peek().copied().unwrap_or(end);
+                let stop = outputs.peek().copied().unwrap_or(end).min(end).min(next);
                 // The conversion saturates even if the quotient becomes infinite.
                 let steps = ((stop - time) / self.max_step_s).ceil().max(1.0) as u128;
                 substeps = substeps.saturating_add(steps);

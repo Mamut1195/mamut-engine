@@ -992,10 +992,14 @@ class InputConsolidation_layerRequired(TypedDict):
 class InputConsolidation_layer(InputConsolidation_layerRequired, total=False):
     """Layer that consolidates. Give at least two of cv_m2_s, mv_per_kpa and k_m_s: with cv =
     k/(mv·γw), the third is derived and reported in derived. With all three, cv may differ from
-    that by 1e-10 relative at most."""
+    that by 1e-10 relative at most. kh_m_s, horizontal permeability, is for drains, and
+    secondary_ratio, Cα/(1 + e0), the strain in each tenfold time, for secondary; a layer without
+    secondary_ratio has none."""
     cv_m2_s: InputGeo_parameter
     mv_per_kpa: InputGeo_parameter
     k_m_s: InputGeo_parameter
+    kh_m_s: InputGeo_parameter
+    secondary_ratio: InputGeo_parameter
 
 class InputMember_bedRequired(TypedDict):
     id: str
@@ -1025,6 +1029,68 @@ class InputConsolidation_loadRequired(TypedDict):
 class InputConsolidation_load(InputConsolidation_loadRequired, total=False):
     delta_stress_kpa: InputGeo_parameter
 
+class InputConsolidation_drains_smear(TypedDict):
+    """Soil disturbed around the drain: its diameter, and the horizontal permeability of the soil
+    over that of the disturbed one, 1 or more. Without it there is none."""
+    diameter_m: float
+    permeability_ratio: float
+
+class InputConsolidation_drainsRequired(TypedDict):
+    depth_m: float
+
+class InputConsolidation_drains(InputConsolidation_drainsRequired, total=False):
+    """Vertical drains, by Barron (1948) with equal strains and with the smear and the drain
+    resistance of Hansbo. Every layer needs kh_m_s. They go from the surface to depth_m, which
+    must be at a node: end a layer there. The spacing goes as pattern and spacing_m, or as
+    influence_m, the diameter of the soil of each drain; the size as diameter_m, or as band_m, the
+    width and thickness of a band, taken as a circle of diameter (a + b)/2."""
+    pattern: Literal['triangle', 'square']
+    spacing_m: float
+    influence_m: float
+    diameter_m: float
+    band_m: list[float]
+    # Soil disturbed around the drain: its diameter, and the horizontal permeability of the soil
+    # over that of the disturbed one, 1 or more. Without it there is none.
+    smear: InputConsolidation_drains_smear
+    # Water that a drain carries under a unit gradient, m³/s. Without it the drain has no
+    # resistance.
+    discharge_m3_s: float
+
+class InputConsolidation_embankmentRequired(TypedDict):
+    half_crest_m: float
+    slope_m: float
+
+class InputConsolidation_embankment(InputConsolidation_embankmentRequired, total=False):
+    """Long embankment on an elastic half-space: half of the width at its crest, width of each slope
+    in plan, 0 without slopes, and distance from its axis to the vertical under study, 0 unless
+    given."""
+    offset_m: float
+
+class InputConsolidation_liftRequired(TypedDict):
+    pressure_kpa: InputGeo_parameter
+    placed_s: list[float]
+
+class InputConsolidation_lift(InputConsolidation_liftRequired, total=False):
+    """Load placed in a straight line between the two times of placed_s, the same one twice for a
+    sudden load, and taken off between those of removed_s. With embankment its stress falls with
+    the depth; without it, it is the same at every depth. It adds to history."""
+    removed_s: list[float]
+    embankment: InputConsolidation_embankment
+
+class InputConsolidation_goal(TypedDict, total=False):
+    """One of: settlement_m, primary settlement; degree, that settlement over the final one under the
+    loads at the end of history, under 1; and effective_stress_kpa, gained at every depth. The
+    result has the first time it is met."""
+    settlement_m: float
+    degree: float
+    effective_stress_kpa: float
+
+class InputConsolidation_secondary(TypedDict):
+    """Secondary compression, secondary_ratio·H·log((t − origin_s)/(tp − origin_s)) in each layer
+    from the time tp at which the primary one gets to primary_degree of the final one."""
+    origin_s: float
+    primary_degree: float
+
 class InputConsolidation_optionsRequired(TypedDict):
     layers: list[InputConsolidation_layer]
     drainage: Literal['top', 'bottom', 'double']
@@ -1048,8 +1114,14 @@ class InputConsolidation_options(InputConsolidation_optionsRequired, total=False
     limits produces API-E-CONSOLIDATION-COST (invalid / exit 2) before integration. This implies
     at most 793 elements for single drainage or 794 for double drainage. Cancellation before
     combine/factorize for each interval, between blocks of up to 16 columns in the reference
-    backend and at each substep (API-I-CANCELLED)."""
+    backend and at each substep (API-I-CANCELLED). The times of lifts split the history as its
+    points do, and count for these limits. goals and secondary need a history that lasts until
+    they are met; the time of a goal is looked for up to the last output."""
     water_unit_weight_kn_m3: InputGeo_parameter
+    drains: InputConsolidation_drains
+    lifts: list[InputConsolidation_lift]
+    goals: list[InputConsolidation_goal]
+    secondary: InputConsolidation_secondary
 
 class InputGround_motion(TypedDict):
     """Ground acceleration along a global direction, m/s², at equal steps from t = 0 and linear
@@ -8438,12 +8510,19 @@ class ResultSoil_result(TypedDict):
     method: Literal['soilProfile']
     states: list[ResultSoil_state]
 
-class ResultConsolidation_state(TypedDict):
+class ResultConsolidation_stateRequired(TypedDict):
     time_s: float
     delta_stress_kpa: float
     excess_pore_pressure_kpa: list[float]
     settlement_m: float
     mean_degree: float | None
+
+class ResultConsolidation_state(ResultConsolidation_stateRequired, total=False):
+    """State at an output time. lift_stress_kpa, the stress of lifts at each node, apart from
+    delta_stress_kpa, is there with lifts; secondary_m, the settlement by secondary compression,
+    apart from settlement_m, with secondary. mean_degree is relative to the loads of that time."""
+    lift_stress_kpa: list[float]
+    secondary_m: float
 
 class ResultConsolidation_derivedRequired(TypedDict):
     layer: int
@@ -8463,6 +8542,11 @@ class ResultConsolidation_resultRequired(TypedDict):
 
 class ResultConsolidation_result(ResultConsolidation_resultRequired, total=False):
     derived: list[ResultConsolidation_derived]
+    # Time of each goal, s, in the order given; null if it is not met by the last output.
+    goals: list[float | None]
+    # Time at which the primary compression got to primary_degree, s, from which the secondary one
+    # counts; null if it did not. Only with secondary.
+    primary_end_s: float | None
 
 class ResultStory_identity(TypedDict):
     """Stories of the model; only when it has them. bottom_point and top_point are the centroids of

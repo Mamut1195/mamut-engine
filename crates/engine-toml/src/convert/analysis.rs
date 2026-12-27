@@ -22,9 +22,12 @@ use std::collections::BTreeSet;
 use serde_json::{json, Map, Value as Json};
 use toml::Value as Toml;
 
-use self::fields::{check_options, read_options, write_options};
+use self::fields::{
+    check_options, check_table, may, plain, read_options, write_options, write_table, Field, Kind,
+};
 use self::schema_fields::{
-    CABLE_NETWORK, COMPOSITE_BEAMS, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS,
+    CABLE_NETWORK, COMPOSITE_BEAMS, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, CONSOLIDATION_DRAINS,
+    CONSOLIDATION_GOAL, CONSOLIDATION_LIFT, CONSOLIDATION_SECONDARY, FOOTFALL_OPTIONS,
     FOOTINGS_OPTIONS, GRAVITY_DAMS, HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS,
     MOVING_LOADS_OPTIONS, PILES, POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS,
     RANDOM_VIBRATION_OPTIONS, RECORD_SPECTRUM_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
@@ -115,7 +118,7 @@ const SOIL: [&str; 4] = [
     "water_unit_weight_kn_m3",
 ];
 const BUCKLING: [&str; 3] = ["mode_count", "reference", MEMBER_PARTS];
-const CONSOLIDATION: [&str; 7] = [
+const CONSOLIDATION: [&str; 11] = [
     "layers",
     "drainage",
     "history",
@@ -123,6 +126,33 @@ const CONSOLIDATION: [&str; 7] = [
     "theta",
     "max_step_s",
     "water_unit_weight_kn_m3",
+    "drains",
+    "lifts",
+    "goals",
+    "secondary",
+];
+const CONSOLIDATION_LAYER: [&str; 7] = [
+    "thickness_m",
+    "cv_m2_s",
+    "mv_per_kpa",
+    "k_m_s",
+    "elements",
+    "kh_m_s",
+    "secondary_ratio",
+];
+const CONSOLIDATION_SOIL: [&str; 5] = [
+    "cv_m2_s",
+    "mv_per_kpa",
+    "k_m_s",
+    "kh_m_s",
+    "secondary_ratio",
+];
+/// Options of consolidation1d with the same names and nesting in TOML and JSON.
+const CONSOLIDATION_MORE: &[Field] = &[
+    may("drains", Kind::Table(CONSOLIDATION_DRAINS)),
+    may("secondary", Kind::Table(CONSOLIDATION_SECONDARY)),
+    may("goals", Kind::Tables(CONSOLIDATION_GOAL)),
+    may("lifts", Kind::Tables(CONSOLIDATION_LIFT)),
 ];
 
 /// Facts outside `[analysis]` that still select a legal branch.
@@ -802,6 +832,14 @@ fn consolidation_toml(table: &toml::Table) -> Result<Json, Failure> {
         positive_toml(table, "max_step_s", "/analysis")?,
     );
     optional_geo_toml(table, "water_unit_weight_kn_m3", &mut options, "/analysis")?;
+    let mut more = Map::new();
+    for field in CONSOLIDATION_MORE {
+        if let Some(value) = table.get(field.key) {
+            more.insert(field.key.to_string(), plain(value, "/analysis")?);
+        }
+    }
+    check_table(&more, CONSOLIDATION_MORE, "/analysis")?;
+    options.extend(more);
     Ok(json!({"method": "consolidation1d", "options": options}))
 }
 
@@ -1035,7 +1073,9 @@ fn consolidation_json(analysis: &Map<String, Json>) -> Result<(), Failure> {
     json_closed_unit(require_json(options, "theta", pointer)?, pointer)?;
     json_positive(require_json(options, "max_step_s", pointer)?, pointer)?;
     optional_geo_json(options, "water_unit_weight_kn_m3", pointer)?;
-    Ok(())
+    let mut more = options.clone();
+    more.retain(|key, _| CONSOLIDATION_MORE.iter().any(|field| field.key == key));
+    check_table(&more, CONSOLIDATION_MORE, pointer)
 }
 
 fn buckling_json(analysis: &Map<String, Json>, cases: &BTreeSet<String>) -> Result<(), Failure> {
@@ -1282,6 +1322,7 @@ fn write_consolidation(out: &mut super::Out, analysis: &Map<String, Json>) -> Re
     if let Some(value) = options.get("water_unit_weight_kn_m3") {
         out.entry("water_unit_weight_kn_m3", &format_geo(value, pointer)?);
     }
+    write_table(out, options, CONSOLIDATION_MORE, "analysis")?;
     let layers = require_json(options, "layers", pointer)?
         .as_array()
         .ok_or_else(|| invalid(pointer, "A collection has the wrong shape."))?;
@@ -1292,7 +1333,7 @@ fn write_consolidation(out: &mut super::Out, analysis: &Map<String, Json>) -> Re
             "thickness_m",
             &format_geo(require_json(record, "thickness_m", pointer)?, pointer)?,
         );
-        for key in ["cv_m2_s", "mv_per_kpa", "k_m_s"] {
+        for key in CONSOLIDATION_SOIL {
             if let Some(value) = record.get(key) {
                 out.entry(key, &format_geo(value, pointer)?);
             }
@@ -1766,17 +1807,13 @@ fn consolidation_layers_toml(items: &[Toml], pointer: &str) -> Result<Json, Fail
     for (index, item) in items.iter().enumerate() {
         let child = format!("{pointer}/{index}");
         let table = super::as_table(item, &child)?;
-        super::reject_toml_keys(
-            table,
-            &["thickness_m", "cv_m2_s", "mv_per_kpa", "k_m_s", "elements"],
-            &child,
-        )?;
+        super::reject_toml_keys(table, &CONSOLIDATION_LAYER, &child)?;
         let mut layer = Map::new();
         layer.insert(
             "thickness_m".to_string(),
             geo_toml(required(table, "thickness_m", &child)?, &child)?,
         );
-        for key in ["cv_m2_s", "mv_per_kpa", "k_m_s"] {
+        for key in CONSOLIDATION_SOIL {
             optional_geo_toml(table, key, &mut layer, &child)?;
         }
         layer.insert(
@@ -2153,13 +2190,9 @@ fn json_consolidation_layers(value: &Json, pointer: &str) -> Result<(), Failure>
     for (index, item) in items.iter().enumerate() {
         let child = format!("{pointer}/{index}");
         let table = super::as_object(item, &child)?;
-        super::reject_json_keys(
-            table,
-            &["thickness_m", "cv_m2_s", "mv_per_kpa", "k_m_s", "elements"],
-            &child,
-        )?;
+        super::reject_json_keys(table, &CONSOLIDATION_LAYER, &child)?;
         json_geo(require_json(table, "thickness_m", &child)?, &child)?;
-        for key in ["cv_m2_s", "mv_per_kpa", "k_m_s"] {
+        for key in CONSOLIDATION_SOIL {
             optional_geo_json(table, key, &child)?;
         }
         json_int(require_json(table, "elements", &child)?, 1, 2048, &child)?;

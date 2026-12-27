@@ -201,9 +201,9 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | geo_parameter | Tabla en línea {value, provenance} | D | Ambos obligatorios; provenance solo measured o assumed. No se sustituye por número desnudo. |
 | soil_layer | [[analysis.layers]], soilProfile | D | thickness_m obligatorio; gamma_kn_m3 y gamma_sat_kn_m3 son geo_parameter, con requisitos físicos adicionales del motor. |
 | soil_options | [analysis], soilProfile | R | Se aplana options; layers y depths_m obligatorios. Sin valores geotécnicos implícitos; requisitos adicionales en sección 4. |
-| consolidation_layer | [[analysis.layers]], consolidation1d | D | thickness_m y elements obligatorios en el esquema; cv_m2_s, mv_per_kpa y k_m_s conservan geo_parameter y exigencias del motor. |
+| consolidation_layer | [[analysis.layers]], consolidation1d | D | thickness_m y elements obligatorios en el esquema; cv_m2_s, mv_per_kpa, k_m_s, kh_m_s y secondary_ratio conservan geo_parameter y exigencias del motor. |
 | consolidation_load | [[analysis.history]] | D | time_s obligatorio en esquema; delta_stress_kpa conserva geo_parameter. Sin incremento de tensión inventado. |
-| consolidation_options | [analysis], consolidation1d | R | Se aplana options; layers, drainage, history, output_times_s, theta, max_step_s obligatorios. water_unit_weight_kn_m3 mantiene geo_parameter. |
+| consolidation_options | [analysis], consolidation1d | R | Se aplana options; layers, drainage, history, output_times_s, theta, max_step_s obligatorios. water_unit_weight_kn_m3 mantiene geo_parameter. drains, lifts, goals y secondary conservan los nombres y el anidamiento de JSON: [[analysis.lifts]] y [[analysis.goals]] llevan encabezado, y drains y secondary van en línea. |
 | concrete_sections_options | [analysis], concreteSections | R | Se aplana options; sections, trusses o ambas; con solo trusses no hacen falta concretes. Lo demás conserva los nombres y el anidamiento de JSON: las listas de tablas llevan encabezado, como [[analysis.sections.strength.demands]], y las tablas sin listas van en línea. |
 | retaining_walls | [analysis], retainingWalls | R | Se aplana options; cases obligatorio, y walls, propped_walls o ambas. Los campos de retaining_walls, con los nombres y el anidamiento de JSON: [[analysis.walls]], [[analysis.propped_walls]], [[analysis.cases]] y, opcionales, [[analysis.soils]], [analysis.resistance_factors] y [analysis.concrete_design]. |
 | footings_options | [analysis], footings | R | Se aplana options; columns, cases y footings obligatorios, con los nombres y el anidamiento de JSON: [[analysis.columns]], [[analysis.cases]] con [[analysis.cases.forces]], [[analysis.footings]] y, opcionales, los demás bloques de foundations y [analysis.concrete_design]. |
@@ -336,7 +336,7 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | raft | method, shells, layers, overburden, friction | shells*, layers*. |
 | stagedConstruction | method, stages, materials, tendons, combinations, steps, member_parts, changes, second_order, shortening | stages*. |
 | soilProfile | method, layers, depths_m, groundwater_depth_m, water_unit_weight_kn_m3 | layers*, depths_m*. |
-| consolidation1d | method, layers, drainage, history, output_times_s, theta, max_step_s, water_unit_weight_kn_m3 | layers*, drainage*, history*, output_times_s*, theta*, max_step_s*. |
+| consolidation1d | method, layers, drainage, history, output_times_s, theta, max_step_s, water_unit_weight_kn_m3, drains, lifts, goals, secondary | layers*, drainage*, history*, output_times_s*, theta*, max_step_s*. |
 | concreteSections | method, concretes, steels, sections, trusses | sections o trusses. |
 | retainingWalls | method, walls, propped_walls, cases, soils, resistance_factors, concrete_design | cases*. |
 | connections | method, all_limits, groups, base_plates, tees, held_bolts, end_plates, tube_faces, yield_lines, block_shears, whitmore_sections, gussets, splices, shear_plates, double_angles, panels, joints, web_forces, column_flanges, sections, ties, tube_joints, beam_hinges, column_beams, round_joints | Una de las listas, que comprueba el motor. |
@@ -378,7 +378,7 @@ siga desconocida y ENG-ANL-006 no tenga firma de J4.
 | [[analysis.combinations]], responseSpectrum | id, spectrum_factor, static_loads | Todas. spectrum_factor ≥ 0; static_loads con al menos un caso existente y su factor. |
 | [[analysis.directions.spectra]] | pairs, units, damping, interpolation, extrapolation | Todas. pairs: al menos dos pares numéricos. 0 ≤ damping < 1; interpolation: linear o logLog; extrapolation: error o plateau. |
 | [[analysis.layers]], soilProfile | thickness_m, gamma_kn_m3, gamma_sat_kn_m3 | thickness_m > 0 obligatorio en esquema. Los otros dos son geo_parameter. |
-| [[analysis.layers]], consolidation1d | thickness_m, cv_m2_s, mv_per_kpa, k_m_s, elements | thickness_m y elements obligatorios en esquema; thickness_m y coeficientes son geo_parameter. elements entero 1..2048. |
+| [[analysis.layers]], consolidation1d | thickness_m, cv_m2_s, mv_per_kpa, k_m_s, kh_m_s, secondary_ratio, elements | thickness_m y elements obligatorios en esquema; thickness_m y coeficientes son geo_parameter. elements entero 1..2048. |
 | [[analysis.history]], consolidation1d | time_s, delta_stress_kpa | time_s ≥ 0 obligatorio en esquema; delta_stress_kpa es geo_parameter. |
 | Cada geo_parameter, también en línea | value, provenance | Ambas. value numérico finito; provenance: measured o assumed. |
 

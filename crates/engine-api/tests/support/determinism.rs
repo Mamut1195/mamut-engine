@@ -402,6 +402,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/soil-tests.json"),
     ),
     (
+        "vertical-drains",
+        include_str!("../../fixtures/input/valid/vertical-drains.json"),
+    ),
+    (
         "edge-moments",
         include_str!("../../fixtures/input/valid/edge-moments.json"),
     ),

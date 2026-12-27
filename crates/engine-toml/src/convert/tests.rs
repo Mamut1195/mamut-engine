@@ -1294,6 +1294,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "response-spectrum.json",
         "sfc010-soil.json",
         "sfc010-consolidation.json",
+        "vertical-drains.json",
         "concrete-sections.json",
         "concrete-capacity.json",
         "concrete-walls.json",

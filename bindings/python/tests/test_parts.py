@@ -366,6 +366,18 @@ class PartsTest(unittest.TestCase):
         again, _ = soils.consolidation([soils.ClayLayer(height, mv=mv, cv=cv, elements=40)],
                                        100, [time, 40 * time])
         self.close(again.settlement, middle.settlement, 1e-9)
+        # FHWA/RD-86/168, apéndice C: 689 días para el 89 %, con drenes de 0.16 ft y 9.5 ft.
+        ft, day = 0.3048, 86400.0
+        cv = 0.1 * ft**2 / day
+        clay = soils.ClayLayer(60 * ft, mv=1e-3, cv=cv, kh=cv * 1e-3 * 9.81, elements=60,
+                               secondary_ratio=0.01)
+        found = soils.consolidation(
+            [clay], 0, [730 * day, 7300 * day], max_step=5 * day,
+            drains=soils.Drains(60 * ft, influence=9.5 * ft, diameter=0.16 * ft),
+            lifts=[soils.Lift(100, (0, 0))], goals=[{"degree": 0.89}], secondary=(0, 0.89))
+        assert found.goals[0] is not None and found.primary_end == found.goals[0]
+        self.close(found.goals[0] / day, 689, 0.005)
+        self.close(found[1].secondary, 0.6 * ft * math.log10(7300 * day / found.goals[0]), 1e-9)
 
     def test_units(self):
         for system in typing.get_args(units.UnitSystem):

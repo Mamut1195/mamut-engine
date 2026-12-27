@@ -4116,6 +4116,51 @@ pub(super) const SOIL_TESTS_OPTIONS: &[Field] = &[
     may("shear_strengths", Tables(SOIL_TEST_STRENGTH)),
 ];
 
+const CONSOLIDATION_DRAINS_SMEAR: &[Field] = &[
+    need("diameter_m", Number),
+    need("permeability_ratio", Number),
+];
+
+pub(super) const CONSOLIDATION_DRAINS: &[Field] = &[
+    may("pattern", Text),
+    may("spacing_m", Number),
+    may("influence_m", Number),
+    may("diameter_m", Number),
+    may("band_m", Numbers),
+    need("depth_m", Number),
+    may("smear", Table(CONSOLIDATION_DRAINS_SMEAR)),
+    may("discharge_m3_s", Number),
+];
+
+const GEO_PARAMETER: &[Field] = &[
+    need("value", Number),
+    need("provenance", Text),
+];
+
+const CONSOLIDATION_EMBANKMENT: &[Field] = &[
+    need("half_crest_m", Number),
+    need("slope_m", Number),
+    may("offset_m", Number),
+];
+
+pub(super) const CONSOLIDATION_LIFT: &[Field] = &[
+    need("pressure_kpa", Table(GEO_PARAMETER)),
+    need("placed_s", Numbers),
+    may("removed_s", Numbers),
+    may("embankment", Table(CONSOLIDATION_EMBANKMENT)),
+];
+
+pub(super) const CONSOLIDATION_GOAL: &[Field] = &[
+    may("settlement_m", Number),
+    may("degree", Number),
+    may("effective_stress_kpa", Number),
+];
+
+pub(super) const CONSOLIDATION_SECONDARY: &[Field] = &[
+    need("origin_s", Number),
+    need("primary_degree", Number),
+];
+
 pub(super) const SHELL_TEMPERATURE: &[Field] = &[
     need("shells", Integers),
     need("delta_t_kelvin", Number),

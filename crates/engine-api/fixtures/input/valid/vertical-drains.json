@@ -1,0 +1,180 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "consolidation1d",
+      "options": {
+        "layers": [
+          {
+            "thickness_m": {
+              "value": 3,
+              "provenance": "measured"
+            },
+            "cv_m2_s": {
+              "value": 6e-08,
+              "provenance": "measured"
+            },
+            "mv_per_kpa": {
+              "value": 0.0004,
+              "provenance": "measured"
+            },
+            "elements": 6,
+            "kh_m_s": {
+              "value": 4.7e-10,
+              "provenance": "assumed"
+            },
+            "secondary_ratio": {
+              "value": 0.002,
+              "provenance": "measured"
+            }
+          },
+          {
+            "thickness_m": {
+              "value": 9,
+              "provenance": "measured"
+            },
+            "cv_m2_s": {
+              "value": 3e-08,
+              "provenance": "measured"
+            },
+            "mv_per_kpa": {
+              "value": 0.0009,
+              "provenance": "measured"
+            },
+            "elements": 18,
+            "kh_m_s": {
+              "value": 5.3e-10,
+              "provenance": "assumed"
+            },
+            "secondary_ratio": {
+              "value": 0.006,
+              "provenance": "measured"
+            }
+          }
+        ],
+        "water_unit_weight_kn_m3": {
+          "value": 9.81,
+          "provenance": "measured"
+        },
+        "drainage": "double",
+        "history": [
+          {
+            "time_s": 0,
+            "delta_stress_kpa": {
+              "value": 0,
+              "provenance": "measured"
+            }
+          },
+          {
+            "time_s": 630720000,
+            "delta_stress_kpa": {
+              "value": 0,
+              "provenance": "measured"
+            }
+          }
+        ],
+        "output_times_s": [
+          2592000,
+          7776000,
+          18144000,
+          23328000,
+          630720000
+        ],
+        "theta": 1,
+        "max_step_s": 172800,
+        "drains": {
+          "pattern": "triangle",
+          "spacing_m": 1.4,
+          "band_m": [
+            0.1,
+            0.004
+          ],
+          "depth_m": 12,
+          "smear": {
+            "diameter_m": 0.16,
+            "permeability_ratio": 2.5
+          },
+          "discharge_m3_s": 5e-06
+        },
+        "goals": [
+          {
+            "degree": 0.9
+          },
+          {
+            "settlement_m": 0.4
+          },
+          {
+            "effective_stress_kpa": 60
+          }
+        ],
+        "lifts": [
+          {
+            "pressure_kpa": {
+              "value": 40,
+              "provenance": "measured"
+            },
+            "placed_s": [
+              0,
+              2592000
+            ],
+            "embankment": {
+              "half_crest_m": 9,
+              "slope_m": 8
+            }
+          },
+          {
+            "pressure_kpa": {
+              "value": 40,
+              "provenance": "measured"
+            },
+            "placed_s": [
+              7776000,
+              9504000
+            ],
+            "embankment": {
+              "half_crest_m": 9,
+              "slope_m": 8
+            }
+          },
+          {
+            "pressure_kpa": {
+              "value": 25,
+              "provenance": "measured"
+            },
+            "placed_s": [
+              9504000,
+              10368000
+            ],
+            "removed_s": [
+              23328000,
+              24192000
+            ],
+            "embankment": {
+              "half_crest_m": 9,
+              "slope_m": 8
+            }
+          }
+        ],
+        "secondary": {
+          "origin_s": 5184000,
+          "primary_degree": 0.95
+        }
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}
