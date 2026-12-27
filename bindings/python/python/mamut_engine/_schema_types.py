@@ -2413,7 +2413,8 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     the effective vertical stress there, Pa, both for bearing. breakdown asks for each action
     apart, without its factor, on the base, at the foot of the stem, and at the faces of the toe
     and the heel, with its pressures along both faces, and for what they add up to in every case
-    that the wall names."""
+    that the wall names. stations, with breakdown, asks for as many even sections along the stem,
+    the toe, and the heel, with their forces in every case."""
     key: InputRetaining_key
     front: InputRetaining_front
     water_unit_weight: float  # N/m³
@@ -2428,6 +2429,7 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     # bars the tension that the struts of shear give them, there where the shear is compared.
     concrete: InputRetaining_concrete
     breakdown: bool
+    stations: int
 
 class InputRetaining_factors(TypedDict, total=False):
     """Factor of each action. One that a wall has and the case lacks is an error; 0 leaves it out.
@@ -9776,6 +9778,13 @@ class ResultRetaining_slab_total(TypedDict):
     key_moment: float
     total: ResultRetaining_slab_total_total
 
+class ResultRetaining_slab_station(TypedDict):
+    """Section of the toe or the heel, from_face m from the face of the stem: what is beyond it, N/m
+    and N·m/m, with the ground and the key."""
+    from_face: float
+    force: float
+    moment: float
+
 class ResultRetaining_face_pressure_actions_segments(TypedDict):
     top: float
     bottom: float
@@ -9812,6 +9821,12 @@ class ResultRetaining_breakdown_case_overturning(TypedDict):
     toe: ResultRetaining_breakdown_case_overturning_toe
     heel: ResultRetaining_breakdown_case_overturning_heel
 
+class ResultRetaining_breakdown_case_stem_stations(TypedDict):
+    height: float
+    compression: float
+    shear: float
+    moment: float
+
 class ResultRetaining_breakdown_caseRequired(TypedDict):
     case: str
     vertical: float
@@ -9826,10 +9841,15 @@ class ResultRetaining_breakdown_case(ResultRetaining_breakdown_caseRequired, tot
     the stem. overturning gives about each tip what tips the wall and what holds it, without
     resistance factors. plane is [a, b] of the contact pressure, max(0, a + b·x) at x from the tip
     of the toe, Pa and Pa/m. Without equilibrium with the ground, plane, toe, and heel are left
-    out."""
+    out. With stations, stem_stations go up the stem from its foot, height above the base, and
+    toe_stations and heel_stations from the face of the stem to the tip; the forces have the signs
+    of stem and of the total of toe and heel."""
     plane: list[float]
     toe: ResultRetaining_slab_total
     heel: ResultRetaining_slab_total
+    stem_stations: list[ResultRetaining_breakdown_case_stem_stations]
+    toe_stations: list[ResultRetaining_slab_station]
+    heel_stations: list[ResultRetaining_slab_station]
 
 class ResultRetaining_breakdown_pressures(TypedDict):
     plane: ResultRetaining_face_pressure

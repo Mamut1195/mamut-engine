@@ -37,6 +37,27 @@ pub(super) fn execute(options: &Options, wall: &Wall, model: &Model) -> Result<V
             .collect();
         loads.push((name, slab, actions));
     }
+    // Along each part, from its foot at the stem to its free end.
+    let count = wall.stations.unwrap_or(0);
+    let even = |length: f64| (0..count).map(move |i| length * i as f64 / (count - 1) as f64);
+    let height = solid.stem.height;
+    let mut up = Vec::with_capacity(count);
+    for from in even(height) {
+        let depth = height - from;
+        let own = model.with_loading(|loading| solid.stem_actions(loading, depth))?;
+        up.push((from, own));
+    }
+    let mut out = Vec::with_capacity(2 * count);
+    for (name, slab, _) in &loads {
+        let length = match slab {
+            Slab::Toe => solid.toe,
+            Slab::Heel => solid.heel,
+        };
+        for from in even(length) {
+            let own = model.with_loading(|loading| solid.slab_actions(loading, *slab, from))?;
+            out.push((*name, *slab, from, own));
+        }
+    }
     let mut cases = Vec::new();
     for state in states(options, model, &wall.cases())? {
         let factor = |action| state.factors.of(action);
@@ -57,6 +78,19 @@ pub(super) fn execute(options: &Options, wall: &Wall, model: &Model) -> Result<V
             case["overturning"][tip] =
                 json!({"demand": edge.overturning, "resisting": edge.resisting});
         }
+        if count > 0 {
+            let rows = up.iter().map(|(from, actions)| {
+                let mut sum = [0.0; 3];
+                for a in actions {
+                    let f = factor(a.action);
+                    for (sum, own) in sum.iter_mut().zip([a.axial, a.shear, a.moment]) {
+                        *sum += f * own;
+                    }
+                }
+                json!({"height": from, "compression": sum[0], "shear": sum[1], "moment": sum[2]})
+            });
+            case["stem_stations"] = rows.collect();
+        }
         if let Some(contact) = &state.contact {
             let shaken = state.factors.shaken();
             let key = state.factors.passive() * model.on_key(0.0, shaken)?.moment;
@@ -73,6 +107,23 @@ pub(super) fn execute(options: &Options, wall: &Wall, model: &Model) -> Result<V
                     "contact": {"force": ground.force, "moment": ground.moment},
                     "key_moment": bend,
                     "total": {"force": force, "moment": moment}});
+            }
+            let mut rows: [Vec<Value>; 2] = Default::default();
+            for (name, slab, from, actions) in &out {
+                let ground = solid.slab_contact(contact.plane, *slab, *from)?;
+                let bend = solid.slab_key_moment(*slab, *from, key)?;
+                let (mut force, mut moment) = (ground.force, ground.moment + bend);
+                for a in actions {
+                    force += factor(a.action) * a.load.force;
+                    moment += factor(a.action) * a.load.moment;
+                }
+                rows[usize::from(*name == "heel")]
+                    .push(json!({"from_face": from, "force": force, "moment": moment}));
+            }
+            for (name, rows) in ["toe_stations", "heel_stations"].into_iter().zip(rows) {
+                if !rows.is_empty() {
+                    case[name] = json!(rows);
+                }
             }
         }
         cases.push(case);

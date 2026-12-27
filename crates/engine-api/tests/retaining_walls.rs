@@ -195,6 +195,7 @@ fn breakdown_of_a_cohesive_backfill_with_a_surcharge() {
         factors([0.9, 0.9, 0.0, 1.5, 1.5, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
     assert!(wall(&options).get("breakdown").is_none());
     options["walls"][0]["breakdown"] = json!(true);
+    options["walls"][0]["stations"] = json!(5);
     let w = wall(&options);
     let found = &w["breakdown"];
     let root = math::sqrt(3.0);
@@ -250,6 +251,34 @@ fn breakdown_of_a_cohesive_backfill_with_a_surcharge() {
     let down = 0.9 * (12e3 + 72e3) + 1.5 * 3e3;
     let heel = integrate(1.3, 3.4, |x| (x - 1.3) * (ground(x) - down));
     near(&case["heel"]["total"]["moment"], heel, 1e-6);
+    // Along each part, what is beyond the section.
+    let along = |part: &str| case[part].as_array().unwrap().clone();
+    let value = |s: &Value, key: &str| s[key].as_f64().unwrap();
+    let stem = along("stem_stations");
+    assert_eq!(stem.len(), 5);
+    for s in &stem {
+        let deep = (4.0 - value(s, "height") - with).max(0.0);
+        let shear = 1.5 * 3e3 * deep * deep;
+        assert!((value(s, "shear") - shear).abs() < 1e-6);
+        assert!((value(s, "moment") - shear * deep / 3.0).abs() < 1e-6);
+    }
+    assert_eq!(stem[0]["moment"], case["stem"]["moment"]);
+    for (part, length, root, side, down) in [
+        ("toe", 0.9, 0.9, -1.0, 0.9 * 12e3),
+        ("heel", 2.1, 1.3, 1.0, down),
+    ] {
+        let stations = along(&format!("{part}_stations"));
+        for (i, s) in stations.iter().enumerate() {
+            let from = length * i as f64 / 4.0;
+            assert!((value(s, "from_face") - from).abs() < 1e-12);
+            let net = |x: f64| ground(root + side * x) - down;
+            let force = integrate(from, length, net);
+            let moment = integrate(from, length, |x| (x - from) * net(x));
+            assert!((value(s, "force") - force).abs() < 0.1, "{part} {from}");
+            assert!((value(s, "moment") - moment).abs() < 0.1, "{part} {from}");
+        }
+        assert_eq!(stations[0]["moment"], case[part]["total"]["moment"]);
+    }
     let tip = &case["overturning"]["toe"];
     close(&w["overturning"]["demand"], tip["demand"].as_f64().unwrap());
     close(

@@ -1872,6 +1872,39 @@ pub struct RetainingSums {
     /// The heel, at the face of the stem.
     #[serde(default)]
     pub heel: Option<RetainingSlabSum>,
+    /// Up the stem, from its foot to its top, if the wall asks for `stations`.
+    #[serde(default)]
+    pub stem_stations: Vec<RetainingStemStation>,
+    /// Along the toe, from the face of the stem to its tip.
+    #[serde(default)]
+    pub toe_stations: Vec<RetainingSlabStation>,
+    /// Along the heel, from the face of the stem to its tip.
+    #[serde(default)]
+    pub heel_stations: Vec<RetainingSlabStation>,
+}
+
+/// Forces in a section of the stem of a wall. See [`RetainingStemSum`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct RetainingStemStation {
+    /// Above the base.
+    pub height: f64,
+    /// Axial force.
+    pub compression: f64,
+    /// Positive toward the toe.
+    pub shear: f64,
+    /// Positive when it stretches the face on the side of the heel.
+    pub moment: f64,
+}
+
+/// Forces in a section of the toe or the heel of a wall, with those of the ground and the key.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct RetainingSlabStation {
+    /// From the face of the stem.
+    pub from_face: f64,
+    /// Of what is beyond the section, positive upward.
+    pub force: f64,
+    /// Positive when it stretches the bottom.
+    pub moment: f64,
 }
 
 /// As [`RetainingStemAction`].
@@ -5013,6 +5046,16 @@ impl Scale {
                     &mut slab.total.moment,
                 ];
                 Self::each(moment, moments);
+            }
+            for s in &mut case.stem_stations {
+                Self::each(self.length, [&mut s.height]);
+                Self::each(load, [&mut s.compression, &mut s.shear]);
+                Self::each(moment, [&mut s.moment]);
+            }
+            for s in case.toe_stations.iter_mut().chain(&mut case.heel_stations) {
+                Self::each(self.length, [&mut s.from_face]);
+                Self::each(load, [&mut s.force]);
+                Self::each(moment, [&mut s.moment]);
             }
         }
     }

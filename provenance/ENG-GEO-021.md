@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, límites de las zapatas con fuerzas dadas. Sin PR.
 - Autor: Amp, subagente · 2026-12-27.
 - Rol: implementador.
-- Contrato implementado: extremos escritos en `footings` con varias columnas y con vigas de enlace; `piles` en `footings`; `strip_length` en las zapatas; `compression_only` en `member_beds`.
+- Contrato implementado: extremos escritos en `footings` con varias columnas y con vigas de enlace; `piles` en `footings`; `strip_length` en las zapatas; `compression_only` en `member_beds`; `stations` en los muros de `retainingWalls`.
 - Fuentes permitidas usadas: ninguna nueva. Equilibrio y la búsqueda de [ENG-GEO-015](ENG-GEO-015.md) y [ENG-GEO-019](ENG-GEO-019.md).
 - Derivaciones propias: las de este documento.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -59,7 +59,7 @@ Comprobado, en el plano y en el espacio:
 | Caso | Referencia | Error máximo admitido |
 | --- | --- | --- |
 | Viga larga sin peso, carga de 400 kN en el centro, barras de 0,5 m | Se despega en `x = π/(2λ)`, donde la viga libre de Hetényi de longitud `π/λ` tiene flecha nula en sus extremos; flecha `Pλ/(2k)·(cosh π + 1)/senh π` y momento `P/(4λ)` por el mismo factor | 1e-3 en contacto y momento, 1e-4 en flecha y presión |
-| Una sola barra muy rígida con la carga fuera del núcleo central | Triángulo de longitud `3(L/2 − e)` y máximo `2P/(3(L/2 − e))` | 1e-6 en contacto, 1 Pa en presión |
+| Una sola barra muy rígida con la carga fuera del núcleo central | Triángulo de longitud `3(L/2 − e)` y máximo `2P/(3(L/2 − e))` | 1e-5 en contacto, 5 Pa en 250 kPa |
 | Todo en contacto | El suelo bilateral | Idéntico |
 
 Medido en la viga larga, en 12 m, con Newton en seis vueltas:
@@ -72,13 +72,20 @@ Medido en la viga larga, en 12 m, con Newton en seis vueltas:
 
 Límites: solo `nonlinearStatic`, un caso de cargas por documento. No hay hueco inicial ni segundo parámetro. El suelo del otro eje local sigue siendo bilateral aunque la viga se despegue.
 
-## 5. Límites que siguen, y por qué
+## 5. Diagramas de un muro
 
-- `strip` sin momento ni asiento a lo largo del muro por el par `t·H`: un muro que flecta en su plano no trabaja como franja. La zapata entera, sin `strip`, ya lo calcula.
+`breakdown` daba los esfuerzos del alzado en su pie y los de puntera y talón en la cara. Con `stations`, las mismas funciones se piden en secciones a lo largo de cada pieza y se suman con los factores de cada caso.
+
+Comprobado: alzado con el triángulo de empuje por encima de cada sección, `½·Ka·γ·z²` y su tercio, a 1e-6 N; puntera y talón con la integral numérica de `max(0, a + b·x)` menos los pesos, a 0,1 N; en la primera sección, idénticos a `stem`, `toe` y `heel`, y en la punta, cero. Si el empuje en el plano del talón está inclinado, su parte vertical actúa en la punta del talón, y allí la fuerza es esa parte y el momento, cero.
+
+La misma entrada por TOML y por JSON da lo mismo, también con `balanced`, `piles`, `strip_length` y `compression_only`.
+
+## 6. Límites que siguen, y por qué
+
+- `strip` no admite momento a lo largo del muro ni cuenta allí el par `t·H`: un muro que flecta en su plano no trabaja como franja. La zapata entera, sin `strip`, ya lo calcula.
 - `strip` sin punzonamiento, resortes ni arrancamiento: un muro no punzona su zapata, y los otros dos dependen de la longitud y de la forma enteras.
 - `strip` con una viga de enlace: la viga une puntos, y su separación a lo largo del muro es un dato que la franja no tiene.
 - Un caso con oscilación en `settlement.service`: los extremos no son un estado, y repartirlos entre zapatas inventaría una correlación. El asiento con un estado sísmico se pide con ese estado escrito.
 - Bajo la columna, los diagramas de `cuts` y `stations` suponen la carga en su eje. Lo que se comprueba y arma son las caras, y ahí y fuera de la columna los valores son exactos.
 - `results_by_case` con un espectro da un solo plano de contacto, el de mayor presión: cada comprobación tiene su propio estado y no hay un plano común.
-- `breakdown` da el alzado en su pie y sus presiones por tramos. Los esfuerzos en otra altura salen de `concrete.stem`, que ya admite una lista de alturas.
 - `max` y `min` de `member_beds` son los de las estaciones: entre ellas el error baja con el cuadrado de su separación, y `stations` llega a 101.

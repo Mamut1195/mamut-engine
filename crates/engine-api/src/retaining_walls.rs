@@ -123,6 +123,9 @@ pub(crate) struct Wall {
     /// Asks for each action apart, with its pressures.
     #[serde(default)]
     pub breakdown: bool,
+    /// Even places along the stem, the toe, and the heel for the forces of each case.
+    #[serde(default, deserialize_with = "optional")]
+    pub stations: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -462,6 +465,14 @@ impl Wall {
         if self.strength.is_empty() && self.concrete.is_none() {
             return Err(invalid("it needs `strength`, `concrete`, or both."));
         }
+        if self
+            .stations
+            .is_some_and(|n| !self.breakdown || !(2..=101).contains(&n))
+        {
+            return Err(invalid(
+                "`stations` are for `breakdown`, and go from 2 to 101.",
+            ));
+        }
         let model = self.model()?;
         let mut used = vec![&self.strength];
         if let Some(Object(concrete)) = &self.concrete {
@@ -575,7 +586,9 @@ impl Options {
     /// Rows that the results will have, for the limit on their memory.
     pub fn rows(&self) -> usize {
         let cases = self.walls.iter().map(|Object(w)| {
+            let each = w.stations.map_or(1, |n| n.saturating_mul(3));
             let asked = if w.breakdown { w.cases().len() } else { 0 };
+            let asked = asked.saturating_mul(each);
             w.strength.len() + asked
         });
         cases.fold(0, usize::saturating_add)

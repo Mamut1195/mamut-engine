@@ -13,7 +13,7 @@ from .types import (
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_station, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultMember_ground, ResultMember_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
@@ -3274,7 +3274,9 @@ class RetainingSlabSum:
 class RetainingSums:
     """Un caso con sus factores, por metro. moment: respecto a la punta de la puntera, positivo si
     sujeta. overturning: (vuelca, sujeta) en toe y heel. plane: (a, b) de la presión de contacto
-    max(0, a + b·x); None sin equilibrio, como toe y heel."""
+    max(0, a + b·x); None sin equilibrio, como toe y heel. Con stations, stem_stations, de abajo
+    arriba, y toe_stations y heel_stations, desde la cara del alzado, son pares (posición,
+    esfuerzos)."""
 
     case: str
     vertical: float
@@ -3285,6 +3287,9 @@ class RetainingSums:
     plane: tuple[float, float] | None = None
     toe: RetainingSlabSum | None = None
     heel: RetainingSlabSum | None = None
+    stem_stations: tuple[tuple[float, RetainingStemForces], ...] = ()
+    toe_stations: tuple[tuple[float, RetainingSlabForces], ...] = ()
+    heel_stations: tuple[tuple[float, RetainingSlabForces], ...] = ()
 
 
 class RetainingBreakdown(_View[ResultRetaining_breakdown]):
@@ -3341,6 +3346,12 @@ class RetainingBreakdown(_View[ResultRetaining_breakdown]):
                           for c in (found["contact"], found["total"]))
         return RetainingSlabSum(contact, self._value(found["key_moment"], "force"), total)
 
+    def _along(self, found: list[ResultRetaining_slab_station]) -> tuple[
+            tuple[float, RetainingSlabForces], ...]:
+        return tuple((self._value(s["from_face"], "length"), RetainingSlabForces(
+            self._value(s["force"], "force_per_length"), self._value(s["moment"], "force")))
+            for s in found)
+
     @property
     def cases(self) -> list[RetainingSums]:
         found = []
@@ -3359,7 +3370,12 @@ class RetainingBreakdown(_View[ResultRetaining_breakdown]):
                 None if plane is None else (
                     self._value(plane[0], "stress"),
                     self._value(plane[1], "stress") / self._value(1.0, "length")),
-                self._sum(c.get("toe")), self._sum(c.get("heel"))))
+                self._sum(c.get("toe")), self._sum(c.get("heel")),
+                tuple((self._value(s["height"], "length"), RetainingStemForces(
+                    self._value(s["compression"], "force_per_length"),
+                    self._value(s["shear"], "force_per_length"),
+                    self._value(s["moment"], "force"))) for s in c.get("stem_stations", [])),
+                self._along(c.get("toe_stations", [])), self._along(c.get("heel_stations", []))))
         return found
 
 
