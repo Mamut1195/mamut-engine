@@ -1,0 +1,435 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "slopes",
+      "options": {
+        "soils": [
+          {
+            "id": "silt",
+            "unit_weight": 19000,
+            "cohesion": 6000,
+            "friction_angle": 0.56
+          },
+          {
+            "id": "fill",
+            "unit_weight": 20000,
+            "friction_angle": 0.59
+          },
+          {
+            "id": "retained",
+            "unit_weight": 18000,
+            "cohesion": 2000,
+            "friction_angle": 0.58
+          },
+          {
+            "id": "base",
+            "unit_weight": 19000,
+            "cohesion": 10000,
+            "friction_angle": 0.6
+          }
+        ],
+        "slopes": [
+          {
+            "id": "nailed",
+            "regions": [
+              {
+                "soil": "silt",
+                "outline": [
+                  [
+                    -15,
+                    -8
+                  ],
+                  [
+                    30,
+                    -8
+                  ],
+                  [
+                    30,
+                    8
+                  ],
+                  [
+                    0.8,
+                    8
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -15,
+                    0
+                  ]
+                ]
+              }
+            ],
+            "anchors": [
+              {
+                "id": "n1",
+                "head": [
+                  0.7,
+                  7
+                ],
+                "end": [
+                  7.4615,
+                  5.1883
+                ],
+                "force": 100000,
+                "action": "passive",
+                "bond": {
+                  "length": 7,
+                  "resistance": 32000
+                },
+                "head_strength": 55000
+              },
+              {
+                "id": "n2",
+                "head": [
+                  0.55,
+                  5.5
+                ],
+                "end": [
+                  7.3115,
+                  3.6883
+                ],
+                "force": 100000,
+                "action": "passive",
+                "bond": {
+                  "length": 7,
+                  "resistance": 32000
+                },
+                "head_strength": 55000
+              },
+              {
+                "id": "n3",
+                "head": [
+                  0.4,
+                  4
+                ],
+                "end": [
+                  7.1615,
+                  2.1883
+                ],
+                "force": 100000,
+                "action": "passive",
+                "bond": {
+                  "length": 7,
+                  "resistance": 32000
+                },
+                "head_strength": 55000
+              },
+              {
+                "id": "n4",
+                "head": [
+                  0.25,
+                  2.5
+                ],
+                "end": [
+                  7.0115,
+                  0.6883
+                ],
+                "force": 100000,
+                "action": "passive",
+                "bond": {
+                  "length": 7,
+                  "resistance": 32000
+                },
+                "head_strength": 55000
+              },
+              {
+                "id": "n5",
+                "head": [
+                  0.1,
+                  1
+                ],
+                "end": [
+                  6.8615,
+                  -0.8117
+                ],
+                "force": 100000,
+                "action": "passive",
+                "bond": {
+                  "length": 7,
+                  "resistance": 32000
+                },
+                "head_strength": 55000
+              }
+            ],
+            "states": [
+              {
+                "id": "built",
+                "surcharges": [
+                  {
+                    "from": 2,
+                    "to": 12,
+                    "pressure": 10000
+                  }
+                ],
+                "crack": {
+                  "depth": 1.1
+                }
+              }
+            ],
+            "methods": [
+              "bishop"
+            ],
+            "surfaces": [
+              {
+                "id": "steep",
+                "center": [
+                  -6,
+                  10
+                ],
+                "radius": 11.6619
+              }
+            ],
+            "search": {
+              "toe": [
+                -3,
+                0
+              ],
+              "crest": [
+                2,
+                14
+              ],
+              "divisions": 4,
+              "minimum_depth": 1
+            },
+            "slices": 20,
+            "anchor_forces": true
+          },
+          {
+            "id": "geogrids",
+            "regions": [
+              {
+                "soil": "fill",
+                "outline": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    4.4,
+                    0
+                  ],
+                  [
+                    4.4,
+                    6.892
+                  ],
+                  [
+                    0,
+                    6
+                  ]
+                ]
+              },
+              {
+                "soil": "retained",
+                "outline": [
+                  [
+                    4.4,
+                    0
+                  ],
+                  [
+                    30,
+                    0
+                  ],
+                  [
+                    30,
+                    12.0813
+                  ],
+                  [
+                    4.4,
+                    6.892
+                  ]
+                ]
+              },
+              {
+                "soil": "base",
+                "outline": [
+                  [
+                    -15,
+                    -8
+                  ],
+                  [
+                    30,
+                    -8
+                  ],
+                  [
+                    30,
+                    0
+                  ],
+                  [
+                    4.4,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -15,
+                    0
+                  ]
+                ]
+              }
+            ],
+            "anchors": [
+              {
+                "id": "g1",
+                "head": [
+                  0,
+                  5.5
+                ],
+                "end": [
+                  4.4,
+                  5.5
+                ],
+                "force": 45000,
+                "action": "passive",
+                "bond": {
+                  "length": 4.4,
+                  "resistance": 8500
+                },
+                "head_strength": 40000
+              },
+              {
+                "id": "g2",
+                "head": [
+                  0,
+                  4.5
+                ],
+                "end": [
+                  4.4,
+                  4.5
+                ],
+                "force": 45000,
+                "action": "passive",
+                "bond": {
+                  "length": 4.4,
+                  "resistance": 25500
+                },
+                "head_strength": 40000
+              },
+              {
+                "id": "g3",
+                "head": [
+                  0,
+                  3.5
+                ],
+                "end": [
+                  4.4,
+                  3.5
+                ],
+                "force": 45000,
+                "action": "passive",
+                "bond": {
+                  "length": 4.4,
+                  "resistance": 42500
+                },
+                "head_strength": 40000
+              },
+              {
+                "id": "g4",
+                "head": [
+                  0,
+                  2.5
+                ],
+                "end": [
+                  4.4,
+                  2.5
+                ],
+                "force": 45000,
+                "action": "passive",
+                "bond": {
+                  "length": 4.4,
+                  "resistance": 59500
+                },
+                "head_strength": 40000
+              },
+              {
+                "id": "g5",
+                "head": [
+                  0,
+                  1.5
+                ],
+                "end": [
+                  4.4,
+                  1.5
+                ],
+                "force": 45000,
+                "action": "passive",
+                "bond": {
+                  "length": 4.4,
+                  "resistance": 76500
+                },
+                "head_strength": 40000
+              },
+              {
+                "id": "g6",
+                "head": [
+                  0,
+                  0.5
+                ],
+                "end": [
+                  4.4,
+                  0.5
+                ],
+                "force": 45000,
+                "action": "passive",
+                "bond": {
+                  "length": 4.4,
+                  "resistance": 93500
+                },
+                "head_strength": 40000
+              }
+            ],
+            "states": [
+              {
+                "id": "built"
+              }
+            ],
+            "methods": [
+              "janbu"
+            ],
+            "surfaces": [
+              {
+                "id": "mixed",
+                "points": [
+                  [
+                    0,
+                    0.6
+                  ],
+                  [
+                    3,
+                    2.2
+                  ],
+                  [
+                    9,
+                    7.8245
+                  ]
+                ]
+              }
+            ],
+            "slices": 20,
+            "anchor_forces": true
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

@@ -57,7 +57,7 @@ pub use complete::SideForce;
 pub use ground::{DepthFrom, Ground, PorePressure, Region, Soil, Strength};
 pub use infinite::{seepage_pressure, InfiniteSlope};
 pub use loads::{
-    rankine_crack_depth, Action, Anchor, Bond, Crack, Surcharge, Water, WaterPressure,
+    rankine_crack_depth, Action, Anchor, Bond, Crack, Limit, Pull, Surcharge, Water, WaterPressure,
 };
 pub use newmark::{newmark_displacement, Displacement};
 pub use refine::{Refined, Refinement};

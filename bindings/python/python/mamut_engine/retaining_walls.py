@@ -37,6 +37,9 @@ from .views import (
     ProppedPressure as ProppedPressure,
     ProppedCase as ProppedCase,
     ProppedWall as ProppedWall,
+    ReinforcementBase as ReinforcementBase,
+    ReinforcementLayer as ReinforcementLayer,
+    Reinforcement as Reinforcement,
 )
 
 __all__ = ["run", "RetainingBending", "RetainingPart", "RetainingPressure", "RetainingService",
@@ -46,4 +49,4 @@ __all__ = ["run", "RetainingBending", "RetainingPart", "RetainingPressure", "Ret
            "JointStress", "JointEccentricity", "RetainingJoint", "CounterfortMoment",
            "CounterfortSection", "HeelPull", "RetainingCounterforts", "ProppedSupport",
            "ProppedFoot", "ProppedPeak", "ProppedSpan", "ProppedFooting", "ProppedPressure",
-           "ProppedCase", "ProppedWall"]
+           "ProppedCase", "ProppedWall", "ReinforcementBase", "ReinforcementLayer", "Reinforcement"]

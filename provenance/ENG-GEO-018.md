@@ -39,7 +39,7 @@ La corrección `f₀` de Janbu, el límite `mα < 0,2` de Whitman y Bailey y el 
 
 El terreno son polígonos cerrados. Se corta en columnas verticales por todos sus vértices; dentro de cada una las aristas son rectas que no se cruzan, y ahí se comprueba que no haya huecos ni solapes. Las rebanadas se cortan donde la superficie de rotura cruza una capa o el nivel de agua, y donde cambia una carga. El peso, su momento, la inercia, la cohesión y la presión de poros se integran con cinco puntos de Gauss, en el ángulo si es un arco: con φ = 0 el círculo es exacto con cualquier número de rebanadas.
 
-El agua por encima del terreno empuja sobre su superficie, también en paramentos verticales; el suelo pesa siempre su peso total. El sismo multiplica el peso del suelo con su agua, en el centro de cada peso. Un anclaje tira de la rebanada en cuya base cruza la superficie, limitado por el bulbo que queda detrás; activo entra entero y pasivo dividido por F. La grieta corta la superficie donde el terreno tiene esa profundidad, y su agua empuja la última rebanada.
+El agua por encima del terreno empuja sobre su superficie, también en paramentos verticales; el suelo pesa siempre su peso total. El sismo multiplica el peso del suelo con su agua, en el centro de cada peso. Un anclaje tira de la rebanada en cuya base cruza la superficie, limitado por el bulbo que queda detrás; activo entra entero y pasivo dividido por F. La cabeza de un clavo, en [ENG-GEO-023](ENG-GEO-023.md). La grieta corta la superficie donde el terreno tiene esa profundidad, y su agua empuja la última rebanada.
 
 ### Métodos
 

@@ -211,6 +211,18 @@ fn solution(
     if slope.forces {
         record["slices"] = json!(forces(&solved));
     }
+    if slope.anchor_forces {
+        let pull = |p: &slope::Pull| {
+            let limit = match p.limit {
+                slope::Limit::Tendon => "tendon",
+                slope::Limit::Pullout => "pullout",
+                slope::Limit::Head => "head",
+            };
+            json!({"anchor": slope.anchor(p.anchor), "force": p.force, "limit": limit,
+                "beyond": p.beyond})
+        };
+        record["anchors"] = json!(body.pulls().iter().map(pull).collect::<Vec<_>>());
+    }
     if slope.critical_acceleration {
         match model.critical_acceleration(&found.surface, slope.slices(), method) {
             Ok(critical) => {

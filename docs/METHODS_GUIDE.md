@@ -1693,8 +1693,8 @@ are empty, and `options` has the forces; the rest of its fields are those of `fo
 ### 7.6.1. Retaining walls
 
 `retainingWalls` checks walls with their soil, per metre, without a structure: the model, cases, and
-combinations must be empty. `walls` stand by their weight: cantilever, gravity, counterfort, and tied
-walls. `propped_walls` are held by floors, struts, or anchors. In TOML:
+combinations must be empty. `walls` stand by their weight: cantilever, gravity, counterfort, tied, and
+reinforced soil walls. `propped_walls` are held by floors, struts, or anchors. In TOML:
 
 ```toml
 [analysis]
@@ -1785,6 +1785,40 @@ face and the largest shear of every span, the strip under the wall, and the sect
 Calculate `fixed` and `pinned` if the foot is between both. `pressures` takes a diagram as it is: the
 apparent pressures of an excavation with several rows of anchors, for example.
 
+**Reinforced soil.** `reinforcement` in a wall is the soil on its heel with layers of geogrid, strip,
+or bar mat. The wall has `base_thickness` 0, `toe` 0, and a `stem` as high as the backfill, which is
+the facing:
+
+```toml
+[analysis.walls.reinforcement]
+unit_weight = 20e3
+friction_angle = 0.593
+kind = "extensible"        # geogrids and geotextiles; steel is "inextensible"
+method = "simplified"
+stress_ratio = [1, 1]      # over the active coefficient, at the top and from transition_depth down
+strength = ["strength"]    # cases
+layers = [
+  { depth = 0.6, strength = 30e3, connection = 25e3, pullout = [0.9, 0.9] },
+  { depth = 1.8, strength = 30e3, connection = 25e3, pullout = [0.9, 0.9] },
+]
+```
+
+The whole mass is checked as a block with `strength` of the wall: contact, sliding, overturning, and
+bearing. Each layer is checked for the tension that breaks it, its connection with the facing, and
+the length behind the line of greatest tension that keeps it from pulling out. All strengths are per
+metre of wall and already reduced: divide the strength of a strip by its horizontal spacing.
+`pullout` is the force over the vertical stress and the embedded length, both faces included.
+
+| `method` | Vertical stress on a layer | Use it |
+| --- | --- | --- |
+| `simplified` (Allen and others, 2001) | The weight above | Any reinforcement, level or sloping ground |
+| `coherent_gravity` | With the tilt that the thrust behind gives to the mass | Steel, level ground |
+
+With an earthquake, the inertia of the wedge is shared equally among the layers, and `seismic_pullout`
+says what part of the pullout is left. The reinforced soil must be drained. A slip surface that cuts
+some layers and leaves the mass behind is not in this method: check it in `slopes` (7.6.10), with each
+layer as one of its `anchors`.
+
 **Earthquake on a basement.** No method is accepted by all. Name one or several, and each case where
 the earthquake acts is calculated once with each:
 
@@ -1815,6 +1849,7 @@ more than the ground does. `unstable` names the cases that something in the grou
 Examples: [cantilever](../crates/engine-api/fixtures/input/valid/retaining-walls.json), and [gravity,
 counterfort, tied, and propped](../crates/engine-api/fixtures/input/valid/gravity-walls.json).
 Derivation and limits: [ENG-GEO-021](../provenance/ENG-GEO-021.md),
+[ENG-GEO-022](../provenance/ENG-GEO-022.md) for the reinforced soil,
 [ENG-GEO-016](../provenance/ENG-GEO-016.md), and [ENG-GEO-014](../provenance/ENG-GEO-014.md).
 
 ### 7.6.2. Steel connections and base plates
@@ -2805,6 +2840,31 @@ is not corrected; `correction` is apart. `critical_acceleration` gives the seism
 brings the factor to 1 on that same surface, and with `records` the displacement of Newmark in the
 worse of both senses. `infinite_slopes` slide on a plane parallel to the face.
 
+**Nails and layers in `slopes`.** Each of `anchors` gives, at the slip surface, the least of three
+forces: its `force`, that of the bar; its `bond` beyond the surface, which would pull out; and its
+`head_strength` with the bond before the surface, from which the ground would slip off. Without
+`head_strength`, the head holds everything. `anchor_forces` writes the force of each one and its
+`limit`: `tendon`, `pullout`, or `head`. In a soil nail wall, `bond` has the whole length of the nail,
+with the resistance per metre divided by the horizontal spacing, and `action` is `passive`:
+
+```toml
+[[analysis.slopes.anchors]]
+id = "n1"
+head = [0.7, 7]
+end = [7.46, 5.19]
+force = 100e3
+action = "passive"
+bond = { length = 7, resistance = 32e3 }
+head_strength = 55e3
+```
+
+The force of a nail enters whole in one slice, so `spencer` and `morgenstern_price` often have doubts
+with strong nails: compare them with `bishop` on circles and `janbu` on polylines.
+
+The bending of the facing and the punching of the head are not calculated: `head_strength` takes the
+lower of them, for example from `concreteSections`. In a geogrid that crosses soils or depths with
+different bond, `bond.resistance` is one value for its whole length: use the lowest.
+
 **`liquefaction`.** Each layer has one measurement, and each correlation keeps its own factors:
 `youd_spt`, `youd_cpt`, `andrus_stokoe`, `boulanger_idriss_spt`, and `boulanger_idriss_cpt`. `ground`
 gives the stresses from the unit weights, or the layer brings them. Only a layer whose `state` is
@@ -2827,10 +2887,12 @@ whether the record is on rock at the surface, `outcrop`, or under the soil, `wit
 near 1 %, or in soils that liquefy, do not trust it. Records have up to 16 384 points.
 
 Examples: [slopes](../crates/engine-api/fixtures/input/valid/slopes.json),
+[nails and geogrids](../crates/engine-api/fixtures/input/valid/reinforced-slopes.json),
 [liquefaction](../crates/engine-api/fixtures/input/valid/liquefaction.json),
 [sheet walls](../crates/engine-api/fixtures/input/valid/sheet-walls.json), and
 [site response](../crates/engine-api/fixtures/input/valid/site-response.json). Derivation, checks,
-and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md).
+and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md), and
+[ENG-GEO-023](../provenance/ENG-GEO-023.md) for the nails.
 
 ### 7.6.11. Piles and pile caps
 

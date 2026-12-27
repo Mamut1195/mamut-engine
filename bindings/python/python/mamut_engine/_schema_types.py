@@ -2404,8 +2404,9 @@ class InputRetaining_wallRequired(TypedDict):
 
 class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     """Cantilever, gravity, counterfort, or tied retaining wall per metre, SI. It has stem or
-    courses. toe and heel are the lengths of the base in front of the stem and behind it. uplift
-    is the pressure of the water under their tips, Pa; it is needed when there is water above the
+    courses. With reinforcement, the soil on its heel is reinforced and its stem is the facing.
+    toe and heel are the lengths of the base in front of the stem and behind it. uplift is the
+    pressure of the water under their tips, Pa; it is needed when there is water above the
     underside of the base. plane_pressure acts on the vertical plane through the tip of the heel,
     for the stability and the base, and stem_pressure on the back of the stem; without it, both
     take the same method. soil, one of soils, resists under the base in the cases of strength.
@@ -2424,6 +2425,7 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     ties: list[InputRetaining_tie]
     top_load: InputRetaining_top_load
     joints: list[InputRetaining_joint]
+    reinforcement: InputReinforcement
     key: InputRetaining_key
     front: InputRetaining_front
     water_unit_weight: float  # N/m³
@@ -2496,6 +2498,45 @@ class InputRetaining_joint(InputRetaining_jointRequired, total=False):
     cohesion: float  # Pa
     compression: float  # Pa
     tension: float  # Pa
+
+class InputReinforcementRequired(TypedDict):
+    unit_weight: float  # N/m³
+    friction_angle: float  # rad
+    kind: Literal['inextensible', 'extensible']
+    method: Literal['simplified', 'coherent_gravity']
+    stress_ratio: list[float]
+    layers: list[InputReinforcement_layer]
+    strength: list[str]
+
+class InputReinforcement(InputReinforcementRequired, total=False):
+    """Layers that reinforce the soil on the heel, from the back of the facing. The wall needs
+    base_thickness 0, toe 0, and a stem, the facing, as high as the backfill. unit_weight and
+    friction_angle are those of the reinforced soil, drained; the backfill is what pushes behind
+    it. kind is inextensible, as steel, or extensible, as geogrids and geotextiles, and sets where
+    the layers pull most. method is simplified, that of the FHWA, for all of them, or
+    coherent_gravity, for steel under level ground, which adds the tilt of the mass. stress_ratio
+    is the coefficient of the pressure over the active one at the top of the facing and from
+    transition_depth down, in a line between them: [1, 1] for geosynthetics, and more for steel.
+    seismic_pullout is the part of the pullout left with an earthquake. strength names the cases
+    that load the layers, whose factors heel_soil and surcharge_weight multiply what presses on
+    them."""
+    transition_depth: float  # m
+    seismic_pullout: float
+
+class InputReinforcement_layerRequired(TypedDict):
+    depth: float  # m
+    strength: float  # N/m
+    pullout: list[float]
+
+class InputReinforcement_layer(InputReinforcement_layerRequired, total=False):
+    """Layer at a depth from the top of the facing, per metre of wall. length is that from the back
+    of the facing, the whole heel unless given. strength is what it resists in the long term with
+    the part of the wall that it covers, and connection that of its joint with the facing. pullout
+    is the force that the soil holds over the vertical stress and the length behind the line of
+    largest pull, C·F*·α·Rc in the notation of the FHWA, at the top and from transition_depth
+    down."""
+    length: float  # m
+    connection: float  # N/m
 
 class InputPropped_piece(TypedDict):
     """Piece of a wall with one thickness, m."""
@@ -5829,8 +5870,11 @@ class InputSlope_anchor(InputSlope_anchorRequired, total=False):
     """Anchor or nail from head to end, m. force is that of one over their spacing, N/m. active
     applies all of it, and passive divides it by the factor of safety, like the soil. bond limits
     it to resistance, N/m per metre of slope, along what lies beyond the slip surface of its last
-    length."""
+    length. The bond before the surface holds the mass too: head_strength, what the head and the
+    facing hold, N/m, with that bond is the third limit; without it the head holds everything. A
+    geogrid is an anchor bonded along its whole length."""
     bond: InputSlope_anchor_bond
+    head_strength: float  # N/m
 
 class InputSlope_state_waterRequired(TypedDict):
     line: list[list[float]]  # m
@@ -5914,7 +5958,8 @@ class InputSlope(InputSlopeRequired, total=False):
     the critical circle of search, or both. side_force is the function of morgenstern_price, [t,
     f] from t = 0 at the upper end to 1 at the toe; without it, half a sine. slices is 40 unless
     given. critical_acceleration adds the horizontal coefficient that brings each factor to 1 and,
-    with records, the displacement of Newmark. forces adds those of every slice."""
+    with records, the displacement of Newmark. forces adds those of every slice. anchor_forces
+    writes the force of each anchor that crosses the surface, and what limits it."""
     side_force: list[list[float]]
     anchors: list[InputSlope_anchor]
     surfaces: list[InputSlope_surface]
@@ -5922,6 +5967,7 @@ class InputSlope(InputSlopeRequired, total=False):
     slices: int
     critical_acceleration: bool
     forces: bool
+    anchor_forces: bool
 
 class InputInfinite_slope_seepageRequired(TypedDict):
     height: float  # m
@@ -10124,6 +10170,37 @@ class ResultRetaining_part(ResultRetaining_partRequired, total=False):
     crack_width: ResultRetaining_crack
     chosen: ResultChosen_options
 
+class ResultReinforcement_layerRequired(TypedDict):
+    depth: float
+    spacing: float
+    coefficient: float
+    active_length: float
+    embedded_length: float
+
+class ResultReinforcement_layer(ResultReinforcement_layerRequired, total=False):
+    """Layer of reinforcement, each value in the case where it is worst. spacing is the height of
+    facing that it holds, m, and coefficient that of its pressure over the vertical stress.
+    active_length goes from the facing to where it pulls most, and embedded_length is what is left
+    behind, m. tension compares its largest pull, N/m, with its strength, connection with that of
+    its joint, and pullout with what the soil holds."""
+    tension: ResultFooting_check
+    connection: ResultFooting_check
+    pullout: ResultFooting_check
+
+ResultReinforcement_base = TypedDict("ResultReinforcement_base", {
+    "from": "str",
+    "pressure": "float",
+    "width": "float",
+})
+
+class ResultReinforcementRequired(TypedDict):
+    layers: list[ResultReinforcement_layer]
+
+class ResultReinforcement(ResultReinforcementRequired, total=False):
+    """Reinforced soil of a wall, per metre."""
+    # Largest even pressure under the reinforced soil, Pa, on the width centered on its force, m.
+    base: ResultReinforcement_base
+
 ResultRetaining_joint_stressRequired = TypedDict("ResultRetaining_joint_stressRequired", {
     "from": "str",
     "stress": "float",
@@ -10226,6 +10303,7 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
     bearing: list[ResultFooting_bearing]
     joints: list[ResultRetaining_joint]
     counterforts: ResultRetaining_counterforts
+    reinforcement: ResultReinforcement
     breakdown: ResultRetaining_breakdown
     concrete: list[ResultRetaining_part]
     unstable: list[str]
@@ -11903,6 +11981,15 @@ class ResultSlope_slice(ResultSlope_sliceRequired, total=False):
     side_shear: float
     thrust: float
 
+class ResultSlope_pull(TypedDict):
+    """Anchor that crosses the slip surface: the force that it can give there, N/m, not divided by
+    the factor of safety; what limits it, its tendon, the bond beyond the surface, or its head
+    with the bond before it; and its length beyond, m."""
+    anchor: str
+    force: float
+    limit: Literal['tendon', 'pullout', 'head']
+    beyond: float
+
 class ResultSlope_solutionRequired(TypedDict):
     state: str
     method: Literal['fellenius', 'bishop', 'janbu', 'spencer', 'morgenstern_price']
@@ -11932,6 +12019,7 @@ class ResultSlope_solution(ResultSlope_solutionRequired, total=False):
     critical_coefficient: float
     displacements: list[ResultSlope_displacement]
     slices: list[ResultSlope_slice]
+    anchors: list[ResultSlope_pull]
 
 class ResultSlope_lowestRequired(TypedDict):
     method: Literal['fellenius', 'bishop', 'janbu', 'spencer', 'morgenstern_price']

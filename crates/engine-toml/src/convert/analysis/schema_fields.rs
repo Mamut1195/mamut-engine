@@ -1108,6 +1108,26 @@ const RETAINING_JOINT: &[Field] = &[
     may("tension", Number),
 ];
 
+const REINFORCEMENT_LAYER: &[Field] = &[
+    need("depth", Number),
+    may("length", Number),
+    need("strength", Number),
+    may("connection", Number),
+    need("pullout", Numbers),
+];
+
+const REINFORCEMENT: &[Field] = &[
+    need("unit_weight", Number),
+    need("friction_angle", Number),
+    need("kind", Text),
+    need("method", Text),
+    need("stress_ratio", Numbers),
+    may("transition_depth", Number),
+    may("seismic_pullout", Number),
+    need("layers", Tables(REINFORCEMENT_LAYER)),
+    need("strength", Texts),
+];
+
 const RETAINING_WALL_KEY: &[Field] = &[
     need("from_toe", Number),
     need("width", Number),
@@ -1194,6 +1214,7 @@ const RETAINING_WALL: &[Field] = &[
     may("ties", Tables(RETAINING_TIE)),
     may("top_load", Table(RETAINING_TOP_LOAD)),
     may("joints", Tables(RETAINING_JOINT)),
+    may("reinforcement", Table(REINFORCEMENT)),
     may("key", Table(RETAINING_WALL_KEY)),
     need("unit_weight", Number),
     need("backfill", Table(RETAINING_BACKFILL)),
@@ -3316,6 +3337,7 @@ const SLOPE_ANCHOR: &[Field] = &[
     need("force", Number),
     need("action", Text),
     may("bond", Table(SLOPE_ANCHOR_BOND)),
+    may("head_strength", Number),
 ];
 
 const SLOPE_SURFACE: &[Field] = &[
@@ -3347,6 +3369,7 @@ const SLOPE: &[Field] = &[
     may("slices", Integer),
     may("critical_acceleration", Flag),
     may("forces", Flag),
+    may("anchor_forces", Flag),
 ];
 
 const INFINITE_SLOPE_SEEPAGE: &[Field] = &[

@@ -5,6 +5,7 @@
 //! [`crate::run`] compares each wall. The method needs no structure.
 mod ground;
 mod propped;
+pub(crate) mod reinforced;
 
 use crate::analysis_input::Analysis;
 use crate::concrete_members::named;
@@ -114,11 +115,14 @@ pub(crate) struct Wall {
     /// Sections without bars that `strength` compares.
     #[serde(default)]
     pub joints: Vec<Object<Joint>>,
+    /// Of the soil on its heel; then the stem is the facing.
+    #[serde(default, deserialize_with = "optional")]
+    pub reinforcement: Option<Object<reinforced::Reinforcement>>,
     #[serde(default, deserialize_with = "optional")]
     key: Option<Object<Key>>,
     /// Of the concrete, N/m³.
     unit_weight: f64,
-    backfill: Object<ground::Backfill>,
+    pub backfill: Object<ground::Backfill>,
     #[serde(default, deserialize_with = "optional")]
     front: Option<Object<ground::Front>>,
     #[serde(default, deserialize_with = "optional")]
@@ -565,10 +569,10 @@ impl Wall {
 
     /// The concrete alone.
     fn solid(&self) -> EResult<retaining::Wall> {
-        check_positive(&[
-            ("base_thickness", self.base_thickness),
-            ("unit_weight", self.unit_weight),
-        ])?;
+        check_positive(&[("unit_weight", self.unit_weight)])?;
+        if self.reinforcement.is_none() {
+            check_positive(&[("base_thickness", self.base_thickness)])?;
+        }
         check_not_negative(&[("toe", self.toe), ("heel", self.heel)])?;
         let (stem, courses) = self.stem()?;
         if let Some(Object(key)) = &self.key {
@@ -606,7 +610,8 @@ impl Wall {
         let concrete = self.concrete.iter();
         let more = concrete.flat_map(|Object(c)| c.strength.iter().chain(&c.service));
         let mut all: Vec<String> = Vec::new();
-        for name in self.strength.iter().chain(more) {
+        let layers = self.reinforcement.iter().flat_map(|r| &r.0.strength);
+        for name in self.strength.iter().chain(more).chain(layers) {
             if !all.contains(name) {
                 all.push(name.clone());
             }
@@ -630,6 +635,10 @@ impl Wall {
                 "`stations` are for `breakdown`, and go from 2 to 101.",
             ));
         }
+        if let Some(Object(reinforcement)) = &self.reinforcement {
+            let place = within("reinforcement".into());
+            reinforcement.check(self).map_err(place)?;
+        }
         let model = self.model()?;
         let mut used = vec![&self.strength];
         if let Some(Object(concrete)) = &self.concrete {
@@ -638,6 +647,7 @@ impl Wall {
             }
             used.extend([&concrete.strength, &concrete.service]);
         }
+        used.extend(self.reinforcement.iter().map(|r| &r.0.strength));
         let actions = model.with_loading(|loading| model.wall.base_actions(loading))?;
         let bends = model.wall.key.is_some() && model.passive.is_some();
         for name in used.into_iter().flatten() {
@@ -739,6 +749,10 @@ impl Wall {
         }
         if self.counterforts.is_some() {
             left.push("the sections of its counterforts and of the slabs between them".to_owned());
+        }
+        if self.reinforcement.is_some() {
+            let text = "the slip surfaces that cross its layers and leave the mass, for `slopes`";
+            left.push(text.to_owned());
         }
         if !self.ties.is_empty() {
             left.push("the strength of its ties and of the ground that holds them".to_owned());

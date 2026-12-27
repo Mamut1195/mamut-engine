@@ -127,6 +127,35 @@ fn circle_in_clay_and_its_critical_acceleration() {
     assert_eq!(solutions[1]["doubts"][0]["kind"], "base_tension");
 }
 
+/// A level nail through that circle, 10 m under its center: 1 kN/m along it and 2 kN at its head.
+#[test]
+fn a_nail_holds_by_its_head() {
+    let mut options = clay();
+    options["slopes"][0]["critical_acceleration"] = json!(false);
+    let bare = solve("slopes", &options, Status::Warning);
+    options["slopes"][0]["anchor_forces"] = json!(true);
+    rejected("slopes", &options, "ENG-E-0010", "needs `anchors`");
+    options["slopes"][0]["anchors"] = json!([{"id": "n", "head": [4, 2], "end": [30, 2],
+        "force": 20e3, "action": "active", "bond": {"length": 26, "resistance": 1e3},
+        "head_strength": 2e3}]);
+    let found = solve("slopes", &options, Status::Warning);
+    let front = 3.0 + math::sqrt(53.0) - 4.0;
+    let force = 2e3 + 1e3 * front;
+    let [bare, found] = [&bare, &found].map(|f| &f["slopes"][0]["solutions"][1]);
+    let pull = &found["anchors"][0];
+    assert_eq!(
+        (&pull["anchor"], &pull["limit"]),
+        (&json!("n"), &json!("head"))
+    );
+    near(&pull["force"], force, 1e-12);
+    near(&pull["beyond"], 26.0 - front, 1e-12);
+    // The factor is that of the clay over what the weight pushes, less the pull by its arm.
+    let end = 3.0 + math::sqrt(104.0);
+    let resisted = 30e3 * 153.0 * (math::atan2(3.0, 12.0) + math::atan2(end - 3.0, 7.0));
+    let pushed = resisted / bare["factor"].as_f64().unwrap();
+    near(&found["factor"], resisted / (pushed - force * 10.0), 1e-9);
+}
+
 #[test]
 fn search_and_refinement_go_with_the_surfaces_given() {
     let mut options = clay();

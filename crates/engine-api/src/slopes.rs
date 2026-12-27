@@ -93,6 +93,9 @@ pub(crate) struct Slope {
     /// Writes those of every slice.
     #[serde(default)]
     pub forces: bool,
+    /// Writes that of every anchor.
+    #[serde(default)]
+    pub anchor_forces: bool,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +116,8 @@ struct Anchor {
     action: String,
     #[serde(default, deserialize_with = "optional")]
     bond: Option<Object<Grout>>,
+    #[serde(default, deserialize_with = "optional")]
+    head_strength: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -418,6 +423,10 @@ impl State {
 }
 
 impl Slope {
+    pub fn anchor(&self, index: usize) -> &str {
+        &self.anchors[index].0.id
+    }
+
     pub fn slices(&self) -> usize {
         self.slices.unwrap_or(SLICES)
     }
@@ -487,6 +496,7 @@ impl Slope {
                     length: bond.length,
                     resistance: bond.resistance,
                 }),
+                head_strength: anchor.head_strength,
                 action,
             })
         });
@@ -519,6 +529,9 @@ impl Slope {
         }
         unique("state", self.states.iter().map(|s| &s.0.id))?;
         unique("anchor", self.anchors.iter().map(|a| &a.0.id))?;
+        if self.anchor_forces && self.anchors.is_empty() {
+            return Err(invalid("`anchor_forces` needs `anchors`."));
+        }
         unique("surface", self.surfaces.iter().map(|s| &s.0.id))?;
         unique("method", self.methods.iter())?;
         if self.side_force.is_some() && !self.methods.iter().any(|m| m == "morgenstern_price") {
@@ -609,6 +622,12 @@ impl Options {
     pub fn rows(&self) -> usize {
         let own = |slope: &Slope| {
             let slices = if slope.forces { slope.slices() } else { 0 };
+            let anchors = if slope.anchor_forces {
+                slope.anchors.len()
+            } else {
+                0
+            };
+            let slices = slices.saturating_add(anchors);
             let each = 1 + slices.saturating_add(self.records.len());
             slope.solutions().saturating_mul(each)
         };

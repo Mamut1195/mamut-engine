@@ -177,7 +177,7 @@ and TOML it is the method `concreteSections`
 ([example](crates/engine-api/fixtures/input/valid/concrete-sections.json)).
 
 **Retaining walls.** The method `retainingWalls` checks walls with their soil, without a structure:
-cantilever, gravity, counterfort, tied, and basement walls. It gives their stability and the forces
+cantilever, gravity, counterfort, tied, reinforced soil, and basement walls. It gives their stability and the forces
 of their sections, in `results.retaining_walls` and `results.propped_walls`
 ([cantilever](crates/engine-api/fixtures/input/valid/retaining-walls.json),
 [others](crates/engine-api/fixtures/input/valid/gravity-walls.json)).
@@ -233,7 +233,8 @@ its cause, and what acts with it ([example](crates/engine-api/fixtures/input/val
 
 **Ground without a structure.** Each of these methods compares several procedures in one run:
 `slopes`, the stability of slopes by limit equilibrium, with the search of the critical circle
-([example](crates/engine-api/fixtures/input/valid/slopes.json)); `liquefaction`, from SPT, CPT, or
+([example](crates/engine-api/fixtures/input/valid/slopes.json)), also with
+[nails and geogrids](crates/engine-api/fixtures/input/valid/reinforced-slopes.json); `liquefaction`, from SPT, CPT, or
 shear wave velocity ([example](crates/engine-api/fixtures/input/valid/liquefaction.json));
 `sheetWalls`, embedded walls by limit equilibrium and on springs by stages
 ([example](crates/engine-api/fixtures/input/valid/sheet-walls.json)); and `siteResponse`, layers of

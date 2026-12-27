@@ -1323,6 +1323,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "semi-rigid.json",
         "masonry-design.json",
         "slopes.json",
+        "reinforced-slopes.json",
         "liquefaction.json",
         "sheet-walls.json",
         "site-response.json",

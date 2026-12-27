@@ -174,6 +174,7 @@ fn wedge_with_crack_earthquake_and_anchors() -> EResult<()> {
                 end: end(length),
                 force,
                 bond,
+                head_strength: None,
                 action,
             };
             let bond = Bond {
@@ -675,5 +676,56 @@ fn invalid_data_say_what_to_change() -> EResult<()> {
         body.janbu()?.factor,
         1e-5,
     );
+    Ok(())
+}
+
+/// A nail 10 m long through a plane, by hand at three heads: what its head holds with the bond in
+/// front, its bar, and its bond behind.
+#[test]
+fn a_nail_and_what_limits_it() -> EResult<()> {
+    let (height, alpha, down) = (6.0, 55.0_f64.to_radians(), 15.0_f64.to_radians());
+    let outline = [
+        [-10.0, -10.0],
+        [30.0, -10.0],
+        [30.0, 6.0],
+        [0.0, 6.0],
+        [0.0, 0.0],
+        [-10.0, 0.0],
+    ];
+    let run = height / math::tan(alpha);
+    let mut slope = Slope::new(ground(&[(&outline, soil(19e3, 8e3, 32.0))])?);
+    let plane = SlipSurface::polyline(vec![[0.0, 0.0], [run, height]])?;
+    let length = height / math::sin(alpha);
+    let weight = 19e3 * run * height / 2.0;
+    let friction = math::tan(32.0_f64.to_radians());
+    // Resistance of 20 kN/m along each metre of nail.
+    for (level, bar, head, limit) in [
+        (5.0, 95e3, 30e3, Limit::Head),
+        (5.0, 60e3, 30e3, Limit::Tendon),
+        (5.0, 500e3, 200e3, Limit::Pullout),
+    ] {
+        slope.anchors = vec![Anchor {
+            head: [0.0, level],
+            end: [10.0 * math::cos(down), level - 10.0 * math::sin(down)],
+            force: bar,
+            bond: Some(Bond {
+                length: 10.0,
+                resistance: 20e3,
+            }),
+            head_strength: Some(head),
+            action: Action::Active,
+        }];
+        let front = level / (math::sin(down) + math::cos(down) * math::tan(alpha));
+        let force = bar.min(head + 20e3 * front).min(20e3 * (10.0 - front));
+        let body = slope.body(&plane, 8)?;
+        let pull = body.pulls()[0];
+        assert_eq!((pull.anchor, pull.limit), (0, limit));
+        close(pull.force, force, 1e-12);
+        close(pull.beyond, 10.0 - front, 1e-12);
+        let normal = weight * math::cos(alpha) + force * math::sin(alpha + down);
+        let pushed = weight * math::sin(alpha) - force * math::cos(alpha + down);
+        let expected = (8e3 * length + normal * friction) / pushed;
+        close(body.factor(&Method::Janbu)?, expected, 1e-9);
+    }
     Ok(())
 }

@@ -1748,6 +1748,9 @@ pub struct RetainingWall {
     /// Forces for the bars of a wall with counterforts.
     #[serde(default)]
     pub counterforts: Option<RetainingCounterforts>,
+    /// Of the soil on its heel.
+    #[serde(default)]
+    pub reinforcement: Option<Reinforcement>,
     /// Sections of its concrete, in the order stem, toe, heel, key.
     #[serde(default)]
     pub concrete: Vec<RetainingPart>,
@@ -1864,6 +1867,51 @@ pub struct HeelPull {
     pub pull: f64,
     /// Where it is.
     pub from_stem: f64,
+}
+
+/// Reinforced soil of a [`RetainingWall`], per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Reinforcement {
+    /// From the top down.
+    pub layers: Vec<ReinforcementLayer>,
+    /// Largest even pressure under it.
+    #[serde(default)]
+    pub base: Option<ReinforcementBase>,
+}
+
+/// Layer of a [`Reinforcement`], each value in the case where it is worst.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ReinforcementLayer {
+    /// From the top of the facing.
+    pub depth: f64,
+    /// Height of facing that it holds.
+    pub spacing: f64,
+    /// Of its pressure over the vertical stress.
+    pub coefficient: f64,
+    /// From the facing to where it pulls most.
+    pub active_length: f64,
+    /// Behind that.
+    pub embedded_length: f64,
+    /// Pull per length against its strength.
+    #[serde(default)]
+    pub tension: Option<FootingCheck>,
+    /// Pull per length against its joint with the facing.
+    #[serde(default)]
+    pub connection: Option<FootingCheck>,
+    /// Pull per length against what the soil holds.
+    #[serde(default)]
+    pub pullout: Option<FootingCheck>,
+}
+
+/// Even pressure under a [`Reinforcement`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ReinforcementBase {
+    /// Case.
+    pub from: String,
+    /// Pressure.
+    pub pressure: f64,
+    /// Centered on the force.
+    pub width: f64,
 }
 
 /// A wall of `propped_walls` of `retainingWalls`, per length.
@@ -2894,6 +2942,22 @@ pub struct SlopeSolution {
     /// With `forces`.
     #[serde(default)]
     pub slices: Vec<SlopeSlice>,
+    /// With `anchor_forces`: those that cross the surface.
+    #[serde(default)]
+    pub anchors: Vec<SlopePull>,
+}
+
+/// Anchor that crosses a slip surface, per length of slope.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlopePull {
+    /// Its ID.
+    pub anchor: String,
+    /// That it can give there, not divided by the factor of safety.
+    pub force: f64,
+    /// What limits it: `tendon`, `pullout`, or `head`.
+    pub limit: String,
+    /// Its length past the surface.
+    pub beyond: f64,
 }
 
 /// Lowest factor of a method in a [`Slope`]; it may have doubts.
@@ -5256,6 +5320,29 @@ impl Scale {
                 c.resisted = self.per_length.from_si(c.resisted);
             }
         }
+        if let Some(r) = &mut wall.reinforcement {
+            for l in &mut r.layers {
+                for v in [
+                    &mut l.depth,
+                    &mut l.spacing,
+                    &mut l.active_length,
+                    &mut l.embedded_length,
+                ] {
+                    *v = self.length.from_si(*v);
+                }
+                for c in [&mut l.tension, &mut l.connection, &mut l.pullout]
+                    .into_iter()
+                    .flatten()
+                {
+                    c.demand = self.per_length.from_si(c.demand);
+                    c.resisted = self.per_length.from_si(c.resisted);
+                }
+            }
+            if let Some(b) = &mut r.base {
+                b.pressure = self.stress.from_si(b.pressure);
+                b.width = self.length.from_si(b.width);
+            }
+        }
         if let Some(c) = &mut wall.counterforts {
             for m in c.stem.iter_mut().chain(&mut c.heel) {
                 m.moment = self.force.from_si(m.moment);
@@ -5631,6 +5718,10 @@ impl Scale {
                 d.range = d.range.map(length);
             }
             self.slope_displacements(&mut s.displacements);
+            for a in &mut s.anchors {
+                a.force = self.per_length.from_si(a.force);
+                a.beyond = length(a.beyond);
+            }
             for slice in &mut s.slices {
                 slice.ends = slice.ends.map(length);
                 slice.length = length(slice.length);

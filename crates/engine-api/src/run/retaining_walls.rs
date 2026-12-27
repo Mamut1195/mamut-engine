@@ -5,6 +5,7 @@ pub(super) mod concrete;
 mod counterforts;
 mod joints;
 mod propped;
+mod reinforced;
 
 use super::concrete_members::Worst;
 use super::foundations::compare;
@@ -71,6 +72,15 @@ pub(crate) fn execute(
                 }
             }
             counterforts::execute(&mut record, wall, &model, &states).map_err(&place)?;
+        }
+        if let Some(Object(own)) = &wall.reinforcement {
+            let found = reinforced::execute(options, wall, own, &model).map_err(&place)?;
+            record["reinforcement"] = found.0;
+            for case in found.1 {
+                if !unstable.contains(&case) {
+                    unstable.push(case);
+                }
+            }
         }
         if wall.breakdown {
             record["breakdown"] = breakdown::execute(options, wall, &model).map_err(&place)?;

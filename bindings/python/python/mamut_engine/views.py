@@ -15,6 +15,7 @@ from .types import (
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_station, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultPropped_case, ResultPropped_wall, ResultRetaining_counterforts, ResultRetaining_joint, ResultRetaining_joint_stress,
+    ResultReinforcement, ResultReinforcement_layer,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultMember_ground, ResultMember_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
@@ -3528,6 +3529,85 @@ class RetainingCounterforts(_View[ResultRetaining_counterforts]):
             self._value(found["from_stem"], "length"), found["from"])
 
 
+@dataclass(frozen=True)
+class ReinforcementBase:
+    """Mayor presión uniforme bajo el suelo reforzado, en el ancho centrado en su fuerza."""
+
+    pressure: float
+    width: float
+    source: str
+
+
+class ReinforcementLayer(_View[ResultReinforcement_layer]):
+    """Capa de refuerzo, por metro: cada valor, en el caso donde es peor."""
+
+    __slots__ = ()
+
+    @property
+    def depth(self) -> float:
+        """Desde la coronación del paramento."""
+        return self._value(self.data["depth"], "length")
+
+    @property
+    def spacing(self) -> float:
+        """Altura de paramento que sujeta."""
+        return self._value(self.data["spacing"], "length")
+
+    @property
+    def coefficient(self) -> float:
+        """Del empuje sobre la tensión vertical."""
+        return self.data["coefficient"]
+
+    @property
+    def active_length(self) -> float:
+        """Del paramento a donde más tira."""
+        return self._value(self.data["active_length"], "length")
+
+    @property
+    def embedded_length(self) -> float:
+        """La que queda detrás."""
+        return self._value(self.data["embedded_length"], "length")
+
+    def _check(self, found: ResultFooting_check | None) -> FootingCheck | None:
+        return None if found is None else FootingCheck(
+            self._value(found["demand"], "force_per_length"),
+            self._value(found["resisted"], "force_per_length"), found["utilization"],
+            found["from"])
+
+    @property
+    def tension(self) -> FootingCheck | None:
+        """Tracción frente a la rotura."""
+        return self._check(self.data.get("tension"))
+
+    @property
+    def connection(self) -> FootingCheck | None:
+        """Tracción frente a la unión con el paramento; None si no se dio."""
+        return self._check(self.data.get("connection"))
+
+    @property
+    def pullout(self) -> FootingCheck | None:
+        """Tracción frente al arranque; None si no queda longitud detrás."""
+        return self._check(self.data.get("pullout"))
+
+
+class Reinforcement(_View[ResultReinforcement]):
+    """Suelo reforzado de un muro."""
+
+    __slots__ = ()
+
+    @property
+    def layers(self) -> list[ReinforcementLayer]:
+        """De arriba abajo."""
+        return [ReinforcementLayer(c, self._scale) for c in self.data["layers"]]
+
+    @property
+    def base(self) -> ReinforcementBase | None:
+        found = self.data.get("base")
+        return None if found is None else ReinforcementBase(
+            self._value(found["pressure"], "stress"), self._value(found["width"], "length"),
+            found["from"])
+
+
 class RetainingWall(_View[ResultRetaining_wall]):
     """Muro de contención de retainingWalls, por metro: cada valor, en el caso donde es peor.
 
@@ -3615,6 +3695,12 @@ class RetainingWall(_View[ResultRetaining_wall]):
     def joints(self) -> list[RetainingJoint]:
         """Secciones sin armar, en el orden pedido."""
         return [RetainingJoint(j, self._scale) for j in self.data.get("joints", [])]
+
+    @property
+    def reinforcement(self) -> Reinforcement | None:
+        """None si el suelo no lleva refuerzo."""
+        found = self.data.get("reinforcement")
+        return None if found is None else Reinforcement(found, self._scale)
 
     @property
     def counterforts(self) -> RetainingCounterforts | None:
@@ -5198,6 +5284,17 @@ class SlopeSlice:
     thrust: float | None = None
 
 
+@dataclass(frozen=True)
+class SlopePull:
+    """Anclaje que cruza la superficie, por metro de talud. force: la que puede dar ahí, sin
+    dividir por el factor. limit: su barra, el bulbo de detrás, o la cabeza con el de delante."""
+
+    anchor: str
+    force: float
+    limit: Literal["tendon", "pullout", "head"]
+    beyond: float
+
+
 class SlopeSolution(_View[ResultSlope_solution]):
     """Factor de seguridad de una superficie por un método, en un estado."""
 
@@ -5289,6 +5386,12 @@ class SlopeSolution(_View[ResultSlope_solution]):
     @property
     def displacements(self) -> list[SlopeDisplacement]:
         return _displacements(self, self.data.get("displacements", []))
+
+    @property
+    def anchors(self) -> list[SlopePull]:
+        """Solo con anchor_forces."""
+        return [SlopePull(a["anchor"], self._value(a["force"], "force_per_length"), a["limit"],
+                          self._value(a["beyond"], "length")) for a in self.data.get("anchors", [])]
 
     @property
     def slices(self) -> list[SlopeSlice]:

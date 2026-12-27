@@ -76,6 +76,7 @@ mod courses;
 mod joint;
 pub mod panel;
 pub mod propped;
+pub mod reinforced;
 mod shape;
 
 pub use courses::Course;
@@ -89,7 +90,8 @@ pub struct Wall {
     pub toe: Real,
     /// Length of the heel from the back face of the stem to its tip, m, not negative.
     pub heel: Real,
-    /// Thickness of the base, m.
+    /// Thickness of the base, m; 0 if the stem and the soil on the heel stand on the ground, as
+    /// those of [`reinforced`] soil.
     pub base_thickness: Real,
     /// The stem.
     pub stem: Stem,
@@ -795,7 +797,7 @@ impl Wall {
         let stem = &self.stem;
         not_negative(self.toe, "length of the toe (m)")?;
         not_negative(self.heel, "length of the heel (m)")?;
-        positive(self.base_thickness, "thickness of the base (m)")?;
+        not_negative(self.base_thickness, "thickness of the base (m)")?;
         positive(stem.height, "height of the stem (m)")?;
         positive(stem.top, "thickness of the top of the stem (m)")?;
         not_negative(stem.front_batter, "batter of the front face (m)")?;

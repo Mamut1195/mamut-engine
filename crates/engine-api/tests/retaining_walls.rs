@@ -1172,6 +1172,100 @@ fn forces_of_a_counterfort() {
     rejected(&options, "ENG-E-0010", "do not take the point forces");
 }
 
+/// Five geogrids 4.2 m long in 6 m of sand with φ = 34° and 20 kN/m³ behind panels of 0.15 m.
+fn geogrids() -> Value {
+    let mut options = plain();
+    let w = &mut options["walls"][0];
+    for (key, value) in [
+        ("toe", json!(0)),
+        ("heel", json!(4.2)),
+        ("base_thickness", json!(0)),
+        ("stem", json!({"height": 6, "top": 0.15})),
+    ] {
+        w[key] = value;
+    }
+    w["backfill"]["height"] = json!(6);
+    w["backfill"]["surcharge"] = json!(12e3);
+    let layer = |depth: f64| {
+        json!({"depth": depth, "strength": 30e3,
+            "connection": 25e3, "pullout": [0.9, 0.9]})
+    };
+    let layers = [0.6, 1.8, 3.0, 4.2, 5.4].map(layer);
+    w["reinforcement"] = json!({"unit_weight": 20e3, "friction_angle": 34.0_f64.to_radians(),
+        "kind": "extensible", "method": "simplified", "stress_ratio": [1, 1],
+        "strength": ["all"], "layers": layers});
+    options["cases"][0]["factors"]["heel_soil"] = json!(1.35);
+    options["cases"][0]["factors"]["surcharge_weight"] = json!(1.75);
+    options
+}
+
+#[test]
+fn layers_of_reinforced_soil() {
+    let mut options = geogrids();
+    let w = wall(&options);
+    let run = math::tan(28.0_f64.to_radians());
+    let ka = run * run;
+    let layer = &w["reinforcement"]["layers"][2];
+    let (active, embedded) = (3.0 * run, 4.2 - 3.0 * run);
+    close(&layer["active_length"], active);
+    close(&layer["embedded_length"], embedded);
+    let pull = ka * (1.35 * 60e3 + 1.75 * 12e3) * 1.2;
+    close(&layer["tension"]["demand"], pull);
+    close(&layer["tension"]["utilization"], pull / 30e3);
+    close(&layer["connection"]["utilization"], pull / 25e3);
+    close(&layer["pullout"]["resisted"], 0.9 * 60e3 * embedded);
+    // As a block: the facing, the sand and its load against 18 kN/m³ and Ka = 1/3.
+    let loads = [
+        [0.15 * 6.0 * 24e3, 0.075],
+        [1.35 * 4.2 * 120e3, 2.25],
+        [1.75 * 4.2 * 12e3, 2.25],
+    ];
+    let n: f64 = loads.iter().map(|l| l[0]).sum();
+    let holds: f64 = loads.iter().map(|l| l[0] * l[1]).sum();
+    let x = (holds - 6e3 * 36.0 - 4e3 * 18.0) / n;
+    close(&w["cases"][0]["vertical"], n);
+    close(&w["cases"][0]["horizontal"], 108e3 + 24e3);
+    close(&w["cases"][0]["from_toe"], x);
+    close(&w["reinforcement"]["base"]["pressure"], n / (2.0 * x));
+
+    // The earthquake adds the inertia of the wedge, shared, and weakens the pullout.
+    let own = &mut options["walls"][0];
+    own["seismic"] = json!({"horizontal": 0.1, "height_ratio": 0.5});
+    rejected(&options, "ENG-E-0003", "`seismic_pullout` is missing");
+    options["walls"][0]["reinforcement"]["seismic_pullout"] = json!(0.8);
+    let layer = wall(&options)["reinforcement"]["layers"][2].take();
+    let shaken = pull + 0.1 * 20e3 * 18.0 * run / 5.0;
+    close(&layer["tension"]["demand"], shaken);
+    close(&layer["pullout"]["resisted"], 0.72 * 60e3 * embedded);
+
+    // A layer that does not reach the soil that holds it.
+    let own = &mut options["walls"][0];
+    own["reinforcement"]["layers"][0]["length"] = json!(2);
+    assert_eq!(wall(&options)["unstable"], json!(["all"]));
+}
+
+/// Steel strips, whose coefficient falls from 1.7 to 1.2 of the active one in 6 m, with the tilt
+/// that the thrust above each of them gives.
+#[test]
+fn strips_in_a_coherent_mass() {
+    let mut options = geogrids();
+    let own = &mut options["walls"][0]["reinforcement"];
+    own["kind"] = json!("inextensible");
+    own["method"] = json!("coherent_gravity");
+    own["stress_ratio"] = json!([1.7, 1.2]);
+    rejected(&options, "ENG-E-0003", "`transition_depth` is missing");
+    options["walls"][0]["reinforcement"]["transition_depth"] = json!(6);
+    let w = wall(&options);
+    let layer = &w["reinforcement"]["layers"][3];
+    let k = (1.7 - 0.5 * 0.7) * math::powi(math::tan(28.0_f64.to_radians()), 2);
+    let force = (1.35 * 84e3 + 21e3) * 4.2;
+    let moment = 6e3 * math::powi(4.2, 3) / 6.0 + 4e3 * 4.2 * 4.2 / 2.0;
+    let stress = force / (4.2 - 2.0 * moment / force);
+    close(&layer["coefficient"], k);
+    close(&layer["active_length"], 0.6 * 1.8);
+    close(&layer["tension"]["demand"], k * stress * 1.2);
+}
+
 /// Wall of 4 m fixed at its foot and held at its top by a floor of 20 kN/m, 0.1 m off its middle;
 /// a triangle of 36 kPa: wL/10, wL²/15, and the couple M, of which the foot takes half.
 fn held() -> Value {

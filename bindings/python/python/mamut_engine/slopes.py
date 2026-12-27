@@ -9,11 +9,12 @@ from .views import (
     SlopeDisplacement as SlopeDisplacement,
     SlopeDoubt as SlopeDoubt,
     SlopeLowest as SlopeLowest,
+    SlopePull as SlopePull,
     SlopeSlice as SlopeSlice,
     SlopeSolution as SlopeSolution,
     Slope as Slope,
     InfiniteSlope as InfiniteSlope,
 )
 
-__all__ = ["run", "SlopeDisplacement", "SlopeDoubt", "SlopeLowest", "SlopeSlice",
+__all__ = ["run", "SlopeDisplacement", "SlopeDoubt", "SlopeLowest", "SlopePull", "SlopeSlice",
            "SlopeSolution", "Slope", "InfiniteSlope"]

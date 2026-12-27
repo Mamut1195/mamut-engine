@@ -1,7 +1,7 @@
 //! The mass above a slip surface, cut into vertical slices.
 use super::ground::{Column, DepthFrom, PorePressure, Strength};
 use super::surface::{Node, Piece};
-use super::{finite, invalid, Action, Point, SlipSurface, Slope};
+use super::{finite, invalid, Action, Point, Pull, SlipSurface, Slope};
 use crate::earth_pressure::Seismic;
 use engine_core::math;
 use engine_core::{EResult, Real};
@@ -80,9 +80,15 @@ pub struct Body {
     pub(super) uphill: Real,
     surface: Vec<Point>,
     depth: Real,
+    pulls: Vec<Pull>,
 }
 
 impl Body {
+    /// Forces of the anchors that cross the slip surface, in their order.
+    pub fn pulls(&self) -> &[Pull] {
+        &self.pulls
+    }
+
     /// Points where the slices meet the slip surface, from the upper end to the toe.
     pub fn surface(&self) -> &[Point] {
         &self.surface
@@ -161,7 +167,7 @@ impl Slope {
         }
         cut.standing_water_on_faces(&mut result, span, uphill);
         cut.crack_water(&mut result);
-        cut.anchors(&mut result, uphill);
+        let pulls = cut.anchors(&mut result, uphill);
         for s in &result {
             for v in [
                 s.load.vertical,
@@ -190,6 +196,7 @@ impl Slope {
             uphill,
             surface: points,
             depth,
+            pulls,
         })
     }
 }
@@ -310,7 +317,8 @@ impl Cut<'_> {
         for (i, x) in span.into_iter().enumerate() {
             let cracked = self.slope.crack.is_some() && (i == 1) == (uphill > 0.0);
             let y = self.surface.piece(x).y(x);
-            let depth = self.slope.ground.surface_at(x)?[1] - y;
+            // The lowest level: on a vertical face the surface may come out at any height.
+            let depth = self.slope.ground.surface_at(x)?[0] - y;
             if cracked || depth <= 1e3 * self.tolerance {
                 continue;
             }
@@ -586,8 +594,9 @@ impl Cut<'_> {
     }
 
     /// Pulls of the anchors, on the slice whose base they cross.
-    fn anchors(&self, slices: &mut [Slice], uphill: Real) {
-        for a in &self.slope.anchors {
+    fn anchors(&self, slices: &mut [Slice], uphill: Real) -> Vec<Pull> {
+        let mut pulls = Vec::new();
+        for (anchor, a) in self.slope.anchors.iter().enumerate() {
             let length = a.length();
             let direction = [
                 (a.end[0] - a.head[0]) / length,
@@ -620,7 +629,14 @@ impl Cut<'_> {
             let Some(slice) = slices.iter_mut().find(|s| holds(p[0], s)) else {
                 continue;
             };
-            let force = a.available(length - s);
+            let beyond = length - s;
+            let (force, limit) = a.available(beyond);
+            pulls.push(Pull {
+                anchor,
+                force,
+                limit,
+                beyond,
+            });
             let load = match a.action {
                 Action::Active => &mut slice.load,
                 Action::Passive => &mut slice.passive,
@@ -632,6 +648,7 @@ impl Cut<'_> {
                 p[1] - slice.middle[1],
             );
         }
+        pulls
     }
 }
 

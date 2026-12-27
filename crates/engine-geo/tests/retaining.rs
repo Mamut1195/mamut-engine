@@ -832,7 +832,7 @@ fn errors() {
     };
     geometry(&|w| w.toe = -0.1, "ENG-E-0010", "toe");
     geometry(&|w| w.heel = f64::NAN, "ENG-E-0008", "heel");
-    geometry(&|w| w.base_thickness = 0.0, "ENG-E-0010", "base");
+    geometry(&|w| w.base_thickness = -0.1, "ENG-E-0010", "base");
     geometry(&|w| w.stem.height = 0.0, "ENG-E-0010", "height");
     geometry(&|w| w.stem.top = 0.0, "ENG-E-0010", "top");
     geometry(&|w| w.stem.front_batter = -0.1, "ENG-E-0010", "front");

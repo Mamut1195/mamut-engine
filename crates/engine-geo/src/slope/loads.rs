@@ -117,7 +117,11 @@ pub struct Bond {
 ///
 /// It pulls from its head toward its end, with the force applied where it crosses the slip
 /// surface. It does nothing if its head is not in the mass or its end is not beyond the surface.
-/// What the head can hold is not checked.
+///
+/// There it gives the least of three: its tendon; the bond beyond the surface, which would pull
+/// out; and its head with the bond before the surface, from which the mass would slip off. They
+/// make the usual envelope of a nail: up from its head, level, and down to its end. A layer of
+/// geogrid is an anchor too, bonded along its whole length.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Anchor {
     /// Point where it holds the mass.
@@ -128,6 +132,8 @@ pub struct Anchor {
     pub force: Real,
     /// Limits the force to the bond beyond the slip surface; `None` if the end holds it all.
     pub bond: Option<Bond>,
+    /// What its head and the facing hold, N/m, not negative; `None` if they hold it all.
+    pub head_strength: Option<Real>,
     /// How the force enters the equilibrium.
     pub action: Action,
 }
@@ -143,6 +149,9 @@ impl Anchor {
         }
         positive(self.length(), "length of an anchor (m)")?;
         not_negative(self.force, "force of an anchor (N/m)")?;
+        if let Some(head) = self.head_strength {
+            not_negative(head, "strength of the head of an anchor (N/m)")?;
+        }
         if let Some(bond) = self.bond {
             positive(bond.length, "bond length of an anchor (m)")?;
             not_negative(bond.resistance, "bond resistance of an anchor (N/m²)")?;
@@ -153,12 +162,45 @@ impl Anchor {
         Ok(())
     }
 
-    /// Force it can give when `beyond` metres lie past the slip surface.
-    pub(super) fn available(&self, beyond: Real) -> Real {
-        self.bond.map_or(self.force, |b| {
-            self.force.min(b.resistance * beyond.min(b.length))
-        })
+    /// Force it can give when `beyond` metres lie past the slip surface, and what limits it.
+    pub(super) fn available(&self, beyond: Real) -> (Real, Limit) {
+        let held = |b: Bond| b.resistance * beyond.min(b.length);
+        let before = |b: Bond| b.resistance * (b.length - beyond).max(0.0);
+        let mut least = (self.force, Limit::Tendon);
+        let bond = self.bond.map(|b| (held(b), Limit::Pullout));
+        let head = self.head_strength;
+        let head = head.map(|h| (h + self.bond.map_or(0.0, before), Limit::Head));
+        for other in [bond, head].into_iter().flatten() {
+            if other.0 < least.0 {
+                least = other;
+            }
+        }
+        least
     }
+}
+
+/// What limits the force of an [`Anchor`] at a slip surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// It breaks.
+    Tendon,
+    /// The bond beyond the surface pulls out.
+    Pullout,
+    /// The mass slips off the head and the bond before the surface.
+    Head,
+}
+
+/// Force of an [`Anchor`] that crosses a slip surface, before the factor of safety.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pull {
+    /// Place of the anchor in [`Slope::anchors`](super::Slope::anchors).
+    pub anchor: usize,
+    /// N/m.
+    pub force: Real,
+    /// What limits it.
+    pub limit: Limit,
+    /// Length past the slip surface, m.
+    pub beyond: Real,
 }
 
 /// Vertical crack that ends the slip surface uphill, where the ground above it is this deep.

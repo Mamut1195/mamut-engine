@@ -1432,7 +1432,14 @@ class ConcreteDesign(unittest.TestCase):
         s.allow_experimental()
         found, si = s.run(document["analyses"][0]), engine.run(document)
         self.assertEqual([w.wall for w in found.retaining_walls],
-                         ["gabions", "mass", "counterforts", "tied"])
+                         ["gabions", "mass", "counterforts", "tied", "geogrids", "strips"])
+        soil, bare_soil = (r.retaining_walls[4].reinforcement for r in (found, si))
+        assert soil and bare_soil and soil.base and bare_soil.base
+        layer, plain_layer = soil.layers[0], bare_soil.layers[0]
+        assert layer.tension and plain_layer.tension and layer.pullout
+        self.assertAlmostEqual(layer.embedded_length / 1e3, plain_layer.embedded_length)
+        self.assertAlmostEqual(layer.tension.demand * 1e3, plain_layer.tension.demand, places=4)
+        self.assertAlmostEqual(soil.base.pressure * 1e6, bare_soil.base.pressure, places=4)
         joint, plain = (r.retaining_walls[0].joints[0] for r in (found, si))
         assert joint.compression and plain.compression and joint.shear and plain.shear
         self.assertEqual(joint.thickness, 2500)
@@ -1873,6 +1880,14 @@ class ConcreteDesign(unittest.TestCase):
         hill, bare = found.infinite_slopes[0], si.infinite_slopes[0]
         self.assertAlmostEqual(hill.displacements[0].displacement / 1e3,
                                bare.displacements[0].displacement)
+
+    def test_reinforced_slopes(self):
+        found, si = self.geotechnical("reinforced-slopes")
+        wall, same = found.slopes[0].solutions[0], si.slopes[0].solutions[0]
+        self.assertEqual(wall.factor, same.factor)
+        self.assertEqual([p.anchor for p in wall.anchors], [p.anchor for p in same.anchors])
+        self.assertAlmostEqual(wall.anchors[0].force * 1e3, same.anchors[0].force, places=4)
+        self.assertAlmostEqual(wall.anchors[0].beyond / 1e3, same.anchors[0].beyond)
 
     def test_liquefaction(self):
         found, si = self.geotechnical("liquefaction")

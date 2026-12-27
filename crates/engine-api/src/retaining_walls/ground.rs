@@ -7,7 +7,8 @@ use engine_core::math;
 use engine_core::{EResult, EngineError};
 use engine_geo::earth_pressure::{
     self as earth, coulomb_active, coulomb_passive, mononobe_okabe_active, mononobe_okabe_passive,
-    rankine_active, rankine_passive, Crack, Distribution, Ground, Lateral, Segment, Thrust, Water,
+    rankine_active, rankine_passive, Crack, Cut, Distribution, Ground, Lateral, Segment, Thrust,
+    Water,
 };
 use engine_geo::footing::CutLoad;
 use engine_geo::retaining::{self, Action, Cause, Cover, Fill, Loading, Passive, Push};
@@ -22,18 +23,18 @@ const REACHES: f64 = 1.0 - 1e-9;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Backfill {
     /// Of its surface at the back of the stem, above the base, m.
-    height: f64,
+    pub height: f64,
     /// Radians, positive when it rises away from the wall.
     #[serde(default)]
-    slope: f64,
+    pub slope: f64,
     /// From the surface down, parallel to it.
     layers: Vec<Object<Layer>>,
     /// Below the surface at the back of the stem, m.
     #[serde(default, deserialize_with = "optional")]
-    water_depth: Option<f64>,
+    pub water_depth: Option<f64>,
     /// On the surface, Pa.
     #[serde(default)]
-    surcharge: f64,
+    pub surcharge: f64,
     /// Fills with water the crack that cohesion opens.
     #[serde(default)]
     crack_water: bool,
@@ -44,11 +45,11 @@ pub(crate) struct Backfill {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Front {
     /// Of its surface above the base, m.
-    height: f64,
+    pub height: f64,
     layers: Vec<Object<Layer>>,
     /// Below its surface, m.
     #[serde(default, deserialize_with = "optional")]
-    water_depth: Option<f64>,
+    pub water_depth: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
     passive: Option<Object<Resistance>>,
 }
@@ -650,6 +651,24 @@ impl Seismic {
 }
 
 impl Model {
+    /// Push behind the soil of the heel down to a depth from its surface there: its horizontal
+    /// force and its moment about that level, with a factor for each cause.
+    pub fn behind(&self, depth: f64, factor: impl Fn(Action) -> f64) -> EResult<Cut> {
+        let mut sum = Cut::ZERO;
+        for push in &self.plane {
+            let cut = push.pressure.above(depth)?;
+            let share = factor(Action::Push(push.cause)) * math::cos(push.inclination);
+            sum.force += share * cut.force;
+            sum.moment += share * cut.moment;
+        }
+        Ok(sum)
+    }
+
+    /// Horizontal coefficient of the inertia.
+    pub fn inertia(&self) -> f64 {
+        self.inertia
+    }
+
     /// Of the ground in front, on the part of the key below a section, N/m and N·m/m.
     pub fn on_key(&self, from_root: f64, shaken: bool) -> EResult<CutLoad> {
         match (&self.wall.key, &self.passive) {
@@ -884,7 +903,10 @@ impl Wall {
                     eccentricity: top.eccentricity,
                 }),
             passive,
-            fill: plane.weights(),
+            fill: match &self.reinforcement {
+                Some(Object(own)) => own.fill(plane_height, backfill.surcharge),
+                None => plane.weights(),
+            },
             height: backfill.height,
             slope: backfill.slope,
             cover,
