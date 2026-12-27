@@ -12,6 +12,7 @@
 //! | [`group`] | Bolts and welds: elastic forces and stiffness, and instantaneous center |
 //! | [`contact`] | Rigid plate that presses on one side and is held by bolts or anchors |
 //! | [`base_plate`] | Bending of a plate under that pressure and those anchors |
+//! | [`anchorage`] | Shear of a base plate, and limits of its anchors, lugs, and concrete |
 //! | [`tee`] | Prying of a T-stub: plastic mechanisms and elastic stiffness |
 //! | [`yield_line`] | Mechanisms of end plates, tube faces, and bolts near an edge |
 //! | [`block_shear`], [`bearing`], [`whitmore`] | Plate limits that depend on its holes |
@@ -40,6 +41,7 @@
 
 use engine_core::{EResult, EngineError, Real};
 
+pub mod anchorage;
 pub mod base_plate;
 pub mod bearing;
 pub mod block_shear;

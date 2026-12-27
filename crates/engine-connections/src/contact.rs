@@ -375,4 +375,8 @@ impl Contact {
     pub(crate) fn outline(&self) -> &[Point] {
         &self.outline
     }
+
+    pub(crate) fn outline_area(&self) -> Real {
+        self.size * self.size
+    }
 }

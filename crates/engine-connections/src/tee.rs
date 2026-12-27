@@ -129,6 +129,19 @@ impl Tee {
         Ok(forces(load, prying, self.arm, self.overhang))
     }
 
+    /// As [`Self::at`], for any load. Past the strength, prying stops when the flange yields at
+    /// the bolt line, so the force of the bolt keeps growing with the load.
+    ///
+    /// # Errors
+    /// As [`Self::strength`], and `ENG-E-0010` for a negative load.
+    pub fn under(&self, load: Real) -> EResult<Prying> {
+        self.check()?;
+        not_negative(load, "load per bolt (N)")?;
+        let most = self.bolt_line / self.overhang;
+        let prying = ((load * self.arm - self.stem) / self.overhang).clamp(0.0, most);
+        Ok(forces(load, prying, self.arm, self.overhang))
+    }
+
     fn check(&self) -> EResult<()> {
         positive(self.arm, "arm of the T-stub (m)")?;
         positive(self.overhang, "overhang of the T-stub (m)")?;

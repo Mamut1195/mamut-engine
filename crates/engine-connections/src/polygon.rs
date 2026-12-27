@@ -2,7 +2,7 @@
 use crate::model::Point;
 use engine_core::Real;
 
-fn sides(points: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+pub(crate) fn sides(points: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
     let next = points.iter().cycle().skip(1);
     points.iter().copied().zip(next.copied())
 }
