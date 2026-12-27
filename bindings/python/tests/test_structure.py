@@ -270,10 +270,10 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(spring.dashpot, 2 * spring.stiffness * (spring.radiation + 0.03)
                                / (2 * math.pi * 2.5))
         self.assertGreater(footing.structures[0].lengthening, 1)
-        s = Structure(units="kN-m", dim=3)
+        s = engine.Structure(units="kN-m")
         s.node(1, (0, 0, 0))
         s.base_springs(10, (1,), **ground, frequency=2.5)
-        s.node_load("push", 1, (12, 0, 0))
+        s.node_load("push", 1, fx=12)
         moved = s.static_linear().case("push").node(1).displacements[0]
         self.assertAlmostEqual(moved * spring.stiffness, 12)
 

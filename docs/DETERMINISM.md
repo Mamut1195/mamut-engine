@@ -568,6 +568,30 @@ native/wasm and debug/release:
 | prestressed-design | `84ae1113c863661552db54d7f98d61b6ee48d989b6e4da29290953ddfdaae97a` |
 | staged-second-order | `cd7ca9c66fbf7000706205837e12b61266f748c5b21d71a9c5b62a94eb6c6da7` |
 | slender-steel-sections | `d5ab14da97c4f02bf8a79038a106f0e327ff60c44c6679782b7eae627389da94` |
+| gravity-walls | `34d1310c474fd2655696a30c362e36419a824091134a0ce30ce937266a707ec4` |
+| base-plate-anchorage | `61482af4f55fa462668735aaa6e1c031a76e571eaef5743ce8f179221a0f7e7f` |
+| steel-connections | `63045e9370ccc7a28ffe7fd4ea081eb310d9352593a2e7618843619188e82c7b` |
+| steel-connection-paths | `3bfe09d1cdcd1384c633849ecc715e7661a16b83c2ae207d7cba51a8556b0cc7` |
+| earth-dam | `4f9ac04ca0ade2bb67738ad78f4021ca6b14d6ed9fa585745cea63562dd12ed6` |
+| reinforced-slopes | `6769128c9bb32a68031086fb5b188e1e852ae91d071151e0e23f23cfe1cab808` |
+| member-beds | `7c38d03fdcaf1f3e10209ed6d2901c765ec028461fba0f78bb8febc89219f95a` |
+| footings | `a9c931f4ea772d33692273201175081351b5aa1bf566a1641b25f80743053458` |
+| case-settlements | `466887503b39ee4740925b973f60bdfe6f2b15273454f38325c0c7e4c3d2bf7d` |
+| concrete-stations | `7243649e1da76835e73c186c23713b8290628d4b18bb84449252066b571c391c` |
+| profile-properties | `4a9e456c8241f3ca0cdd2ebcebb0f3d410326995a0b2125d455e1ba5e995d293` |
+| rigid-links | `c84a8552cf29b1674ce032abcc625455c498c48a22021d177c972608144edd93` |
+| record-spectrum | `43db2a35331382deba3d2a1af0cb78ac19f5f6883c8c636c90eadd08403836e6` |
+| pushover-angle | `8531cd289870078d4f4b9cae787358516909cbef650308232118a6bbcbf8c070` |
+| pushover-law-strains | `c13a921868a5d293d8321754c9d7e81921cda0398b4d60dd91c07de57ec565ca` |
+| soil-tests | `81c23af42b692ab46ce6af2b8714dd62cc5d241de118c83701b39776831055c0` |
+| pile-buckling | `c691ad0fc21125a633e5f9f63b32c237911275dd9365d9838746897af8a63db7` |
+| ground-improvement | `6131479463761ad66cac301d9f844688be733e11836a6c08d880103a27297e6b` |
+| soil-structure | `8be26b4669134f82e3cb710ba821539c091b518b064f95ba9e93f19356eb1461` |
+| base-springs | `194514bdcbe82389df90a9a5deddce8a79caab23a18157acd2f002314f3fe88d` |
+| vertical-drains | `d0a805e10b72ac1f3ac6800592ca95a67b13c03e15bd175fd58fae03f3278f05` |
+| edge-moments | `0ecf5f73d10ffa0eee7fd6bba580004275cf4941454b63404894350182af21e5` |
+| staged-ties | `15b7987ce82bf945bb5440e14b910606496d3844abc1f54cf05e1909921dafb4` |
+| one-document | `edbe40af6e3234b9610e1d0c05c795656ac98e4df4cb3f61f331af2897c88369` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare

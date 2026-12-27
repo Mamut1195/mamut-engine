@@ -372,7 +372,7 @@ class PartsTest(unittest.TestCase):
         clay = soils.ClayLayer(60 * ft, mv=1e-3, cv=cv, kh=cv * 1e-3 * 9.81, elements=60,
                                secondary_ratio=0.01)
         found = soils.consolidation(
-            [clay], 0, [730 * day, 7300 * day], max_step=5 * day,
+            [clay], 0, [730 * day, 7300 * day], max_step=day,
             drains=soils.Drains(60 * ft, influence=9.5 * ft, diameter=0.16 * ft),
             lifts=[soils.Lift(100, (0, 0))], goals=[{"degree": 0.89}], secondary=(0, 0.89))
         assert found.goals[0] is not None and found.primary_end == found.goals[0]
@@ -460,6 +460,12 @@ class AreasTest(unittest.TestCase):
                     continue  # Sus correlaciones llevan dentro la presión atmosférica.
                 for liquid in options.get("liquids", []):
                     liquid.setdefault("gravity", 9.80665)
+                if method == "soilTests":
+                    # Las correlaciones llevan dentro sus unidades; los ensayos de laboratorio no.
+                    options = {"water_unit_weight": 9810, **{
+                        kind: options[kind] for kind in ("samples", "oedometers", "shear_strengths")}}
+                    for sample in options["samples"]:
+                        sample.pop("correlations", None)
                 heat = {}
                 if method == "solids":
                     options["mesh"]["thickness"] = 1
@@ -481,9 +487,11 @@ class AreasTest(unittest.TestCase):
                 compared = 0
                 for path, value in expected.items():
                     # piles[1] va por el SPT, que da pascales a partir de golpes. Un redondeo puede
-                    # dar un tramo menos a una malla: se compara con holgura.
+                    # dar un tramo menos a una malla: se compara con holgura. También elige entre
+                    # dos esquinas con la misma presión.
                     if (isinstance(value, float) and isinstance(found.get(path), float)
                             and not path.startswith("piles[1]") and ".stations[" not in path
+                            and not (method == "footings" and ".point[" in path)
                             and (".points[" not in path or method == "recordSpectrum")):
                         scale = largest[re.sub(r"\[[^]]*]", "", path)]
                         self.assertLessEqual(abs(found[path] - value), 0.03 * scale + 1e-6, path)

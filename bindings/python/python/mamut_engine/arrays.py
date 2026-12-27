@@ -253,7 +253,7 @@ def export(document: ResultsDocument, *, numpy: bool) -> ArrayResults:
     curve = raw.get("pushover")
     if curve:
         steps = curve["steps"]
-        turns = curve["control"]["dof"][0] == "R"
+        turns = curve["control"].get("dof", "U")[0] == "R"
         blocks.append(ResultBlock(("pushover",), {"curve": table(
             [[s["displacement"], s["load_factor"], s["lateral_force"]] for s in steps],
             [curve["control"]["node"]] * len(steps), list(range(len(steps))),

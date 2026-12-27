@@ -404,7 +404,8 @@ class Structure:
         if winkler is not None:
             names = ("k",) if self.dim == 2 else ("ky", "kz")
             member["element"] = f"frame{self.dim}d.winkler"
-            member["winkler"] = dict(zip(names, self._values(winkler, "stress"), strict=True))
+            stiffnesses = [self._si(k, "stress") for k in winkler]
+            member["winkler"] = dict(zip(names, stiffnesses, strict=True))
         self._members.append(member)
 
     def truss(self, id: int, nodes: Sequence[int], section: str, material: str) -> None:

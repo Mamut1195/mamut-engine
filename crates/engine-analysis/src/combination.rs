@@ -213,8 +213,8 @@ pub struct BedEnvelope {
     pub pressures: Vec<(NodeId, ValueEnvelope)>,
     /// Force of the ground on the slabs or members, N.
     pub force: [ValueEnvelope; 3],
-    /// Ground along members: the moment and then, for each of [`LineResult::stations`], its load
-    /// and its pressure if it has one.
+    /// Ground along members: the moment and then, for each of
+    /// [`stations`](crate::ground::LineResult::stations), its load and its pressure if it has one.
     pub line: Option<Vec<ValueEnvelope>>,
 }
 

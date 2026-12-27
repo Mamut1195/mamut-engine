@@ -310,6 +310,20 @@ found = retaining_walls.run(
 print(found.retaining_walls[0].sliding)
 ```
 
+**Zapatas.** Con las fuerzas de cada columna, sin el resto de la estructura.
+
+```python
+from mamut_engine import footings
+
+found = footings.run(
+    units="kN-m", columns=[{"node": 1, "at": [0, 0]}],
+    cases=[{"id": "wind", "forces": [{"node": 1, "force": [35, 0, -600], "moment": [0, 60]}]}],
+    footings=[{"id": "F", "node": 1, "size": [2.2, 1.8], "thickness": 0.5, "weight": 48,
+               "soil": "sand", "strength": ["wind"]}],
+    soils=[{"id": "sand", "pressure": 250, "sliding": {"friction": 0.5}}])
+print(found.footings[0].pressure)  # la mayor, su esquina y lo que da el suelo
+```
+
 **Pantallas.**
 
 ```python

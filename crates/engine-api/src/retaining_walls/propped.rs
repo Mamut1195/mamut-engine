@@ -1,5 +1,5 @@
 //! Walls held by floors, struts or ties: basements, and walls with several rows of anchors.
-use super::ground::{Acting, Face, Layer, Seismic as Shake, Soils, Theory};
+use super::ground::{Acting, Face, Layer, Seismic as Shake, Soils, Theory, REACHES};
 use super::*;
 use engine_core::math;
 use engine_geo::earth_pressure::basement::{candia_sitar, ostadan, seed_whitman, wood};
@@ -497,7 +497,7 @@ impl ProppedWall {
                 };
                 let place = within(format!("concrete, {}", part.place.describe()));
                 check_not_negative(&[("shear_distance", part.shear_distance)]).map_err(&place)?;
-                if !(0.0..=held.wall.height()).contains(&depth) {
+                if !(0.0..=held.wall.height() / REACHES).contains(&depth) {
                     return Err(place(invalid("`depth` must be in the wall.")));
                 }
                 let serves = !concrete.service.is_empty();

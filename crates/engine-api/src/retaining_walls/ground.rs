@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// Part of a depth that rounded layers must reach.
-const REACHES: f64 = 1.0 - 1e-9;
+pub(super) const REACHES: f64 = 1.0 - 1e-9;
 
 /// Soil behind the wall.
 #[derive(Deserialize)]

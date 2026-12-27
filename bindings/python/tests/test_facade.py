@@ -46,14 +46,18 @@ class PublicFacadeTest(unittest.TestCase):
                 self.assertEqual([m["id"] for m in result.data["members"]],
                                  [m["id"] for m in (model.data["model"]["members"]
                                      + model.data["model"].get("springs", [])
-                                     + model.data["model"].get("isolators", []))])
+                                     + model.data["model"].get("isolators", []))]
+                                 # Cada cimiento son seis resortes, con ids desde el suyo.
+                                 + [b["id"] + i for b in model.data["model"].get("base_springs", [])
+                                    for i in range(6)])
                 self.assertFalse(result.partial)
                 self.assertTrue(events)
                 self.assertEqual(engine.Results.from_json(result.to_json(), model=model).to_json(),
                                  result.to_json())
-                # Los métodos con rigidez geométrica avisan ya aquí de los diafragmas.
+                # Los métodos con rigidez geométrica avisan ya aquí de los diafragmas, y los muros
+                # con apoyos, de que nadie comprueba lo que los sujeta.
                 self.assertLessEqual({d["code"] for d in engine.validate(model)["diagnostics"]},
-                                     {"API-W-DIAPHRAGM-RECOVERY"})
+                                     {"API-W-DIAPHRAGM-RECOVERY", "API-W-UNCHECKED-WALL"})
 
     def test_stale_checks_mutable_model_and_raw_dict(self):
         for source in (engine.Model.from_json(SOURCE), json.loads(SOURCE)):
@@ -403,7 +407,9 @@ class PublicFacadeTest(unittest.TestCase):
         declaration = {"schema": "engine-usage/1", "app": "a", "features": [
             {"id": "a", "uses": ["method:linearStatic"]},
             {"id": "b", "own": ["b.py"], "missing": ["method:pushover"]}]}
-        report = engine.check_usage(declaration, [s.model({"method": "modal"})])
+        report = engine.check_usage(declaration, [s.model({
+            "method": "modal", "options": {"mode_count": 1, "mass_kind": "lumped",
+                                           "directions": [[1, 0, 0]]}})])
         found = {(f["kind"], f["path"]) for f in report["findings"]}
         self.assertFalse(report["ok"])
         self.assertIn(("already_available", "method:pushover"), found)

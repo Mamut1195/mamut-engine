@@ -408,7 +408,7 @@ class Results:
         items = self._data.get("concrete_slabs", [])
         # El control de un pushover puede ser un giro.
         curve = self._data.get("pushover")
-        turns = curve is not None and curve["control"]["dof"][0] == "R"
+        turns = curve is not None and curve["control"].get("dof", "U")[0] == "R"
         return [ConcreteSlab(item, self._scale, turns) for item in items]
 
     @property
