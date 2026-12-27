@@ -1,5 +1,6 @@
 //! Runs `concreteSections` and writes its results.
 use super::concrete_choice::{choose, cracks_fit, every, within_limit};
+use super::concrete_members::stations::constant_axial;
 use super::*;
 use crate::concrete_sections::{within, Demand, Input, Options, ServiceInput, StrengthInput};
 use crate::concrete_sections::{WebInput, WebParts};
@@ -148,6 +149,9 @@ fn strength(
         // A demand of zero has no direction in which to look for the strength.
         if let Some(p) = section.strength_along(demand.force).map_err(&at)? {
             record["resisted"] = point(input, section, &p);
+        }
+        if asked.constant_axial {
+            record["constant_axial"] = constant_axial(input, section, demand.force).map_err(&at)?;
         }
         demands.push(record);
     }

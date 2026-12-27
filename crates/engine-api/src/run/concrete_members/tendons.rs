@@ -7,7 +7,7 @@
 use super::forces::{between, jump, number, pair_extremes, Crossing};
 use super::*;
 use crate::concrete_line::{axes, cross, dot, unit};
-use crate::concrete_sections::{Choice, Input, Strand};
+use crate::concrete_sections::{Input, Strand};
 use crate::staged::{Combination, Stressed};
 use engine_design::section::Bar as SteelBar;
 
@@ -264,19 +264,4 @@ fn at(state: &[Forces<'_>], position: f64, length: f64) -> Result<[f64; 3], Engi
         "ENG-E-0010",
         "its stage has no forces there: the part does not exist yet.",
     ))
-}
-
-/// The section of a place with its tendons, or none without them.
-pub(super) fn section(
-    options: &Options,
-    input: &Input,
-    f: &Forces<'_>,
-) -> Result<Option<Built>, EngineError> {
-    if f.tendons.is_empty() {
-        return Ok(None);
-    }
-    let strands: Vec<_> = f.tendons.iter().map(|t| t.strand.clone()).collect();
-    options
-        .build_with(input, &Choice::default(), &strands)
-        .map(Some)
 }

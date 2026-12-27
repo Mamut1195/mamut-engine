@@ -278,7 +278,8 @@ fn what_cannot_be_combined_is_refused() {
         .case_settlement("a", 3, Dof::Uy, 0.01);
     refused(&s.document(linear), "ENG-E-0002", "is repeated");
     let mut s = beam();
-    s.case_settlement("a", 3, Dof::Uy, 0.01);
+    s.case_settlement("a", 3, Dof::Uy, 0.01)
+        .allow_experimental();
     let buckling = json!({"method": "buckling.linear", "options": {"reference": {"case": "a", "factor": 1.0}, "mode_count": 1}});
     refused(
         &s.document(buckling),

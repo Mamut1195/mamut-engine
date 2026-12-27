@@ -240,6 +240,8 @@ struct BarOption {
 pub(crate) struct Choice {
     pub bars: Vec<usize>,
     pub stirrups: usize,
+    /// Part of its area with which each group of bars works; all of it without them.
+    pub shares: Vec<f64>,
 }
 
 #[derive(Deserialize)]
@@ -289,6 +291,9 @@ pub(crate) struct StrengthInput {
     factors: Vec<(f64, f64)>,
     #[serde(default, deserialize_with = "optional")]
     compression_cap: Option<f64>,
+    /// Compares the demands also with their axial force fixed.
+    #[serde(default)]
+    pub constant_axial: bool,
     #[serde(default)]
     pub demands: Vec<Object<Demand>>,
     #[serde(default)]
@@ -711,6 +716,25 @@ impl Input {
             let plain = s.plain.as_ref().is_some_and(|p| p.0.torsion.is_some());
             plain || webs.any(|w| w.0.torsion.is_some())
         })
+    }
+
+    /// How many groups of bars it has.
+    pub fn groups(&self) -> usize {
+        self.bars.len()
+    }
+
+    /// Whether nothing but concrete is left with these parts of its groups of bars.
+    pub fn is_bare(&self, shares: &[f64]) -> bool {
+        self.profiles.is_empty() && shares.iter().all(|share| *share == 0.0)
+    }
+
+    /// Area of its outline and of what was added to it, m².
+    pub fn gross_area(&self) -> EResult<f64> {
+        let mut area = self.shape.0.build()?.properties().area;
+        for Object(addition) in &self.additions {
+            area += addition.shape.0.build()?.properties().area;
+        }
+        Ok(area)
     }
 
     /// Area of the bars of an option of one group, m².
@@ -1158,7 +1182,14 @@ impl Options {
             // Bars can be inside an addition.
             for (i, Object(bars)) in input.bars.iter().enumerate() {
                 let option = choice.bars.get(i).copied().unwrap_or(0);
-                let (placed, steel) = (bars.build(option)?, steel(&bars.steel)?);
+                let share = choice.shares.get(i).copied().unwrap_or(1.0);
+                if share == 0.0 {
+                    continue;
+                }
+                let (mut placed, steel) = (bars.build(option)?, steel(&bars.steel)?);
+                for bar in &mut placed {
+                    bar.area *= share;
+                }
                 let stress = own(i).map(|(_, stress)| stress).or(bars.stress);
                 section = match (own(i).and_then(|(plane, _)| plane), stress) {
                     (None, Some(stress)) if bars.bonded == Some(false) => {
@@ -1263,6 +1294,7 @@ impl Options {
                 let choice = Choice {
                     bars: groups.iter().map(|n| i.min(n - 1)).collect(),
                     stirrups: i.min(section.stirrup_options() - 1),
+                    ..Choice::default()
                 };
                 self.build(section, &choice)?;
             }

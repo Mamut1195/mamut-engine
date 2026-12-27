@@ -285,6 +285,11 @@ impl Input {
         !own && !self.has_options()
     }
 
+    /// Whether it has the strains of its stages.
+    pub fn has_construction(&self) -> bool {
+        !self.construction.is_empty()
+    }
+
     /// Where the origin of the results is on the axes of the shapes.
     pub(super) fn origin(&self, outline: &Shape) -> [f64; 2] {
         if self.centered {

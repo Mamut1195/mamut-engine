@@ -220,6 +220,7 @@ fn pair(
             let choice = Choice {
                 bars: taken.clone(),
                 stirrups,
+                ..Choice::default()
             };
             let (mut chosen, taken) = build(&choice, true)?;
             let more = |other: &Vec<f64>| taken.iter().zip(other).all(|(a, b)| a >= b);
@@ -253,6 +254,7 @@ fn pair(
     let choice = Choice {
         bars,
         stirrups: hoops.last().copied().unwrap_or(0),
+        ..Choice::default()
     };
     let (mut chosen, taken) = build(&choice, false)?;
     let alone = taken.iter().all(|share| *share <= 1.0);

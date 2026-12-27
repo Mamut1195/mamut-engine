@@ -26,6 +26,9 @@ pub(crate) struct Sway {
     /// Adds the torsion of the analysis to the shear.
     #[serde(default)]
     pub torsion: bool,
+    /// Gives the moments of every hinge, in both senses and in every case.
+    #[serde(default)]
+    pub hinge_moments: bool,
 }
 
 /// Local axis about which a member bends.

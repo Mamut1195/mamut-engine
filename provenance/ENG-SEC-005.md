@@ -48,7 +48,24 @@ Para cada barra y cada nombre pedido se recorren todas las estaciones, que inclu
 - Si la barra es más rígida en un eje local y el contorno en el otro, con más de un 10 % de diferencia en los dos, una de las secciones está girada 90° y se rechaza.
 - `shear_tension` suma la tracción de la celosía como axil. Junto a un momento máximo es más desfavorable que la realidad.
 
-## 6. Comprobaciones
+## 6. Barras cortadas y valores en cada punto
+
+Una barra no toma su fuerza junto a su extremo. La adherencia se la da en la longitud de anclaje `l`, que entra como dato. Con adherencia uniforme la fuerza posible crece en línea recta, así que cada grupo trabaja en `x` con la parte `mín(1, (x − a)/l_a, (b − x)/l_b)` de su área, entre sus extremos `a` y `b`. Con `l = 0` la barra está sujeta en el extremo. Si dos tramos del mismo grupo se solapan, cuenta el que más trabaja, no la suma.
+
+La resistencia cambia de pendiente donde la barra empieza, donde acaba y donde queda anclada, y ahí puede estar el peor punto. Esos lugares se añaden a las estaciones; donde la barra empieza o acaba, a los dos lados. Entre dos estaciones las fuerzas de un caso salen del equilibrio. En un espectro no actúan juntas: el punto toma las filas de las dos estaciones vecinas. Cada modo varía en línea recta entre ellas, y la combinación cuadrática de rectas es convexa, así que esas filas encierran la suya.
+
+En cada punto se dan además:
+
+- El momento resistido con el axil fijo, según y y según z y en los dos sentidos. Es el corte de la superficie de interacción de `ENG-SEC-002.md` a axil constante. Con varias filas se toma el menor.
+- La misma comparación en la dirección del momento pedido. Pasa de 1 a la vez que la de las tres fuerzas juntas, porque las dos dicen si el punto está dentro de la superficie, que es convexa sin factores.
+- El área mínima de cada grupo con los demás fijos. La sección se construye de nuevo con cada área, y la raíz se busca entre un área que no resiste y otra que sí, por secante con bisección cada tres pasos, hasta una parte en 10⁶. Se devuelve el lado que resiste. Sin solución con menos área que la sección bruta es `null`.
+- La tensión de las barras con las fuerzas mayoradas, en el estado de equilibrio con las curvas de resistencia. Un bloque rectangular no define tensiones intermedias y se rechaza.
+
+## 7. Comprobaciones
+
+- Barras cortadas: viga apoyada con dos grupos. El momento resistido a cada lado del corte, dentro del anclaje y fuera de él es el del bloque rectangular a mano. El área pedida es la raíz de la ecuación de segundo grado.
+- Espectro: el punto añadido encierra el valor de un nudo puesto ahí, y no pasa de 1,4 veces ese valor.
+
 
 - Ángulo: el cruce a mano, los límites, y 2 101 cotangentes que nunca resisten más, con y sin hormigón.
 - Dos direcciones: igual a una sola cuando la otra es cero; sección circular girada; suma con exponente 1.
@@ -57,7 +74,7 @@ Para cada barra y cada nombre pedido se recorren todas las estaciones, que inclu
 - Columna con empuje en las dos direcciones, axil y torsión.
 - Espectro con gravedad: la peor de las filas simultáneas, que difiere de usar los máximos.
 
-## 7. Límites
+## 8. Límites
 
 - No dice si una barra cumple. La elección de barras y estribos, la esbeltez y las flechas están en `ENG-SEC-006.md`.
 - El brazo `z` y el aporte del hormigón son constantes: no cambian con el axil de cada estación.

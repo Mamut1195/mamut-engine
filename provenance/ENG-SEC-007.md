@@ -36,6 +36,8 @@ El cociente suma resistencias sin factores de reducción, las de las columnas en
 - Viga de dos barras con brazo rígido, armadura distinta en cada extremo y carga uniforme, a 1e-8. Un momento aplicado en el nudo no cambia el resultado. Con un extremo libre queda una sola rótula.
 - Nudo con dos vigas y dos columnas en 3D: según la viga, a 45° y perpendicular. Pórtico plano en kN y m.
 
+Con `hinge_moments` salen los momentos de cada rótula en los dos sentidos y con el axil de cada caso, no solo los del sentido que manda. La prueba los compara con la misma bisección.
+
 ## 6. Límites
 
 - Las opciones de armadura se eligen con las fuerzas del análisis, no con estas.

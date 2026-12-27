@@ -467,6 +467,7 @@ pub(crate) fn strip_section(
     let choice = Choice {
         bars: vec![0; section.bar_options().len()],
         stirrups: 0,
+        ..Choice::default()
     };
     let strength = options.build(section, &choice)?.strength;
     strength.ok_or_else(|| {

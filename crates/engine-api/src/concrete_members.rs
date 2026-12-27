@@ -37,6 +37,45 @@ pub(crate) struct Check {
     /// Tendons of `stagedConstruction` that work as steel of the section.
     #[serde(default)]
     pub tendons: Vec<Object<Counted>>,
+    /// Groups of bars of the section that do not go along the whole member.
+    #[serde(default)]
+    pub bars: Vec<Object<Cut>>,
+    /// Gives every place compared with `strength` besides the worst ones.
+    #[serde(default, deserialize_with = "optional")]
+    pub stations: Option<Object<Stations>>,
+    /// Adds what the section resists to the worst places of its shear.
+    #[serde(default)]
+    pub shear_resisted: bool,
+}
+
+/// Where the bars of a group are, x/L, and how long each end takes to work.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Cut {
+    /// Position in `bars` of the section.
+    pub group: usize,
+    #[serde(default = "whole")]
+    pub range: [f64; 2],
+    /// Length, m, over which the force of the bar grows from zero at each end; 0 where it is
+    /// held, by a hook or because it goes on in the next member.
+    #[serde(default)]
+    pub anchorage: [f64; 2],
+}
+
+fn whole() -> [f64; 2] {
+    [0.0, 1.0]
+}
+
+/// What the record of each place has besides its forces and its strength.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Stations {
+    /// Least area of each group of bars that resists.
+    #[serde(default)]
+    pub required_steel: bool,
+    /// Stress and strain of the bars under the forces, with the curves of strength.
+    #[serde(default)]
+    pub bar_stress: bool,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +181,70 @@ impl Check {
         let mut own = staged.0.tendons.iter().filter(|t| counted(&t.0.id));
         if own.any(|t| t.0.bonded) {
             options.uncracked(section, &[], [0.0; 3])?;
+        }
+        Ok(())
+    }
+}
+
+impl Check {
+    /// Checks its cut bars and what it asks of every place.
+    fn along(&self, options: &Options, section: &Input) -> EResult<()> {
+        if !self.bars.is_empty() && (section.has_construction() || section.has_options()) {
+            return Err(invalid(format!(
+                "section {} has options or `construction`: with `bars`, give the bars that it has.",
+                section.id
+            )));
+        }
+        for Object(cut) in &self.bars {
+            let place = crate::concrete_sections::within(format!("bars of group {}", cut.group));
+            if cut.group >= section.groups() {
+                let text = format!(
+                    "section {} has {} groups, counted from 0.",
+                    section.id,
+                    section.groups()
+                );
+                return Err(place(invalid(text)));
+            }
+            let [from, to] = cut.range;
+            if !(0.0 <= from && from < to && to <= 1.0) {
+                let text = "`range` goes from the least to the largest x/L, from 0 to 1.";
+                return Err(place(invalid(text)));
+            }
+            if cut.anchorage.iter().any(|v| *v < 0.0) {
+                return Err(place(invalid("`anchorage` cannot be negative.")));
+            }
+        }
+        if self.shear_resisted && (section.shear.is_none() || self.strength.is_empty()) {
+            return Err(invalid(
+                "`shear_resisted` needs `strength`, and `shear` in the section.",
+            ));
+        }
+        let Some(Object(stations)) = &self.stations else {
+            return Ok(());
+        };
+        if self.strength.is_empty() {
+            return Err(invalid("`stations` needs `strength`."));
+        }
+        if (stations.required_steel || stations.bar_stress) && section.strength.is_none() {
+            return Err(invalid(
+                "`required_steel` and `bar_stress` need `strength` in the section.",
+            ));
+        }
+        if stations.required_steel && (section.groups() == 0 || section.has_construction()) {
+            return Err(invalid(
+                "`required_steel` needs a section with bars and without `construction`.",
+            ));
+        }
+        if stations.bar_stress {
+            let choice = crate::concrete_sections::Choice {
+                bars: vec![0; section.groups()],
+                ..Default::default()
+            };
+            let built = options.build(section, &choice)?;
+            if let Some(strength) = built.strength {
+                let state = strength.section().service_state([0.0; 3]);
+                state.map_err(crate::concrete_sections::within("`bar_stress`".into()))?;
+            }
         }
         Ok(())
     }
@@ -363,6 +466,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         let asked = check.asked(section);
         asked.validate(known.as_deref()).map_err(&place)?;
         check.tendons(e, options, section).map_err(&place)?;
+        check.along(options, section).map_err(&place)?;
         if check.slenderness.is_some() && !bends_once(e, &check.strength) {
             return Err(place(invalid(BENDS_TWICE)));
         }

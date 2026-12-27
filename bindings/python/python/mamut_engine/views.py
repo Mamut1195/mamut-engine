@@ -1730,7 +1730,9 @@ class ConcretePlace:
     source: caso o combinación. side: "maximum" o "minimum", solo con espectro. position: x/L
     desde el primer nudo. value: parte de la resistencia que se usa, hasta 1 resiste; o la
     tensión o el ancho de fisura en servicio. force: (N, My, Mz) comparado. shear y torsion:
-    (Vy, Vz) y T. longitudinal: tracción que suman a las barras. Lo que no se aplica es None."""
+    (Vy, Vz) y T. longitudinal: tracción que suman a las barras. resisted: cortante según y y
+    según z que la sección resiste, cada uno solo, con shear_resisted. Lo que no se aplica es
+    None."""
 
     source: str
     position: float
@@ -1740,6 +1742,57 @@ class ConcretePlace:
     shear: tuple[float, float] | None = None
     torsion: float | None = None
     longitudinal: float | None = None
+    resisted: tuple[float | None, float | None] | None = None
+
+
+@dataclass(frozen=True)
+class HingeMoment:
+    """Rótula de un extremo de la fila, 0 o 1, en un caso: momento en el sentido negativo y en el
+    positivo, con su signo."""
+
+    source: str
+    member: int
+    end: int
+    axial: float
+    moments: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class RequiredSteel:
+    """Área mínima de un grupo de barras con la que la sección resiste, con los demás grupos como
+    están; None si ninguna basta. provided es la que trabaja ahí."""
+
+    group: int
+    area: float | None
+    provided: float
+
+
+@dataclass(frozen=True)
+class ConcreteStation:
+    """Punto de una barra en un caso: lo que se pide ahí y lo que la sección resiste.
+
+    beside: "before" o "after" donde empiezan o acaban barras. utilization y force: con las tres
+    fuerzas creciendo a la vez. moment_utilization: con el axil constante; None si no resiste el
+    axil. moments: resistidos según y y según z, cada uno (negativo, positivo). shear, torsion y
+    shear_resisted: cortante pedido y resistido. stirrups, struts y plain: partes usadas.
+    bar_stress: menor y mayor tensión de las barras; None si no se pidió o no resiste."""
+
+    source: str
+    position: float
+    side: str | None
+    beside: str | None
+    utilization: float | None
+    force: tuple[float, float, float] | None
+    moment_utilization: float | None
+    moments: tuple[tuple[float | None, float | None], tuple[float | None, float | None]] | None
+    shear: tuple[float, float] | None
+    torsion: float | None
+    shear_resisted: tuple[float | None, float | None] | None
+    stirrups: float | None
+    struts: float | None
+    plain: float | None
+    bar_stress: tuple[float, float] | None
+    required_steel: list[RequiredSteel]
 
 
 @dataclass(frozen=True)
@@ -1856,6 +1909,14 @@ class ConcreteCapacityShear(_View[ResultConcrete_capacity_shear]):
         """Momento de la rótula inicial y de la final, sin signo."""
         start, end = self.data["hinges"]
         return self._value(start, "moment"), self._value(end, "moment")
+
+    @property
+    def hinge_moments(self) -> list[HingeMoment]:
+        """Todas las rótulas de la fila en cada caso, si se pide hinge_moments."""
+        return [HingeMoment(h["from"], h["member"], h["end"], self._value(h["axial"], "force"),
+                            (self._value(h["moments"][0], "moment"),
+                             self._value(h["moments"][1], "moment")))
+                for h in self.data.get("hinge_moments", [])]
 
     @property
     def torsion(self) -> float | None:
@@ -1978,7 +2039,43 @@ class _Checks(_View[_C]):
             None if coupled is None else (coupled[0], coupled[1], coupled[2]),
             None if cut is None else (cut[0], cut[1]),
             self._value(found["torsion"], "moment") if shear is not None else None,
-            self._value(found["longitudinal"], "force") if shear is not None else None)
+            self._value(found["longitudinal"], "force") if shear is not None else None,
+            self._pair(found.get("resisted"), "force") if shear is not None else None)
+
+    def _pair(self, found: Sequence[float | None] | None,
+              quantity: Quantity) -> tuple[float | None, float | None] | None:
+        if found is None:
+            return None
+        a, b = (None if v is None else self._value(v, quantity) for v in found)
+        return a, b
+
+    @property
+    def stations(self) -> list[ConcreteStation]:
+        """Todos los puntos comparados con strength, si el diseño pide stations."""
+        return [self._station(s) for s in cast("dict[str, Any]", self.data).get("stations", [])]
+
+    def _station(self, s: dict[str, Any]) -> ConcreteStation:
+        shear, bars = s.get("shear"), s.get("bar_stress")
+        force = None if "force" not in s else _values(self._scale, s["force"], _COUPLED)
+        cut = None if shear is None else _values(self._scale, shear["shear"], _ACTION)
+        moments = [self._pair(m, "moment") for m in s.get("moments", [])]
+        steel = [RequiredSteel(
+            g["group"], None if g["area"] is None else self._value(g["area"], "area"),
+            self._value(g["provided"], "area")) for g in s.get("required_steel", [])]
+        return ConcreteStation(
+            s["from"], s["position"], s.get("side"), s.get("beside"), s.get("utilization"),
+            None if force is None else (force[0], force[1], force[2]),
+            s["constant_axial"]["utilization"] if "constant_axial" in s else None,
+            (moments[0], moments[1]) if len(moments) == 2 and moments[0] and moments[1] else None,
+            None if cut is None else (cut[0], cut[1]),
+            None if shear is None else self._value(shear["torsion"], "moment"),
+            None if shear is None else self._pair(shear["resisted"], "force"),
+            None if shear is None else shear.get("stirrups"),
+            None if shear is None else shear.get("struts"),
+            None if shear is None else shear.get("plain"),
+            None if bars is None else (self._value(bars["stress"][0], "stress"),
+                                       self._value(bars["stress"][1], "stress")),
+            steel)
 
     @property
     def strength(self) -> ConcretePlace | None:

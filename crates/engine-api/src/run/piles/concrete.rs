@@ -176,6 +176,7 @@ impl Held<'_> {
                     torsion,
                     largest: [shear[0].abs(), shear[1].abs(), torsion.abs()],
                     tendons: vec![],
+                    beside: Default::default(),
                 }
             };
             let planes = head.planes;

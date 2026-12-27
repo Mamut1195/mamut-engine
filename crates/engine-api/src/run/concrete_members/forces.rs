@@ -18,6 +18,17 @@ pub(in crate::run) struct Forces<'a> {
     pub largest: [f64; 3],
     /// Tendons that work here as steel of the section; `bending` is then without them.
     pub tendons: Vec<Crossing<'a>>,
+    pub beside: Beside,
+}
+
+/// Side of a place where the bars of the section change.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::run) enum Beside {
+    /// They do not change here.
+    #[default]
+    Same,
+    Before,
+    After,
 }
 
 /// Tendon where it crosses a section.
@@ -228,6 +239,7 @@ pub(in crate::run) fn forces<'a>(
                     torsion: f[3],
                     largest: [0.0; 3],
                     tendons: vec![],
+                    beside: Beside::Same,
                 });
             }
         }

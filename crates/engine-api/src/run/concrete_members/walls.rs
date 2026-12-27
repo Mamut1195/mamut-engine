@@ -97,6 +97,7 @@ fn inside(found: Vec<Forces<'_>>, height: f64) -> Vec<Forces<'_>> {
             torsion: bottom.torsion + share * (top.torsion - bottom.torsion),
             largest: [0.0; 3],
             tendons: vec![],
+            beside: Beside::Same,
         });
         all.push(bottom);
         all.extend(middle);
@@ -161,6 +162,7 @@ pub(in crate::run) fn cuts<'a>(
                 torsion: sum([-arm[1], arm[0], 0.0, 0.0, 0.0, 1.0]),
                 largest: [0.0; 3],
                 tendons: vec![],
+                beside: Beside::Same,
             });
         }
     }

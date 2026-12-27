@@ -1275,11 +1275,13 @@ class InputStrength_optionsRequired(TypedDict):
 class InputStrength_options(InputStrength_optionsRequired, total=False):
     """Strain limits, positive. factors are [strain of the most tensioned bar, factor] for codes that
     reduce the section; compression_cap is the share of the reduced pure compression that can be
-    used. Without them nothing is reduced."""
+    used. Without them nothing is reduced. constant_axial also compares each demand with its axial
+    force fixed, so that only the moment grows."""
     uniform: float
     steel_limit: float
     factors: list[list[float]]
     compression_cap: float
+    constant_axial: bool
     demands: list[InputSection_demand]
     diagrams: list[InputSection_diagram]
 
@@ -1414,7 +1416,10 @@ class InputMember_design(InputMember_designRequired, total=False):
     stagedConstruction that work as steel of the section, each one where it crosses it and with
     the stress of its stage: then strength and service name combinations of the stages with
     primary false, and the section has nothing with stress, initial, construction, or options of
-    its own."""
+    its own. bars says which groups of the section do not go along the whole member; the places
+    where they change are compared too, on both sides. stations gives every place compared with
+    strength, in stations of the results, and shear_resisted adds to stirrups, struts, and plain
+    the shear that the section resists."""
     members: list[int]
     strips: list[str]
     range: list[float]
@@ -1423,6 +1428,29 @@ class InputMember_design(InputMember_designRequired, total=False):
     shear_tension: bool
     slenderness: InputSlenderness_options
     tendons: list[InputCounted_tendon]
+    bars: list[InputCut_bars]
+    stations: InputStation_options
+    shear_resisted: bool
+
+class InputCut_barsRequired(TypedDict):
+    group: int
+
+class InputCut_bars(InputCut_barsRequired, total=False):
+    """range is the part of the length, x/L, where a group of bars of the section is, all of it
+    without this. anchorage is the length, m, over which the force that the bar can take grows in
+    a straight line from zero at each end: 0, as without it, where the bar is held by a hook or
+    goes on beyond the member. group is its position in bars of the section. The same group can
+    have several parts; where two overlap, the one that works most counts. In service the bars
+    work with the same part of their area."""
+    range: list[float]
+    anchorage: list[float]
+
+class InputStation_options(TypedDict, total=False):
+    """What each place has besides its forces and its strength: required_steel, the least area of
+    each group of bars that resists; bar_stress, the stress and strain of the bars under the
+    forces of strength, with the curves of strength, which cannot be a block."""
+    required_steel: bool
+    bar_stress: bool
 
 class InputConcrete_design(TypedDict, total=False):
     """Experimental. Reinforced concrete sections compared with the forces of the analysis in the
@@ -1558,8 +1586,10 @@ class InputCapacity_shear(InputCapacity_shearRequired, total=False):
     axis about which they bend: y goes with the shear along z. strength names the cases and
     combinations that give the axial force and the loads along the row; their moments at the ends
     do not count. An end that turns freely has no hinge. torsion adds that of the analysis at each
-    place, and needs sections that resist it; without it, torsion is not compared."""
+    place, and needs sections that resist it; without it, torsion is not compared. hinge_moments
+    gives the moment of every hinge in both senses and in every case."""
     torsion: bool
+    hinge_moments: bool
 
 class InputJoint_directionRequired(TypedDict):
     toward: list[float]
@@ -8408,6 +8438,16 @@ class ResultStrength_demand(ResultStrength_demandRequired, total=False):
     """utilization is demand over strength with the three forces growing together: up to 1 it
     resists. A demand of zero has no resisted."""
     resisted: ResultStrength_point
+    constant_axial: ResultConstant_axial
+
+class ResultConstant_axialRequired(TypedDict):
+    utilization: float | None
+
+class ResultConstant_axial(ResultConstant_axialRequired, total=False):
+    """The same demand when its axial force stays and only the moment grows: moment over the one that
+    the section resists in that direction, resisted. utilization is null when the section does not
+    resist the axial force; without moment there is no resisted."""
+    resisted: ResultStrength_point
 
 class ResultStrength_diagram(TypedDict):
     angle: float
@@ -8533,8 +8573,10 @@ ResultMember_shearRequired = TypedDict("ResultMember_shearRequired", {
 
 class ResultMember_shear(ResultMember_shearRequired, total=False):
     """Station with the largest share of the stirrups or of the struts, up to 1; longitudinal is the
-    tension that shear and torsion add to the bars, N."""
+    tension that shear and torsion add to the bars, N. resisted, with shear_resisted, is the shear
+    along y and z that the section resists, each one alone, N; null where nothing does."""
     side: Literal['maximum', 'minimum']
+    resisted: list[float | None]
 
 ResultMember_wallRequired = TypedDict("ResultMember_wallRequired", {
     "from": "str",
@@ -8584,7 +8626,8 @@ class ResultConcrete_memberRequired(TypedDict):
 
 class ResultConcrete_member(ResultConcrete_memberRequired, total=False):
     """A section of concrete_design compared with every station of a member, and where each value is
-    largest. tendon_stress is that of its tendons in service."""
+    largest. tendon_stress is that of its tendons in service. stations, if asked for, has every
+    place compared with strength."""
     range: list[float]
     strength: ResultMember_strength
     stirrups: ResultMember_shear
@@ -8597,6 +8640,55 @@ class ResultConcrete_member(ResultConcrete_memberRequired, total=False):
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
+    stations: list[ResultConcrete_station]
+
+ResultConcrete_stationRequired = TypedDict("ResultConcrete_stationRequired", {
+    "from": "str",
+    "position": "float",
+})
+
+class ResultConcrete_station(ResultConcrete_stationRequired, total=False):
+    """Place of a member in a case or combination: force, N, My, and Mz, SI, with its utilization,
+    and the same with a constant axial force. moments are those that the section resists there
+    about y and about z, each one negative and positive, with the axial force of the place; null
+    when it does not resist one. beside is the side of a place where some bars start or end.
+    bar_stress is null when the section does not resist the forces."""
+    side: Literal['maximum', 'minimum']
+    beside: Literal['before', 'after']
+    utilization: float
+    force: list[float]
+    constant_axial: ResultConstant_axial
+    moments: list[list[float | None]]
+    shear: ResultStation_shear
+    bar_stress: ResultStation_bars | None
+    required_steel: list[ResultRequired_steel]
+
+class ResultStation_shearRequired(TypedDict):
+    shear: list[float]
+    torsion: float
+    longitudinal: float
+    resisted: list[float | None]
+
+class ResultStation_shear(ResultStation_shearRequired, total=False):
+    """Shear of a place, with the fields of member_shear and all its shares at once."""
+    stirrups: float
+    struts: float
+    plain: float
+
+class ResultStation_bars(TypedDict):
+    """Least and largest strain and stress, Pa, of the bars of a place under the forces of strength,
+    with 0 when none is on that side; tension is positive. A bar near its cut end has the stress
+    that it would have if it worked whole: its force is that of the area that works."""
+    strain: list[float]
+    stress: list[float]
+
+class ResultRequired_steel(TypedDict):
+    """Least area of a group of bars, m², with which the section resists the forces of the place, the
+    other groups as they are there; 0 when it is not needed and null when no area up to that of
+    the section is enough. provided is the area that works there."""
+    group: int
+    area: float | None
+    provided: float
 
 class ResultMean_strains(TypedDict):
     """Mean strains between cracks, on the axes of strains, and share of the cracked state."""
@@ -8657,6 +8749,15 @@ class ResultConcrete_capacity_shear(ResultConcrete_capacity_shearRequired, total
     and shares of the stirrups, struts, and strength without stirrups. torsion, N·m, is that of
     the analysis, if the row counts it. utilization is the largest."""
     torsion: float
+    hinge_moments: list[ResultHinge_moment]
+
+ResultHinge_moment = TypedDict("ResultHinge_moment", {
+    "from": "str",
+    "member": "int",
+    "end": "int",
+    "axial": "float",
+    "moments": "list[float]",
+})
 
 ResultJoint_strength = TypedDict("ResultJoint_strength", {
     "from": "str",
@@ -8768,6 +8869,7 @@ class ResultConcrete_strip(ResultConcrete_stripRequired, total=False):
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
+    stations: list[ResultConcrete_station]
 
 class ResultTruss_bar_forceRequired(TypedDict):
     id: str

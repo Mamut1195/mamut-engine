@@ -39,10 +39,11 @@ fn push(s: &mut Structure, force: [f64; 2]) -> Value {
 
 #[test]
 fn too_many_modes_say_how_many_there_are() {
-    let mut document = push(&mut column(), [0.0, -1.0]);
     // The free top has three movements.
-    document["analyses"][0]["options"]["mode_count"] = json!(9);
-    let data = &failure(&document)["data"];
+    let options = json!({"mode_count": 9, "mass_kind": "consistent",
+        "directions": [[1.0, 0.0, 0.0]]});
+    let modal = json!({"method": "modal", "options": options});
+    let data = &failure(&column().document(modal))["data"];
     let expected = json!({"limit": "mode_count", "requested_modes": 9, "available_modes": 3});
     assert_eq!(*data, expected);
 }
@@ -80,12 +81,14 @@ fn a_spectrum_gives_its_periods_and_the_one_that_it_lacks() {
     s.member(1, [1, 2], "column", "steel");
     s.support(1, &[Dof::Ux, Dof::Uy, Dof::Rz]);
     s.support(2, &[Dof::Uy, Dof::Rz]);
-    s.mass(2, 5000.0);
-    let table = json!({"damping": 0.05, "periods": [1.0, 2.0], "accelerations": [3.0, 1.0],
+    s.mass(2, [5000.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    let table = json!({"pairs": [[1.0, 3.0], [2.0, 1.0]], "damping": 0.05,
+        "units": "periodSecondsAccelerationMetersPerSecondSquared",
         "interpolation": "linear", "extrapolation": "error"});
-    let options = json!({"mode_count": 1, "modal_combination": "cqc",
-        "directional_combination": "srss",
-        "directions": [{"direction": [1.0, 0.0, 0.0], "spectrum": table}]});
+    let options = json!({"mode_count": 1, "mass_kind": "lumped", "modal_combination": "cqc",
+        "directional_combination": "srss", "directional_factors": [1.0],
+        "directions": [{"direction": [1.0, 0.0, 0.0], "spectra": [table]}]});
     let found = failure(&s.document(json!({"method": "responseSpectrum", "options": options})));
     let data = &found["data"];
     assert_eq!(data["limit"], "spectrum_period", "{found}");
@@ -119,7 +122,7 @@ fn concrete(change: impl FnOnce(&mut Value)) -> Value {
         "members": [{"members": [1], "section": "beam", "strength": ["dead"],
             "service": ["dead"]}]});
     change(&mut design);
-    s.concrete_design(design);
+    s.concrete_design(design).allow_experimental();
     failure(&s.document(json!({"method": "linearStatic"})))["data"].take()
 }
 

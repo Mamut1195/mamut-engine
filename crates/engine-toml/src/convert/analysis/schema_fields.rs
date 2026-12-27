@@ -184,6 +184,7 @@ const STRENGTH_OPTIONS: &[Field] = &[
     may("steel_limit", Number),
     may("factors", Pairs),
     may("compression_cap", Number),
+    may("constant_axial", Flag),
     may("demands", Tables(SECTION_DEMAND)),
     may("diagrams", Tables(SECTION_DIAGRAM)),
 ];
@@ -390,6 +391,17 @@ const COUNTED_TENDON: &[Field] = &[
     may("strength_stress", Number),
 ];
 
+const CUT_BARS: &[Field] = &[
+    need("group", Integer),
+    may("range", Numbers),
+    may("anchorage", Numbers),
+];
+
+const STATION_OPTIONS: &[Field] = &[
+    may("required_steel", Flag),
+    may("bar_stress", Flag),
+];
+
 const MEMBER_DESIGN: &[Field] = &[
     may("members", Integers),
     may("strips", Texts),
@@ -400,6 +412,9 @@ const MEMBER_DESIGN: &[Field] = &[
     may("shear_tension", Flag),
     may("slenderness", Table(SLENDERNESS_OPTIONS)),
     may("tendons", Tables(COUNTED_TENDON)),
+    may("bars", Tables(CUT_BARS)),
+    may("stations", Table(STATION_OPTIONS)),
+    may("shear_resisted", Flag),
 ];
 
 const WALL_DESIGN: &[Field] = &[
@@ -519,6 +534,7 @@ const CAPACITY_SHEAR: &[Field] = &[
     need("axis", Text),
     need("strength", Texts),
     may("torsion", Flag),
+    may("hinge_moments", Flag),
 ];
 
 const JOINT_DIRECTION: &[Field] = &[

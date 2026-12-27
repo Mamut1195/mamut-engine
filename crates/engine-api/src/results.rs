@@ -802,6 +802,9 @@ pub struct ConcreteMember {
     /// Bars and stirrups taken, when the section has options.
     #[serde(default)]
     pub chosen: Option<ChosenOptions>,
+    /// Every place compared with `strength`, if the check asks for `stations`.
+    #[serde(default)]
+    pub stations: Vec<ConcreteStation>,
 }
 
 /// A reinforced concrete section compared with every station of a strip, as in
@@ -851,6 +854,9 @@ pub struct ConcreteStrip {
     /// Bars and stirrups taken, when the section has options.
     #[serde(default)]
     pub chosen: Option<ChosenOptions>,
+    /// Every place compared with `strength`, if the check asks for `stations`.
+    #[serde(default)]
+    pub stations: Vec<ConcreteStation>,
 }
 
 /// A reinforced concrete section compared with the forces of a strap and its two footings. In
@@ -3955,6 +3961,114 @@ pub struct ConcreteShear {
     pub torsion: f64,
     /// Tension that shear and torsion add to the longitudinal bars.
     pub longitudinal: f64,
+    /// Shear along y and z that the section resists, each one alone, if the check asks for
+    /// `shear_resisted`; `None` where nothing in it does.
+    #[serde(default)]
+    pub resisted: [Option<f64>; 2],
+}
+
+/// Place of a member in one case: what the section has to resist there and what it does.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteStation {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum`, only in a combination with a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L from the first node.
+    pub position: f64,
+    /// `before` or `after`, where some bars start or end.
+    #[serde(default)]
+    pub beside: Option<String>,
+    /// Demand over strength when the three forces grow together.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+    /// `[N, My, Mz]` compared.
+    #[serde(default)]
+    pub force: Option<[f64; 3]>,
+    /// The same when only the moment grows.
+    #[serde(default)]
+    pub constant_axial: Option<ConstantAxial>,
+    /// Moments resisted about y and about z with the axial force of the place, each one
+    /// negative and positive; `None` where it does not resist one.
+    #[serde(default)]
+    pub moments: [[Option<f64>; 2]; 2],
+    /// Shear and torsion.
+    #[serde(default)]
+    pub shear: Option<StationShear>,
+    /// Bars under the forces of strength, if asked for and the section resists.
+    #[serde(default)]
+    pub bar_stress: Option<StationBars>,
+    /// Least area of each group of bars, if asked for.
+    #[serde(default)]
+    pub required_steel: Vec<RequiredSteel>,
+}
+
+/// Use of a section with its axial force fixed.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConstantAxial {
+    /// Moment over the resisted one; `None` when it does not resist the axial force.
+    pub utilization: Option<f64>,
+    /// What it resists then; none without moment.
+    #[serde(default)]
+    pub resisted: Option<ResistedForces>,
+}
+
+/// Shear of a [`ConcreteStation`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StationShear {
+    /// `[Vy, Vz]`.
+    pub shear: [f64; 2],
+    /// Torsion.
+    pub torsion: f64,
+    /// Tension that shear and torsion add to the longitudinal bars.
+    pub longitudinal: f64,
+    /// Shear resisted along y and z, each one alone; `None` where nothing does.
+    pub resisted: [Option<f64>; 2],
+    /// Share of the stirrups.
+    #[serde(default)]
+    pub stirrups: Option<f64>,
+    /// Share of the struts.
+    #[serde(default)]
+    pub struts: Option<f64>,
+    /// Share of the strength without stirrups.
+    #[serde(default)]
+    pub plain: Option<f64>,
+}
+
+/// Least and largest strain and stress of the bars of a [`ConcreteStation`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StationBars {
+    /// Positive in tension.
+    pub strain: [f64; 2],
+    /// Positive in tension.
+    pub stress: [f64; 2],
+}
+
+/// Least area of a group of bars with which a section resists.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RequiredSteel {
+    /// Position of the group in the section.
+    pub group: usize,
+    /// With the other groups as they are there; `None` if no area is enough.
+    pub area: Option<f64>,
+    /// The area that works there.
+    pub provided: f64,
+}
+
+/// Moments of a hinge at an end of a row of members.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct HingeMoment {
+    /// Case or combination.
+    pub from: String,
+    /// Member of the row.
+    pub member: u32,
+    /// 0 at the start of the row and 1 at its end.
+    pub end: usize,
+    /// Axial force.
+    pub axial: f64,
+    /// In the negative sense and in the positive one, with their sign.
+    pub moments: [f64; 2],
 }
 
 /// Place of a row of members that uses most of its shear strength with a hinge at each end.
@@ -3989,6 +4103,9 @@ pub struct ConcreteCapacityShear {
     pub plain: f64,
     /// The largest share: up to 1 it resists.
     pub utilization: f64,
+    /// Every hinge of the row in every case, if it asks for `hinge_moments`.
+    #[serde(default)]
+    pub hinge_moments: Vec<HingeMoment>,
 }
 
 /// Joint of columns and beams in one direction and back.
@@ -5453,6 +5570,9 @@ impl Scale {
                 *value = self.force.from_si(*value);
             }
             shear.torsion = self.moment.from_si(shear.torsion);
+            for value in shear.resisted.iter_mut().flatten() {
+                *value = self.force.from_si(*value);
+            }
         }
         if let Some(left) = left {
             left.shear = left.shear.map(|v| self.force.from_si(v));
@@ -5489,6 +5609,40 @@ impl Scale {
         }
     }
 
+    fn along(&self, stations: &mut [ConcreteStation]) {
+        for place in stations {
+            self.concurrent(place.force.iter_mut());
+            if let Some(resisted) = place
+                .constant_axial
+                .as_mut()
+                .and_then(|c| c.resisted.as_mut())
+            {
+                self.concurrent([&mut resisted.force].into_iter());
+                if let Some(wall) = &mut resisted.wall {
+                    self.wall(wall);
+                }
+            }
+            for moment in place.moments.iter_mut().flatten().flatten() {
+                *moment = self.moment.from_si(*moment);
+            }
+            if let Some(shear) = &mut place.shear {
+                let forces = shear.shear.iter_mut().chain([&mut shear.longitudinal]);
+                for force in forces.chain(shear.resisted.iter_mut().flatten()) {
+                    *force = self.force.from_si(*force);
+                }
+                shear.torsion = self.moment.from_si(shear.torsion);
+            }
+            if let Some(bars) = &mut place.bar_stress {
+                bars.stress = bars.stress.map(|s| self.stress.from_si(s));
+            }
+            for steel in &mut place.required_steel {
+                for area in steel.area.iter_mut().chain([&mut steel.provided]) {
+                    *area = self.area.from_si(*area);
+                }
+            }
+        }
+    }
+
     fn concrete_member(&self, m: &mut ConcreteMember) {
         self.bending(&mut m.strength);
         self.sheared(
@@ -5501,6 +5655,7 @@ impl Scale {
         self.stressed(&mut m.tendon_stress);
         self.cracked(&mut m.crack_width);
         self.chosen(&mut m.chosen);
+        self.along(&mut m.stations);
     }
 
     fn concrete_strip(&self, s: &mut ConcreteStrip) {
@@ -5515,6 +5670,7 @@ impl Scale {
         self.stressed(&mut s.tendon_stress);
         self.cracked(&mut s.crack_width);
         self.chosen(&mut s.chosen);
+        self.along(&mut s.stations);
     }
 
     fn concrete_strap(&self, s: &mut ConcreteStrap) {
@@ -5904,6 +6060,10 @@ impl Results {
             }
             for force in [&mut row.loads, &mut row.shear] {
                 *force = scale.force.from_si(*force);
+            }
+            for hinge in &mut row.hinge_moments {
+                hinge.axial = scale.force.from_si(hinge.axial);
+                hinge.moments = hinge.moments.map(|m| scale.moment.from_si(m));
             }
         }
         for joint in &mut self.concrete_joints {

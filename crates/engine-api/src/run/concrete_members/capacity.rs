@@ -75,6 +75,7 @@ fn sheared(
     let row = line(e, &sway.members)?;
     let (moment, shear) = (sway.axis.moment(), sway.axis.shear());
     let mut worst = Worst::default();
+    let mut every = Vec::new();
     for name in &sway.strength {
         let mut places = Vec::with_capacity(row.places.len());
         for place in &row.places {
@@ -89,6 +90,26 @@ fn sheared(
             return Err(lost(row.places.first().map_or(0, |p| p.id)).into());
         };
         // Without the moments at the ends, what is left is a simply supported member.
+        if sway.hinge_moments {
+            for (end, (place, f)) in [first, last].into_iter().enumerate() {
+                if free(e, place.index, end) {
+                    continue;
+                }
+                let hinge = section_at(options, place.id, end as f64, hinges);
+                let hinge = hinge.and_then(|i| built[i].hinge.as_ref());
+                let hinge = hinge.ok_or_else(|| lost(place.id))?;
+                let mut held = [0.0; 2];
+                for (moment_of, sense) in held.iter_mut().zip([-1.0, 1.0]) {
+                    let mut direction = [0.0; 2];
+                    direction[moment] = sense;
+                    let yielded = hinge.at(f.bending[0][0], direction)?;
+                    let yielded = yielded.ok_or_else(|| crushed(place.id, name))?;
+                    *moment_of = sense * yielded.moment;
+                }
+                every.push(json!({"from": name, "member": place.id, "end": end,
+                    "axial": f.bending[0][0], "moments": held}));
+            }
+        }
         let tilt = (last.1.moment(moment)[0] - first.1.moment(moment)[0]) / row.length;
         for sense in SENSES {
             let mut held = [0.0; 2];
@@ -146,7 +167,12 @@ fn sheared(
             }
         }
     }
-    Ok(worst.0.map(|(_, record)| record))
+    Ok(worst.0.map(|(_, mut record)| {
+        if sway.hinge_moments {
+            record["hinge_moments"] = json!(every);
+        }
+        record
+    }))
 }
 
 /// Member around a joint, with its section there.

@@ -188,6 +188,31 @@ fn a_row_with_hinges_adds_the_loads_along_it() {
 }
 
 #[test]
+fn hinges_give_their_moments_in_both_senses_and_every_case() {
+    let results = solve(|d| {
+        d["capacity_shears"] = json!([{"id": "right", "members": [4, 5], "axis": "y",
+            "strength": ["low", "high"], "hinge_moments": true}]);
+    });
+    let hinges = &results.concrete_capacity_shears[0].hinge_moments;
+    let [near, far] = [NEAR, FAR].map(|[top, bottom]| beam_bars(top, bottom));
+    let expected = [
+        ("low", 4, 0, near),
+        ("low", 5, 1, far),
+        ("high", 4, 0, near),
+        ("high", 5, 1, far),
+    ];
+    assert_eq!(hinges.len(), expected.len());
+    for (given, (from, member, end, bars)) in hinges.iter().zip(expected) {
+        assert_eq!(
+            (given.from.as_str(), given.member, given.end),
+            (from, member, end)
+        );
+        close(given.moments[0], -hinge(bars, -1.0).moment);
+        close(given.moments[1], hinge(bars, 1.0).moment);
+    }
+}
+
+#[test]
 fn a_joint_compares_columns_with_beams() {
     let results = solve(|d| {
         d["joints"] = json!([{"node": 2, "strength": ["low", "high"], "directions": [

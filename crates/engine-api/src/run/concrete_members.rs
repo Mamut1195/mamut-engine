@@ -6,17 +6,21 @@
 //! at each story, and from there on compares them as those of a member. [`trusses`] takes the loads
 //! of a strip to a truss of struts and ties, and [`slabs`] the moments of shells to their bars.
 mod capacity;
+mod cuts;
 mod deflections;
 mod footings;
 pub(super) mod forces;
 pub(super) mod slabs;
 mod slenderness;
+pub(super) mod stations;
 mod straps;
 mod tendons;
 mod trusses;
 pub(super) mod walls;
 
-use self::forces::{forces, Bar, Forces};
+use self::cuts::{Cuts, Sections};
+use self::forces::{forces, Bar, Beside, Forces};
+use self::stations::Along;
 use super::concrete_choice::{choose, cracks_fit, every, widest_crack, within_limit, Chosen};
 use super::concrete_sections::{point, section};
 use super::*;
@@ -25,6 +29,7 @@ use crate::concrete_members::{Asked, Check};
 use crate::concrete_sections::{within, Built, Options};
 use crate::input::Object;
 use engine_core::math;
+use std::rc::Rc;
 
 /// Forces that a section has to resist, and those of service.
 pub(super) struct Demands<'a> {
@@ -88,6 +93,7 @@ pub(super) fn execute(
             }
         }
         let chosen = reinforce(options, &asked, &all, cancel)?;
+        let sections = Sections::new(options, asked.section);
         for bar in bars {
             cancel.check()?;
             if check.strength.is_empty() && check.service.is_empty() {
@@ -104,9 +110,31 @@ pub(super) fn execute(
                 record["range"] = json!(range);
             }
             let place = bar.to_string();
-            let with = |f: &Forces<'_>| tendons::section(options, asked.section, f);
+            let cuts = Cuts::new(&check.bars, length(e, bar)?);
+            let with = |f: &Forces<'_>| sections.at(&cuts, f);
             compare_with(&place, &mut record, &asked, &chosen, &demands, with)
                 .map_err(|f| bar.blame(f))?;
+            if let Some(shear) = chosen.parts.shear.as_ref().filter(|_| check.shear_resisted) {
+                // The bars and the tendons of a place do not change its webs.
+                let resisted = json!([shear.strength(0)?, shear.strength(1)?]);
+                for key in ["stirrups", "struts", "plain"] {
+                    if let Some(worst) = record.get_mut(key) {
+                        worst["resisted"] = resisted.clone();
+                    }
+                }
+            }
+            if let Some(Object(wanted)) = &check.stations {
+                let along = Along {
+                    options,
+                    asked,
+                    wanted,
+                    sections: &sections,
+                    cuts: &cuts,
+                    chosen: &chosen,
+                };
+                let records = along.records(&place, &demands, cancel);
+                record["stations"] = json!(records.map_err(|f| bar.blame(f))?);
+            }
             unchecked.extend(left_out(place, &asked, &record, &demands));
             list.push(record);
         }
@@ -276,7 +304,8 @@ fn demands<'a>(
     let read = |names: &'a [String], slender: bool| -> Result<Vec<Forces<'a>>, Failure> {
         let mut all = Vec::new();
         for name in names {
-            let mut found = forces(document, name, bar)?;
+            let found = forces(document, name, bar)?;
+            let mut found = Cuts::new(&check.bars, length(e, bar)?).places(found);
             staged.count(e, options, check, bar, document, &mut found)?;
             if let (Some(Object(input)), true) = (&check.slenderness, slender) {
                 slenderness::bend(input, length(e, bar)?, &mut found).map_err(|e| {
@@ -336,23 +365,16 @@ fn compare_with(
     asked: &Asked<'_>,
     chosen: &Chosen,
     demands: &Demands<'_>,
-    own: impl Fn(&Forces<'_>) -> Result<Option<Built>, EngineError>,
+    own: impl Fn(&Forces<'_>) -> Result<Option<Rc<Built>>, EngineError>,
 ) -> Result<(), Failure> {
-    let mut worst: Option<Built> = None;
-    let at = |f: &Forces<'_>| {
-        let (from, position) = (f.from.to_owned(), f.position);
-        let place = within(format!("In {part}, {from}, x/L {position}"));
-        move |error: EngineError| {
-            let error = error.with("section_id", asked.section.id.as_str());
-            place(error.with("case", from.as_str()).with("position", position))
-        }
-    };
+    let mut worst: Option<Rc<Built>> = None;
+    let at = |f: &Forces<'_>| blamed(part, asked, f);
     let (mut bending, mut stirrups, mut struts, mut plain) =
         <(Worst, Worst, Worst, Worst)>::default();
     let mut unresisted = [0.0; 3];
     for f in &demands.strength {
         let own = own(f).map_err(at(f))?;
-        let parts = own.as_ref().unwrap_or(&chosen.parts);
+        let parts = own.as_deref().unwrap_or(&chosen.parts);
         let before = bending.0.as_ref().map(|(most, _)| *most);
         let all = [f.shear[0].abs(), f.shear[1].abs(), f.torsion.abs()];
         let mut left = all;
@@ -395,7 +417,7 @@ fn compare_with(
             worst = own;
         }
     }
-    let parts = worst.as_ref().unwrap_or(&chosen.parts);
+    let parts = worst.as_deref().unwrap_or(&chosen.parts);
     if let (Some((_, record)), Some(strength)) = (&mut bending.0, &parts.strength) {
         let force = &record["force"];
         let force = [0, 1, 2].map(|i| force[i].as_f64().unwrap_or(0.0));
@@ -416,7 +438,7 @@ fn compare_with(
     if let Some(Object(limits)) = &asked.section.service {
         for f in &demands.service {
             let own = own(f).map_err(at(f))?;
-            let Some(section) = &own.as_ref().unwrap_or(&chosen.parts).service else {
+            let Some(section) = &own.as_deref().unwrap_or(&chosen.parts).service else {
                 continue;
             };
             for force in &f.bending {
@@ -466,6 +488,16 @@ fn compare_with(
         result["chosen"] = options.clone();
     }
     Ok(())
+}
+
+/// The same error, saying in which place of what it happened.
+fn blamed(part: &str, asked: &Asked<'_>, f: &Forces<'_>) -> impl Fn(EngineError) -> EngineError {
+    let (section, from, position) = (asked.section.id.clone(), f.from.to_owned(), f.position);
+    let place = within(format!("In {part}, {from}, x/L {position}"));
+    move |error| {
+        let error = error.with("section_id", section.as_str());
+        place(error.with("case", from.as_str()).with("position", position))
+    }
 }
 
 /// What nothing in the section resists, unless it is rounding beside the other forces.

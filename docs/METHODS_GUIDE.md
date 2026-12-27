@@ -1022,6 +1022,41 @@ the length, x/L, for beams whose bars or stirrups change; without it every stati
   such a beam is the `width` of the outline. If the member is stiffer about one axis and the
   outline about the other, the engine rejects them.
 
+**Every place of a member.** `stations` gives what each place asks for and what it resists, for the
+diagrams of a beam and to decide where its bars end. `bars` says which groups of the section do not
+go along the whole member:
+
+```toml
+[[concrete_design.members]]
+  members = [3]
+  section = "beam"
+  strength = ["dead", "lateral"]
+  shear_resisted = true
+  [concrete_design.members.stations]
+    required_steel = true
+  [[concrete_design.members.bars]]
+    group = 1
+    range = [0.2, 0.8]
+    anchorage = [0.7, 0.7]
+```
+
+- `group` is the position in `bars` of the section, from 0, and `range` the stretch, x/L, where it is.
+  `anchorage` is the length, m, over which its force grows from zero at each end; you calculate it with
+  your code. With 0, the bar is held there by a hook or goes on beyond the member. `strength`, `service`,
+  and the hinges of `capacity_shears` count the bars that work in each place.
+- `concrete_members[].stations` has, in each case and place, the `force` with its `utilization`, the
+  `moments` that the section resists about y and z in both senses with that axial force, and the shear
+  with the one that is `resisted`. Where bars start or end there are two, `beside` that place.
+- `constant_axial` compares the moment with the axial force fixed. `utilization` makes the three forces
+  grow together; both pass 1 at the same time, but their values differ. `constant_axial = true` in the
+  `strength` of a section of `concreteSections` gives it for each demand.
+- `required_steel` gives the least area of each group with which the section resists, the others as
+  they are: `null` if none is enough. `bar_stress` gives the stress of the bars under the factored forces,
+  with the curves of `strength`, which cannot be a `block`.
+- `shear_resisted`, without `stations`, adds `resisted` to `stirrups`, `struts`, and `plain`.
+- With a spectrum, a place where bars change takes the forces of the stations on both sides, which is
+  on the safe side. `bars` does not go with options or `construction`.
+
 **Slender columns.** `slenderness` in an entry of `members` adds to the moments of `strength` those
 that compression causes when the member bends between its ends. It needs the bending `stiffness` of
 the cracked member about local y and z. `length_factors` and an initial `bow` are optional. It
