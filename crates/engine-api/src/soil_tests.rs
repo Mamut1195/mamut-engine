@@ -368,7 +368,7 @@ impl Sample {
                 found.add("liquidity_index", index, "ratio", more);
             }
         }
-        let mut result = json!({"test": self.id, "kind": "sample"});
+        let mut result = json!({"id": self.id, "kind": "sample"});
         if self.sieves.is_empty() {
             if self.organic {
                 return Err(missing(
@@ -533,7 +533,7 @@ impl BlowCount {
             "wair_clay" => by::wair_blows(n60, stress()?, by::Ground::Clay),
             _ => by::wair_blows(n60, stress()?, by::Ground::Sand),
         })?;
-        Ok(json!({"test": self.id, "kind": "blow_count", "values": found.0}))
+        Ok(json!({"id": self.id, "kind": "blow_count", "values": found.0}))
     }
 }
 
@@ -607,7 +607,7 @@ impl Cone {
             Behaviour::Clay => "clay",
             Behaviour::Organic => "organic",
         };
-        Ok(json!({"test": self.id, "kind": "cone", "behaviour": behaviour, "values": found.0}))
+        Ok(json!({"id": self.id, "kind": "cone", "behaviour": behaviour, "values": found.0}))
     }
 
     fn estimate(&self, name: &str, n: &Normalized, stress: f64, water: f64) -> EResult<Estimate> {
@@ -651,7 +651,7 @@ impl ShearWave {
         found.estimate(&self.correlations, &["dickenson"], |_| {
             by::dickenson(self.velocity)
         })?;
-        Ok(json!({"test": self.id, "kind": "shear_wave", "values": found.0}))
+        Ok(json!({"id": self.id, "kind": "shear_wave", "values": found.0}))
     }
 }
 
@@ -674,7 +674,7 @@ impl OedometerTest {
             branch("swelling_index", "swelling_fit", swelling);
         }
         found.add("preconsolidation", c.preconsolidation, "stress", "fitted");
-        Ok(json!({"test": self.id, "kind": "oedometer", "values": found.0}))
+        Ok(json!({"id": self.id, "kind": "oedometer", "values": found.0}))
     }
 }
 
@@ -699,7 +699,7 @@ impl ShearStrength {
         found.add("cohesion", strength.cohesion, "stress", origin);
         found.add("friction_angle", strength.friction_angle, "angle", "fitted");
         found.add("strength_fit", strength.fit, "ratio", "calculated");
-        Ok(json!({"test": self.id, "kind": "shear_strength", "values": found.0}))
+        Ok(json!({"id": self.id, "kind": "shear_strength", "values": found.0}))
     }
 }
 

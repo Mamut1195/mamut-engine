@@ -95,7 +95,7 @@
         "theta": 1,
         "max_step_s": 172800,
         "drains": {
-          "pattern": "triangle",
+          "layout": "triangle",
           "spacing_m": 1.4,
           "band_m": [
             0.1,

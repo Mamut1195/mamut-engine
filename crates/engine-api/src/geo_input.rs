@@ -107,7 +107,7 @@ struct ConsolidationLayer {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Pattern {
+enum Layout {
     Triangle,
     Square,
 }
@@ -121,7 +121,7 @@ struct Smear {
 #[serde(deny_unknown_fields)]
 struct Drains {
     #[serde(default, deserialize_with = "optional")]
-    pattern: Option<Pattern>,
+    layout: Option<Layout>,
     #[serde(default, deserialize_with = "optional")]
     spacing_m: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
@@ -138,17 +138,17 @@ struct Drains {
 }
 impl Drains {
     fn domain(&self) -> GeoResult<c::VerticalDrains> {
-        let influence_m = match (&self.pattern, self.spacing_m, self.influence_m) {
-            (Some(pattern), Some(spacing), None) => match pattern {
-                Pattern::Triangle => c::Pattern::Triangle,
-                Pattern::Square => c::Pattern::Square,
+        let influence_m = match (&self.layout, self.spacing_m, self.influence_m) {
+            (Some(layout), Some(spacing), None) => match layout {
+                Layout::Triangle => c::Pattern::Triangle,
+                Layout::Square => c::Pattern::Square,
             }
             .influence(spacing),
             (None, None, Some(influence)) => influence,
             _ => {
                 return Err(error(
                     "ENG-E-0010",
-                    "`drains` needs `pattern` with `spacing_m`, or `influence_m` alone.",
+                    "`drains` needs `layout` with `spacing_m`, or `influence_m` alone.",
                 ))
             }
         };

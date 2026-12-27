@@ -3600,7 +3600,7 @@ pub struct CoupledStructure {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SoilTest {
     /// Its id.
-    pub test: String,
+    pub id: String,
     /// `sample`, `blow_count`, `cone`, `shear_wave`, `oedometer`, or `shear_strength`.
     pub kind: String,
     /// What the cone says that the soil behaves as.

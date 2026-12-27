@@ -66,7 +66,7 @@ class Drains:
 
     depth: float
     spacing: float | None = None
-    pattern: Literal["triangle", "square"] = "triangle"
+    layout: Literal["triangle", "square"] = "triangle"
     influence: float | None = None
     diameter: float | None = None
     band: tuple[float, float] | None = None
@@ -190,7 +190,7 @@ def consolidation(layers: Sequence[ClayLayer], load: float, times: Sequence[floa
 def _drains(drains: Drains) -> InputConsolidation_drains:
     out: InputConsolidation_drains = {"depth_m": float(drains.depth)}
     if drains.spacing is not None:
-        out["pattern"], out["spacing_m"] = drains.pattern, float(drains.spacing)
+        out["layout"], out["spacing_m"] = drains.layout, float(drains.spacing)
     if drains.influence is not None:
         out["influence_m"] = float(drains.influence)
     if drains.diameter is not None:

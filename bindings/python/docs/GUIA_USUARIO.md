@@ -403,7 +403,7 @@ from mamut_engine import ground_improvement
 found = ground_improvement.run(
     units="kN-m",
     stone_columns=[{
-        "id": "GC", "diameter": 0.8, "pattern": "triangle", "spacing": 1.7, "load": 100,
+        "id": "GC", "diameter": 0.8, "layout": "triangle", "spacing": 1.7, "load": 100,
         "friction_angle": math.radians(40), "modulus": 100e3, "unit_weight": 10,
         "layers": [{"thickness": 5, "modulus": 2000, "unit_weight": 6.5}]}])
 columns = found.stone_columns[0]

@@ -3065,7 +3065,7 @@ method = "groundImprovement"
 [[analysis.stone_columns]]
 id = "GC 0.8 at 1.7"
 diameter = 0.8
-pattern = "triangle"
+layout = "triangle"
 spacing = 1.7
 friction_angle = 0.698
 modulus = 100e6
@@ -3082,7 +3082,7 @@ undrained_strength = 16e3
 [[analysis.rigid_inclusions]]
 id = "RI 0.4 at 2"
 diameter = 0.4
-pattern = "square"
+layout = "square"
 spacing = 2.0
 length = 8.0
 young_modulus = 1e10
@@ -4347,7 +4347,7 @@ theta = 1
 max_step_s = 172800
 output_times_s = [23328000, 630720000]
 water_unit_weight_kn_m3 = { value = 9.81, provenance = "measured" }
-drains = { pattern = "triangle", spacing_m = 1.4, band_m = [0.1, 0.004], depth_m = 12, smear = { diameter_m = 0.16, permeability_ratio = 2.5 }, discharge_m3_s = 5e-6 }
+drains = { layout = "triangle", spacing_m = 1.4, band_m = [0.1, 0.004], depth_m = 12, smear = { diameter_m = 0.16, permeability_ratio = 2.5 }, discharge_m3_s = 5e-6 }
 secondary = { origin_s = 5184000, primary_degree = 0.95 }
 
 [[analysis.goals]]
@@ -4373,7 +4373,7 @@ elements = 24
 ```
 
 - **`drains`** take water at every depth, by Barron with equal strains and Hansbo. The spacing goes as
-  `pattern` and `spacing_m`, or as `influence_m`; the size, as `diameter_m` or `band_m`. `smear` is the soil
+  `layout` and `spacing_m`, or as `influence_m`; the size, as `diameter_m` or `band_m`. `smear` is the soil
   disturbed around each one, and `discharge_m3_s` what one carries under a unit gradient: without them there is
   no smear and no resistance. Every layer needs `kh_m_s`, and the drains must end at a node. The vertical flow
   goes on at the same time, so do not combine the two degrees by hand.

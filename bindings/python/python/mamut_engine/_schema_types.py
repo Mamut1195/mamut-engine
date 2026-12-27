@@ -1050,10 +1050,10 @@ class InputConsolidation_drainsRequired(TypedDict):
 class InputConsolidation_drains(InputConsolidation_drainsRequired, total=False):
     """Vertical drains, by Barron (1948) with equal strains and with the smear and the drain
     resistance of Hansbo. Every layer needs kh_m_s. They go from the surface to depth_m, which
-    must be at a node: end a layer there. The spacing goes as pattern and spacing_m, or as
+    must be at a node: end a layer there. The spacing goes as layout and spacing_m, or as
     influence_m, the diameter of the soil of each drain; the size as diameter_m, or as band_m, the
     width and thickness of a band, taken as a circle of diameter (a + b)/2."""
-    pattern: Literal['triangle', 'square']
+    layout: Literal['triangle', 'square']
     spacing_m: float
     influence_m: float
     diameter_m: float
@@ -6552,11 +6552,11 @@ class InputStone_columnsRequired(TypedDict):
     layers: list[InputStone_column_layer]
 
 class InputStone_columns(InputStone_columnsRequired, total=False):
-    """Wide grid of stone columns by Priebe (1995). The grid goes as pattern and spacing or as
+    """Wide grid of stone columns by Priebe (1995). The grid goes as layout and spacing or as
     cell_area, the ground of one column. friction_angle, the constrained modulus and unit_weight,
     submerged under water, are of the stone. load is an even pressure. layers go along the
     columns, from the top down."""
-    pattern: Literal['triangle', 'square']
+    layout: Literal['triangle', 'square']
     spacing: float  # m
     cell_area: float  # m²
     bulging: InputStone_column_bulging
@@ -6594,11 +6594,11 @@ class InputRigid_inclusionsRequired(TypedDict):
 
 class InputRigid_inclusions(InputRigid_inclusionsRequired, total=False):
     """Cell of a wide grid of rigid inclusions under a platform, by the load transfer of ASIRI. The
-    grid goes as pattern and spacing or as cell_area. toe_resistance is the largest stress under
+    grid goes as layout and spacing or as cell_area. toe_resistance is the largest stress under
     the toe. layers go from the heads to the firm ground, and may go on under the toe. load is an
     even pressure on the platform, that adds its weight. top: a slab settles evenly, a fill loads
     evenly. Without max_element it is 1/400 of the platform and the length."""
-    pattern: Literal['triangle', 'square']
+    layout: Literal['triangle', 'square']
     spacing: float  # m
     cell_area: float  # m²
     max_element: float  # m
@@ -12730,7 +12730,7 @@ class ResultSoil_test_aashto(TypedDict):
     index: int
 
 class ResultSoil_testRequired(TypedDict):
-    test: str
+    id: str
     kind: Literal['sample', 'blow_count', 'cone', 'shear_wave', 'oedometer', 'shear_strength']
     values: list[ResultSoil_test_value]
 

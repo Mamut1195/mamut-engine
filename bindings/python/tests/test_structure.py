@@ -245,7 +245,7 @@ class StructureTest(unittest.TestCase):
         found = ground_improvement.run(
             units="kN-m",
             rigid_inclusions=[{
-                "id": "RI", "diameter": 0.4, "pattern": "square", "spacing": 2.0, "length": 8,
+                "id": "RI", "diameter": 0.4, "layout": "square", "spacing": 2.0, "length": 8,
                 "young_modulus": 1e7, "toe_resistance": 3000, "installation": "bored",
                 "platform": {"thickness": 0.5, "modulus": 60e3, "pressuremeter_modulus": 20e3,
                              "unit_weight": 20, "friction_angle": math.radians(38)},

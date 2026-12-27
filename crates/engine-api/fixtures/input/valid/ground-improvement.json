@@ -23,7 +23,7 @@
           {
             "id": "GC 0.8 at 1.7",
             "diameter": 0.8,
-            "pattern": "triangle",
+            "layout": "triangle",
             "spacing": 1.7,
             "friction_angle": 0.6981317007977318,
             "modulus": 100000000,
@@ -57,7 +57,7 @@
           {
             "id": "RI 0.4 at 2",
             "diameter": 0.4,
-            "pattern": "square",
+            "layout": "square",
             "spacing": 2,
             "length": 9,
             "young_modulus": 10000000000,

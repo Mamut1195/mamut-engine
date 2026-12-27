@@ -25,7 +25,7 @@ pub(crate) struct Options {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Pattern {
+enum Layout {
     Triangle,
     Square,
 }
@@ -37,7 +37,7 @@ struct StoneColumns {
     id: String,
     diameter: f64,
     #[serde(default, deserialize_with = "optional")]
-    pattern: Option<Pattern>,
+    layout: Option<Layout>,
     #[serde(default, deserialize_with = "optional")]
     spacing: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
@@ -81,7 +81,7 @@ struct RigidInclusions {
     id: String,
     diameter: f64,
     #[serde(default, deserialize_with = "optional")]
-    pattern: Option<Pattern>,
+    layout: Option<Layout>,
     #[serde(default, deserialize_with = "optional")]
     spacing: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
@@ -142,14 +142,14 @@ enum TopKind {
 }
 
 /// Area of a cell, m², from the grid or as it is given.
-fn cell_area(pattern: Option<Pattern>, spacing: Option<f64>, own: Option<f64>) -> EResult<f64> {
-    let area = match (pattern, spacing, own) {
-        (Some(Pattern::Square), Some(s), None) => s * s,
-        (Some(Pattern::Triangle), Some(s), None) => 0.5 * math::sqrt(3.0) * s * s,
+fn cell_area(layout: Option<Layout>, spacing: Option<f64>, own: Option<f64>) -> EResult<f64> {
+    let area = match (layout, spacing, own) {
+        (Some(Layout::Square), Some(s), None) => s * s,
+        (Some(Layout::Triangle), Some(s), None) => 0.5 * math::sqrt(3.0) * s * s,
         (None, None, Some(area)) => area,
         _ => {
             return Err(invalid(
-                "give `pattern` and `spacing`, or `cell_area`, not both.",
+                "give `layout` and `spacing`, or `cell_area`, not both.",
             ))
         }
     };
@@ -164,7 +164,7 @@ fn area_ratio(diameter: f64, cell: f64) -> EResult<f64> {
 
 impl StoneColumns {
     fn solve(&self) -> EResult<Value> {
-        let cell = cell_area(self.pattern, self.spacing, self.cell_area)?;
+        let cell = cell_area(self.layout, self.spacing, self.cell_area)?;
         let grid = Columns {
             area_ratio: area_ratio(self.diameter, cell)?,
             friction_angle: self.friction_angle,
@@ -252,7 +252,7 @@ impl RigidInclusions {
     }
 
     fn solve(&self) -> EResult<Value> {
-        let area = cell_area(self.pattern, self.spacing, self.cell_area)?;
+        let area = cell_area(self.layout, self.spacing, self.cell_area)?;
         let p = &self.platform.0;
         let cell = Cell {
             area,

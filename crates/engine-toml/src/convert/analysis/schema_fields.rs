@@ -4144,7 +4144,7 @@ const STONE_COLUMN_BULGING: &[Field] = &[
 const STONE_COLUMNS: &[Field] = &[
     need("id", Text),
     need("diameter", Number),
-    may("pattern", Text),
+    may("layout", Text),
     may("spacing", Number),
     may("cell_area", Number),
     need("friction_angle", Number),
@@ -4174,7 +4174,7 @@ const RIGID_INCLUSION_LAYER: &[Field] = &[
 const RIGID_INCLUSIONS: &[Field] = &[
     need("id", Text),
     need("diameter", Number),
-    may("pattern", Text),
+    may("layout", Text),
     may("spacing", Number),
     may("cell_area", Number),
     need("length", Number),
@@ -4240,7 +4240,7 @@ const CONSOLIDATION_DRAINS_SMEAR: &[Field] = &[
 ];
 
 pub(super) const CONSOLIDATION_DRAINS: &[Field] = &[
-    may("pattern", Text),
+    may("layout", Text),
     may("spacing_m", Number),
     may("influence_m", Number),
     may("diameter_m", Number),

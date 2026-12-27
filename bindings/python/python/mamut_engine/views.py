@@ -5981,8 +5981,8 @@ class SoilTest(_View[ResultSoil_test]):
     __slots__ = ()
 
     @property
-    def test(self) -> str:
-        return self.data["test"]
+    def id(self) -> str:
+        return self.data["id"]
 
     @property
     def kind(self) -> str:
