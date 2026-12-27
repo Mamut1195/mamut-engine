@@ -316,3 +316,41 @@ fn rejects_what_it_cannot_check() {
     );
     assert!(found.contains("effective_width"), "{found}");
 }
+
+#[test]
+fn profiles_give_their_shear_areas_when_asked() {
+    let input = include_str!("../fixtures/input/valid/profile-properties.json");
+    let mut input: Value = serde_json::from_str(input).unwrap();
+    let found = outcome(&input, Status::Ok)["steel_profiles"].take();
+    let beam = &found[1];
+    // Bending about z uses the height, and about y, the width.
+    near(&beam["iz"], 0.3 * 0.6_f64.powi(3) / 12.0, 1e-12);
+    near(&beam["iy"], 0.6 * 0.3_f64.powi(3) / 12.0, 1e-12);
+    near(&beam["torsion"], 0.22868 * 0.6 * 0.3_f64.powi(3), 1e-4);
+    for k in 0..2 {
+        near(&beam["elastic_shear_areas"]["along"][k], 0.15, 1e-9);
+    }
+    // The web takes the shear along y, which goes with the strong axis.
+    let areas = &found[0]["elastic_shear_areas"];
+    assert_eq!(areas["along"], areas["principal"]);
+    near(&areas["along"][0], 0.0071 * 0.2893, 0.05);
+    near(&areas["along"][1], 5.0 / 6.0 * 2.0 * 0.15 * 0.0107, 1e-9);
+    // Nobody asked for them: the results do not grow.
+    let profiles = &mut input["analyses"][0]["options"]["profiles"];
+    for profile in profiles.as_array_mut().unwrap() {
+        profile
+            .as_object_mut()
+            .unwrap()
+            .remove("elastic_shear_areas");
+    }
+    let plain = outcome(&input, Status::Ok)["steel_profiles"].take();
+    assert!(plain[0].get("elastic_shear_areas").is_none());
+
+    let mut s = Structure::space().with_units(UnitSystem::NewtonMillimeter);
+    let analysis = include_str!("../fixtures/input/valid/profile-properties.json");
+    let analysis: Value = serde_json::from_str(analysis).unwrap();
+    s.allow_experimental();
+    let typed = s.run(analysis["analyses"][0].clone()).unwrap();
+    let area = typed.steel_profiles[1].elastic_shear_areas.unwrap().along[0];
+    assert!((area - 150e3).abs() < 1e-3, "{area}");
+}

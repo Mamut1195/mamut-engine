@@ -2330,6 +2330,18 @@ points = [{ force = [-50e3, 0, 0, 0, 0, 40e3] }]
 about the strong and the weak axis of the section, which in an upright I are z and y. Forces are
 `[N, Vy, Vz, T, My, Mz]`, with the signs of `forces_local`; shears act at the shear center.
 
+An inertia has the name of the axis about which the section bends: `iy = ∫z²dA` grows with the width
+and `iz = ∫y²dA` with the height, so in an upright I `iz` is the large one. Many tables call z the
+vertical axis and give the large one as `Iy` or `Ix`: enter it as `iz`. The same holds for `Iy` and
+`Iz` of a section, and for `Asy` and `Asz`, the areas for a shear along y and along z: `Asy`, the one
+of the web, goes with `Iz`. If you give the inertias of a table changed over, the engine rejects them.
+
+**Sections without a table.** `steelMembers` needs only `profiles`. With `elastic_shear_areas = true` in
+one, `steel_profiles` also gives the areas that deform in shear: `along`, `Asy` and `Asz` of a section,
+and `principal`, for a member turned to the principal axes, as an angle. They differ from `shear_areas`,
+which resist the shear. The shape `rectangle`, `height` and `width`, is solid: its torsion constant is
+exact, so it also serves for concrete and wood. A `profile` in a section of the model takes it too.
+
 **Rules.** The engine knows no code: `rules` has every curve, limit, and factor, and a code only
 fills it. `factors` multiply the yield stress, the critical loads, or the strength, so a code can
 reduce the material, the member, or both. The slenderness of a wall has no unit: width over

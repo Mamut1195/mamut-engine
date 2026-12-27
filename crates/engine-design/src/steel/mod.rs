@@ -3,7 +3,7 @@
 //! Each file has one job, and each can be used alone:
 //!
 //! - [`Profile`] gives the [`Properties`] of a profile from its dimensions, with its shear
-//!   center, torsion, warping, and monosymmetry.
+//!   center, torsion, warping, and monosymmetry, and its [`ShearAreas`].
 //! - [`column_buckling`] and [`LateralBuckling`] are the closed forms of buckling of a bar;
 //!   [`ThinBar`] solves it for any diagram and supports.
 //! - [`PlateField`] gives the critical stress of a wall, also of one that concrete holds on one
@@ -53,6 +53,7 @@ mod profile;
 mod properties;
 mod region;
 mod rules;
+mod shear_area;
 mod strength;
 mod strips;
 
@@ -75,6 +76,7 @@ pub use rules::{
     AxialRule, BendingLimits, BendingRule, CompressionLimits, EffectiveRule, Lateral, Rules,
     ShearRule, TensionRule,
 };
+pub use shear_area::ShearAreas;
 pub use strength::{
     amplification, interaction, member_strength, Compactness, Curve, Interaction, MemberStrength,
     Safety,

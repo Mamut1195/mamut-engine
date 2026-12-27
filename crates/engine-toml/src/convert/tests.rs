@@ -1276,6 +1276,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "p-delta.json",
         "case-settlements.json",
         "concrete-stations.json",
+        "profile-properties.json",
         "modal-single-dof.json",
         "response-spectrum.json",
         "sfc010-soil.json",

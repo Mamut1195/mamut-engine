@@ -2874,6 +2874,7 @@ const STEEL_PROFILE: &[Field] = &[
     may("properties", Table(STEEL_PROFILE_PROPERTIES)),
     may("shear_areas", Numbers),
     may("wall_widths", Numbers),
+    may("elastic_shear_areas", Flag),
 ];
 
 const STEEL_GRADE: &[Field] = &[

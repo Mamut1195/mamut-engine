@@ -4512,12 +4512,12 @@ class SteelProfile(_View[ResultSteel_profile]):
 
     @property
     def iy(self) -> float:
-        """∫z²dA respecto al centroide."""
+        """∫z²dA, alrededor de y: crece con el ancho."""
         return self._power(self.data["iy"], 4)
 
     @property
     def iz(self) -> float:
-        """∫y²dA respecto al centroide."""
+        """∫y²dA, alrededor de z: crece con la altura. En una I de pie es la mayor."""
         return self._power(self.data["iz"], 4)
 
     @property
@@ -4563,6 +4563,24 @@ class SteelProfile(_View[ResultSteel_profile]):
     def walls(self) -> list[tuple[float, float]]:
         """Ancho plano y espesor de cada pared."""
         return [self._pair(wall, 1) for wall in self.data["walls"]]
+
+    @property
+    def elastic_shear_areas(self) -> tuple[float, float] | None:
+        """Áreas que se deforman por cortante según y y según z, Asy y Asz de una sección, si el
+        perfil las pide."""
+        areas = self.data.get("elastic_shear_areas")
+        if areas is None:
+            return None
+        return self._value(areas["along"][0], "area"), self._value(areas["along"][1], "area")
+
+    @property
+    def principal_shear_areas(self) -> tuple[float, float] | None:
+        """Lo mismo para el cortante de la flexión según el eje fuerte y el débil."""
+        areas = self.data.get("elastic_shear_areas")
+        if areas is None:
+            return None
+        y, z = areas["principal"]
+        return self._value(y, "area"), self._value(z, "area")
 
 
 @dataclass(frozen=True)

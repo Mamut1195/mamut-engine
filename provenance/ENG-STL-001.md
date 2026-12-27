@@ -39,6 +39,16 @@ Un perfil son regiones macizas (chapas y acuerdos) y una línea media con espeso
 
 El ajuste de α se comparó con diferencias finitas de `∇²φ = −2`, extrapoladas de mallas t/16 y t/32, en 60 uniones: hasta un acuerdo de un espesor de ala el error de `J` es menor que el 2 %, y que el 2,5 % hasta 1,5 espesores. Más allá se toma la proporción comprobada más cercana, o nada. En la esquina, el ala tiene un extremo libre también en la cara exterior; sin restarlo el error era del 3 al 9 %.
 
+### Rectángulo macizo y áreas que se deforman por cortante
+
+Un rectángulo de lados `a ≥ t` no es una pared delgada. Su torsión es la solución de Saint-Venant por separación de variables, deducida aquí: la función de alabeo es `ω = yz − Σ cₙ sen(kₙ z) senh(kₙ y)/cosh(kₙ a/2)`, con `kₙ = nπ/t`, `n` impar, y `cₙ` los coeficientes de la serie de `2z` en el espesor entre `kₙ`: anula la tensión en los cuatro lados. De ella salen `J = a t³/3 · [1 − (192/π⁵)(t/a) Σ th(kₙ a/2)/n⁵]` e `I_ω = ∫ω²dA`, término a término. Se suman 200 términos: el resto queda bajo el redondeo.
+
+Cuando el momento cambia a lo largo de la barra, cada pared recibe un flujo `q` que equilibra el cambio de las tensiones normales. Su energía por unidad de longitud, `∫q²/(2Gt) ds`, se iguala a `V²/(2 G A_s)`, y así `A_s = 1/∫(q₁²/t) ds`, con `q₁` el flujo de una fuerza unidad. En una pared abierta basta el equilibrio. En una celda queda un flujo constante, que se fija con la condición de no girar, `∮q/t ds = 0`; se cumple sola si `q` se toma como el gradiente de un potencial en los nudos de la línea media más la solución particular de cada pared, y así un solo sistema resuelve cualquier perfil. `q` es de segundo grado en cada pared, y tres puntos de Gauss integran su cuadrado sin error.
+
+La energía es una forma cuadrática de `(Vy, Vz)`: con ella se tiene el área en cualquier dirección, y en un ángulo cuenta el acoplamiento de las dos flexiones. Si todas las paredes están en una línea, la dirección del espesor toma el `5/6` de Jourawski. No entran los radios de acuerdo ni el valor de `area` de una tabla.
+
+El nombre de una inercia es el del eje alrededor del que se flecta: `iy = ∫z²dA`, `iz = ∫y²dA`.
+
 ## 3. Pandeo de la barra
 
 Desplazamientos `u`, `v` y giro `φ` del centro de cortante, en ejes principales. Con `m_u = ∫uσ`, `m_v = ∫vσ`, tracción positiva:
@@ -115,6 +125,9 @@ Cortante: tensión uniforme en cada chapa, en equilibrio con `Vy`, `Vz` y sin to
 | `steel_design` | `steelMembers` con las fuerzas de sus estaciones | Exacto con longitudes; 0,2 % con apoyos, con la parábola en tramos cortos |
 | Interacción con espectro | Suma a mano sobre las filas concurrentes | 1e-9 |
 | Flexión débil de un I con el alma esbelta | `f_y·W_pl` en ambos signos: el redondeo no comprime el alma | 1e-9 |
+| Áreas de cortante de I, tubo, cajón desigual y ángulo | Integral a mano o sumada a lo largo del recorrido | 1e-9; ángulo y tubo, 0,2 % |
+| `J` del rectángulo macizo, de 1:1 a 10:1 | Coeficientes de cuatro cifras de las tablas habituales | 0,04 % |
+| `I_ω` del rectángulo macizo, 1:1 y 2:1 | Diferencias finitas de la ecuación de Saint-Venant | 0,1 % |
 | Perfil elegido | Cada perfil más ligero, por separado, no resiste | Exacto |
 
 En el WRF1200x244 el CISC da `βx` = 763 mm con una fórmula aproximada y `Ix` = 7240·10⁶ mm⁴; a mano, con sus dimensiones, la integral da 792 mm y 7197·10⁶ mm⁴, que son los valores de la prueba. En AISC E.12 el brazo se redondea a 11,3 in; por eso `Cw` difiere un 0,5 %.

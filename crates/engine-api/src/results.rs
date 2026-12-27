@@ -2375,7 +2375,19 @@ pub struct LineSwing {
     pub tower: String,
 }
 
+/// Areas `As` of a profile that deform in shear, `γ = V / (G As)`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct ElasticShearAreas {
+    /// For the shear along y and along z: `Asy` and `Asz` of a section.
+    pub along: [f64; 2],
+    /// For the shear that goes with bending about the strong and about the weak axis.
+    pub principal: [f64; 2],
+}
+
 /// Properties of a steel profile. `y` is its height and `z` its width.
+///
+/// `iy` is about y, so it grows with the width, and `iz` about z, so it grows with the height:
+/// in an upright I the strong axis is z.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SteelProfile {
     /// Profile ID.
@@ -2409,6 +2421,9 @@ pub struct SteelProfile {
     pub plastic_moduli: [f64; 2],
     /// Flat width and thickness of each wall.
     pub walls: Vec<[f64; 2]>,
+    /// If the profile asks for them.
+    #[serde(default)]
+    pub elastic_shear_areas: Option<ElasticShearAreas>,
 }
 
 /// A steel member compared with its loads.
@@ -5142,6 +5157,11 @@ impl Scale {
         let moduli = p.elastic_moduli.iter_mut().flatten();
         for value in moduli.chain(&mut p.plastic_moduli) {
             *value = self.power(*value, 3);
+        }
+        if let Some(areas) = &mut p.elastic_shear_areas {
+            for value in areas.along.iter_mut().chain(&mut areas.principal) {
+                *value = self.area.from_si(*value);
+            }
         }
     }
 

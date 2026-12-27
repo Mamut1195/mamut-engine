@@ -494,12 +494,18 @@ pub(super) fn profiles(library: &Library) -> Value {
         let p = &shape.properties;
         let walls = shape.profile.flats();
         let walls: Vec<_> = walls.iter().map(|w| [w.width(), w.thickness]).collect();
-        json!({"profile": shape.id, "area": p.gross.area, "centroid": p.gross.centroid,
+        let mut found = json!({"profile": shape.id, "area": p.gross.area, "centroid": p.gross.centroid,
             "iy": p.gross.iy, "iz": p.gross.iz, "iyz": p.gross.iyz,
             "principal": p.gross.principal, "angle": p.gross.angle,
             "shear_center": p.shear_center, "torsion": p.torsion, "warping": p.warping,
             "monosymmetry": p.monosymmetry, "elastic_moduli": p.elastic,
-            "plastic_moduli": p.plastic, "walls": walls})
+            "plastic_moduli": p.plastic, "walls": walls});
+        if shape.elastic_shear_areas {
+            let areas = shape.profile.shear_areas();
+            found["elastic_shear_areas"] =
+                json!({"along": areas.along, "principal": areas.principal});
+        }
+        found
     };
     json!(library.profiles.iter().map(one).collect::<Vec<_>>())
 }

@@ -4901,15 +4901,20 @@ class InputSteel_shape_5(TypedDict):
     thickness: float  # m
 
 class InputSteel_shape_6(TypedDict):
+    kind: Literal['rectangle']
+    height: float  # m
+    width: float  # m
+
+class InputSteel_shape_7(TypedDict):
     kind: Literal['plates']
     plates: list[InputSteel_plate]
 
-class InputSteel_shape_7Required(TypedDict):
+class InputSteel_shape_8Required(TypedDict):
     kind: Literal['bent']
     points: list[list[float]]  # m
     thickness: float  # m
 
-class InputSteel_shape_7(InputSteel_shape_7Required, total=False):
+class InputSteel_shape_8(InputSteel_shape_8Required, total=False):
     radius: float  # m
     closed: bool
 
@@ -4920,8 +4925,9 @@ InputSteel_plate = TypedDict("InputSteel_plate", {
 })
 
 class InputSteel_profile_properties(TypedDict, total=False):
-    """Values of a table instead of those of the shape, SI. Both moduli are about the strong axis and
-    about the weak one."""
+    """Values of a table instead of those of the shape, SI. iy = ∫z²dA is about y and iz = ∫y²dA
+    about z, with y along the height: in an upright I the strong axis is z, and tables usually
+    call it x or y. Both moduli are about the strong axis and about the weak one."""
     area: float  # m²
     iy: float  # m⁴
     iz: float  # m⁴
@@ -4935,13 +4941,17 @@ class InputSteel_profileRequired(TypedDict):
     shape: InputSteel_shape
 
 class InputSteel_profile(InputSteel_profileRequired, total=False):
-    """Steel profile, SI. shear_areas, along y and z, replaces the plastic ones, and wall_widths the
-    flat width of each wall in the limits of the rules, in the order of walls of steel_profiles."""
-    # Values of a table instead of those of the shape, SI. Both moduli are about the strong axis and
-    # about the weak one.
+    """Steel profile, SI. elastic_shear_areas asks for the areas that deform in shear, in the
+    results. shear_areas, along y and z, replaces the plastic ones that resist it, and wall_widths
+    the flat width of each wall in the limits of the rules, in the order of walls of
+    steel_profiles."""
+    # Values of a table instead of those of the shape, SI. iy = ∫z²dA is about y and iz = ∫y²dA
+    # about z, with y along the height: in an upright I the strong axis is z, and tables usually
+    # call it x or y. Both moduli are about the strong axis and about the weak one.
     properties: InputSteel_profile_properties
     shear_areas: list[float]  # m²
     wall_widths: list[float]  # m
+    elastic_shear_areas: bool
 
 class InputSteel_gradeRequired(TypedDict):
     id: str
@@ -7446,7 +7456,7 @@ InputCable_form: TypeAlias = InputCable_form_force_density | InputCable_form_rel
 
 InputCable_control: TypeAlias = InputCable_control_load | InputCable_control_displacement | InputCable_control_arc_length
 
-InputSteel_shape: TypeAlias = InputSteel_shape_0 | InputSteel_shape_1 | InputSteel_shape_2 | InputSteel_shape_3 | InputSteel_shape_4 | InputSteel_shape_5 | InputSteel_shape_6 | InputSteel_shape_7
+InputSteel_shape: TypeAlias = InputSteel_shape_0 | InputSteel_shape_1 | InputSteel_shape_2 | InputSteel_shape_3 | InputSteel_shape_4 | InputSteel_shape_5 | InputSteel_shape_6 | InputSteel_shape_7 | InputSteel_shape_8
 
 InputSteel_curve: TypeAlias = InputSteel_curve_0 | InputSteel_curve_1 | InputSteel_curve_2 | InputSteel_curve_3
 
@@ -11026,11 +11036,14 @@ class ResultMasonry_results(TypedDict, total=False):
     slender_walls: list[ResultMasonry_slender_wall]
     facades: list[ResultMasonry_facade]
 
-class ResultSteel_profile(TypedDict):
-    """Properties of a steel profile, SI. iy = ∫z²dA and iz = ∫y²dA. principal has those about the
-    strong and the weak axis, and angle, rad, goes from y toward z to the weak axis. Moduli are
-    about the strong and the weak axis, the elastic ones for the positive and the negative side.
-    walls has the flat width and the thickness of each wall, m."""
+class ResultElastic_shear_areas(TypedDict):
+    """Areas of a profile that deform in shear, m²: strain = V / (G As). along has those for a shear
+    along y and along z, Asy and Asz of a section; principal, those for the shear that goes with
+    bending about the strong axis and about the weak one."""
+    along: list[float]
+    principal: list[float]
+
+class ResultSteel_profileRequired(TypedDict):
     profile: str
     area: float
     centroid: list[float]
@@ -11046,6 +11059,14 @@ class ResultSteel_profile(TypedDict):
     elastic_moduli: list[list[float]]
     plastic_moduli: list[float]
     walls: list[list[float]]
+
+class ResultSteel_profile(ResultSteel_profileRequired, total=False):
+    """Properties of a steel profile, SI. iy = ∫z²dA is about y and iz = ∫y²dA about z, with y along
+    the height: in an upright I the strong axis is z. principal has those about the strong and the
+    weak axis, and angle, rad, goes from y toward z to the weak axis. Moduli are about the strong
+    and the weak axis, the elastic ones for the positive and the negative side. walls has the flat
+    width and the thickness of each wall, m."""
+    elastic_shear_areas: ResultElastic_shear_areas
 
 ResultSteel_checkRequired = TypedDict("ResultSteel_checkRequired", {
     "check": "Literal['tension', 'compression', 'bending_strong', 'bending_weak', 'shear_y', 'shear_z', 'torsion', 'interaction', 'section']",

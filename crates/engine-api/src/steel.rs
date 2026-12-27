@@ -151,6 +151,7 @@ pub(crate) struct Shape {
     pub properties: engine_design::steel::Properties,
     shear_areas: Option<[f64; 2]>,
     pub wall_widths: Vec<f64>,
+    pub elastic_shear_areas: bool,
 }
 
 struct Steel {

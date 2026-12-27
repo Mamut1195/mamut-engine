@@ -8,6 +8,7 @@
 use super::midline::FREE_END;
 use engine_core::math;
 use engine_core::Real;
+use std::f64::consts::PI;
 
 /// Largest fillet over the thickness of the flange.
 const FILLET: Real = 1.5;
@@ -43,4 +44,27 @@ pub(super) fn corner(a: Real, b: Real, fillet: Real) -> Real {
     let side = |t: Real| 2.0 * fillet + t;
     let circle = 2.0 * (3.0 * fillet + thin + thick - math::sqrt(2.0 * side(thin) * side(thick)));
     square + share.max(0.0) * math::powi(circle, 4)
+}
+
+/// Terms of the series of a solid rectangle; the last ones are below rounding.
+const TERMS: usize = 200;
+
+/// Torsion constant, m⁴, and warping constant, m⁶, of a solid rectangle with `long ≥ short`,
+/// from the series of Saint-Venant for its warping.
+pub(super) fn rectangle(long: Real, short: Real) -> [Real; 2] {
+    let (mut lost, mut warping) = (0.0, 0.0);
+    for n in (1..2 * TERMS).step_by(2).map(|n| n as Real) {
+        let k = n * PI / short;
+        let bent = math::tanh(k * long / 2.0);
+        lost += bent / math::powi(n, 5);
+        // The warping yz of a thin wall and what the free ends take from it, term by term.
+        let size = 4.0 * short / (n * n * PI * PI);
+        let own = math::powi(long, 3) / 12.0;
+        let both = long / k - 2.0 * bent / (k * k);
+        let ends = bent / k - long / 2.0 * (1.0 - bent * bent);
+        warping += short / 2.0 * size * size * (own - 4.0 / k * both + 4.0 / (k * k) * ends);
+    }
+    let thin = long * math::powi(short, 3) / 3.0;
+    let torsion = thin * (1.0 - 192.0 / math::powi(PI, 5) * short / long * lost);
+    [torsion, warping]
 }

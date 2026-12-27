@@ -3,6 +3,7 @@ use super::joint;
 use super::midline::{distance, Midline, Plate, Torsion, Wall};
 use super::properties::Properties;
 use super::region::{between, cross, dot, minus, Point, Region};
+use super::shear_area::ShearAreas;
 use crate::{finite, invalid, positive};
 use engine_core::math;
 use engine_core::{EResult, Real};
@@ -185,6 +186,27 @@ impl Profile {
             wall([-y, web / 2.0 - z], [y, web / 2.0 - z], web),
             wall([-y, z - web / 2.0], [y, z - web / 2.0], web),
         ])
+    }
+
+    /// Solid rectangle centered at the origin, of any proportions. Its torsion constant and its
+    /// warping are those of Saint-Venant, not those of a thin wall.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for dimensions out of range.
+    pub fn rectangle(height: Real, width: Real) -> EResult<Self> {
+        let (y, z) = (
+            positive(height, "height (m)")? / 2.0,
+            positive(width, "width (m)")? / 2.0,
+        );
+        let plate = if height >= width {
+            wall([-y, 0.0], [y, 0.0], width)
+        } else {
+            wall([0.0, -z], [0.0, z], height)
+        };
+        let mut profile = Self::plates(&[plate])?;
+        let solid = joint::rectangle(height.max(width), height.min(width));
+        [profile.properties.torsion, profile.properties.warping] = solid;
+        Ok(profile)
     }
 
     /// Round tube centered at the origin.
@@ -436,6 +458,12 @@ impl Profile {
     /// Properties of the whole profile.
     pub fn properties(&self) -> &Properties {
         &self.properties
+    }
+
+    /// Areas that deform in shear when the profile bends, by the energy of its flows along the
+    /// middle of the walls, without the fillets. In a solid rectangle they are 5/6 of its area.
+    pub fn shear_areas(&self) -> ShearAreas {
+        self.line.shear_areas(self.properties.gross.angle)
     }
 
     /// Flat parts of its walls, in the order of the plates.

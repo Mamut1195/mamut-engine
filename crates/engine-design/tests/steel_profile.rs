@@ -282,3 +282,165 @@ fn impossible_profiles_say_why() {
     assert!(Profile::bent(&bend, 0.004, 0.06, false).is_err());
     assert!(Profile::bent(&[[0.0, 0.0], [0.05, 0.0], [0.0, 0.0]], 0.004, 0.0, false).is_err());
 }
+
+/// Energy of the flow `−∫ t (slope · r) ds` along a path of walls `[from, to, thickness]`, from a
+/// free end or, when it closes, with the constant flow that does not twist it.
+fn path_energy(path: &[([f64; 2], [f64; 2], f64)], slope: [f64; 2], closed: bool) -> f64 {
+    const STEPS: usize = 4000;
+    let (mut flow, mut flows) = (0.0, Vec::new());
+    for (from, to, t) in path {
+        let ds = math::hypot(to[0] - from[0], to[1] - from[1]) / STEPS as f64;
+        for i in 0..STEPS {
+            let share = (i as f64 + 0.5) / STEPS as f64;
+            let at = [0, 1].map(|k| from[k] + share * (to[k] - from[k]));
+            let change = -t * (slope[0] * at[0] + slope[1] * at[1]) * ds;
+            flows.push((flow + change / 2.0, ds / t));
+            flow += change;
+        }
+    }
+    let twist: f64 = flows.iter().map(|(q, w)| q * w).sum();
+    let around: f64 = flows.iter().map(|(_, w)| w).sum();
+    let even = if closed { -twist / around } else { 0.0 };
+    flows.iter().map(|(q, w)| (q + even) * (q + even) * w).sum()
+}
+
+#[test]
+fn shear_areas_are_those_of_the_energy_of_the_flow() {
+    let near = |a: f64, b: f64, tolerance: f64| assert!((a - b).abs() < tolerance * b, "{a} {b}");
+    // An I: the flanges carry a flow too, which grows from their tips.
+    let (b, tf, tw) = (0.2, 0.015, 0.009);
+    let flange = Flange {
+        width: b,
+        thickness: tf,
+    };
+    let i = Profile::i_section(0.4, flange, flange, tw, 0.0)
+        .unwrap()
+        .shear_areas();
+    let h = 0.4 - tf;
+    let inertia = tw * h.powi(3) / 12.0 + b * tf * h * h / 2.0;
+    let tips = 4.0 * tf * (h / 2.0 / inertia).powi(2) * (b / 2.0).powi(3) / 3.0;
+    let (most, bend) = (b * tf * h / 2.0 + tw * h * h / 8.0, tw / 2.0);
+    let web = most * most * h - most * bend * h.powi(3) / 6.0 + bend * bend * h.powi(5) / 80.0;
+    near(
+        i.along[0],
+        1.0 / (tips + web / (tw * inertia * inertia)),
+        1e-9,
+    );
+    near(i.along[1], 5.0 / 6.0 * 2.0 * b * tf, 1e-9);
+    assert_eq!(i.along, i.principal);
+    // A thin tube has half of its area.
+    let tube = Profile::tube(0.3, 0.003).unwrap();
+    let half = tube.properties().gross.area / 2.0;
+    near(tube.shear_areas().along[0], half, 2e-3);
+    // A cell with two different webs, against the flow around it.
+    let (y, z, t) = (0.15, 0.1, [0.01, 0.006, 0.02]);
+    let plate = |from, to, thickness| Plate {
+        from,
+        to,
+        thickness,
+    };
+    // The flanges go to the outer faces, and the webs between them.
+    let inner = y - t[0] / 2.0;
+    let plates = [
+        plate([y, -z - t[1] / 2.0], [y, z + t[2] / 2.0], t[0]),
+        plate([-y, -z - t[1] / 2.0], [-y, z + t[2] / 2.0], t[0]),
+        plate([-inner, -z], [inner, -z], t[1]),
+        plate([-inner, z], [inner, z], t[2]),
+    ];
+    let cell = Profile::plates(&plates).unwrap().shear_areas();
+    let around = [
+        ([y, -z], [y, z], t[0]),
+        ([y, z], [-y, z], t[2]),
+        ([-y, z], [-y, -z], t[0]),
+        ([-y, -z], [y, -z], t[1]),
+    ];
+    let inertia = (t[1] + t[2]) * (2.0 * y).powi(3) / 12.0 + 2.0 * t[0] * 2.0 * z * y * y;
+    near(
+        cell.along[0],
+        1.0 / path_energy(&around, [1.0 / inertia, 0.0], true),
+        1e-6,
+    );
+}
+
+#[test]
+fn an_angle_shears_with_both_bendings_coupled() {
+    let (h, b, t) = (0.15, 0.09, 0.01);
+    let plates = [
+        Plate {
+            from: [-t / 2.0, 0.0],
+            to: [h, 0.0],
+            thickness: t,
+        },
+        Plate {
+            from: [0.0, t / 2.0],
+            to: [0.0, b],
+            thickness: t,
+        },
+    ];
+    let profile = Profile::plates(&plates).unwrap();
+    let given = profile.shear_areas();
+    let (area, center) = ((h + b) * t, [h * h / 2.0 / (h + b), b * b / 2.0 / (h + b)]);
+    let yy = t * h.powi(3) / 3.0 - area * center[0] * center[0];
+    let zz = t * b.powi(3) / 3.0 - area * center[1] * center[1];
+    let yz = -area * center[0] * center[1];
+    let det = yy * zz - yz * yz;
+    let place = |p: [f64; 2]| [p[0] - center[0], p[1] - center[1]];
+    let path = [
+        (place([h, 0.0]), place([0.0, 0.0]), t),
+        (place([0.0, 0.0]), place([0.0, b]), t),
+    ];
+    let along = |v: [f64; 2]| {
+        let slope = [(zz * v[0] - yz * v[1]) / det, (yy * v[1] - yz * v[0]) / det];
+        1.0 / path_energy(&path, slope, false)
+    };
+    let angle = profile.properties().gross.angle;
+    let (s, c) = (math::sin(angle), math::cos(angle));
+    let expected = [
+        along([1.0, 0.0]),
+        along([0.0, 1.0]),
+        along([c, s]),
+        along([-s, c]),
+    ];
+    let all = [given.along, given.principal].concat();
+    for (a, b) in all.into_iter().zip(expected) {
+        assert!((a - b).abs() < 2e-3 * b, "{a} {b}");
+    }
+}
+
+#[test]
+fn a_solid_rectangle_has_the_torsion_of_saint_venant() {
+    let near = |a: f64, b: f64, tolerance: f64| assert!((a - b).abs() < tolerance * b, "{a} {b}");
+    // Coefficients J / (b t³) of the tables, with their four figures.
+    for (ratio, torsion) in [
+        (1.0, 0.1406),
+        (1.5, 0.1958),
+        (2.0, 0.2287),
+        (4.0, 0.2808),
+        (10.0, 0.3123),
+    ] {
+        let (long, short) = (0.05 * ratio, 0.05);
+        for (height, width) in [(long, short), (short, long)] {
+            let profile = Profile::rectangle(height, width).unwrap();
+            let p = profile.properties();
+            near(p.torsion, torsion * long * short.powi(3), 4e-4);
+            near(p.gross.iy, height * width.powi(3) / 12.0, 1e-12);
+            near(p.gross.iz, width * height.powi(3) / 12.0, 1e-12);
+            for area in profile.shear_areas().along {
+                near(area, 5.0 / 6.0 * height * width, 1e-9);
+            }
+        }
+    }
+    // Warping by finite differences of the equation of Saint-Venant, and that of a thin wall.
+    near(
+        Profile::rectangle(1.0, 1.0).unwrap().properties().warping,
+        1.344e-4,
+        1e-3,
+    );
+    near(
+        Profile::rectangle(2.0, 1.0).unwrap().properties().warping,
+        0.020323,
+        1e-4,
+    );
+    let thin = Profile::rectangle(1.0, 0.001).unwrap();
+    near(thin.properties().warping, 1e-9 / 144.0, 1e-2);
+}

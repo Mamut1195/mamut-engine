@@ -1603,6 +1603,17 @@ class ConcreteDesign(unittest.TestCase):
         self.assertEqual([s.range for s in beam.spans], [(0.0, 0.5), (0.5, 1.0)])
         self.assertIsNone(found.steel_members[1].enough)
 
+    def test_profiles_with_their_shear_areas(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "profile-properties.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        web, beam = s.run(document["analyses"][0]).steel_profiles[:2]
+        assert web.elastic_shear_areas and beam.elastic_shear_areas
+        self.assertAlmostEqual(beam.elastic_shear_areas[0], 600 * 300 * 5 / 6, places=3)
+        self.assertEqual(web.elastic_shear_areas, web.principal_shear_areas)
+        self.assertGreater(web.iz, web.iy)
+
     def test_steel_design(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "steel-design.json").read_text())

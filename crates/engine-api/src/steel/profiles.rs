@@ -21,6 +21,9 @@ pub(crate) struct ProfileInput {
     /// Of each flat wall, for the limits of the rules, m.
     #[serde(default)]
     wall_widths: Vec<f64>,
+    /// Asks for the areas that deform in shear.
+    #[serde(default)]
+    elastic_shear_areas: bool,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +73,11 @@ pub(crate) enum ShapeInput {
     Tube {
         diameter: f64,
         thickness: f64,
+    },
+    /// Solid.
+    Rectangle {
+        height: f64,
+        width: f64,
     },
     Plates {
         plates: Vec<Object<PlateInput>>,
@@ -177,6 +185,7 @@ impl ShapeInput {
                 diameter,
                 thickness,
             } => Profile::tube(*diameter, *thickness),
+            Self::Rectangle { height, width } => Profile::rectangle(*height, *width),
             Self::Plates { plates } => {
                 let plate = |Object(p): &Object<PlateInput>| Plate {
                     from: p.from,
@@ -308,6 +317,7 @@ impl ProfileInput {
             properties,
             shear_areas: self.shear_areas,
             wall_widths: self.wall_widths.clone(),
+            elastic_shear_areas: self.elastic_shear_areas,
         })
     }
 }
