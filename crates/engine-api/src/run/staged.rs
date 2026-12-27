@@ -143,6 +143,9 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     if let Some(warning) = scale::rotations(execution, document) {
         push_diagnostic(document, warning);
     }
+    if let Some(text) = coarse(execution, o) {
+        push_warning(document, "API-W-LATERAL-PARTS", text);
+    }
     let stages = list.iter().zip(&outcome.stages);
     let mut lasting: Vec<_> = stages
         .map(|(stage, state)| (format!("Stage {}", stage.id), state.long_term()))
@@ -166,6 +169,51 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         ));
     }
     Ok(())
+}
+
+/// Asymmetry of a section over its radius of gyration that counts as one.
+const ASYMMETRY: f64 = 1e-3;
+
+/// Members divided in so few parts that they turn over later than they should, by more than 5 %
+/// with two parts or 1 % with four: measured in provenance/ENG-ANL-019.md.
+fn coarse(e: &input::Execution, o: &Options) -> Option<String> {
+    let parts = e.member_parts();
+    let error = match parts {
+        2 => "13 %",
+        4 => "2 %",
+        8 => return None,
+        _ => "any amount, because one part does not turn over between its nodes",
+    };
+    let one_sided = |section: &str| {
+        let section = e.model.sections.iter().find(|s| s.id == section)?;
+        let value = |name| {
+            let found = section.properties.iter().find(|p| p.name == name);
+            found.map(|p| p.value)
+        };
+        let given = engine_elements_frame3d::THIN_WALLS.map(value);
+        given.iter().flatten().next()?;
+        let radius = engine_core::math::sqrt((value("Iy")? + value("Iz")?) / value("A")?);
+        let [.., y, z] = given.map(|v| v.unwrap_or(0.0).abs());
+        Some(y.max(z) > ASYMMETRY * radius)
+    };
+    let members = e
+        .model
+        .members
+        .iter()
+        .filter(|m| match one_sided(&m.section) {
+            Some(asymmetric) => asymmetric || parts == 1,
+            None => false,
+        });
+    let found: Vec<_> = members.map(|m| m.id.0).collect();
+    let first = found.first().filter(|_| o.second_order)?;
+    let others = match found.len() - 1 {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Some(format!(
+        "Member {first}{others}: with member_parts = {parts}, the load that turns over a member of this section between its nodes can come out too high, on the unsafe side, by {error}. Use {} or more.",
+        (2 * parts).max(4)
+    ))
 }
 
 fn with_temperature(member: &Member) -> Vec<Vec<MemberLoad>> {

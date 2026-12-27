@@ -296,7 +296,7 @@ se rechazan claves duplicadas y parámetros desconocidos según la fábrica prop
 | Elemento | Parámetros escalares SI requeridos | Campo de miembro |
 | --- | --- | --- |
 | frame2d.euler_elastic | E, A, I, rho; opcional Asy, que exige G | — |
-| frame3d.euler_elastic | E, G, A, J, Iy, Iz, rho; opcionales Asy y Asz | orientation: [x,y,z] |
+| frame3d.euler_elastic | E, G, A, J, Iy, Iz, rho; opcionales Asy, Asz, Iw, ys, zs, beta_y y beta_z | orientation: [x,y,z]; opcional load_point: [y,z] |
 | truss2d.linear / truss3d.linear | E, A, rho; admite G y no la usa | — |
 
 `Asy` y `Asz` son las áreas de cortante en y y z locales, en m². Con ellas la barra
@@ -305,6 +305,13 @@ Las barras Winkler las rechazan. E/G en Pa, A en m², I/J/Iy/Iz en m⁴, rho en 
 no se incorpora automáticamente rho a la matriz de masa). `orientation` es el vector global de referencia del z
 local, explícito para frame3d, no nulo ni paralelo al miembro. La fachada no
 expone liberaciones ni elementos no lineales en este incremento.
+
+`Iw` es la constante de alabeo, en m⁶; `ys` y `zs`, el centro de cortante desde el centroide, y
+`beta_y` = ∫y(y²+z²)dA/Iz − 2ys y `beta_z` = ∫z(y²+z²)dA/Iy − 2zs, las asimetrías, en m. Con alguno, la
+barra se alabea, con los extremos libres. `profile`, en la sección y con la forma de un perfil de
+`steelMembers`, da los nueve valores; los que estén en `properties` reemplazan a los suyos. `load_point`
+dice en qué punto de la sección, desde el centroide, actúan las cargas del vano. Los demás elementos, las
+rótulas y el `second_order` de los métodos no lineales los rechazan con `ENG-E-0013`.
 
 `offset_i` y `offset_j` son brazos rígidos opcionales: el vector global, en m, desde
 cada nudo hasta el extremo de la parte que se deforma. Sirven para el tamaño real de
@@ -441,6 +448,8 @@ warning y salida 1, y no cambian los resultados:
 
 - `API-W-LONG-TERM-BUCKLING`: con `second_order` en `stagedConstruction`, los axiles de una etapa que
   dura superan los críticos de la rigidez que deja la fluencia. El mensaje dice cuánto.
+- `API-W-LATERAL-PARTS`: con `second_order` en `stagedConstruction`, una barra con alabeo tiene menos partes
+  de las que necesita para volcar a su carga: menos de 8 con un solo eje de simetría, o una con cualquiera.
 - `API-W-LARGE-ROTATION`: en `stagedConstruction`, un nudo o la línea entre los extremos de una barra o un
   muelle gira más de 0,1 rad, con un error del 1 % en los desplazamientos laterales; desde 0,23 rad, del 5 %.
 - `API-W-UNCHECKED-SHEAR`: una sección de `concrete_design` recibe un cortante o una torsión

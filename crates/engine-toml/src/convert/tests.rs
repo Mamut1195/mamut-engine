@@ -2490,3 +2490,84 @@ fn uniform_temperature_rejects_unknown_keys_duplicates_and_nonfinite() {
         "ENG-E-0008"
     );
 }
+
+#[test]
+fn profiles_and_load_points_round_trip() {
+    let source = r#"
+format = "mamut-toml/1"
+units = "SI"
+[[nodes]]
+id = 1
+x = 0
+y = 0
+z = 0
+dim = "D3"
+dofs = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+[[nodes]]
+id = 2
+x = 6
+y = 0
+z = 0
+dim = "D3"
+dofs = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+[[members]]
+id = 1
+from = 1
+to = 2
+section = "beam"
+law = "steel"
+orientation = [0, -1, 0]
+load_point = [0.15, 0]
+[[members]]
+id = 2
+from = 1
+to = 2
+section = "tee"
+law = "steel"
+orientation = [0, -1, 0]
+[sections.beam]
+Iz = 7.2e-5
+profile = { kind = "i_section", height = 0.3, flange_width = 0.15, flange_thickness = 0.0107, web_thickness = 0.0071 }
+[sections.tee.profile]
+kind = "plates"
+plates = [
+  { from = [-0.1, 0], to = [0.1, 0], thickness = 0.01 },
+  { from = [0.105, -0.1], to = [0.105, 0.1], thickness = 0.01 },
+]
+[laws.steel]
+E = 210e9
+G = 81e9
+rho = 7850
+[[supports]]
+id = "a"
+node = 1
+restrained = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+[[cases]]
+name = "N"
+[[cases.member_loads]]
+member = 1
+force_per_length = [0, 0, -2000]
+moment_per_length = [0, 0, 0]
+[analysis]
+method = "linearStatic"
+"#;
+    let (json, _) = round_trip(source);
+    let model = &json["model"];
+    assert_eq!(model["members"][0]["load_point"], json!([0.15, 0]));
+    assert_eq!(model["sections"][0]["profile"]["kind"], "i_section");
+    assert_eq!(
+        model["sections"][0]["properties"],
+        json!([{"name": "Iz", "value": 7.2e-5}])
+    );
+    let plates = &model["sections"][1]["profile"]["plates"];
+    assert_eq!(plates[1]["to"], json!([0.105, 0.1]));
+    let outcome = engine_api::run(&json.to_string(), &engine_api::CancelToken::new(), |_| {});
+    let document = &outcome.document;
+    assert_eq!(outcome.status, engine_api::Status::Ok, "{document}");
+    for (from, to) in [
+        ("load_point = [0.15, 0]", "load_point = [0.15]"),
+        ("height = 0.3,", "depth = 0.3,"),
+    ] {
+        assert!(toml_to_json(&source.replace(from, to)).is_err());
+    }
+}

@@ -23,7 +23,8 @@ pub struct StagedOptions {
     /// Whether each stage also has what it changes.
     pub changes: bool,
     /// Whether the forces accumulated at each moment act on the displaced structure: the axial
-    /// ones and, in members in space, also moments, shears, and torsion, without warping.
+    /// ones and, in members in space, also moments, shears, and torsion, with the warping of
+    /// [`Structure::profile_section`] and the place of [`crate::MemberOptions::load_point`].
     pub second_order: bool,
     /// Shortening of columns until a stage.
     pub shortening: Option<ShorteningOptions>,

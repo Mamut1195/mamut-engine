@@ -236,6 +236,8 @@ struct Member {
     hinge_i: Option<String>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     hinge_j: Option<String>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    load_point: Option<[f64; 2]>,
 }
 
 // Absence is allowed; explicit null is outside the vector schema.
@@ -266,6 +268,29 @@ struct Section {
     properties: Vec<Object<Parameter>>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     fibers: Option<Object<crate::fibers::Input>>,
+    #[serde(default, deserialize_with = "crate::extensions::optional")]
+    profile: Option<Object<crate::steel::ShapeInput>>,
+}
+
+impl Section {
+    /// Adds the values of its profile that `properties` does not have.
+    fn expand(&mut self) -> Result<(), ApiError> {
+        let Some(Object(shape)) = self.profile.take() else {
+            return Ok(());
+        };
+        let wrong = |why: &str| ApiError::InvalidInput(format!("Section {}: {why}", self.id));
+        if self.fibers.is_some() {
+            return Err(wrong("it has fibers and a profile: leave one."));
+        }
+        let values = shape.section_values().map_err(|e| wrong(&e.message))?;
+        for (name, value) in values {
+            if self.properties.iter().all(|Object(p)| p.name != name) {
+                let name = name.into();
+                self.properties.push(Object(Parameter { name, value }));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -532,6 +557,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     let Object(mut source) = input.model;
     let mut fibers = BTreeMap::new();
     for Object(section) in &mut source.sections {
+        section.expand()?;
         if let Some(Object(found)) = section.fibers.take() {
             fibers.insert(section.id.clone(), found);
         }
@@ -569,6 +595,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
             }),
             offsets: [m.offset_i, m.offset_j],
             hinges: [m.hinge_i.clone(), m.hinge_j.clone()],
+            load_point: m.load_point,
         })
         .collect();
     let mut loads: Vec<Vec<_>> = input

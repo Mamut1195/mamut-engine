@@ -3,7 +3,8 @@ use super::{invalid, Shape};
 use crate::extensions::{nonempty, optional};
 use crate::foundations::positive;
 use crate::input::Object;
-use engine_core::EResult;
+use engine_core::math;
+use engine_core::{EResult, EngineError};
 use engine_design::steel::{Flange, Plate, Profile, Properties};
 use serde::Deserialize;
 
@@ -24,7 +25,7 @@ pub(crate) struct ProfileInput {
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum ShapeInput {
+pub(crate) enum ShapeInput {
     ISection {
         height: f64,
         flange_width: f64,
@@ -86,7 +87,7 @@ enum ShapeInput {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PlateInput {
+pub(crate) struct PlateInput {
     from: [f64; 2],
     to: [f64; 2],
     thickness: f64,
@@ -191,6 +192,44 @@ impl ShapeInput {
                 closed,
             } => Profile::bent(points, *thickness, *radius, *closed),
         }
+    }
+}
+
+impl ShapeInput {
+    /// Values of a section of `frame3d.euler_elastic`, from the centroid and along y and z.
+    pub fn section_values(&self) -> EResult<[(&'static str, f64); 9]> {
+        let p = *self.build()?.properties();
+        let gross = &p.gross;
+        let values = |[iy, iz]: [f64; 2], [ys, zs]: [f64; 2], [beta_y, beta_z]: [f64; 2]| {
+            [
+                ("A", gross.area),
+                ("J", p.torsion),
+                ("Iy", iy),
+                ("Iz", iz),
+                ("Iw", p.warping),
+                ("ys", ys),
+                ("zs", zs),
+                ("beta_y", beta_y),
+                ("beta_z", beta_z),
+            ]
+        };
+        let [strong, weak] = gross.principal;
+        let [u, v] = p.monosymmetry;
+        if gross.iyz.abs() > 1e-9 * strong {
+            let own = values([weak, strong], p.principal_position(p.shear_center), [u, v]);
+            let own = own.map(|(name, value)| format!("{name} = {value:.6e}"));
+            return Err(EngineError::new("ENG-E-0010", format!(
+                "the principal axes of this profile are not y and z, and those of a member are: they are at {:.6} rad from y toward z. Give in `properties`, instead of `profile`, {}, and turn `orientation` that angle.",
+                gross.angle,
+                own.join(", ")
+            )));
+        }
+        let (sin, cos) = (math::sin(gross.angle), math::cos(gross.angle));
+        Ok(values(
+            [gross.iy, gross.iz],
+            [0, 1].map(|k| p.shear_center[k] - gross.centroid[k]),
+            [cos * u - sin * v, sin * u + cos * v],
+        ))
     }
 }
 

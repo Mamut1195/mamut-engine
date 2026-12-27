@@ -65,6 +65,7 @@ pub(super) fn parse_members(
                 "offset_j",
                 "hinge_i",
                 "hinge_j",
+                "load_point",
             ],
             &pointer,
         )?;
@@ -183,6 +184,13 @@ pub(super) fn parse_members(
                 body[key] = json!(required_text(table, key, &pointer)?);
             }
         }
+        if let Some(value) = table.get("load_point") {
+            let items = value.as_array().into_iter().flatten();
+            let items = items.map(|v| json_scalar(expect_scalar(v, &pointer)?));
+            let point = Json::Array(items.collect::<Result<_, _>>()?);
+            json_pair(&point, &pointer)?;
+            body["load_point"] = point;
+        }
         members.push(MemberRec { id, body });
     }
     members.sort_by_cached_key(|member| order::natural_key(member.id.to_string().as_bytes()));
@@ -296,6 +304,7 @@ pub(super) fn write_members(
                 "offset_j",
                 "hinge_i",
                 "hinge_j",
+                "load_point",
             ],
             &pointer,
         )?;
@@ -399,6 +408,11 @@ pub(super) fn write_members(
             if member.contains_key(key) {
                 out.entry(key, &quoted(&json_text_field(member, key, &pointer)?));
             }
+        }
+        if let Some(value) = member.get("load_point") {
+            let [y, z] = json_pair(value, &pointer)?;
+            let point = format!("[{}, {}]", format_f64(y)?, format_f64(z)?);
+            out.entry("load_point", &point);
         }
     }
     out.aliases.covers(AliasKind::Member, &seen)?;

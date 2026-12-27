@@ -56,6 +56,8 @@ impl Dimension {
     pub const AREA: Self = Self::new(0, 2, 0);
     /// Second moment of area and torsion constant.
     pub const INERTIA: Self = Self::new(0, 4, 0);
+    /// Warping constant of a section.
+    pub const WARPING: Self = Self::new(0, 6, 0);
     /// Force, and moment per width of a shell.
     pub const FORCE: Self = Self::new(1, 0, 0);
     /// Moment of a force.
@@ -111,7 +113,7 @@ impl Dimension {
 }
 
 /// Names of the quantities of a model.
-pub const QUANTITIES: [(&str, Dimension); 18] = [
+pub const QUANTITIES: [(&str, Dimension); 19] = [
     ("length", Dimension::LENGTH),
     ("area", Dimension::AREA),
     ("inertia", Dimension::INERTIA),
@@ -130,6 +132,7 @@ pub const QUANTITIES: [(&str, Dimension); 18] = [
     ("temperature_gradient", Dimension::TEMPERATURE_GRADIENT),
     ("expansion", Dimension::EXPANSION),
     ("unit_weight", Dimension::UNIT_WEIGHT),
+    ("warping", Dimension::WARPING),
 ];
 
 /// Unit written as a product, such as `kN/m²`, with its exact ratio to SI.

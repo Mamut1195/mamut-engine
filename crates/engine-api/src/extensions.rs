@@ -91,6 +91,8 @@ pub(crate) struct Beam {
     pub offsets: [[f64; 3]; 2],
     /// Ids of the plastic hinges at both ends.
     pub hinges: [Option<String>; 2],
+    /// Where the loads of its span act, `[y, z]` from the centroid in local axes, m.
+    pub load_point: Option<[f64; 2]>,
 }
 
 pub(crate) struct Law {
@@ -541,6 +543,42 @@ fn end_springs(e: &Execution, member: &engine_model::Member, beam: &Beam) -> ERe
     Ok(())
 }
 
+/// Only an elastic spatial frame knows where its loads act, or that its section warps.
+fn thin_walled(e: &Execution, member: &engine_model::Member, beam: &Beam) -> EResult<()> {
+    let section = e.model.sections.iter().find(|s| s.id == member.section);
+    let mut names = section.into_iter().flat_map(|s| &s.properties);
+    let what = if beam.load_point.is_some() {
+        "`load_point`"
+    } else if names.any(|p| engine_elements_frame3d::THIN_WALLS.contains(&&*p.name)) {
+        "the `profile` of its section, or its `Iw`, `ys`, `zs`, `beta_y`, or `beta_z`,"
+    } else {
+        return Ok(());
+    };
+    let unsupported = |why: &str| EngineError::new("ENG-E-0013", format!("{what} {why}"));
+    let node = e.model.nodes.iter().find(|n| n.id == member.nodes[0]);
+    let elastic = matches!(beam.kind.as_str(), "" | "frame3d.euler_elastic");
+    if !elastic || node.is_some_and(|n| n.dim == engine_core::Dim::D2) {
+        return Err(unsupported(
+            "needs frame3d.euler_elastic: the other elements do not count it. Take it out, and give the section only what its element uses.",
+        ));
+    }
+    if beam.hinges != [None, None] || e.analyses.first().is_some_and(Analysis::second_order) {
+        return Err(unsupported(
+            "cannot go with hinges, or with the `second_order` of nonlinearStatic, pushover, and timeHistory, which do not count it. Take it out, or use stagedConstruction, whose `second_order` does.",
+        ));
+    }
+    if let (Some(_), Some(Analysis::MovingLoads { options: Object(o) })) =
+        (beam.load_point, e.analyses.first())
+    {
+        if o.line.contains(&member.id.0) {
+            return Err(unsupported(
+                "cannot go in a member of the `line` of movingLoads, whose forces act on the axis.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let nonlinear = e.nonlinear();
     if elements(e) > crate::MAX_MEMBERS {
@@ -663,7 +701,8 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
         {
             return Err(invalid("Releases are allowed only on elastic Euler beams."));
         }
-        end_springs(e, member, beam).map_err(|mut error| {
+        let checked = end_springs(e, member, beam).and_then(|()| thin_walled(e, member, beam));
+        checked.map_err(|mut error| {
             error.message = format!("Member {}: {}", member.id.0, error.message);
             error
         })?;

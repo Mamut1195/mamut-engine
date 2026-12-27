@@ -43,8 +43,8 @@
 //!   prestressed column buckles under its external load and not under its tendon. A cable that
 //!   only touches the structure at its ends is a bar, not a tendon.
 //! - The moments, shears, and torsion of a spatial member act too, so a beam can turn over
-//!   sideways. Without warping, and with rotations taken as a vector: a moment on a node is
-//!   semitangential. The moments of its sections are those about their turned axes.
+//!   sideways, with the warping and the shear center that its element has. Rotations are taken as
+//!   a vector: a moment on a node is semitangential. The moments of its sections are those about their turned axes.
 //! - A spring between two separated nodes acts along the line that joins them. One without
 //!   length, or to the ground, adds nothing.
 //! - Every step ends with a stable structure, or [`run`] says the stage and the time when it

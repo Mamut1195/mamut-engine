@@ -135,9 +135,9 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | method | analysis.method | D | Ocho valores literales del esquema; no se traducen. |
 | model | Hijos en la raíz | R | Se reconstruye model; axes se deriva como Z-up. Sin tabla model ni axes escrito. Colecciones omitidas: vacías. |
 | node | [[nodes]] | R | id, x, y; name opcional y fuera del JSON. coordinates = [x,y,z], z = 0 si falta. dim y dofs locales prevalecen sobre [defaults]; ambos deben quedar definidos. D2 exige z = 0. |
-| member | [[members]] | R | id obligatorio; name opcional y fuera del JSON. from y to forman nodes = [from,to]; section y law son referencias textuales. element, orientation, release_i, release_j, winkler, spring_i, spring_j, offset_i y offset_j se conservan. element ausente deja al motor sus valores frame2d.euler_elastic o frame3d.euler_elastic según dimensión. |
+| member | [[members]] | R | id obligatorio; name opcional y fuera del JSON. from y to forman nodes = [from,to]; section y law son referencias textuales. element, orientation, release_i, release_j, winkler, spring_i, spring_j, offset_i, offset_j y load_point se conservan. element ausente deja al motor sus valores frame2d.euler_elastic o frame3d.euler_elastic según dimensión. |
 | parameter | Clave numérica en sección o ley | R | Cada par clave = valor forma {name,value}; no hay lista TOML de parámetros ni sobrescritura de duplicados. Reservas P1 en leyes. |
-| section | `[sections.<nombre>]` | R | El nombre de tabla forma id; sus entradas numéricas forman properties, incluso si la tabla está vacía. |
+| section | `[sections.<nombre>]` | R | El nombre de tabla forma id; sus entradas numéricas forman properties, incluso si la tabla está vacía. La tabla profile se conserva. |
 | law | `[laws.<nombre>]` | R | El nombre forma name; las entradas numéricas forman parameters. kind, points y mode son metadatos conservados y están prohibidos como nombres de parámetro (P1). Sin kind se conserva la semántica histórica del motor. |
 | support | [[supports]] | R | node y exactamente uno de restrained o type. id omitido: `N<nodo>`. type se expande según la dimensión del nudo; no se añaden tipos (P2). Colisión con id escrito: error sin eco. |
 | dofValue | Clave de componente = número | R | Forma {dof,value}; emisión en orden Ux,Uy,Uz,Rx,Ry,Rz. Sin GDL repetidos. |
@@ -254,11 +254,12 @@ rotación tiene tres filas de tres números.
 | [[nodes]] | id, name, x, y, z, dim, dofs | id, x, y; name opcional. dim y dofs deben resultar de la tabla o de defaults. z ausente: 0. |
 | [sections] | Nombres de sección dinámicos | Cada valor es tabla de sección. "" permitido. |
 | `[sections.<nombre>]` | Nombres de propiedades dinámicos | Valores numéricos; forman properties. No existe clave envolvente properties. patches y bars son listas de fibras, crushing_length su longitud de aplastamiento y density su densidad, no propiedades. |
+| `[sections.<nombre>.profile]` | kind y las medidas de su forma, como en steel_shape | kind y las de esa forma. |
 | `[[sections.<nombre>.patches]]` | law, y, z, strips | Todas. y, z: dos números en orden creciente. strips: entero ≥ 1. |
 | `[[sections.<nombre>.bars]]` | law, area, y | Todas. |
 | [laws] | Nombres de ley dinámicos | Cada valor es tabla de ley. "" permitido. |
 | `[laws.<nombre>]` | kind, points, mode y nombres dinámicos de parámetros numéricos | kind, points y mode nunca son parámetros. No existe subtabla params ni parameters. |
-| [[members]] | id, name, from, to, section, law, element, orientation, release_i, release_j, winkler, spring_i, spring_j, offset_i, offset_j | id, from, to, section, law; name opcional. orientation, offset_i y offset_j: tres números. spring_i/j: tabla con t, my y mz, todos opcionales. release_i/j: booleano o tres booleanos, según esquema y dimensión. |
+| [[members]] | id, name, from, to, section, law, element, orientation, release_i, release_j, winkler, spring_i, spring_j, offset_i, offset_j, load_point | id, from, to, section, law; name opcional. orientation, offset_i y offset_j: tres números. load_point: dos. spring_i/j: tabla con t, my y mz, todos opcionales. release_i/j: booleano o tres booleanos, según esquema y dimensión. |
 | members.winkler | k; o ky, kz | Exactamente una rama: k para D2; ky y kz para D3. Todos ≥ 0. |
 | [[supports]] | id, node, restrained, type | node y exactamente una forma de restricción. id autoasignado si falta. |
 | [[masses]] | id, node, Ux, Uy, Uz, Rx, Ry, Rz | id, node; values se construye incluso si queda vacío. |

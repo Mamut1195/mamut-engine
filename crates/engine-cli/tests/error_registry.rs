@@ -25,6 +25,7 @@ const FROZEN_DEFINITIONS: &[&str] = &[
     r#"{"id":"API-W-INPUT-SCALE","exitCode":1,"outcome":"warning","description":"A material or section value suggests a unit mistake.","introduced":"1.0.0","messageKey":"errors.API-W-INPUT-SCALE"}"#,
     r#"{"id":"API-W-LARGE-DISPLACEMENT","exitCode":1,"outcome":"warning","description":"Displacements exceed the size of the model.","introduced":"1.0.0","messageKey":"errors.API-W-LARGE-DISPLACEMENT"}"#,
     r#"{"id":"API-W-LARGE-ROTATION","exitCode":1,"outcome":"warning","description":"Something turns too much for an analysis of small rotations.","introduced":"1.0.0","messageKey":"errors.API-W-LARGE-ROTATION"}"#,
+    r#"{"id":"API-W-LATERAL-PARTS","exitCode":1,"outcome":"warning","description":"A member turns over later than it should because it has too few parts.","introduced":"1.0.0","messageKey":"errors.API-W-LATERAL-PARTS"}"#,
     r#"{"id":"API-W-LONG-TERM-BUCKLING","exitCode":1,"outcome":"warning","description":"Creep will make the structure buckle under forces that it holds now.","introduced":"1.0.0","messageKey":"errors.API-W-LONG-TERM-BUCKLING"}"#,
     r#"{"id":"API-W-MASS-PROJECTION","exitCode":1,"outcome":"warning","description":"Mass conversion rejects negative load projections without a tolerance.","introduced":"1.0.0","messageKey":"errors.API-W-MASS-PROJECTION"}"#,
     r#"{"id":"API-W-MODES-ADDED","exitCode":1,"outcome":"warning","description":"More modes than requested complete a group of equal ones.","introduced":"1.0.0","messageKey":"errors.API-W-MODES-ADDED"}"#,

@@ -668,6 +668,28 @@ impl MemberOptions<'_> {
         let [i, j] = [i, j].map(|v| si(self.1, v, Dimension::LENGTH));
         self.set("offset_i", json!(i)).set("offset_j", json!(j))
     }
+    /// Where the loads of its span act: `[y, z]` from the centroid of the section, in local axes,
+    /// such as the flange under a slab. Only in space. Its own weight stays at the centroid.
+    pub fn load_point(self, point: [f64; 2]) -> Self {
+        let point = si(self.1, point, Dimension::LENGTH);
+        self.set("load_point", json!(point))
+    }
+}
+
+/// The same value with every number, which is a length, in SI.
+fn si_lengths(units: UnitSystem, value: Value) -> Value {
+    match value {
+        Value::Array(items) => items.into_iter().map(|v| si_lengths(units, v)).collect(),
+        Value::Object(fields) => {
+            let fields = fields.into_iter();
+            Value::Object(fields.map(|(k, v)| (k, si_lengths(units, v))).collect())
+        }
+        Value::Number(n) => match n.as_f64() {
+            Some(v) => json!(units.unit(Dimension::LENGTH).to_si(v)),
+            None => Value::Number(n),
+        },
+        other => other,
+    }
 }
 
 fn si<const N: usize>(units: UnitSystem, values: [f64; N], quantity: Dimension) -> [f64; N] {
@@ -693,6 +715,8 @@ fn parameters(units: UnitSystem, values: &[(&str, f64)]) -> Vec<Value> {
                 "rho" => Dimension::DENSITY,
                 "A" | "Asy" | "Asz" => Dimension::AREA,
                 "I" | "J" | "Iy" | "Iz" => Dimension::INERTIA,
+                "Iw" => Dimension::WARPING,
+                "ys" | "zs" | "beta_y" | "beta_z" => Dimension::LENGTH,
                 _ => Dimension::NONE,
             };
             json!({"name": name, "value": units.unit(quantity).to_si(*value)})
@@ -1071,11 +1095,32 @@ impl Structure {
     }
 
     /// Adds a section: A for trusses; A and I in the plane; A, J, Iy, and Iz
-    /// in space. Asy and Asz, optional, are shear areas.
+    /// in space. Asy and Asz, optional, are shear areas. Also optional in space: the warping
+    /// constant Iw, the shear center ys and zs from the centroid, and the asymmetries
+    /// beta_y = ∫y(y²+z²)dA/Iz − 2ys and beta_z = ∫z(y²+z²)dA/Iy − 2zs, along the local axes,
+    /// which are the principal ones. [`Self::profile_section`] calculates them.
     pub fn section(&mut self, name: &str, values: &[(&str, f64)]) -> &mut Self {
         let properties = parameters(self.units, values);
         self.sections
             .push(json!({"id": name, "properties": properties}));
+        self
+    }
+
+    /// Adds the section of a steel profile for beams and columns in space, with its warping and
+    /// its shear center. `shape` is a `steel_shape` of the schema with its lengths in the units
+    /// of the structure, such as `{"kind": "tee", "height": 0.15, "flange_width": 0.15,
+    /// "flange_thickness": 0.015, "web_thickness": 0.01}`: its height is along local y. `values`
+    /// are those of [`Self::section`] that replace its own, such as those of a table.
+    pub fn profile_section(
+        &mut self,
+        name: &str,
+        shape: Value,
+        values: &[(&str, f64)],
+    ) -> &mut Self {
+        self.section(name, values);
+        if let Some(section) = self.sections.last_mut() {
+            section["profile"] = si_lengths(self.units, shape);
+        }
         self
     }
 

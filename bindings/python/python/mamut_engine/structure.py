@@ -16,7 +16,7 @@ from ._areas import MODULES
 from .facade import CancelToken, Model, Results, _execute_own
 from .types import (
     InputConcrete_design, InputConnection_design, InputDof, InputFoundations, InputMasonry_design, InputPushover_pattern, InputStaged_combination, InputStaged_material,
-    InputStaged_shortening, InputSteel_design, ModelDocument,
+    InputStaged_shortening, InputSteel_design, InputSteel_shape, ModelDocument,
 )
 from .units import Quantity, UnitSystem, UnitsWarning, Value, units_of
 
@@ -306,15 +306,50 @@ class Structure:
 
     def section(self, name: str, *, A: Value, I: Value | None = None,
                 J: Value | None = None, Iy: Value | None = None, Iz: Value | None = None,
-                Asy: Value | None = None, Asz: Value | None = None) -> None:
+                Asy: Value | None = None, Asz: Value | None = None, Iw: Value | None = None,
+                ys: Value | None = None, zs: Value | None = None,
+                beta_y: Value | None = None, beta_z: Value | None = None) -> None:
         """Sección: A en cerchas; A e I en 2D; A, J, Iy e Iz en 3D.
 
-        Asy y Asz, opcionales, son áreas de cortante."""
-        self._sections.append({"id": name, "properties": [
-            {"name": key, "value": self._si(value, "area" if key[0] == "A" else "inertia")}
-            for key, value in (
-                ("A", A), ("I", I), ("J", J), ("Iy", Iy), ("Iz", Iz), ("Asy", Asy),
-                ("Asz", Asz)) if value is not None]})
+        Asy y Asz, opcionales, son áreas de cortante. También son opcionales, en 3D: la
+        constante de alabeo Iw, el centro de cortante ys y zs desde el centroide, y las
+        asimetrías beta_y = ∫y(y²+z²)dA/Iz − 2ys y beta_z = ∫z(y²+z²)dA/Iy − 2zs, en los ejes
+        locales, que son los principales. profile_section los calcula."""
+        self._sections.append({"id": name, "properties": self._properties(
+            A=A, I=I, J=J, Iy=Iy, Iz=Iz, Asy=Asy, Asz=Asz, Iw=Iw, ys=ys, zs=zs, beta_y=beta_y,
+            beta_z=beta_z)})
+
+    def profile_section(self, name: str, shape: InputSteel_shape, *, A: Value | None = None,
+                        J: Value | None = None, Iy: Value | None = None,
+                        Iz: Value | None = None, Iw: Value | None = None,
+                        Asy: Value | None = None, Asz: Value | None = None) -> None:
+        """Sección de un perfil de acero para vigas y columnas en 3D, con su alabeo y su centro
+        de cortante.
+
+        shape es un steel_shape del esquema, con sus medidas en las unidades de la estructura:
+        {"kind": "i_section", "height": 0.3, "flange_width": 0.15, "flange_thickness": 0.0107,
+        "web_thickness": 0.0071}. Su altura va en y local. Los demás valores, como los de una
+        tabla, reemplazan a los suyos."""
+        self._sections.append({
+            "id": name, "profile": self._lengths(shape),
+            "properties": self._properties(A=A, J=J, Iy=Iy, Iz=Iz, Iw=Iw, Asy=Asy, Asz=Asz)})
+
+    def _properties(self, **values: Value | None) -> list[dict[str, Any]]:
+        kinds: dict[str, Quantity] = {"Iw": "warping", "ys": "length", "zs": "length",
+                                      "beta_y": "length", "beta_z": "length"}
+        return [{"name": key, "value": self._si(
+                    value, kinds.get(key, "area" if key[0] == "A" else "inertia"))}
+                for key, value in values.items() if value is not None]
+
+    def _lengths(self, value: Any, key: str = "") -> Any:
+        """El mismo valor con todos sus números, que son longitudes, en SI."""
+        if isinstance(value, Mapping):
+            return {name: self._lengths(item, name) for name, item in value.items()}
+        if key in ("kind", "closed"):
+            return value
+        if isinstance(value, (str, int, float)):
+            return self._si(value, "length")
+        return [self._lengths(item) for item in value]
 
     def member(self, id: int, nodes: Sequence[int], section: str, material: str, *,
                orientation: Vector | None = None,
@@ -323,7 +358,8 @@ class Structure:
                spring_i: Mapping[Literal["t", "my", "mz"], Value] | None = None,
                spring_j: Mapping[Literal["t", "my", "mz"], Value] | None = None,
                offset_i: Values | None = None, offset_j: Values | None = None,
-               hinge_i: str | None = None, hinge_j: str | None = None) -> None:
+               hinge_i: str | None = None, hinge_j: str | None = None,
+               load_point: Values | None = None) -> None:
         """Añade una viga o columna.
 
         orientation: referencia global de z local; por defecto +Z, o +X si es vertical.
@@ -332,7 +368,9 @@ class Structure:
         {"mz": 4e7}; sin ella es rígida.
         offset_i, offset_j: brazos rígidos, vectores globales.
         hinge_i, hinge_j: rótulas plásticas de hinge(); solo en 3D, para pushover,
-        nonlinearStatic y time_history con nonlinear."""
+        nonlinearStatic y time_history con nonlinear.
+        load_point: punto (y, z), desde el centroide y en ejes locales, donde actúan sus cargas
+        de vano, como el ala bajo una losa; solo en 3D. El peso propio sigue en el centroide."""
         member: dict[str, Any] = {"id": index(id), "section": section, "law": material,
                                   "nodes": self._activate(nodes, self._dofs)}
         for key, release in (("release_i", release_i), ("release_j", release_j)):
@@ -350,6 +388,8 @@ class Structure:
         for key, hinge in (("hinge_i", hinge_i), ("hinge_j", hinge_j)):
             if hinge is not None:
                 member[key] = hinge
+        if load_point is not None:
+            member["load_point"] = self._pair(load_point, "length")
         self._members.append(member)
 
     def truss(self, id: int, nodes: Sequence[int], section: str, material: str) -> None:
@@ -1567,7 +1607,8 @@ class Structure:
 
         Con second_order, el axil acumulado en cada momento actúa sobre la estructura deformada,
         también con lo que añade la fluencia; si pandea, el error dice la etapa y el instante. En
-        3D las vigas pueden volcar de lado, sin alabeo. Avisa con API-W-LONG-TERM-BUCKLING si
+        3D las vigas pueden volcar de lado, con el alabeo de profile_section y la carga en su
+        load_point; con pocas member_parts avisa API-W-LATERAL-PARTS. Avisa con API-W-LONG-TERM-BUCKLING si
         la fluencia hará pandear lo que ahora aguanta, y con API-W-LARGE-ROTATION, también sin
         second_order, si algo gira más de 0,1 rad."""
         turns = ("Rx", "Ry", "Rz")

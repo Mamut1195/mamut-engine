@@ -768,6 +768,13 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                         )?;
                         Box::new(bar.with_hinges(hinges.of(&beam.hinges)?)?)
                     }
+                    None if kind == "frame3d.euler_elastic" => {
+                        engine_elements_frame3d::build_member(
+                            &JsonValue::Object(fields),
+                            &ModelView { dim, nodes: &nodes },
+                            !(first && last),
+                        )?
+                    }
                     None => {
                         let factory = MEMBER_ELEMENTS
                             .iter()
@@ -804,6 +811,13 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                 .iter()
                 .map(|loads| loads.get(&m.id).cloned().unwrap_or_default())
                 .collect();
+            if let Some([y, z]) = beam.load_point {
+                let [_, along_y, along_z] = crate::concrete_line::axes(execution, index)?;
+                let arm = [0, 1, 2].map(|k| y * along_y[k] + z * along_z[k]);
+                for load in loads.iter_mut().flatten() {
+                    *load = load.clone().beside(arm)?;
+                }
+            }
             for (loads, acceleration) in loads.iter_mut().zip(&execution.self_weight) {
                 if let Some(acceleration) = *acceleration {
                     loads.push(element.self_weight(acceleration)?);
@@ -1015,6 +1029,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-INPUT-SCALE" => Some("A material or a section has a value that no structure has, almost always because of its units: E below 1e9 Pa, rho above 22600 kg/m³, an inertia too large for the size of the model, or, with self_weight, no density or a gravity that is not an acceleration. With pressure_loads, also a unit weight below 1000 N/m³, lighter than any liquid. The input is SI: N, m, Pa, and kg. The results are those of the values received."),
         "API-W-LARGE-DISPLACEMENT" => Some("A node moves more than the size of the whole model, so a linear analysis does not describe it. Check the units of E, inertias, and loads, which are Pa, m⁴, and N, and then the supports."),
         "API-W-LARGE-ROTATION" => Some("stagedConstruction supposes small rotations: the axes of members and shells do not turn, and what a bent member loses of its length is not counted. Against the exact solution of a cantilever in compression, the sideways displacements have an error of 1 % when something turns 0.1 rad, and of 5 % with 0.23 rad, up to 80 % of the critical load. Closer to it the error comes sooner: at 95 %, with 0.06 and 0.14 rad. The warning looks at the rotations of the nodes and of the line between the ends of each member and spring, from 0.1 rad on. It is usually a structure that is too flexible or about to buckle, or a unit mistake: brace it or stiffen it."),
+        "API-W-LATERAL-PARTS" => Some("With second_order, stagedConstruction finds when a member turns over sideways between its nodes from the parts that member_parts gives it. The load comes out too high, on the unsafe side: against the exact bar with warping, by up to 3 % with 2 parts and 0.5 % with 4 in profiles with two axes of symmetry, but by up to 13 % and 2 % in those with one, such as tees, angles, and unequal flanges. One part does not see it at all. The warning is for sections with Iw, ys, zs, beta_y, beta_z, or a profile: with one axis of symmetry and fewer than 8 parts, and with any of them and one part. Give member_parts 8, or 4 if 2 % is enough. If other nodes already divide the length that can turn over, the error is that of all its parts together."),
         "API-W-LONG-TERM-BUCKLING" => Some("With second_order, stagedConstruction compares the axial forces of the stages that last with the critical ones of the stiffness left when creep ends: that of a load of that moment, with its whole creep coefficient. Over them, but under the critical ones of that instant, each time has an equilibrium, so there is no error, and the deflections are those of that time. If the material does not age they grow without end. If it ages they may stop: a little over that load, at several times the first ones, and at 1.5 times that load, at tens of times. Brace or stiffen the structure, or load it less or later. A creep table counts up to its longest duration. The stages before the last one that adds or removes parts or supports are not compared, because they do not last."),
         "API-W-MASS-PROJECTION" => Some("#86: load-to-mass conversion rejects any negative projection, without tolerance; gravity not aligned with the axes may cause rejection due to rounding."),
         "API-W-MODES-ADDED" => Some("The last mode requested has others with the same frequency, as in a symmetric plan, where modes come in pairs. One of them alone has only part of their mass and depends on arbitrary axes, so the engine adds the rest of the group. Tables or damping given per mode use the last one for the added modes. Request that number of modes to avoid the warning."),

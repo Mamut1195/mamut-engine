@@ -16,7 +16,7 @@ use engine_design::steel::{
 };
 use serde::Deserialize;
 
-pub(crate) use profiles::ProfileInput;
+pub(crate) use profiles::{ProfileInput, ShapeInput};
 pub(crate) use rules::{CurveInput, RulesInput};
 
 /// Position x/L below which two places are the same.

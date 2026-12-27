@@ -75,6 +75,50 @@ class StructureTest(unittest.TestCase):
     def close(self, actual, expected, tolerance=1e-9):
         self.assertLessEqual(abs(actual - expected), tolerance * abs(expected))
 
+    def test_profile_section_warps_and_takes_its_loads_on_the_flange(self):
+        """Una I entre horquillas: con el alabeo aguanta más, y menos con la carga arriba."""
+        shape = {"kind": "i_section", "height": 300, "flange_width": "15 cm",
+                 "flange_thickness": 10.7, "web_thickness": 7.1}
+
+        def beam(load_point=None, warping=None):
+            s = engine.Structure(units="N-mm")
+            s.material("steel", E=210e3, G=81e3)
+            s.profile_section("I300", shape, Iw=warping)
+            s.node(1, (0, 0, 0))
+            s.node(2, (6000, 0, 0))
+            s.member(1, (1, 2), "I300", "steel", orientation=(0, -1, 0), load_point=load_point)
+            s.support(1, ("Ux", "Uy", "Uz", "Rx"))
+            s.support(2, ("Uy", "Uz", "Rx"))
+            s.point_load("p", 1, 0.5, fz=-1.0)
+            s.allow_experimental()
+            return s
+
+        def holds(s, load):
+            stage = {"id": "end", "time": 0.0, "add": [1],
+                     "loads": [{"case": "p", "factor": load}]}
+            try:
+                s.staged_construction([stage], second_order=True)
+            except engine.AnalysisError as error:
+                self.assertEqual(error.code, "ENG-E-0006")
+                return False
+            return True
+
+        document = beam(warping="0 mm6").model({"method": "linearStatic"}).to_dict()
+        section = document["model"]["sections"][0]
+        self.close(section["profile"]["flange_width"], 0.15)
+        self.assertEqual(section["properties"], [{"name": "Iw", "value": 0.0}])
+        found = []
+        for s in (beam((150, 0)), beam(), beam((-150, 0)), beam(warping="0 mm6")):
+            low, high = 1e3, 1e6
+            while high > 1.01 * low:
+                middle = (low * high) ** 0.5
+                low, high = (middle, high) if holds(s, middle) else (low, middle)
+            found.append(low)
+        top, axis, bottom, bare = found
+        self.assertLess(top, 0.85 * axis)
+        self.assertLess(axis, 0.75 / 0.85 * bottom)
+        self.assertLess(bare, 0.9 * axis)
+
     def test_document_is_the_one_that_rust_builds(self):
         s = building()
         results = s.static_linear()

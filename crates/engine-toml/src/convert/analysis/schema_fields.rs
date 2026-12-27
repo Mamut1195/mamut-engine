@@ -2256,7 +2256,7 @@ const STEEL_PLATE: &[Field] = &[
     need("thickness", Number),
 ];
 
-const STEEL_SHAPE: &[Field] = &[
+pub(super) const STEEL_SHAPE: &[Field] = &[
     need("kind", Text),
     may("height", Number),
     may("flange_width", Number),

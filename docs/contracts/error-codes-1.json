@@ -129,6 +129,15 @@
       "messageKey": "errors.API-W-LARGE-ROTATION"
     },
     {
+      "id": "API-W-LATERAL-PARTS",
+      "exitCode": 1,
+      "outcome": "warning",
+      "description": "A member turns over later than it should because it has too few parts.",
+      "status": "active",
+      "introduced": "1.0.0",
+      "messageKey": "errors.API-W-LATERAL-PARTS"
+    },
+    {
       "id": "API-W-LONG-TERM-BUCKLING",
       "exitCode": 1,
       "outcome": "warning",

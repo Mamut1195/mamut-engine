@@ -414,6 +414,12 @@ class InputMember(InputMemberRequired, total=False):
     hinge_i: str
     # The same at its end.
     hinge_j: str
+    # Where the loads of its span act, [y, z] from the centroid of the section in local axes, m,
+    # such as the top flange that a slab loads. They twist the member if it is not the shear center,
+    # and with second_order of stagedConstruction they push it over from there. Without it they act
+    # on the centroid. Its own weight always does. frame3d.euler_elastic only, without hinges, and
+    # not with second_order of nonlinearStatic, pushover, or timeHistory.
+    load_point: list[float]  # m
 
 class InputParameter(TypedDict):
     name: str
@@ -424,7 +430,16 @@ class InputSectionRequired(TypedDict):
     properties: list[InputParameter]
 
 class InputSection(InputSectionRequired, total=False):
+    """Members of frame3d.euler_elastic need A, J, Iy, and Iz in properties, or a profile. Optional
+    there: the shear areas Asy and Asz, m²; the warping constant Iw, m⁶; the shear center ys and
+    zs from the centroid, m; and beta_y = ∫y(y²+z²)dA/Iz − 2ys and beta_z = ∫z(y²+z²)dA/Iy − 2zs,
+    m. Those not given are zero, and with none of the last five the member has only Saint-Venant
+    torsion."""
     fibers: InputFibers
+    # Shape of a member of frame3d.euler_elastic, which gives A, J, Iy, Iz, Iw, ys, zs, beta_y, and
+    # beta_z. A value of properties, such as that of a table, replaces its own. Its principal axes
+    # must be y and z, which are those of the member.
+    profile: InputSteel_shape
 
 class InputHinge(TypedDict):
     """Plastic hinge without length at the end of a spatial member. It does not turn until the

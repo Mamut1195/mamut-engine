@@ -11,6 +11,7 @@ pub(super) mod fibers;
 mod fields;
 pub(super) mod foundations;
 pub(super) mod lists;
+pub(super) mod profile;
 #[rustfmt::skip] // Written by scripts/generate-fields.py.
 mod schema_fields;
 mod spectrum_combinations;
