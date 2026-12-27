@@ -573,3 +573,79 @@ fn a_through_plate_loads_both_faces_of_its_tube() {
     let text = refused(json!({"groups": groups, "shear_plates": [plate]}));
     assert!(text.contains("from the near one to the far one"), "{text}");
 }
+
+#[test]
+fn a_cut_beam_sends_its_hinges_to_the_column() {
+    let hinge = json!({"modulus": 2.5e-3, "stress": 345e6, "factor": 1.2, "cut": 0.04,
+        "section": {"depth": 0.5, "widths": [0.2, 0.2], "flanges": [0.016, 0.016], "web": 0.01}});
+    let mut beam = json!({"id": "B", "hinge": hinge, "distance": 0.4, "clear_span": 8,
+        "column": 0.2, "face_strength": 1000e3, "shear_strength": 600e3,
+        "actions": [{"id": "sway", "load": 30e3, "shear": 5e3}]});
+    let joint = |more: Value| {
+        let mut own = json!({"id": "J", "beams": ["B", "B"], "ratio": 1.1,
+            "columns": [{"modulus": 4e-3, "area": 0.03, "stress": 345e6, "reach": [0.25, 2]},
+                {"modulus": 4e-3, "area": 0.03, "stress": 345e6}],
+            "actions": [{"id": "sway", "compressions": [1.8e6, 1.5e6], "moments": [10e3]}]});
+        for (key, value) in more.as_object().unwrap() {
+            own[key] = value.clone();
+        }
+        own
+    };
+    let found = solved(json!({"beam_hinges": [beam], "column_beams": [joint(json!({}))]}));
+    let own = &found["beam_hinges"][0];
+    // Each flange loses 80 × 16 mm at 242 mm of the axis.
+    let modulus = 2.5e-3 - 2.0 * 0.08 * 0.016 * 0.242;
+    let moment = 1.2 * 345e6 * modulus;
+    near(own["modulus"].as_f64().unwrap(), modulus);
+    near(own["moment"].as_f64().unwrap(), moment);
+    let row = &own["actions"][0];
+    let of = |side: &str, name: &str| row[side][name].as_f64().unwrap();
+    let mut axis = 0.0;
+    for (side, sign) in [("with_gravity", 1.0), ("against_gravity", -1.0)] {
+        let shear = 2.0 * moment / 7.2 + sign * (30e3 * 3.6 + 5e3);
+        let face = moment + 0.4 * shear + sign * 30e3 * 0.08;
+        near(of(side, "shear"), shear);
+        near(of(side, "face_shear"), shear + sign * 12e3);
+        near(of(side, "face_moment"), face);
+        near(of(side, "axis_moment"), face + 0.2 * (shear + sign * 12e3));
+        axis += of(side, "axis_moment");
+    }
+    has(
+        row,
+        "face_moment",
+        [of("with_gravity", "face_moment"), 1000e3],
+        "N·m",
+    );
+    has(
+        row,
+        "beam_shear",
+        [of("with_gravity", "face_shear"), 600e3],
+        "N",
+    );
+    let row = &found["column_beams"][0]["actions"][0];
+    let columns = 4e-3 * (285e6 * 2.0 / 1.75 + 295e6);
+    let beams = axis + 10e3;
+    has(row, "column_beam", [1.1 * beams, columns], "N·m");
+    near(row["ratio"].as_f64().unwrap(), columns / beams);
+    for (more, says) in [
+        (json!({"beams": ["none"]}), "beam hinge none is missing"),
+        (
+            json!({"actions": [{"id": "other", "compressions": [0, 0]}]}),
+            "has no action other",
+        ),
+        (
+            json!({"actions": [{"id": "sway", "compressions": [0]}]}),
+            "`compressions` has one value",
+        ),
+        (
+            json!({"actions": [{"id": "sway", "compressions": [20e6, 20e6]}]}),
+            "without moment",
+        ),
+    ] {
+        let text = refused(json!({"beam_hinges": [beam], "column_beams": [joint(more)]}));
+        assert!(text.contains(says), "{text}");
+    }
+    beam["hinge"]["cut"] = json!(0.1);
+    let text = refused(json!({"beam_hinges": [beam]}));
+    assert!(text.contains("reaches the web"), "{text}");
+}

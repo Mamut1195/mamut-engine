@@ -155,6 +155,17 @@ impl Profile {
         Flanged::plates(self.depth, self.widths, self.flanges, self.web)?;
         Ok(flanged(self.depth, self.widths, self.flanges, self.web).to_vec())
     }
+
+    /// The same one with both flanges narrower, m.
+    pub fn cut(&self, width: f64) -> EResult<Self> {
+        if self.widths.iter().any(|w| w - width < self.web) {
+            return Err(invalid("the `cut` reaches the web; make it less deep."));
+        }
+        Ok(Self {
+            widths: self.widths.map(|w| w - width),
+            ..*self
+        })
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]

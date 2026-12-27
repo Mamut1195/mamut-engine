@@ -7,6 +7,7 @@
 //! needs no structure.
 mod anchorage;
 mod forces;
+mod hinges;
 mod joints;
 mod members;
 mod plates;
@@ -30,6 +31,7 @@ pub(crate) use plates::{
     YieldLine,
 };
 
+pub(crate) use hinges::{BeamHinge, ColumnBeam};
 pub(crate) use tubes::TubeJoint;
 
 /// Pieces of each weld for the instantaneous center.
@@ -61,6 +63,8 @@ pub(crate) struct Options {
     pub sections: Vec<Object<MemberSection>>,
     pub ties: Vec<Object<Tie>>,
     pub tube_joints: Vec<Object<TubeJoint>>,
+    pub beam_hinges: Vec<Object<BeamHinge>>,
+    pub column_beams: Vec<Object<ColumnBeam>>,
 }
 
 /// What every item of the lists has.
@@ -614,6 +618,8 @@ impl Options {
         add(&mut all, "section", &self.sections);
         add(&mut all, "tie", &self.ties);
         add(&mut all, "tube joint", &self.tube_joints);
+        add(&mut all, "beam hinge", &self.beam_hinges);
+        add(&mut all, "column and beam", &self.column_beams);
         all
     }
 

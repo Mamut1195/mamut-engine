@@ -9,7 +9,9 @@ from .types import (
     InputCable_net,
     InputComposite_beam,
     InputConnection_base_plate,
+    InputConnection_beam_hinge,
     InputConnection_block_shear,
+    InputConnection_column_beam,
     InputConnection_column_flange,
     InputConnection_double_angle,
     InputConnection_end_plate,
@@ -151,6 +153,8 @@ def connections(
         sections: list[InputConnection_member_section] | None = None,
         ties: list[InputConnection_tie] | None = None,
         tube_joints: list[InputConnection_tube_joint] | None = None,
+        beam_hinges: list[InputConnection_beam_hinge] | None = None,
+        column_beams: list[InputConnection_column_beam] | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
@@ -208,6 +212,12 @@ def connections(
     tube_joints: Two branches with a gap on the same face of a rectangular chord, as in a K
     joint.
 
+    beam_hinges: Beam that yields at both ends, at a distance from the faces of its columns,
+    which are clear_span apart, m, as with cut flanges or at the end of its plates.
+
+    column_beams: Columns above and below a joint against the beams at its sides, about its
+    center: the moment of the columns is at least ratio times that of the beams.
+
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
     """
@@ -218,8 +228,8 @@ def connections(
          whitmore_sections, "gussets": gussets, "splices": splices, "shear_plates":
          shear_plates, "double_angles": double_angles, "panels": panels, "joints":
          joints, "all_limits": all_limits, "web_forces": web_forces, "column_flanges":
-         column_flanges, "sections": sections, "ties": ties, "tube_joints":
-         tube_joints}, units, cancel)
+         column_flanges, "sections": sections, "ties": ties, "tube_joints": tube_joints,
+         "beam_hinges": beam_hinges, "column_beams": column_beams}, units, cancel)
 
 
 def cable_network(

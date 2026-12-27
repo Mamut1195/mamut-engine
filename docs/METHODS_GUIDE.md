@@ -1458,6 +1458,8 @@ right-hand rule.
 | `sections` | Section of a member or a plate, whole and without its holes, and the buckling of the plate beside it: splice plates, coped webs |
 | `ties` | Bar or plate in tension or compression: gross and net area, shear lag, and buckling |
 | `tube_joints` | Two branches with a gap on a rectangular chord, as in a K joint: face, punching, branches, and shear in the gap |
+| `beam_hinges` | Beam that yields away from its columns: moment of the hinge, and forces at the face and at the axis |
+| `column_beams` | Columns of a joint against its beams, with their axial forces |
 | `column_flanges` | Flange of a column that up to four rows of bolts pull, by yield lines, with or without a continuity plate |
 
 **Forces that go to groups.** `gussets`, `splices`, `shear_plates`, and `double_angles` name groups and
@@ -1519,6 +1521,13 @@ tube, `through` divides its force between both faces.
 `tube_joints` looks for the yield lines of both branches at once. Codes give that strength as a fit of
 tests, which `fit` uses in its place. The `out_of_balance` force bends the chord as a member: check that
 in `steelMembers`.
+
+**Hinges away from the column.** The moment of a hinge is `factor`, with all that raises it over the
+nominal one, times `stress` and the plastic modulus, less what `cut` takes from both flanges. `actions`
+have only the gravity between hinges: the sway comes from the hinges. `with_gravity` and
+`against_gravity` are both ends of the beam. The engine does not send these forces to other pieces:
+give `face_moment` and `face_shear` as actions of the plates, welds, and panel of the joint.
+`column_beams` takes the moments at the axis from the `beams` that it names, by the `id` of the action.
 
 `distribution` says whether a moment goes over a section as `elastic`, the default, on the safe side, or
 `plastic`. Every `rule` has the `curve` and `factors` of `steelMembers`.

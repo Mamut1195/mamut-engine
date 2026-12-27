@@ -468,3 +468,83 @@ fn mistakes_say_where_they_are() {
         "connection_design",
     );
 }
+
+/// The lists for the limits of steel joints take their forces with the same signs as the rest.
+#[test]
+fn sections_flanges_ties_and_webs_take_the_forces_of_a_member() {
+    let mut input = parse(FIXTURE);
+    let web = json!({"thickness": 0.01, "bearing": 0.02,
+        "yielding": {"depth": 0.03, "slope": 2.5, "stress": 300e6}});
+    for (list, piece) in [
+        (
+            "sections",
+            json!({"id": "plate", "slabs": [[-0.15, 0.15, 0.012]], "web": 0.012,
+                "eccentricity": 0.1,
+                "gross": {"normal_stress": 225e6, "shear_stress": 135e6, "interaction": 2}}),
+        ),
+        (
+            "column_flanges",
+            json!({"id": "flange", "width": 0.3, "gage": 0.12, "rows": [0.55, 0.45],
+                "thickness": 0.02, "stress": 300e6}),
+        ),
+        (
+            "ties",
+            json!({"id": "tie", "area": 3e-3, "stress": 225e6,
+                "parts": [{"width": 0.2, "thickness": 0.015}]}),
+        ),
+        ("web_forces", json!({"id": "web", "web": web})),
+    ] {
+        input["connection_design"]["pieces"][list] = json!([piece]);
+    }
+    let names = ["1.4D", "1.2D+1.6W", "0.9D-1.6W"];
+    let check = |piece: &str, node: u32, member: u32| json!({"id": piece, "piece": piece, "node": node, "member": member, "strength": names});
+    input["connection_design"]["checks"] = json!([
+        check("plate", 4, 3),
+        check("flange", 2, 3),
+        check("tie", 5, 6),
+        check("web", 2, 3)
+    ]);
+    let document = solved(&input);
+    type Read = fn(&Value) -> Value;
+    let reads: [(&str, &str, Read); 4] = [
+        ("sections", "plate", |c| {
+            let [n, vy, .., mz] = section(c, 3, true);
+            json!({"axial": n, "shear": vy, "moment": -mz})
+        }),
+        (
+            "column_flanges",
+            "flange",
+            |c| json!({"moment": (-section(c, 3, false)[5]).max(0.0)}),
+        ),
+        ("ties", "tie", |c| json!({"force": section(c, 6, false)[0]})),
+        (
+            "web_forces",
+            "web",
+            |c| json!({"force": section(c, 3, false)[0]}),
+        ),
+    ];
+    for (i, (kind, piece, read)) in reads.into_iter().enumerate() {
+        let actions = names.map(|name| {
+            let mut action = read(case(&document, name));
+            action["id"] = json!(name);
+            action
+        });
+        let hand = by_hand(&input, kind, piece, actions.to_vec());
+        let found = &document["connection_design"][i]["governing"];
+        near(
+            number(&found["utilization"]),
+            number(&hand["utilization"]),
+            1.0,
+        );
+        assert!(number(&found["utilization"]) > 0.0, "{piece}");
+        assert_eq!(found["from"], hand["action"], "{piece}");
+        assert_eq!(found["limit"], hand["limit"], "{piece}");
+    }
+    // A joint of two members does not take the forces of one.
+    input["connection_design"]["pieces"]["column_beams"] = json!([{"id": "J", "ratio": 1,
+        "columns": [{"modulus": 4e-3, "area": 0.03, "stress": 345e6}]}]);
+    input["connection_design"]["checks"] = json!([check("J", 2, 3)]);
+    let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+    let text = parse(&outcome.document)["diagnostics"].to_string();
+    assert!(text.contains("the method `connections`"), "{text}");
+}

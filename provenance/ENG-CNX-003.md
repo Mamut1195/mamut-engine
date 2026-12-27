@@ -108,3 +108,17 @@ Al hacerlo se vio que un alma con momento daba dos veces el límite que vale en 
 | Cada límite por JSON | A mano | 10⁻⁹ |
 
 Pruebas en `crates/engine-connections/tests/tubes.rs` y `crates/engine-api/tests/connection_checks.rs`.
+
+## 5. Rótula y columna
+
+**Rótula.** `M = factor · f · Z`. Con recorte, a `Z` se le resta lo que pierden las chapas de las alas, así que los acuerdos del perfil se quedan. Entre las dos rótulas, a `L − 2s`, el equilibrio da `V = (M₁ + M₂)/(L − 2s) ± (w (L − 2s)/2 + V₀)`; de ahí a la cara y al eje siguen la carga y el cortante.
+
+**Pilares.** `Z (f − |P|/A)`, recta que queda del lado seguro en un perfil en I alrededor de su eje fuerte. Con `reach` el momento pasa de la cara de la viga a su eje con el punto sin momento como dato.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Fuerzas en la rótula, la cara y el eje, a los dos lados | A mano, y equilibrio de la viga entera | 10⁻¹² |
+| Módulo con las alas recortadas y cada límite por JSON | A mano | 10⁻⁹ |
+| Pilar con compresión, con tracción y sin nada que dar | A mano | 10⁻¹² |
+
+Pruebas en `crates/engine-connections/tests/hinges.rs` y `crates/engine-api/tests/connection_checks.rs`.

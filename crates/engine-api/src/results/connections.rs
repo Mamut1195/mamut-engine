@@ -49,6 +49,10 @@ pub struct Connections {
     pub ties: Vec<Tie>,
     /// Tubes with two branches.
     pub tube_joints: Vec<TubeJoint>,
+    /// Beams that yield away from their columns.
+    pub beam_hinges: Vec<BeamHinge>,
+    /// Columns against the beams of their joint.
+    pub column_beams: Vec<ColumnBeam>,
     /// The worst of all the pieces that give a strength.
     pub governing: Option<Limit>,
     /// Pieces with some action that nothing balances: `governing` does not count it.
@@ -988,6 +992,84 @@ pub struct TubeJointState {
     pub limits: Vec<LimitState>,
 }
 
+/// Beam with a hinge near each column.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BeamHinge {
+    /// ID.
+    pub id: String,
+    /// Plastic modulus at the hinge.
+    pub modulus: f64,
+    /// Moment that it reaches.
+    pub moment: f64,
+    /// In the order given.
+    pub actions: Vec<BeamHingeState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`BeamHinge`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BeamHingeState {
+    /// ID of the action.
+    pub action: String,
+    /// Where the shear of the sway goes with that of the loads.
+    pub with_gravity: HingeForces,
+    /// At the other end.
+    pub against_gravity: HingeForces,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
+}
+
+/// Forces that a hinge sends to the column.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct HingeForces {
+    /// At the hinge.
+    pub shear: f64,
+    /// At the face of the column.
+    pub face_shear: f64,
+    /// At the face of the column.
+    pub face_moment: f64,
+    /// At its axis.
+    pub axis_moment: f64,
+}
+
+/// Columns of a joint against its beams.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ColumnBeam {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<ColumnBeamState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// A [`ColumnBeam`] under an action.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ColumnBeamState {
+    /// ID of the action.
+    pub action: String,
+    /// Moment of the columns.
+    pub columns: f64,
+    /// Moment of the beams.
+    pub beams: f64,
+    /// The first over the second; none without moments in the beams.
+    #[serde(default)]
+    pub ratio: Option<f64>,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
+}
+
 impl Scale {
     fn section_size(&self, size: &mut SectionSize) {
         size.area = self.area.from_si(size.area);
@@ -1114,7 +1196,8 @@ impl Scale {
         }
         each!(groups base_plates tees held_bolts end_plates tube_faces yield_lines block_shears);
         each!(whitmore_sections gussets splices shear_plates double_angles panels joints);
-        each!(web_forces column_flanges sections ties tube_joints);
+        each!(web_forces column_flanges sections ties tube_joints beam_hinges);
+        each!(column_beams);
     }
 
     pub(super) fn connections(&self, found: &mut Connections) {
@@ -1267,6 +1350,22 @@ impl Scale {
             s.normal.iter_mut().for_each(force);
             force(&mut s.out_of_balance);
             force(&mut s.along);
+        }
+        for hinge in &mut found.beam_hinges {
+            hinge.modulus = self.area.from_si(self.length.from_si(hinge.modulus));
+            moment(&mut hinge.moment);
+            for s in &mut hinge.actions {
+                for side in [&mut s.with_gravity, &mut s.against_gravity] {
+                    force(&mut side.shear);
+                    force(&mut side.face_shear);
+                    moment(&mut side.face_moment);
+                    moment(&mut side.axis_moment);
+                }
+            }
+        }
+        for s in found.column_beams.iter_mut().flat_map(|c| &mut c.actions) {
+            moment(&mut s.columns);
+            moment(&mut s.beams);
         }
         for web in &mut found.web_forces {
             let own = [

@@ -1976,6 +1976,53 @@ const CONNECTION_TUBE_JOINT: &[Field] = &[
     may("gap_shear", Table(CONNECTION_TUBE_JOINT_GAP_SHEAR)),
 ];
 
+const CONNECTION_HINGE_MOMENT: &[Field] = &[
+    need("stress", Number),
+    need("factor", Number),
+    may("modulus", Number),
+    may("section", Table(CONNECTION_SPLICE_SECTION)),
+    may("cut", Number),
+];
+
+const CONNECTION_BEAM_LOAD: &[Field] = &[
+    need("id", Text),
+    may("load", Number),
+    may("shear", Number),
+];
+
+const CONNECTION_BEAM_HINGE: &[Field] = &[
+    need("id", Text),
+    need("hinge", Table(CONNECTION_HINGE_MOMENT)),
+    need("distance", Number),
+    need("clear_span", Number),
+    need("column", Number),
+    may("actions", Tables(CONNECTION_BEAM_LOAD)),
+    may("other", Table(CONNECTION_HINGE_MOMENT)),
+    may("face_strength", Number),
+    may("shear_strength", Number),
+];
+
+const CONNECTION_COLUMN_BEAM_COLUMNS: &[Field] = &[
+    need("modulus", Number),
+    need("area", Number),
+    need("stress", Number),
+    may("reach", Numbers),
+];
+
+const CONNECTION_JOINT_AXIALS: &[Field] = &[
+    need("id", Text),
+    need("compressions", Numbers),
+    may("moments", Numbers),
+];
+
+const CONNECTION_COLUMN_BEAM: &[Field] = &[
+    need("id", Text),
+    need("columns", Tables(CONNECTION_COLUMN_BEAM_COLUMNS)),
+    need("ratio", Number),
+    may("actions", Tables(CONNECTION_JOINT_AXIALS)),
+    may("beams", Texts),
+];
+
 pub(super) const CONNECTIONS: &[Field] = &[
     may("groups", Tables(CONNECTION_GROUP)),
     may("base_plates", Tables(CONNECTION_BASE_PLATE)),
@@ -1998,6 +2045,8 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("sections", Tables(CONNECTION_MEMBER_SECTION)),
     may("ties", Tables(CONNECTION_TIE)),
     may("tube_joints", Tables(CONNECTION_TUBE_JOINT)),
+    may("beam_hinges", Tables(CONNECTION_BEAM_HINGE)),
+    may("column_beams", Tables(CONNECTION_COLUMN_BEAM)),
 ];
 
 const CABLE_NODE: &[Field] = &[

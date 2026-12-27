@@ -2697,6 +2697,87 @@ class InputConnection_tube_joint(InputConnection_tube_jointRequired, total=False
     # Area of the chord that takes the shear between both branches, m², and its stress, Pa.
     gap_shear: InputConnection_tube_joint_gap_shear
 
+class InputConnection_hinge_moment_section(TypedDict):
+    """Total depth, widths and thicknesses of the top and the bottom flange, and thickness of the
+    web, m."""
+    depth: float  # m
+    widths: list[float]  # m
+    flanges: list[float]  # m
+    web: float  # m
+
+class InputConnection_hinge_momentRequired(TypedDict):
+    stress: float  # Pa
+    factor: float
+
+class InputConnection_hinge_moment(InputConnection_hinge_momentRequired, total=False):
+    """Moment that a hinge reaches, factor·stress·Z, N·m, where factor has all that raises it over
+    the nominal one. Z is the plastic modulus, m³, that of the plates of section unless given;
+    with cut, the depth taken from each side of both flanges, m, it loses what those plates lose."""
+    modulus: float  # m³
+    # Total depth, widths and thicknesses of the top and the bottom flange, and thickness of the
+    # web, m.
+    section: InputConnection_hinge_moment_section
+    cut: float  # m
+
+class InputConnection_beam_loadRequired(TypedDict):
+    id: str
+
+class InputConnection_beam_load(InputConnection_beam_loadRequired, total=False):
+    """Gravity on the beam between its hinges: load along it, N/m, down, and shear, what the other
+    loads add to the shear at the hinge, N."""
+    load: float  # N/m
+    shear: float  # N
+
+class InputConnection_beam_hingeRequired(TypedDict):
+    id: str
+    hinge: InputConnection_hinge_moment
+    distance: float  # m
+    clear_span: float  # m
+    column: float  # m
+
+class InputConnection_beam_hinge(InputConnection_beam_hingeRequired, total=False):
+    """Beam that yields at both ends, at a distance from the faces of its columns, which are
+    clear_span apart, m, as with cut flanges or at the end of its plates. column goes from the
+    face to the axis of the column, m. other is the hinge at the far end, equal unless given.
+    face_strength and shear_strength are what the beam resists at the face, N·m and N. The other
+    pieces of the joint take the forces that it gives."""
+    actions: list[InputConnection_beam_load]
+    other: InputConnection_hinge_moment
+    face_strength: float  # N·m
+    shear_strength: float  # N
+
+class InputConnection_joint_axialsRequired(TypedDict):
+    id: str
+    compressions: list[float]  # N
+
+class InputConnection_joint_axials(InputConnection_joint_axialsRequired, total=False):
+    """Compression of each column, N, and moments of the beams at the axis of the column, N·m,
+    besides those of beams, which take the action with the same id."""
+    moments: list[float]  # N·m
+
+class InputConnection_column_beam_columnsRequired(TypedDict):
+    modulus: float  # m³
+    area: float  # m²
+    stress: float  # Pa
+
+class InputConnection_column_beam_columns(InputConnection_column_beam_columnsRequired, total=False):
+    """Plastic modulus, m³, area, m², and stress, Pa: it takes modulus·(stress − P/area). reach takes
+    that moment to the axis of the beam: from there to the face of the beam and to the point
+    without moment, m."""
+    reach: list[float]  # m
+
+class InputConnection_column_beamRequired(TypedDict):
+    id: str
+    columns: list[InputConnection_column_beam_columns]
+    ratio: float
+
+class InputConnection_column_beam(InputConnection_column_beamRequired, total=False):
+    """Columns above and below a joint against the beams at its sides, about its center: the moment
+    of the columns is at least ratio times that of the beams. beams names pieces of beam_hinges,
+    the first one with gravity and the second one against it."""
+    actions: list[InputConnection_joint_axials]
+    beams: list[str]
+
 class InputConnection_gridRequired(TypedDict):
     count: list[int]
     spacing: list[float]  # m
@@ -3578,6 +3659,8 @@ class InputConnections(TypedDict, total=False):
     sections: list[InputConnection_member_section]
     ties: list[InputConnection_tie]
     tube_joints: list[InputConnection_tube_joint]
+    beam_hinges: list[InputConnection_beam_hinge]
+    column_beams: list[InputConnection_column_beam]
 
 class InputCable_nodeRequired(TypedDict):
     id: str
@@ -8951,7 +9034,7 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
 
 class ResultConnection_limitRequired(TypedDict):
     action: str
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'face_moment', 'beam_shear', 'column_beam', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
     utilization: float
 
 class ResultConnection_limit(ResultConnection_limitRequired, total=False):
@@ -9129,6 +9212,53 @@ class ResultConnection_tube_jointRequired(TypedDict):
     actions: list[ResultConnection_tube_joint_state]
 
 class ResultConnection_tube_joint(ResultConnection_tube_jointRequired, total=False):
+    governing: ResultConnection_limit
+
+class ResultConnection_hinge_forces(TypedDict):
+    """Shear at the hinge and at the face, N, and moment at the face and at the axis of the column,
+    N·m."""
+    shear: float
+    face_shear: float
+    face_moment: float
+    axis_moment: float
+
+class ResultConnection_beam_hinge_stateRequired(TypedDict):
+    action: str
+    with_gravity: ResultConnection_hinge_forces
+    against_gravity: ResultConnection_hinge_forces
+
+class ResultConnection_beam_hinge_state(ResultConnection_beam_hinge_stateRequired, total=False):
+    """with_gravity is where the shear of the sway goes with that of the loads, and against_gravity
+    the other end: index 0 and 1 in the limits."""
+    governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+
+class ResultConnection_beam_hingeRequired(TypedDict):
+    id: str
+    modulus: float
+    moment: float
+    actions: list[ResultConnection_beam_hinge_state]
+
+class ResultConnection_beam_hinge(ResultConnection_beam_hingeRequired, total=False):
+    """Plastic modulus at the hinge, m³, and the moment that it reaches, N·m."""
+    governing: ResultConnection_limit
+
+class ResultConnection_column_beam_stateRequired(TypedDict):
+    action: str
+    columns: float
+    beams: float
+
+class ResultConnection_column_beam_state(ResultConnection_column_beam_stateRequired, total=False):
+    """Moments of the columns and of the beams, N·m, and the first over the second."""
+    ratio: float
+    governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+
+class ResultConnection_column_beamRequired(TypedDict):
+    id: str
+    actions: list[ResultConnection_column_beam_state]
+
+class ResultConnection_column_beam(ResultConnection_column_beamRequired, total=False):
     governing: ResultConnection_limit
 
 class ResultConnection_motion(TypedDict):
@@ -9480,6 +9610,8 @@ class ResultConnections(TypedDict, total=False):
     sections: list[ResultConnection_member_section]
     ties: list[ResultConnection_tie]
     tube_joints: list[ResultConnection_tube_joint]
+    beam_hinges: list[ResultConnection_beam_hinge]
+    column_beams: list[ResultConnection_column_beam]
     governing: ResultConnection_limit
     unstable: list[str]
 

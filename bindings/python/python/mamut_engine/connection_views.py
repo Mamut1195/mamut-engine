@@ -12,6 +12,7 @@ from .types import (
     ResultConnection_check, ResultConnection_body, ResultConnection_double_angle,
     ResultConnection_gusset, ResultConnection_group,
     ResultConnection_buckled,
+    ResultConnection_beam_hinge, ResultConnection_column_beam, ResultConnection_hinge_forces,
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
     ResultConnection_limit, ResultConnection_member_section, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
@@ -914,6 +915,77 @@ class TubeJoint(_Piece[ResultConnection_tube_joint]):
             a.get("chord_factor"), _limit(a.get("governing"))) for a in self.data["actions"]]
 
 
+@dataclass(frozen=True)
+class HingeForces:
+    """Cortante en la rótula y en la cara del pilar, y momento en la cara y en su eje."""
+
+    shear: float
+    face_shear: float
+    face_moment: float
+    axis_moment: float
+
+
+@dataclass(frozen=True)
+class BeamHingeState:
+    """Rótulas de una viga bajo sus cargas: en el extremo donde el cortante del desplome va con el
+    de las cargas, y en el otro."""
+
+    action: str
+    with_gravity: HingeForces
+    against_gravity: HingeForces
+    governing: ConnectionLimit | None
+
+
+class BeamHinge(_Piece[ResultConnection_beam_hinge]):
+    """Viga que plastifica lejos de sus pilares."""
+
+    __slots__ = ()
+
+    @property
+    def modulus(self) -> float:
+        """Módulo plástico en la rótula."""
+        return self._value(self._value(self.data["modulus"], "area"), "length")
+
+    @property
+    def moment(self) -> float:
+        return self._value(self.data["moment"], "moment")
+
+    def _side(self, found: ResultConnection_hinge_forces) -> HingeForces:
+        return HingeForces(
+            self._value(found["shear"], "force"), self._value(found["face_shear"], "force"),
+            self._value(found["face_moment"], "moment"),
+            self._value(found["axis_moment"], "moment"))
+
+    @property
+    def actions(self) -> list[BeamHingeState]:
+        return [BeamHingeState(a["action"], self._side(a["with_gravity"]),
+                               self._side(a["against_gravity"]), _limit(a.get("governing")))
+                for a in self.data["actions"]]
+
+
+@dataclass(frozen=True)
+class ColumnBeamState:
+    """Momentos de los pilares y de las vigas en un nudo, y su relación."""
+
+    action: str
+    columns: float
+    beams: float
+    ratio: float | None
+    governing: ConnectionLimit | None
+
+
+class ColumnBeam(_Piece[ResultConnection_column_beam]):
+    """Pilares de un nudo frente a sus vigas."""
+
+    __slots__ = ()
+
+    @property
+    def actions(self) -> list[ColumnBeamState]:
+        return [ColumnBeamState(a["action"], self._value(a["columns"], "moment"),
+                                self._value(a["beams"], "moment"), a.get("ratio"),
+                                _limit(a.get("governing"))) for a in self.data["actions"]]
+
+
 class Connections(_View[ResultConnections]):
     """Piezas de connections, una lista por tipo y en el orden pedido."""
 
@@ -1012,6 +1084,14 @@ class Connections(_View[ResultConnections]):
     @property
     def tube_joints(self) -> list[TubeJoint]:
         return [TubeJoint(p, self._scale) for p in self.data.get("tube_joints", [])]
+
+    @property
+    def beam_hinges(self) -> list[BeamHinge]:
+        return [BeamHinge(p, self._scale) for p in self.data.get("beam_hinges", [])]
+
+    @property
+    def column_beams(self) -> list[ColumnBeam]:
+        return [ColumnBeam(p, self._scale) for p in self.data.get("column_beams", [])]
 
 
 @dataclass(frozen=True)

@@ -20,6 +20,7 @@
 //! | [`shear`], [`splice`], [`bracing`], [`panel`] | Forces in whole connections |
 //! | [`web`], [`tube_joint`] | Concentrated force on a web, and joints of rectangular tubes |
 //! | [`buckling`], [`net`] | Plates that buckle, and sections with holes |
+//! | [`plastic_hinge`] | Beam that yields away from its column |
 //! | [`components`] | Springs in series and parallel, and moment against rotation |
 //!
 //! # Units, axes, and signs
@@ -55,6 +56,7 @@ pub mod group;
 pub mod model;
 pub mod net;
 pub mod panel;
+pub mod plastic_hinge;
 pub mod shares;
 pub mod shear;
 pub mod splice;
