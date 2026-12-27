@@ -603,3 +603,39 @@ fn the_concrete_is_compared_along_the_pile() {
     }
     assert!(deep > 0);
 }
+
+/// The critical load of `pile_bending` in `engine-geo`, here with the units and the slenderness.
+#[test]
+fn a_pile_out_of_the_ground_buckles() {
+    let mut options = plain();
+    let pile = &mut options["piles"][0];
+    // EI = 60 MN·m², 5 m out and 12 m in a ground of 20 MN/m².
+    pile["inertia"] = json!(60e6 / 30e9);
+    pile["head_depth"] = json!(-5);
+    pile["length"] = json!(17);
+    pile["buckling"] = json!({"ground_displacement": 0.01, "loads": ["push", "pull"]});
+    options["soils"][0]["layers"][0]["p_y"]["points"] = json!([[0, 0, 0], [0.1, 2e6, 2e6]]);
+    let result = found(&options);
+    let buckling = &result["piles"][0]["buckling"];
+    let critical = 3131674.7357488577;
+    near(&buckling["critical_load"], critical, 1e-5);
+    let length = std::f64::consts::PI * math::sqrt(60e6 / critical);
+    near(&buckling["effective_length"], length, 1e-5);
+    let radius = math::sqrt(60e6 / 30e9 / 0.16);
+    near(&buckling["slenderness"], length / radius, 1e-5);
+    near(&buckling["loads"][0]["ratio"], 100e3 / critical, 1e-5);
+    assert_eq!(buckling["loads"][1]["ratio"], 0.0);
+
+    let analysis = json!({"method": "piles", "options": options.clone()});
+    let mut s = Structure::space().with_units(UnitSystem::NewtonMillimeter);
+    s.allow_experimental();
+    let other = s.run(analysis).unwrap().piles[0].buckling.clone().unwrap();
+    near(&json!(other.effective_length), 1e3 * length, 1e-5);
+
+    options["piles"][0]["buckling"]["spring"] = json!(1e6);
+    let error = outcome(&document(&options), Status::Invalid).to_string();
+    assert!(
+        error.contains("buckling") && error.contains("`spring`"),
+        "{error}"
+    );
+}

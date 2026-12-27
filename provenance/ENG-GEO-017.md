@@ -198,7 +198,7 @@ Pruebas en `tests/foundations.rs`, a mano y con tolerancia de 1e-7: las tres for
 - Las bielas son para una sola columna, sin pilotes a tracción y solo con cargas verticales.
 - `inside` admite solo perímetros convexos.
 - Torres: no hay interacción entre conos vecinos, succión ni carga inclinada. Los métodos de Meyerhof y Adams y de EPRI no están porque no se pudieron leer.
-- El hormigón del pilote no cuenta la esbeltez del tramo fuera del terreno. Con rigideces en números solo se compara la cabeza, porque no se conoce el momento más abajo.
+- Con las curvas de un pilote, los momentos de su hormigón ya llevan la compresión sobre la deformada, también en el tramo fuera del terreno; la carga crítica y la esbeltez están en `buckling` ([ENG-GEO-028](ENG-GEO-028.md)). Con rigideces en números solo se compara la cabeza, porque no se conoce el momento más abajo, y no hay segundo orden.
 - No se comprueban las bielas, los nudos ni el anclaje de los tirantes: `concrete.ties` compara solo la tracción de sus barras.
 - Bajo una estructura, el grupo no cambia la rigidez de los apoyos del modelo: si importa, hay que darla en el modelo.
 - En `piles` la sección del pilote es una sola, `beta` y `alpha` no eligen su coeficiente, y el efecto de un pilote inclinado en sus curvas p-y no se cuenta.

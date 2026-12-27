@@ -3690,6 +3690,9 @@ pub struct Pile {
     /// Worst lateral load by Broms.
     #[serde(default)]
     pub broms: Option<PileBroms>,
+    /// Axial load that buckles it.
+    #[serde(default)]
+    pub buckling: Option<PileBuckling>,
 }
 
 /// Largest demand on a pile, and what resists it.
@@ -3905,6 +3908,28 @@ pub struct PileBroms {
     pub moment_depth: f64,
     /// At a fixed head.
     pub head_moment: f64,
+}
+
+/// Buckling of a [`Pile`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileBuckling {
+    /// Of a perfect elastic pile, without any factor.
+    pub critical_load: f64,
+    /// Of the pinned column with the same critical load.
+    pub effective_length: f64,
+    /// Effective length over the radius of gyration, if the pile has `area`.
+    pub slenderness: Option<f64>,
+    /// Each load against the critical one.
+    pub loads: Vec<PileBucklingLoad>,
+}
+
+/// A load of [`PileBuckling`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PileBucklingLoad {
+    /// Load.
+    pub from: String,
+    /// Compression at the head over the critical load; 0 if it pulls.
+    pub ratio: f64,
 }
 
 /// A group of `piles`: each load, and the largest forces of each pile and of the cap among the loads
@@ -6160,6 +6185,10 @@ impl Scale {
             b.moment = moment.from_si(b.moment);
             b.moment_depth = length.from_si(b.moment_depth);
             b.head_moment = moment.from_si(b.head_moment);
+        }
+        if let Some(b) = &mut pile.buckling {
+            b.critical_load = force.from_si(b.critical_load);
+            b.effective_length = length.from_si(b.effective_length);
         }
     }
 

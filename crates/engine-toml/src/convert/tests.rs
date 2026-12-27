@@ -1287,6 +1287,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "record-spectrum.json",
         "soil-tests.json",
         "ground-improvement.json",
+        "pile-buckling.json",
         "pushover-angle.json",
         "pushover-law-strains.json",
         "edge-moments.json",

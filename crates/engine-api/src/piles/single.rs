@@ -5,6 +5,7 @@ use crate::concrete_sections::{unique, within};
 use crate::extensions::{nonempty, optional};
 use crate::foundations::{not_negative, positive};
 use crate::input::Object;
+use engine_core::math;
 use engine_core::EResult;
 use engine_geo::pile::capacity::{effective_weight, Friction, Shaft, Water};
 use engine_geo::pile::{axial, bending, broms, curves};
@@ -55,6 +56,8 @@ pub(crate) struct Pile {
     pub lateral: Option<Object<Lateral>>,
     #[serde(default, deserialize_with = "optional")]
     pub broms: Option<Object<Broms>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub buckling: Option<Object<Buckling>>,
 }
 
 /// On the head of a pile, without its weight.
@@ -141,6 +144,27 @@ pub(crate) struct Broms {
     head: String,
     #[serde(default, deserialize_with = "optional")]
     resistance_factor: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    loads: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Buckling {
+    /// As that of [`Lateral`].
+    #[serde(default, deserialize_with = "optional")]
+    head: Option<String>,
+    /// N·m/rad.
+    #[serde(default, deserialize_with = "optional")]
+    spring: Option<f64>,
+    /// Whether the head cannot move sideways.
+    #[serde(default)]
+    held: bool,
+    /// Where the secant stiffness of the p-y curves is taken, m.
+    ground_displacement: f64,
+    /// Of the p-y curves, for the effect of the other piles.
+    #[serde(default, deserialize_with = "optional")]
+    p_multiplier: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
     loads: Option<Vec<String>>,
 }
@@ -549,6 +573,11 @@ impl Pile {
                 .and_then(|g| g.pile(1.0).map(|_| ()))
                 .map_err(&place)?;
         }
+        if let Some(Object(data)) = &self.buckling {
+            let place = within("buckling".into());
+            data.loads(self).map_err(&place)?;
+            data.solve(self, options).map_err(&place)?;
+        }
         if let Some(Object(data)) = &self.broms {
             let place = within("broms".into());
             for load in data.loads(self).map_err(&place)? {
@@ -558,6 +587,15 @@ impl Pile {
             }
         }
         Ok(())
+    }
+
+    /// Radius of gyration, m, if the pile has `area`.
+    pub fn gyration(&self) -> EResult<Option<f64>> {
+        if self.area.is_none() {
+            return Ok(None);
+        }
+        let area = self.need(self.area, "area")?;
+        Ok(Some(math::sqrt(self.need(self.inertia, "inertia")? / area)))
     }
 
     /// Whether a capacity has resistance in tension.
@@ -621,16 +659,31 @@ impl Lateral {
 
     /// Condition of the head under a moment of the input.
     pub fn turn(&self, moment: f64) -> EResult<bending::Turn> {
-        match (self.head.as_deref(), self.spring) {
-            (None | Some("free"), None) => Ok(bending::Turn::Moment(-moment)),
-            (Some("fixed"), None) => Ok(bending::Turn::Slope(0.0)),
-            (Some("spring"), Some(spring)) if not_negative(spring) => {
-                Ok(bending::Turn::Spring(spring))
-            }
-            _ => Err(invalid(
-                "`head` must be free, fixed, or spring, and only the last one takes `spring`, which cannot be negative.",
-            )),
-        }
+        turn(self.head.as_deref(), self.spring, moment)
+    }
+}
+
+fn turn(head: Option<&str>, spring: Option<f64>, moment: f64) -> EResult<bending::Turn> {
+    match (head, spring) {
+        (None | Some("free"), None) => Ok(bending::Turn::Moment(-moment)),
+        (Some("fixed"), None) => Ok(bending::Turn::Slope(0.0)),
+        (Some("spring"), Some(spring)) if not_negative(spring) => Ok(bending::Turn::Spring(spring)),
+        _ => Err(invalid(
+            "`head` must be free, fixed, or spring, and only the last one takes `spring`, which cannot be negative.",
+        )),
+    }
+}
+
+impl Buckling {
+    pub fn loads<'a>(&self, pile: &'a Pile) -> EResult<Vec<&'a PileLoad>> {
+        pile.loads(self.loads.as_deref())
+    }
+
+    pub fn solve(&self, pile: &Pile, options: &Options) -> EResult<bending::Buckling> {
+        let turn = turn(self.head.as_deref(), self.spring, 0.0)?;
+        let ground = pile.lateral_ground(options)?;
+        let model = ground.pile(self.p_multiplier.unwrap_or(1.0))?;
+        model.buckling(self.held, turn, self.ground_displacement)
     }
 }
 

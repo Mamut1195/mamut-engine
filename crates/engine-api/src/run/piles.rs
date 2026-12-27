@@ -131,6 +131,23 @@ fn single(options: &Options, pile: &Pile, cancel: &CancelToken) -> Result<Value,
         }
         record["lateral"] = json!(found);
     }
+    if let Some(Object(asked)) = &pile.buckling {
+        cancel.check()?;
+        let found = asked.solve(pile, options).map_err(&place)?;
+        let loads = asked.loads(pile).map_err(&place)?;
+        let mut state = json!({
+            "critical_load": found.load,
+            "effective_length": found.effective_length,
+            "loads": loads
+                .iter()
+                .map(|l| json!({"from": l.id, "ratio": l.axial.max(0.0) / found.load}))
+                .collect::<Vec<_>>(),
+        });
+        if let Some(radius) = pile.gyration().map_err(&place)? {
+            state["slenderness"] = json!(found.effective_length / radius);
+        }
+        record["buckling"] = state;
+    }
     if pile.broms.is_some() {
         broms(pile).map_err(&place)?.write(&mut record, "broms");
     }

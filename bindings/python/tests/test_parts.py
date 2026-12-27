@@ -500,6 +500,13 @@ class AreasTest(unittest.TestCase):
         found = piles.run(piles=[pile], soils=[soil], units="kN-m").piles[0].capacities[0]
         self.assertAlmostEqual(found.compression, 0.6 * 52 * 1.6 * 12 + 9 * 64 * 0.16)
         self.assertAlmostEqual(found.in_compression.demand, 300)
+        # EI = 60 MN·m², 5 m fuera del terreno y 12 m dentro, con 20 MN/m²; ENG-GEO-028.
+        pile = {**pile, "head_depth": -5, "length": 17, "modulus": 30e6, "inertia": 0.002,
+                "area": 0.16, "buckling": {"ground_displacement": 0.01}}
+        soil["layers"][0]["p_y"] = {"kind": "points", "points": [[0, 0, 0], [0.1, 2000, 2000]]}
+        found = piles.run(piles=[pile], soils=[soil], units="kN-m").piles[0].buckling
+        self.assertLess(abs(found.critical_load / 3131.6747 - 1), 1e-4)
+        self.assertAlmostEqual(found.ratios["dead"], 300 / found.critical_load)
         uplift, = tanks.run(units="kip-in", flotation=[{
             "id": "t", "area": 1000, "water_unit_weight": 62.4 / 1000 / 12**3,
             "states": [{"id": "s", "weight": 5, "head": 100}]}]).tank_flotation

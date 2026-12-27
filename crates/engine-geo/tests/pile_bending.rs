@@ -632,3 +632,44 @@ fn broms_is_the_collapse_of_a_pile_on_plastic_ground() {
     };
     assert!(fixed(0.999 * sliding) && !fixed(1.001 * sliding));
 }
+
+/// Exact: `EI·y'''' + P·y'' + k·y = 0` along the ground, joined to a free length, whose
+/// determinant first vanishes at these loads.
+#[test]
+fn buckling_of_a_pile_that_stands_out() {
+    let (fixed, pinned) = (Turn::Slope(0.0), Turn::Moment(0.0));
+    for (k, out, inside, held, turn, expected) in [
+        (20e6, 5.0, 12.0, false, pinned, 3131674.7357488577),
+        (20e6, 5.0, 12.0, true, fixed, 34621556.77909146),
+        (5e6, 3.0, 6.0, false, fixed, 14723959.614464542),
+        (5e6, 8.0, 10.0, true, pinned, 10284402.345931467),
+    ] {
+        // Half of the ground, by the multiplier of a group, twice as stiff.
+        let ground = linear(2.0 * k);
+        let spans = vec![
+            span(out, 20, None),
+            span(inside, 80, Some([&ground, &ground])),
+        ];
+        let pile = Pile::new(spans, 1e3, 0.5).unwrap();
+        let found = pile.buckling(held, turn, 0.01).unwrap();
+        close(found.load, expected, 1e-6);
+        let length = std::f64::consts::PI * math::sqrt(EI / expected);
+        close(found.effective_length, length, 1e-6);
+    }
+    // Between a free and a fixed head, and with a ground that gives way.
+    let ground = plastic(20e3, 0.001);
+    let spans = vec![
+        span(5.0, 10, None),
+        span(12.0, 40, Some([&ground, &ground])),
+    ];
+    let pile = Pile::new(spans, 0.0, 1.0).unwrap();
+    let load = |turn, y| pile.buckling(false, turn, y).unwrap().load;
+    let spring = load(Turn::Spring(10e6), 0.001);
+    assert!(load(pinned, 0.001) < spring && spring < load(fixed, 0.001));
+    close(load(pinned, 0.001), 3131674.7357488577, 1e-5);
+    assert!(load(pinned, 0.02) < load(pinned, 0.001));
+    assert_eq!(
+        pile.buckling(false, pinned, 0.0).unwrap_err().code,
+        "ENG-E-0010"
+    );
+}

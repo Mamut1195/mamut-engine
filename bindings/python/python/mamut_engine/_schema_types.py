@@ -6829,6 +6829,20 @@ class InputPile_broms(InputPile_bromsRequired, total=False):
     resistance_factor: float
     loads: list[str]
 
+class InputPile_bucklingRequired(TypedDict):
+    ground_displacement: float  # m
+
+class InputPile_buckling(InputPile_bucklingRequired, total=False):
+    """Axial load that buckles the pile, with its length out of the ground. The head turns as in
+    lateral, and cannot move sideways if held. The ground is as stiff as the secant of the p-y
+    curves at ground_displacement, m: the larger, the softer. p_multiplier lowers the curves for
+    the other piles, 1 unless given."""
+    head: Literal['free', 'fixed', 'spring']
+    spring: float  # N·m/rad
+    held: bool
+    p_multiplier: float
+    loads: list[str]
+
 class InputPileRequired(TypedDict):
     id: str
     soil: str
@@ -6865,6 +6879,11 @@ class InputPile(InputPileRequired, total=False):
     # Ultimate lateral load by Broms, 1964, in uniform ground: clay with strength, Pa, or sand with
     # its effective unit_weight, N/m³, and passive, Kp. yield_moment, N·m, is that of the section.
     broms: InputPile_broms
+    # Axial load that buckles the pile, with its length out of the ground. The head turns as in
+    # lateral, and cannot move sideways if held. The ground is as stiff as the secant of the p-y
+    # curves at ground_displacement, m: the larger, the softer. p_multiplier lowers the curves for
+    # the other piles, 1 unless given.
+    buckling: InputPile_buckling
 
 class InputPile_shape(TypedDict, total=False):
     """Either diameter or size, m, turned by angle, rad."""
@@ -12845,6 +12864,22 @@ ResultPile_broms = TypedDict("ResultPile_broms", {
     "head_moment": "float",
 })
 
+ResultPile_buckling_loads = TypedDict("ResultPile_buckling_loads", {
+    "from": "str",
+    "ratio": "float",
+})
+
+class ResultPile_bucklingRequired(TypedDict):
+    critical_load: float
+    effective_length: float
+    loads: list[ResultPile_buckling_loads]
+
+class ResultPile_buckling(ResultPile_bucklingRequired, total=False):
+    """Buckling of a perfect elastic pile, without any factor: critical load, N, length of the pinned
+    column with the same one, m, and that length over the radius of gyration, if the pile has
+    area."""
+    slenderness: float
+
 class ResultPile_settlement_curve(TypedDict):
     """Point of the load-settlement curve, N and m."""
     load: float
@@ -12864,6 +12899,7 @@ class ResultPile(ResultPileRequired, total=False):
     settlement_curve: list[ResultPile_settlement_curve]
     lateral: list[ResultPile_lateral]
     broms: ResultPile_broms
+    buckling: ResultPile_buckling
 
 class ResultPile_force(TypedDict):
     """Head of a pile under one load, N, N·m, and m: axial and settlement along the pile, positive

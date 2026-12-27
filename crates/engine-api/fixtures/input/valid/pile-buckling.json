@@ -1,0 +1,295 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "piles",
+      "options": {
+        "soils": [
+          {
+            "id": "site",
+            "water_depth": 2,
+            "water_unit_weight": 9810,
+            "layers": [
+              {
+                "thickness": 8,
+                "unit_weight": 17000,
+                "saturated_unit_weight": 17500,
+                "undrained_strength": [
+                  30000,
+                  50000
+                ],
+                "tension_ratio": 1,
+                "alpha": {
+                  "adhesion": 0.8
+                },
+                "p_y": {
+                  "kind": "matlock",
+                  "epsilon_50": 0.01,
+                  "j": 0.5
+                },
+                "t_z": {
+                  "kind": "clay",
+                  "peak": 0.006,
+                  "residual": 0.9
+                }
+              },
+              {
+                "thickness": 10,
+                "unit_weight": 18000,
+                "saturated_unit_weight": 20000,
+                "friction_angle": 0.6,
+                "tension_ratio": 0.75,
+                "side_resistance": [
+                  60000,
+                  110000
+                ],
+                "beta": {
+                  "earth_pressure": 0.8,
+                  "interface_angle": 0.5,
+                  "limit": 95000,
+                  "bearing_factor": 40
+                },
+                "consolidation": {
+                  "volume_compressibility": 2e-08
+                },
+                "p_y": {
+                  "kind": "reese",
+                  "subgrade_modulus": 16300000,
+                  "factors": [
+                    [
+                      0,
+                      2.9,
+                      2.2
+                    ],
+                    [
+                      5,
+                      0.88,
+                      0.5
+                    ]
+                  ]
+                },
+                "t_z": {
+                  "kind": "sand",
+                  "peak": 0.003
+                }
+              },
+              {
+                "thickness": 12,
+                "unit_weight": 18000,
+                "saturated_unit_weight": 19000,
+                "undrained_strength": [
+                  120000,
+                  150000
+                ],
+                "consolidation": {
+                  "indices": {
+                    "compression": 0.2,
+                    "recompression": 0.03,
+                    "void_ratio": 0.8,
+                    "overconsolidation_ratio": 2
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "river",
+            "water_depth": 1,
+            "water_unit_weight": 9810,
+            "cone": {
+              "area_ratio": 0.8,
+              "readings": [
+                [
+                  0,
+                  2000000,
+                  20000,
+                  0
+                ],
+                [
+                  1,
+                  2600000,
+                  24000,
+                  0
+                ],
+                [
+                  2,
+                  3200000,
+                  28000,
+                  9810
+                ],
+                [
+                  3,
+                  3800000,
+                  32000,
+                  19620
+                ],
+                [
+                  4,
+                  4400000,
+                  36000,
+                  29430
+                ],
+                [
+                  5,
+                  5000000,
+                  40000,
+                  39240
+                ],
+                [
+                  6,
+                  5600000,
+                  44000,
+                  49050
+                ],
+                [
+                  7,
+                  6200000,
+                  48000,
+                  58860
+                ],
+                [
+                  8,
+                  6800000,
+                  52000,
+                  68670
+                ],
+                [
+                  9,
+                  7399999.999999999,
+                  56000,
+                  78480
+                ],
+                [
+                  10,
+                  8000000,
+                  60000,
+                  88290
+                ],
+                [
+                  11,
+                  8600000,
+                  64000,
+                  98100
+                ],
+                [
+                  12,
+                  9200000,
+                  68000,
+                  107910
+                ],
+                [
+                  13,
+                  9800000,
+                  72000,
+                  117720
+                ],
+                [
+                  14,
+                  10400000,
+                  76000,
+                  127530
+                ],
+                [
+                  15,
+                  11000000,
+                  80000,
+                  137340
+                ],
+                [
+                  16,
+                  11600000,
+                  84000,
+                  147150
+                ]
+              ]
+            },
+            "layers": [
+              {
+                "thickness": 7,
+                "unit_weight": 17000,
+                "saturated_unit_weight": 19000,
+                "tension_ratio": 0.7,
+                "meyerhof": {
+                  "blows": 12
+                },
+                "brown": {
+                  "blows": 12
+                },
+                "eslami_fellenius": {
+                  "coefficient": 0.01
+                },
+                "nottingham_schmertmann": {
+                  "ratio": 0.8,
+                  "ground": "sand"
+                }
+              },
+              {
+                "thickness": 9,
+                "unit_weight": 18000,
+                "saturated_unit_weight": 20000,
+                "tension_ratio": 0.7,
+                "meyerhof": {
+                  "blows": 28,
+                  "ground": "sand"
+                },
+                "brown": {
+                  "blows": 28
+                },
+                "eslami_fellenius": {
+                  "coefficient": 0.008
+                },
+                "nottingham_schmertmann": {
+                  "ratio": 0.6,
+                  "ground": "sand"
+                }
+              }
+            ]
+          }
+        ],
+        "piles": [
+          {
+            "id": "trestle",
+            "soil": "site",
+            "length": 22,
+            "width": 0.6,
+            "perimeter": 1.884956,
+            "toe_area": 0.282743,
+            "area": 0.282743,
+            "modulus": 28000000000,
+            "inertia": 0.00636173,
+            "head_depth": -6,
+            "loads": [
+              {
+                "id": "deck",
+                "axial": 1800000,
+                "lateral": 40000
+              }
+            ],
+            "lateral": {
+              "head": "fixed"
+            },
+            "buckling": {
+              "head": "fixed",
+              "ground_displacement": 0.02
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

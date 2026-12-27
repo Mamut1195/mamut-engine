@@ -3117,6 +3117,23 @@ one capacity, and a q-z curve at the toe. After the last point of a curve the re
 sand, both static, or your own `points`. The axial load acts on the deflection. The section is
 elastic: lower `inertia` for cracked concrete. `broms` is a check by hand for uniform ground.
 
+**Buckling.** `buckling` gives the axial load that buckles a pile that stands out of the ground or crosses very soft
+soil, its `effective_length` and its `slenderness`:
+
+```toml
+[analysis.piles.buckling]
+head = "fixed"
+held = false
+ground_displacement = 0.02
+```
+
+The ground counts with the secant stiffness of its p-y curves at `ground_displacement`: try a larger one and see how
+little the load changes. `held` is for a head that cannot move sideways. The load has no safety factor and is that
+of a perfect pile. The moments of `lateral`, and those of a group with the curves of its piles, already have the axial
+load on the deflection: compare the section with those, and do not magnify them again. With no lateral load, add one, or
+a moment, for the pile that is not straight.
+[Example](../crates/engine-api/fixtures/input/valid/pile-buckling.json); formulas: [ENG-GEO-028](../provenance/ENG-GEO-028.md).
+
 **Groups.** The cap is rigid and its axes are x and y in plan and z up. A `head` has the stiffness of
 the piles that share it. `axial` and `lateral` are numbers; what is missing comes from the curves of
 `pile`, and the group iterates until its forces and those of the curves agree. Then `axial_factor`

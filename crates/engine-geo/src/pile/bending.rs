@@ -28,6 +28,10 @@ use crate::py::PyCurve;
 use engine_core::math;
 use engine_core::{EResult, Real};
 
+mod buckling;
+
+pub use buckling::Buckling;
+
 const MOST_ELEMENTS: usize = 4096;
 const MOST_ITERATIONS: usize = 200;
 

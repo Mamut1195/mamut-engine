@@ -823,6 +823,15 @@ const PILE_BROMS: &[Field] = &[
     may("loads", Texts),
 ];
 
+const PILE_BUCKLING: &[Field] = &[
+    may("head", Text),
+    may("spring", Number),
+    may("held", Flag),
+    need("ground_displacement", Number),
+    may("p_multiplier", Number),
+    may("loads", Texts),
+];
+
 const PILE: &[Field] = &[
     need("id", Text),
     need("soil", Text),
@@ -842,6 +851,7 @@ const PILE: &[Field] = &[
     may("settlement", Table(PILE_SETTLEMENT)),
     may("lateral", Table(PILE_LATERAL)),
     may("broms", Table(PILE_BROMS)),
+    may("buckling", Table(PILE_BUCKLING)),
 ];
 
 const PILE_SHAPE: &[Field] = &[

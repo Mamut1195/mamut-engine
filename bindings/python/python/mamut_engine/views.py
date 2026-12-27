@@ -6342,6 +6342,18 @@ class PileBroms:
     head_moment: float
 
 
+@dataclass(frozen=True)
+class PileBuckling:
+    """Pandeo de un pilote elástico y perfecto, sin ningún factor. effective_length es la longitud
+    de la columna biarticulada con la misma carga crítica, y slenderness, esa longitud entre el
+    radio de giro, si el pilote tiene area. ratios: compresión de cada carga entre la crítica."""
+
+    critical_load: float
+    effective_length: float
+    slenderness: float | None
+    ratios: dict[str, float]
+
+
 class _Piles(_View[_P]):
     """Conversiones comunes de un pilote solo y de un grupo."""
 
@@ -6446,6 +6458,15 @@ class Pile(_Piles[ResultPile]):
                          self._value(b["moment"], "moment"),
                          self._value(b["moment_depth"], "length"),
                          self._value(b["head_moment"], "moment"))
+
+    @property
+    def buckling(self) -> PileBuckling | None:
+        b = self.data.get("buckling")
+        if b is None:
+            return None
+        return PileBuckling(self._value(b["critical_load"], "force"),
+                            self._value(b["effective_length"], "length"), b.get("slenderness"),
+                            {v["from"]: v["ratio"] for v in b["loads"]})
 
 
 @dataclass(frozen=True)
