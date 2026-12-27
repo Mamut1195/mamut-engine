@@ -1358,6 +1358,29 @@ class ConcreteDesign(unittest.TestCase):
         pieces = [p for name in document["analyses"][0]["options"] for p in getattr(found, name)]
         self.assertTrue(all(p.id and p.actions and p.governing for p in pieces))
 
+    def test_base_plate_anchorage(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "base-plate-anchorage.json").read_text())
+        s = engine.Structure(units="kN-m")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).connections.base_plates[0].actions[1]
+        si = engine.run(document).connections.base_plates[0].actions[1]
+        self.assertEqual([c.limit for c in found.checks], [c.limit for c in si.checks])
+        for own, bare in zip(found.checks, si.checks):
+            scale = 1.0 if own.quantity == "ratio" else 1e3
+            self.assertAlmostEqual(own.demand * scale, bare.demand, places=5)
+        cone = next(c for c in found.checks if c.limit == "anchor_concrete_breakout_tension")
+        assert cone.body and found.governing and found.base_shear
+        body = cone.body
+        self.assertAlmostEqual(
+            body.single * body.area / body.full_area * body.eccentricity_factor
+            * body.edge_factor * body.splitting_factor * body.thickness_factor, cone.strength)
+        self.assertEqual(found.governing.utilization, max(c.utilization for c in found.checks))
+        shear = [sum(a.shear[i] for a in found.anchor_forces) for i in (0, 1)]
+        self.assertAlmostEqual(
+            math.hypot(shear[0] + found.base_shear.lugs[0][0], shear[1])
+            + found.base_shear.friction, math.hypot(70.0, 20.0), places=2)
+
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "cable-network.json").read_text())

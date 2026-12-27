@@ -1244,17 +1244,154 @@ const CONNECTION_PLATE: &[Field] = &[
     may("outline", Pairs),
 ];
 
+const CONNECTION_ANCHORS_SHEAR_BENDING: &[Field] = &[
+    need("arm", Number),
+    need("restraint", Number),
+    need("moment", Number),
+];
+
+const CONNECTION_ANCHORS_SHEAR: &[Field] = &[
+    need("strength", Number),
+    may("stiffness", Number),
+    may("interaction", Number),
+    may("bending", Table(CONNECTION_ANCHORS_SHEAR_BENDING)),
+    may("washer_group", Text),
+];
+
+const CONNECTION_ANCHORS_PRYING: &[Field] = &[
+    need("arm", Number),
+    need("overhang", Number),
+    may("lengths", Numbers),
+];
+
 const CONNECTION_ANCHORS: &[Field] = &[
     need("stiffness", Number),
     may("grid", Table(CONNECTION_GRID)),
     may("points", Pairs),
     may("strength", Number),
+    may("shear", Table(CONNECTION_ANCHORS_SHEAR)),
+    may("prying", Table(CONNECTION_ANCHORS_PRYING)),
 ];
 
 const CONNECTION_BASE_PLATE_BENDING: &[Field] = &[
     need("column", Numbers),
     may("stress", Number),
     may("anchor_width", Number),
+];
+
+const CONNECTION_FRICTION: &[Field] = &[
+    need("coefficient", Number),
+    may("stress", Number),
+];
+
+const CONNECTION_EDGE_LAW: &[Field] = &[
+    need("coefficient", Number),
+    need("distance_exponent", Number),
+    may("length_exponent", Number),
+    may("diameter_exponent", Number),
+];
+
+const CONNECTION_SHEAR_BREAKOUT: &[Field] = &[
+    need("laws", Tables(CONNECTION_EDGE_LAW)),
+    need("spread", Number),
+    need("edge_factor", Number),
+    need("thickness_exponent", Number),
+    need("parallel_factor", Number),
+    need("cracking_factor", Number),
+    need("factor", Number),
+    need("narrow", Flag),
+    may("rows", Text),
+    may("length", Number),
+    may("diameter", Number),
+];
+
+const CONNECTION_LUG: &[Field] = &[
+    need("direction", Numbers),
+    need("width", Number),
+    need("thickness", Number),
+    need("top", Number),
+    need("depth", Number),
+    need("share", Number),
+    may("at", Numbers),
+    may("bearing_depth", Number),
+    may("bearing_stress", Number),
+    may("stress", Number),
+    may("shear_stress", Number),
+    may("interaction", Number),
+    may("breakout", Table(CONNECTION_SHEAR_BREAKOUT)),
+    may("group", Text),
+];
+
+const CONNECTION_CONCRETE: &[Field] = &[
+    need("thickness", Number),
+    need("strength", Number),
+    need("strength_exponent", Number),
+    may("size", Numbers),
+    may("outline", Pairs),
+];
+
+const CONNECTION_ANCHORAGE_TENSION_BREAKOUT: &[Field] = &[
+    need("coefficient", Number),
+    need("depth_exponent", Number),
+    need("spread", Number),
+    need("edge_factor", Number),
+    need("cracking_factor", Number),
+    need("factor", Number),
+    need("narrow", Flag),
+    may("splitting_distance", Number),
+];
+
+const CONNECTION_ANCHORAGE_PULLOUT: &[Field] = &[
+    may("strength", Number),
+    may("bearing_area", Number),
+    may("coefficient", Number),
+    may("cracking_factor", Number),
+    may("factor", Number),
+];
+
+const CONNECTION_ANCHORAGE_SIDE_BLOWOUT: &[Field] = &[
+    need("bearing_area", Number),
+    need("coefficient", Number),
+    need("distance_exponent", Number),
+    need("area_exponent", Number),
+    need("spread", Number),
+    need("edge_factor", Number),
+    need("clipped", Flag),
+    need("cracking_factor", Number),
+    need("factor", Number),
+    may("depth_ratio", Number),
+];
+
+const CONNECTION_ANCHORAGE_BOND: &[Field] = &[
+    need("stress", Number),
+    need("diameter", Number),
+    need("distance", Number),
+    need("edge_factor", Number),
+    need("factor", Number),
+    may("splitting_distance", Number),
+];
+
+const CONNECTION_ANCHORAGE_PRYOUT: &[Field] = &[
+    need("coefficient", Number),
+    need("factor", Number),
+];
+
+const CONNECTION_ANCHORAGE_INTERACTION: &[Field] = &[
+    need("exponent", Number),
+    need("limit", Number),
+    need("steel", Flag),
+    may("ignored", Number),
+];
+
+const CONNECTION_ANCHORAGE: &[Field] = &[
+    need("depth", Number),
+    may("tension_breakout", Table(CONNECTION_ANCHORAGE_TENSION_BREAKOUT)),
+    may("pullout", Table(CONNECTION_ANCHORAGE_PULLOUT)),
+    may("side_blowout", Table(CONNECTION_ANCHORAGE_SIDE_BLOWOUT)),
+    may("bond", Table(CONNECTION_ANCHORAGE_BOND)),
+    may("shear_breakout", Table(CONNECTION_SHEAR_BREAKOUT)),
+    may("pryout", Table(CONNECTION_ANCHORAGE_PRYOUT)),
+    may("interaction", Table(CONNECTION_ANCHORAGE_INTERACTION)),
 ];
 
 const CONNECTION_BASE_PLATE: &[Field] = &[
@@ -1266,6 +1403,10 @@ const CONNECTION_BASE_PLATE: &[Field] = &[
     may("strength", Number),
     may("anchors", Tables(CONNECTION_ANCHORS)),
     may("bending", Table(CONNECTION_BASE_PLATE_BENDING)),
+    may("friction", Table(CONNECTION_FRICTION)),
+    may("lugs", Tables(CONNECTION_LUG)),
+    may("concrete", Table(CONNECTION_CONCRETE)),
+    may("anchorage", Table(CONNECTION_ANCHORAGE)),
 ];
 
 const CONNECTION_PULL: &[Field] = &[

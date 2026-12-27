@@ -49,6 +49,7 @@ for (const required of [
   'concrete-sections', 'concrete-design', 'concrete-reinforcement', 'concrete-capacity',
   'concrete-walls',
   'strips', 'concrete-trusses', 'concrete-slabs', 'foundations', 'combined-foundations', 'retaining-walls', 'connections',
+  'base-plate-anchorage',
   'cable-network', 'power-lines',
   'tanks', 'silos', 'gravity-dams',
   'masonry',

@@ -1,4 +1,5 @@
 //! Plates that bend, press, or tear: base plates, T-stubs, yield lines, and holes.
+use super::anchorage::{AnchorPrying, AnchorShear, Anchorage, Concrete, Friction, Lug};
 use super::{
     invalid, missing, named, places, Grid, Holes, Load, Object, Options, Piece, Pull, Shape,
 };
@@ -37,9 +38,17 @@ pub(crate) struct BasePlate {
     #[serde(default, deserialize_with = "optional")]
     pub strength: Option<f64>,
     #[serde(default)]
-    anchors: Vec<Object<Anchors>>,
+    pub(super) anchors: Vec<Object<Anchors>>,
     #[serde(default, deserialize_with = "optional")]
     pub bending: Option<Object<PlateBending>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub(super) friction: Option<Object<Friction>>,
+    #[serde(default)]
+    pub(super) lugs: Vec<Object<Lug>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub(super) concrete: Option<Object<Concrete>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub(super) anchorage: Option<Object<Anchorage>>,
     #[serde(default)]
     pub actions: Vec<Object<Load>>,
 }
@@ -47,14 +56,18 @@ pub(crate) struct BasePlate {
 /// Equal anchors.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Anchors {
+pub(super) struct Anchors {
     #[serde(default, deserialize_with = "optional")]
-    grid: Option<Object<Grid>>,
+    pub(super) grid: Option<Object<Grid>>,
     #[serde(default)]
-    points: Vec<[f64; 2]>,
+    pub(super) points: Vec<[f64; 2]>,
     stiffness: f64,
     #[serde(default, deserialize_with = "optional")]
-    strength: Option<f64>,
+    pub(super) strength: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub(super) shear: Option<Object<AnchorShear>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub(super) prying: Option<Object<AnchorPrying>>,
 }
 
 /// Bending of the plate at the four sides of a rectangle around the origin.
@@ -295,8 +308,23 @@ impl BasePlate {
         all
     }
 
+    /// Whether each anchor has `prying`, in the order of the contact.
+    pub fn anchor_prying(&self) -> Vec<bool> {
+        let mut all = Vec::new();
+        for Object(set) in &self.anchors {
+            let grid = set.grid.as_ref().map_or(0, |g| g.0.count[0] * g.0.count[1]);
+            all.resize(all.len() + grid + set.points.len(), set.prying.is_some());
+        }
+        all
+    }
+
     pub fn thickness(&self) -> f64 {
         self.plate.0.thickness
+    }
+
+    /// Stress of the plate in bending.
+    pub fn stress(&self) -> Option<f64> {
+        self.bending.as_ref().and_then(|b| b.0.stress)
     }
 }
 
@@ -319,9 +347,18 @@ impl Piece for BasePlate {
             let grid = set.grid.as_ref().map_or([0; 2], |g| g.0.count);
             grid[0].saturating_mul(grid[1]) + set.points.len()
         });
-        anchors.fold(20, usize::saturating_add)
+        let anchors = anchors.fold(20, usize::saturating_add);
+        if self.holds() {
+            // The forces of each anchor, and about twenty checks.
+            anchors.saturating_mul(5).saturating_add(200)
+        } else {
+            anchors
+        }
     }
-    fn check(&self, _: &Options) -> EResult<()> {
+    fn sends(&self) -> usize {
+        self.sent()
+    }
+    fn check(&self, options: &Options) -> EResult<()> {
         let given = self.anchors.iter().filter_map(|set| set.0.strength);
         for strength in self.strength.into_iter().chain(given) {
             if strength <= 0.0 {
@@ -341,9 +378,16 @@ impl Piece for BasePlate {
         }
         for Object(load) in &self.actions {
             let Action { force, moment, .. } = load.action();
-            if force[0] != 0.0 || force[1] != 0.0 || moment[2] != 0.0 {
+            let sheared = force[0] != 0.0 || force[1] != 0.0;
+            if !self.takes_shear() && (sheared || moment[2] != 0.0) {
                 return Err(invalid(format!(
-                    "action {}: a base plate takes only the force along z and the moments about x and y; give its shear to a group with the anchors.",
+                    "action {}: a base plate takes only the force along z and the moments about x and y, unless it has `friction`, `lugs`, or the `shear` of its anchors: give one, or give its shear to a group with the anchors.",
+                    load.id
+                )));
+            }
+            if !self.takes_torsion() && moment[2] != 0.0 {
+                return Err(invalid(format!(
+                    "action {}: only anchors with `shear` take a moment about z.",
                     load.id
                 )));
             }
@@ -360,14 +404,16 @@ impl Piece for BasePlate {
             }
             if let Some(stress) = asked.stress {
                 plastic_moment(self.thickness(), stress)?;
-                if !strengths.is_empty() && asked.anchor_width.is_none() {
+                // Those with `prying` bend their own part of the plate.
+                let whole = self.anchors.iter().any(|set| set.0.prying.is_none());
+                if whole && asked.anchor_width.is_none() {
                     return Err(missing(
                         "`bending.stress` with anchors needs `anchor_width`, the width of plate that they bend: over the whole side, the moment would be too small.",
                     ));
                 }
             }
         }
-        Ok(())
+        self.check_holding(options)
     }
 }
 

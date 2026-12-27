@@ -197,6 +197,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/connections.json"),
     ),
     (
+        "base-plate-anchorage",
+        include_str!("../../fixtures/input/valid/base-plate-anchorage.json"),
+    ),
+    (
         "cable-network",
         include_str!("../../fixtures/input/valid/cable-network.json"),
     ),

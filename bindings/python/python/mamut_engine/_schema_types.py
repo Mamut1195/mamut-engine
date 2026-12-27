@@ -2395,15 +2395,282 @@ class InputConnection_plate(InputConnection_plateRequired, total=False):
     size: list[float]  # m
     outline: list[list[float]]  # m
 
+class InputConnection_frictionRequired(TypedDict):
+    coefficient: float
+
+class InputConnection_friction(InputConnection_frictionRequired, total=False):
+    """Friction between the plate and its support: the shear that it resists is coefficient times the
+    compression, and at most stress, Pa, over the area in contact. It takes the shear before lugs
+    and anchors."""
+    stress: float  # Pa
+
+class InputConnection_edge_lawRequired(TypedDict):
+    coefficient: float
+    distance_exponent: float
+
+class InputConnection_edge_law(InputConnection_edge_lawRequired, total=False):
+    """Strength against a force toward an edge, far from corners and in a thick block: coefficient ×
+    strength^strength_exponent × distance^distance_exponent × length^length_exponent ×
+    diameter^diameter_exponent. The last two exponents are 0 unless given. coefficient goes with
+    forces in N, lengths in m, and stresses in Pa, whatever the units of the document: one for mm
+    and MPa, with an exponent s of the strength and exponents of lengths that add up to e, is
+    10^(3e − 6s) times larger here."""
+    length_exponent: float
+    diameter_exponent: float
+
+class InputConnection_shear_breakoutRequired(TypedDict):
+    laws: list[InputConnection_edge_law]
+    spread: float
+    edge_factor: float
+    thickness_exponent: float
+    parallel_factor: float
+    cracking_factor: float
+    factor: float
+    narrow: bool
+
+class InputConnection_shear_breakout(InputConnection_shear_breakoutRequired, total=False):
+    """Edge of the concrete that a shear breaks. The least of laws is the strength of one anchor. Its
+    body spreads spread times the distance to the edge, to both sides and down; the real area over
+    the whole one multiplies the strength, and so do edge_factor, for a corner that touches the
+    anchor and 1 where the body ends; (spread × distance / thickness)^thickness_exponent in a thin
+    block; the factor of the eccentricity, 1/(1 + e/(spread × distance)); cracking_factor; and
+    factor, with everything else. A force along the edge counts divided by parallel_factor. rows
+    says which anchors break an edge, and lugs do not take it: each row, with its shear and that
+    of the anchors in front of it, or only the nearest one with all the shear. narrow, with both
+    corners and the bottom inside the body, takes the least distance whose body reaches the
+    farthest of them and the next anchor. length and diameter are those of the anchor, m, for the
+    laws that use them."""
+    rows: Literal['each', 'nearest']
+    length: float  # m
+    diameter: float  # m
+
+class InputConnection_lugRequired(TypedDict):
+    direction: list[float]
+    width: float  # m
+    thickness: float  # m
+    top: float  # m
+    depth: float  # m
+    share: float
+
+class InputConnection_lug(InputConnection_lugRequired, total=False):
+    """Shear lug: a flat plate under the base plate, centered at at, the origin unless given.
+    direction goes across its face, whose size is width, m, and it takes share of the shear in
+    that direction that friction leaves. The concrete presses from top to depth under the plate,
+    m, and at most over bearing_depth; the couple of that push goes back to the plate.
+    bearing_stress is what the concrete resists, Pa; stress and shear_stress, Pa, what the lug
+    resists in plastic bending at the plate and in shear, with the exponent interaction for both
+    at once, 1 unless given. breakout needs the concrete of the plate. group receives the force
+    and the moment of the lug at its welds, with its origin at the center of the lug and the axes
+    of the plate."""
+    at: list[float]  # m
+    bearing_depth: float  # m
+    bearing_stress: float  # Pa
+    stress: float  # Pa
+    shear_stress: float  # Pa
+    interaction: float
+    breakout: InputConnection_shear_breakout
+    group: str
+
+class InputConnection_concreteRequired(TypedDict):
+    thickness: float  # m
+    strength: float  # Pa
+    strength_exponent: float
+
+class InputConnection_concrete(InputConnection_concreteRequired, total=False):
+    """Block of concrete under a base plate, by its size [x, y] around the origin or by its outline
+    in the axes of the plate, m. strength is that in compression, Pa, and strength_exponent its
+    power in the laws that tear concrete, 0.5 in most codes. The sides count from 0: each goes
+    from its corner to the next one, and a block given by its size has them at the bottom, right,
+    top, and left."""
+    size: list[float]  # m
+    outline: list[list[float]]  # m
+
+class InputConnection_anchorage_tension_breakoutRequired(TypedDict):
+    coefficient: float
+    depth_exponent: float
+    spread: float
+    edge_factor: float
+    cracking_factor: float
+    factor: float
+    narrow: bool
+
+class InputConnection_anchorage_tension_breakout(InputConnection_anchorage_tension_breakoutRequired, total=False):
+    """Cone of concrete that tension tears out. One anchor resists coefficient ×
+    strength^strength_exponent × depth^depth_exponent, N, over a square that goes spread × depth
+    to each side. The real area over that one multiplies it, and so do edge_factor, for an edge
+    that touches the anchor and 1 where the cone ends; the factor of the eccentricity, 1/(1 +
+    e/(spread × depth)) along x and along y; cracking_factor; and factor, with everything else. An
+    edge nearer than splitting_distance, m, reduces the strength in proportion. narrow, with three
+    or more edges inside the cone, takes the least depth whose cone reaches the farthest of them
+    and the next anchor. coefficient goes with forces in N, lengths in m, and stresses in Pa,
+    whatever the units of the document: one for mm and MPa, with an exponent s of the strength and
+    exponents of lengths that add up to e, is 10^(3e − 6s) times larger here."""
+    splitting_distance: float  # m
+
+class InputConnection_anchorage_pullout(TypedDict, total=False):
+    """Slip or bearing of each anchor: its strength, N, or bearing_area, m², times the strength of
+    the concrete, coefficient, cracking_factor, and factor, the four of them."""
+    strength: float  # N
+    bearing_area: float  # m²
+    coefficient: float
+    cracking_factor: float
+    factor: float
+
+class InputConnection_anchorage_side_blowoutRequired(TypedDict):
+    bearing_area: float  # m²
+    coefficient: float
+    distance_exponent: float
+    area_exponent: float
+    spread: float
+    edge_factor: float
+    clipped: bool
+    cracking_factor: float
+    factor: float
+
+class InputConnection_anchorage_side_blowout(InputConnection_anchorage_side_blowoutRequired, total=False):
+    """Side of the concrete that deep heads burst. One anchor resists coefficient ×
+    strength^strength_exponent × distance^distance_exponent × bearing_area^area_exponent, N, over
+    a square on the side that goes spread × distance around it. Along the side the squares of a
+    group join; with clipped, corners, the surface, and the bottom also cut them. edge_factor is
+    that of a corner that touches the anchor, 1 where the square ends. It is compared where depth
+    passes depth_ratio times the distance, everywhere unless given. coefficient goes with forces
+    in N, lengths in m, and stresses in Pa, whatever the units of the document: one for mm and
+    MPa, with an exponent s of the strength and exponents of lengths that add up to e, is 10^(3e −
+    6s) times larger here."""
+    depth_ratio: float
+
+class InputConnection_anchorage_bondRequired(TypedDict):
+    stress: float  # Pa
+    diameter: float  # m
+    distance: float  # m
+    edge_factor: float
+    factor: float
+
+class InputConnection_anchorage_bond(InputConnection_anchorage_bondRequired, total=False):
+    """Bond of glued anchors: stress, Pa, over π × diameter × depth, on a square that goes distance
+    to each side, m, with the area, the edges, the eccentricity, and the splitting of
+    tension_breakout."""
+    splitting_distance: float  # m
+
+class InputConnection_anchorage_pryout(TypedDict):
+    """Cone behind the anchors in shear: coefficient times what tension_breakout and bond give for
+    the anchors with shear and its eccentricity, without their factor, times this factor. It needs
+    one of both."""
+    coefficient: float
+    factor: float
+
+class InputConnection_anchorage_interactionRequired(TypedDict):
+    exponent: float
+    limit: float
+    steel: bool
+
+class InputConnection_anchorage_interaction(InputConnection_anchorage_interactionRequired, total=False):
+    """Largest share of a strength in tension and in shear at once: (tension^exponent +
+    shear^exponent) / limit, to the power 1/exponent. steel says whether the steel of the anchors
+    counts with the concrete. It is not compared when one share is up to ignored, 0 unless given."""
+    ignored: float
+
+class InputConnection_anchorageRequired(TypedDict):
+    depth: float  # m
+
+class InputConnection_anchorage(InputConnection_anchorageRequired, total=False):
+    """Anchors in concrete, all with the same depth to what bears on it, m. Only the limits given are
+    compared. Each one takes the anchors with force, in groups whose bodies overlap, with exact
+    areas and the eccentricity of their real forces."""
+    # Cone of concrete that tension tears out. One anchor resists coefficient ×
+    # strength^strength_exponent × depth^depth_exponent, N, over a square that goes spread × depth
+    # to each side. The real area over that one multiplies it, and so do edge_factor, for an edge
+    # that touches the anchor and 1 where the cone ends; the factor of the eccentricity, 1/(1 +
+    # e/(spread × depth)) along x and along y; cracking_factor; and factor, with everything else. An
+    # edge nearer than splitting_distance, m, reduces the strength in proportion. narrow, with three
+    # or more edges inside the cone, takes the least depth whose cone reaches the farthest of them
+    # and the next anchor. coefficient goes with forces in N, lengths in m, and stresses in Pa,
+    # whatever the units of the document: one for mm and MPa, with an exponent s of the strength and
+    # exponents of lengths that add up to e, is 10^(3e − 6s) times larger here.
+    tension_breakout: InputConnection_anchorage_tension_breakout
+    # Slip or bearing of each anchor: its strength, N, or bearing_area, m², times the strength of
+    # the concrete, coefficient, cracking_factor, and factor, the four of them.
+    pullout: InputConnection_anchorage_pullout
+    # Side of the concrete that deep heads burst. One anchor resists coefficient ×
+    # strength^strength_exponent × distance^distance_exponent × bearing_area^area_exponent, N, over
+    # a square on the side that goes spread × distance around it. Along the side the squares of a
+    # group join; with clipped, corners, the surface, and the bottom also cut them. edge_factor is
+    # that of a corner that touches the anchor, 1 where the square ends. It is compared where depth
+    # passes depth_ratio times the distance, everywhere unless given. coefficient goes with forces
+    # in N, lengths in m, and stresses in Pa, whatever the units of the document: one for mm and
+    # MPa, with an exponent s of the strength and exponents of lengths that add up to e, is 10^(3e −
+    # 6s) times larger here.
+    side_blowout: InputConnection_anchorage_side_blowout
+    # Bond of glued anchors: stress, Pa, over π × diameter × depth, on a square that goes distance
+    # to each side, m, with the area, the edges, the eccentricity, and the splitting of
+    # tension_breakout.
+    bond: InputConnection_anchorage_bond
+    shear_breakout: InputConnection_shear_breakout
+    # Cone behind the anchors in shear: coefficient times what tension_breakout and bond give for
+    # the anchors with shear and its eccentricity, without their factor, times this factor. It needs
+    # one of both.
+    pryout: InputConnection_anchorage_pryout
+    # Largest share of a strength in tension and in shear at once: (tension^exponent +
+    # shear^exponent) / limit, to the power 1/exponent. steel says whether the steel of the anchors
+    # counts with the concrete. It is not compared when one share is up to ignored, 0 unless given.
+    interaction: InputConnection_anchorage_interaction
+
+class InputConnection_anchors_shear_bending(TypedDict):
+    """Bending of the rod by a gap or a welded washer: shear × arm / restraint, where arm is the
+    distance between both sections, m, and restraint 1 for a rod free to turn at the plate and 2
+    for one held at both ends. moment is what the rod resists alone, N·m."""
+    arm: float  # m
+    restraint: float
+    moment: float  # N·m
+
+class InputConnection_anchors_shearRequired(TypedDict):
+    strength: float  # N
+
+class InputConnection_anchors_shear(InputConnection_anchors_shearRequired, total=False):
+    """Shear of each anchor, which needs its strength in tension too, N. ((tension + bending)^e +
+    shear^e)^(1/e) of their parts is the utilization, where e is interaction, 1 unless given.
+    Several sets share the shear by stiffness, N/m, which only counts against that of the others.
+    washer_group is the group of the welds of one washer, with its origin at the anchor: it
+    receives the largest shear of the set. A set without shear takes none."""
+    stiffness: float  # N/m
+    interaction: float
+    # Bending of the rod by a gap or a welded washer: shear × arm / restraint, where arm is the
+    # distance between both sections, m, and restraint 1 for a rod free to turn at the plate and 2
+    # for one held at both ends. moment is what the rod resists alone, N·m.
+    bending: InputConnection_anchors_shear_bending
+    washer_group: str
+
+class InputConnection_anchors_pryingRequired(TypedDict):
+    arm: float  # m
+    overhang: float  # m
+
+class InputConnection_anchors_prying(InputConnection_anchors_pryingRequired, total=False):
+    """Plate that each anchor bends, as half a T-stub with the thickness of the plate and
+    bending.stress: from the line that holds the plate to the anchor, arm, and from it to the edge
+    that presses, overhang, m. lengths are those that yield at both lines, m; without them, yield
+    lines give them for a long plate. The anchor takes its tension and the prying in every limit."""
+    lengths: list[float]  # m
+
 class InputConnection_anchorsRequired(TypedDict):
     stiffness: float  # N/m
 
 class InputConnection_anchors(InputConnection_anchorsRequired, total=False):
     """Equal anchors, which only pull: stiffness, N/m, as E A / L, and the tension that each one
-    resists, N."""
+    resists, N. The options shear and prying add their limits."""
     grid: InputConnection_grid
     points: list[list[float]]  # m
     strength: float  # N
+    # Shear of each anchor, which needs its strength in tension too, N. ((tension + bending)^e +
+    # shear^e)^(1/e) of their parts is the utilization, where e is interaction, 1 unless given.
+    # Several sets share the shear by stiffness, N/m, which only counts against that of the others.
+    # washer_group is the group of the welds of one washer, with its origin at the anchor: it
+    # receives the largest shear of the set. A set without shear takes none.
+    shear: InputConnection_anchors_shear
+    # Plate that each anchor bends, as half a T-stub with the thickness of the plate and
+    # bending.stress: from the line that holds the plate to the anchor, arm, and from it to the edge
+    # that presses, overhang, m. lengths are those that yield at both lines, m; without them, yield
+    # lines give them for a long plate. The anchor takes its tension and the prying in every limit.
+    prying: InputConnection_anchors_prying
 
 class InputConnection_base_plate_bendingRequired(TypedDict):
     column: list[float]  # m
@@ -2411,7 +2678,8 @@ class InputConnection_base_plate_bendingRequired(TypedDict):
 class InputConnection_base_plate_bending(InputConnection_base_plate_bendingRequired, total=False):
     """Bending of the plate at the four sides of a rectangle column, [x, y], m, around the origin.
     stress, Pa, compares it with the plastic moment of the plate. anchor_width is the width of
-    plate that the anchors beyond a side bend, m; with stress and anchors it is needed."""
+    plate that the anchors beyond a side bend, m; with stress and anchors without prying it is
+    needed."""
     stress: float  # Pa
     anchor_width: float  # m
 
@@ -2426,15 +2694,23 @@ class InputConnection_base_plate(InputConnection_base_plateRequired, total=False
     pressure per displacement of the support, Pa/m, about E over its depth, and strength the
     pressure that it resists, Pa. elastic compares the elastic pressure and tensions with their
     strengths; plastic, the action with the load at which support and anchors yield, and needs all
-    the strengths. Its actions have only the z force and the x and y moments; compression is
-    negative."""
+    the strengths. Compression is negative. Its actions have the z force and the x and y moments;
+    with friction, lugs, or the shear of some anchors, also the shear at the underside of the
+    plate; and with that of anchors, the moment about z. Friction takes the shear first, then each
+    lug its share, and the anchors the rest. concrete is needed by anchorage and by the breakout
+    of lugs. With any of them, or with prying, the results have checks."""
     actions: list[InputConnection_action]
     strength: float  # Pa
     anchors: list[InputConnection_anchors]
     # Bending of the plate at the four sides of a rectangle column, [x, y], m, around the origin.
     # stress, Pa, compares it with the plastic moment of the plate. anchor_width is the width of
-    # plate that the anchors beyond a side bend, m; with stress and anchors it is needed.
+    # plate that the anchors beyond a side bend, m; with stress and anchors without prying it is
+    # needed.
     bending: InputConnection_base_plate_bending
+    friction: InputConnection_friction
+    lugs: list[InputConnection_lug]
+    concrete: InputConnection_concrete
+    anchorage: InputConnection_anchorage
 
 class InputConnection_tee_stiffness(TypedDict):
     """Modulus of the flange, Pa, and axial stiffness of the bolt, N/m. It adds the elastic prying."""
@@ -8155,16 +8431,65 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
 
 class ResultConnection_limitRequired(TypedDict):
     action: str
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint']
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
     utilization: float
 
 class ResultConnection_limit(ResultConnection_limitRequired, total=False):
     """What uses most of its strength: up to 1 it resists. utilization is that of the whole action
     growing in proportion. index is the place, from 0, of the bolt, weld, anchor, side of the
-    column, or section. piece is where it governs, when it is another piece, as a group of a
-    splice."""
+    column or of the concrete, lug, or section. piece is where it governs, when it is another
+    piece, as a group of a splice."""
     piece: str
     index: int
+
+class ResultConnection_body(TypedDict):
+    """Body of concrete that a group tears out: single × area / full_area × the four factors is its
+    strength. area and full_area are the projected areas of the group and of one anchor far from
+    edges, m²; single is the strength of that one with its cracking factor and factor, N; reach
+    the depth or the distance to the edge that it uses, m; and eccentricity that of the forces, m,
+    along x and y, or along the side and 0."""
+    area: float
+    full_area: float
+    single: float
+    reach: float
+    eccentricity: list[float]
+    eccentricity_factor: float
+    edge_factor: float
+    splitting_factor: float
+    thickness_factor: float
+
+class ResultConnection_check_useRequired(TypedDict):
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
+    quantity: Literal['force', 'moment', 'stress', 'moment_per_length', 'ratio']
+    demand: float
+    strength: float
+    utilization: float
+
+class ResultConnection_check_use(ResultConnection_check_useRequired, total=False):
+    """The worst case of a limit under an action. quantity is that of demand and strength: N, N·m,
+    Pa, N·m/m, or a part of 1. index is the place, from 0, of the anchor, side of the column, lug,
+    or side of the concrete in a side blowout and in the breakouts by shear; anchors, those of the
+    group; and piece, the group of welds where it is."""
+    index: int
+    piece: str
+    anchors: list[int]
+    body: ResultConnection_body
+
+class ResultConnection_anchor_forceRequired(TypedDict):
+    tension: float
+    shear: list[float]
+
+class ResultConnection_anchor_force(ResultConnection_anchor_forceRequired, total=False):
+    """Forces of an anchor, N: its tension, with the prying if the input asks for it, and its shear
+    along x and y."""
+    prying: float
+
+class ResultConnection_base_shear(TypedDict):
+    """Shear that friction takes and the most that it resists, N, and force of each lug along x and
+    y, N. The anchors have the rest."""
+    friction: float
+    friction_strength: float
+    lugs: list[list[float]]
 
 class ResultConnection_motion(TypedDict):
     """Movement of the loaded part at the origin, m and rad."""
@@ -8230,17 +8555,23 @@ class ResultConnection_base_plate_actionRequired(TypedDict):
     action: str
 
 class ResultConnection_base_plate_action(ResultConnection_base_plate_actionRequired, total=False):
-    """Without state, nothing balances the action or it passes the plastic limit."""
+    """Without state, nothing balances the action or it passes the plastic limit. base_shear,
+    anchor_forces, and checks come with friction, lugs, anchorage, or the shear or prying of the
+    anchors; checks has every limit that the input lets compare."""
     state: ResultConnection_base_plate_state
     bending: list[ResultConnection_plate_side]
     governing: ResultConnection_limit
+    base_shear: ResultConnection_base_shear
+    anchor_forces: list[ResultConnection_anchor_force]
+    checks: list[ResultConnection_check_use]
 
 class ResultConnection_base_plateRequired(TypedDict):
     id: str
     actions: list[ResultConnection_base_plate_action]
 
 class ResultConnection_base_plate(ResultConnection_base_plateRequired, total=False):
-    """unstable names the actions that support and anchors cannot balance, which have no utilization."""
+    """unstable names the actions that support and anchors cannot balance, or whose shear nothing
+    takes: their utilization, if any, does not count that."""
     governing: ResultConnection_limit
     unstable: list[str]
 

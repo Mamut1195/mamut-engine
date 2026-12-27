@@ -192,6 +192,68 @@ fn a_joined_connection_is_the_same_one_with_its_forces_copied() {
     }
 }
 
+/// A base plate with a lug, anchors in concrete, and the welds of both takes the whole reaction
+/// and the whole section, with the shear and the torsion.
+#[test]
+fn a_base_with_anchors_in_concrete_takes_the_shear() {
+    let mut input = parse(FIXTURE);
+    let example = parse(include_str!(
+        "../fixtures/input/valid/base-plate-anchorage.json"
+    ));
+    let options = &example["analyses"][0]["options"];
+    let mut base = options["base_plates"][0].clone();
+    base.as_object_mut().unwrap().remove("actions");
+    input["connection_design"]["pieces"] =
+        json!({"base_plates": [base], "groups": options["groups"]});
+    let names = ["1.4D", "1.2D+1.6W", "0.9D-1.6W"];
+    input["connection_design"]["checks"] = json!([
+        {"id": "section", "piece": "column base", "node": 1, "member": 1, "strength": names},
+        {"id": "reaction", "piece": "column base", "node": 5, "strength": names}]);
+    let document = solved(&input);
+    let forces: [&dyn Fn(&Value) -> Value; 2] = [
+        &|c| {
+            let [n, vy, vz, t, my, mz] = section(c, 1, false);
+            json!({"force": [-vz, vy, n], "moment": [-mz, my, t]})
+        },
+        &|c| {
+            let mut nodes = list(&c["nodes"]).iter();
+            let r = &nodes.find(|n| n["id"] == 5).unwrap()["reactions"];
+            let r = [0, 1, 2, 3, 4, 5].map(|i| -number(&r[i]));
+            json!({"force": [r[0], r[1], r[2]], "moment": [r[3], r[4], r[5]]})
+        },
+    ];
+    for (check, read) in list(&document["connection_design"]).iter().zip(forces) {
+        let actions = names.iter().map(|name| {
+            let mut action = read(case(&document, name));
+            action["id"] = json!(name);
+            action
+        });
+        let hand = by_hand(&input, "base_plates", "column base", actions.collect());
+        let found = &check["governing"];
+        near(
+            number(&found["utilization"]),
+            number(&hand["utilization"]),
+            1.0,
+        );
+        assert_eq!(
+            (&found["from"], &found["limit"]),
+            (&hand["action"], &hand["limit"])
+        );
+        assert!(check.get("left_out").is_none(), "{check}");
+    }
+    // Without anchors in shear, the torsion is for another piece.
+    let own = &mut input["connection_design"]["pieces"]["base_plates"][0];
+    own["anchors"][0].as_object_mut().unwrap().remove("shear");
+    own.as_object_mut().unwrap().remove("anchorage");
+    own["lugs"].as_array_mut().unwrap().clear();
+    let document = solved(&input);
+    let left = document["connection_design"].as_array().unwrap().iter();
+    for left in left.filter_map(|c| c.get("left_out")) {
+        assert_eq!(left["force"], json!([0.0, 0.0, 0.0]));
+        assert!(number(&left["moment"][2]) > 0.0);
+    }
+}
+
 /// The forces that the members give to the joint, moved from their faces to the node, balance
 /// the load on it: the signs and the axes of both ends are right in a frame turned in the plan.
 #[test]

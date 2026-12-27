@@ -13,6 +13,10 @@ from .connection_views import (
     ConnectionGroup as ConnectionGroup,
     PlateSide as PlateSide,
     BasePlateState as BasePlateState,
+    BaseShear as BaseShear,
+    AnchorForce as AnchorForce,
+    ConcreteBody as ConcreteBody,
+    LimitUse as LimitUse,
     BasePlateAction as BasePlateAction,
     BasePlate as BasePlate,
     Prying as Prying,
@@ -39,7 +43,8 @@ from .connection_views import (
 )
 
 __all__ = ["run", "ConnectionLimit", "ConnectionForce", "ConnectionMotion", "GroupState",
-           "ConnectionGroup", "PlateSide", "BasePlateState", "BasePlateAction", "BasePlate",
+           "ConnectionGroup", "PlateSide", "BasePlateState", "BaseShear", "AnchorForce",
+           "ConcreteBody", "LimitUse", "BasePlateAction", "BasePlate",
            "Prying", "TeeState", "Tee", "YieldPlate", "TubeFace", "BlockShear",
            "WhitmoreSection", "GussetState", "Gusset", "SpliceState", "Splice", "PlateSection",
            "ShearPlateState", "ShearPlate", "DoubleAngleState", "DoubleAngle", "PanelState",

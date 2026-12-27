@@ -5,18 +5,20 @@ use engine_connections::base_plate::bending;
 use engine_connections::contact::ContactState;
 use engine_connections::tee::{Failure as TeeFailure, Prying};
 use engine_connections::yield_line::plastic_moment;
+use engine_connections::Action;
 
 const SIDES: [&str; 4] = ["right", "left", "top", "bottom"];
 
 pub(super) fn execute(
     options: &Options,
+    groups: &mut Groups<'_>,
     found: &mut Map<String, Value>,
     cancel: &CancelToken,
 ) -> Result<(), Failure> {
     let mut list = Vec::new();
     for Object(plate) in &options.base_plates {
         let place = within(format!("base plate {}", plate.id));
-        list.push(base_plate(plate, &place, cancel)?);
+        list.push(base_plate(plate, groups, &place, cancel)?);
     }
     found.insert("base_plates".into(), json!(list));
     let mut list = Vec::new();
@@ -94,17 +96,36 @@ fn pulls(actions: &[Object<crate::connections::Pull>], name: &str, strength: f64
 
 fn base_plate(
     plate: &BasePlate,
+    groups: &mut Groups<'_>,
     place: &impl Fn(EngineError) -> EngineError,
     cancel: &CancelToken,
 ) -> Result<Value, Failure> {
     let contact = plate.contact().map_err(place)?;
     let strengths = plate.anchor_strengths();
+    let holding = if plate.holds() {
+        Some(plate.holding().map_err(place)?)
+    } else {
+        None
+    };
     let mut rows = Rows::default();
     for Object(load) in &plate.actions {
         cancel.check()?;
-        let action = load.action();
+        let given = load.action();
         let place = |error| place(within(format!("action {}", load.id))(error));
         let mut row = json!({"action": load.id});
+        // The couples of the lugs come back to the plate.
+        let held = match &holding {
+            Some(holding) => match holding.transfer.solve(&contact, &given) {
+                Ok(found) => Some(found),
+                Err(error) if error.code == "ENG-E-0007" => None,
+                Err(error) => return Err(place(error).into()),
+            },
+            None => None,
+        };
+        let action = held.as_ref().map_or(
+            Action::out_of_plane(given.force[2], [given.moment[0], given.moment[1]], given.at),
+            |held| held.action,
+        );
         let mut worst = Worst::default();
         let loaded = action.force != [0.0; 3] || action.moment != [0.0; 3];
         if plate.method == PlateMethod::Plastic && loaded {
@@ -118,7 +139,12 @@ fn base_plate(
             let used = 1.0 / factor;
             worst.add(used, || limit(&load.id, "plastic", None, used));
         }
-        let state = match contact.state(&action) {
+        let solved = match (&held, &holding) {
+            (Some(held), _) => Ok(held.state.clone()),
+            (None, Some(_)) => Err(EngineError::new("ENG-E-0007", "")),
+            (None, None) => contact.state(&action),
+        };
+        let state = match solved {
             Ok(state) => Some(state),
             // Nothing balances the action: with the method `plastic`, its utilization says so.
             Err(error) if error.code == "ENG-E-0007" => None,
@@ -128,7 +154,22 @@ fn base_plate(
             if plate.method == PlateMethod::Elastic {
                 press(&mut worst, plate, &strengths, &state, &load.id);
             }
-            bend(&mut row, &mut worst, plate, &contact, &state, &load.id).map_err(place)?;
+            let bent = bend(&mut row, &mut worst, plate, &contact, &state, &load.id);
+            let bent = bent.map_err(place)?;
+            if let (Some(holding), Some(held)) = (&holding, &held) {
+                let own = anchorage::Case {
+                    plate,
+                    holding,
+                    held,
+                    bent,
+                    given: &given,
+                    action: &load.id,
+                };
+                let steady = own.compare(&mut row, &mut worst, groups).map_err(place)?;
+                if !steady {
+                    rows.unstable.push(load.id.clone());
+                }
+            }
             row["state"] = json!({
                 "motion": {"translation": state.motion.translation,
                     "rotation": state.motion.rotation},
@@ -138,7 +179,9 @@ fn base_plate(
             if let Some(at) = state.compression_at {
                 row["state"]["compression_at"] = json!(at);
             }
-        } else if plate.method == PlateMethod::Elastic {
+        } else if plate.method == PlateMethod::Elastic
+            || holding.is_some() && worst.0.as_ref().is_none_or(|(used, _)| *used <= 1.0)
+        {
             rows.unstable.push(load.id.clone());
         }
         rows.add(row, worst);
@@ -168,7 +211,8 @@ fn press(
     }
 }
 
-/// Bending at the four sides of the column.
+/// Bending at the four sides of the column. It returns the largest moment per width that `stress`
+/// compares, with its side.
 fn bend(
     row: &mut Value,
     worst: &mut Worst,
@@ -176,14 +220,25 @@ fn bend(
     contact: &engine_connections::contact::Contact,
     state: &ContactState,
     action: &str,
-) -> Result<(), EngineError> {
+) -> Result<Option<(usize, f64)>, EngineError> {
     let Some(Object(asked)) = &plate.bending else {
-        return Ok(());
+        return Ok(None);
     };
+    // Anchors with prying bend their own part of the plate, compared apart.
+    let mut whole = state.clone();
+    for (tension, own) in whole.anchors.iter_mut().zip(plate.anchor_prying()) {
+        if own {
+            *tension = 0.0;
+        }
+    }
+    let mut largest: Option<(usize, f64)> = None;
     let mut sides = Vec::new();
     for (i, line) in asked.lines().into_iter().enumerate() {
         let found = bending(contact, state, line)?;
-        let most = found.most_per_width(asked.anchor_width)?;
+        let most = bending(contact, &whole, line)?.most_per_width(asked.anchor_width)?;
+        if largest.is_none_or(|(_, m)| most > m) {
+            largest = Some((i, most));
+        }
         sides.push(
             json!({"side": SIDES[i], "width": found.width, "pressure": found.pressure,
             "anchors": found.anchors, "shear": found.shear, "moment_per_width": most}),
@@ -194,7 +249,7 @@ fn bend(
         }
     }
     row["bending"] = json!(sides);
-    Ok(())
+    Ok(largest)
 }
 
 fn prying(state: &Prying) -> Value {

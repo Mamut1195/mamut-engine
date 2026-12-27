@@ -1,5 +1,6 @@
 //! Runs `connections`: the groups first, then the plates in [`plates`] and the connections in
 //! [`joints`], which send forces to the groups.
+mod anchorage;
 mod groups;
 mod joints;
 mod plates;
@@ -40,8 +41,8 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
     let mut found = Map::new();
     let mut groups = Groups::new(options, true)?;
     let joints = joints::execute(options, &mut groups, cancel)?;
+    plates::execute(options, &mut groups, &mut found, cancel)?;
     found.insert("groups".into(), json!(groups.finish()));
-    plates::execute(options, &mut found, cancel)?;
     found.extend(joints);
     found.retain(|_, list| list.as_array().is_some_and(|list| !list.is_empty()));
     let mut worst = Worst::default();

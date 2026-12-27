@@ -1,0 +1,220 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "connections",
+      "options": {
+        "groups": [
+          {
+            "id": "washer weld",
+            "method": "elastic",
+            "welds": [
+              {
+                "path": [
+                  [-0.035, -0.035],
+                  [0.035, -0.035],
+                  [0.035, 0.035],
+                  [-0.035, 0.035],
+                  [-0.035, -0.035]
+                ],
+                "throat": 0.0042,
+                "strength": 220000000
+              }
+            ]
+          },
+          {
+            "id": "lug weld",
+            "method": "elastic",
+            "welds": [
+              {"path": [[0.015, -0.09], [0.015, 0.09]], "throat": 0.0113, "strength": 220000000},
+              {
+                "path": [[-0.015, -0.09], [-0.015, 0.09]],
+                "throat": 0.0113,
+                "strength": 220000000
+              }
+            ]
+          }
+        ],
+        "base_plates": [
+          {
+            "id": "column base",
+            "method": "elastic",
+            "plate": {"size": [0.5, 0.5], "thickness": 0.022},
+            "modulus": 60000000000,
+            "strength": 15500000,
+            "bending": {"column": [0.24, 0.2], "stress": 225000000},
+            "anchors": [
+              {
+                "grid": {"count": [2, 2], "spacing": [0.38, 0.38]},
+                "stiffness": 220000000,
+                "strength": 130000,
+                "prying": {"arm": 0.0575, "overhang": 0.06, "lengths": [0.08, 0.06]},
+                "shear": {
+                  "strength": 62000,
+                  "interaction": 2,
+                  "bending": {"arm": 0.036, "restraint": 2, "moment": 900},
+                  "washer_group": "washer weld"
+                }
+              }
+            ],
+            "friction": {"coefficient": 0.3, "stress": 2200000},
+            "lugs": [
+              {
+                "direction": [1, 0],
+                "width": 0.18,
+                "thickness": 0.03,
+                "top": 0.03,
+                "depth": 0.1,
+                "share": 0.6,
+                "bearing_depth": 0.06,
+                "bearing_stress": 30900000,
+                "stress": 225000000,
+                "shear_stress": 135000000,
+                "interaction": 2,
+                "breakout": {
+                  "laws": [{"coefficient": 117.004273, "distance_exponent": 1.5}],
+                  "spread": 1.5,
+                  "edge_factor": 0.7,
+                  "thickness_exponent": 0.5,
+                  "parallel_factor": 2,
+                  "cracking_factor": 1,
+                  "factor": 0.65,
+                  "narrow": true
+                },
+                "group": "lug weld"
+              }
+            ],
+            "concrete": {
+              "outline": [[-0.4, -0.45], [0.55, -0.45], [0.55, 0.45], [-0.4, 0.45]],
+              "thickness": 0.7,
+              "strength": 28000000,
+              "strength_exponent": 0.5
+            },
+            "anchorage": {
+              "depth": 0.35,
+              "tension_breakout": {
+                "coefficient": 390,
+                "depth_exponent": 1.6666666666666667,
+                "spread": 1.5,
+                "edge_factor": 0.7,
+                "cracking_factor": 1,
+                "factor": 0.7,
+                "narrow": true
+              },
+              "pullout": {"bearing_area": 0.0012, "coefficient": 8, "cracking_factor": 1, "factor": 0.7},
+              "side_blowout": {
+                "bearing_area": 0.0012,
+                "coefficient": 13000,
+                "distance_exponent": 1,
+                "area_exponent": 0.5,
+                "spread": 3,
+                "edge_factor": 0.25,
+                "clipped": false,
+                "cracking_factor": 1,
+                "factor": 0.7,
+                "depth_ratio": 1.5
+              },
+              "shear_breakout": {
+                "laws": [
+                  {
+                    "coefficient": 600,
+                    "distance_exponent": 1.5,
+                    "length_exponent": 0.2,
+                    "diameter_exponent": 0.3
+                  },
+                  {"coefficient": 117.004273, "distance_exponent": 1.5}
+                ],
+                "spread": 1.5,
+                "edge_factor": 0.7,
+                "thickness_exponent": 0.5,
+                "parallel_factor": 2,
+                "cracking_factor": 1,
+                "factor": 0.7,
+                "narrow": true,
+                "rows": "each",
+                "length": 0.2,
+                "diameter": 0.025
+              },
+              "pryout": {"coefficient": 2, "factor": 0.7},
+              "interaction": {"exponent": 1, "limit": 1.2, "steel": true, "ignored": 0.2}
+            },
+            "actions": [
+              {"id": "gravity", "force": [20000, 0, -500000], "moment": [0, 15000, 0]},
+              {"id": "wind", "force": [70000, 20000, -60000], "moment": [-8000, 45000, 1500]},
+              {"id": "uplift", "force": [-45000, 15000, 90000], "moment": [4000, -10000, 0]}
+            ]
+          },
+          {
+            "id": "glued post",
+            "method": "elastic",
+            "plate": {"size": [0.24, 0.24], "thickness": 0.02},
+            "modulus": 80000000000,
+            "strength": 15500000,
+            "bending": {"column": [0.1, 0.1], "stress": 225000000},
+            "anchors": [
+              {
+                "grid": {"count": [2, 2], "spacing": [0.17, 0.17]},
+                "stiffness": 160000000,
+                "strength": 60000,
+                "prying": {"arm": 0.035, "overhang": 0.035},
+                "shear": {"strength": 28000}
+              }
+            ],
+            "concrete": {
+              "size": [1.2, 0.6],
+              "thickness": 0.25,
+              "strength": 28000000,
+              "strength_exponent": 0.5
+            },
+            "anchorage": {
+              "depth": 0.15,
+              "tension_breakout": {
+                "coefficient": 221.359436,
+                "depth_exponent": 1.5,
+                "spread": 1.5,
+                "edge_factor": 0.7,
+                "cracking_factor": 1,
+                "factor": 0.65,
+                "narrow": true,
+                "splitting_distance": 0.3
+              },
+              "bond": {
+                "stress": 9000000,
+                "diameter": 0.016,
+                "distance": 0.22,
+                "edge_factor": 0.7,
+                "factor": 0.65,
+                "splitting_distance": 0.3
+              },
+              "pryout": {"coefficient": 2, "factor": 0.7},
+              "interaction": {"exponent": 1.5, "limit": 1, "steel": false}
+            },
+            "actions": [{"id": "push", "force": [6000, 9000, -5000], "moment": [-3000, 2500, 600]}]
+          },
+          {
+            "id": "sliding shoe",
+            "method": "plastic",
+            "plate": {"size": [0.3, 0.3], "thickness": 0.025},
+            "modulus": 80000000000,
+            "strength": 12000000,
+            "friction": {"coefficient": 0.35},
+            "actions": [{"id": "thrust", "force": [0, -60000, -250000]}]
+          }
+        ]
+      }
+    }
+  ],
+  "options": {"allow_experimental": true}
+}

@@ -143,6 +143,11 @@ fn search(
     }
     let groups = piece["groups"].as_array().into_iter().flatten();
     names.extend(groups.filter_map(Value::as_str).map(str::to_owned));
+    let lugs = piece["lugs"].as_array().into_iter().flatten();
+    names.extend(lugs.filter_map(|l| l["group"].as_str()).map(str::to_owned));
+    let anchors = piece["anchors"].as_array().into_iter().flatten();
+    let washers = anchors.filter_map(|a| a["shear"]["washer_group"].as_str());
+    names.extend(washers.map(str::to_owned));
     let actions = states.iter().enumerate().map(|(i, state)| {
         let mut action = state.action.clone();
         action["id"] = json!(i.to_string());
@@ -234,10 +239,19 @@ fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 3]; 2]) {
             json!({"force": pair.force, "moment": pair.moment}),
             [[yes; 3]; 2],
         ),
-        "base_plates" => (
-            json!({"force": [0.0, 0.0, fz], "moment": [mx, my, 0.0]}),
-            [[no, no, yes], [yes, yes, no]],
-        ),
+        "base_plates" => {
+            // As in `connections`: only what the plate has takes shear and torsion.
+            let sets = piece["anchors"].as_array().into_iter().flatten();
+            let turns = sets.into_iter().any(|set| !set["shear"].is_null());
+            let lugs = piece["lugs"].as_array().is_some_and(|l| !l.is_empty());
+            let slides = turns || lugs || !piece["friction"].is_null();
+            let own = |taken: bool, value: f64| if taken { value } else { 0.0 };
+            (
+                json!({"force": [own(slides, fx), own(slides, fy), fz],
+                    "moment": [mx, my, own(turns, mz)]}),
+                [[slides, slides, yes], [yes, yes, turns]],
+            )
+        }
         "tube_faces" => (
             json!({"force": fz, "moments": [mx, my]}),
             [[no, no, yes], [yes, yes, no]],

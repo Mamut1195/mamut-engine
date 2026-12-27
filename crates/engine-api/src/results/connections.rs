@@ -254,9 +254,109 @@ pub struct BasePlateAction {
     /// At the right, left, top, and bottom sides of the column.
     #[serde(default)]
     pub bending: Vec<PlateSide>,
+    /// Shear that does not reach the anchors, if something takes shear.
+    #[serde(default)]
+    pub base_shear: Option<BaseShear>,
+    /// Of each anchor, with prying and shear, if the input gives any of `checks`.
+    #[serde(default)]
+    pub anchor_forces: Vec<AnchorForce>,
+    /// The worst case of every limit, with friction, lugs, anchors in concrete, or the shear or
+    /// prying of anchors.
+    #[serde(default)]
+    pub checks: Vec<LimitUse>,
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+}
+
+/// Shear of a [`BasePlate`] that friction and lugs take.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BaseShear {
+    /// That friction takes.
+    pub friction: f64,
+    /// That it resists.
+    pub friction_strength: f64,
+    /// Along x and y, on each lug.
+    pub lugs: Vec<[f64; 2]>,
+}
+
+/// Forces of an anchor of a [`BasePlate`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AnchorForce {
+    /// With its prying.
+    pub tension: f64,
+    /// Along x and y.
+    pub shear: [f64; 2],
+    /// Part of the tension, if the input asks for it.
+    #[serde(default)]
+    pub prying: Option<f64>,
+}
+
+/// What the demand and the strength of a [`LimitUse`] are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitQuantity {
+    /// A force.
+    Force,
+    /// A moment.
+    Moment,
+    /// A pressure or a stress.
+    Stress,
+    /// A moment per width of plate.
+    MomentPerLength,
+    /// A part of the strength, which is 1.
+    Ratio,
+}
+
+/// Demand and strength of a limit under an action, in its worst case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LimitUse {
+    /// Name, as in [`Limit::limit`].
+    pub limit: String,
+    /// Of `demand` and `strength`.
+    pub quantity: LimitQuantity,
+    /// What acts.
+    pub demand: f64,
+    /// What resists.
+    pub strength: f64,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// Place of the anchor, side of the column, lug, or side of the concrete, from 0.
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// Group of welds where it is.
+    #[serde(default)]
+    pub piece: Option<String>,
+    /// Anchors of the group that tears the concrete, from 0.
+    #[serde(default)]
+    pub anchors: Vec<usize>,
+    /// How the strength of the concrete is made.
+    #[serde(default)]
+    pub body: Option<ConcreteBody>,
+}
+
+/// Body of concrete that anchors or a lug tear out. Its strength is `single × area / full_area`
+/// times the four factors.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteBody {
+    /// Projected area.
+    pub area: f64,
+    /// That of one anchor far from edges.
+    pub full_area: f64,
+    /// Strength of that anchor.
+    pub single: f64,
+    /// Depth, or distance to the edge, that the strength uses.
+    pub reach: f64,
+    /// Of the forces, along x and y, or along the edge and 0.
+    pub eccentricity: [f64; 2],
+    /// Of the eccentricity.
+    pub eccentricity_factor: f64,
+    /// Of an edge or corner.
+    pub edge_factor: f64,
+    /// Of splitting.
+    pub splitting_factor: f64,
+    /// Of a thin block.
+    pub thickness_factor: f64,
 }
 
 /// Equilibrium of a [`BasePlate`].
@@ -714,6 +814,41 @@ impl Scale {
                 side.shear = self.force.from_si(side.shear);
                 side.moment_per_width = self.force.from_si(side.moment_per_width);
             }
+            let shear = action.base_shear.iter_mut().flat_map(|s| {
+                let lugs = s.lugs.iter_mut().flatten();
+                lugs.chain([&mut s.friction, &mut s.friction_strength])
+            });
+            let anchors = action.anchor_forces.iter_mut().flat_map(|a| {
+                let shear = a.shear.iter_mut().chain([&mut a.tension]);
+                shear.chain(&mut a.prying)
+            });
+            for force in shear.chain(anchors) {
+                *force = self.force.from_si(*force);
+            }
+            for check in &mut action.checks {
+                self.limit_use(check);
+            }
+        }
+    }
+
+    fn limit_use(&self, check: &mut LimitUse) {
+        let unit = match check.quantity {
+            // A moment per length is a force.
+            LimitQuantity::Force | LimitQuantity::MomentPerLength => Some(self.force),
+            LimitQuantity::Moment => Some(self.moment),
+            LimitQuantity::Stress => Some(self.stress),
+            LimitQuantity::Ratio => None,
+        };
+        if let Some(unit) = unit {
+            check.demand = unit.from_si(check.demand);
+            check.strength = unit.from_si(check.strength);
+        }
+        if let Some(body) = &mut check.body {
+            body.area = self.area.from_si(body.area);
+            body.full_area = self.area.from_si(body.full_area);
+            body.single = self.force.from_si(body.single);
+            body.reach = self.length.from_si(body.reach);
+            self.lengths(&mut body.eccentricity);
         }
     }
 

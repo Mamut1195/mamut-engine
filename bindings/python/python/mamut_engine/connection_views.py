@@ -9,7 +9,8 @@ from typing import Any, Iterable, Literal, Mapping, Sequence, TypeVar
 
 from .types import (
     ResultConnection_base_plate, ResultConnection_base_plate_action, ResultConnection_block_shear,
-    ResultConnection_check, ResultConnection_double_angle, ResultConnection_gusset, ResultConnection_group,
+    ResultConnection_check, ResultConnection_check_use, ResultConnection_double_angle,
+    ResultConnection_gusset, ResultConnection_group,
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
     ResultConnection_limit, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
@@ -191,6 +192,61 @@ class BasePlateState:
     stiffness: tuple[Vector, Vector, Vector]
 
 
+@dataclass(frozen=True)
+class BaseShear:
+    """Cortante que toman el rozamiento, con el que resiste, y cada llave (x, y)."""
+
+    friction: float
+    friction_strength: float
+    lugs: tuple[Point, ...]
+
+
+@dataclass(frozen=True)
+class AnchorForce:
+    """Fuerzas de un anclaje: tracción, con su palanca si se pide, y cortante (x, y)."""
+
+    tension: float
+    shear: Point
+    prying: float | None
+
+
+@dataclass(frozen=True)
+class ConcreteBody:
+    """Cuerpo de hormigón que arranca un grupo. Resiste single × area / full_area por los cuatro
+    factores. reach: profundidad, o distancia al borde, que cuenta."""
+
+    area: float
+    full_area: float
+    single: float
+    reach: float
+    eccentricity: Point
+    eccentricity_factor: float
+    edge_factor: float
+    splitting_factor: float
+    thickness_factor: float
+
+
+@dataclass(frozen=True)
+class LimitUse:
+    """Peor caso de un límite bajo una acción. quantity: qué son demand y strength. index: lugar,
+    desde 0, del anclaje, lado del pilar, llave o lado del hormigón. anchors: los del grupo.
+    piece: grupo de soldaduras donde está."""
+
+    limit: str
+    quantity: Literal["force", "moment", "stress", "moment_per_length", "ratio"]
+    demand: float
+    strength: float
+    utilization: float
+    index: int | None
+    piece: str | None
+    anchors: tuple[int, ...]
+    body: ConcreteBody | None
+
+
+_QUANTITIES: Mapping[str, Quantity] = {
+    "force": "force", "moment": "moment", "stress": "stress", "moment_per_length": "force"}
+
+
 class BasePlateAction(_Action[ResultConnection_base_plate_action]):
     """Placa base bajo una acción."""
 
@@ -223,6 +279,47 @@ class BasePlateAction(_Action[ResultConnection_base_plate_action]):
                           self._value(s["anchors"], "moment"), self._value(s["shear"], "force"),
                           self._value(s["moment_per_width"], "force"))
                 for s in self.data.get("bending", [])]
+
+    @property
+    def base_shear(self) -> BaseShear | None:
+        """Con rozamiento, llaves o anclajes que toman cortante."""
+        found = self.data.get("base_shear")
+        if found is None:
+            return None
+        return BaseShear(self._value(found["friction"], "force"),
+                         self._value(found["friction_strength"], "force"),
+                         tuple(self._pair(f) for f in found["lugs"]))
+
+    @property
+    def anchor_forces(self) -> list[AnchorForce]:
+        """De cada anclaje, en las mismas acciones que tienen checks."""
+        return [AnchorForce(self._value(a["tension"], "force"), self._pair(a["shear"]),
+                            self._maybe(a.get("prying"), "force"))
+                for a in self.data.get("anchor_forces", [])]
+
+    @property
+    def checks(self) -> list[LimitUse]:
+        """Todos los límites, cada uno en su peor caso, si la entrada da rozamiento, llaves,
+        anclaje en hormigón, o cortante o palanca de los anclajes."""
+        return [self._use(c) for c in self.data.get("checks", [])]
+
+    def _pair(self, value: Sequence[float]) -> Point:
+        return self._value(value[0], "force"), self._value(value[1], "force")
+
+    def _use(self, found: ResultConnection_check_use) -> LimitUse:
+        quantity = _QUANTITIES.get(found["quantity"])
+        values = found["demand"], found["strength"]
+        demand, strength = values if quantity is None else (
+            self._value(values[0], quantity), self._value(values[1], quantity))
+        body = found.get("body")
+        return LimitUse(
+            found["limit"], found["quantity"], demand, strength, found["utilization"],
+            found.get("index"), found.get("piece"), tuple(found.get("anchors", [])),
+            None if body is None else ConcreteBody(
+                self._value(body["area"], "area"), self._value(body["full_area"], "area"),
+                self._value(body["single"], "force"), self._value(body["reach"], "length"),
+                self._point(body["eccentricity"]), body["eccentricity_factor"],
+                body["edge_factor"], body["splitting_factor"], body["thickness_factor"]))
 
 
 class BasePlate(_Piece[ResultConnection_base_plate]):

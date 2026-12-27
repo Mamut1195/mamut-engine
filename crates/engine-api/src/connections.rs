@@ -1,8 +1,10 @@
 //! `connections`: pieces of steel connections and base plates, each with its own actions.
 //!
 //! Here are the input and its checks: the shared geometry and the groups in this file, the plates
-//! in [`plates`], and the connections that send forces to groups in [`joints`]. [`crate::run`]
-//! computes them with `engine-connections`. The method needs no structure.
+//! in [`plates`], what holds a base plate in [`anchorage`], and the connections that send forces
+//! to groups in [`joints`]. [`crate::run`] computes them with `engine-connections`. The method
+//! needs no structure.
+mod anchorage;
 mod joints;
 mod plates;
 
@@ -15,6 +17,7 @@ use engine_connections::{Action, Axes, Bolt, Plate, Weld};
 use engine_core::{EResult, EngineError};
 use serde::Deserialize;
 
+pub(crate) use anchorage::Holding;
 pub(crate) use joints::{DoubleAngle, Gusset, Joint, Panel, ShearPlate, Splice};
 pub(crate) use plates::{
     BasePlate, BlockShear, EndPlate, HeldBolt, PlateMethod, Tee, TubeFace, Whitmore, YieldLine,
@@ -50,6 +53,10 @@ pub(crate) trait Piece {
     fn actions(&self) -> Vec<&String>;
     /// Values that each action writes, besides its own row.
     fn width(&self) -> usize {
+        0
+    }
+    /// Rows that each action writes in groups.
+    fn sends(&self) -> usize {
         0
     }
     fn check(&self, options: &Options) -> EResult<()>;
@@ -532,7 +539,7 @@ impl Options {
         let rows = pieces.iter().map(|(name, piece)| {
             let sent = match *name {
                 "gusset" | "splice" | "shear plate" | "double angle" => 2 * (1 + widest / 4),
-                _ => 0,
+                _ => piece.sends().saturating_mul(1 + widest / 4),
             };
             (1 + piece.width() / 4 + sent).saturating_mul(piece.actions().len())
         });

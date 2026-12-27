@@ -1446,7 +1446,7 @@ right-hand rule.
 | List | Checks |
 | --- | --- |
 | `groups` | Bolts, in a `grid` or as loose `points`, and welds, alone or together. `elastic` takes any action and gives forces, stiffness, and bearing and tearing of `plates`; `instantaneous_center`, the strength in the plane with the `curve` of each connector |
-| `base_plates` | Rigid plate with uplift, axial force, and two moments: pressure, anchors, and bending of the plate at the sides of `column` |
+| `base_plates` | Rigid plate with uplift, axial force, and two moments: pressure, anchors, and bending of the plate at the sides of `column`. With `friction`, `lugs`, `concrete`, and `anchorage`, also its shear and the concrete: see below |
 | `tees` | Prying of a T-stub, plastic and elastic, for one bolt |
 | `held_bolts`, `end_plates`, `tube_faces` | Yield lines with patterns that the engine searches |
 | `yield_lines` | A mechanism that you draw with flat pieces |
@@ -1473,7 +1473,8 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 
 - With `instantaneous_center`, the forces of the bolts are those at the strength of the group, not under
   the action. It takes no tension: use `elastic`.
-- A base plate stays flat. A thin plate adds prying: check it with `tees`. Its shear goes to a group.
+- A base plate stays flat. A thin plate adds prying: give the `prying` of its anchors. Without `friction`,
+  `lugs`, or the `shear` of its anchors, it takes no shear.
 - `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`.
 - Yield lines give the least load of their patterns, and another pattern can be weaker. In `tube_faces`
   the parts of the force and of both moments add up; punching and the side walls go apart.
@@ -1481,6 +1482,51 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 
 [Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).
+
+**Anchors in concrete and shear of a base plate.** These fields of `base_plates` are optional, and any of
+them adds `checks` to the results: the worst case of every limit, with `demand`, `strength`, and
+`utilization`.
+
+| Field | What it adds | `limit` in `checks` |
+| --- | --- | --- |
+| `friction` | Shear that the compression resists, by `coefficient`, up to a `stress` over the contact | `friction`, only when nothing else takes shear |
+| `lugs` | Flat lugs, each with its `share` of the shear across its face that friction leaves | `lug_bearing`, `lug_bending`, `lug_shear`, `lug_combined`, `lug_breakout`; its welds, in `group` |
+| `anchors[].shear` | The rest of the shear and the moment about z, shared by stiffness | `anchor_shear`, `anchor_combined`; the welds of a washer, in `washer_group` |
+| `anchors[].shear.bending` | Gap or welded washer: `shear × arm / restraint` | `anchor_bending`, and inside `anchor_combined` |
+| `anchors[].prying` | The plate around an anchor as half a T-stub | `prying`; the prying goes into the tension of every other limit |
+| `anchorage.tension_breakout` | Cone in tension | `anchor_concrete_breakout_tension` |
+| `anchorage.pullout`, `side_blowout`, `bond` | Head or slip, burst side, and glue | `anchor_pullout`, `anchor_side_blowout`, `anchor_bond` |
+| `anchorage.shear_breakout`, `pryout` | Edge in front of the anchors, and cone behind them | `anchor_concrete_breakout_shear`, `anchor_pryout` |
+| `anchorage.interaction` | Largest share in tension and in shear at once | `anchor_interaction` |
+
+`pressure`, `plate`, and `anchor` are in the list too. `base_shear` has the shear of friction and of each
+lug, and `anchor_forces` the tension, prying, and shear of each anchor.
+
+- The strength of a body of concrete is `single × area / full_area` times the factors of eccentricity,
+  edge, splitting, and thickness, and `body` gives all of them. The areas are exact for any outline and any
+  place of the anchors. Anchors with force whose bodies overlap are one group; the others go apart.
+- Every coefficient, exponent, and edge factor is yours. `coefficient` goes with N, m, and Pa in any system
+  of units. For a law `k √f h^1.5` in N, mm, and MPa, `coefficient` is `k × 10^1.5`, with
+  `strength_exponent = 0.5` and `depth_exponent = 1.5`. `factor` is for all that the engine does not name:
+  safety, light concrete, or earthquake.
+- `rows` of `shear_breakout` is `each` when every row can break the edge with its own shear and that of the
+  anchors in front of it, and `nearest` when the first row takes all the shear.
+- Edges in shear are those of every side that the force pushes or runs along; a force along a side counts
+  divided by `parallel_factor`.
+- The concrete pushes a lug below the plate. That couple changes the pressure and the tensions, and the
+  results have it.
+- `unstable` also names the actions with shear that nothing takes, as one along the face of the only lug.
+- A limit of the concrete without force under an action is not in its `checks`.
+- With the method `plastic`, pressure and tensions stay at their strengths: `checks` leaves out `pressure`,
+  and `anchor` unless it has `prying`, and `governing` has `plastic`.
+
+Not covered: reinforcement for the anchors, minimum distances, compression in anchors over a gap without
+grout, a limit on sustained loads, and groups of several depths. Corners that are not square use the real
+area and the distance along the side, which no code defines. The squares of the cones follow the axes of
+the plate.
+
+[Example](../crates/engine-api/fixtures/input/valid/base-plate-anchorage.json) with every field.
+Derivation and limits: [ENG-ANC-001](../provenance/ENG-ANC-001.md).
 
 **In a structure.** `connection_design`, beside the analysis as `steel_design`, loads the same pieces
 with the forces of the results:
@@ -1525,6 +1571,8 @@ detail of those states is in `results.connections`.
 - With `timeHistory`, name `peak1`, `peak2`…. With second order, the forces are those of the bent
   structure.
 - A gusset or a plate takes only the force along its member.
+- A base plate takes the shear with `friction`, `lugs`, or the `shear` of its anchors, and the torsion only
+  with the last one. What it does not take is in `left_out`.
 
 **Semi-rigid ends.** With `semi_rigid`, a check on a piece of `joints` also gives its stiffness to the
 end of the member, and the analysis repeats until both agree:
