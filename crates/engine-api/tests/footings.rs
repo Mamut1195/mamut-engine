@@ -156,6 +156,102 @@ fn a_swing_is_the_worst_of_its_signs() {
     }
 }
 
+/// Two columns that swing apart, on one footing and joined by a strap, against every combination
+/// of signs, each as a case of its own.
+#[test]
+fn columns_that_swing_apart_are_the_worst_of_their_signs() {
+    let combined = include_str!("../fixtures/input/valid/combined-foundations.json");
+    let combined: Value = serde_json::from_str(combined).unwrap();
+    // Forces and swings of Fx, Fy, Fz, Mx, and My. What does not swing halves the combinations.
+    let centers = [
+        [9e3, -6e3, -620e3, 12e3, -15e3],
+        [-7e3, 4e3, -760e3, -9e3, 21e3],
+    ];
+    let swings = [
+        [60e3, 0.0, 150e3, 35e3, 70e3],
+        [50e3, 0.0, 180e3, 0.0, 90e3],
+    ];
+    let forces =
+        |node: u64, v: [f64; 5]| json!({"node": node, "force": &v[..3], "moment": &v[3..]});
+    for (names, nodes, apart) in [
+        (vec!["row"], [1, 2], 5.2),
+        (vec!["edge", "inner"], [3, 4], 6.0),
+    ] {
+        let run = |cases: Vec<Value>| {
+            let ids: Vec<Value> = cases.iter().map(|c| c["id"].clone()).collect();
+            let mut options = combined["foundations"].clone();
+            options["concrete_design"] = combined["concrete_design"].clone();
+            options["columns"] = json!([{"node": nodes[0], "at": [0, 0]},
+                {"node": nodes[1], "at": [apart, 0]}]);
+            options["cases"] = json!(cases);
+            for (block, key) in [("", "id"), ("/concrete_design", "footing")] {
+                let block = options.pointer_mut(block).unwrap();
+                let list = block["footings"].as_array_mut().unwrap();
+                list.retain(|f| names.iter().any(|n| f[key] == *n));
+                if names.len() == 1 {
+                    block.as_object_mut().unwrap().remove("straps");
+                }
+                let straps = block.get("straps").and_then(Value::as_array).cloned();
+                for footing in block["footings"].as_array_mut().unwrap() {
+                    footing["strength"] = json!(ids);
+                    footing.as_object_mut().unwrap().remove("service");
+                }
+                if let Some(mut straps) = straps.filter(|_| key == "footing") {
+                    straps[0]["strength"] = json!(ids);
+                    block["straps"] = json!(straps);
+                }
+            }
+            found(&document(&options))
+        };
+        let mut both = [0, 1].map(|i| forces(nodes[i], centers[i]));
+        for (column, swing) in both.iter_mut().zip(&swings) {
+            column["force_swing"] = json!(&swing[..3]);
+            column["moment_swing"] = json!(&swing[3..]);
+        }
+        let swung = run(vec![json!({"id": "E", "forces": both})]);
+        let moving: Vec<(usize, usize)> = (0..2)
+            .flat_map(|c| (0..5).map(move |i| (c, i)))
+            .filter(|&(c, i)| swings[c][i] > 0.0)
+            .collect();
+        let corners = (0..1u32 << moving.len()).map(|signs| {
+            let mut at = centers;
+            for (bit, &(c, i)) in moving.iter().enumerate() {
+                at[c][i] += if signs >> bit & 1 == 1 { 1.0 } else { -1.0 } * swings[c][i];
+            }
+            let all = [0, 1].map(|c| forces(nodes[c], at[c]));
+            json!({"id": signs.to_string(), "forces": all})
+        });
+        let each = run(corners.collect());
+        // The capacity may be worse between the signs, never better.
+        let compare = |path: &str, above: f64| {
+            let [own, worst] = [&swung, &each].map(|d| {
+                let value = d.pointer(path).and_then(Value::as_f64);
+                value.unwrap_or_else(|| panic!("{path}: {d:#}"))
+            });
+            assert!(
+                own >= worst * (1.0 - 1e-5) && own <= worst * (1.0 + above),
+                "{path}: {own} is not {worst}"
+            );
+        };
+        for f in 0..names.len() {
+            assert!(each["footings"][f].get("unstable").is_none());
+            compare(&format!("/footings/{f}/pressure/pressure"), 1e-9);
+            compare(&format!("/footings/{f}/overturning/utilization"), 1e-9);
+            compare(&format!("/footings/{f}/sliding/utilization"), 1e-9);
+            compare(&format!("/footings/{f}/bearing/0/utilization"), 0.05);
+        }
+        let concrete = &each["concrete_footings"];
+        for f in 0..concrete.as_array().unwrap().len() {
+            for b in 0..concrete[f]["bending"].as_array().unwrap().len() {
+                compare(&format!("/concrete_footings/{f}/bending/{b}/moment"), 1e-9);
+            }
+        }
+        if names.len() == 2 {
+            compare("/concrete_straps/0/strength/utilization", 1e-9);
+        }
+    }
+}
+
 /// Slice of 1 m of a long footing against the formulas of a strip.
 #[test]
 fn a_strip_has_no_ends() {

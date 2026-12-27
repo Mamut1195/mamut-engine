@@ -1632,11 +1632,19 @@ are empty, and `options` has the forces; the rest of its fields are those of `fo
   extremes of a spectrum. They do not happen at once, so the checks take every combination of signs and
   look between them, as for a spectrum of a structure. A case with a swing cannot be in
   `settlement.service`.
+- They work also in footings with `more_nodes` and in those of `straps`, with `concrete_straps`. Give the
+  swing of every component of every column, each the largest of its own. **The engine takes the columns as
+  independent**: any signs together, also those that lift one column and press the other. So it covers
+  whatever the real correlation is, and it can be well on the safe side. Never combine the columns
+  before, nor leave a swing out because it seems small: a missing one is zero. If you know states that
+  happen at once, such as those of each mode or instant, give each one as a case without swings.
+- When some state of a case has no equilibrium, `unstable` names it. The footing fails there, and its other
+  values are not the worst ones of that case: the search stops at the failure.
 - The results are in `footings`, `concrete_footings`, and `concrete_straps`, the same as beside an
   analysis, to the last digit.
 
 [Example](../crates/engine-api/fixtures/input/valid/footings.json). Derivation and limits:
-[ENG-GEO-020](../provenance/ENG-GEO-020.md).
+[ENG-GEO-020](../provenance/ENG-GEO-020.md) and [ENG-GEO-021](../provenance/ENG-GEO-021.md).
 
 ### 7.6.1. Retaining walls
 
