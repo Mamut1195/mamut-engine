@@ -50,6 +50,9 @@ pub(crate) struct Footing {
     /// Those over the `more_nodes` of a combined footing.
     #[serde(default)]
     more_columns: Vec<Object<Another>>,
+    /// Asks for each case apart, not only for the worst.
+    #[serde(default)]
+    pub results_by_case: bool,
     /// Sections whose moment and shear are asked for.
     #[serde(default)]
     cuts: Vec<Object<Cut>>,
@@ -181,10 +184,11 @@ impl Footing {
         all
     }
 
-    /// Rows of its `cuts` and `stations`.
+    /// Rows of its cases, `cuts`, and `stations`.
     pub fn rows(&self) -> usize {
         let columns = 1 + self.more_columns.len();
         let places = self.cuts.len() + 2 * self.stations.unwrap_or(0);
+        let places = places + usize::from(self.results_by_case);
         (self.strength.len() + self.service.len()).saturating_mul(columns * places)
     }
 

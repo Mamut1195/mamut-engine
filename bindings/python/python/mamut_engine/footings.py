@@ -7,6 +7,7 @@ concrete_footings. Con units, los números que recibe y los resultados van en es
 from ._areas import footings as run
 from .views import (
     ConcreteFooting as ConcreteFooting,
+    ConcreteFootingCase as ConcreteFootingCase,
     Footing as Footing,
     FootingBearing as FootingBearing,
     FootingCase as FootingCase,
@@ -17,5 +18,5 @@ from .views import (
     FootingSection as FootingSection,
 )
 
-__all__ = ["run", "ConcreteFooting", "Footing", "FootingBearing", "FootingCase", "FootingCheck",
+__all__ = ["run", "ConcreteFooting", "ConcreteFootingCase", "Footing", "FootingBearing", "FootingCase", "FootingCheck",
            "FootingCut", "FootingDiagram", "FootingEdge", "FootingSection"]

@@ -935,3 +935,45 @@ fn the_footing_gives_its_moment_and_shear_in_any_section() {
     let error = wrong.static_linear().unwrap_err().to_string();
     assert!(error.contains("not on the footing"), "{error}");
 }
+
+/// Each case of the concrete is what a footing with that case alone gives.
+#[test]
+fn the_concrete_of_each_case_is_that_of_the_case_alone() {
+    let build = || {
+        let mut s = columns(
+            UnitSystem::KilonewtonMeter,
+            &[([0.0; 2], [PUSH, 9e3, -DOWN])],
+        );
+        s.node_load("Q", 101, [-20.0, 0.0, -350.0, 0.0, 0.0, 0.0]);
+        s
+    };
+    let run = |names: &[&str], by_case: bool| {
+        let foundations = json!({"footings": [footing(json!({}))]});
+        let mut asked = design(json!({"strength": names, "service": names,
+            "results_by_case": by_case, "punching": {"corners": "square",
+                "moment_shares": [0.4, 0.4],
+                "perimeters": [{"distance": 0.2, "depth": 0.43, "strength": 1.2e6}]}}));
+        // One option: with several, each footing alone would take its own bars.
+        let options = asked["sections"][0]["bars"][0]["options"]
+            .as_array_mut()
+            .unwrap();
+        options.truncate(1);
+        solve(&mut build(), foundations, Some(asked))
+            .concrete_footings
+            .remove(0)
+    };
+    let all = run(&["P", "Q"], true);
+    assert_eq!(all.cases.len(), 2);
+    for (case, name) in all.cases.iter().zip(["P", "Q"]) {
+        let alone = run(&[name], false);
+        assert!(alone.cases.is_empty() && case.stable && case.from == name);
+        assert!(!case.bending.is_empty() && !case.punching.is_empty());
+        assert!(case.steel_stress.is_some());
+        assert_eq!(case.bending, alone.bending);
+        assert_eq!(case.shear, alone.shear);
+        assert_eq!(case.punching, alone.punching);
+        assert_eq!(case.steel_stress, alone.steel_stress);
+        assert_eq!(case.concrete_stress, alone.concrete_stress);
+        assert_eq!(case.crack_width, alone.crack_width);
+    }
+}

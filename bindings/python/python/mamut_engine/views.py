@@ -13,7 +13,7 @@ from .types import (
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultMember_ground, ResultMember_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
@@ -30,6 +30,7 @@ _D = TypeVar("_D")
 _B = TypeVar("_B", ResultMember, ResultStrip)
 _P = TypeVar("_P", ResultPile, ResultPile_group)
 _F = TypeVar("_F", ResultFooting, ResultFooting_case)
+_CF = TypeVar("_CF", ResultConcrete_footing, ResultConcrete_footing_case)
 _S = TypeVar("_S", ResultRetaining_part, ResultCap_cut)
 _C = TypeVar("_C", ResultPile_concrete, ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strip,
              ResultConcrete_wall)
@@ -2827,14 +2828,8 @@ class FootingDiagram:
     node: int | None = None
 
 
-class ConcreteFooting(_View[ResultConcrete_footing]):
-    """Hormigón de una zapata: cada valor, en el caso donde es peor."""
-
+class _FootingStrength(_View[_CF]):
     __slots__ = ()
-
-    @property
-    def footing(self) -> str:
-        return self.data["footing"]
 
     def _strength(self, value: float | None, unit: Quantity) -> float | None:
         return None if value is None else self._value(value, unit)
@@ -2898,6 +2893,37 @@ class ConcreteFooting(_View[ResultConcrete_footing]):
         found = self.data.get("crack_width")
         return None if found is None else self._service(
             self._value(found["width"], "length"), found)
+
+
+class ConcreteFootingCase(_FootingStrength[ResultConcrete_footing_case]):
+    """Hormigón de una zapata en un caso, con results_by_case y las barras de todos ellos."""
+
+    __slots__ = ()
+
+    @property
+    def source(self) -> str:
+        """Caso o combinación."""
+        return self.data["from"]
+
+    @property
+    def stable(self) -> bool:
+        """Si el suelo lo equilibra; si no, no hay nada más."""
+        return self.data["stable"]
+
+
+class ConcreteFooting(_FootingStrength[ResultConcrete_footing]):
+    """Hormigón de una zapata: cada valor, en el caso donde es peor."""
+
+    __slots__ = ()
+
+    @property
+    def footing(self) -> str:
+        return self.data["footing"]
+
+    @property
+    def cases(self) -> list[ConcreteFootingCase]:
+        """Cada caso por separado, si la zapata pide results_by_case."""
+        return [ConcreteFootingCase(c, self._scale) for c in self.data.get("cases", [])]
 
     @property
     def chosen(self) -> dict[str, ChosenOptions]:

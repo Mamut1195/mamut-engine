@@ -165,6 +165,7 @@
               "footing": "A",
               "size": [0.4, 0.5],
               "strength": ["lateral", "quake"],
+              "results_by_case": true,
               "service": ["dead"],
               "sections": ["strip", "strip"],
               "shear_distances": [0.43, 0.43],

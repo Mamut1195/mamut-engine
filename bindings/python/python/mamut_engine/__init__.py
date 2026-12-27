@@ -155,6 +155,7 @@ from .views import (
     FootingService as FootingService,
     Footing as Footing,
     FootingCase as FootingCase,
+    ConcreteFootingCase as ConcreteFootingCase,
     FootingEdge as FootingEdge,
     FootingCut as FootingCut,
     FootingDiagram as FootingDiagram,

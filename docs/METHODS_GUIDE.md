@@ -1355,6 +1355,8 @@ worst case of each check:
 - `bands = [2.0, 1.2]` puts the bars of each direction in a width centered on the column, across them, and
   they take the whole moment of the footing. Without it they are spread over the whole width.
 
+- `results_by_case = true` adds `cases`: the bending, the shear, the punching, the stresses, and the crack
+  of each case of `strength` and `service`, with the bars that all of them take.
 - `cuts = [{ direction = "along", at = 0.6 }]` asks for the moment and the shear in any section, `at` m
   from the node along that side, in every case of `strength` and `service`, and `stations = 21`, for as
   many even sections along both sides, in `force_diagrams`. They are per unit width of the footing.

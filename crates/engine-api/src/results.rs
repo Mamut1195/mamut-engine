@@ -1476,6 +1476,9 @@ pub struct ConcreteFooting {
     /// Options that its sections took.
     #[serde(default)]
     pub chosen: SlabOptions,
+    /// Each case apart, if the footing asks for `results_by_case`.
+    #[serde(default)]
+    pub cases: Vec<ConcreteFootingCase>,
     /// Sections asked for in `cuts`.
     #[serde(default)]
     pub cuts: Vec<FootingCut>,
@@ -1485,6 +1488,31 @@ pub struct ConcreteFooting {
     /// Cases without equilibrium with the ground, which are not compared.
     #[serde(default)]
     pub unstable: Vec<String>,
+}
+
+/// A [`ConcreteFooting`] in one case, with the bars that all of them take.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteFootingCase {
+    /// Case or combination.
+    pub from: String,
+    /// Whether the ground balances it. The rest is empty if it does not.
+    pub stable: bool,
+    /// See [`ConcreteFooting::bending`].
+    pub bending: Vec<FootingBending>,
+    /// See [`ConcreteFooting::shear`].
+    pub shear: Vec<FootingShear>,
+    /// See [`ConcreteFooting::punching`].
+    #[serde(default)]
+    pub punching: Vec<FootingPunching>,
+    /// See [`ConcreteFooting::concrete_stress`].
+    #[serde(default)]
+    pub concrete_stress: Option<FootingStress>,
+    /// See [`ConcreteFooting::steel_stress`].
+    #[serde(default)]
+    pub steel_stress: Option<FootingStress>,
+    /// See [`ConcreteFooting::crack_width`].
+    #[serde(default)]
+    pub crack_width: Option<FootingCrack>,
 }
 
 /// Section of a [`ConcreteFooting`] in each case that the ground balances.
@@ -4637,18 +4665,64 @@ impl Scale {
         }
     }
 
-    fn concrete_footing(&self, footing: &mut ConcreteFooting) {
+    /// What a [`ConcreteFooting`] and each of its cases have.
+    fn footing_strength(
+        &self,
+        (bending, shear): (&mut [FootingBending], &mut [FootingShear]),
+        punching: &mut [FootingPunching],
+        stresses: [&mut Option<FootingStress>; 2],
+        crack: &mut Option<FootingCrack>,
+    ) {
         // A moment per length is a force.
-        for b in &mut footing.bending {
+        for b in bending {
             b.moment = self.force.from_si(b.moment);
             b.tension = self.per_length.from_si(b.tension);
             b.at = b.at.map(|v| self.length.from_si(v));
             b.resisted = b.resisted.map(|v| self.force.from_si(v));
         }
-        for s in &mut footing.shear {
+        for s in shear {
             s.force = self.per_length.from_si(s.force);
             s.at = s.at.map(|v| self.length.from_si(v));
             s.resisted = s.resisted.map(|v| self.per_length.from_si(v));
+        }
+        for p in punching {
+            for value in [&mut p.distance, &mut p.length]
+                .into_iter()
+                .chain(&mut p.point)
+            {
+                *value = self.length.from_si(*value);
+            }
+            p.shear = self.force.from_si(p.shear);
+            p.moments = p.moments.map(|v| self.moment.from_si(v));
+            p.stress = self.stress.from_si(p.stress);
+            p.resisted = self.stress.from_si(p.resisted);
+        }
+        for s in stresses.into_iter().flatten() {
+            s.stress = self.stress.from_si(s.stress);
+            s.moment = self.force.from_si(s.moment);
+            s.at = s.at.map(|v| self.length.from_si(v));
+        }
+        if let Some(c) = crack {
+            c.width = self.length.from_si(c.width);
+            c.moment = self.force.from_si(c.moment);
+            c.at = c.at.map(|v| self.length.from_si(v));
+        }
+    }
+
+    fn concrete_footing(&self, footing: &mut ConcreteFooting) {
+        self.footing_strength(
+            (&mut footing.bending, &mut footing.shear),
+            &mut footing.punching,
+            [&mut footing.concrete_stress, &mut footing.steel_stress],
+            &mut footing.crack_width,
+        );
+        for case in &mut footing.cases {
+            self.footing_strength(
+                (&mut case.bending, &mut case.shear),
+                &mut case.punching,
+                [&mut case.concrete_stress, &mut case.steel_stress],
+                &mut case.crack_width,
+            );
         }
         let pair = |unit: UnitExpression, v: [f64; 2]| v.map(|v| unit.from_si(v));
         for cut in &mut footing.cuts {
@@ -4666,31 +4740,6 @@ impl Scale {
             s.at = self.length.from_si(s.at);
             s.moment = pair(self.force, s.moment);
             s.shear = pair(self.per_length, s.shear);
-        }
-        for p in &mut footing.punching {
-            for value in [&mut p.distance, &mut p.length]
-                .into_iter()
-                .chain(&mut p.point)
-            {
-                *value = self.length.from_si(*value);
-            }
-            p.shear = self.force.from_si(p.shear);
-            p.moments = p.moments.map(|v| self.moment.from_si(v));
-            p.stress = self.stress.from_si(p.stress);
-            p.resisted = self.stress.from_si(p.resisted);
-        }
-        for s in [&mut footing.concrete_stress, &mut footing.steel_stress]
-            .into_iter()
-            .flatten()
-        {
-            s.stress = self.stress.from_si(s.stress);
-            s.moment = self.force.from_si(s.moment);
-            s.at = s.at.map(|v| self.length.from_si(v));
-        }
-        if let Some(c) = &mut footing.crack_width {
-            c.width = self.length.from_si(c.width);
-            c.moment = self.force.from_si(c.moment);
-            c.at = c.at.map(|v| self.length.from_si(v));
         }
         self.chosen(&mut footing.chosen.along);
         self.chosen(&mut footing.chosen.across);

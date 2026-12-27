@@ -161,10 +161,39 @@ pub(super) fn execute(
             demands: &demands,
             in_service: &in_service,
         };
-        bars.compare(footing, &mut record, unchecked)?;
+        let built = bars.built(footing)?;
+        for (direction, side) in DIRECTIONS.iter().zip(&built) {
+            if let Some(options) = side.as_ref().and_then(|s| s.chosen.record.as_ref()) {
+                record["chosen"][*direction] = options.clone();
+            }
+        }
+        bars.compare(footing, &built, &mut record, unchecked)?;
         let punched = slab.punching(&strength).map_err(&place)?;
         if !punched.is_empty() {
             record["punching"] = json!(punched);
+        }
+        if footing.results_by_case {
+            let mut cases = Vec::new();
+            for from in footing.cases() {
+                let (strong, serving) = (only(&strength, &from), only(&service, &from));
+                let bars = Bars {
+                    options,
+                    cancel,
+                    demands: &slab.demands(&strong).map_err(&place)?,
+                    in_service: &slab.demands(&serving).map_err(&place)?,
+                };
+                let mut case = json!({"from": from});
+                // What is not checked is already said for all of them.
+                bars.compare(footing, &built, &mut case, &mut Vec::new())?;
+                let punched = slab.punching(&strong).map_err(&place)?;
+                if !punched.is_empty() {
+                    case["punching"] = json!(punched);
+                }
+                let mut all = strong.iter().chain(&serving);
+                case["stable"] = json!(all.all(|s| s.contact.is_some()));
+                cases.push(case);
+            }
+            record["cases"] = json!(cases);
         }
         slab.sections(document, &mut record)?;
         let mut unstable: Vec<&str> = Vec::new();
@@ -179,6 +208,11 @@ pub(super) fn execute(
         found.push(record);
     }
     Ok(found)
+}
+
+/// The states of one case or combination.
+fn only<'a>(all: &[State<'a>], from: &str) -> Vec<State<'a>> {
+    all.iter().filter(|s| s.from == from).cloned().collect()
 }
 
 /// Upward pressure of the water less the weight, spread over the base, Pa.
@@ -803,38 +837,54 @@ struct Bars<'a> {
     in_service: &'a [Demand<'a>; 2],
 }
 
-impl Bars<'_> {
+/// Bars of one direction: their section, the options that it took, and its strength.
+struct Mat<'a> {
+    section: &'a Input,
+    chosen: Chosen,
+    strip: StripStrength,
+}
+
+impl<'a> Bars<'a> {
+    /// The sections of both directions, with the least bars that resist these demands.
+    fn built(&self, footing: &Footing) -> Result<[Option<Mat<'a>>; 2], Failure> {
+        let Some(sections) = footing.sections(self.options)? else {
+            return Ok([None, None]);
+        };
+        let side = |i: usize| -> Result<_, Failure> {
+            let chosen = self.choose(sections[i], i)?;
+            Ok(Some(Mat {
+                section: sections[i],
+                strip: strip(&chosen.parts, self.demands[i].is_pulled())?,
+                chosen,
+            }))
+        };
+        Ok([side(0)?, side(1)?])
+    }
+
     fn compare(
         &self,
         footing: &Footing,
+        built: &[Option<Mat<'_>>; 2],
         record: &mut Value,
         unchecked: &mut Vec<Unchecked>,
     ) -> Result<(), Failure> {
-        let sections = footing.sections(self.options)?;
         let (mut bending, mut shears) = (Vec::new(), Vec::new());
         let (mut concrete, mut steel, mut cracks) = <(Worst, Worst, Worst)>::default();
         for (i, direction) in DIRECTIONS.iter().enumerate() {
             let demand = &self.demands[i];
-            let built = match &sections {
-                Some(sections) => Some((sections[i], self.choose(sections[i], i)?)),
-                None => None,
-            };
-            if let Some((_, chosen)) = &built {
-                if let Some(options) = &chosen.record {
-                    record["chosen"][*direction] = options.clone();
-                }
-            }
-            let strip = match &built {
-                Some((_, chosen)) => Some(strip(&chosen.parts, demand.is_pulled())?),
-                None => None,
-            };
+            let built = &built[i];
             for (face, name) in FACES.iter().enumerate() {
                 let Some((moment, place)) = demand.moments[face] else {
                     continue;
                 };
                 let mut entry = json!({"direction": direction, "face": name, "moment": moment});
                 place.write(&mut entry);
-                if let (Some(strip), Some((section, chosen))) = (&strip, &built) {
+                if let Some(Mat {
+                    section,
+                    chosen,
+                    strip,
+                }) = built
+                {
                     let resisted = strip.at(0.0).unwrap_or([0.0; 2])[face];
                     if resisted <= 0.0 {
                         let text = format!(
@@ -861,7 +911,10 @@ impl Bars<'_> {
             if let Some((force, place)) = demand.shear {
                 let mut entry = json!({"direction": direction, "force": force});
                 place.write(&mut entry);
-                if let Some((section, chosen)) = &built {
+                if let Some(Mat {
+                    section, chosen, ..
+                }) = built
+                {
                     if let Some(resisted) = shear_strength(&chosen.parts)? {
                         entry["resisted"] = json!(resisted);
                         entry["utilization"] = json!(force / resisted);
@@ -875,7 +928,12 @@ impl Bars<'_> {
                 }
                 shears.push(entry);
             }
-            let Some((input, chosen)) = &built else {
+            let Some(Mat {
+                section: input,
+                chosen,
+                ..
+            }) = built
+            else {
                 continue;
             };
             let (Some(section), Some(Object(limits))) = (&chosen.parts.service, &input.service)

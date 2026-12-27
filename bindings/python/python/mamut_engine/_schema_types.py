@@ -2034,7 +2034,9 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     in its own width of bands, which it needs. overhang and opening_distance are only for slabs.
     cuts asks for the moment and the shear in any section across the bars of a direction, at m
     from the node of the footing along that side, and stations, for as many even sections along
-    both sides, with their ends, in every case of strength and service."""
+    both sides, with their ends, in every case of strength and service. results_by_case adds cases
+    to the result, with each case of strength and of service apart and the bars that all of them
+    take."""
     size: list[float]  # m
     diameter: float  # m
     service: list[str]
@@ -2044,6 +2046,7 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     bands: list[float]  # m
     punching: InputSlab_punching
     more_columns: list[InputFooting_column]
+    results_by_case: bool
     cuts: list[InputFooting_design_cuts]
     stations: int
 
@@ -9092,6 +9095,22 @@ class ResultFooting_diagram(ResultFooting_diagramRequired, total=False):
     the first node. node is as in footing_cut."""
     node: ResultId
 
+ResultConcrete_footing_caseRequired = TypedDict("ResultConcrete_footing_caseRequired", {
+    "from": "str",
+    "stable": "bool",
+    "bending": "list[ResultFooting_bending]",
+    "shear": "list[ResultFooting_shear]",
+})
+
+class ResultConcrete_footing_case(ResultConcrete_footing_caseRequired, total=False):
+    """Footing of concrete_footings in one case, only with results_by_case. What takes the bars has
+    the options that the footing took for all its cases. Without equilibrium, stable is false and
+    the lists are empty."""
+    punching: list[ResultFooting_punching]
+    concrete_stress: ResultFooting_stress
+    steel_stress: ResultFooting_stress
+    crack_width: ResultFooting_crack
+
 ResultFooting_punchingRequired = TypedDict("ResultFooting_punchingRequired", {
     "distance": "float",
     "length": "float",
@@ -9157,6 +9176,7 @@ class ResultConcrete_footing(ResultConcrete_footingRequired, total=False):
     steel_stress: ResultFooting_stress
     crack_width: ResultFooting_crack
     chosen: ResultSlab_options
+    cases: list[ResultConcrete_footing_case]
     cuts: list[ResultFooting_cut]
     force_diagrams: list[ResultFooting_diagram]
     unstable: list[str]

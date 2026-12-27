@@ -485,6 +485,7 @@ const FOOTING_DESIGN: &[Field] = &[
     may("bands", Numbers),
     may("punching", Table(SLAB_PUNCHING)),
     may("more_columns", Tables(FOOTING_DESIGN_MORE_COLUMNS)),
+    may("results_by_case", Flag),
     may("cuts", Tables(FOOTING_DESIGN_CUTS)),
     may("stations", Integer),
 ];
