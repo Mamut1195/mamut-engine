@@ -3648,6 +3648,14 @@ pub(super) const SHELL_BED: &[Field] = &[
     may("compression_only", Flag),
 ];
 
+pub(super) const MEMBER_BED: &[Field] = &[
+    need("id", Text),
+    need("members", Integers),
+    may("width", Number),
+    may("toward", Numbers),
+    may("stations", Integer),
+];
+
 pub(super) const SHELL_MATERIAL: &[Field] = &[
     need("id", Text),
     need("modulus", Number),

@@ -11,7 +11,7 @@ use crate::results::{
     StationResult, SurfaceResult, DEFAULT_STATIONS,
 };
 use engine_contracts::{CaseRef, Element, MemberLoad};
-use engine_core::{DofIndex, EResult, Real};
+use engine_core::{DofIndex, EResult, MemberId, NodeId, Real};
 use engine_linalg::{DMat, LinAlgBackend, ReferenceBackend};
 use std::collections::BTreeMap;
 
@@ -134,6 +134,21 @@ impl Outcome<'_> {
             }
         }
         let mut found: CutResults = cuts.start(|id| nodes.get(&id).map(|n| n.displacements))?;
+        // The ground under a member feels it from when it arrives, and not without it.
+        let seen = |member: MemberId, node: NodeId| {
+            let mut parts = self.job.parts.iter().zip(&track.parts);
+            let (part, state) = parts.find(|(part, _)| part.id == member)?;
+            let mut moved = [0.0; 6];
+            if let Some(state) = state {
+                let place = part.nodes.iter().position(|n| *n == node)?;
+                let dofs = part.body.dofs();
+                for (dof, value) in dofs.iter().zip(&state.w[place * dofs.len()..]) {
+                    moved[dof.index()] = *value;
+                }
+            }
+            Some(moved)
+        };
+        cuts.along(&mut found, seen)?;
         let (mut members, mut surfaces) = (BTreeMap::new(), BTreeMap::new());
         let mut pushed: Vec<Vec<MemberLoad>> = vec![vec![]; self.job.parts.len()];
         for (placed, forces) in self.constant.placed.iter().zip(&track.tendons) {

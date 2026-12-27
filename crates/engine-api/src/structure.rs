@@ -554,6 +554,7 @@ pub struct Structure {
     springs: Vec<Value>,
     shells: Vec<Value>,
     shell_beds: Vec<Value>,
+    member_beds: Vec<Value>,
     shell_materials: Vec<Value>,
     shell_sections: Vec<Value>,
     hinges: Vec<Value>,
@@ -614,6 +615,20 @@ pub struct ShellBed {
     pub compression_only: bool,
 }
 
+/// Members whose ground is wanted, as one foundation beam, for [`Structure::member_bed`]. The
+/// ground itself is in [`MemberOptions::winkler`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MemberBed {
+    /// Members in the order of the results.
+    pub members: Vec<u32>,
+    /// Width of the contact, for the pressure.
+    pub width: Option<f64>,
+    /// Global direction from the members to the ground; by default down.
+    pub toward: Option<[f64; 3]>,
+    /// Even places along each member, both ends included; by default 5.
+    pub stations: Option<usize>,
+}
+
 /// Options of the member just added. The defaults are none of them.
 pub struct MemberOptions<'a>(&'a mut Value, UnitSystem);
 
@@ -632,6 +647,22 @@ impl MemberOptions<'_> {
     fn set(self, key: &str, value: Value) -> Self {
         self.0[key] = value;
         self
+    }
+    /// Rests it along its length on elastic ground, which pushes and pulls. Force per length and
+    /// per displacement: `[ky, kz]` along its local axes in space, and `[k]` along y in 2D.
+    pub fn winkler(self, stiffness: &[f64]) -> Self {
+        let unit = self.1.unit(Dimension::STRESS);
+        let names: &[&str] = if stiffness.len() == 1 {
+            &["k"]
+        } else {
+            &["ky", "kz"]
+        };
+        let mut winkler = json!({});
+        for (name, value) in names.iter().zip(stiffness) {
+            winkler[*name] = json!(unit.to_si(*value));
+        }
+        let kind = ["frame3d.winkler", "frame2d.winkler"][usize::from(stiffness.len() == 1)];
+        self.set("element", json!(kind)).set("winkler", winkler)
     }
     /// Global reference for local z. By default +Z, or +X for a vertical member.
     pub fn orientation(self, reference: [f64; 3]) -> Self {
@@ -848,6 +879,7 @@ impl Structure {
             springs: vec![],
             shells: vec![],
             shell_beds: vec![],
+            member_beds: vec![],
             shell_materials: vec![],
             shell_sections: vec![],
             hinges: vec![],
@@ -1338,6 +1370,26 @@ impl Structure {
             value["compression_only"] = json!(true);
         }
         self.shell_beds.push(value);
+        self
+    }
+
+    /// Asks for the ground along some members with [`MemberOptions::winkler`]: its force, its
+    /// moment about the middle of all of them, and its load and pressure by stations, in
+    /// [`CaseResults::member_ground`].
+    ///
+    /// [`CaseResults::member_ground`]: crate::CaseResults::member_ground
+    pub fn member_bed(&mut self, id: &str, bed: &MemberBed) -> &mut Self {
+        let mut value = json!({"id": id, "members": bed.members});
+        if let Some(width) = bed.width {
+            value["width"] = json!(self.units.unit(Dimension::LENGTH).to_si(width));
+        }
+        if let Some(toward) = bed.toward {
+            value["toward"] = json!(toward);
+        }
+        if let Some(stations) = bed.stations {
+            value["stations"] = json!(stations);
+        }
+        self.member_beds.push(value);
         self
     }
 
@@ -1875,7 +1927,7 @@ impl Structure {
         } else if member.get("orientation").is_none()
             && matches!(
                 member.get("element").and_then(Value::as_str),
-                None | Some("frame3d.fiber")
+                None | Some("frame3d.fiber" | "frame3d.winkler")
             )
         {
             let end = |i: usize| {
@@ -1939,6 +1991,7 @@ impl Structure {
             ("springs", &self.springs),
             ("shells", &self.shells),
             ("shell_beds", &self.shell_beds),
+            ("member_beds", &self.member_beds),
             ("shell_materials", &self.shell_materials),
             ("shell_sections", &self.shell_sections),
             ("hinges", &self.hinges),

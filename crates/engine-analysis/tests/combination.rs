@@ -743,6 +743,7 @@ fn envelope_covers_surfaces_stories_strips_and_ground() {
             id: "K".into(),
             pressures: vec![(NodeId(7), 5.0 * sign)],
             force: [sign, -sign, 3.0 * sign],
+            line: None,
         }];
         case
     };

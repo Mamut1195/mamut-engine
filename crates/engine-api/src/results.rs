@@ -300,6 +300,9 @@ pub struct CaseResults {
     /// Ground under walls and slabs, one per bed.
     #[serde(default)]
     pub ground: Vec<GroundResults>,
+    /// Ground along Winkler members, one per bed of `member_beds`.
+    #[serde(default)]
+    pub member_ground: Vec<MemberGround>,
     /// Layered ground of [`Structure::raft`](crate::Structure::raft).
     #[serde(default)]
     pub raft: Option<RaftResults>,
@@ -368,6 +371,59 @@ pub struct GroundResults {
     /// [`ShellBed::compression_only`](crate::ShellBed::compression_only).
     #[serde(default)]
     pub contact: Option<f64>,
+}
+
+/// Ground along the members of a bed, as one foundation beam.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberGround {
+    /// Bed identifier.
+    pub id: String,
+    /// Force of the ground on the members, global axes.
+    pub force: [f64; 3],
+    /// Its moment about `about`, global axes.
+    pub moment: [f64; 3],
+    /// Middle of the members, global axes.
+    pub about: [f64; 3],
+    /// The greatest pressure of the stations, if the bed has a width.
+    #[serde(default)]
+    pub max: Option<MemberPressure>,
+    /// The least one; negative where the ground would have to pull.
+    #[serde(default)]
+    pub min: Option<MemberPressure>,
+    /// In the order of the bed.
+    pub members: Vec<GroundAlong>,
+}
+
+/// Pressure of the ground at a place of a member, positive where it pushes.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MemberPressure {
+    /// The member.
+    pub member: u32,
+    /// From 0 to 1 along it.
+    pub position: f64,
+    /// Force per area.
+    pub pressure: f64,
+}
+
+/// Ground along one member.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GroundAlong {
+    /// The member.
+    pub id: u32,
+    /// From its first node to the second.
+    pub stations: Vec<GroundStation>,
+}
+
+/// Ground at a place of a member.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct GroundStation {
+    /// From 0 to 1 along it.
+    pub position: f64,
+    /// Force of the ground on it per length, along its local y and z.
+    pub load: [f64; 2],
+    /// Positive where the ground pushes, if the bed has a width.
+    #[serde(default)]
+    pub pressure: Option<f64>,
 }
 
 /// Pressure of the ground at a node, positive where it pushes.
@@ -4131,6 +4187,9 @@ pub struct Envelope {
     /// Ground under walls and slabs, one per bed.
     #[serde(default)]
     pub ground: Vec<GroundResults>,
+    /// Ground along Winkler members, one per bed of `member_beds`.
+    #[serde(default)]
+    pub member_ground: Vec<MemberGround>,
 }
 
 impl Envelope {
@@ -4157,6 +4216,10 @@ impl Envelope {
     /// Finds the ground of a bed.
     pub fn ground(&self, id: &str) -> Option<&GroundResults> {
         self.ground.iter().find(|g| g.id == id)
+    }
+    /// Finds the ground along the members of a bed.
+    pub fn member_ground(&self, id: &str) -> Option<&MemberGround> {
+        self.member_ground.iter().find(|g| g.id == id)
     }
 }
 
@@ -4404,6 +4467,10 @@ impl CaseResults {
     /// Finds the ground of a bed.
     pub fn ground(&self, id: &str) -> Option<&GroundResults> {
         self.ground.iter().find(|g| g.id == id)
+    }
+    /// Finds the ground along the members of a bed.
+    pub fn member_ground(&self, id: &str) -> Option<&MemberGround> {
+        self.member_ground.iter().find(|g| g.id == id)
     }
 }
 
@@ -5456,6 +5523,25 @@ impl Scale {
         }
     }
 
+    fn member_ground(&self, beds: &mut [MemberGround]) {
+        for bed in beds {
+            for (values, unit) in [
+                (&mut bed.force, self.force),
+                (&mut bed.moment, self.moment),
+                (&mut bed.about, self.length),
+            ] {
+                values.iter_mut().for_each(|v| *v = unit.from_si(*v));
+            }
+            for end in [&mut bed.max, &mut bed.min].into_iter().flatten() {
+                end.pressure = self.stress.from_si(end.pressure);
+            }
+            for station in bed.members.iter_mut().flat_map(|m| &mut m.stations) {
+                station.load = station.load.map(|v| self.per_length.from_si(v));
+                station.pressure = station.pressure.map(|v| self.stress.from_si(v));
+            }
+        }
+    }
+
     fn stories(&self, stories: &mut [StoryResults]) {
         for story in stories {
             let groups = story
@@ -5559,6 +5645,7 @@ impl Results {
             scale.members(&mut case.members, &self.identities);
             scale.shells(&mut case.shells);
             scale.ground(&mut case.ground);
+            scale.member_ground(&mut case.member_ground);
             case.raft.iter_mut().for_each(|raft| scale.raft(raft));
             scale.stories(&mut case.stories);
             case.strips
@@ -5842,6 +5929,7 @@ impl Results {
             scale.members(&mut envelope.members, &self.identities);
             scale.shells(&mut envelope.shells);
             scale.ground(&mut envelope.ground);
+            scale.member_ground(&mut envelope.member_ground);
             scale.stories(&mut envelope.stories);
             let strips = envelope.strips.iter_mut();
             strips.for_each(|s| scale.stations(&mut s.stations));

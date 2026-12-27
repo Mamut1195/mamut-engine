@@ -768,6 +768,7 @@ class InputModel(InputModelRequired, total=False):
     springs: list[InputSpring]
     shells: list[InputShell]
     shell_beds: list[InputShell_bed]
+    member_beds: list[InputMember_bed]
     shell_materials: list[InputShell_material]
     shell_sections: list[InputShell_section]
     hinges: list[InputHinge]
@@ -949,6 +950,23 @@ class InputConsolidation_layer(InputConsolidation_layerRequired, total=False):
     cv_m2_s: InputGeo_parameter
     mv_per_kpa: InputGeo_parameter
     k_m_s: InputGeo_parameter
+
+class InputMember_bedRequired(TypedDict):
+    id: str
+    members: list[InputId]
+
+class InputMember_bed(InputMember_bedRequired, total=False):
+    """Members with winkler whose ground is wanted, taken as one foundation beam: its force, its
+    moment about their middle, and its load by stations, in member_ground of every case,
+    combination, and spectrum. It changes nothing in the structure."""
+    # Width of the contact, m, positive. With it the results have the pressure, positive where the
+    # ground pushes.
+    width: float
+    # Only with width: global direction from the members to the ground. By default down: [0, 0, -1]
+    # in D3 and [0, -1, 0] in D2. The pressure is that of the local axis nearest to it.
+    toward: InputVector3
+    # Even places along each member, both ends included.
+    stations: int
 
 class InputConsolidation_loadRequired(TypedDict):
     time_s: float
@@ -7465,6 +7483,8 @@ class ResultCase(ResultCaseRequired, total=False):
     strips: list[ResultStrip]
     # Only with model.shell_beds, in its order.
     ground: list[ResultGround]
+    # Only with model.member_beds, in its order.
+    member_ground: list[ResultMember_ground]
     raft: ResultRaft_result
 
 class ResultEntity(TypedDict):
@@ -7532,6 +7552,8 @@ class ResultEnvelope(ResultEnvelopeRequired, total=False):
     strips: list[ResultStrip]
     # Only with model.shell_beds, in its order.
     ground: list[ResultGround]
+    # Only with model.member_beds, in its order.
+    member_ground: list[ResultMember_ground]
 
 class ResultCaseFactor(TypedDict):
     case: str
@@ -7970,6 +7992,60 @@ class ResultEnvelope_ground(TypedDict):
     force: ResultEnvelope_rows
     pressure: ResultEnvelope_ground_pressure
 
+class ResultMember_pressure(TypedDict):
+    member: ResultId
+    position: float
+    pressure: float
+
+class ResultMember_ground_members_stationsRequired(TypedDict):
+    position: float
+    # Force of the ground on the member per length along its local y and z, N/m.
+    load: list[float]
+
+class ResultMember_ground_members_stations(ResultMember_ground_members_stationsRequired, total=False):
+    # Only with width: Pa, positive where the ground pushes.
+    pressure: float
+
+class ResultMember_ground_members(TypedDict):
+    id: ResultId
+    stations: list[ResultMember_ground_members_stations]
+
+class ResultMember_groundRequired(TypedDict):
+    id: str
+    # Force of the ground on the members, global axes, N.
+    force: list[float]
+    # Moment of that force about the point about, global axes, N·m.
+    moment: list[float]
+    # Middle of the members by their length, global axes, m.
+    about: list[float]
+    members: list[ResultMember_ground_members]
+
+class ResultMember_ground(ResultMember_groundRequired, total=False):
+    """Ground along the members of a bed of model.member_beds. In the extremes of a spectrum or of a
+    time history, each value is the extreme of its own."""
+    max: ResultMember_pressure
+    # Negative where the ground would have to pull.
+    min: ResultMember_pressure
+
+ResultEnvelope_member_pressure = TypedDict("ResultEnvelope_member_pressure", {
+    "member": "ResultId",
+    "position": "float",
+    "pressure": "float",
+    "from": "str",
+})
+
+class ResultEnvelope_member_ground_pressure(TypedDict):
+    max: ResultEnvelope_member_pressure
+    min: ResultEnvelope_member_pressure
+
+class ResultEnvelope_member_groundRequired(TypedDict):
+    id: str
+    force: ResultEnvelope_rows
+    moment: ResultEnvelope_rows
+
+class ResultEnvelope_member_ground(ResultEnvelope_member_groundRequired, total=False):
+    pressure: ResultEnvelope_member_ground_pressure
+
 class ResultLoad_envelopeRequired(TypedDict):
     id: str
     of: list[str]
@@ -7983,6 +8059,7 @@ class ResultLoad_envelope(ResultLoad_envelopeRequired, total=False):
     stories: list[ResultEnvelope_story]
     strips: list[ResultEnvelope_strip]
     ground: list[ResultEnvelope_ground]
+    member_ground: list[ResultEnvelope_member_ground]
 
 class ResultCut_concurrent(TypedDict):
     """Only where a station has concurrent, and with the same meaning, for [Fz, Mx, My] in D3 and

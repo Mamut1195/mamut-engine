@@ -3,8 +3,8 @@
 - Ticket / PR: MAM-1055, lo que las aplicaciones calculaban por su cuenta en cimentaciones y muros. Sin PR.
 - Autor: Amp, subagente · 2026-12-27.
 - Rol: implementador.
-- Contrato implementado: `consolidation1d` con dos de sus tres propiedades y `breakdown` en `retainingWalls`.
-- Fuentes permitidas usadas: ninguna nueva. Todo es equilibrio y las relaciones de [ENG-GEO-006](ENG-GEO-006.md), [ENG-GEO-010](ENG-GEO-010.md) y [ENG-GEO-014](ENG-GEO-014.md).
+- Contrato implementado: `consolidation1d` con dos de sus tres propiedades, `breakdown` en `retainingWalls`, `results_by_case` en `foundations`, `cuts` y `stations` en las zapatas de `concrete_design`, y `member_beds`.
+- Fuentes permitidas usadas: ninguna nueva. Todo es equilibrio y las relaciones de [ENG-GEO-002](ENG-GEO-002.md), [ENG-GEO-006](ENG-GEO-006.md), [ENG-GEO-010](ENG-GEO-010.md) y [ENG-GEO-014](ENG-GEO-014.md).
 - Derivaciones propias: las de cada sección.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
 - Validación: analítica, con las cuentas de la sección de cada pieza.
@@ -46,3 +46,22 @@ Bajo una sola columna la carga entra en su eje, sin repartir en su sección, y p
 Momento positivo tracciona abajo; cortante positivo empuja hacia arriba lo que queda antes de la sección. Cada valor es un par, menor y mayor: antes y después de la sección y, con un espectro, sus extremos, que se buscan como los de las demás comprobaciones.
 
 Comprobado con la presión lineal integrada por Simpson, que es exacta para ella y para su primer momento, en secciones a los dos lados, en las dos direcciones y con la zapata descentrada: 1e-9. Los extremos libres dan cero.
+
+## 5. Suelo a lo largo de barras Winkler
+
+La reacción por longitud es `q = −k·v`, con `v` el cúbico de Hermite de los dos extremos, que es el mismo campo de la matriz de ENG-GEO-002. Por eso todo es lineal en los desplazamientos de los nudos:
+
+- `∫N ds = [L/2, L²/12, L/2, −L²/12]` y `∫s·N ds = [3L²/20, L³/30, 7L²/20, −L³/20]`.
+- Fuerza `∫q·e ds` y momento `∫(r − r₀)×e·q ds`, con `e` el eje local y `r₀` el centro de las barras por su longitud.
+- Con brazos rígidos, el extremo se mueve `u + θ×a`, y su parte según `e` es `e·u + θ·(a×e)`.
+
+Los factores se guardan una vez, y cada análisis los combina como otra respuesta más: en un espectro, primero entre modos y luego entre direcciones, sin pasar por desplazamientos ya combinados. En las barras divididas se leen los nudos interiores. En `stagedConstruction` cada barra usa su movimiento desde que llega, y no el del nudo.
+
+La presión es `q` entre el ancho, con el signo de `toward`. El mayor y el menor son los de las estaciones: entre ellas el cúbico puede pasar algo más, y `stations` las junta.
+
+Comprobado con una viga oblicua de dos barras, brazos rígidos y suelo en los dos ejes locales, en SI y en kN-m:
+
+- Equilibrio de fuerzas y momentos con cargas y reacciones: menos de 1 mN y 1 mN·m con 950 kN de carga.
+- Simpson sobre las cinco estaciones, exacto para un cúbico, da la misma fuerza.
+- Espectro vertical: la fuerza del suelo es la de la base, a 1e-6. Los extremos con gravedad son `N ± 0,5·E`.
+- P-Delta con barras divididas y una barra que llega en la segunda etapa: la suma del suelo es la carga.

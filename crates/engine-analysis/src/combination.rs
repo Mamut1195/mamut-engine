@@ -209,8 +209,11 @@ pub struct BedEnvelope {
     pub id: String,
     /// Pressure at each node, Pa.
     pub pressures: Vec<(NodeId, ValueEnvelope)>,
-    /// Force of the ground on the slabs, N.
+    /// Force of the ground on the slabs or members, N.
     pub force: [ValueEnvelope; 3],
+    /// Ground along members: the moment and then, for each of [`LineResult::stations`], its load
+    /// and its pressure if it has one.
+    pub line: Option<Vec<ValueEnvelope>>,
 }
 
 /// Algebraic envelope; each component may have a different governing input.
@@ -384,6 +387,11 @@ pub fn combine_with_check(
                 add(std::slice::from_mut(sum), &[*value], *factor)?;
             }
             add(&mut s.force, &source.force, *factor)?;
+            if let (Some(line), Some(source)) = (&mut s.line, &source.line) {
+                let mut terms = source.values().into_iter();
+                line.visit(&mut |sum| *sum += factor * terms.next().unwrap_or(0.0));
+                numbers(&line.values())?;
+            }
         }
     }
     for m in &mut output.members {
@@ -566,6 +574,21 @@ pub fn envelope(inputs: &[EnvelopeInput<'_>]) -> EResult<EnvelopeResults> {
                 })
                 .collect(),
             force: all.each(|data| data.beds[i].force),
+            line: bed.line.as_ref().map(|line| {
+                let moment = |data: &Layout<'_>| data.beds[i].line.as_ref().map(|l| l.moment);
+                let mut found = all.each(|data| moment(data).unwrap_or_default()).to_vec();
+                for (s, station) in line.stations.iter().enumerate() {
+                    let own = |data: &Layout<'_>| {
+                        let line = data.beds[i].line.as_ref();
+                        line.map_or(*station, |line| line.stations[s])
+                    };
+                    found.extend(all.each(|data| own(data).load));
+                    if station.pressure.is_some() {
+                        found.extend(all.each(|data| [own(data).pressure.unwrap_or(0.0)]));
+                    }
+                }
+                found
+            }),
         });
     }
     Ok(output)
@@ -679,6 +702,9 @@ fn layout(results: &CaseResults) -> EResult<Layout<'_>> {
     }
     for bed in &results.beds {
         numbers(&bed.force)?;
+        if let Some(line) = &bed.line {
+            numbers(&line.values())?;
+        }
         for (_, pressure) in &bed.pressures {
             number(*pressure)?;
         }

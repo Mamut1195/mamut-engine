@@ -403,6 +403,7 @@ pub(crate) fn readings(e: &Execution, shells: &[Built]) -> EResult<Vec<Readings>
                 .map(|(node, (sum, area))| (NodeId(*node), reading(sum, 1.0 / area)))
                 .collect(),
             force: force.map(|sum| reading(sum, 1.0)),
+            line: None,
         }))
     })?;
     Ok(readings.into_iter().flatten().collect())
@@ -415,7 +416,8 @@ pub(crate) fn mixed_results(
     linear: Vec<BedResult>,
     reactions: &BTreeMap<u32, (&Built, SoilReaction)>,
 ) -> serde_json::Value {
-    let mut linear: BTreeMap<_, _> = linear.into_iter().map(|b| (b.id.clone(), b)).collect();
+    let linear = linear.into_iter().filter(|b| b.line.is_none());
+    let mut linear: BTreeMap<_, _> = linear.map(|b| (b.id.clone(), b)).collect();
     let mut out = vec![];
     for bed in &e.shell_beds {
         if let Some(found) = linear.remove(&bed.id) {
@@ -440,6 +442,7 @@ pub(crate) fn mixed_results(
             id: bed.id.clone(),
             pressures: nodes.into_iter().map(|(n, [f, a])| (n, f / a)).collect(),
             force,
+            line: None,
         };
         let mut found = result(&found);
         // The areas are sums of the same terms in another order.
@@ -474,8 +477,13 @@ pub(crate) fn rows(e: &Execution) -> usize {
     e.shell_beds.iter().map(nodes).sum()
 }
 
-pub(crate) fn results(beds: &[BedResult]) -> serde_json::Value {
-    beds.iter().map(result).collect()
+/// Adds `ground` to a case, if some of its beds are under shells.
+pub(crate) fn add_results(case: &mut serde_json::Value, beds: &[BedResult]) {
+    let shells = beds.iter().filter(|b| b.line.is_none());
+    let found: Vec<_> = shells.map(result).collect();
+    if !found.is_empty() {
+        case["ground"] = serde_json::Value::Array(found);
+    }
 }
 
 fn result(bed: &BedResult) -> serde_json::Value {
@@ -498,8 +506,11 @@ fn result(bed: &BedResult) -> serde_json::Value {
 /// Part of the greatest pressure that is rounding, and not a pull.
 const PULLS: f64 = 1e-6;
 
-/// One warning per bed that pulls where its loads act together.
-pub(crate) fn tension(e: &Execution, document: &serde_json::Value) -> Vec<String> {
+/// Results whose loads act together, each with its name.
+pub(crate) fn together<'v>(
+    e: &Execution,
+    document: &'v serde_json::Value,
+) -> Vec<(String, &'v serde_json::Value)> {
     // Without what the structure carries before, a vibration pulls half of the time.
     let alone = match e.analyses.first() {
         Some(Analysis::TimeHistory { options }) => options.0.static_loads.is_empty(),
@@ -508,7 +519,7 @@ pub(crate) fn tension(e: &Execution, document: &serde_json::Value) -> Vec<String
         Some(Analysis::MovingLoads { .. }) => true,
         _ => false,
     };
-    if e.shell_beds.is_empty() || alone {
+    if alone {
         return vec![];
     }
     let list = |key: &str| document[key].as_array().into_iter().flatten();
@@ -527,24 +538,43 @@ pub(crate) fn tension(e: &Execution, document: &serde_json::Value) -> Vec<String
             .map(|c| (format!("case {}", name(c)), c))
             .collect();
     }
+    states
+}
+
+/// Of the grounds that would have to pull, the name and the least pressure of the worst, and how
+/// many they are.
+pub(crate) fn pulls<'v>(
+    grounds: impl Iterator<Item = (&'v String, &'v serde_json::Value)>,
+) -> Option<(&'v String, &'v serde_json::Value, usize)> {
+    let mut worst: Option<(&String, f64, &serde_json::Value)> = None;
+    let mut count = 0;
+    for (name, ground) in grounds {
+        let pressure = |key: &str| ground[key]["pressure"].as_f64().unwrap_or(0.0);
+        let least = pressure("min");
+        if least >= 0.0 || -least <= PULLS * pressure("max").abs() {
+            continue;
+        }
+        count += 1;
+        if worst.is_none_or(|(_, pull, _)| least < pull) {
+            worst = Some((name, least, &ground["min"]));
+        }
+    }
+    worst.map(|(name, _, at)| (name, at, count))
+}
+
+/// One warning per bed that pulls where its loads act together.
+pub(crate) fn tension(e: &Execution, document: &serde_json::Value) -> Vec<String> {
+    if e.shell_beds.is_empty() {
+        return vec![];
+    }
+    let states = together(e, document);
     let mut warnings = vec![];
     for (place, bed) in e.shell_beds.iter().enumerate() {
-        let mut worst: Option<(&str, f64, u64)> = None;
-        let mut count = 0;
-        for (name, results) in &states {
-            let ground = &results["ground"][place];
-            let pressure = |key: &str| ground[key]["pressure"].as_f64().unwrap_or(0.0);
-            let least = pressure("min");
-            if least >= 0.0 || -least <= PULLS * pressure("max").abs() {
-                continue;
-            }
-            count += 1;
-            if worst.is_none_or(|(_, pull, _)| least < pull) {
-                let node = ground["min"]["node"].as_u64().unwrap_or(0);
-                worst = Some((name, least, node));
-            }
-        }
-        if let Some((name, pull, node)) = worst {
+        let grounds = states
+            .iter()
+            .map(|(name, results)| (name, &results["ground"][place]));
+        if let Some((name, worst, count)) = pulls(grounds) {
+            let (pull, node) = (worst["pressure"].as_f64().unwrap_or(0.0), &worst["node"]);
             let others = match count {
                 1 => String::new(),
                 _ => format!(" It pulls in {count} of them."),

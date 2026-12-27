@@ -183,6 +183,8 @@ struct Model {
     #[serde(default)]
     shell_beds: Vec<Object<crate::shell_beds::Bed>>,
     #[serde(default)]
+    member_beds: Vec<Object<crate::member_beds::Bed>>,
+    #[serde(default)]
     shell_materials: Vec<Object<crate::shell_sections::Material>>,
     #[serde(default)]
     shell_sections: Vec<Object<crate::shell_sections::Section>>,
@@ -463,6 +465,7 @@ pub(crate) struct Execution {
     pub springs: Vec<crate::extensions::Spring>,
     pub shells: Vec<crate::shells::Input>,
     pub shell_beds: Vec<crate::shell_beds::Bed>,
+    pub member_beds: Vec<Object<crate::member_beds::Bed>>,
     pub shell_materials: Vec<crate::shell_sections::Material>,
     pub shell_sections: Vec<crate::shell_sections::Section>,
     pub hinges: Vec<crate::hinges::Input>,
@@ -521,6 +524,7 @@ impl Execution {
             && self.springs.is_empty()
             && self.shells.is_empty()
             && self.shell_beds.is_empty()
+            && self.member_beds.is_empty()
             && self.shell_materials.is_empty()
             && self.shell_sections.is_empty()
             && self.hinges.is_empty()
@@ -876,6 +880,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         springs,
         shells,
         shell_beds,
+        member_beds: source.member_beds,
         shell_materials,
         shell_sections,
         hinges,

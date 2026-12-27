@@ -86,7 +86,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 31] = [
+const ROOT_KEYS: [&str; 32] = [
     "format",
     "units",
     "defaults",
@@ -99,6 +99,7 @@ const ROOT_KEYS: [&str; 31] = [
     "springs",
     "shells",
     "shell_beds",
+    "member_beds",
     "shell_materials",
     "shell_sections",
     "hinges",
@@ -301,6 +302,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         used.clone(),
     )?;
     let shell_beds = analysis::lists::SHELL_BEDS.parse(table, "")?;
+    let member_beds = analysis::lists::MEMBER_BEDS.parse(table, "")?;
     let shell_materials = analysis::lists::SHELL_MATERIALS.parse(table, "")?;
     let shell_sections = analysis::lists::SHELL_SECTIONS.parse(table, "")?;
     let hinges = analysis::lists::HINGES.parse(table, "")?;
@@ -333,6 +335,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && springs_empty
                 && shells.is_empty()
                 && shell_beds.is_empty()
+                && member_beds.is_empty()
                 && shell_materials.is_empty()
                 && shell_sections.is_empty()
                 && hinges.is_empty()
@@ -365,6 +368,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         springs,
         shells,
         shell_beds,
+        member_beds,
         shell_materials,
         shell_sections,
         hinges,
@@ -479,6 +483,7 @@ struct ModelParts {
     springs: Vec<SpringRec>,
     shells: Vec<shells::ShellRec>,
     shell_beds: Vec<Json>,
+    member_beds: Vec<Json>,
     shell_materials: Vec<Json>,
     shell_sections: Vec<Json>,
     hinges: Vec<Json>,
@@ -512,6 +517,7 @@ fn assemble(parts: ModelParts) -> Json {
         springs,
         shells,
         shell_beds,
+        member_beds,
         shell_materials,
         shell_sections,
         hinges,
@@ -550,6 +556,9 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !shells.is_empty() {
         model["shells"] = Json::Array(shells.into_iter().map(|shell| shell.body).collect());
+    }
+    if !member_beds.is_empty() {
+        model["member_beds"] = Json::Array(member_beds);
     }
     if !shell_beds.is_empty() {
         model["shell_beds"] = Json::Array(shell_beds);
@@ -682,6 +691,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "springs",
             "shells",
             "shell_beds",
+            "member_beds",
             "shell_materials",
             "shell_sections",
             "hinges",
@@ -716,6 +726,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let springs = json_items(model, "springs", "/model/springs")?;
     let shells = json_items(model, "shells", "/model/shells")?;
     let shell_beds = json_items(model, "shell_beds", "/model/shell_beds")?;
+    let member_beds = json_items(model, "member_beds", "/model/member_beds")?;
     let shell_materials = json_items(model, "shell_materials", "/model/shell_materials")?;
     let shell_sections = json_items(model, "shell_sections", "/model/shell_sections")?;
     let hinges = json_items(model, "hinges", "/model/hinges")?;
@@ -742,6 +753,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && springs.is_empty()
                 && shells.is_empty()
                 && shell_beds.is_empty()
+                && member_beds.is_empty()
                 && shell_materials.is_empty()
                 && shell_sections.is_empty()
                 && hinges.is_empty()
@@ -771,6 +783,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     used.extend(ids_at(isolators, "/model/isolators")?);
     shells::write(&mut out, shells, nodes, laws, used.clone())?;
     analysis::lists::SHELL_BEDS.write(&mut out, shell_beds, "/model")?;
+    analysis::lists::MEMBER_BEDS.write(&mut out, member_beds, "/model")?;
     analysis::lists::SHELL_MATERIALS.write(&mut out, shell_materials, "/model")?;
     analysis::lists::SHELL_SECTIONS.write(&mut out, shell_sections, "/model")?;
     analysis::lists::HINGES.write(&mut out, hinges, "/model")?;

@@ -1287,6 +1287,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "foundations.json",
         "combined-foundations.json",
         "pile-foundations.json",
+        "member-beds.json",
         "tower-foundations.json",
         "retaining-walls.json",
         "connections.json",
@@ -1344,7 +1345,13 @@ fn published_analysis_fixtures_keep_their_branch() {
         let back: Json = serde_json::from_str(json.trim()).unwrap();
         assert_eq!(back["analyses"], source["analyses"], "{name}");
         assert_eq!(back["options"], source["options"], "{name}");
-        for list in ["shells", "shell_beds", "shell_materials", "shell_sections"] {
+        for list in [
+            "shells",
+            "shell_beds",
+            "member_beds",
+            "shell_materials",
+            "shell_sections",
+        ] {
             let [back, source] = [&back, &source].map(|d| with_floats(&d["model"][list]));
             assert_eq!(back, source, "{name}");
         }

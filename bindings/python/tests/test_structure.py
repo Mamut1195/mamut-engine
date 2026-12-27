@@ -910,6 +910,30 @@ class ConcreteDesign(unittest.TestCase):
                                    1.2 * dead.pressures[node] + 1.6 * wind.pressures[node], 5)
         self.assertLess(dead.min[1], dead.max[1])
 
+    def test_beam_on_ground(self):
+        """Una viga con la carga en el centro: el suelo la devuelve entera; y el ejemplo."""
+        s = engine.Structure(units="kN-m")
+        s.material("c", E=25e6, G=10e6)
+        s.section("s", A=0.5, J=0.02, Iy=0.01, Iz=0.04)
+        for i, x in enumerate((0, 3, 6), 1):
+            s.node(i, (x, 0, 0))
+        s.support(1, ("Ux", "Uy", "Rx", "Rz"))
+        for i in (1, 2):
+            s.member(i, (i, i + 1), "s", "c", winkler=(0, 36e3))
+        s.member_bed("beam", (1, 2), width=1.2, stations=3)
+        s.node_load("P", 2, fz=-500)
+        ground = s.static_linear().case("P").member_ground("beam")
+        self.assertAlmostEqual(ground.force[2], 500, 6)
+        self.assertAlmostEqual(ground.moment[1], 0, 6)
+        self.assertEqual(ground.about, (3, 0, 0))
+        most = ground.max
+        assert most is not None
+        self.assertEqual(most[:2], (1, 1.0))
+        self.assertAlmostEqual(ground.members[2][0].load[1], 1.2 * most[2], 6)
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "member-beds.json").read_text()))
+        self.assertAlmostEqual(found.case("dead").member_ground("beam").force[2], 1050e3, 3)
+
     def test_slab_that_lifts(self):
         """Una losa rígida en kN-m con la carga fuera del núcleo central: apoya en 3 (L/2 − e)
         con la presión en triángulo; y el ejemplo del esquema."""

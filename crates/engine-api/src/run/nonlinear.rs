@@ -558,6 +558,7 @@ pub(super) fn snapshot(
             }
         }
     }
+    crate::member_beds::add(&mut object, &read.beds);
     if !e.shell_beds.is_empty() {
         object["ground"] = crate::shell_beds::mixed_results(e, read.beds, &reactions);
     }

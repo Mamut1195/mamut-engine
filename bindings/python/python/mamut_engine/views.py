@@ -15,7 +15,7 @@ from .types import (
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
-    ResultGround, ResultGround_pressure, ResultRaft_result,
+    ResultGround, ResultGround_pressure, ResultMember_ground, ResultMember_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
     ResultHinge_state, ResultIsolator_state, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
@@ -404,6 +404,72 @@ class GroundResults(_View[ResultGround]):
 
 
 @dataclass(frozen=True)
+class GroundStation:
+    """Suelo en una sección de una barra."""
+
+    position: float
+    """x/L desde el primer nudo."""
+    load: tuple[float, ...]
+    """Fuerza del suelo sobre la barra por longitud, en sus ejes locales y, z."""
+    pressure: float | None
+    """Positiva donde empuja; None si el member_bed no tiene width."""
+
+
+class MemberGround(_View[ResultMember_ground]):
+    """Suelo a lo largo de las barras de un member_bed, como una sola viga."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def force(self) -> tuple[float, ...]:
+        """(Fx, Fy, Fz) del suelo sobre las barras."""
+        return _values(self._scale, self.data["force"], ("force",) * 3)
+
+    @property
+    def moment(self) -> tuple[float, ...]:
+        """(Mx, My, Mz) de esa fuerza respecto a about."""
+        return _values(self._scale, self.data["moment"], ("moment",) * 3)
+
+    @property
+    def about(self) -> tuple[float, ...]:
+        """Centro de las barras, en ejes globales."""
+        return _values(self._scale, self.data["about"], ("length",) * 3)
+
+    def _pressure(self, found: ResultMember_pressure | None) -> tuple[int, float, float] | None:
+        if found is None:
+            return None
+        return found["member"], found["position"], self._value(found["pressure"], "stress")
+
+    @property
+    def max(self) -> tuple[int, float, float] | None:
+        """(barra, x/L, presión) de la mayor presión; None sin width."""
+        return self._pressure(self.data.get("max"))
+
+    @property
+    def min(self) -> tuple[int, float, float] | None:
+        """(barra, x/L, presión) de la menor; negativa donde el suelo tendría que tirar."""
+        return self._pressure(self.data.get("min"))
+
+    @property
+    def members(self) -> dict[int, tuple[GroundStation, ...]]:
+        """Las secciones de cada barra."""
+        found = {}
+        for member in self.data["members"]:
+            stations = []
+            for s in member["stations"]:
+                pressure = s.get("pressure")
+                stations.append(GroundStation(
+                    s["position"], _values(self._scale, s["load"], ("force_per_length",) * 2),
+                    None if pressure is None else self._value(pressure, "stress")))
+            found[member["id"]] = tuple(stations)
+        return found
+
+
+@dataclass(frozen=True)
 class RaftShell:
     """Lámina de una losa sobre terreno por capas."""
 
@@ -721,7 +787,7 @@ class Story(StoryPoints):
 
 
 _I = TypeVar("_I", GroupResults, StoryResults, StoryPoints, Story, StripResults,
-             GroundResults)
+             GroundResults, MemberGround)
 
 
 def _by_id(items: Sequence[_I], id: str, what: str) -> _I:
@@ -802,6 +868,15 @@ class _Responses(Generic[_R]):
     def ground(self, id: str) -> GroundResults:
         """El suelo de un apoyo de láminas; KeyError si no existe."""
         return _by_id(self.grounds, id, "suelo")
+
+    @property
+    def member_grounds(self) -> list[MemberGround]:
+        """El suelo de cada member_bed, en el orden en que se declararon."""
+        return [MemberGround(bed, self._scale) for bed in self.data.get("member_ground", [])]
+
+    def member_ground(self, id: str) -> MemberGround:
+        """El suelo a lo largo de las barras de un member_bed; KeyError si no existe."""
+        return _by_id(self.member_grounds, id, "suelo")
 
 
 class CaseResults(_Responses[ResultCase]):
@@ -4487,6 +4562,23 @@ class LoadEnvelope(_View[ResultLoad_envelope]):
     def ground_force(self, id: str) -> EnvelopeRows:
         """(Fx, Fy, Fz) del suelo de un shell_bed sobre las láminas."""
         return self._rows(self._find("ground", id)["force"], _ACTION)
+
+    def member_ground_force(self, id: str) -> EnvelopeRows:
+        """(Fx, Fy, Fz) del suelo de un member_bed sobre sus barras."""
+        return self._rows(self._find("member_ground", id)["force"], _ACTION)
+
+    def member_ground_moment(self, id: str) -> EnvelopeRows:
+        """(Mx, My, Mz) de esa fuerza respecto al centro de las barras."""
+        return self._rows(self._find("member_ground", id)["moment"], _ACTION[3:])
+
+    def member_ground_pressure(self, id: str) -> tuple[EnvelopePeak, EnvelopePeak] | None:
+        """Mayor y menor presión; row es (presión,) y at, x/L en su barra. None sin width."""
+        found = self._find("member_ground", id).get("pressure")
+        if found is None:
+            return None
+        ends = [EnvelopePeak(v, p["from"], (v,), p["position"]) for p in (found["max"], found["min"])
+                for v in [self._value(p["pressure"], "stress")]]
+        return ends[0], ends[1]
 
     def ground_pressure(self, id: str) -> tuple[EnvelopePeak, EnvelopePeak]:
         """Mayor y menor presión; row es (presión,)."""

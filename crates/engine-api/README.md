@@ -365,6 +365,10 @@ valor por nudo o cargan un lado. Ver [guía](../../docs/METHODS_GUIDE.md).
 compression_only}]`, apoya láminas en suelo elástico, que con `compression_only` no tira, solo en `nonlinearStatic`. `ground` de cada caso trae la presión en cada nudo, la mayor y la
 menor, y la fuerza del suelo. Si tira, avisa `API-W-GROUND-TENSION`. Ver [guía](../../docs/METHODS_GUIDE.md).
 
+`model.member_beds`, `[{id, members, width, toward, stations}]`, pide el suelo a lo largo de barras con
+`winkler`. `member_ground` de cada caso trae su fuerza, su momento, su carga por estaciones y, con
+`width`, la presión. Ver [guía](../../docs/METHODS_GUIDE.md).
+
 `model.strips`, `[{id, members, shells, from, to, orientation, positions}]`, lee barras y láminas
 como una sola barra: vigas de acople, muros o franjas de losa. `strips` de cada caso trae sus
 fuerzas en ejes locales. Véase `provenance/ENG-ANL-014.md`.

@@ -17,7 +17,7 @@ pub struct Cuts {
     pub stories: Stories,
     /// Along any direction.
     pub strips: Strips,
-    /// Ground under slabs. It is read from the displacements, not from the elements.
+    /// Ground under slabs and members. It is read from the displacements, not from the elements.
     pub beds: Vec<Bed>,
 }
 
@@ -44,6 +44,22 @@ impl Cuts {
             stories: self.stories.drifts(displacement)?,
             strips: self.strips.start(),
         })
+    }
+
+    /// Reads again the ground along members, with the displacements that each one sees. Those of
+    /// a member that arrived on a moved structure are not those of its nodes.
+    pub(crate) fn along(
+        &self,
+        results: &mut CutResults,
+        displacement: impl Fn(MemberId, NodeId) -> Option<[Real; 6]>,
+    ) -> EResult<()> {
+        for (bed, found) in self.beds.iter().zip(&mut results.beds) {
+            if let Some(line) = &bed.line {
+                let (force, line) = line.read(&displacement)?;
+                (found.force, found.line) = (force, Some(line));
+            }
+        }
+        Ok(())
     }
 
     /// Whether some cut needs the end actions of a member or surface.

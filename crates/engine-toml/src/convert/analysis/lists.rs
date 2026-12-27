@@ -5,8 +5,8 @@
 
 use super::fields::{check_table, plain, write_table, Field};
 use super::schema_fields::{
-    EDGE_LOAD, HINGE, ISOLATOR, LOAD_ENVELOPE, SHELL_BED, SHELL_MATERIAL, SHELL_SECTION,
-    SHELL_TEMPERATURE, VARYING_LOAD,
+    EDGE_LOAD, HINGE, ISOLATOR, LOAD_ENVELOPE, MEMBER_BED, SHELL_BED, SHELL_MATERIAL,
+    SHELL_SECTION, SHELL_TEMPERATURE, VARYING_LOAD,
 };
 use super::*;
 
@@ -22,6 +22,12 @@ pub(in super::super) const SHELL_BEDS: List = List {
     key: "shell_beds",
     path: "shell_beds",
     fields: SHELL_BED,
+};
+
+pub(in super::super) const MEMBER_BEDS: List = List {
+    key: "member_beds",
+    path: "member_beds",
+    fields: MEMBER_BED,
 };
 
 pub(in super::super) const SHELL_MATERIALS: List = List {

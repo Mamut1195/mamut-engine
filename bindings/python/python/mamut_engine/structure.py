@@ -146,6 +146,7 @@ class Structure:
         self._groups: list[dict[str, Any]] = []
         self._strips: list[dict[str, Any]] = []
         self._shell_beds: list[dict[str, Any]] = []
+        self._member_beds: list[dict[str, Any]] = []
         self._shell_materials: list[dict[str, Any]] = []
         self._shell_sections: list[dict[str, Any]] = []
         self._hinges: list[dict[str, Any]] = []
@@ -359,7 +360,8 @@ class Structure:
                spring_j: Mapping[Literal["t", "my", "mz"], Value] | None = None,
                offset_i: Values | None = None, offset_j: Values | None = None,
                hinge_i: str | None = None, hinge_j: str | None = None,
-               load_point: Values | None = None) -> None:
+               load_point: Values | None = None,
+               winkler: Values | None = None) -> None:
         """Añade una viga o columna.
 
         orientation: referencia global de z local; por defecto +Z, o +X si es vertical.
@@ -370,7 +372,10 @@ class Structure:
         hinge_i, hinge_j: rótulas plásticas de hinge(); solo en 3D, para pushover,
         nonlinearStatic y time_history con nonlinear.
         load_point: punto (y, z), desde el centroide y en ejes locales, donde actúan sus cargas
-        de vano, como el ala bajo una losa; solo en 3D. El peso propio sigue en el centroide."""
+        de vano, como el ala bajo una losa; solo en 3D. El peso propio sigue en el centroide.
+        winkler: suelo elástico a lo largo de la barra, que empuja y tira: (ky, kz) en sus ejes
+        locales, o (k,) en 2D, en fuerza por longitud y por desplazamiento, como el módulo de
+        balasto por el ancho. member_bed da lo que hace ese suelo."""
         member: dict[str, Any] = {"id": index(id), "section": section, "law": material,
                                   "nodes": self._activate(nodes, self._dofs)}
         for key, release in (("release_i", release_i), ("release_j", release_j)):
@@ -390,6 +395,10 @@ class Structure:
                 member[key] = hinge
         if load_point is not None:
             member["load_point"] = self._pair(load_point, "length")
+        if winkler is not None:
+            names = ("k",) if self.dim == 2 else ("ky", "kz")
+            member["element"] = f"frame{self.dim}d.winkler"
+            member["winkler"] = dict(zip(names, self._values(winkler, "stress"), strict=True))
         self._members.append(member)
 
     def truss(self, id: int, nodes: Sequence[int], section: str, material: str) -> None:
@@ -555,6 +564,22 @@ class Structure:
         if compression_only:
             bed["compression_only"] = True
         self._shell_beds.append(bed)
+
+    def member_bed(self, id: str, members: Iterable[int], *, width: Value | None = None,
+                   toward: Vector | None = None, stations: int | None = None) -> None:
+        """Pide el suelo a lo largo de barras con winkler, como una sola viga de cimentación:
+        case(...).member_ground(id) da su fuerza, su momento y su carga por estaciones.
+
+        width: ancho de contacto; con él sale también la presión. toward: dirección global hacia
+        el suelo; por defecto, abajo. stations: secciones iguales en cada barra, 5 por defecto."""
+        bed: dict[str, Any] = {"id": id, "members": _ids(members)}
+        if width is not None:
+            bed["width"] = self._si(width, "length")
+        if toward is not None:
+            bed["toward"] = _vector(toward)
+        if stations is not None:
+            bed["stations"] = index(stations)
+        self._member_beds.append(bed)
 
     def spring(self, id: int, nodes: Sequence[int], dof: InputDof, stiffness: Value) -> None:
         """Resorte lineal en un GDL global: a tierra con un nudo, o entre dos.
@@ -904,7 +929,8 @@ class Structure:
             members = []
             for member in self._members:
                 if ("orientation" not in member
-                        and member.get("element", "frame3d.fiber") == "frame3d.fiber"):
+                        and member.get("element", "frame3d.fiber")
+                        in ("frame3d.fiber", "frame3d.winkler")):
                     reference = self._orientation(member["nodes"], coordinates)
                     if reference is not None:
                         member = {**member, "orientation": reference}
@@ -920,6 +946,7 @@ class Structure:
                            ("isolators", self._isolators), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),
                            ("strips", self._strips), ("shell_beds", self._shell_beds),
+                           ("member_beds", self._member_beds),
                            ("shell_materials", self._shell_materials),
                            ("shell_sections", self._shell_sections), ("hinges", self._hinges)):
             if items:

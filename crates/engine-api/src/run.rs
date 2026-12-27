@@ -455,6 +455,9 @@ fn execute(
     for warning in crate::shell_beds::tension(&execution, document) {
         push_warning(document, "API-W-GROUND-TENSION", warning);
     }
+    for warning in crate::member_beds::tension(&execution, document) {
+        push_warning(document, "API-W-GROUND-TENSION", warning);
+    }
     if let Some(warning) = scale::displacements(&execution, document) {
         push_diagnostic(document, warning);
     }
@@ -482,10 +485,16 @@ fn solve_model(
     let model_for_system =
         temperature::model_for_system(&divided, &members, &execution.temperature)?;
     let shells = crate::shells::build(execution)?;
+    let mut beds = crate::shell_beds::readings(execution, &shells)?;
+    beds.extend(crate::member_beds::readings(execution, &|id| {
+        let member = members.iter().find(|m| m.id.0 == id);
+        let joints = member.into_iter().flat_map(|m| &m.joints);
+        joints.map(|n| (n.id, n.coordinates)).collect()
+    })?);
     let cuts = Cuts {
         stories: crate::stories::build(execution)?,
         strips: crate::strips::build(execution)?,
-        beds: crate::shell_beds::readings(execution, &shells)?,
+        beds,
     };
     let contributions = assemble_elements(&divided, &members, &shells)?;
     let mut system = LinearSystem::from_model_with_diaphragms(
@@ -983,9 +992,8 @@ fn case_json(case: &CaseResults) -> Value {
     if !case.surfaces.is_empty() {
         object["shells"] = crate::shells::results(&case.surfaces);
     }
-    if !case.beds.is_empty() {
-        object["ground"] = crate::shell_beds::results(&case.beds);
-    }
+    crate::shell_beds::add_results(&mut object, &case.beds);
+    crate::member_beds::add(&mut object, &case.beds);
     add_cuts(&mut object, &case.stories, &case.strips);
     object
 }
@@ -1041,7 +1049,7 @@ pub(crate) fn explain(code: &str) -> Option<&'static str> {
         "API-W-PDELTA-INERTIA" => Some("#78: LDLᵀ inertia with 2×2 blocks uses copysign without a confirmed test; review the stability diagnostic."),
         "API-W-UNCHECKED-SHEAR" => Some("A section of concrete_design finds a shear or a torsion without a web, a tube, or a plain strength for it, or a truss has forces out of its plane or torsion without a section, so the engine does not compare them. unresisted of concrete_members, outside of concrete_trusses, and shear of concrete_slabs and concrete_footings have the values. Give the web, or in shear.plain what the section resists without stirrups, or the section of the truss."),
         "API-W-GROUND-SOLUTION" => Some("A method of the ground has a result that is missing or that should not be trusted. In slopes, doubts lists the forces that the ground cannot give: tension at the base or between slices, a line of thrust outside the mass, or a base too steep at the toe; add a crack at the upper end, or change the surface or the method. reason says why a slope has no factor, a wall no equilibrium, or a column no response."),
-        "API-W-GROUND-TENSION" => Some("A bed of shell_beds pushes and pulls, and in some load combination it pulls: ground has a negative pressure there. Real ground does not hold the slab down, so the slab lifts, and the rest of the base takes more pressure than these results say. The method raft solves each combination with ground in layers that only pushes. With one modulus, give compression_only to the bed and use nonlinearStatic, with the loads that act together in one case. Otherwise, make the slab larger or heavier. With combinations, the engine looks at them and not at the cases alone; in methods of vibration, only when they have static_loads."),
+        "API-W-GROUND-TENSION" => Some("A bed of shell_beds or member_beds pushes and pulls, and in some load combination it pulls: ground has a negative pressure there. Real ground does not hold the base down, so the slab or beam lifts, and the rest of the base takes more pressure than these results say. The method raft solves each combination with ground in layers that only pushes. With one modulus, give compression_only to the bed and use nonlinearStatic, with the loads that act together in one case. Otherwise, make the slab larger or heavier. With combinations, the engine looks at them and not at the cases alone; in methods of vibration, only when they have static_loads."),
         "API-W-UNCHECKED-WALL" => Some("A wall of retainingWalls has something that the engine does not compare, because its input does not ask for it or lacks what resists it: sliding or bearing in its soil, a part of its concrete, a section, or shear along z in a section. The message lists what is left out. Give the data, or check it apart."),
         "API-W-PASSIVE-FRICTION" => Some("The passive pressure in front of a wall comes from coulomb with a wall_friction above a third of the friction angle. Its flat wedge then resists more than the ground does, on the unsafe side. Lower wall_friction, or give in coefficients the value of a method with curved surfaces."),
         _ => None,
@@ -1310,6 +1318,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         return diagnostics;
     }
     if let Err(error) = crate::concrete_members::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::member_beds::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

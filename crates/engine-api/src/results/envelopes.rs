@@ -1,5 +1,5 @@
 //! Envelopes of [`Structure::load_envelope`](crate::Structure::load_envelope), and their units.
-use super::{Drift, GroundPressure, Scale};
+use super::{Drift, GroundPressure, MemberPressure, Scale};
 use engine_core::units::UnitExpression;
 use serde::Deserialize;
 
@@ -27,6 +27,9 @@ pub struct LoadEnvelope {
     /// Ground under walls and slabs.
     #[serde(default)]
     pub ground: Vec<GroundPeaks>,
+    /// Ground along Winkler members, one per bed of `member_beds`.
+    #[serde(default)]
+    pub member_ground: Vec<MemberGroundPeaks>,
 }
 
 /// Both extremes of a row of responses.
@@ -167,6 +170,39 @@ pub struct GroundPeaks {
     pub pressure: PressurePeaks,
 }
 
+/// Ground along the members of a bed in an envelope.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberGroundPeaks {
+    /// Bed identifier.
+    pub id: String,
+    /// Force of the ground on the members, global axes.
+    pub force: RowPeaks,
+    /// Its moment about their middle.
+    pub moment: RowPeaks,
+    /// Pressure at the stations, if the bed has a width.
+    #[serde(default)]
+    pub pressure: Option<MemberPressurePeaks>,
+}
+
+/// Extreme pressures along the members of a bed.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberPressurePeaks {
+    /// The greatest.
+    pub max: MemberPressurePeak,
+    /// The least; negative where the ground would have to pull.
+    pub min: MemberPressurePeak,
+}
+
+/// Pressure along a member and what gives it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberPressurePeak {
+    /// Its value and its place.
+    #[serde(flatten)]
+    pub pressure: MemberPressure,
+    /// Case or combination.
+    pub from: String,
+}
+
 /// Extreme pressures of a bed.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct PressurePeaks {
@@ -238,6 +274,15 @@ impl LoadEnvelope {
             for group in &mut story.groups {
                 group.bottom.scale(&global);
                 group.top.scale(&global);
+            }
+        }
+        for bed in &mut self.member_ground {
+            bed.force.scale(&[force; 3]);
+            bed.moment.scale(&[moment; 3]);
+            if let Some(ends) = &mut bed.pressure {
+                for peak in [&mut ends.max, &mut ends.min] {
+                    peak.pressure.pressure = to.stress.from_si(peak.pressure.pressure);
+                }
             }
         }
         for bed in &mut self.ground {

@@ -400,6 +400,7 @@ fn case_rows(e: &Execution) -> usize {
         + e.stories.rows()
         + crate::strips::rows(e)
         + crate::shell_beds::rows(e)
+        + crate::member_beds::rows(e)
 }
 
 fn method_rows(e: &Execution) -> usize {

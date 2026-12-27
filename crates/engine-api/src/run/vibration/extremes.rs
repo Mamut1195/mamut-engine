@@ -92,6 +92,10 @@ fn widen(kept: &mut Value, new: &Value, sense: f64) {
         (Value::Object(a), Value::Object(b)) => {
             // A value and where it is.
             for key in ["value", "pressure"] {
+                // Beside other values of the same place, each has its own extreme.
+                if a.contains_key("load") {
+                    break;
+                }
                 if let (Some(x), Some(y)) = (a.get(key), b.get(key)) {
                     let [x, y] = [x, y].map(|v| v.as_f64().unwrap_or(0.0));
                     if sense * y > sense * x {

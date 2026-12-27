@@ -1,0 +1,143 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [0, 0, 0],
+        "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [1.5, 0, 0],
+        "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [4.5, 0, 0],
+        "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [8.5, 0, 0],
+        "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+      },
+      {
+        "id": 5,
+        "dim": "D3",
+        "coordinates": [10, 0, 0],
+        "dofs": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [1, 2],
+        "section": "beam",
+        "law": "concrete",
+        "element": "frame3d.winkler",
+        "orientation": [0, 0, 1],
+        "winkler": {"ky": 6000000, "kz": 36000000}
+      },
+      {
+        "id": 2,
+        "nodes": [2, 3],
+        "section": "beam",
+        "law": "concrete",
+        "element": "frame3d.winkler",
+        "orientation": [0, 0, 1],
+        "winkler": {"ky": 6000000, "kz": 36000000}
+      },
+      {
+        "id": 3,
+        "nodes": [3, 4],
+        "section": "beam",
+        "law": "concrete",
+        "element": "frame3d.winkler",
+        "orientation": [0, 0, 1],
+        "winkler": {"ky": 6000000, "kz": 36000000}
+      },
+      {
+        "id": 4,
+        "nodes": [4, 5],
+        "section": "beam",
+        "law": "concrete",
+        "element": "frame3d.winkler",
+        "orientation": [0, 0, 1],
+        "winkler": {"ky": 6000000, "kz": 36000000}
+      }
+    ],
+    "sections": [
+      {
+        "id": "beam",
+        "properties": [
+          {"name": "A", "value": 0.72},
+          {"name": "Iy", "value": 0.0216},
+          {"name": "Iz", "value": 0.0864},
+          {"name": "J", "value": 0.0593}
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [{"name": "E", "value": 25000000000}, {"name": "G", "value": 10400000000}, {"name": "rho", "value": 2400}]
+      }
+    ],
+    "supports": [{"id": "end", "node": 1, "restrained": ["Ux", "Rx"]}],
+    "masses": [],
+    "member_beds": [
+      {"id": "beam", "members": [1, 2, 3, 4], "width": 1.2, "toward": [0, 0, -1], "stations": 5},
+      {"id": "middle", "members": [2, 3]}
+    ]
+  },
+  "cases": [
+    {
+      "name": "dead",
+      "loads": [
+        {"node": 2, "values": [{"dof": "Uz", "value": -600000}]},
+        {"node": 4, "values": [{"dof": "Uz", "value": -450000}]}
+      ]
+    },
+    {
+      "name": "wind",
+      "loads": [
+        {
+          "node": 2,
+          "values": [
+            {"dof": "Uy", "value": 30000},
+            {"dof": "Uz", "value": 80000},
+            {"dof": "Ry", "value": 60000}
+          ]
+        },
+        {
+          "node": 4,
+          "values": [
+            {"dof": "Uy", "value": 30000},
+            {"dof": "Uz", "value": -80000},
+            {"dof": "Ry", "value": 60000}
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "1.2D+1.6W",
+      "terms": [{"case": "dead", "factor": 1.2}, {"case": "wind", "factor": 1.6}]
+    },
+    {
+      "id": "0.9D-1.6W",
+      "terms": [{"case": "dead", "factor": 0.9}, {"case": "wind", "factor": -1.6}]
+    }
+  ],
+  "load_envelopes": [{"id": "U", "of": ["1.2D+1.6W", "0.9D-1.6W"]}],
+  "analyses": [{"method": "linearStatic"}],
+  "options": {"allow_experimental": true}
+}

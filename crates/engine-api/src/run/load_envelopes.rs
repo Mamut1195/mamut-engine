@@ -133,6 +133,19 @@ impl Reader<'_> {
                 }))
             })?;
         }
+        if self.has("member_ground") {
+            found["member_ground"] = self.each("member_ground", |i| {
+                let mut bed = json!({
+                    "force": self.row(&|c| plain(&c["member_ground"][i]["force"]))?,
+                    "moment": self.row(&|c| plain(&c["member_ground"][i]["moment"]))?,
+                });
+                let pressure = self.range(&|c| &c["member_ground"][i], "pressure")?;
+                if !pressure.is_null() {
+                    bed["pressure"] = pressure;
+                }
+                Ok(bed)
+            })?;
+        }
         Ok(found)
     }
 

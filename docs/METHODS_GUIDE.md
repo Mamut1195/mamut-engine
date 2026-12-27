@@ -278,6 +278,28 @@ other elements to avoid a mechanism. Uniform loads and recovered internal
 rotations use the existing condensation. Winkler does not support these
 releases: `API-E-SFC-OPTIONS` is returned, without substituting the element.
 
+`model.member_beds` asks for what that ground does, taking several members as one foundation beam. It is
+data of the model and changes nothing in it:
+
+```toml
+[[member_beds]]
+  id = "beam"
+  members = [1, 2, 3, 4]
+  width = 1.2        # m, of the contact; without it there is no pressure
+  stations = 5       # along each member, both ends included
+```
+
+Every case, combination, spectrum, history, stage, and pair of extremes then has `member_ground`, with
+the `force` of the ground on the members, its `moment` about the point `about`, which is their middle,
+and at each station the `load` along local y and z, N/m. With `width` there is also a `pressure`,
+positive where the ground pushes, with its `max` and `min` among the stations; `toward` is the direction
+of the ground, down unless given. With the reactions and the loads, the force and the moment balance. In
+the extremes of a spectrum each value is combined between modes by itself, so they do not act together.
+In `load_envelopes` it has the peaks of the force, the moment, and the pressure. The ground also pulls:
+a negative `min` where the loads act together gives `API-W-GROUND-TENSION`.
+[Example](../crates/engine-api/fixtures/input/valid/member-beds.json). Derivation:
+[ENG-GEO-020](../provenance/ENG-GEO-020.md).
+
 Complete examples:
 [Winkler 2D](../crates/engine-api/fixtures/input/valid/sfc010-winkler2d.json),
 [Winkler 3D](../crates/engine-api/fixtures/input/valid/sfc010-winkler3d.json),
