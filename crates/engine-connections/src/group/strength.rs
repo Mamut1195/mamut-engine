@@ -36,6 +36,54 @@ impl BoltStrength {
     }
 }
 
+/// Bolt that holds its joint by friction, with every factor of the code.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slip {
+    /// Tension of the tightened bolt, N.
+    pub pretension: Real,
+    /// Force in the plane that it holds without other tension, N: friction, pretension, and
+    /// surfaces, with their factors.
+    pub strength: Real,
+    /// Part of an applied tension that the clamping loses; 1 in theory.
+    pub loss: Real,
+}
+
+impl Slip {
+    /// Bolt with a coefficient of friction on some `surfaces`, and one more factor.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values that are not positive.
+    pub fn new(
+        pretension: Real,
+        friction: Real,
+        surfaces: usize,
+        factor: Real,
+        loss: Real,
+    ) -> EResult<Self> {
+        positive(pretension, "pretension (N)")?;
+        positive(friction, "coefficient of friction")?;
+        positive(factor, "slip factor")?;
+        positive(loss, "loss of clamping")?;
+        if surfaces == 0 {
+            return Err(invalid("A joint slips on at least one surface."));
+        }
+        Ok(Self {
+            pretension,
+            strength: factor * friction * pretension * surfaces as Real,
+            loss,
+        })
+    }
+
+    /// Shear and tension that count, N, and the part of the strength that both use. The tension
+    /// takes clamping away, so the parts add up.
+    pub fn used(&self, force: [Real; 3]) -> ([Real; 2], Real) {
+        let shear = math::hypot(force[0], force[1]);
+        let tension = self.loss * force[2].max(0.0);
+        let used = shear / self.strength + tension / self.pretension;
+        ([shear, tension], used)
+    }
+}
+
 /// Share of a stress on the throat, Pa, that a weld uses, from its forces per length at both
 /// ends, N/m. The force is linear between them, so its largest size is at one.
 ///

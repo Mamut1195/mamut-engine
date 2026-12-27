@@ -11,10 +11,11 @@ from .types import (
     ResultConnection_base_plate, ResultConnection_base_plate_action, ResultConnection_block_shear,
     ResultConnection_check, ResultConnection_body, ResultConnection_double_angle,
     ResultConnection_gusset, ResultConnection_group,
+    ResultConnection_buckled,
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
-    ResultConnection_limit, ResultConnection_motion, ResultConnection_panel,
+    ResultConnection_limit, ResultConnection_member_section, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
-    ResultConnection_splice, ResultConnection_tee, ResultConnection_tube_face,
+    ResultConnection_section_size, ResultConnection_splice, ResultConnection_tee, ResultConnection_tie, ResultConnection_tube_face,
     ResultConnection_web_force, ResultConnection_whitmore_section, ResultConnection_yield_plate,
     ResultConnections,
 )
@@ -112,6 +113,15 @@ def _limit(found: ResultConnection_limit | None) -> ConnectionLimit | None:
                            found.get("index"), found.get("piece"))
 
 
+@dataclass(frozen=True)
+class PlateBuckling:
+    """Pandeo: esbeltez, reducción de la curva y fuerza que resiste."""
+
+    slenderness: float
+    reduction: float
+    strength: float
+
+
 class _Own(_View[_D]):
     """Conversiones que comparten las piezas y sus acciones."""
 
@@ -155,6 +165,12 @@ class _Own(_View[_D]):
     def _force(self, found: ResultConnection_point_force) -> ConnectionForce:
         return ConnectionForce(self._vector(found["force"], "force"),
                                self._vector(found["moment"], "moment"), self._point(found["at"]))
+
+    def _buckled(self, found: ResultConnection_buckled | None) -> PlateBuckling | None:
+        if found is None:
+            return None
+        return PlateBuckling(found["slenderness"], found["reduction"],
+                             self._value(found["strength"], "force"))
 
     def _motion(self, found: ResultConnection_motion) -> ConnectionMotion:
         rx, ry, rz = found["rotation"]
@@ -515,6 +531,20 @@ class WhitmoreSection(_Simple[ResultConnection_whitmore_section]):
     def strength(self) -> float | None:
         return self._maybe(self.data.get("strength"), "force")
 
+    @property
+    def net_strength(self) -> float | None:
+        """Sin los agujeros de la última fila, si la entrada la pide."""
+        return self._maybe(self.data.get("net_strength"), "force")
+
+    @property
+    def free_length(self) -> float | None:
+        """De la placa que hay delante hasta sus bordes, si la entrada pide su pandeo."""
+        return self._maybe(self.data.get("free_length"), "length")
+
+    @property
+    def buckling(self) -> PlateBuckling | None:
+        return self._buckled(self.data.get("buckling"))
+
 
 @dataclass(frozen=True)
 class GussetState:
@@ -550,13 +580,15 @@ class Gusset(_Piece[ResultConnection_gusset]):
 @dataclass(frozen=True)
 class SpliceState:
     """Fuerzas en las placas de cada ala, tracción positiva, y axil, cortante y momento en las del
-    alma."""
+    alma. top_plates y bottom_plates: en cada placa de un ala, si la entrada las reparte."""
 
     action: str
     top: float
     bottom: float
     web: Vector
     governing: ConnectionLimit | None
+    top_plates: tuple[float, ...] = ()
+    bottom_plates: tuple[float, ...] = ()
 
 
 class Splice(_Piece[ResultConnection_splice]):
@@ -571,7 +603,10 @@ class Splice(_Piece[ResultConnection_splice]):
                             (self._value(a["web"]["axial"], "force"),
                              self._value(a["web"]["shear"], "force"),
                              self._value(a["web"]["moment"], "moment")),
-                            _limit(a.get("governing"))) for a in self.data["actions"]]
+                            _limit(a.get("governing")),
+                            tuple(self._value(f, "force") for f in a.get("top_plates", [])),
+                            tuple(self._value(f, "force") for f in a.get("bottom_plates", [])))
+                for a in self.data["actions"]]
 
 
 @dataclass(frozen=True)
@@ -753,6 +788,78 @@ class WebForce(_Piece[ResultConnection_web_force]):
                               _limit(a.get("governing"))) for a in self.data["actions"]]
 
 
+@dataclass(frozen=True)
+class SectionSize:
+    """Propiedades de una sección. shear_area: la que toma cortante; centroid: su altura."""
+
+    area: float
+    shear_area: float
+    centroid: float
+    inertia: float
+    plastic_modulus: float
+
+
+@dataclass(frozen=True)
+class MemberSectionState:
+    """Fuerzas en la sección; el momento incluye el del cortante con su excentricidad."""
+
+    action: str
+    axial: float
+    shear: float
+    moment: float
+    governing: ConnectionLimit | None
+
+
+class MemberSection(_Piece[ResultConnection_member_section]):
+    """Sección de una barra o de una placa, entera y sin sus agujeros."""
+
+    __slots__ = ()
+
+    def _size(self, found: ResultConnection_section_size) -> SectionSize:
+        return SectionSize(
+            self._value(found["area"], "area"), self._value(found["shear_area"], "area"),
+            self._value(found["centroid"], "length"), self._value(found["inertia"], "inertia"),
+            self._value(self._value(found["plastic_modulus"], "area"), "length"))
+
+    @property
+    def gross(self) -> SectionSize:
+        return self._size(self.data["gross"])
+
+    @property
+    def net(self) -> SectionSize | None:
+        found = self.data.get("net")
+        return None if found is None else self._size(found)
+
+    @property
+    def actions(self) -> list[MemberSectionState]:
+        return [MemberSectionState(a["action"], self._value(a["axial"], "force"),
+                                   self._value(a["shear"], "force"),
+                                   self._value(a["moment"], "moment"), _limit(a.get("governing")))
+                for a in self.data["actions"]]
+
+
+class Tie(_Simple[ResultConnection_tie]):
+    """Barra o placa en tracción o compresión. lag: parte del área neta que trabaja."""
+
+    __slots__ = ()
+
+    @property
+    def area(self) -> float:
+        return self._value(self.data["area"], "area")
+
+    @property
+    def net_area(self) -> float:
+        return self._value(self.data["net_area"], "area")
+
+    @property
+    def lag(self) -> float:
+        return self.data["lag"]
+
+    @property
+    def buckling(self) -> PlateBuckling | None:
+        return self._buckled(self.data.get("buckling"))
+
+
 class Connections(_View[ResultConnections]):
     """Piezas de connections, una lista por tipo y en el orden pedido."""
 
@@ -839,6 +946,14 @@ class Connections(_View[ResultConnections]):
     @property
     def column_flanges(self) -> list[YieldPlate]:
         return self._plates(self.data.get("column_flanges", []), "moment")
+
+    @property
+    def sections(self) -> list[MemberSection]:
+        return [MemberSection(p, self._scale) for p in self.data.get("sections", [])]
+
+    @property
+    def ties(self) -> list[Tie]:
+        return [Tie(p, self._scale) for p in self.data.get("ties", [])]
 
 
 @dataclass(frozen=True)

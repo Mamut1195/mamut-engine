@@ -279,6 +279,61 @@ impl Bolt {
     }
 }
 
+/// Slotted hole: as wide as the round one, with round ends, and its bolt in the middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slot {
+    /// Whole length, with its ends, m.
+    pub length: Real,
+    /// From x to its length, rad.
+    pub angle: Real,
+}
+
+impl Slot {
+    /// Size of the slot along a unit direction, m, for its width.
+    pub fn size(&self, width: Real, [dx, dy]: Point) -> Real {
+        let (s, c) = math::sin_cos(self.angle);
+        width + (self.length - width) * (c * dx + s * dy).abs()
+    }
+
+    pub(crate) fn check(&self, width: Real) -> EResult<()> {
+        finite(self.angle, "angle of a slot (rad)")?;
+        if finite(self.length, "length of a slot (m)")? < width {
+            return Err(invalid("A slot cannot be shorter than its width."));
+        }
+        Ok(())
+    }
+
+    /// How far a slot of some width reaches back from its middle, against a unit direction, on
+    /// a line at a distance `off` to the left of it, m; `None` if the line misses it.
+    pub(crate) fn back(&self, width: Real, [dx, dy]: Point, off: Real) -> Option<Real> {
+        let (r, half) = (width / 2.0, (self.length - width) / 2.0);
+        let (sin, cos) = math::sin_cos(self.angle);
+        // The slot seen from the line: along it, and to its left, which is taken positive.
+        let (mut c, mut s) = (cos * dx + sin * dy, sin * dx - cos * dy);
+        if s < 0.0 {
+            (c, s) = (-c, -s);
+        }
+        // Circles along the slot that the line crosses, by their distance to the middle.
+        let (mut low, mut high) = (-half, half);
+        if s * half > 1e-12 * width {
+            low = low.max((off - r) / s);
+            high = high.min((off + r) / s);
+        } else if off.abs() >= r {
+            return None;
+        }
+        if low >= high && half > 0.0 {
+            return None;
+        }
+        let best = if s * half > 1e-12 * width {
+            ((off - r * c) / s).clamp(low, high)
+        } else {
+            -half * c.signum()
+        };
+        let q = off - best * s;
+        Some(-best * c + math::sqrt((r * r - q * q).max(0.0)))
+    }
+}
+
 /// Straight weld.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weld {

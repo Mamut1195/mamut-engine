@@ -3,7 +3,7 @@
 //! A bolt crushes the plate over its diameter, or pushes out the strip in front of it, up to
 //! the edge or to the next hole. The strip follows the force of that bolt, which in a group
 //! with moment has its own direction.
-use crate::model::{Bolt, Plate, Point};
+use crate::model::{Bolt, Plate, Point, Slot};
 use crate::{finite, invalid, positive};
 use engine_core::math;
 use engine_core::{EResult, Real};
@@ -52,12 +52,34 @@ pub fn clear_distance(
     index: usize,
     direction: Point,
 ) -> EResult<Real> {
+    slotted_distance(plate, bolts, None, index, direction)
+}
+
+/// [`clear_distance`] in a plate whose holes are all slots, as wide as the hole of each bolt.
+///
+/// # Errors
+/// As [`clear_distance`], and for a slot shorter than its width.
+pub fn slotted_distance(
+    plate: &Plate,
+    bolts: &[Bolt],
+    slot: Option<Slot>,
+    index: usize,
+    direction: Point,
+) -> EResult<Real> {
     plate.check_holes(bolts)?;
     let bolt = bolts
         .get(index)
         .ok_or_else(|| invalid(format!("Bolt {index} does not exist.")))?;
     let [dx, dy] = crate::unit(direction, "direction of the force")?;
-    let radius = bolt.hole / 2.0;
+    // Half the size of the hole across the force and along it.
+    let (radius, front) = match slot {
+        None => (bolt.hole / 2.0, bolt.hole / 2.0),
+        Some(slot) => {
+            slot.check(bolt.hole)?;
+            let across = slot.size(bolt.hole, [-dy, dx]);
+            (across / 2.0, slot.size(bolt.hole, [dx, dy]) / 2.0)
+        }
+    };
     let mut clear = Real::INFINITY;
     for side in [-1.0, 0.0, 1.0] {
         let start = [
@@ -72,15 +94,23 @@ pub fn clear_distance(
         let mut reach = plate.edge_distance(start, [dx, dy]);
         for (i, other) in bolts.iter().enumerate() {
             let [x, y] = [other.at[0] - start[0], other.at[1] - start[1]];
-            let (along, off) = (x * dx + y * dy, (y * dx - x * dy).abs());
-            let other = other.hole / 2.0;
-            if i != index && along > 0.0 && off < other {
-                reach = reach.min(along - math::sqrt(other * other - off * off));
+            // The line, from the middle of the other hole.
+            let (along, off) = (x * dx + y * dy, x * dy - y * dx);
+            if i == index || along <= 0.0 {
+                continue;
+            }
+            let half = other.hole / 2.0;
+            let back = match slot {
+                None => (off.abs() < half).then(|| math::sqrt(half * half - off * off)),
+                Some(slot) => slot.back(other.hole, [dx, dy], off),
+            };
+            if let Some(back) = back {
+                reach = reach.min(along - back);
             }
         }
         // The hole ends at its radius on the middle line and at its center on the sides.
         // Codes measure from the front of the hole, so all three lines do.
-        clear = clear.min(reach - radius);
+        clear = clear.min(reach - front);
     }
     if clear <= 0.0 {
         return Err(invalid(format!(
@@ -101,6 +131,21 @@ pub fn bearing(
     forces: &[Point],
     stress: BearingStress,
 ) -> EResult<Vec<Option<BoltBearing>>> {
+    slotted_bearing(plate, bolts, None, forces, stress)
+}
+
+/// [`bearing`] in a plate whose holes are all slots. The bolt is taken in the middle of its slot;
+/// along it, it slips to the end before it bears.
+///
+/// # Errors
+/// As [`bearing`] and [`slotted_distance`].
+pub fn slotted_bearing(
+    plate: &Plate,
+    bolts: &[Bolt],
+    slot: Option<Slot>,
+    forces: &[Point],
+    stress: BearingStress,
+) -> EResult<Vec<Option<BoltBearing>>> {
     plate.check_holes(bolts)?;
     positive(stress.crushing, "crushing stress (Pa)")?;
     positive(stress.tearing, "tearing stress (Pa)")?;
@@ -118,7 +163,7 @@ pub fn bearing(
         if size == 0.0 {
             return Ok(None);
         }
-        let clear = clear_distance(plate, bolts, i, *force)?;
+        let clear = slotted_distance(plate, bolts, slot, i, *force)?;
         Ok(Some(BoltBearing {
             force: size,
             clear,

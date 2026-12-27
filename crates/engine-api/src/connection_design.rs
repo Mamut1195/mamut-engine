@@ -242,7 +242,10 @@ impl Check {
 
     fn check(&self, options: &Options, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
         let (list, piece) = options.find(&self.piece)?;
-        if list == "whitmore_sections" && piece.get("stress").is_none() {
+        let compared = ["stress", "net", "buckling"]
+            .iter()
+            .any(|k| piece.get(k).is_some());
+        if list == "whitmore_sections" && !compared {
             return Err(missing(format!(
                 "piece {} needs its `stress`, to compare it.",
                 self.piece

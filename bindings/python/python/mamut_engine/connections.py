@@ -41,6 +41,11 @@ from .connection_views import (
     ConnectionJoint as ConnectionJoint,
     WebForceState as WebForceState,
     WebForce as WebForce,
+    PlateBuckling as PlateBuckling,
+    SectionSize as SectionSize,
+    MemberSectionState as MemberSectionState,
+    MemberSection as MemberSection,
+    Tie as Tie,
     Connections as Connections,
 )
 
@@ -51,4 +56,5 @@ __all__ = ["run", "ConnectionLimit", "ConnectionStrength", "ConnectionForce", "C
            "WhitmoreSection", "GussetState", "Gusset", "SpliceState", "Splice", "PlateSection",
            "ShearPlateState", "ShearPlate", "DoubleAngleState", "DoubleAngle", "PanelState",
            "PanelZone", "JointState", "ConnectionJoint", "WebForceState",
-           "WebForce", "Connections"]
+           "WebForce", "PlateBuckling", "SectionSize", "MemberSectionState", "MemberSection",
+           "Tie", "Connections"]

@@ -43,6 +43,20 @@ pub struct GussetForces {
     pub column_moment: Real,
 }
 
+impl GussetForces {
+    /// Adds what the beam itself brings to its joint with the column: the shear at its end, N,
+    /// positive when the beam pushes the column down, and its axial force, N, tension positive.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` for values that are not finite.
+    pub fn with_beam(mut self, shear: Real, axial: Real) -> EResult<Self> {
+        let force = &mut self.beam_on_column.force;
+        force[0] += finite(axial, "axial force of the beam (N)")?;
+        force[1] -= finite(shear, "shear of the beam (N)")?;
+        Ok(self)
+    }
+}
+
 impl Gusset {
     /// Forces for a brace in tension (positive) or compression, N, at an `angle` from the
     /// vertical, rad.

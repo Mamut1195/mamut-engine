@@ -1455,6 +1455,8 @@ right-hand rule.
 | `panels` | Shear and stiffness of a panel zone |
 | `joints` | Rows of components in series and in parallel: strength, stiffness, and moment against rotation |
 | `web_forces` | Force across the flange of a member: the web yields, cripples, or buckles, the flange bends, and stiffeners take the rest |
+| `sections` | Section of a member or a plate, whole and without its holes, and the buckling of the plate beside it: splice plates, coped webs |
+| `ties` | Bar or plate in tension or compression: gross and net area, shear lag, and buckling |
 | `column_flanges` | Flange of a column that up to four rows of bolts pull, by yield lines, with or without a continuity plate |
 
 **Forces that go to groups.** `gussets`, `splices`, `shear_plates`, and `double_angles` name groups and
@@ -1491,6 +1493,24 @@ the end, and a `rule` with the curve of the code. `flange.strength` can be that 
 over the depth between flanges. With `stiffeners`, `stiffener_force` is what passes the least strength of
 the web and flange, or `least`; then their contact, shear, welds, and buckling govern.
 
+**Plates with holes and plates that buckle.** What a plate needs besides its yielding goes in the piece
+that has its forces:
+
+| Need | Where |
+| --- | --- |
+| Slotted holes | `slot` in `plates` of a group, or in `holes` of `block_shears` |
+| Bolts that hold by friction | `slip` in `bolts` of a group; it goes beside `strength` |
+| Metal beside a weld | `base` in `welds`: one entry for each joined part, with the thickness that this line of weld uses |
+| A plate that tears with its welds | `weld_ends` in `block_shears` |
+| Rupture and buckling at a Whitmore section | `net` and `buckling` in `whitmore_sections`, with the `edges` that hold the plate; then a negative `force` is a push |
+| Edges of a gusset, and the webs behind them | `beam_face`, `column_face`, `beam_web`, and `column_web` in `gussets` |
+| Shear and axial force of the beam at a gusset | `beam_shear` and `beam_axial` in its actions, and `end_group` |
+| Holes and buckling of a shear plate | `net` and `buckling` in its `sections` |
+| Members that touch in a splice | `contact` in `splices`; `top_plates` and `bottom_plates` divide the force of a flange |
+
+`distribution` says whether a moment goes over a section as `elastic`, the default, on the safe side, or
+`plastic`. Every `rule` has the `curve` and `factors` of `steelMembers`.
+
 **All the limits.** With `all_limits = true`, each action also has `limits`: every limit that the engine
 compared, with its `demand`, `strength`, `unit` in SI, and `utilization`, which is always demand over
 strength. The name of a limit and its `index` stay the same from one run to another. A limit of several
@@ -1513,7 +1533,8 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 - `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`.
 - Yield lines give the least load of their patterns, and another pattern can be weaker. In `tube_faces`
   the parts of the force and of both moments add up; punching and the side walls go apart.
-- Nothing here checks buckling, as that of a gusset plate.
+- `buckling` compares one plate or strip with its free length; it does not see that of a whole connection,
+  nor a gusset that sways.
 
 [Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).

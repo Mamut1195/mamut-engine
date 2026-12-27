@@ -1,6 +1,7 @@
 //! Checks of `connections` on webs, plates, tubes, and hinges, against hand calculations; see
 //! `provenance/ENG-CNX-003.md`.
 use engine_api::{run, CancelToken, Status};
+use engine_core::math::sqrt;
 use serde_json::{json, Value};
 
 fn run_lists(lists: Value) -> (bool, Value) {
@@ -170,4 +171,280 @@ fn mistakes_in_a_web_say_what_to_change() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn a_group_slips_and_breaks_the_metal_beside_its_welds() {
+    let found = solved(json!({"groups": [
+        {"id": "bolts", "method": "elastic",
+            "bolts": [{"points": [[-0.05, 0], [0.05, 0]], "diameter": 0.02, "hole": 0.022,
+                "slip": {"pretension": 142e3, "friction": 0.3, "surfaces": 1, "factor": 1.13,
+                    "loss": 1}}],
+            "plates": [{"size": [0.3, 0.2], "thickness": 0.01, "crushing": 1e9, "tearing": 5e8,
+                "loaded": false, "slot": {"length": 0.05}}],
+            "actions": [{"id": "a", "force": [60e3, 0, 40e3]}]},
+        {"id": "welds", "method": "elastic",
+            "welds": [{"path": [[0, -0.1], [0, 0.1]], "throat": 0.005, "strength": 220e6,
+                "base": [{"thickness": 0.006, "strength": 180e6},
+                    {"thickness": 0.01, "strength": 200e6}]}],
+            "actions": [{"id": "a", "force": [0, 100e3, 0]}]}]}));
+    let bolts = &found["groups"][0]["actions"][0];
+    let strength = 1.13 * 0.3 * 142e3;
+    has(bolts, "slip_shear", [30e3, strength], "N");
+    has(bolts, "slip_tension", [20e3, 142e3], "N");
+    has(bolts, "slip", [30e3 / strength + 20.0 / 142.0, 1.0], "1");
+    // The first bolt has the other slot in front: 100 − 50 mm.
+    has(bolts, "tearing", [30e3, 5e8 * 0.01 * 0.05], "N");
+    let welds = &found["groups"][1]["actions"][0];
+    has(welds, "weld", [500e3, 1.1e6], "N/m");
+    has(welds, "base_metal", [500e3, 1.08e6], "N/m");
+    assert_eq!(welds["governing"]["limit"], "base_metal");
+    let parts = welds["limits"].as_array().unwrap().iter();
+    let parts: Vec<_> = parts.filter_map(|l| l.get("plate")).collect();
+    assert_eq!(parts, [0, 1]);
+}
+
+#[test]
+fn a_whitmore_section_breaks_and_buckles() {
+    let mut piece = json!({"id": "W", "direction": [-1, 0], "angle": 0,
+        "plate": {"outline": [[0, 0], [0.6, 0], [0.6, 0.4], [0, 0.4]], "thickness": 0.01},
+        "points": [[0.4, 0.15], [0.4, 0.25], [0.3, 0.15], [0.3, 0.25]], "stress": 250e6,
+        "net": {"hole": 0.024, "stress": 300e6},
+        "buckling": {"edges": [{"ends": [[0, 0], [0, 0.4]]}, {"ends": [[0, 0], [0.6, 0]]}],
+            "lengths": "mean", "factor": 0.5, "modulus": 200e9, "stress": 250e6, "rule": rule()},
+        "actions": [{"id": "pull", "force": 200e3}, {"id": "push", "force": -100e3}]});
+    let found = solved(json!({"whitmore_sections": [piece]}));
+    let own = &found["whitmore_sections"][0];
+    near(own["free_length"].as_f64().unwrap(), 0.3);
+    let (pull, push) = (&own["actions"][0], &own["actions"][1]);
+    has(pull, "section", [200e3, 0.1 * 0.01 * 250e6], "N");
+    has(
+        pull,
+        "net_section",
+        [200e3, (0.1 - 0.048) * 0.01 * 300e6],
+        "N",
+    );
+    has(push, "buckling", [100e3, 0.5 * 0.1 * 0.01 * 250e6], "N");
+    assert_eq!(pull["governing"]["limit"], "net_section");
+    assert_eq!(push["governing"]["limit"], "buckling");
+    // λ of a strip of 10 mm over 150 mm.
+    let slenderness = 0.15 / (0.01 / sqrt(12.0)) * sqrt(250e6 / 200e9) / std::f64::consts::PI;
+    near(
+        own["buckling"]["slenderness"].as_f64().unwrap(),
+        slenderness,
+    );
+    piece.as_object_mut().unwrap().remove("buckling");
+    let text = refused(json!({"whitmore_sections": [piece]}));
+    assert!(text.contains("only with `buckling`"), "{text}");
+}
+
+#[test]
+fn a_gusset_compares_its_edges_and_the_webs_behind() {
+    let face = |length: f64, more: Value| {
+        let mut face = json!({"length": length, "thickness": 0.01, "normal_stress": 225e6,
+            "shear_stress": 150e6, "interaction": 2});
+        for (key, value) in more.as_object().unwrap() {
+            face[key] = value.clone();
+        }
+        face
+    };
+    let web = |bearing: f64| {
+        json!({"thickness": 0.009, "bearing": bearing,
+            "yielding": {"depth": 0.03, "slope": 2.5, "stress": 345e6},
+            "crippling": {"coefficient": 0.6, "slope": 3, "offset": 0, "exponent": 1.5,
+                "flange": 0.015, "depth": 0.4, "modulus": 200e9, "stress": 345e6}})
+    };
+    let group = |id: &str| {
+        json!({"id": id, "method": "elastic", "bolts": [{"points": [[0.15, 0]], "diameter": 0.02,
+            "strength": {"shear": 1e6}}]})
+    };
+    let gusset = json!({"id": "G", "beam": 0.2, "column": 0.15, "along_beam": 0.25,
+        "along_column": 0.2, "angle": 0.8, "end_group": "end",
+        "beam_face": face(0.5, json!({})),
+        "column_face": face(0.4, json!({"distribution": "plastic"})),
+        "beam_web": web(0.5), "column_web": web(0.4),
+        "actions": [{"id": "pull", "force": 500e3, "shift": 40e3},
+            {"id": "with beam", "force": -500e3, "beam_shear": 60e3, "beam_axial": 25e3}]});
+    let found = solved(json!({"groups": [group("end")], "gussets": [gusset]}));
+    let rows = &found["gussets"][0]["actions"];
+    let (row, push) = (&rows[0], &rows[1]);
+    let of = |row: &Value, on: &str, k: usize| row[on]["force"][k].as_f64().unwrap();
+    let moment = row["on_beam"]["moment"][2].as_f64().unwrap();
+    near(moment, 40e3 * 0.25);
+    let normal = of(row, "on_beam", 1).abs() / 0.005 + moment * 6.0 / (0.01 * 0.25);
+    let shear = of(row, "on_beam", 0).abs() / 0.005;
+    has(row, "beam_face_normal", [normal, 225e6], "Pa");
+    has(row, "beam_face_shear", [shear, 150e6], "Pa");
+    let used = engine_core::math::hypot(normal / 225e6, shear / 150e6);
+    has(row, "beam_face", [used, 1.0], "1");
+    has(
+        row,
+        "column_face_normal",
+        [of(row, "on_column", 0).abs() / 0.004, 225e6],
+        "Pa",
+    );
+    // The web takes the worse half of the force and its moment over the whole length.
+    let web = of(row, "on_beam", 1) + 4.0 * moment / 0.5;
+    has(row, "web_yielding", [web, 0.65 * 0.009 * 345e6], "N");
+    let pushed = push["limits"].as_array().unwrap().iter();
+    let pushed: Vec<_> = pushed.filter(|l| l["limit"] == "web_crippling").collect();
+    assert_eq!(
+        (pushed.len(), &pushed[0]["index"], &pushed[1]["index"]),
+        (2, &json!(0), &json!(1))
+    );
+    // What the beam brings adds to what the brace does, and its group takes it.
+    let brace = found["groups"][0]["actions"][1]["bolts"][0].clone();
+    near(brace[0].as_f64().unwrap(), of(push, "beam_on_column", 0));
+    let alone = -of(row, "beam_on_column", 0);
+    let shift_free = of(push, "beam_on_column", 0) - 25e3;
+    near(shift_free, alone);
+    near(
+        of(push, "beam_on_column", 1) + 60e3,
+        -(of(row, "beam_on_column", 1) + 40e3),
+    );
+}
+
+#[test]
+fn plates_and_coped_webs_lose_their_holes_and_buckle() {
+    // The plate of the last section of a tab, with three holes, and a coped web.
+    let net = json!({"holes": [[-0.087, -0.063, 0.01], [-0.012, 0.012, 0.01], [0.063, 0.087, 0.01]],
+        "normal_stress": 300e6, "shear_stress": 180e6, "interaction": 2});
+    let buckling = |edges: [&str; 2]| {
+        json!({"length": 0.12, "thickness": 0.01, "edges": edges, "modulus": 200e9,
+            "shear_modulus": 80e9, "stress": 250e6, "coefficient": 5,
+            "rule": {"curve": {"kind": "exponential", "base": 0.658, "limit": 1.5,
+                "elastic": 0.877},
+                "factors": {"yield_stress": 1, "stiffness": 1, "strength": 0.9}}})
+    };
+    let found = solved(json!({
+        "shear_plates": [{"id": "tab", "hinge": [0.1, 0],
+            "sections": [{"at": [0.08, 0], "height": 0.3, "thickness": 0.01,
+                "normal_stress": 225e6, "shear_stress": 150e6, "net": net,
+                "buckling": buckling(["free", "free"])}],
+            "actions": [{"id": "V", "force": [0, -120e3]}]}],
+        "sections": [{"id": "cope", "slabs": [[0, 0.012, 0.18], [0.012, 0.3, 0.008]], "web": 0.008,
+            "eccentricity": 0.15, "gross": {"normal_stress": 310e6, "shear_stress": 207e6},
+            "buckling": {"length": 0.14, "range": [0.012, 0.3], "thickness": 0.008,
+                "edges": ["free", "clamped"], "modulus": 200e9, "shear_modulus": 80e9,
+                "stress": 345e6, "rule": rule()},
+            "actions": [{"id": "V", "shear": -100e3}]}]}));
+    let tab = &found["shear_plates"][0]["actions"][0];
+    let cube = |v: f64| v * v * v;
+    let inertia = 0.01 * (cube(0.3) - 3.0 * cube(0.024)) / 12.0 - 2.0 * 0.00024 * 0.005625;
+    let moment = tab["sections"][0]["moment"].as_f64().unwrap().abs();
+    near(moment, 120e3 * 0.02);
+    has(
+        tab,
+        "net_section_normal",
+        [moment * 0.15 / inertia, 300e6],
+        "Pa",
+    );
+    has(
+        tab,
+        "net_section_shear",
+        [120e3 / (0.01 * 0.228), 180e6],
+        "Pa",
+    );
+    let buckled = tab["limits"].as_array().unwrap().iter();
+    let buckled = buckled.filter(|l| l["limit"] == "buckling").count();
+    assert_eq!(buckled, 1);
+    let cope = &found["sections"][0];
+    let row = &cope["actions"][0];
+    near(row["moment"].as_f64().unwrap(), -15e3);
+    near(cope["gross"]["shear_area"].as_f64().unwrap(), 0.008 * 0.3);
+    has(row, "section_shear", [100e3 / 0.0024, 207e6], "Pa");
+    // Sagging pushes the top, at the height of the web above the centroid.
+    let centroid = cope["gross"]["centroid"].as_f64().unwrap();
+    let inertia = cope["gross"]["inertia"].as_f64().unwrap();
+    has(
+        row,
+        "section_normal",
+        [15e3 * (0.3 - centroid) / inertia, 310e6],
+        "Pa",
+    );
+    assert!(row["limits"].to_string().contains("buckling"));
+}
+
+#[test]
+fn a_tie_has_a_net_area_and_a_lag() {
+    let found = solved(json!({"ties": [
+        {"id": "angles", "area": 3000e-6, "stress": 225e6, "net_stress": 300e6,
+            "parts": [{"width": 0.1, "thickness": 0.01, "count": 2,
+                "holes": [{"at": [0, 0.055], "size": 0.024}]}],
+            "lag": {"eccentricity": 0.028, "length": 0.14},
+            "actions": [{"id": "pull", "force": 400e3}]},
+        {"id": "plate", "parts": [{"width": 0.2, "thickness": 0.016}], "stress": 225e6,
+            "buckling": {"length": 0.065, "modulus": 200e9, "stress": 250e6, "rule": rule()},
+            "actions": [{"id": "push", "force": -400e3}]},
+        {"id": "tube", "area": 4000e-6, "net_stress": 300e6,
+            "parts": [{"width": 0.013, "thickness": 0.009, "count": 2,
+                "holes": [{"at": [0, 0.0065], "size": 0.0125}]}],
+            "lag": {"tube": [0.1, 0.06], "length": 0.2},
+            "actions": [{"id": "pull", "force": 400e3}]}]}));
+    let of = |i: usize| &found["ties"][i];
+    near(of(0)["net_area"].as_f64().unwrap(), 2520e-6);
+    has(&of(0)["actions"][0], "gross_section", [400e3, 675e3], "N");
+    has(
+        &of(0)["actions"][0],
+        "net_section",
+        [400e3, 0.8 * 2520e-6 * 300e6],
+        "N",
+    );
+    has(&of(1)["actions"][0], "gross_section", [400e3, 720e3], "N");
+    has(&of(1)["actions"][0], "buckling", [400e3, 0.5 * 800e3], "N");
+    let lag = 1.0 - 3900.0 / 160.0 / 200.0;
+    near(of(2)["lag"].as_f64().unwrap(), lag);
+    let strength = lag * (4000e-6 - 225e-6) * 300e6;
+    has(&of(2)["actions"][0], "net_section", [400e3, strength], "N");
+}
+
+#[test]
+fn a_block_can_have_slots_or_welds_and_a_splice_can_touch() {
+    let plate = json!({"size": [0.4, 0.3], "thickness": 0.012});
+    let block = |id: &str, more: Value| {
+        let mut own = json!({"id": id, "plate": plate, "direction": [1, 0], "tension": 400e6,
+            "shear_net": 240e6, "shear_gross": 150e6, "attached": [0, 2],
+            "actions": [{"id": "a", "force": 100e3}]});
+        for (key, value) in more.as_object().unwrap() {
+            own[key] = value.clone();
+        }
+        own
+    };
+    let holes = json!([{"points": [[-0.05, 0.06], [-0.05, -0.06]], "hole": 0.022,
+        "slot": {"length": 0.05}}]);
+    let found = solved(json!({
+        "block_shears": [block("welds", json!({"weld_ends": [[-0.05, 0.06], [-0.05, -0.06]]})),
+            block("slots", json!({"holes": holes}))],
+        "splices": [{"id": "S", "sharing": "elastic", "contact": {"stress": 400e6, "share": 0.25},
+            "section": {"depth": 0.4, "widths": [0.2, 0.2], "flanges": [0.015, 0.015],
+                "web": 0.01},
+            "flange_strengths": [500e3, 500e3], "top_plates": [2e-3, 6e-3],
+            "actions": [{"id": "a", "axial": -500e3, "moment": 100e3}]}]}));
+    let strength = |i: usize| found["block_shears"][i]["strength"].as_f64().unwrap();
+    near(strength(0), 0.012 * (0.12 * 400e6 + 0.5 * 150e6));
+    let tension = 0.098 * 400e6;
+    near(
+        strength(1),
+        0.012 * (tension + 2.0 * f64::min(0.225 * 240e6, 0.25 * 150e6)),
+    );
+    let text = refused(json!({"block_shears": [block("none", json!({}))]}));
+    assert!(text.contains("`holes`, `weld_ends`, or both"), "{text}");
+    // Stresses at the middle of each flange, from the whole section.
+    let area = 2.0 * 0.003 + 0.0037;
+    let inertia = 2.0 * 0.003 * 0.1925 * 0.1925 + 0.01 * 0.37 * 0.37 * 0.37 / 12.0;
+    let stress = |y: f64| -500e3 / area + 100e3 * y / inertia;
+    let row = &found["splices"][0]["actions"][0];
+    let contact: Vec<_> = row["limits"].as_array().unwrap().iter().collect();
+    let contact: Vec<_> = contact.iter().filter(|l| l["limit"] == "contact").collect();
+    near(contact[0]["demand"].as_f64().unwrap(), 0.0);
+    near(contact[1]["demand"].as_f64().unwrap(), -stress(-0.1925));
+    near(contact[2]["demand"].as_f64().unwrap(), -stress(-0.185));
+    let top = row["top"].as_f64().unwrap();
+    near(top, 0.003 * stress(0.1925));
+    near(
+        row["bottom"].as_f64().unwrap(),
+        0.25 * 0.003 * stress(-0.1925),
+    );
+    near(row["top_plates"][0].as_f64().unwrap(), top / 4.0);
+    has(row, "top_flange", [top.abs(), 500e3], "N");
 }

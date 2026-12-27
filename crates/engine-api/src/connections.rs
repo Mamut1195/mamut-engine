@@ -8,20 +8,22 @@
 mod anchorage;
 mod forces;
 mod joints;
+mod members;
 mod plates;
 
 use crate::analysis_input::Analysis;
 use crate::concrete_sections::{unique, within};
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
-use engine_connections::group::{ByAngle, Exponential, Polyline, Response};
-use engine_connections::{Action, Axes, Bolt, Plate, Weld};
+use engine_connections::group::{ByAngle, Exponential, Polyline, Response, Slip};
+use engine_connections::{Action, Axes, Bolt, Plate, Slot, Weld};
 use engine_core::{EResult, EngineError};
 use serde::Deserialize;
 
 pub(crate) use anchorage::Holding;
 pub(crate) use forces::{ColumnFlange, Web, WebForce, WebStrengths};
 pub(crate) use joints::{DoubleAngle, Gusset, Joint, Panel, ShearPlate, Splice};
+pub(crate) use members::{Checked, Distribution, MemberSection, Resisted, Sized, Tie};
 pub(crate) use plates::{
     BasePlate, BlockShear, EndPlate, HeldBolt, PlateMethod, Tee, TubeFace, Turn, Whitmore,
     YieldLine,
@@ -53,6 +55,8 @@ pub(crate) struct Options {
     pub joints: Vec<Object<Joint>>,
     pub web_forces: Vec<Object<WebForce>>,
     pub column_flanges: Vec<Object<ColumnFlange>>,
+    pub sections: Vec<Object<MemberSection>>,
+    pub ties: Vec<Object<Tie>>,
 }
 
 /// What every item of the lists has.
@@ -167,6 +171,26 @@ struct Holes {
     #[serde(default)]
     points: Vec<[f64; 2]>,
     hole: f64,
+    #[serde(default, deserialize_with = "optional")]
+    pub slot: Option<Object<SlotInput>>,
+}
+
+/// Holes longer than wide: their whole length, m, and its angle from x, rad.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SlotInput {
+    length: f64,
+    #[serde(default)]
+    angle: f64,
+}
+
+impl SlotInput {
+    pub fn slot(&self) -> Slot {
+        Slot {
+            length: self.length,
+            angle: self.angle,
+        }
+    }
 }
 
 impl Holes {
@@ -248,6 +272,8 @@ pub(crate) struct BoltSet {
     #[serde(default, deserialize_with = "optional")]
     pub strength: Option<Object<BoltStrength>>,
     #[serde(default, deserialize_with = "optional")]
+    pub slip: Option<Object<SlipInput>>,
+    #[serde(default, deserialize_with = "optional")]
     curve: Option<Object<Curve>>,
 }
 
@@ -271,6 +297,29 @@ pub(crate) struct BoltStrength {
     pub interaction: f64,
 }
 
+/// Tightened bolt that holds by friction. All of it is written, so that nothing is forgotten.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SlipInput {
+    pretension: f64,
+    friction: f64,
+    surfaces: usize,
+    factor: f64,
+    loss: f64,
+}
+
+impl SlipInput {
+    pub fn slip(&self) -> EResult<Slip> {
+        Slip::new(
+            self.pretension,
+            self.friction,
+            self.surfaces,
+            self.factor,
+            self.loss,
+        )
+    }
+}
+
 fn one() -> f64 {
     1.0
 }
@@ -286,10 +335,22 @@ pub(crate) struct WeldSet {
     /// Stress on the throat, Pa.
     #[serde(default, deserialize_with = "optional")]
     pub strength: Option<f64>,
+    /// Metal beside the weld, of each part that it joins.
+    #[serde(default)]
+    pub base: Vec<Object<BaseMetal>>,
     #[serde(default, deserialize_with = "optional")]
     curve: Option<Object<Curve>>,
     #[serde(default = "weld_pieces")]
     pub pieces: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BaseMetal {
+    /// That this line of weld uses, m.
+    pub thickness: f64,
+    /// Stress that it resists, Pa.
+    pub strength: f64,
 }
 
 fn weld_pieces() -> usize {
@@ -332,6 +393,8 @@ pub(crate) struct GroupPlate {
     thickness: f64,
     pub crushing: f64,
     pub tearing: f64,
+    #[serde(default, deserialize_with = "optional")]
+    pub slot: Option<Object<SlotInput>>,
     /// Whether the actions act on this plate, or it holds the group.
     pub loaded: bool,
 }
@@ -444,6 +507,16 @@ impl Group {
         for Object(set) in &self.plates {
             set.plate()?;
         }
+        for Object(slip) in self.bolts.iter().filter_map(|s| s.0.slip.as_ref()) {
+            slip.slip()?;
+        }
+        for Object(metal) in self.welds.iter().flat_map(|s| &s.0.base) {
+            if !(metal.thickness > 0.0 && metal.strength > 0.0) {
+                return Err(invalid(
+                    "the `thickness` and `strength` of `base` must be strictly positive.",
+                ));
+            }
+        }
         if !self.plates.is_empty() && self.bolts.iter().any(|s| s.0.hole.is_none()) {
             return Err(invalid("`plates` need the `hole` of every set of bolts."));
         }
@@ -454,9 +527,11 @@ impl Group {
         self.curves()?;
         let strengths = self.bolts.iter().any(|s| s.0.strength.is_some())
             || self.welds.iter().any(|s| s.0.strength.is_some());
-        if strengths || self.is_stiff() || !self.plates.is_empty() {
+        let more = self.bolts.iter().any(|s| s.0.slip.is_some())
+            || self.welds.iter().any(|s| !s.0.base.is_empty());
+        if strengths || more || self.is_stiff() || !self.plates.is_empty() {
             return Err(invalid(
-                "with `instantaneous_center`, `curve` has the strength: `strength`, `stiffness`, and `plates` are for `elastic`.",
+                "with `instantaneous_center`, `curve` has the strength: `strength`, `slip`, `base`, `stiffness`, and `plates` are for `elastic`.",
             ));
         }
         for Object(set) in &self.welds {
@@ -532,6 +607,8 @@ impl Options {
         add(&mut all, "joint", &self.joints);
         add(&mut all, "web force", &self.web_forces);
         add(&mut all, "column flange", &self.column_flanges);
+        add(&mut all, "section", &self.sections);
+        add(&mut all, "tie", &self.ties);
         all
     }
 

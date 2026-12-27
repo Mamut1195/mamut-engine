@@ -29,6 +29,17 @@ impl Whitmore {
     }
 }
 
+/// How many bolts are in the last row of a joint, within a distance of it, m.
+///
+/// # Errors
+/// `ENG-E-0008` or `ENG-E-0010` for a direction of zero.
+pub fn last_row(points: &[Point], direction: Point, within: Real) -> EResult<usize> {
+    let [x, y] = unit(direction, "direction of the joint")?;
+    let along = points.iter().map(|p| p[0] * x + p[1] * y);
+    let last = along.clone().fold(Real::NEG_INFINITY, Real::max);
+    Ok(along.filter(|a| last - a <= within).count())
+}
+
 /// Whitmore section of a joint.
 ///
 /// `points` are bolt centers, or the ends of welds. `direction` goes into the plate, from the

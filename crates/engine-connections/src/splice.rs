@@ -54,6 +54,33 @@ pub fn splice(
     })
 }
 
+impl Splice {
+    /// The same forces when both ends touch: a compression passes from one member to the other,
+    /// and the plates only take a `share` of it. Tension, shear, and the moment of the web stay
+    /// in the plates.
+    ///
+    /// # Errors
+    /// `ENG-E-0010` for a share outside 0 to 1.
+    pub fn in_contact(mut self, share: Real) -> EResult<Self> {
+        if !(0.0..=1.0).contains(&share) {
+            return Err(crate::invalid(
+                "The share of a compression that the plates take goes from 0 to 1.",
+            ));
+        }
+        for force in [
+            &mut self.top,
+            &mut self.bottom,
+            &mut self.web.axial,
+            &mut self.web_group.force[0],
+        ] {
+            if *force < 0.0 {
+                *force *= share;
+            }
+        }
+        Ok(self)
+    }
+}
+
 /// Divides a flange force among plates that work side by side, in proportion to their areas,
 /// N. With one plate at each side of the flange, each bolt has two shear planes, and each plane
 /// takes the force of its plate.

@@ -1,8 +1,12 @@
 //! Connections of members: what reaches each of their pieces, and the groups that take it.
+use super::forces::Web;
+use super::members::{Checked, Distribution, Net, PanelInput, Resisted, Sized};
 use super::{invalid, missing, named, one, Object, Options, Piece};
+use crate::concrete_sections::within;
 use crate::extensions::{nonempty, optional};
 use engine_connections::bracing;
 use engine_connections::components::{self, Law, Row, RowGroup, Side};
+use engine_connections::net::{flanged, Slab};
 use engine_connections::panel::{self, Corner};
 use engine_connections::shares::{combined, EndForces, Flanged, Sharing};
 use engine_core::EResult;
@@ -26,8 +30,60 @@ pub(crate) struct Gusset {
     pub beam_group: Option<String>,
     #[serde(default, deserialize_with = "optional")]
     pub column_group: Option<String>,
+    /// That joins the beam to the column.
+    #[serde(default, deserialize_with = "optional")]
+    pub end_group: Option<String>,
+    /// Edges of the plate at both joints.
+    #[serde(default, deserialize_with = "optional")]
+    pub beam_face: Option<Object<Face>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub column_face: Option<Object<Face>>,
+    /// Webs that take the forces across both joints.
+    #[serde(default, deserialize_with = "optional")]
+    pub beam_web: Option<Object<Web>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub column_web: Option<Object<Web>>,
     #[serde(default)]
     pub actions: Vec<Object<BraceForce>>,
+}
+
+/// Edge of a gusset along a joint, centered at it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Face {
+    length: f64,
+    thickness: f64,
+    normal_stress: f64,
+    shear_stress: f64,
+    #[serde(default = "one")]
+    interaction: f64,
+    #[serde(default)]
+    distribution: Distribution,
+}
+
+impl Face {
+    /// The edge as a section, and what it resists.
+    pub fn section(&self) -> EResult<(Sized, Resisted)> {
+        let half = self.length / 2.0;
+        let checked = Checked {
+            slabs: vec![[-half, half, self.thickness]],
+            web: self.thickness,
+            gross: Some(Resisted {
+                normal_stress: self.normal_stress,
+                shear_stress: self.shear_stress,
+                interaction: self.interaction,
+                distribution: self.distribution,
+            }),
+            net: None,
+            panel: None,
+        };
+        checked.check()?;
+        let sized = checked.whole()?;
+        let gross = checked
+            .gross
+            .ok_or_else(|| invalid("a face has no stress."))?;
+        Ok((sized, gross))
+    }
 }
 
 #[derive(Deserialize)]
@@ -40,6 +96,12 @@ pub(crate) struct BraceForce {
     /// Vertical force moved from the beam to the column, N.
     #[serde(default)]
     pub shift: f64,
+    /// At the end of the beam, that pushes the column down, N.
+    #[serde(default)]
+    pub beam_shear: f64,
+    /// Tension positive, N.
+    #[serde(default)]
+    pub beam_axial: f64,
 }
 
 /// Splice of a flanged member.
@@ -56,18 +118,43 @@ pub(crate) struct Splice {
     /// Bolts of the web at one side of the joint.
     #[serde(default, deserialize_with = "optional")]
     pub web_group: Option<String>,
+    /// Areas of the plates of each flange, side by side, m².
+    #[serde(default)]
+    pub top_plates: Vec<f64>,
+    #[serde(default)]
+    pub bottom_plates: Vec<f64>,
+    /// Ends of the member that touch.
+    #[serde(default, deserialize_with = "optional")]
+    pub contact: Option<Object<EndContact>>,
     #[serde(default)]
     pub actions: Vec<Object<MemberEnd>>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Profile {
+pub(crate) struct EndContact {
+    /// Pressure that the ends resist, Pa.
+    pub stress: f64,
+    /// Part of a compression that the plates still take.
+    pub share: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Profile {
     depth: f64,
     /// Top and bottom flanges, m.
     widths: [f64; 2],
     flanges: [f64; 2],
-    web: f64,
+    pub web: f64,
+}
+
+impl Profile {
+    /// Three slabs, with the middle of the depth at 0.
+    pub fn slabs(&self) -> EResult<Vec<Slab>> {
+        Flanged::plates(self.depth, self.widths, self.flanges, self.web)?;
+        Ok(flanged(self.depth, self.widths, self.flanges, self.web).to_vec())
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -120,6 +207,25 @@ pub(crate) struct PlateSection {
     pub shear_stress: Option<f64>,
     #[serde(default = "one")]
     pub interaction: f64,
+    /// Without its holes; heights go from the center.
+    #[serde(default, deserialize_with = "optional")]
+    pub net: Option<Object<Net>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub buckling: Option<Object<PanelInput>>,
+}
+
+impl PlateSection {
+    /// What the holes and the buckling need; `normal_stress` and `shear_stress` go apart.
+    pub fn checked(&self) -> Checked<'_> {
+        let half = self.height / 2.0;
+        Checked {
+            slabs: vec![[-half, half, self.thickness]],
+            web: self.thickness,
+            gross: None,
+            net: self.net.as_ref().map(|Object(n)| n),
+            panel: self.buckling.as_ref().map(|Object(b)| b),
+        }
+    }
 }
 
 /// Force of the beam on its connection.
@@ -298,8 +404,27 @@ impl Gusset {
 
 piece!(Gusset, |_| 24, |own, options| {
     own.plate().uniform_length(own.angle)?;
-    for id in own.beam_group.iter().chain(&own.column_group) {
+    let groups = own.beam_group.iter().chain(&own.column_group);
+    for id in groups.chain(&own.end_group) {
         options.group(id)?;
+    }
+    for (name, face) in [
+        ("beam_face", &own.beam_face),
+        ("column_face", &own.column_face),
+    ] {
+        if let Some(Object(face)) = face {
+            face.section().map_err(within(name.into()))?;
+        }
+    }
+    for (name, web) in [("beam_web", &own.beam_web), ("column_web", &own.column_web)] {
+        if let Some(Object(web)) = web {
+            web.check().map_err(within(name.into()))?;
+            if web.bearing <= 0.0 {
+                return Err(missing(format!(
+                    "`{name}` needs a `bearing` length: that of the joint."
+                )));
+            }
+        }
     }
     Ok(())
 });
@@ -335,6 +460,23 @@ piece!(Splice, |_| 8, |own, options| {
     if let Some(id) = &own.web_group {
         options.group(id)?;
     }
+    if own
+        .top_plates
+        .iter()
+        .chain(&own.bottom_plates)
+        .any(|a| *a <= 0.0)
+    {
+        return Err(invalid(
+            "the areas of `top_plates` and `bottom_plates` must be strictly positive.",
+        ));
+    }
+    if let Some(Object(contact)) = &own.contact {
+        if contact.stress <= 0.0 || !(0.0..=1.0).contains(&contact.share) {
+            return Err(invalid(
+                "`contact` needs a positive `stress` and a `share` from 0 to 1.",
+            ));
+        }
+    }
     Ok(())
 });
 
@@ -363,6 +505,10 @@ piece!(ShearPlate, |p| 8 * p.sections.len(), |own, options| {
             )));
         }
         combined(&[0.0], section.interaction)?;
+        section
+            .checked()
+            .check()
+            .map_err(within(format!("sections {i}")))?;
     }
     Ok(())
 });
@@ -434,7 +580,7 @@ impl Joint {
             let law = laws
                 .collect::<EResult<Vec<_>>>()
                 .and_then(|laws| Law::series(&laws))
-                .map_err(crate::concrete_sections::within(format!("rows {i}")))?;
+                .map_err(within(format!("rows {i}")))?;
             Ok(Row {
                 height: if turned { -row.height } else { row.height },
                 side: match row.side {

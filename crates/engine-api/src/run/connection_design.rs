@@ -142,7 +142,13 @@ fn search(
     // The piece and the groups that it names.
     let mut piece = piece.clone();
     let mut names: Vec<String> = Vec::new();
-    for key in ["beam_group", "column_group", "web_group", "support_group"] {
+    for key in [
+        "beam_group",
+        "column_group",
+        "end_group",
+        "web_group",
+        "support_group",
+    ] {
         names.extend(piece[key].as_str().map(str::to_owned));
     }
     let groups = piece["groups"].as_array().into_iter().flatten();
@@ -308,7 +314,7 @@ fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 3]; 2]) {
             [[no, no, yes], [yes, yes, no]],
         ),
         // Tension of the member, shear down, and a moment that pulls the top.
-        "splices" => (
+        "splices" | "sections" => (
             json!({"axial": fx, "shear": -fy, "moment": -mz}),
             [[yes, yes, no], [no, no, yes]],
         ),
@@ -320,13 +326,16 @@ fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 3]; 2]) {
             (json!({"moment": (-mz).max(0.0)}), [none, [no, no, yes]])
         }
         "shear_plates" | "double_angles" => (json!({"force": [fx, fy]}), [[yes, yes, no], none]),
-        "gussets" => (json!({"force": fx}), [[yes, no, no], none]),
+        "gussets" | "ties" => (json!({"force": fx}), [[yes, no, no], none]),
         "block_shears" | "whitmore_sections" => {
             let pull = direction(piece);
             let along = fx * pull[0] + fy * pull[1];
             // A force across the pull stays out.
             let taken = [pull[1] == 0.0, pull[0] == 0.0, no];
-            (json!({"force": along.max(0.0)}), [taken, none])
+            // Only a section with its buckling takes a push.
+            let pushed = list == "whitmore_sections" && !piece["buckling"].is_null();
+            let force = if pushed { along } else { along.max(0.0) };
+            (json!({"force": force}), [taken, none])
         }
         // Tees, held bolts, and yield lines: what separates the parts.
         _ => (json!({"force": fz.max(0.0)}), [[no, no, yes], none]),

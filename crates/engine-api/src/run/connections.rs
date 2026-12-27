@@ -4,6 +4,7 @@ mod anchorage;
 mod forces;
 mod groups;
 mod joints;
+mod members;
 mod plates;
 
 use super::*;
@@ -45,6 +46,7 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
     found.insert("groups".into(), json!(groups.finish()));
     found.extend(joints);
     forces::execute(options, &mut found, cancel)?;
+    members::execute(options, &mut found, cancel)?;
     found.retain(|_, list| list.as_array().is_some_and(|list| !list.is_empty()));
     let mut worst: Option<(f64, Value)> = None;
     let mut unstable = Vec::new();

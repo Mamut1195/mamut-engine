@@ -1,7 +1,7 @@
 //! Bolts and welds, under their own actions and those that other pieces send.
 use super::*;
 use crate::connections::{Connectors, Group, GroupMethod, Stiffness};
-use engine_connections::bearing::{bearing, BearingStress};
+use engine_connections::bearing::{slotted_bearing, BearingStress};
 use engine_connections::group::{
     self, weld_peak, weld_used, BoltStrength, Elastic, ElasticState, Ultimate,
 };
@@ -166,6 +166,16 @@ impl<'a> Solver<'a> {
                     }
                 }
             }
+            if let Some(Object(slip)) = &set.slip {
+                let slip = slip.slip()?;
+                for (i, force) in state.bolts[index..index + bolts.len()].iter().enumerate() {
+                    let ([shear, tension], used) = slip.used(*force);
+                    let at = Some(index + i);
+                    worst.add(used, || limit(action, "slip", at, used));
+                    worst.part(action, "slip_shear", at, (shear, slip.strength, "N"));
+                    worst.part(action, "slip_tension", at, (tension, slip.pretension, "N"));
+                }
+            }
             index += bolts.len();
         }
         let mut index = 0;
@@ -178,6 +188,16 @@ impl<'a> Solver<'a> {
                     worst.add(used, || {
                         let own = limit(action, "weld", Some(index + i), used);
                         own.of(weld_peak(ends), strength, "N/m")
+                    });
+                }
+            }
+            for (i, ends) in state.welds[index..index + welds.len()].iter().enumerate() {
+                for (part, Object(metal)) in set.base.iter().enumerate() {
+                    let (peak, strength) = (weld_peak(ends), metal.thickness * metal.strength);
+                    let used = peak / strength;
+                    worst.add(used, || {
+                        let own = limit(action, "base_metal", Some(index + i), used);
+                        own.of(peak, strength, "N/m").on_plate(part)
                     });
                 }
             }
@@ -207,7 +227,9 @@ impl<'a> Solver<'a> {
                 crushing: plate.crushing,
                 tearing: plate.tearing,
             };
-            let found = bearing(&plate.plate()?, &bolts, &forces.collect::<Vec<_>>(), stress);
+            let slot = plate.slot.as_ref().map(|Object(s)| s.slot());
+            let forces: Vec<_> = forces.collect();
+            let found = slotted_bearing(&plate.plate()?, &bolts, slot, &forces, stress);
             let found = found.map_err(within(format!("plates {i}")))?;
             for (bolt, at) in found.iter().enumerate() {
                 let Some(at) = at else { continue };

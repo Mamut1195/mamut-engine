@@ -6,8 +6,8 @@
 //! last bolt to the loaded edge; with none it has two, and that bolt line tears out alone; with
 //! both it has none, and the crack crosses it. The least of all the combinations governs: the
 //! usual L and U blocks, the two outer blocks of a flange, and the net section are among them.
-use crate::model::{Bolt, Plate, Point};
-use crate::{invalid, positive, unit};
+use crate::model::{Bolt, Plate, Point, Slot};
+use crate::{finite, invalid, not_negative, positive, unit};
 use engine_core::math;
 use engine_core::{EResult, Real};
 
@@ -38,12 +38,46 @@ pub struct BlockShear {
     pub torn: Vec<usize>,
 }
 
+/// What takes material from a block: a hole, or the inner end of a weld that pulls the plate, which
+/// takes none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Opening {
+    /// Center, m.
+    pub at: Point,
+    /// Size along the load and across it, m.
+    pub size: [Real; 2],
+}
+
+impl Opening {
+    /// Hole of a bolt, round or slotted, for a load along `direction`.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for a bolt, a slot, or a direction out of range.
+    pub fn hole(bolt: &Bolt, slot: Option<Slot>, direction: Point) -> EResult<Self> {
+        bolt.check()?;
+        let [x, y] = unit(direction, "direction of the load")?;
+        let size = match slot {
+            None => [bolt.hole; 2],
+            Some(slot) => {
+                slot.check(bolt.hole)?;
+                [[x, y], [-y, x]].map(|d| slot.size(bolt.hole, d))
+            }
+        };
+        Ok(Self { at: bolt.at, size })
+    }
+
+    /// End of a weld inside the plate, where the crack starts.
+    pub fn weld_end(at: Point) -> Self {
+        Self { at, size: [0.0; 2] }
+    }
+}
+
 /// Line of bolts along the load.
 struct Line {
     /// Position to the left of the load, m.
     across: Real,
     /// Bolt farthest from the loaded edge, which is the last one of the line.
-    last: Bolt,
+    last: Opening,
     holes: Real,
     count: Real,
 }
@@ -68,12 +102,45 @@ pub fn block_shear(
     attached: &[usize],
 ) -> EResult<BlockShear> {
     plate.check_holes(bolts)?;
+    let openings = bolts
+        .iter()
+        .map(|b| Opening::hole(b, None, direction))
+        .collect::<EResult<Vec<_>>>()?;
+    block_shear_at(plate, &openings, direction, stress, attached)
+}
+
+/// [`block_shear`] around any holes and ends of welds. Two welds along the load tear the plate
+/// between their inner ends, and shear it from there to the loaded edge.
+///
+/// # Errors
+/// As [`block_shear`].
+pub fn block_shear_at(
+    plate: &Plate,
+    openings: &[Opening],
+    direction: Point,
+    stress: TearStress,
+    attached: &[usize],
+) -> EResult<BlockShear> {
+    if openings.is_empty() {
+        return Err(invalid("Give at least one hole or end of a weld."));
+    }
+    for (i, opening) in openings.iter().enumerate() {
+        for value in opening.at {
+            finite(value, "place of a hole (m)")?;
+        }
+        for size in opening.size {
+            not_negative(size, "size of a hole (m)")?;
+        }
+        if !plate.contains(opening.at) {
+            return Err(invalid(format!("Hole {i} is outside the plate; move it.")));
+        }
+    }
     positive(stress.tension, "tension stress (Pa)")?;
     positive(stress.shear_net, "net shear stress (Pa)")?;
     positive(stress.shear_gross, "gross shear stress (Pa)")?;
     let along = unit(direction, "direction of the load")?;
     let left = [-along[1], along[0]];
-    let lines = lines(bolts, along);
+    let lines = lines(openings, along);
     if let Some(gap) = attached.iter().find(|g| **g > lines.len()) {
         return Err(invalid(format!(
             "Gap {gap} does not exist: the plate has gaps 0 to {}.",
@@ -137,30 +204,30 @@ pub fn block_shear(
 }
 
 /// Lines of bolts from right to left of the load.
-fn lines(bolts: &[Bolt], along: Point) -> Vec<Line> {
+fn lines(openings: &[Opening], along: Point) -> Vec<Line> {
     let place = |p: Point| {
         [
             p[0] * along[0] + p[1] * along[1],
             p[1] * along[0] - p[0] * along[1],
         ]
     };
-    let mut sorted: Vec<_> = bolts.iter().map(|b| (place(b.at), *b)).collect();
+    let mut sorted: Vec<_> = openings.iter().map(|b| (place(b.at), *b)).collect();
     sorted.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]).then(a.0[0].total_cmp(&b.0[0])));
     let mut lines: Vec<Line> = Vec::new();
     for ([_, across], bolt) in sorted {
         match lines.last_mut() {
             // Bolts within a tenth of a hole are in the same line.
-            Some(line) if across - line.across < 0.1 * bolt.hole => {
+            Some(line) if across - line.across < (0.1 * bolt.size[1]).max(1e-9) => {
                 if place(bolt.at)[0] < place(line.last.at)[0] {
                     line.last = bolt;
                 }
-                line.holes += bolt.hole;
+                line.holes += bolt.size[0];
                 line.count += 1.0;
             }
             _ => lines.push(Line {
                 across,
                 last: bolt,
-                holes: bolt.hole,
+                holes: bolt.size[0],
                 count: 1.0,
             }),
         }
@@ -171,7 +238,7 @@ fn lines(bolts: &[Bolt], along: Point) -> Vec<Line> {
 /// Net length of each gap.
 fn gaps(plate: &Plate, lines: &[Line], along: Point, left: Point) -> EResult<Vec<Real>> {
     let side =
-        |line: &Line, to: Point| plate.edge_distance(line.last.at, to) - line.last.hole / 2.0;
+        |line: &Line, to: Point| plate.edge_distance(line.last.at, to) - line.last.size[1] / 2.0;
     let mut net = vec![side(&lines[0], [-left[0], -left[1]])];
     for pair in lines.windows(2) {
         let (a, b) = (&pair[0].last, &pair[1].last);
@@ -180,7 +247,7 @@ fn gaps(plate: &Plate, lines: &[Line], along: Point, left: Point) -> EResult<Vec
         let stagger = dx * along[0] + dy * along[1];
         // Past s = 2 g, Cochrane's line is longer than the straight one between the bolts.
         let length = (gage + stagger * stagger / (4.0 * gage)).min(math::hypot(dx, dy));
-        net.push(length - (a.hole + b.hole) / 2.0);
+        net.push(length - (a.size[1] + b.size[1]) / 2.0);
     }
     net.push(side(&lines[lines.len() - 1], left));
     if net.iter().any(|n| *n <= 0.0) {

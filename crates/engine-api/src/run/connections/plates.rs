@@ -367,14 +367,36 @@ fn tube_face(own: &TubeFace, every: bool) -> Result<Value, EngineError> {
 }
 
 fn whitmore_section(own: &Whitmore, every: bool) -> Result<Value, EngineError> {
-    let (section, strength) = own.section()?;
+    let found = own.strength()?;
+    let section = &found.section;
     let mut piece = json!({"id": own.id, "width": section.width, "spread": section.spread,
         "ends": section.ends});
-    if let Some(strength) = strength {
+    if let Some(strength) = found.gross {
         piece["strength"] = json!(strength);
-        pulls(&own.actions, "section", strength, every).write(&mut piece);
-    } else {
-        Rows::new(every).write(&mut piece);
     }
+    if let Some(strength) = found.net {
+        piece["net_strength"] = json!(strength);
+    }
+    if let Some((length, buckling)) = &found.buckling {
+        piece["buckling"] = members::buckled(buckling);
+        piece["free_length"] = json!(length);
+    }
+    let mut rows = Rows::new(every);
+    for Object(action) in &own.actions {
+        let mut worst = Worst::default();
+        let (force, pushed) = (action.force.abs(), action.force < 0.0);
+        let buckling = found.buckling.as_ref().map(|(_, b)| b.strength);
+        for (name, strength) in [
+            ("section", found.gross),
+            ("net_section", found.net.filter(|_| !pushed)),
+            ("buckling", buckling.filter(|_| pushed)),
+        ] {
+            if let Some(strength) = strength {
+                worst.compare(&action.id, name, None, (force, strength, "N"));
+            }
+        }
+        rows.add(json!({"action": action.id}), worst);
+    }
+    rows.write(&mut piece);
     Ok(piece)
 }

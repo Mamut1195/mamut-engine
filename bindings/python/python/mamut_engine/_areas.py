@@ -17,10 +17,12 @@ from .types import (
     InputConnection_gusset,
     InputConnection_held_bolt,
     InputConnection_joint,
+    InputConnection_member_section,
     InputConnection_panel,
     InputConnection_shear_plate,
     InputConnection_splice,
     InputConnection_tee,
+    InputConnection_tie,
     InputConnection_tube_face,
     InputConnection_web_force,
     InputConnection_whitmore_section,
@@ -145,6 +147,8 @@ def connections(
         all_limits: bool | None = None,
         web_forces: list[InputConnection_web_force] | None = None,
         column_flanges: list[InputConnection_column_flange] | None = None,
+        sections: list[InputConnection_member_section] | None = None,
+        ties: list[InputConnection_tie] | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
@@ -168,7 +172,7 @@ def connections(
     yield_lines: Mechanism of flat pieces, for a plate that the other lists do not have.
 
     block_shears: Part of a plate that tears out with its bolts, which push along direction,
-    toward the loaded edge.
+    toward the loaded edge, or with its welds.
 
     whitmore_sections: Width of plate that works at the end of a joint.
 
@@ -194,6 +198,11 @@ def connections(
     column_flanges: Flange of a column that the bolts of an end plate pull, by yield lines:
     two columns of bolts, gage apart, at both sides of the web.
 
+    sections: Section of a member or a plate at one place, as a coped beam or a splice plate:
+    a profile, whose middle is at height 0, or slabs, each one [from, to, width], m.
+
+    ties: Bar or plate that a force pulls or pushes, with holes.
+
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
     """
@@ -204,7 +213,7 @@ def connections(
          whitmore_sections, "gussets": gussets, "splices": splices, "shear_plates":
          shear_plates, "double_angles": double_angles, "panels": panels, "joints":
          joints, "all_limits": all_limits, "web_forces": web_forces, "column_flanges":
-         column_flanges}, units, cancel)
+         column_flanges, "sections": sections, "ties": ties}, units, cancel)
 
 
 def cable_network(

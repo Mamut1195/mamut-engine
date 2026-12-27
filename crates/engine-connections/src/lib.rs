@@ -19,7 +19,7 @@
 //! | [`shares`] | Forces in flanges and web, and the piece that governs |
 //! | [`shear`], [`splice`], [`bracing`], [`panel`] | Forces in whole connections |
 //! | [`web`] | Concentrated force on a web |
-//! | [`buckling`] | Plates that buckle |
+//! | [`buckling`], [`net`] | Plates that buckle, and sections with holes |
 //! | [`components`] | Springs in series and parallel, and moment against rotation |
 //!
 //! # Units, axes, and signs
@@ -53,6 +53,7 @@ pub mod components;
 pub mod contact;
 pub mod group;
 pub mod model;
+pub mod net;
 pub mod panel;
 pub mod shares;
 pub mod shear;
@@ -65,7 +66,7 @@ pub mod yield_line;
 mod polygon;
 mod search;
 
-pub use model::{Action, Axes, Bolt, Motion, Plate, Point, Weld};
+pub use model::{Action, Axes, Bolt, Motion, Plate, Point, Slot, Weld};
 
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0010", message.into())

@@ -52,3 +52,29 @@ Lejos del extremo sale `P = 4πD/h`; en el mismo extremo, `(1 − ν)(3 + ν) π
 | Longitudes, área e inercia de las placas, y cada límite por JSON | A mano | 10⁻⁹ |
 
 Pruebas en `crates/engine-connections/tests/webs.rs` y `crates/engine-api/tests/connection_checks.rs`.
+
+## 3. Placas y cartelas
+
+**Sección neta.** El ancho neto es el menor de todas las líneas que cruzan la pieza por sus agujeros, con `s²/4g` de Cochrane en cada tramo inclinado. Se busca con programación dinámica, del borde hacia dentro. El retraso de cortante es `1 − x/l`, y en un tubo ranurado `x` sale del centro de media sección. Una sección se da en franjas horizontales y un agujero es una franja que resta: de ahí salen el área, la inercia, el módulo plástico y el área de cortante, que cuenta a cada altura hasta el espesor del alma.
+
+**Pandeo.** La carga elástica la dan la teoría o un coeficiente de la entrada; la resistencia, `member_strength` de `engine-design` con la curva y los factores de la entrada. Una placa con un borde sujeto usa `PlateField`; sin ninguno, vuelca como un perfil rectangular con `π/L √(E I G J)`. En la sección de Whitmore, la longitud libre va hasta los bordes que sujetan la placa: la del centro, o la media de tres (Thornton). Si un extremo no tiene borde delante, no entra en la media.
+
+**Ranuras.** El agujero es un rectángulo con dos medias circunferencias. La distancia libre va de su frente al borde o al agujero siguiente, en la dirección de la fuerza de cada tornillo.
+
+**Bloque con soldaduras.** El extremo interior de cada cordón hace de agujero sin tamaño.
+
+**Deslizamiento.** La tracción quita apriete: `V/(φ μ P n) + c T/P ≤ 1`.
+
+**Contacto.** Las compresiones pasan de una pieza a otra y las placas toman la parte que diga el dato. Es un reparto en equilibrio con la sección elástica.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Tres agujeros al tresbolillo; placa con tres agujeros; una T; un perfil | A mano | 10⁻¹² |
+| Placa cuadrada comprimida con cuatro bordes articulados | `k = 4` | 10⁻⁶ |
+| Placa cuadrada con un borde libre | `k = 1,43` | 2 % |
+| Longitudes libres de una cartela a 45° | A mano | 10⁻⁹ |
+| Ranura del tamaño de su agujero, en tres direcciones | El agujero redondo | 10⁻⁹ |
+| Bloque con ranuras y con dos cordones; deslizamiento; contacto | A mano | 10⁻¹² |
+| Cada límite por JSON | A mano | 10⁻⁹ |
+
+Pruebas en `crates/engine-connections/tests/net.rs` y `crates/engine-api/tests/connection_checks.rs`. `k = 4` y `k = 1,43` son conocimiento general.

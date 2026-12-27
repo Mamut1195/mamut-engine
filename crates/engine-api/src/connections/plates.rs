@@ -1,18 +1,22 @@
 //! Plates that bend, press, or tear: base plates, T-stubs, yield lines, and holes.
 use super::anchorage::{AnchorPrying, AnchorShear, Anchorage, Concrete, Friction, Lug};
+use super::forces::BucklingRule;
+use super::members::Axial;
 use super::{
     invalid, missing, named, places, Grid, Holes, Load, Object, Options, Piece, Pull, Shape,
 };
 use crate::concrete_sections::within;
 use crate::extensions::{nonempty, optional};
 use engine_connections::base_plate::{around, bending, Line};
-use engine_connections::block_shear::{block_shear, TearStress};
+use engine_connections::block_shear::{block_shear, block_shear_at, Opening, TearStress};
+use engine_connections::buckling::{free_lengths, Strut};
 use engine_connections::contact::{Anchor, Bearing, Contact};
 use engine_connections::tee::{ElasticTee, Tee as Flange};
-use engine_connections::whitmore::{whitmore, Whitmore as Section};
+use engine_connections::whitmore::{last_row, whitmore, Whitmore as Section};
 use engine_connections::yield_line::{self, plastic_moment, Mechanism, Node};
 use engine_connections::Action;
 use engine_core::EResult;
+use engine_design::steel::MemberStrength;
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -218,7 +222,11 @@ pub(crate) struct BlockShear {
     #[serde(deserialize_with = "nonempty")]
     pub id: String,
     plate: Object<Shape>,
+    #[serde(default)]
     holes: Vec<Object<Holes>>,
+    /// Inner ends of welds that pull the plate, m.
+    #[serde(default)]
+    weld_ends: Vec<[f64; 2]>,
     /// In which the bolts push, toward the loaded edge.
     direction: [f64; 2],
     tension: f64,
@@ -242,8 +250,63 @@ pub(crate) struct Whitmore {
     angle: f64,
     #[serde(default, deserialize_with = "optional")]
     stress: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    net: Option<Object<NetRow>>,
+    #[serde(default, deserialize_with = "optional")]
+    buckling: Option<Object<FreePlate>>,
     #[serde(default)]
-    pub actions: Vec<Object<Pull>>,
+    pub actions: Vec<Object<Axial>>,
+}
+
+/// Section through the last row of holes.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetRow {
+    hole: f64,
+    /// Pa.
+    stress: f64,
+}
+
+/// Plate in front of the section that buckles when it is pushed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FreePlate {
+    /// Edges that hold it.
+    #[serde(default)]
+    edges: Vec<Object<HeldEdge>>,
+    /// In place of `edges`, m.
+    #[serde(default, deserialize_with = "optional")]
+    length: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    lengths: Option<Lengths>,
+    /// Buckling length over the free one.
+    factor: f64,
+    modulus: f64,
+    stress: f64,
+    rule: Object<BucklingRule>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeldEdge {
+    ends: [[f64; 2]; 2],
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Lengths {
+    /// Of the middle and both ends of the section.
+    Mean,
+    Middle,
+}
+
+/// What a [`Whitmore`] section resists.
+pub(crate) struct WhitmoreStrength {
+    pub section: Section,
+    pub gross: Option<f64>,
+    pub net: Option<f64>,
+    /// With the free length, m.
+    pub buckling: Option<(f64, MemberStrength)>,
 }
 
 named!(BasePlate, Tee, HeldBolt, EndPlate, TubeFace, YieldLine, BlockShear, Whitmore);
@@ -563,6 +626,9 @@ piece!(YieldLine, |own| {
 
 impl BlockShear {
     pub fn weakest(&self) -> EResult<engine_connections::block_shear::BlockShear> {
+        if self.holes.is_empty() && self.weld_ends.is_empty() {
+            return Err(missing("give `holes`, `weld_ends`, or both."));
+        }
         let mut bolts = Vec::new();
         for (i, Object(set)) in self.holes.iter().enumerate() {
             bolts.extend(set.bolts().map_err(within(format!("holes {i}")))?);
@@ -573,7 +639,18 @@ impl BlockShear {
             shear_gross: self.shear_gross,
         };
         let plate = self.plate.0.plate()?;
-        block_shear(&plate, &bolts, self.direction, stress, &self.attached)
+        if self.weld_ends.is_empty() && self.holes.iter().all(|s| s.0.slot.is_none()) {
+            return block_shear(&plate, &bolts, self.direction, stress, &self.attached);
+        }
+        let mut openings = Vec::with_capacity(bolts.len() + self.weld_ends.len());
+        for Object(set) in &self.holes {
+            let slot = set.slot.as_ref().map(|Object(s)| s.slot());
+            for bolt in set.bolts()? {
+                openings.push(Opening::hole(&bolt, slot, self.direction)?);
+            }
+        }
+        openings.extend(self.weld_ends.iter().map(|at| Opening::weld_end(*at)));
+        block_shear_at(&plate, &openings, self.direction, stress, &self.attached)
     }
 }
 
@@ -583,21 +660,78 @@ piece!(BlockShear, |own| {
 });
 
 impl Whitmore {
-    /// The section, and what it resists if there is a stress.
-    pub fn section(&self) -> EResult<(Section, Option<f64>)> {
+    pub fn strength(&self) -> EResult<WhitmoreStrength> {
         let plate = self.plate.0.plate()?;
         let section = whitmore(&plate, &self.points, self.direction, self.angle)?;
-        let strength = self.stress.map(|s| section.strength(&plate, s));
-        Ok((section, strength.transpose()?))
+        let gross = self.stress.map(|s| section.strength(&plate, s));
+        let net = self.net.as_ref().map(|Object(net)| {
+            if !(net.hole > 0.0 && net.stress > 0.0) {
+                return Err(invalid(
+                    "the `hole` and `stress` of `net` must be strictly positive.",
+                ));
+            }
+            let holes = last_row(&self.points, self.direction, net.hole / 10.0)?;
+            let width = section.width - holes as f64 * net.hole;
+            if width <= 0.0 {
+                return Err(invalid("the holes of the last row leave no section."));
+            }
+            Ok(width * plate.thickness() * net.stress)
+        });
+        let buckling = self.buckling.as_ref().map(|Object(own)| {
+            let free = own.free_length(&section, self.direction)?;
+            let strip = Strut::strip([section.width, plate.thickness()], own.factor * free);
+            let found = strip.strength([own.modulus, own.stress], &own.rule.0.build())?;
+            Ok((free, found))
+        });
+        Ok(WhitmoreStrength {
+            gross: gross.transpose()?,
+            net: net.transpose()?,
+            buckling: buckling.transpose()?,
+            section,
+        })
+    }
+}
+
+impl FreePlate {
+    fn free_length(&self, section: &Section, direction: [f64; 2]) -> EResult<f64> {
+        match (self.length, self.edges.is_empty(), self.lengths) {
+            (Some(length), true, None) => Ok(length),
+            (None, false, Some(which)) => {
+                let edges: Vec<_> = self.edges.iter().map(|e| e.0.ends).collect();
+                let [a, middle, b] = free_lengths(section, direction, &edges)?;
+                let middle = middle.ok_or_else(|| {
+                    invalid("no edge of `buckling` is in front of the middle of the section; check the `direction` and the `edges`.")
+                })?;
+                Ok(match which {
+                    Lengths::Middle => middle,
+                    Lengths::Mean => {
+                        let found = [a, Some(middle), b];
+                        let count = found.iter().flatten().count() as f64;
+                        found.iter().flatten().sum::<f64>() / count
+                    }
+                })
+            }
+            _ => Err(invalid(
+                "`buckling` of a section needs its free `length`, or the `edges` that hold the plate and which `lengths` count, `mean` or `middle`.",
+            )),
+        }
     }
 }
 
 piece!(Whitmore, |own| {
-    own.section()?;
-    if own.stress.is_none() && !own.actions.is_empty() {
+    own.strength()?;
+    let compared = own.stress.is_some() || own.net.is_some() || own.buckling.is_some();
+    if !compared && !own.actions.is_empty() {
         return Err(missing(
             "`actions` need the `stress` that the plate resists.",
         ));
     }
-    check_pulls(&own.actions)
+    let pushed = own.actions.iter().find(|a| a.0.force < 0.0);
+    match pushed.filter(|_| own.buckling.is_none()) {
+        Some(Object(action)) => Err(invalid(format!(
+            "action {}: `force` can be negative, a push, only with `buckling`; without it, give the size of the pull.",
+            action.id
+        ))),
+        None => Ok(()),
+    }
 });

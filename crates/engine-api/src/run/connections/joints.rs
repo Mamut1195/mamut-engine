@@ -1,9 +1,10 @@
 //! Connections of members: they divide their forces and send them to the groups.
 use super::*;
-use crate::connections::{Joint, Panel};
+use crate::connections::{Gusset, Joint, Panel};
+use engine_connections::bracing::GussetForces;
 use engine_connections::shares::{combined, EndForces};
 use engine_connections::shear::{double_angle, plate_stress, Hinged};
-use engine_connections::splice::splice;
+use engine_connections::splice::{plates, splice};
 use engine_connections::Action;
 
 pub(super) fn execute(
@@ -66,11 +67,14 @@ fn gussets(options: &Options, groups: &mut Groups<'_>) -> Found {
             let place = |error| place(within(format!("action {}", action.id))(error));
             let found = plate
                 .uniform(action.force, own.angle, action.shift)
+                .and_then(|f| f.with_beam(action.beam_shear, action.beam_axial))
                 .map_err(place)?;
             let mut worst = Worst::default();
+            gusset_edges(&mut worst, own, &action.id, &found).map_err(place)?;
             for (group, load) in [
                 (&own.beam_group, &found.on_beam),
                 (&own.column_group, &found.on_column),
+                (&own.end_group, &found.beam_on_column),
             ] {
                 if let Some(id) = group {
                     let sent = groups.send(id, &own.id, &action.id, load);
@@ -90,6 +94,53 @@ fn gussets(options: &Options, groups: &mut Groups<'_>) -> Found {
     Ok(list)
 }
 
+/// Compares the edges of a gusset, and the webs behind them.
+fn gusset_edges(
+    worst: &mut Worst,
+    own: &Gusset,
+    action: &str,
+    found: &GussetForces,
+) -> Result<(), EngineError> {
+    let [beam, column] = [&found.on_beam, &found.on_column];
+    // Across each joint, along it, and about its center.
+    let across = [
+        [beam.force[1], beam.force[0], beam.moment[2]],
+        [column.force[0], column.force[1], column.moment[2]],
+    ];
+    let faces = [
+        ["beam_face", "beam_face_normal", "beam_face_shear"],
+        ["column_face", "column_face_normal", "column_face_shear"],
+    ];
+    for ((face, names), [axial, shear, moment]) in [&own.beam_face, &own.column_face]
+        .into_iter()
+        .zip(faces)
+        .zip(across)
+    {
+        if let Some(Object(face)) = face {
+            let (section, resisted) = face.section()?;
+            let forces = EndForces {
+                axial,
+                shear,
+                moment,
+            };
+            let place = (action, None);
+            members::stresses(worst, names, place, &section, &resisted, (&forces, 0.0))?;
+        }
+    }
+    for (i, (web, [force, _, moment])) in [&own.beam_web, &own.column_web]
+        .into_iter()
+        .zip(across)
+        .enumerate()
+    {
+        if let Some(Object(web)) = web {
+            let strengths = web.strengths()?;
+            let place = (action, Some(i));
+            forces::press(worst, (web, &strengths), place, [force, moment])?;
+        }
+    }
+    Ok(())
+}
+
 fn splices(options: &Options, groups: &mut Groups<'_>) -> Found {
     let mut list = Vec::new();
     for Object(own) in &options.splices {
@@ -99,8 +150,22 @@ fn splices(options: &Options, groups: &mut Groups<'_>) -> Found {
         for Object(action) in &own.actions {
             let place = |error| place(within(format!("action {}", action.id))(error));
             // The group has its own place, so the action stays at the joint.
-            let found = splice(&section, &action.forces(), own.rule(), 0.0).map_err(place)?;
+            let mut found = splice(&section, &action.forces(), own.rule(), 0.0).map_err(place)?;
             let mut worst = Worst::default();
+            if let Some(Object(contact)) = &own.contact {
+                let web = &found.web;
+                let bend = 6.0 * web.moment.abs() / (section.web * section.web_height);
+                let pressures = [
+                    -found.top / section.flanges[0],
+                    -found.bottom / section.flanges[1],
+                    bend - web.axial / section.web,
+                ];
+                for (i, pressure) in pressures.into_iter().enumerate() {
+                    let compared = (pressure.max(0.0), contact.stress, "Pa");
+                    worst.compare(&action.id, "contact", Some(i), compared);
+                }
+                found = found.in_contact(contact.share).map_err(place)?;
+            }
             if let Some([top, bottom]) = own.flange_strengths {
                 for (name, force, strength) in [
                     ("top_flange", found.top, top),
@@ -113,8 +178,16 @@ fn splices(options: &Options, groups: &mut Groups<'_>) -> Found {
                 let sent = groups.send(id, &own.id, &action.id, &found.web_group);
                 worst.merge(sent.map_err(place)?);
             }
-            let row = json!({"action": action.id, "top": found.top, "bottom": found.bottom,
+            let mut row = json!({"action": action.id, "top": found.top, "bottom": found.bottom,
                 "web": end(&found.web)});
+            for (key, force, areas) in [
+                ("top_plates", found.top, &own.top_plates),
+                ("bottom_plates", found.bottom, &own.bottom_plates),
+            ] {
+                if !areas.is_empty() {
+                    row[key] = json!(plates(force, areas).map_err(place)?);
+                }
+            }
             rows.add(row, worst);
         }
         let mut piece = json!({"id": own.id});
@@ -154,6 +227,9 @@ fn shear_plates(options: &Options, groups: &mut Groups<'_>) -> Found {
                     worst.part(own, "section_normal", at, (peak, normal, "Pa"));
                     worst.part(own, "section_shear", at, (stress.shear.abs(), shear, "Pa"));
                 }
+                let place_of = (action.id.as_str(), Some(i));
+                members::compare(&mut worst, &at.checked(), place_of, &inside, 0.0)
+                    .map_err(place)?;
             }
             let load = Action::in_plane(action.force, own.hinge);
             for id in &own.groups {

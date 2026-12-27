@@ -13,5 +13,5 @@ mod ultimate;
 
 pub use curve::{ByAngle, Exponential, Polyline, Response};
 pub use elastic::{Elastic, ElasticState, Stiffness};
-pub use strength::{weld_peak, weld_used, BoltStrength};
+pub use strength::{weld_peak, weld_used, BoltStrength, Slip};
 pub use ultimate::{Ultimate, UltimateState};

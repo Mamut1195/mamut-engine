@@ -43,6 +43,10 @@ pub struct Connections {
     pub web_forces: Vec<WebForce>,
     /// Flanges of columns that bolts pull; `strength` is a moment.
     pub column_flanges: Vec<YieldPlate>,
+    /// Sections of members and plates.
+    pub sections: Vec<MemberSection>,
+    /// Bars and plates in tension or compression.
+    pub ties: Vec<Tie>,
     /// The worst of all the pieces that give a strength.
     pub governing: Option<Limit>,
     /// Pieces with some action that nothing balances: `governing` does not count it.
@@ -549,6 +553,15 @@ pub struct WhitmoreSection {
     /// Force that it resists.
     #[serde(default)]
     pub strength: Option<f64>,
+    /// Without the holes of the last row, if the input asks for it.
+    #[serde(default)]
+    pub net_strength: Option<f64>,
+    /// Of the plate in front of it, up to its edges, if the input asks for its buckling.
+    #[serde(default)]
+    pub free_length: Option<f64>,
+    /// Under a push.
+    #[serde(default)]
+    pub buckling: Option<Buckled>,
     /// In the order given.
     pub actions: Vec<ActionUse>,
     /// The worst of them.
@@ -614,6 +627,12 @@ pub struct SpliceState {
     pub bottom: f64,
     /// In the web plates at the joint.
     pub web: SectionForces,
+    /// In each plate of the top flange, if the input divides them.
+    #[serde(default)]
+    pub top_plates: Vec<f64>,
+    /// In each one of the bottom flange.
+    #[serde(default)]
+    pub bottom_plates: Vec<f64>,
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
@@ -828,7 +847,98 @@ pub struct WebForceState {
     pub limits: Vec<LimitState>,
 }
 
+/// Part that can buckle.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Buckled {
+    /// Root of the yield load over the critical one.
+    pub slenderness: f64,
+    /// Reduction of the curve.
+    pub reduction: f64,
+    /// Force that it resists.
+    pub strength: f64,
+}
+
+/// Properties of a section.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct SectionSize {
+    /// Area.
+    pub area: f64,
+    /// Area that takes shear.
+    pub shear_area: f64,
+    /// Height of the centroid.
+    pub centroid: f64,
+    /// Inertia about it.
+    pub inertia: f64,
+    /// Plastic modulus.
+    pub plastic_modulus: f64,
+}
+
+/// Section of a member or a plate.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberSection {
+    /// ID.
+    pub id: String,
+    /// Whole.
+    pub gross: SectionSize,
+    /// Without its holes.
+    #[serde(default)]
+    pub net: Option<SectionSize>,
+    /// In the order given.
+    pub actions: Vec<MemberSectionState>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
+/// Forces at a [`MemberSection`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MemberSectionState {
+    /// ID of the action.
+    pub action: String,
+    /// Tension positive.
+    pub axial: f64,
+    /// Shear.
+    pub shear: f64,
+    /// With that of the shear; positive pulls the top.
+    pub moment: f64,
+    /// What governs.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
+}
+
+/// Bar or plate in tension or compression.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Tie {
+    /// ID.
+    pub id: String,
+    /// Whole area.
+    pub area: f64,
+    /// Area through the worst line of holes.
+    pub net_area: f64,
+    /// Part of the net area that works.
+    pub lag: f64,
+    /// Under a push, if the input asks for it.
+    #[serde(default)]
+    pub buckling: Option<Buckled>,
+    /// In the order given.
+    pub actions: Vec<ActionUse>,
+    /// The worst of them.
+    #[serde(default)]
+    pub governing: Option<Limit>,
+}
+
 impl Scale {
+    fn section_size(&self, size: &mut SectionSize) {
+        size.area = self.area.from_si(size.area);
+        size.shear_area = self.area.from_si(size.shear_area);
+        size.centroid = self.length.from_si(size.centroid);
+        size.inertia = self.area.from_si(self.area.from_si(size.inertia));
+        size.plastic_modulus = self.area.from_si(self.length.from_si(size.plastic_modulus));
+    }
+
     fn lengths<const M: usize>(&self, values: &mut [f64; M]) {
         *values = values.map(|v| self.length.from_si(v));
     }
@@ -946,7 +1056,7 @@ impl Scale {
         }
         each!(groups base_plates tees held_bolts end_plates tube_faces yield_lines block_shears);
         each!(whitmore_sections gussets splices shear_plates double_angles panels joints);
-        each!(web_forces column_flanges);
+        each!(web_forces column_flanges sections ties);
     }
 
     pub(super) fn connections(&self, found: &mut Connections) {
@@ -1022,6 +1132,12 @@ impl Scale {
             section.spread = self.length.from_si(section.spread);
             section.ends.iter_mut().for_each(|end| self.lengths(end));
             section.strength.iter_mut().for_each(force);
+            section.net_strength.iter_mut().for_each(force);
+            section.free_length = section.free_length.map(|v| self.length.from_si(v));
+            section
+                .buckling
+                .iter_mut()
+                .for_each(|b| force(&mut b.strength));
         }
         for gusset in &mut found.gussets {
             gusset.uniform_length = self.length.from_si(gusset.uniform_length);
@@ -1042,6 +1158,8 @@ impl Scale {
                 force(value);
             }
             moment(&mut s.web.moment);
+            s.top_plates.iter_mut().for_each(force);
+            s.bottom_plates.iter_mut().for_each(force);
         }
         let plates = found.shear_plates.iter_mut().flat_map(|p| &mut p.actions);
         for s in plates.flat_map(|s| &mut s.sections) {
@@ -1064,6 +1182,23 @@ impl Scale {
         }
         for joint in &mut found.joints {
             self.joint(joint);
+        }
+        for section in &mut found.sections {
+            let sizes = [Some(&mut section.gross), section.net.as_mut()];
+            sizes
+                .into_iter()
+                .flatten()
+                .for_each(|s| self.section_size(s));
+            for s in &mut section.actions {
+                force(&mut s.axial);
+                force(&mut s.shear);
+                moment(&mut s.moment);
+            }
+        }
+        for tie in &mut found.ties {
+            tie.area = self.area.from_si(tie.area);
+            tie.net_area = self.area.from_si(tie.net_area);
+            tie.buckling.iter_mut().for_each(|b| force(&mut b.strength));
         }
         for web in &mut found.web_forces {
             let own = [
