@@ -158,7 +158,7 @@ impl Options {
         for Object(own) in self.splices.iter().filter(|s| !s.0.sends.is_empty()) {
             for (row, Object(action)) in own.actions.iter().enumerate() {
                 let place = within(format!("splice {}: action {}", own.id, action.id));
-                let [_, forces] = own.forces(action).map_err(place)?;
+                let (_, forces) = own.forces(action).map_err(place)?;
                 for Object(send) in &own.sends {
                     let load = send.part.of(&forces);
                     write(
@@ -304,6 +304,12 @@ pub(crate) fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 
         "tube_faces" => (
             json!({"force": fz, "moments": [mx, my]}),
             [[no, no, yes], [yes, yes, no]],
+        ),
+        // The flanges take what goes out of the plane of the web, if the splice says so.
+        "splices" if piece["lateral"] == true => (
+            json!({"axial": fx, "shear": -fy, "moment": -mz, "lateral_shear": fz,
+                "lateral_moment": -my, "torsion": mx}),
+            [[yes; 3]; 2],
         ),
         // Tension of the member, shear down, and a moment that pulls the top.
         "splices" | "sections" => (

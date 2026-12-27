@@ -660,6 +660,9 @@ pub struct SpliceState {
     pub bottom: f64,
     /// In the web plates at the joint.
     pub web: SectionForces,
+    /// Forces of the top and of the bottom flange in their own planes, with `lateral`.
+    #[serde(default)]
+    pub flanges: Vec<SectionForces>,
     /// In each plate of the top flange, if the input divides them.
     #[serde(default)]
     pub top_plates: Vec<f64>,
@@ -1384,6 +1387,7 @@ impl Scale {
                 force(value);
             }
             moment(&mut s.web.moment);
+            s.flanges.iter_mut().for_each(|f| self.section_forces(f));
             s.top_plates.iter_mut().for_each(force);
             s.bottom_plates.iter_mut().for_each(force);
         }

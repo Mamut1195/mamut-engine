@@ -37,6 +37,18 @@ pub struct Flanged {
     pub web_center: Real,
 }
 
+/// Forces at the end of a member out of the plane of its web, at the centroid. With x along the
+/// member and y up the web, z goes as in a right-handed system.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AcrossWeb {
+    /// Shear along z, N.
+    pub shear: Real,
+    /// Moment about the web, N·m; positive pulls the edges of the flanges at −z.
+    pub moment: Real,
+    /// Moment about x, N·m, by the right-hand rule.
+    pub torsion: Real,
+}
+
 /// Rule that divides the moment and axial force.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sharing {
@@ -140,6 +152,40 @@ impl Flanged {
                 moment: end.moment * own / inertia,
             },
         })
+    }
+
+    /// Shear and moment in the plane of the top and of the bottom flange, from the forces out of
+    /// the plane of the web, given at the centroid.
+    ///
+    /// The web is thin and hinged by its bolts, so it takes none of them. Then the two shears
+    /// come from equilibrium alone: they add up to the shear, and their couple is the torsion.
+    /// Both flanges bend with the same curvature and share the moment by their `inertias` about
+    /// the web, m⁴.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
+    pub fn share_across(&self, inertias: [Real; 2], load: &AcrossWeb) -> EResult<[[Real; 2]; 2]> {
+        self.check()?;
+        finite(load.shear, "shear across the web (N)")?;
+        finite(load.moment, "moment about the web (N·m)")?;
+        finite(load.torsion, "torsion (N·m)")?;
+        for inertia in inertias {
+            positive(inertia, "inertia of a flange about the web (m⁴)")?;
+        }
+        let center = self.centroid();
+        let [top, bottom] = self.heights.map(|y| y - center);
+        let arm = top - bottom;
+        let moment = load.moment / (inertias[0] + inertias[1]);
+        Ok([
+            [
+                (load.torsion - load.shear * bottom) / arm,
+                moment * inertias[0],
+            ],
+            [
+                (load.shear * top - load.torsion) / arm,
+                moment * inertias[1],
+            ],
+        ])
     }
 
     fn check(&self) -> EResult<()> {

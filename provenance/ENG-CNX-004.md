@@ -29,3 +29,26 @@ En el lado donde la gravedad va contra el sismo, `V = 2M/(L − 2s) − w(L − 
 | Empalme de una estructura con un tirante y una placa con su grupo | La fila de cada pieza | 10⁻⁹ |
 
 Pruebas en `crates/engine-api/tests/connection_sends.rs`.
+
+## 2. Empalme con las seis fuerzas
+
+Con x a lo largo de la barra, y hacia arriba y z = x × y, el alma es delgada y sus tornillos la dejan girar fuera de su plano, así que no toma cortante lateral, momento alrededor del alma ni torsión. Quedan dos cortantes de ala y dos ecuaciones de equilibrio en el centro de gravedad, sin ninguna hipótesis más:
+
+```text
+V_s + V_i = V_z                 V_s = (T − V_z y_i)/(y_s − y_i)
+V_s y_s + V_i y_i = T           V_i = (V_z y_s − T)/(y_s − y_i)
+```
+
+Con alas iguales es la mitad del cortante en cada una y la torsión como un par. Repartir el cortante por inercias y pasar la torsión al centro de cortante da lo mismo. El momento alrededor del alma se reparte por `t b³/12`, porque las dos alas tienen la misma curvatura.
+
+Cada ala queda con axil, cortante y momento en su plano. Su `group` y su `section` son los que ya había, por `sends`: no hay un cálculo aparte. Si los extremos se tocan, la presión de cada ala cuenta su peor borde. `flange_strengths` es solo axil, así que con `lateral` pide que las dos alas se envíen a quien compruebe lo demás.
+
+La torsión de alabeo trae además un bimomento en la barra, que no está entre sus seis fuerzas; `lateral` no lo ve.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Seis fuerzas a la vez en un perfil de alas distintas, con pernos en alas y alma | Suma en el espacio de la fuerza y el momento de los 15 pernos | Menos de 10⁻⁴ N y N·m, con 200 kN y 70 kN·m |
+| Reparto del momento lateral, placa de ala y contacto | A mano | 10⁻⁹ |
+| Extremo de una barra de una estructura en el espacio | Equilibrio con sus fuerzas | Menos de 10⁻⁶ N y N·m |
+
+Pruebas en `crates/engine-api/tests/connection_sends.rs`.

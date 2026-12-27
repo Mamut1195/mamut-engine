@@ -3025,6 +3025,22 @@ class InputConnection_part_3(TypedDict):
     modulus: float  # Pa
     share: float
 
+class InputConnection_splice_loadRequired(TypedDict):
+    id: str
+
+class InputConnection_splice_load(InputConnection_splice_loadRequired, total=False):
+    """Forces of the member at the joint, about its centroid: tension positive, N, shear down, and a
+    moment that pulls the top flange positive, N·m. The last three go out of the plane of the web
+    and need lateral. With x away from the joint, y up, and z = x × y, lateral_shear goes along z,
+    lateral_moment pulls the edges of the flanges at −z, and torsion turns about x by the right-
+    hand rule."""
+    axial: float  # N
+    shear: float  # N
+    moment: float  # N·m
+    lateral_shear: float  # N
+    lateral_moment: float  # N·m
+    torsion: float  # N·m
+
 class InputConnection_gridRequired(TypedDict):
     count: list[int]
     spacing: list[float]  # m
@@ -3743,7 +3759,7 @@ class InputConnection_splice(InputConnection_spliceRequired, total=False):
     the bottom flange resist, N. web_group is the group of the web at one side; its origin is the
     joint at the center of the web, with x away from the joint and y up. top_plates and
     bottom_plates are the areas of plates side by side, m², that divide the force of each flange."""
-    actions: list[InputConnection_member_end]
+    actions: list[InputConnection_splice_load]
     flange_strengths: list[float]  # N
     web_group: str
     top_plates: list[float]  # m²
@@ -3753,6 +3769,11 @@ class InputConnection_splice(InputConnection_spliceRequired, total=False):
     # compression, and all the rest as without contact.
     contact: InputConnection_splice_contact
     sends: list[InputConnection_splice_sends]
+    # Whether the flanges also take the forces out of the plane of the web. Their shears balance the
+    # shear and the torsion, and they share the moment by their inertias; the web takes none. Send
+    # top and bottom to a group and a section, seen from above: x away from the joint and y along
+    # −z.
+    lateral: bool
 
 class InputConnection_plate_sectionRequired(TypedDict):
     at: list[float]  # m
@@ -10219,7 +10240,8 @@ class ResultConnection_splice_stateRequired(TypedDict):
 class ResultConnection_splice_state(ResultConnection_splice_stateRequired, total=False):
     """Forces in the plates of both flanges, N, tension positive, and in those of the web at the
     joint. top_plates and bottom_plates are those of each plate. piece and part say which piece
-    sent the action and which of its forces it is, and left_out what this one does not take of it."""
+    sent the action and which of its forces it is, and left_out what this one does not take of it.
+    flanges are the forces of the top and of the bottom flange in their own planes, with lateral."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
     top_plates: list[float]
@@ -10227,6 +10249,7 @@ class ResultConnection_splice_state(ResultConnection_splice_stateRequired, total
     piece: str
     part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
     left_out: ResultConnection_section_forces
+    flanges: list[ResultConnection_section_forces]
 
 class ResultConnection_spliceRequired(TypedDict):
     id: str

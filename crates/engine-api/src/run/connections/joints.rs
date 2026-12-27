@@ -149,14 +149,21 @@ fn splices(options: &Options, groups: &mut Groups<'_>) -> Found {
         let mut rows = Rows::new(options.all_limits);
         for Object(action) in &own.actions {
             let place = |error| place(within(format!("action {}", action.id))(error));
-            let [whole, found] = own.forces(action).map_err(place)?;
+            let (whole, spliced) = own.forces(action).map_err(place)?;
+            let found = &spliced.plates;
             let mut worst = Worst::default();
             if let Some(Object(contact)) = &own.contact {
                 let web = &whole.web;
                 let bend = 6.0 * web.moment.abs() / (section.web * section.web_height);
+                // At the worst edge of each flange, which its own moment also presses.
+                let inertias = own.inertias();
+                let edge = |i: usize| {
+                    let [_, moment] = spliced.across[i];
+                    moment.abs() * own.half_width(i) / inertias[i]
+                };
                 let pressures = [
-                    -whole.top / section.flanges[0],
-                    -whole.bottom / section.flanges[1],
+                    edge(0) - whole.top / section.flanges[0],
+                    edge(1) - whole.bottom / section.flanges[1],
                     bend - web.axial / section.web,
                 ];
                 for (i, pressure) in pressures.into_iter().enumerate() {
@@ -178,6 +185,9 @@ fn splices(options: &Options, groups: &mut Groups<'_>) -> Found {
             }
             let mut row = json!({"action": action.id, "top": found.top, "bottom": found.bottom,
                 "web": end(&found.web)});
+            if own.lateral {
+                row["flanges"] = json!([end(&spliced.flange(0)), end(&spliced.flange(1))]);
+            }
             for (key, force, areas) in [
                 ("top_plates", found.top, &own.top_plates),
                 ("bottom_plates", found.bottom, &own.bottom_plates),

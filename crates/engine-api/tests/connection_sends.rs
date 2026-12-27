@@ -395,3 +395,151 @@ fn a_splice_of_a_structure_brings_who_takes_its_forces() {
         outcome.document
     );
 }
+
+/// A member in I under all six forces, with bolts in both flanges and in the web: the forces of
+/// every bolt balance those of the member.
+#[test]
+fn a_splice_balances_the_six_forces_of_a_member() {
+    let flange = |id: &str| {
+        json!({"id": id, "method": "elastic", "bolts": [{"diameter": 0.02,
+            "grid": {"count": [3, 2], "spacing": [0.07, 0.11], "center": [0.12, 0]},
+            "strength": {"shear": 150e3}}]})
+    };
+    // Flanges that differ, so that nothing cancels: x along the member, y up, z to the right.
+    let (depth, tops, lows) = (0.42, [0.22, 0.018], [0.16, 0.012]);
+    let own = json!({"id": "splice", "sharing": "elastic", "lateral": true, "web_group": "web",
+        "section": {"depth": depth, "widths": [tops[0], lows[0]], "flanges": [tops[1], lows[1]],
+            "web": 0.01},
+        "sends": [{"part": "top", "to": ["top"]}, {"part": "bottom", "to": ["bottom"]}],
+        "actions": [{"id": "all", "axial": 200e3, "shear": 90e3, "moment": 70e3,
+            "lateral_shear": 25e3, "lateral_moment": 6e3, "torsion": 3e3}]});
+    let found = solved(
+        json!({"groups": [flange("top"), flange("bottom"), bolts("web")],
+        "splices": [own]}),
+    );
+    let row = &found["splices"][0]["actions"][0];
+    let areas = [tops[0] * tops[1], lows[0] * lows[1]];
+    let heights = [(depth - tops[1]) / 2.0, (lows[1] - depth) / 2.0];
+    let clear = depth - tops[1] - lows[1];
+    let middle = (lows[1] - tops[1]) / 2.0;
+    let center = (areas[0] * heights[0] + areas[1] * heights[1] + 0.01 * clear * middle)
+        / (areas[0] + areas[1] + 0.01 * clear);
+    // Place and force of each bolt in space, with the plane of each group seen from above or from
+    // the right side: the y of a flange goes along −z.
+    let mut force = [0.0; 3];
+    let mut moment = [0.0; 3];
+    for (i, id) in ["top", "bottom", "web"].into_iter().enumerate() {
+        let groups = found["groups"].as_array().unwrap();
+        let group = groups.iter().find(|g| g["id"] == id).unwrap();
+        let forces = group["actions"][0]["bolts"].as_array().unwrap();
+        for (k, bolt) in forces.iter().enumerate() {
+            let [u, v] = [number(&bolt[0]), number(&bolt[1])];
+            let (at, f) = if i < 2 {
+                let (column, line) = (k % 3, k / 3);
+                let across = 0.11 * (line as f64 - 0.5);
+                let x = 0.12 + 0.07 * (column as f64 - 1.0);
+                ([x, heights[i] - center, -across], [u, 0.0, -v])
+            } else {
+                (
+                    [0.05, middle - center + 0.1 * (1.0 - k as f64), 0.0],
+                    [u, v, 0.0],
+                )
+            };
+            for a in 0..3 {
+                let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+                force[a] += f[a];
+                moment[a] += at[b] * f[c] - at[c] * f[b];
+            }
+        }
+    }
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+    close(force[0], 200e3);
+    close(force[1], -90e3);
+    close(force[2], 25e3);
+    close(moment[0], 3e3);
+    // A moment that pulls −z turns against y, and one that pulls the top, against z.
+    close(moment[1], -6e3);
+    close(moment[2], -70e3);
+    // The flanges share the moment about the web by their inertias, t b³/12.
+    let inertia = |[b, t]: [f64; 2]| t * b * b * b;
+    let share = inertia(tops) / (inertia(tops) + inertia(lows));
+    near(number(&row["flanges"][0]["moment"]), 6e3 * share);
+    near(number(&row["flanges"][0]["axial"]), number(&row["top"]));
+}
+
+/// An I of equal flanges: half of the shear each, and the torsion as a couple. The plates of a
+/// flange are a section with the three forces, and the ends that touch press at one edge.
+#[test]
+fn a_flange_plate_and_the_contact_see_the_weak_axis() {
+    let lists = |more: Value| {
+        let mut own = flanges(json!([{"part": "top", "to": ["plate"]}]));
+        own["sharing"] = json!("elastic");
+        own["lateral"] = json!(true);
+        own["actions"] = json!([{"id": "push", "axial": -500e3, "lateral_shear": 40e3,
+            "lateral_moment": -12e3, "torsion": 4.8e3}]);
+        for (key, value) in more.as_object().unwrap() {
+            own[key] = value.clone();
+        }
+        json!({"splices": [own], "sections": [{"id": "plate", "slabs": [[-0.1, 0.1, 0.025]],
+            "web": 0.025, "gross": {"normal_stress": 300e6, "shear_stress": 180e6}}]})
+    };
+    let contact = json!({"contact": {"stress": 400e6, "share": 0.4}});
+    let found = solved(lists(contact));
+    let area = 2.0 * 0.004 + 0.46 * 0.01;
+    let top = -500e3 * 0.004 / area;
+    let row = &found["sections"][0]["actions"][0];
+    near(number(&row["axial"]), 0.4 * top);
+    near(number(&row["shear"]), 20e3 + 4.8e3 / 0.48);
+    near(number(&row["moment"]), -6e3);
+    let limits = found["splices"][0]["actions"][0]["limits"]
+        .as_array()
+        .unwrap();
+    let edge = 6.0 * 6e3 / (0.02 * 0.2 * 0.2);
+    near(number(&limits[0]["demand"]), 500e3 / area + edge);
+    let normal = 0.4 * -top / (0.2 * 0.025) + 6.0 * 6e3 / (0.025 * 0.04);
+    near(number(&row["limits"][1]["demand"]), normal);
+    let text = refused(lists(json!({"lateral": false})));
+    assert!(text.contains("need `lateral`"), "{text}");
+    let text = refused(lists(json!({"flange_strengths": [1e6, 1e6]})));
+    assert!(text.contains("also send `top` and `bottom`"), "{text}");
+}
+
+/// The end of a member of a structure in space gives all six forces to a splice that asks.
+#[test]
+fn a_splice_of_a_structure_takes_the_weak_axis_when_it_asks() {
+    let text = include_str!("../fixtures/input/valid/connection-design.json");
+    let mut input: Value = serde_json::from_str(text).unwrap();
+    let mut own = flanges(json!([{"part": "top", "to": ["plate"]},
+        {"part": "bottom", "to": ["plate"]}]));
+    let names = ["1.4D", "1.2D+1.6W", "0.9D-1.6W"];
+    let solve = |input: &Value| -> Value {
+        let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
+        let fine = matches!(outcome.status, Status::Ok | Status::Warning);
+        assert!(fine, "{}", outcome.document);
+        serde_json::from_str(&outcome.document).unwrap()
+    };
+    input["connection_design"]["checks"] = json!([{"id": "own", "piece": "flanges", "node": 2,
+        "member": 3, "strength": names}]);
+    let more = json!([{"id": "plate", "slabs": [[-0.1, 0.1, 0.025]], "web": 0.025,
+        "gross": {"normal_stress": 300e6, "shear_stress": 180e6}}]);
+    input["connection_design"]["pieces"]["sections"] = more;
+    input["connection_design"]["pieces"]["splices"] = json!([own]);
+    let left = solve(&input)["connection_design"][0]["left_out"].take();
+    let largest = ["force", "moment"].map(|k| [0, 1, 2].map(|i| number(&left[k][i])));
+    assert!(largest[0][2] > 0.0 && largest[1][1] > 0.0, "{left}");
+    own["lateral"] = json!(true);
+    input["connection_design"]["pieces"]["splices"] = json!([own]);
+    let document = solve(&input);
+    let check = &document["connection_design"][0];
+    assert!(check.get("left_out").is_none(), "{check}");
+    let state = &check["governing"];
+    let of = |key: &str, i: usize| number(&state[key][i]);
+    let row = &document["connections"]["splices"][0]["actions"][0];
+    let sum = |key: &str| [0, 1].map(|i| number(&row["flanges"][i][key]));
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} is not {b}");
+    let shears = sum("shear");
+    close(shears[0] + shears[1], of("force", 2));
+    close(0.24 * (shears[0] - shears[1]), of("moment", 0));
+    let moments = sum("moment");
+    close(moments[0] + moments[1], -of("moment", 1));
+}

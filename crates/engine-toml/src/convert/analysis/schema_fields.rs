@@ -1743,11 +1743,14 @@ const CONNECTION_SPLICE_SECTION: &[Field] = &[
     need("web", Number),
 ];
 
-const CONNECTION_MEMBER_END: &[Field] = &[
+const CONNECTION_SPLICE_LOAD: &[Field] = &[
     need("id", Text),
     may("axial", Number),
     may("shear", Number),
     may("moment", Number),
+    may("lateral_shear", Number),
+    may("lateral_moment", Number),
+    may("torsion", Number),
 ];
 
 const CONNECTION_SPLICE_CONTACT: &[Field] = &[
@@ -1765,13 +1768,14 @@ const CONNECTION_SPLICE: &[Field] = &[
     need("id", Text),
     need("section", Table(CONNECTION_SPLICE_SECTION)),
     need("sharing", Text),
-    may("actions", Tables(CONNECTION_MEMBER_END)),
+    may("actions", Tables(CONNECTION_SPLICE_LOAD)),
     may("flange_strengths", Numbers),
     may("web_group", Text),
     may("top_plates", Numbers),
     may("bottom_plates", Numbers),
     may("contact", Table(CONNECTION_SPLICE_CONTACT)),
     may("sends", Tables(CONNECTION_SPLICE_SENDS)),
+    may("lateral", Flag),
 ];
 
 const CONNECTION_NET_SECTION: &[Field] = &[
@@ -1942,6 +1946,13 @@ const CONNECTION_COLUMN_FLANGE: &[Field] = &[
     may("actions", Tables(CONNECTION_TURN)),
     may("stiffener", Numbers),
     may("end", Number),
+];
+
+const CONNECTION_MEMBER_END: &[Field] = &[
+    need("id", Text),
+    may("axial", Number),
+    may("shear", Number),
+    may("moment", Number),
 ];
 
 const CONNECTION_MEMBER_SECTION_GROSS: &[Field] = &[

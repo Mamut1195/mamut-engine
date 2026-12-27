@@ -1748,6 +1748,34 @@ splice with `sharing = "flanges"` turns the moment of a hinge into the forces of
 multiplies the force, as 0.5 for one plate of two, and −1 turns it round for a piece that only takes
 pulls. A panel zone needs both beams at once: name their hinges in `beams`, as in `column_beams`.
 
+**A splice with all six forces.** With `lateral = true`, the flanges of a splice also take
+`lateral_shear`, `lateral_moment`, and `torsion`. The web takes none of them: it is thin, and its bolts let
+it turn. Each flange then has an axial force, a shear, and a moment in its own plane, in `flanges`, and
+`sends` gives them to its bolts and to its plates:
+
+```toml
+[[analysis.splices]]
+id = "splice"
+section = { depth = 0.45, widths = [0.19, 0.19], flanges = [0.0146, 0.0146], web = 0.0094 }
+sharing = "elastic"
+lateral = true
+web_group = "web bolts"
+sends = [
+  { part = "top", to = ["top bolts", "top plate"] },
+  { part = "bottom", to = ["bottom bolts", "bottom plate"] },
+]
+[[analysis.splices.actions]]
+id = "wind"
+moment = 160e3
+lateral_shear = 12e3
+lateral_moment = 4e3
+torsion = 900
+```
+
+The group of a flange goes in its plane seen from above, with its bolts at their distance from the joint,
+so the shear also turns them. Its plates go in `sections`, with their width as height. Without `lateral`,
+these three forces are an error, and `connection_design` leaves them in `left_out`.
+
 **What governs.** `governing` has the action, the `limit`, the `index` of the bolt, weld, or side, and
 the `utilization`: the part of the strength in use when the whole action grows, up to 1. Each piece has
 its own, and `connections.governing` is the worst of all. Without a strength there are forces and no
@@ -1843,6 +1871,9 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 - `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`.
 - Yield lines give the least load of their patterns, and another pattern can be weaker. In `tube_faces`
   the parts of the force and of both moments add up; `punching`, `branch`, and `side_walls` go apart.
+- With `lateral`, a splice passes the torsion as two opposite shears of its flanges. That is what
+  equilibrium leaves when the web takes none; the bending of the flanges that comes with it in the member,
+  warping, is not among its six forces.
 - `buckling` compares one plate or strip with its free length; it does not see that of a whole connection,
   nor a gusset that sways.
 - `tube_joints` takes two branches with a gap on one face. It does not cover branches that overlap, round
@@ -1940,6 +1971,8 @@ detail of those states is in `results.connections`.
 - With `timeHistory`, name `peak1`, `peak2`…. With second order, the forces are those of the bent
   structure.
 - A gusset or a plate takes only the force along its member.
+- A splice takes the bending about its weak axis, the shear across the web, and the torsion only with
+  `lateral`.
 - With `sends` in a splice, the check also covers the pieces that take its forces: `piece` says which one
   governs.
 - A base plate takes the shear with `friction`, `lugs`, or the `shear` of its anchors, and the torsion only

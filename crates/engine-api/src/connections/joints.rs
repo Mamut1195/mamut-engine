@@ -10,7 +10,7 @@ use engine_connections::bracing;
 use engine_connections::components::{self, bar_stiffness, Law, Row, RowGroup, Side};
 use engine_connections::net::{flanged, Slab};
 use engine_connections::panel::{self, Corner};
-use engine_connections::shares::{combined, EndForces, Flanged, Sharing};
+use engine_connections::shares::{combined, AcrossWeb, EndForces, Flanged, Sharing};
 use engine_connections::splice;
 use engine_connections::tee::{ElasticTee, Tee};
 use engine_connections::yield_line::plastic_moment;
@@ -117,6 +117,9 @@ pub(crate) struct Splice {
     pub id: String,
     section: Object<Profile>,
     sharing: ShareRule,
+    /// Whether the flanges also take the forces out of the plane of the web.
+    #[serde(default)]
+    pub lateral: bool,
     /// Of the plates of the top and the bottom flange, N.
     #[serde(default, deserialize_with = "optional")]
     pub flange_strengths: Option<[f64; 2]>,
@@ -135,11 +138,51 @@ pub(crate) struct Splice {
     #[serde(default)]
     pub sends: Vec<Object<Send<SplicePart>>>,
     #[serde(default)]
-    pub actions: Vec<Object<MemberEnd>>,
+    pub actions: Vec<Object<SpliceLoad>>,
+}
+
+/// Forces of the member at the joint; the last three, out of the plane of the web.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SpliceLoad {
+    #[serde(deserialize_with = "nonempty")]
+    pub id: String,
+    #[serde(default)]
+    axial: f64,
+    #[serde(default)]
+    shear: f64,
+    #[serde(default)]
+    moment: f64,
+    #[serde(default)]
+    lateral_shear: f64,
+    #[serde(default)]
+    lateral_moment: f64,
+    #[serde(default)]
+    torsion: f64,
+}
+
+/// What the plates of a splice take.
+pub(crate) struct Spliced {
+    /// In the plane of the web.
+    pub plates: splice::Splice,
+    /// Shear and moment in the plane of the top and of the bottom flange.
+    pub across: [[f64; 2]; 2],
+}
+
+impl Spliced {
+    /// Forces of a flange in its own plane, about its center.
+    pub fn flange(&self, side: usize) -> EndForces {
+        let [shear, moment] = self.across[side];
+        EndForces {
+            axial: [self.plates.top, self.plates.bottom][side],
+            shear,
+            moment,
+        }
+    }
 }
 
 /// Plates of a splice.
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SplicePart {
     Top,
@@ -149,16 +192,11 @@ pub(crate) enum SplicePart {
 
 impl SplicePart {
     /// What crosses the joint by these plates.
-    pub fn of(self, found: &splice::Splice) -> EndForces {
-        let flange = |axial| EndForces {
-            axial,
-            shear: 0.0,
-            moment: 0.0,
-        };
+    pub fn of(self, found: &Spliced) -> EndForces {
         match self {
-            Self::Top => flange(found.top),
-            Self::Bottom => flange(found.bottom),
-            Self::Web => found.web,
+            Self::Top => found.flange(0),
+            Self::Bottom => found.flange(1),
+            Self::Web => found.plates.web,
         }
     }
 }
@@ -648,20 +686,47 @@ impl Splice {
         let Object(p) = &self.section;
         Flanged::plates(p.depth, p.widths, p.flanges, p.web)
     }
-    /// Forces of an action that cross the joint, and those of the plates, which are less if the
-    /// ends touch.
-    pub fn forces(&self, action: &MemberEnd) -> EResult<[splice::Splice; 2]> {
+    /// Inertia of each flange about the web, m⁴.
+    pub fn inertias(&self) -> [f64; 2] {
+        let Object(p) = &self.section;
+        [0, 1].map(|i| p.flanges[i] * p.widths[i] * p.widths[i] * p.widths[i] / 12.0)
+    }
+
+    pub fn half_width(&self, flange: usize) -> f64 {
+        self.section.0.widths[flange] / 2.0
+    }
+
+    /// Forces of an action that cross the joint in the plane of the web, and those of the
+    /// plates, which are less if the ends touch.
+    pub fn forces(&self, action: &SpliceLoad) -> EResult<(splice::Splice, Spliced)> {
+        let load = AcrossWeb {
+            shear: action.lateral_shear,
+            moment: action.lateral_moment,
+            torsion: action.torsion,
+        };
+        if load != AcrossWeb::default() && !self.lateral {
+            return Err(missing(
+                "`lateral_shear`, `lateral_moment`, and `torsion` need `lateral`: true, so that the flanges take them.",
+            ));
+        }
+        let section = self.section()?;
+        let across = section.share_across(self.inertias(), &load)?;
+        let end = EndForces {
+            axial: action.axial,
+            shear: action.shear,
+            moment: action.moment,
+        };
         let rule = match self.sharing {
             ShareRule::Elastic => Sharing::Elastic,
             ShareRule::Flanges => Sharing::Flanges,
         };
         // The group has its own place, so the action stays at the joint.
-        let whole = splice::splice(&self.section()?, &action.forces(), rule, 0.0)?;
+        let whole = splice::splice(&section, &end, rule, 0.0)?;
         let plates = match &self.contact {
             Some(Object(contact)) => whole.in_contact(contact.share)?,
             None => whole,
         };
-        Ok([whole, plates])
+        Ok((whole, Spliced { plates, across }))
     }
 }
 
@@ -685,6 +750,17 @@ piece!(Splice, |_| 8, |own, options| {
     }
     for Object(send) in &own.sends {
         send.check(options, false)?;
+    }
+    for Object(action) in &own.actions {
+        own.forces(action)
+            .map_err(within(format!("action {}", action.id)))?;
+    }
+    let sent = |part| own.sends.iter().any(|s| s.0.part == part);
+    let both = sent(SplicePart::Top) && sent(SplicePart::Bottom);
+    if own.lateral && own.flange_strengths.is_some() && !both {
+        return Err(missing(
+            "`flange_strengths` only has the axial force of the flanges: with `lateral`, also send `top` and `bottom` to a section or a group, or leave it out.",
+        ));
     }
     if own
         .top_plates

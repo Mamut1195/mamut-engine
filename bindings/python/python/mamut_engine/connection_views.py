@@ -637,7 +637,8 @@ class Gusset(_Piece[ResultConnection_gusset]):
 @dataclass(frozen=True)
 class SpliceState:
     """Fuerzas en las placas de cada ala, tracción positiva, y axil, cortante y momento en las del
-    alma. top_plates y bottom_plates: en cada placa de un ala, si la entrada las reparte."""
+    alma. top_plates y bottom_plates: en cada placa de un ala, si la entrada las reparte. flanges,
+    con lateral: axil, cortante y momento de cada ala en su plano."""
 
     action: str
     top: float
@@ -646,6 +647,7 @@ class SpliceState:
     governing: ConnectionLimit | None
     top_plates: tuple[float, ...] = ()
     bottom_plates: tuple[float, ...] = ()
+    flanges: tuple[Vector, ...] = ()
 
 
 class Splice(_Piece[ResultConnection_splice]):
@@ -662,7 +664,8 @@ class Splice(_Piece[ResultConnection_splice]):
                              self._value(a["web"]["moment"], "moment")),
                             _limit(a.get("governing")),
                             tuple(self._value(f, "force") for f in a.get("top_plates", [])),
-                            tuple(self._value(f, "force") for f in a.get("bottom_plates", [])))
+                            tuple(self._value(f, "force") for f in a.get("bottom_plates", [])),
+                            tuple(self._section(f) for f in a.get("flanges", [])))
                 for a in self.data["actions"]]
 
 
