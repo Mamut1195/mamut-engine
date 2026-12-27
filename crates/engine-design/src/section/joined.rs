@@ -66,6 +66,11 @@ impl Joined {
         }
     }
 
+    /// Strain that it has at a point when the section has none.
+    pub fn own_strain(&self, point: [Real; 2]) -> Real {
+        strain(self.initial, point)
+    }
+
     pub fn shape(&self) -> &Shape {
         &self.alone.zones[0].0
     }

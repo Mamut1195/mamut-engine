@@ -75,6 +75,52 @@ fn each_zone_and_bar_takes_its_own_material() {
     );
 }
 
+/// Two layers and an axial force; the ratio of the concrete alone is that of the formula.
+#[test]
+fn balanced_state_and_its_ratio() {
+    let section = |balanced: Value| {
+        let mut input = input();
+        input["analyses"][0]["options"] = json!({
+            "concretes": [{"id": "c",
+                "curve": {"kind": "block", "stress": 23.8e6, "depth_ratio": 0.85}}],
+            "steels": [{"id": "s",
+                "curve": {"kind": "elastic_plastic", "modulus": 200e9, "yield_stress": 420e6}}],
+            "sections": [{"id": "beam", "concrete": "c",
+                "shape": {"kind": "rectangle", "width": 0.3, "height": 0.6},
+                "bars": [{"steel": "s", "area": 5e-4, "layout": {"kind": "points",
+                    "points": [[0.24, 0.0], [-0.24, 0.1], [-0.24, -0.1]]}}],
+                "strength": {"crushing": 0.003, "balanced": balanced}}]});
+        input
+    };
+    let d = results(&section(
+        json!([{"angle": 0.0}, {"angle": 0.0, "axial": -2e5},
+        {"angle": 0.0, "axial": -5e6}]),
+    ));
+    let states = &d["concrete_sections"][0]["strength"]["balanced"];
+    let formula = 0.85 * 23.8 / 420.0 * 0.003 / 0.0051;
+    close(&states[0]["neutral_axis"], 0.54 * 0.003 / 0.0051, 1e-12);
+    let steel = &states[0]["steel"];
+    close(&steel["ratio"], 10e-4 / (0.3 * 0.54), 1e-12);
+    close(&steel["concrete_ratio"], formula, 1e-10);
+    // The bar in compression yields, and takes the place of concrete.
+    let pressed = 5e-4 * (420e6 - 23.8e6);
+    for (state, axial) in [(&states[0], 0.0), (&states[1], -2e5)] {
+        let needed = formula + (pressed + axial) / 420e6 / (0.3 * 0.54);
+        close(&state["steel"]["balanced_ratio"], needed, 1e-10);
+    }
+    assert!(states[2]["steel"]["balanced_ratio"].is_null());
+    // Without asking, nothing new.
+    let quiet = results(&section(json!([])));
+    assert!(quiet["concrete_sections"][0]["strength"]
+        .get("balanced")
+        .is_none());
+    let wrong = section(json!([{"angle": 0.0}, {"angle": 0.0, "yield_strain": -1.0}]));
+    let outcome = run(&wrong.to_string(), &CancelToken::new(), |_| {});
+    assert_ne!(outcome.status, Status::Ok);
+    let named = outcome.document.contains("Section beam, balanced 1");
+    assert!(named, "{}", outcome.document);
+}
+
 /// Cracked beam with bars in both faces, from its quadratic for the neutral axis.
 #[test]
 fn service_uses_the_moduli_and_gives_the_crack_width() {

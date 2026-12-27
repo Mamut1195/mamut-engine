@@ -72,6 +72,50 @@ class StrengthPoint:
 
 
 @dataclass(frozen=True)
+class BalancedSteel:
+    """Barras adheridas y traccionadas de un estado equilibrado.
+
+    area: la que tienen. depth: del hormigón más comprimido a su centroide. effective_area: la
+    del hormigón hasta ahí; b·d en un rectángulo. balanced_area: la que, en los mismos sitios,
+    equilibra el hormigón, las demás barras y el axil; con más, el hormigón se agota antes de
+    que fluya la más lejana. None si la compresión es tan grande que no la equilibra ninguna.
+    concrete_area: la que equilibra solo el hormigón, como con barras solo en tracción."""
+
+    area: float
+    depth: float
+    effective_area: float
+    balanced_area: float | None
+    concrete_area: float
+
+    @property
+    def ratio(self) -> float:
+        """Cuantía que tiene la sección."""
+        return self.area / self.effective_area
+
+    @property
+    def balanced_ratio(self) -> float | None:
+        """Cuantía equilibrada, con el axil y las demás barras."""
+        return None if self.balanced_area is None else self.balanced_area / self.effective_area
+
+    @property
+    def concrete_ratio(self) -> float:
+        """Cuantía equilibrada de la sección con barras solo en tracción y sin axil."""
+        return self.concrete_area / self.effective_area
+
+
+@dataclass(frozen=True)
+class Balanced:
+    """El hormigón se agota cuando fluye el acero más lejano.
+
+    point: punto de la resistencia con las barras que hay. neutral_axis: profundidad de la fibra
+    neutra desde el hormigón más comprimido. steel: None con perfiles."""
+
+    point: StrengthPoint
+    neutral_axis: float
+    steel: BalancedSteel | None
+
+
+@dataclass(frozen=True)
 class Concrete:
     """Curva del hormigón comprimido; se crea con las funciones concrete_."""
 
@@ -454,6 +498,16 @@ class SectionStrength:
 
         0 comprime la cara +y y da Mz positivo; π/2 comprime la cara +z y da My negativo."""
         return [StrengthPoint(*p) for p in _call(self._native.curve, angle, points)]
+
+    def balanced(self, angle: float, axial: float = 0.0,
+                 yield_strain: float | None = None) -> Balanced:
+        """Estado equilibrado con la cara comprimida en angle, como en curve.
+
+        axial: axil que hay que equilibrar, ya reducido, con tracción positiva. yield_strain:
+        deformación de fluencia del acero más lejano; sin ella, donde su curva deja la recta."""
+        point, axis, steel = _call(self._native.balanced, angle, axial, yield_strain)
+        return Balanced(StrengthPoint(*point), axis,
+                        None if steel is None else BalancedSteel(*steel))
 
 
 def _curve(concrete: Concrete) -> tuple[str, list[tuple[float, float]]]:

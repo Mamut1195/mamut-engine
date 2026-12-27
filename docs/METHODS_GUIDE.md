@@ -1065,6 +1065,34 @@ bending toward it, the run ends with `ENG-E-0007` and names the section and the 
 derivation, accuracy, and limits are in [ENG-SEC-004](../provenance/ENG-SEC-004.md).
 [Full example](../crates/engine-api/fixtures/input/valid/concrete-sections.json).
 
+**Balanced state.** `balanced` gives the state where the concrete reaches `crushing` and the farthest
+steel yields at once, for any shape and curves:
+
+```toml
+[[analysis.sections.strength.balanced]]
+  angle = 0.0        # compressed face, as in `diagrams`
+  axial = -200e3     # to balance, with the reductions of the strength; 0 without it
+```
+
+- `strength.balanced[]` has the `neutral_axis`, from the most compressed concrete, and the `point` of the
+  strength there, with the bars of the section.
+- `steel` counts the bars with bond that are in tension in that state, in all their layers, as one group.
+  `ratio` is their area over that of the concrete from its most compressed point to their centroid: over
+  `b·d` in a rectangle.
+- `balanced_ratio` is the one that balances the concrete, the bars in compression, and `axial`. If `ratio`
+  is above it, the concrete crushes before the farthest bar yields. It is `null` if the compression is so
+  large that no steel balances it.
+- `concrete_ratio` balances the concrete alone. With one layer it is the usual formula,
+  `α·β·f/fy · εc/(εc + fy/E)`, whatever bars in compression the section has. Your code says which of the two
+  it limits, and to what part of it.
+- The farthest steel yields where its curve leaves its first straight line; give `yield_strain` for steel
+  without a yield point. A tendon counts the strain that it has before. With profiles there is no `steel`.
+- As `diagrams`, it is given for a section with options only if it has demands.
+
+In Python, `sections.SectionStrength.balanced(angle, axial)`; in Rust,
+`engine_design::section::SectionStrength::balanced`. Derivation:
+[ENG-SEC-016](../provenance/ENG-SEC-016.md).
+
 ### 7.4.1. Struts and ties
 
 A low wall, a short coupling beam, or a deep beam does not keep its sections plane, so 7.4 does not

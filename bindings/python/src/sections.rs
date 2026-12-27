@@ -14,6 +14,9 @@ type Points = Vec<(f64, f64)>;
 type Bars = Vec<(f64, f64, f64)>;
 /// Force, factor, angle, face strain, bar strain, and whether the cap governs.
 type Point = ([f64; 3], f64, f64, f64, f64, bool);
+/// Point, neutral axis, and the area, depth, effective area, balanced area, and area that
+/// balances the concrete alone.
+type BalancedValues = (Point, f64, Option<(f64, f64, f64, Option<f64>, f64)>);
 
 fn point(p: StrengthPoint) -> Point {
     (
@@ -371,6 +374,27 @@ impl SectionCapacity {
         call(py, || {
             let curve = self.inner.curve(angle, points)?;
             Ok(curve.into_iter().map(point).collect())
+        })
+    }
+    fn balanced(
+        &self,
+        py: Python<'_>,
+        angle: f64,
+        axial: f64,
+        yield_strain: Option<f64>,
+    ) -> PyResult<BalancedValues> {
+        call(py, || {
+            let found = self.inner.balanced(angle, axial, yield_strain)?;
+            let steel = found.steel.map(|s| {
+                (
+                    s.area,
+                    s.depth,
+                    s.effective_area,
+                    s.balanced_area,
+                    s.concrete_area,
+                )
+            });
+            Ok((point(found.point), found.neutral_axis, steel))
         })
     }
 }

@@ -5,7 +5,7 @@ use super::*;
 use crate::concrete_sections::{within, Demand, Input, Options, ServiceInput, StrengthInput};
 use crate::concrete_sections::{WebInput, WebParts};
 use crate::{analysis_input::Analysis, input::Object};
-use engine_design::section::{Section, SectionStrength, StrengthPoint};
+use engine_design::section::{Balanced, Section, SectionStrength, StrengthPoint};
 use engine_design::shear::{combined, Combined};
 
 pub(crate) fn budget(_: &input::Execution) -> usize {
@@ -162,8 +162,32 @@ fn strength(
         let points: Vec<_> = curve.iter().map(|p| point(input, section, p)).collect();
         diagrams.push(json!({"angle": diagram.angle, "points": points}));
     }
-    Ok(json!({"pure_compression": section.pure_compression(),
-        "pure_tension": section.pure_tension(), "demands": demands, "diagrams": diagrams}))
+    let mut result = json!({"pure_compression": section.pure_compression(),
+        "pure_tension": section.pure_tension(), "demands": demands, "diagrams": diagrams});
+    if !asked.balanced.is_empty() {
+        let mut states = Vec::with_capacity(asked.balanced.len());
+        for (i, Object(state)) in asked.balanced.iter().enumerate() {
+            cancel.check()?;
+            let found = section
+                .balanced(state.angle, state.axial, state.yield_strain)
+                .map_err(within(format!("Section {}, balanced {i}", input.id)))?;
+            states.push(balanced(input, section, state.axial, &found));
+        }
+        result["balanced"] = json!(states);
+    }
+    Ok(result)
+}
+
+fn balanced(input: &Input, section: &SectionStrength, axial: f64, found: &Balanced) -> Value {
+    let mut record = json!({"axial": axial, "neutral_axis": found.neutral_axis,
+        "point": point(input, section, &found.point)});
+    if let Some(steel) = &found.steel {
+        record["steel"] = json!({"area": steel.area, "depth": steel.depth,
+            "effective_area": steel.effective_area, "ratio": steel.ratio(),
+            "balanced_area": steel.balanced_area, "balanced_ratio": steel.balanced_ratio(),
+            "concrete_area": steel.concrete_area, "concrete_ratio": steel.concrete_ratio()});
+    }
+    record
 }
 
 fn service(

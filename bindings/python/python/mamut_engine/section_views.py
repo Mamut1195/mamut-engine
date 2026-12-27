@@ -4,9 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
-from .sections import CrackWidth, MeanState, StrengthPoint
+from .sections import Balanced, BalancedSteel, CrackWidth, MeanState, StrengthPoint
 from .types import (
-    ResultComposite_beam, ResultComposite_beam_part, ResultConcrete_section,
+    ResultBalanced_state, ResultComposite_beam, ResultComposite_beam_part, ResultConcrete_section,
     ResultService_demand, ResultStrength_point, ResultWeb_usage,
 )
 from .views import ChosenOptions, _View
@@ -118,6 +118,12 @@ class ConcreteSection(_View[ResultConcrete_section]):
             (d["angle"], [self._point(p) for p in d["points"]]) for d in found["diagrams"]]
 
     @property
+    def balanced(self) -> list[Balanced]:
+        """Estados equilibrados pedidos en strength, en su orden."""
+        found = self.data.get("strength")
+        return [] if found is None else [self._balanced(b) for b in found.get("balanced", [])]
+
+    @property
     def service(self) -> dict[str, SectionService]:
         found = self.data.get("service")
         return {} if found is None else {d["id"]: self._state(d) for d in found["demands"]}
@@ -154,6 +160,18 @@ class ConcreteSection(_View[ResultConcrete_section]):
         """Barras y estribos elegidos entre las opciones; None sin opciones."""
         found = self.data.get("chosen")
         return None if found is None else self._options(found)
+
+    def _balanced(self, b: ResultBalanced_state) -> Balanced:
+        steel = None
+        if "steel" in b:
+            s = b["steel"]
+            needed = s["balanced_area"]
+            steel = BalancedSteel(
+                self._value(s["area"], "area"), self._value(s["depth"], "length"),
+                self._value(s["effective_area"], "area"),
+                None if needed is None else self._value(needed, "area"),
+                self._value(s["concrete_area"], "area"))
+        return Balanced(self._point(b["point"]), self._value(b["neutral_axis"], "length"), steel)
 
     def _point(self, p: ResultStrength_point) -> StrengthPoint:
         axial, my, mz = p["force"]

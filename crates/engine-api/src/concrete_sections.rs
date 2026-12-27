@@ -279,6 +279,18 @@ pub(crate) struct Diagram {
     pub points: usize,
 }
 
+/// State where the concrete crushes and the farthest steel yields, with the compressed face at
+/// `angle` and an axial force.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BalancedInput {
+    pub angle: f64,
+    #[serde(default)]
+    pub axial: f64,
+    #[serde(default, deserialize_with = "optional")]
+    pub yield_strain: Option<f64>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StrengthInput {
@@ -298,6 +310,8 @@ pub(crate) struct StrengthInput {
     pub demands: Vec<Object<Demand>>,
     #[serde(default)]
     pub diagrams: Vec<Object<Diagram>>,
+    #[serde(default)]
+    pub balanced: Vec<Object<BalancedInput>>,
 }
 
 /// Limits of the section once it yields, and what multiplies its moment.
@@ -1322,7 +1336,8 @@ impl Options {
             let bars = bars.fold(1, usize::saturating_add);
             let strength = s.strength.as_ref().map_or(0, |s| {
                 let points = s.0.diagrams.iter().map(|d| d.0.points);
-                points.fold(s.0.demands.len(), usize::saturating_add)
+                let single = s.0.demands.len().saturating_add(s.0.balanced.len());
+                points.fold(single, usize::saturating_add)
             });
             let service = s.service.as_ref().map_or(0, |s| s.0.demands.len());
             let webs: usize = s.webs.iter().map(|w| w.0.demands.len()).sum();

@@ -541,11 +541,11 @@ impl SectionStrength {
             .min_by(|a, b| along(a.1 .0).total_cmp(&along(b.1 .0)))
     }
 
-    fn turned(&self, angle: Real) -> Turned<'_> {
+    pub(super) fn turned(&self, angle: Real) -> Turned<'_> {
         Turned::new(&self.section, angle)
     }
 
-    fn plane(&self, turned: &Turned<'_>, t: Real) -> Plane {
+    pub(super) fn plane(&self, turned: &Turned<'_>, t: Real) -> Plane {
         match &turned.reach {
             Some(reach) => turned.joined_plane(reach, &self.limits, t),
             None => self.limits.plane(t, turned.height, turned.bar_depth),
@@ -560,6 +560,10 @@ impl SectionStrength {
     fn factor(&self, turned: &Turned<'_>, t: Real) -> Real {
         self.reduction
             .factor(turned.bar_strain(self.plane(turned, t)))
+    }
+
+    pub(super) fn limits(&self) -> &StrainLimits {
+        &self.limits
     }
 
     /// Largest reduced compression, N, negative.
@@ -578,11 +582,21 @@ impl SectionStrength {
     fn point(&self, angle: Real, t: Real, force: Forces) -> StrengthPoint {
         let turned = self.turned(angle);
         let plane = self.plane(&turned, t);
-        let factor = self.factor(&turned, t);
+        self.point_at(&turned, plane, force)
+    }
+
+    /// Point of a plane of strains with its unreduced forces.
+    pub(super) fn point_at(
+        &self,
+        turned: &Turned<'_>,
+        plane: Plane,
+        force: Forces,
+    ) -> StrengthPoint {
+        let factor = self.reduction.factor(turned.bar_strain(plane));
         StrengthPoint {
             force: force.map(|v| v * factor),
             factor,
-            angle,
+            angle: turned.angle,
             face_strain: plane.top,
             bar_strain: turned.bar_strain(plane),
             capped: false,

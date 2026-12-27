@@ -1311,6 +1311,17 @@ class InputSection_diagram(TypedDict):
     angle: float  # rad
     points: int
 
+class InputSection_balancedRequired(TypedDict):
+    angle: float  # rad
+
+class InputSection_balanced(InputSection_balancedRequired, total=False):
+    """State where the concrete reaches crushing and the farthest steel yields at once, with the
+    compressed face at angle, rad, from +y toward +z. axial is the axial force to balance, tension
+    positive, with the reductions of the strength; 0 without it. yield_strain is that of the
+    farthest steel; without it, the strain where its curve leaves its first straight line."""
+    axial: float  # N
+    yield_strain: float
+
 class InputStrength_optionsRequired(TypedDict):
     crushing: float
 
@@ -1318,7 +1329,8 @@ class InputStrength_options(InputStrength_optionsRequired, total=False):
     """Strain limits, positive. factors are [strain of the most tensioned bar, factor] for codes that
     reduce the section; compression_cap is the share of the reduced pure compression that can be
     used. Without them nothing is reduced. constant_axial also compares each demand with its axial
-    force fixed, so that only the moment grows."""
+    force fixed, so that only the moment grows. balanced gives the balanced state of the section
+    and its ratio of steel."""
     uniform: float
     steel_limit: float
     factors: list[list[float]]
@@ -1326,6 +1338,7 @@ class InputStrength_options(InputStrength_optionsRequired, total=False):
     constant_axial: bool
     demands: list[InputSection_demand]
     diagrams: list[InputSection_diagram]
+    balanced: list[InputSection_balanced]
 
 class InputSection_cracks(TypedDict):
     """Crack spacing, m, and mean strain that the concrete between cracks takes away."""
@@ -8720,11 +8733,42 @@ class ResultStrength_diagram(TypedDict):
     angle: float
     points: list[ResultStrength_point]
 
-class ResultSection_strength(TypedDict):
+class ResultBalanced_steel(TypedDict):
+    """Bars with bond that are in tension in a balanced state, SI. area is what they have, depth goes
+    from the most compressed concrete to their centroid, and effective_area is that of the
+    concrete down to it: b d in a rectangle. balanced_area is what they need, in the same places,
+    to balance the concrete, the other bars, and the axial force: with more, the concrete crushes
+    before the farthest one yields. It is null if the compression is so large that no steel
+    balances it. concrete_area balances the concrete alone, as in a section with bars only in
+    tension. ratio, balanced_ratio, and concrete_ratio are each area over effective_area."""
+    area: float
+    depth: float
+    effective_area: float
+    ratio: float
+    balanced_area: float | None
+    balanced_ratio: float | None
+    concrete_area: float
+    concrete_ratio: float
+
+class ResultBalanced_stateRequired(TypedDict):
+    axial: float
+    neutral_axis: float
+    point: ResultStrength_point
+
+class ResultBalanced_state(ResultBalanced_stateRequired, total=False):
+    """The concrete reaches crushing and the farthest steel yields at once. neutral_axis is its depth
+    from the most compressed concrete, m, and point the forces with the bars that the section has.
+    With profiles there is no steel."""
+    steel: ResultBalanced_steel
+
+class ResultSection_strengthRequired(TypedDict):
     pure_compression: float
     pure_tension: float
     demands: list[ResultStrength_demand]
     diagrams: list[ResultStrength_diagram]
+
+class ResultSection_strength(ResultSection_strengthRequired, total=False):
+    balanced: list[ResultBalanced_state]
 
 class ResultBar_state(TypedDict):
     strain: float

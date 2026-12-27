@@ -178,6 +178,12 @@ const SECTION_DIAGRAM: &[Field] = &[
     need("points", Integer),
 ];
 
+const SECTION_BALANCED: &[Field] = &[
+    need("angle", Number),
+    may("axial", Number),
+    may("yield_strain", Number),
+];
+
 const STRENGTH_OPTIONS: &[Field] = &[
     need("crushing", Number),
     may("uniform", Number),
@@ -187,6 +193,7 @@ const STRENGTH_OPTIONS: &[Field] = &[
     may("constant_axial", Flag),
     may("demands", Tables(SECTION_DEMAND)),
     may("diagrams", Tables(SECTION_DIAGRAM)),
+    may("balanced", Tables(SECTION_BALANCED)),
 ];
 
 const HINGE_OPTIONS: &[Field] = &[

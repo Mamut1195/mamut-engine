@@ -6,6 +6,7 @@ use super::joined::{Joined, Reach};
 use super::limits::Plane;
 use super::material::{Concrete, Steel};
 use super::parts::{Placed, Section};
+use super::shape::Shape;
 use engine_core::math;
 use engine_core::Real;
 use std::f64::consts::PI;
@@ -34,9 +35,12 @@ const GAUSS_8: [(Real, Real); 8] = [
 /// Section seen from one direction of compression: u grows toward the compressed face and
 /// v is perpendicular to it.
 pub(super) struct Turned<'a> {
+    /// Direction of the compressed face from +y toward +z, rad.
+    pub angle: Real,
     direction: [Real; 2],
     zones: Vec<Zone<'a>>,
     bars: Vec<TurnedBar<'a>>,
+    outline: &'a Shape,
     joined: &'a [Joined],
     /// How far the joined parts reach, if there are any.
     pub reach: Option<Reach>,
@@ -143,9 +147,11 @@ impl<'a> Turned<'a> {
         let reach = Reach::new(&section.joined, |p| face - turn(p)[0]);
         let steel = reach.as_ref().and_then(|r| r.steel);
         Self {
+            angle,
             direction,
             zones,
             bars,
+            outline: section.shape(),
             joined: &section.joined,
             reach,
             face,
@@ -159,6 +165,73 @@ impl<'a> Turned<'a> {
     /// Strain of the bar farthest from the compressed face.
     pub fn bar_strain(&self, plane: Plane) -> Real {
         plane.top + plane.slope * self.bar_depth
+    }
+
+    /// Depth of a point from the compressed face, m.
+    pub fn depth(&self, [y, z]: [Real; 2]) -> Real {
+        self.face - (y * self.direction[0] + z * self.direction[1])
+    }
+
+    /// Parts with a strain of their own.
+    pub fn joined(&self) -> &'a [Joined] {
+        self.joined
+    }
+
+    /// Depth, curve, and initial strain of each bar with bond.
+    pub fn bonded(&self) -> impl Iterator<Item = (Real, &'a [[Real; 2]], Real)> + '_ {
+        let bars = self.bars.iter().filter(|bar| bar.placed.fixed.is_none());
+        bars.map(|bar| {
+            (
+                self.face - bar.u,
+                bar.steel.0.as_slice(),
+                bar.placed.initial,
+            )
+        })
+    }
+
+    /// How far concrete cast later goes beyond the compressed face, m.
+    pub fn above(&self) -> Real {
+        let later = self.joined.iter().filter(|part| !part.steel);
+        let corners = later.flat_map(|part| part.shape().edges());
+        corners.fold(0.0, |most: Real, (p, _)| most.max(0.0 - self.depth(p)))
+    }
+
+    /// Area of the bars with bond that the section stretches more than `least`, their first
+    /// moment about the compressed face, and their resultant.
+    pub fn stretched(&self, plane: Plane, least: Real) -> [Real; 3] {
+        let mut sum = [0.0; 3];
+        for bar in self.bars.iter().filter(|bar| bar.placed.fixed.is_none()) {
+            let depth = self.face - bar.u;
+            let strain = plane.top + plane.slope * depth;
+            if strain > least {
+                sum[0] += bar.area;
+                sum[1] += bar.area * depth;
+                sum[2] += bar.area * bar.stress(strain);
+            }
+        }
+        sum
+    }
+
+    /// Resultant of all the concrete as if it had no bars, N, negative.
+    pub fn concrete_axial(&mut self, plane: Plane) -> Real {
+        let mut sum = 0.0;
+        self.concrete(plane, |concrete, strain, weight, _, v| {
+            sum += concrete.stress(-strain, -plane.top) * weight * v;
+        });
+        let later = self.joined.iter().filter(|part| !part.steel);
+        sum + later
+            .map(|part| part.forces(self.strains(plane), self.buckled)[0])
+            .sum::<Real>()
+    }
+
+    /// Area of the concrete from its most compressed point to a depth from the face, m².
+    pub fn area_to(&self, depth: Real) -> Real {
+        let limit = self.face - depth;
+        let later = self.joined.iter().filter(|part| !part.steel);
+        let shapes = later.map(|part| part.shape()).chain([self.outline]);
+        shapes
+            .map(|shape| shape.area_beyond(self.direction, limit))
+            .sum()
     }
 
     /// Strain at the compressed face for a strain at the origin and a slope.

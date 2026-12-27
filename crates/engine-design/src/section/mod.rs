@@ -5,6 +5,7 @@
 //! reached and [`Reduction`] how it is reduced; [`SectionStrength`] applies both to a section.
 //! [`ServiceState`] is the cracked section under given forces, and [`Bond`] gives the spacing
 //! of its [`Cracks`]. [`MeanState`] joins the cracked section with the whole one, for deflections.
+//! [`Balanced`] is the state where the concrete crushes and the farthest steel yields at once.
 //! [`Hoops`] and [`Unconfined`] give the curve of a confined core.
 //!
 //! [`Section::with_profile`] adds structural steel, [`Section::with_addition`] concrete cast
@@ -34,6 +35,7 @@
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 
+mod balanced;
 mod confinement;
 mod cracks;
 mod integral;
@@ -48,6 +50,7 @@ mod service;
 mod shape;
 mod strength;
 
+pub use balanced::{Balanced, BalancedSteel};
 pub use confinement::{Core, Hoops, Unconfined};
 pub use cracks::{Bond, Cracks};
 pub use limits::{Reduction, StrainLimits};
