@@ -163,6 +163,12 @@ impl Constraints {
         &self.values
     }
 
+    /// Changes what the prescribed DOFs move, without changing which ones they are.
+    pub(crate) fn set_values(&mut self, values: Vec<Option<Real>>) {
+        debug_assert_eq!(values.len(), self.values.len());
+        self.values = values;
+    }
+
     /// Reduced index of an independent DOF; None if prescribed or slave.
     /// For a slave use free_transformation_row: it may depend on several DOFs.
     /// ENG-E-0010 if the global index is out of range.

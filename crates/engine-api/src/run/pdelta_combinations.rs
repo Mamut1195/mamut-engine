@@ -128,6 +128,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         }
         step(cancel, progress, "combinations", index + 4, total)?;
     }
+    system.settle(&[])?;
     if two_by_two {
         push_warning(document, "API-W-PDELTA-INERTIA", "#78: 2×2 inertia uses copysign without a confirmed test (or backend has no metadata); review stability.".into());
     }

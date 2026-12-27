@@ -648,11 +648,19 @@ class Structure:
         self._activate((node,), dofs)
         self._supports.append((index(node), tuple(dofs)))
 
-    def settlement(self, node: int, dof: InputDof, value: Value) -> None:
-        """Impone un desplazamiento o un giro en rad, en todos los casos y sin factores de carga."""
+    def settlement(self, node: int, dof: InputDof, value: Value, *,
+                   case: str | None = None) -> None:
+        """Impone un desplazamiento o un giro en rad, en todos los casos y sin factores de carga.
+
+        Con case, solo en ese caso, y el factor del caso lo multiplica. El GDL tiene que estar
+        restringido, porque los demás casos lo sujetan."""
+        imposed = {"node": index(node), "dof": dof,
+                   "value": self._si(value, "angle" if dof[0] == "R" else "length")}
+        if case is not None:
+            self._load(case, "prescribed", imposed)
+            return
         self._activate((node,), (dof,))
-        imposed = self._si(value, "angle" if dof[0] == "R" else "length")
-        self._prescribed.append({"node": index(node), "dof": dof, "value": imposed})
+        self._prescribed.append(imposed)
 
     def diaphragm(self, master: int, slaves: Sequence[int]) -> None:
         """Une los nudos de un piso horizontal a su maestro como sólido rígido en X-Y."""

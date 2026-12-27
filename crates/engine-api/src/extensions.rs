@@ -581,8 +581,68 @@ fn thin_walled(e: &Execution, member: &engine_model::Member, beam: &Beam) -> ERe
     Ok(())
 }
 
+/// What each case moves by itself.
+fn settlements(e: &Execution) -> EResult<()> {
+    let cases = || e.model.cases.iter().zip(&e.settlements);
+    if cases().all(|(_, moves)| moves.is_empty()) {
+        return Ok(());
+    }
+    if !matches!(
+        e.analyses.first(),
+        Some(
+            Analysis::LinearStatic { .. }
+                | Analysis::Nonlinear { .. }
+                | Analysis::PDeltaCombinations { .. }
+                | Analysis::Spectrum { .. }
+                | Analysis::Modal { .. }
+        )
+    ) {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "`prescribed` of a case needs linearStatic, nonlinearStatic, pDeltaCombinations, or responseSpectrum. In other methods, use that of the model.",
+        ));
+    }
+    if e.prescribed.iter().any(|p| p.value != 0.0) {
+        return Err(EngineError::new(
+            "ENG-E-0010",
+            "The model and a case have `prescribed`. Those of the model act in every case, and could not be combined with the others: move them to the cases.",
+        ));
+    }
+    let supports = e.model.supports.iter();
+    let supports = supports.flat_map(|s| s.restrained.iter().map(|dof| (s.node, dof.index())));
+    let held: BTreeSet<_> = supports
+        .chain(e.prescribed.iter().map(|p| (p.node, p.dof.index())))
+        .collect();
+    for (case, moves) in cases() {
+        let mut seen = BTreeSet::new();
+        for p in moves {
+            let (code, why) = if !p.value.is_finite() {
+                ("ENG-E-0008", "is not finite")
+            } else if !held.contains(&(p.node, p.dof.index())) {
+                (
+                    "ENG-E-0010",
+                    "is not restrained. The other cases would hold it too, because they share the stiffness: put it in a support",
+                )
+            } else if !seen.insert((p.node, p.dof.index())) {
+                ("ENG-E-0002", "is repeated")
+            } else {
+                continue;
+            };
+            let message = format!(
+                "Case {}: `prescribed` of node {}, DOF {}, {why}.",
+                case.name, p.node.0, p.dof
+            );
+            let mut error = EngineError::new(code, message);
+            error.entities.push(engine_core::EntityRef::Node(p.node));
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let nonlinear = e.nonlinear();
+    settlements(e)?;
     if elements(e) > crate::MAX_MEMBERS {
         return Err(invalid(&format!(
             "Maximum of {} members, springs, isolators, and shells in total.",

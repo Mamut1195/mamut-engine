@@ -179,3 +179,26 @@ that target was absent. This was resolved using the **already installed** rustup
 `RUSTUP_TOOLCHAIN=stable`; nothing was downloaded. `cargo check` for wasm checks
 compilation; it does not amount to running the tests in a wasm runtime. Execution
 in a wasm runtime and J4's clean-room review remain pending.
+
+## Movimientos impuestos de cada caso (MAM-1055, fase E)
+
+- Autor: Amp, subagente · 2026-12-27. Revisor de sala limpia: PENDING.
+- Fuentes: ninguna externa. Es la superposición de un sistema lineal, con las API propias.
+
+Con `u = T q + u_0`, la matriz `TᵀKT` depende de qué GDL están impuestos y no de cuánto se mueven. Por eso
+`LinearSystem::set_settlements` guarda por caso solo los valores, exige que el GDL ya esté sujeto y todos los
+casos comparten una factorización. `settle` pone en `u_0` la suma `Σ γ δ` de los casos que actúan juntos, y
+desde ahí ensamblado, reacciones y recuperación son los de siempre.
+
+- **Combinaciones.** `combine` rechaza dos casos con movimientos cuando son del modelo, porque entonces cada
+  caso contiene el mismo `r(0)` y sumarlos lo contaría varias veces. Con movimientos propios la respuesta es
+  lineal en ellos y se suma igual que una carga: `Settlements::OfEachCase`. Mezclar los dos se rechaza.
+- **Segundo orden.** `pDeltaCombinations` y `nonlinearStatic` no superponen: resuelven con `Σ γ δ` dentro.
+- **Sismo.** El estado estático de `responseSpectrum` los lleva; los modos se calculan con apoyos quietos.
+- **Elección común de barras.** No hizo falta una elección entre documentos: `responseSpectrum` admite
+  combinaciones con `spectrum_factor` 0, así que un documento contiene cargas, asientos y sismo.
+
+Comprobado en `crates/engine-api/tests/settlements.rs`: viga biempotrada con carga, descenso y giro contra las
+fórmulas de rigidez (`12EIδ/L³`, `6EIδ/L²`, `4EIθ/L`, `2EIθ/L`) y su combinación, a 1e-9; P-Delta y Newton
+contra el mismo modelo con los movimientos ya multiplicados en `model.prescribed`; el sismo con asiento menos el
+mismo sin él contra el caso lineal; y la armadura de un documento común frente a la de tres separados.

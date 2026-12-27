@@ -1525,6 +1525,19 @@ impl Structure {
         self
     }
 
+    /// Imposes a displacement or a rotation in rad in one load case, which is multiplied by the
+    /// factor of the case. The DOF must be restrained: the other cases hold it still.
+    pub fn case_settlement(&mut self, case: &str, node: u32, dof: Dof, value: f64) -> &mut Self {
+        let quantity = if TRANSLATIONS.contains(&dof) {
+            Dimension::LENGTH
+        } else {
+            Dimension::ANGLE
+        };
+        let [value] = si(self.units, [value], quantity);
+        let moved = json!({"node": node, "dof": format!("{dof:?}"), "value": value});
+        self.load(case, "prescribed", moved)
+    }
+
     /// Ties the nodes of a horizontal floor to its master as a rigid body in X-Y.
     pub fn diaphragm(&mut self, master: u32, slaves: &[u32]) -> &mut Self {
         self.activate(&[master], &PLANE);

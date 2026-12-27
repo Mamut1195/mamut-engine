@@ -1,5 +1,6 @@
 //! Registered adapters for static analysis and its linear postprocessing.
 use super::*;
+use engine_analysis::combination::{combine_with_check, Settlements};
 use engine_contracts::MemberLoad;
 
 pub(crate) fn budget(execution: &input::Execution) -> usize {
@@ -41,6 +42,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     cancel.check()?;
     for (index, solution) in solved?.cases.into_iter().enumerate() {
         cancel.check()?;
+        system.settle(&requested[index..=index])?;
         let heated = super::temperature::recovery_bars(members, index)?;
         let views = member_views(members, &heated, index, None);
         let surfaces = crate::shells::views(shells, index);
@@ -77,6 +79,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             .collect();
         for (index, solution) in solutions.iter().enumerate() {
             cancel.check()?;
+            system.settle(&requested[index..=index])?;
             let heated = super::temperature::recovery_bars(members, index)?;
             let views = member_views(members, &heated, index, Some(&stations));
             let surfaces = crate::shells::views(shells, index);
@@ -92,6 +95,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             cases[index] = recovered?;
         }
     }
+    system.settle(&[])?;
     let mut found = Value::Array(cases.iter().map(case_json).collect());
     super::seismic::add_stiffness(&mut found, &cuts.stories, &cases, seismic);
     document["cases"] = found;
@@ -141,12 +145,16 @@ pub(crate) fn combinations(context: MethodContext<'_>) -> Result<(), Failure> {
         .into());
     }
     let mut combinations = Vec::new();
+    let settlements = if system.has_settlements() {
+        Settlements::OfEachCase
+    } else {
+        Settlements::OfTheSystem
+    };
     for combination in &model.combinations {
         cancel.check()?;
-        let combined =
-            engine_analysis::combination::combine_with_check(combination, cases, &mut || {
-                check_cancel(cancel)
-            });
+        let combined = combine_with_check(combination, cases, settlements, &mut || {
+            check_cancel(cancel)
+        });
         cancel.check()?;
         let mut combined = combined?;
         let loads = combined_loads(execution, members, combination)?;
@@ -172,10 +180,11 @@ pub(crate) fn combinations(context: MethodContext<'_>) -> Result<(), Failure> {
         );
         cancel.check()?;
         added?;
-        if combined.results.nodes.iter().any(|n| {
+        let settled = combined.results.nodes.iter().any(|n| {
             let mut prescribed = n.prescribed_displacements.iter().flatten();
             prescribed.any(|v| *v != 0.0)
-        }) {
+        });
+        if settled && settlements == Settlements::OfTheSystem {
             let mut warning = diagnostic("API-W-COMBINED-PRESCRIBED", "warning", format!("#85: combination {}: prescribed displacements = sum of factor·δ; a single settlement is weighted by its factor. Repeated settlements are rejected.", combination.id));
             warning
                 .entities

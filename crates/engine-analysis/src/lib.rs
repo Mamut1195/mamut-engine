@@ -3,7 +3,8 @@
 //!
 //! `static.linear` solves independent cases with a single factorization
 //! of K_red = T_fᵀ K T_f over the free independent DOFs. Recovers dependent
-//! and prescribed DOFs with u = T_f q_f + u_0. Includes settlements without scaling them by the load factor; does not modify the
+//! and prescribed DOFs with u = T_f q_f + u_0. Includes settlements without scaling them by the load factor,
+//! except those of [`LinearSystem::set_settlements`], which belong to a case; does not modify the
 //! accepted or trial state. The `combination` module superposes results using
 //! declarative model combinations; `StaticLinear` solves only cases.
 //! With zero prescribed displacements, u(A+B)=u(A)+u(B); with settlements, subtract
@@ -149,6 +150,7 @@ impl StaticLinear {
         let mut results = Vec::new();
         for ((case, factor), free) in cases.iter().zip(solutions) {
             check()?;
+            system.settle(&[(case.clone(), *factor)])?;
             let global = system.constraints().expand(&free)?;
             let reactions = system.reactions(&free, case, *factor)?;
             let force = system.global_force(case, *factor)?;
@@ -166,6 +168,7 @@ impl StaticLinear {
                 relative_free_residual,
             });
         }
+        system.settle(&[])?;
         Ok(StaticResults { cases: results })
     }
 }

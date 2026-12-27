@@ -118,13 +118,7 @@ pub(super) fn prepare_mass(
     // The rebuild keeps the joint forces of a uniform temperature: a static state may
     // need them. There is no thermal mass formula.
     let model = super::temperature::model_for_system(&model, members, &execution.temperature)?;
-    *system = LinearSystem::from_model_with_diaphragms(
-        Backend,
-        &model,
-        contributions,
-        &execution.prescribed,
-        &execution.diaphragms,
-    )?;
+    *system = linear_system(execution, &model, contributions)?;
     Ok(())
 }
 

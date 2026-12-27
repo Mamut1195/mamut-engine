@@ -5,7 +5,7 @@
 
 use super::fields::{check_table, plain, write_table, Field};
 use super::schema_fields::{
-    EDGE_LOAD, HINGE, ISOLATOR, LOAD_ENVELOPE, MEMBER_BED, SHELL_BED, SHELL_MATERIAL,
+    EDGE_LOAD, HINGE, ISOLATOR, LOAD_ENVELOPE, MEMBER_BED, PRESCRIBED, SHELL_BED, SHELL_MATERIAL,
     SHELL_SECTION, SHELL_TEMPERATURE, VARYING_LOAD,
 };
 use super::*;
@@ -56,8 +56,8 @@ pub(in super::super) const ISOLATORS: List = List {
     path: "isolators",
     fields: ISOLATOR,
 };
-/// Loads of a case on walls and slabs.
-pub(in super::super) const SHELL_LOADS: [List; 3] = [
+/// Loads of a case on walls and slabs, and what its supports move.
+pub(in super::super) const CASE_LISTS: [List; 4] = [
     List {
         key: "shell_temperatures",
         path: "cases.shell_temperatures",
@@ -72,6 +72,11 @@ pub(in super::super) const SHELL_LOADS: [List; 3] = [
         key: "edge_loads",
         path: "cases.edge_loads",
         fields: EDGE_LOAD,
+    },
+    List {
+        key: "prescribed",
+        path: "cases.prescribed",
+        fields: PRESCRIBED,
     },
 ];
 

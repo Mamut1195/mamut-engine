@@ -43,7 +43,8 @@ impl StaticState {
     ///
     /// Loaded members are read at 17 sections besides the critical ones, because the ground
     /// motion moves the section of the greatest moment, and at their `stations`. All the
-    /// states have the same sections. The system has no imposed displacements.
+    /// states have the same sections. The system has no imposed displacements but those of
+    /// [`LinearSystem::set_settlements`], which act with the factor of their case.
     ///
     /// # Errors
     ///
@@ -104,6 +105,7 @@ impl StaticState {
         }
         let mut states = Vec::with_capacity(loads.len());
         for (load, solved) in loads.iter().zip(&solved) {
+            system.settle(&load.terms)?;
             states.push(Self::read(system, load, solved, cuts, &sections, check)?);
         }
         // Every state adds its own critical sections: read again those that lack some.
@@ -118,10 +120,12 @@ impl StaticState {
                 sections.get(&m.id).map(Vec::len) == Some(m.stations.len())
             };
             if !state.results.members.iter().all(complete) {
+                system.settle(&load.terms)?;
                 *state = Self::read(system, load, solved, cuts, &sections, check)?;
             }
             state.sections.clone_from(&sections);
         }
+        system.settle(&[])?;
         Ok(states)
     }
 

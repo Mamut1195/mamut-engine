@@ -15,6 +15,8 @@
 //! the same prescribed DOFs and stiffness; combine `1.2D + 1.6L + αS`, with an
 //! explicit factor `α` (1 to count settlement once). A single case with
 //! settlement is weighted in full by its factor; it is not silently corrected.
+//! Settlements that each case has of its own are part of `L(F)`: [`Settlements::OfEachCase`]
+//! adds them like any other result, in as many cases as there are.
 //!
 //! Entities are matched by identifier, even if their order differs. Each
 //! member requires identical station positions and end-action sizes.
@@ -235,6 +237,15 @@ pub struct EnvelopeResults {
     pub beds: Vec<BedEnvelope>,
 }
 
+/// Where the prescribed displacements of the cases to combine come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settlements {
+    /// From the system, so every case has the same ones, without the factor of its loads.
+    OfTheSystem,
+    /// From [`engine_assembly::LinearSystem::set_settlements`]: each case has its own.
+    OfEachCase,
+}
+
 /// Superposes existing results according to the terms of a combination.
 ///
 /// ENG-E-0003: missing referenced case, even with a zero factor.
@@ -247,13 +258,14 @@ pub struct EnvelopeResults {
 /// are also validated. Unreferenced cases are checked only for duplication.
 /// Does not modify inputs. Extrema are computed after summation.
 pub fn combine(combination: &Combination, cases: &[CaseResults]) -> EResult<CombinationResults> {
-    combine_with_check(combination, cases, &mut || Ok(()))
+    combine_with_check(combination, cases, Settlements::OfTheSystem, &mut || Ok(()))
 }
 
 /// Cooperative superposition per term, node, and member, without reordering sums.
 pub fn combine_with_check(
     combination: &Combination,
     cases: &[CaseResults],
+    settlements: Settlements,
     check: &mut dyn FnMut() -> EResult<()>,
 ) -> EResult<CombinationResults> {
     check()?;
@@ -282,11 +294,11 @@ pub fn combine_with_check(
             e
         })?;
         let input = layout(case)?;
-        if case.nodes.iter().any(|node| {
-            node.prescribed_displacements
-                .iter()
-                .any(|p| p.is_some_and(|value| value != 0.0))
-        }) {
+        let settled = case.nodes.iter().any(|node| {
+            let values = node.prescribed_displacements.iter();
+            values.flatten().any(|value| *value != 0.0)
+        });
+        if settled && settlements == Settlements::OfTheSystem {
             if let Some(previous) = settlement_case {
                 let mut e = invalid(
                     "Multiple cases with nonzero prescribed displacements. Solve the loads with zero prescribed displacements and use a separate settlement case with an explicit factor.",

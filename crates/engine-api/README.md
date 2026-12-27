@@ -428,7 +428,9 @@ en el caso lateral de pDelta, o en un caso que no es la referencia de
 
 `model.prescribed` opcional: `[{node,dof,value}]`, constante para todos los casos,
 sin factor de carga. `model.diaphragms` opcional: `[{master,slaves:[ids]}]`, diafragma
-rígido XY D3. El ensamblador verifica referencias, GDL y restricciones, incluidas
+rígido XY D3. `cases[].prescribed` opcional, con los mismos campos: movimientos de ese
+caso, que su factor multiplica; exige GDL restringidos y `model.prescribed` sin valores.
+El ensamblador verifica referencias, GDL y restricciones, incluidas
 declaraciones de prescritos repetidas y diafragmas incompatibles.
 
 Se llama a StaticLinear por caso (factor 1), con un sistema ensamblado común y

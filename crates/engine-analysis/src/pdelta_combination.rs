@@ -96,7 +96,9 @@ impl PDeltaCombinations {
     /// Solves the cases of `terms` acting together, each one with its factor.
     ///
     /// The geometric producers of the system must hold the span loads of this combination.
-    /// Prescribed displacements enter once, without a factor.
+    /// Prescribed displacements of the system enter once, without a factor, and those of
+    /// [`LinearSystem::set_settlements`] with the factor of their case. The system stays settled
+    /// with these terms, so that the results can be read; [`LinearSystem::settle`] undoes it.
     /// ENG-E-0003: missing case; ENG-E-0006: `K + Kg` is singular; ENG-E-0008: nonfinite
     /// values; ENG-E-0010: no terms; ENG-E-0013: backend without inertia. An unstable
     /// or slow combination is an outcome, not an error. The system keeps its state.
@@ -118,6 +120,7 @@ impl PDeltaCombinations {
             }
         }
         finite(&force)?;
+        system.settle(&terms)?;
         let mut u = vec![0.0; system.n_free_dofs()];
         let stiffness = system.stiffness().clone();
         correct(system, &stiffness, &*self.elastic, &force, &mut u, check)?;

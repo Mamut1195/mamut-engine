@@ -446,7 +446,8 @@ impl StaticNewton {
     /// Method identifier.
     pub const KIND: &'static str = "static.newton";
 
-    /// Runs exactly the list of factors λ_k on one case. These are absolute
+    /// Runs exactly the list of factors λ_k on one case, with its loads and the displacements
+    /// that [`LinearSystem::set_settlements`] gives it. These are absolute
     /// factors: [0.25, 0.5, 1] ends at F_total, not 1.75 F_total. Unloading,
     /// zero/negative factors, and explicit repetitions are allowed.
     /// Validates the entire list before acceptance. ENG-E-0010 for empty list/options,
@@ -498,6 +499,7 @@ impl StaticNewton {
         let mut status = Status::Completed;
         for &factor in factors {
             check()?;
+            system.linear.settle(&[(case.clone(), factor)])?;
             let force = system.linear.global_force(case, factor)?;
             let mut u = system.linear.accepted_displacement().to_vec();
             let cases = [(case.clone(), factor)];
@@ -564,6 +566,9 @@ impl StaticNewton {
                 break;
             }
         }
+        // What was accepted, and not the factor that did not converge.
+        let settled = system.accepted_factor.map(|factor| (case.clone(), factor));
+        system.linear.settle(settled.as_slice())?;
         let free_displacements = system.linear.accepted_displacement().to_vec();
         Ok(NewtonResults {
             status,

@@ -593,6 +593,35 @@ not a state in equilibrium: design with its rows, not with its extremes joined.
 [Example](../crates/engine-api/fixtures/input/valid/load-envelopes.json). Derivation and limits:
 [ENG-ANL-022](../provenance/ENG-ANL-022.md).
 
+### 7.2.2.4. Supports that move in each case
+
+`prescribed` in the model imposes displacements in every case, without factors. In a case it belongs to that
+case, so each load, settlement, and shift of the ground is one case, and combinations multiply it by its
+factor like a load:
+
+```toml
+[[cases]]
+name = "sinks"
+[[cases.prescribed]]
+node = 4
+dof = "Uz"
+value = -0.012   # m, or rad for Rx, Ry, and Rz
+
+[combinations.ground]
+dead = 1.2
+sinks = 1.0
+```
+
+- The DOF must be restrained in `supports`, because the other cases hold it still. All the cases then share
+  one stiffness and one factorization.
+- `linearStatic`, with its combinations, `pDeltaCombinations`, `nonlinearStatic`, where the load factor
+  multiplies them too, and the `static_loads` of `responseSpectrum` take them. The other methods refuse them.
+- An earthquake with settlements is a combination of `responseSpectrum` whose `static_loads` have the case.
+  With `spectrum_factor = 0` the combination has no earthquake, so one document can hold every combination of
+  a building, and `concrete_design` then chooses the same bars for all of them.
+- `model.prescribed` must then have no values other than zero. From Rust, `Structure::case_settlement`; from
+  Python, `structure.settlement(node, dof, value, case="sinks")`.
+
 ### 7.2.3. Response spectrum
 
 A symmetric plan has its modes in pairs of the same frequency. If `mode_count` ends inside a

@@ -90,6 +90,10 @@ pub struct LinearSystem<B> {
     pattern: SparsityPattern,
     forces: BTreeMap<String, Vec<Real>>,
     nodal_forces: BTreeMap<String, Vec<Real>>,
+    /// What each case moves by itself: global DOF and value.
+    settlements: BTreeMap<String, Vec<(usize, Real)>>,
+    /// Prescribed values without the settlements of any case.
+    still: Vec<Option<Real>>,
     accepted: Vec<Real>,
     trial: Vec<Real>,
     kg_reference: Vec<Real>,
@@ -187,6 +191,8 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         Ok(Self {
             backend,
             map,
+            settlements: BTreeMap::new(),
+            still: constraints.prescribed_values().to_vec(),
             constraints,
             k,
             min_positive_element_diagonal,
@@ -211,6 +217,77 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             geometric_producers: Vec::new(),
             plan: FactorPlan::default(),
         })
+    }
+
+    /// Gives a case prescribed displacements of its own, which its factor multiplies.
+    ///
+    /// They act beside those of the system, which stay in every case. The stiffness does not
+    /// change, so every case still shares one factorization. [`Self::solve_cases`] uses them;
+    /// to read a solution, call [`Self::settle`] first.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0003 for a missing case or node; ENG-E-0008 for a nonfinite value; ENG-E-0010 for a
+    /// DOF that no support or prescribed displacement of the system holds; ENG-E-0002 for a
+    /// repeated DOF.
+    pub fn set_settlements(&mut self, case: &CaseRef, moves: &[PrescribedDof]) -> EResult<()> {
+        if !self.forces.contains_key(&case.0) {
+            return Err(missing_case(case));
+        }
+        let mut found: Vec<(usize, Real)> = Vec::with_capacity(moves.len());
+        for p in moves {
+            finite(&[p.value])?;
+            let i = self.map.global_index(p.node, p.dof)?.0 as usize;
+            let (code, why) = if self.still[i].is_none() {
+                (
+                    "ENG-E-0010",
+                    "is free, so other cases would not hold it: restrain it in a support",
+                )
+            } else if found.iter().any(|(known, _)| *known == i) {
+                ("ENG-E-0002", "is repeated")
+            } else {
+                found.push((i, p.value));
+                continue;
+            };
+            let mut e = error(
+                code,
+                format!(
+                    "Prescribed displacement of case {}: node {}, DOF {} {why}.",
+                    case.0, p.node.0, p.dof
+                ),
+            );
+            e.entities
+                .extend([EntityRef::Case(case.0.clone()), EntityRef::Node(p.node)]);
+            return Err(e);
+        }
+        self.settlements.insert(case.0.clone(), found);
+        Ok(())
+    }
+
+    /// Whether some case has prescribed displacements of its own.
+    pub fn has_settlements(&self) -> bool {
+        self.settlements.values().any(|moves| !moves.is_empty())
+    }
+
+    /// Moves the prescribed DOFs as these cases do together, each with its factor.
+    ///
+    /// Everything that reads the constraints then sees those displacements: recovery, reactions,
+    /// and solutions of the caller. An empty list goes back to those of the system.
+    /// ENG-E-0008 for a nonfinite result.
+    pub fn settle(&mut self, terms: &[(CaseRef, Real)]) -> EResult<()> {
+        if !self.has_settlements() {
+            return Ok(());
+        }
+        let mut values = self.still.clone();
+        for (case, factor) in terms {
+            for &(i, value) in self.settlements.get(&case.0).into_iter().flatten() {
+                let moved = values[i].unwrap_or(0.0) + factor * value;
+                finite(&[moved])?;
+                values[i] = Some(moved);
+            }
+        }
+        self.constraints.set_values(values);
+        Ok(())
     }
 
     /// Global map; combine global_index with constraints().reduced_index.
@@ -774,7 +851,8 @@ impl<B: LinAlgBackend> LinearSystem<B> {
     /// Solves several cases with ONE factorization of K_red = T_fᵀ K T_f.
     ///
     /// Preserves input order and neither commits nor modifies trials. Each RHS
-    /// is `T_fᵀ(factor F − K u_0)`: prescribed values are not scaled. Validates all
+    /// is `T_fᵀ(factor F − K u_0)`: prescribed values of the system are not scaled, and those of
+    /// [`Self::set_settlements`] are. Validates all
     /// cases before factorization. ENG-E-0010 for an empty list or duplicate
     /// names; ENG-E-0003 for a missing case; ENG-E-0008 for nonfinite values.
     /// Maps backend errors as [`Self::solve`] does, including
@@ -803,12 +881,16 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                 return Err(error("ENG-E-0010", "Duplicate case in analysis."));
             }
         }
-        let rhs = cases
-            .iter()
-            .map(|(case, factor)| {
-                check()?;
-                DMat::new(self.n_free_dofs(), 1, self.reduced_rhs(case, *factor)?)
-            })
+        let mut rhs = Vec::with_capacity(cases.len());
+        for case in cases {
+            check()?;
+            self.settle(std::slice::from_ref(case))?;
+            rhs.push(self.reduced_rhs(&case.0, case.1));
+        }
+        self.settle(&[])?;
+        let rhs = rhs
+            .into_iter()
+            .map(|rhs| DMat::new(self.n_free_dofs(), 1, rhs?))
             .collect::<EResult<Vec<_>>>()?;
         let factorization = self
             .backend

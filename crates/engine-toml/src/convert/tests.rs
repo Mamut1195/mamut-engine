@@ -1274,6 +1274,7 @@ fn with_floats(value: &Json) -> Json {
 fn published_analysis_fixtures_keep_their_branch() {
     for name in [
         "p-delta.json",
+        "case-settlements.json",
         "modal-single-dof.json",
         "response-spectrum.json",
         "sfc010-soil.json",

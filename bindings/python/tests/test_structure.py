@@ -166,6 +166,24 @@ class StructureTest(unittest.TestCase):
         self.close(results.combination("U").node(7).uz,
                    1.25 * case.node(7).uz + 1.5 * results.case("live").node(7).uz)
 
+    def test_each_case_moves_its_supports(self):
+        s = engine.Structure(dim=2, units="kN-m")
+        for id, x in ((1, 0), (2, 3), (3, 6)):
+            s.node(id, (x, 0))
+        s.material("steel", E="200 GPa")
+        s.section("beam", A=0.01, I=8e-5)
+        s.member(1, (1, 2), "beam", "steel")
+        s.member(2, (2, 3), "beam", "steel")
+        s.fixed(1, 3)
+        s.settlement(3, "Uy", "-12 mm", case="sinks")
+        s.combination("half", {"sinks": 0.5})
+        self.assertEqual(s.model({"method": "linearStatic"}).to_dict()["cases"][0]["prescribed"],
+                         [{"node": 3, "dof": "Uy", "value": -0.012}])
+        results = s.static_linear()
+        shear = 12 * 200e6 * 8e-5 * 0.012 / 6 ** 3
+        self.assertAlmostEqual(results.case("sinks").node(1).reactions[1], shear)
+        self.assertAlmostEqual(results.combination("half").node(1).reactions[1], shear / 2)
+
     def test_other_units_give_the_same_model_and_convert_the_results(self):
         s, si = building_in_millimeters(), building()
         static = {"method": "linearStatic"}

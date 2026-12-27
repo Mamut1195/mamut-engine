@@ -498,13 +498,7 @@ fn solve_model(
         beds,
     };
     let contributions = assemble_elements(&divided, &members, &shells)?;
-    let mut system = LinearSystem::from_model_with_diaphragms(
-        Backend,
-        model_for_system.as_ref(),
-        &contributions,
-        &execution.prescribed,
-        &execution.diaphragms,
-    )?;
+    let mut system = linear_system(execution, model_for_system.as_ref(), &contributions)?;
     if !execution.diaphragms.is_empty() {
         push_warning(document, "API-W-DIAPHRAGM-RECOVERY", "#84: recuperación con diafragmas sin cobertura de pruebas del dominio; revisar equilibrio y resultados.".into());
     }
@@ -537,6 +531,27 @@ fn solve_model(
         document["stories"] = found?;
     }
     Ok(())
+}
+
+/// The system of `model`, with the constraints of the input and what each case moves.
+fn linear_system(
+    e: &input::Execution,
+    model: &engine_model::Model,
+    contributions: &[ElementContribution],
+) -> Result<LinearSystem<Backend>, EngineError> {
+    let mut system = LinearSystem::from_model_with_diaphragms(
+        Backend,
+        model,
+        contributions,
+        &e.prescribed,
+        &e.diaphragms,
+    )?;
+    for (case, moves) in e.model.cases.iter().zip(&e.settlements) {
+        if !moves.is_empty() {
+            system.set_settlements(&CaseRef(case.name.clone()), moves)?;
+        }
+    }
+    Ok(system)
 }
 
 fn identities(document: &mut Value, execution: &input::Execution, members: &[Member]) {
@@ -1125,13 +1140,7 @@ fn anticipate_geometric(e: &input::Execution) -> Option<Vec<Diagnostic>> {
         Err(failure) => return Some(failure.1),
         Ok(contributions) => contributions,
     };
-    if let Err(error) = LinearSystem::from_model_with_diaphragms(
-        Backend,
-        model_for_system.as_ref(),
-        &contributions,
-        &e.prescribed,
-        &e.diaphragms,
-    ) {
+    if let Err(error) = linear_system(e, model_for_system.as_ref(), &contributions) {
         return Some(Failure::from(error).1);
     }
     let mut diagnostics = Vec::new();

@@ -151,7 +151,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | pressure_load | [[cases.pressure_loads]] | D | shells y level obligatorios; unit_weight y pressure opcionales, cero si faltan, y se conservan si están escritos. |
 | area_load | [[cases.area_loads]] | D | nodes, de 3 a 64 esquinas en orden, y force_per_area obligatorios; span opcional, vector de tres números. |
 | seismic_load | [cases.seismic_load] | D | direction y exponent obligatorios; coefficient, base_shear, eccentricity, base y torsion_amplification opcionales, conservados si están escritos. weight es [[cases.seismic_load.weight]], con case y factor; el caso puede declararse después. |
-| case | [[cases]] | D | name, seismic_load opcional, self_weight opcional, vector de tres números en m/s², y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe self_weight, seismic_load y loads, luego member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads. |
+| case | [[cases]] | D | name, seismic_load opcional, self_weight opcional, vector de tres números en m/s², y colecciones de cargas; loads omitido produce []; member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads conservan su carácter opcional y admiten vacío. Orden del documento conservado dentro de cada colección. El export escribe self_weight, seismic_load y loads, luego member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads y area_loads, y prescribed, opcional, con los campos de la raíz. |
 | combination | `[combinations.<id>]` | R | Nombre de tabla → id; cada clave de caso y factor → terms. Sin casos inexistentes ni términos repetidos. |
 | term | Clave de caso = factor; tablas gravity/lateral/reference | R | En combinación, forma corta → {case,factor}. En pDelta y en buckling.linear se conserva explícitamente {case,factor}. No se inventa factor. |
 | prescribed | [[prescribed]] | D | node, dof, value obligatorios; sin valor por defecto. |
@@ -277,7 +277,8 @@ rotación tiene tres filas de tres números.
 | [[member_beds]] | id, members, width, toward, stations | id, members. toward, solo con width. |
 | [[shell_beds.node_moduli]] | node, modulus | Todas. |
 | [[strips]] | id, members, shells, from, to, orientation, positions | id, from, to; members admite barras y resortes. |
-| [[cases]] | name, self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads, shell_temperatures, varying_loads, edge_loads | name; loads omitido: []. |
+| [[cases]] | name, self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads, member_point_loads, temperature_loads, surface_loads, pressure_loads, area_loads, shell_temperatures, varying_loads, edge_loads, prescribed | name; loads omitido: []. |
+| [[cases.prescribed]] | node, dof, value | Todas. Movimiento de ese caso, en m o rad. |
 | [[cases.loads]] | node, Fx, Fy, Fz, Mx, My, Mz | node; values se construye con las componentes presentes. |
 | [[cases.member_loads]] | member, force_per_length, moment_per_length | member; vectores omitidos: [0,0,0]. |
 | [[cases.member_trapezoidal_loads]] | member, start, end, force_per_length_start, force_per_length_end | member, start, end; vectores omitidos: [0,0,0]. |
@@ -480,7 +481,7 @@ combinations, analysis, foundations, concrete_design, options.
 Las cargas de cada caso se escriben dentro de ese caso, en el orden
 self_weight, seismic_load, loads, member_loads, member_trapezoidal_loads,
 member_point_loads, temperature_loads, surface_loads, pressure_loads,
-area_loads. Se omiten las colecciones vacías y los vectores de carga de barra
+area_loads y prescribed. Se omiten las colecciones vacías y los vectores de carga de barra
 completamente nulos; el lector los reconstruye según las reglas anteriores.
 
 | Contenido | Orden obligatorio |

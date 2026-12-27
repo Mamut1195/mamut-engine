@@ -72,6 +72,8 @@ impl From<ApiError> for AnalysisFault {
 struct PreparedCase {
     name: String,
     rhs: Vec<f64>,
+    /// What the case moves by itself, by global DOF; empty without it.
+    moved: Vec<f64>,
 }
 
 /// One linearStatic model, factored once.
@@ -182,23 +184,26 @@ impl PreparedLinear {
         )?;
         let shells = crate::shells::build(&execution)?;
         let contributions = assemble_elements(&execution.model, &members, &shells)?;
-        let mut system = LinearSystem::from_model_with_diaphragms(
-            Backend,
-            model_for_system.as_ref(),
-            &contributions,
-            &execution.prescribed,
-            &execution.diaphragms,
-        )?;
+        let mut system =
+            super::linear_system(&execution, model_for_system.as_ref(), &contributions)?;
         let NodeLayout { nodes, slots } = layout(system.dof_map())?;
         let mut cases = Vec::with_capacity(execution.model.cases.len());
         for case in &execution.model.cases {
             let name = CaseRef(case.name.clone());
+            system.settle(&[(name.clone(), 1.0)])?;
             let rhs = system.reduced_rhs(&name, 1.0)?;
+            let mut moved = vec![];
+            if system.has_settlements() {
+                // Nothing else is prescribed then, so this is only what the case moves.
+                moved = system.constraints().expand(&vec![0.0; rhs.len()])?;
+            }
             cases.push(PreparedCase {
                 name: case.name.clone(),
                 rhs,
+                moved,
             });
         }
+        system.settle(&[])?;
         cancel.check()?;
         let factor = system.factorize_free()?;
         Ok(Self {
@@ -244,7 +249,10 @@ impl PreparedLinear {
             let free: Vec<f64> = (0..n)
                 .map(|row| solved.values()[row * cols + column])
                 .collect();
-            let global = self.system.constraints().expand(&free)?;
+            let mut global = self.system.constraints().expand(&free)?;
+            for (value, moved) in global.iter_mut().zip(&case.moved) {
+                *value += moved;
+            }
             if global.len() != self.slots.len() {
                 return Err(EngineError::new(
                     "ENG-E-0012",

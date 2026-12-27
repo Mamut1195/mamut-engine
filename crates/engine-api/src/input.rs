@@ -370,6 +370,8 @@ struct Case {
     self_weight: Option<[f64; 3]>,
     #[serde(default, deserialize_with = "crate::extensions::optional")]
     seismic_load: Option<Object<crate::run::seismic::Input>>,
+    #[serde(default)]
+    prescribed: Vec<Object<Prescribed>>,
 }
 
 #[derive(Deserialize)]
@@ -449,6 +451,15 @@ struct Prescribed {
     dof: Component,
     value: f64,
 }
+impl Prescribed {
+    fn domain(&self) -> engine_assembly::PrescribedDof {
+        engine_assembly::PrescribedDof {
+            node: NodeId(self.node),
+            dof: self.dof.dof(),
+            value: self.value,
+        }
+    }
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Diaphragm {
@@ -487,6 +498,8 @@ pub(crate) struct Execution {
     /// Per case; [`crate::run::seismic`] turns them into nodal loads.
     pub seismic: Vec<Option<crate::run::seismic::Input>>,
     pub prescribed: Vec<engine_assembly::PrescribedDof>,
+    /// Per case, the ones that only it has.
+    pub settlements: Vec<Vec<engine_assembly::PrescribedDof>>,
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
     /// Sections and members compared with the results of the analysis.
     pub concrete_design: Option<crate::concrete_sections::Options>,
@@ -662,10 +675,14 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         .prescribed
         .into_iter()
         .map(|Object(p)| engine_assembly::PrescribedDof {
-            node: NodeId(p.node),
-            dof: p.dof.dof(),
             value: if still { 0.0 } else { p.value },
+            ..p.domain()
         })
+        .collect();
+    let settlements = input
+        .cases
+        .iter()
+        .map(|Object(c)| c.prescribed.iter().map(|Object(p)| p.domain()).collect())
         .collect();
     let diaphragms = source
         .diaphragms
@@ -898,6 +915,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         self_weight,
         seismic,
         prescribed,
+        settlements,
         diaphragms,
         concrete_design: input.concrete_design.map(|Object(d)| d),
         steel_design: input.steel_design.map(|Object(d)| d),

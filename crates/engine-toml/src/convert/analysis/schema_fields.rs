@@ -4383,3 +4383,5 @@ pub(super) const FOOTINGS_OPTIONS: &[Field] = &[
     may("pullouts", Tables(FOUNDATION_PULLOUT)),
     may("concrete_design", Table(FOOTINGS_OPTIONS_CONCRETE_DESIGN)),
 ];
+
+pub(super) const PRESCRIBED: &[Field] = NODE_VALUE;

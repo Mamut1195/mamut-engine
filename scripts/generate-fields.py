@@ -115,7 +115,7 @@ BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "retaining_walls", "connections", "cable_network", "power_lines", "tanks", "composite_beams", "silos", "gravity_dams", "masonry_options", "steel_members", "steel_design", "slopes_options", "liquefaction_options", "sheet_walls_options",
           "site_response_options", "piles", "time_history_options", "harmonic_options",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "member_bed", "shell_material", "shell_section",
-          "shell_temperature", "varying_load", "edge_load", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "steel_shape", "hinge", "isolator", "pushover_options",
+          "shell_temperature", "varying_load", "edge_load", "prescribed", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "steel_shape", "hinge", "isolator", "pushover_options",
           "staged_options", "footings_options")
 
 # Methods without a structure, with the Python module whose run calls each one. A new one needs its
@@ -424,8 +424,10 @@ class Tables:
 
 def rust_tables(schema):
     tables = Tables(schema["$defs"])
-    for name in BLOCKS:
-        tables.table(schema["$defs"][name], name)
+    # Two definitions with the same fields share one list.
+    known = {name: tables.table(schema["$defs"][name], name) for name in BLOCKS}
+    same = "".join(f"\npub(super) const {name.upper()}: &[Field] = {other};\n"
+                   for name, other in known.items() if other != name.upper())
     kinds = ["Flag", "Integer", "IntegerRows", "Integers", "Number", "Numbers", "PairLists", "Pairs", "Rows",
              "Table", "Tables", "Text", "Texts"]
     head = ("// SPDX-License-Identifier: AGPL-3.0-only\n\n"
@@ -436,7 +438,7 @@ def rust_tables(schema):
     public = {name.upper() for name in BLOCKS}
     return head + "".join(
         f'\n{"pub(super) " if name in public else ""}const {name}: &[Field] = &[\n{text}];\n'
-        for name, text in tables.lists.items())
+        for name, text in tables.lists.items()) + same
 
 
 def main():

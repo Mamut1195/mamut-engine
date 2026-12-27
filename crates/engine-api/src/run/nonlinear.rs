@@ -157,13 +157,7 @@ pub(super) fn linear(
 ) -> Result<LinearSystem<Backend>, Failure> {
     // As `run` does for the linear system: a heated truss pushes its nodes.
     let model = temperature::model_for_system(&e.model, members, &e.temperature)?;
-    Ok(LinearSystem::from_model_with_diaphragms(
-        Backend,
-        &model,
-        contributions,
-        &e.prescribed,
-        &e.diaphragms,
-    )?)
+    Ok(linear_system(e, &model, contributions)?)
 }
 
 /// Adds the variable elements to the rest: the members and then the parts of the shells.
@@ -219,13 +213,7 @@ pub(super) fn at_rest(
             all.push(at_rest_part(&map, shell, part.as_ref())?);
         }
     }
-    let mut system = LinearSystem::from_model_with_diaphragms(
-        Backend,
-        &e.model,
-        &all,
-        &e.prescribed,
-        &e.diaphragms,
-    )?;
+    let mut system = linear_system(e, &e.model, &all)?;
     advanced::prepare_mass(e, members, &all, &mut system, source, document)?;
     Ok(system)
 }

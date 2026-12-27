@@ -349,6 +349,7 @@ class InputUniform_temperature(InputUniform_temperatureRequired, total=False):
     gradient_z_kelvin_per_m: float
 
 class InputPrescribed(TypedDict):
+    """Displacement in m, or rotation in rad, imposed on a DOF in global axes."""
     node: InputId
     dof: InputDof
     value: float
@@ -604,6 +605,12 @@ class InputCase(InputCaseRequired, total=False):
     edge_loads: list[InputEdge_load]
     area_loads: list[InputArea_load]
     seismic_load: InputSeismic_load
+    # Displacements, m, and rotations, rad, that supports are given in this case only; combinations
+    # multiply them by the factor of the case. Each DOF must be in a support or in the prescribed of
+    # the model, whose values must then be zero: every other case holds it still, so all of them
+    # share one stiffness. For linearStatic, nonlinearStatic, which multiplies them by its load
+    # factor too, pDeltaCombinations, and the static loads of responseSpectrum.
+    prescribed: list[InputPrescribed]
     # Gravity in global axes, m/s², such as [0, 0, -9.80665], or [0, -9.80665, 0] in the plane. It
     # weighs all members and shells with their density, besides the loads of the case. Springs do
     # not weigh, and rigid arms do not either. A truss passes half of its weight to each node, and
