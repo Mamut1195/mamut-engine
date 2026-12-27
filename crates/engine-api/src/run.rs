@@ -508,6 +508,7 @@ fn solve_model(
         strips: crate::strips::build(execution)?,
         beds,
         links: crate::stories::links(execution),
+        edges: crate::shells::edge_moments(execution, &shells)?,
     };
     let contributions = assemble_elements(&divided, &members, &shells)?;
     let mut system = linear_system(execution, model_for_system.as_ref(), &contributions)?;

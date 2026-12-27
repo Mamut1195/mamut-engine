@@ -184,6 +184,22 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(results.case("sinks").node(1).reactions[1], shear)
         self.assertAlmostEqual(results.combination("half").node(1).reactions[1], shear / 2)
 
+    def test_a_slab_has_the_moment_of_its_support(self):
+        s = engine.Structure(units="kN-m")
+        for i in range(3):
+            s.node(1 + i, (i, 0, 0))
+            s.node(11 + i, (i, 1, 0))
+        s.material("c", E="30 GPa", G="15 GPa")
+        for i in (1, 2):
+            s.shell(i, (i, i + 1, i + 11, i + 10), 0.2, "c")
+        s.fixed(1)
+        s.fixed(11)
+        s.edge_moments((1, 2))
+        for node in (3, 13):
+            s.node_load("tip", node, fz=-5)
+        points = s.static_linear().case("tip").shell(1).points
+        self.assertAlmostEqual(abs(points[1][3]), 20, places=4)
+
     def test_a_rigid_link_carries_the_moment_of_its_arm(self):
         s = engine.Structure(units="kN-m")
         for id, xyz in ((1, (0, 0, 0)), (2, (0, 0, 3)), (3, (0.5, 0, 3.5))):

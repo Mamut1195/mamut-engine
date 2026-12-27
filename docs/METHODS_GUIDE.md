@@ -405,6 +405,22 @@ restrain the rotation about its normal too: without it the membrane forces next 
 with any mesh. Model slender beams with frames: a thin strip meshed with trapezoids is too
 stiff. Example: [wall and slab](../crates/engine-api/fixtures/input/valid/shell-wall-slab.json).
 
+**Moments at supports.** A quadrilateral bends evenly along each of its directions, so at a support or at
+the face of a column it repeats the moment of its middle, which is too low until the mesh is fine.
+`model.edge_moments` corrects it with the shear, as equilibrium asks, `∂Mx/∂x + ∂Mxy/∂y = Vx`:
+
+```json
+"edge_moments": [{"shells": [31, 32, 33, 34]}]
+```
+
+Each entry is a wall or slab whose shells continue one another; give another one to each side of a wall that
+divides a slab. Only the bending moments at the corners change, in every case, combination, and mode of a
+spectrum before they are combined, and `concrete_design.slabs` takes them. Triangles keep theirs, and the
+correction follows skewed quadrilaterals by their middle lines. A cantilever of four elements has the
+exact moment at its support instead of 7/8 of it. At a point support the moment has no limit and grows
+with the mesh, as without the correction. From Rust and Python, `Structure.edge_moments(shells)`.
+Derivation: [ENG-ANL-024](../provenance/ENG-ANL-024.md).
+
 `cases[].pressure_loads` pushes shells with water or soil, along the local +z of each one:
 
 ```json

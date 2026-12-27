@@ -387,6 +387,14 @@ class InputRigid_link(InputRigid_linkRequired, total=False):
     follow another one."""
     dofs: list[InputDof]
 
+class InputEdge_panel(TypedDict):
+    """Shells of one wall or slab, joined to one another, whose bending moments at the corners follow
+    from those of the center and the shear by equilibrium. An element of four nodes repeats at its
+    edge the moment of its middle, which is too low at a support. The results of shells and all
+    that reads them, such as concrete_design.slabs, have the corrected ones, also in each mode of
+    a spectrum. Triangles keep theirs."""
+    shells: list[InputId]
+
 class InputDiaphragm(TypedDict):
     master: InputId
     slaves: list[InputId]
@@ -789,6 +797,7 @@ class InputModel(InputModelRequired, total=False):
     prescribed: list[InputPrescribed]
     diaphragms: list[InputDiaphragm]
     rigid_links: list[InputRigid_link]
+    edge_moments: list[InputEdge_panel]
     springs: list[InputSpring]
     shells: list[InputShell]
     shell_beds: list[InputShell_bed]

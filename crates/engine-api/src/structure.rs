@@ -552,6 +552,7 @@ pub struct Structure {
     prescribed: Vec<Value>,
     diaphragms: Vec<Value>,
     rigid_links: Vec<Value>,
+    edge_moments: Vec<Value>,
     springs: Vec<Value>,
     shells: Vec<Value>,
     shell_beds: Vec<Value>,
@@ -878,6 +879,7 @@ impl Structure {
             prescribed: vec![],
             diaphragms: vec![],
             rigid_links: vec![],
+            edge_moments: vec![],
             springs: vec![],
             shells: vec![],
             shell_beds: vec![],
@@ -1564,6 +1566,13 @@ impl Structure {
         self
     }
 
+    /// Takes the bending moments of some shells to their edges by equilibrium, also in
+    /// [`Self::concrete_design`]. `shells` continue one another in a wall or slab.
+    pub fn edge_moments(&mut self, shells: &[u32]) -> &mut Self {
+        self.edge_moments.push(json!({"shells": shells}));
+        self
+    }
+
     /// Declares the story between two heights: Z in space and Y in the plane. The cases then
     /// have its drifts and the forces that cross its levels in [`CaseResults::story`], and
     /// [`Results::stories`] has its mass and centers. Loads at a level belong to the story
@@ -2019,6 +2028,7 @@ impl Structure {
             ("prescribed", &self.prescribed),
             ("diaphragms", &self.diaphragms),
             ("rigid_links", &self.rigid_links),
+            ("edge_moments", &self.edge_moments),
             ("springs", &self.springs),
             ("shells", &self.shells),
             ("shell_beds", &self.shell_beds),

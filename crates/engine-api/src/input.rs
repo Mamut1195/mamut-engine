@@ -179,6 +179,8 @@ struct Model {
     #[serde(default)]
     rigid_links: Vec<Object<RigidLink>>,
     #[serde(default)]
+    edge_moments: Vec<Object<EdgePanel>>,
+    #[serde(default)]
     springs: Vec<Object<crate::extensions::Spring>>,
     #[serde(default)]
     shells: Vec<Object<crate::shells::Input>>,
@@ -514,6 +516,8 @@ pub(crate) struct Execution {
     pub settlements: Vec<Vec<engine_assembly::PrescribedDof>>,
     pub diaphragms: Vec<engine_assembly::RigidDiaphragm>,
     pub rigid_links: Vec<engine_assembly::RigidLink>,
+    /// Shells of each panel.
+    pub edge_moments: Vec<Vec<u32>>,
     /// Sections and members compared with the results of the analysis.
     pub concrete_design: Option<crate::concrete_sections::Options>,
     pub steel_design: Option<crate::steel_design::Options>,
@@ -548,6 +552,7 @@ impl Execution {
             && self.prescribed.is_empty()
             && self.diaphragms.is_empty()
             && self.rigid_links.is_empty()
+            && self.edge_moments.is_empty()
             && self.springs.is_empty()
             && self.shells.is_empty()
             && self.shell_beds.is_empty()
@@ -573,6 +578,13 @@ impl Execution {
     pub fn member_parts(&self) -> usize {
         self.analyses.first().map_or(1, Analysis::member_parts)
     }
+}
+
+/// Shells that continue one another, whose moments at the corners follow equilibrium.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EdgePanel {
+    shells: Vec<u32>,
 }
 
 /// One link per slave, with every component that it has unless the input chooses some.
@@ -727,6 +739,11 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         })
         .collect();
     let rigid_links = rigid_links(&source.nodes, source.rigid_links);
+    let edge_moments = source
+        .edge_moments
+        .into_iter()
+        .map(|Object(p)| p.shells)
+        .collect();
     let laws = source
         .laws
         .iter()
@@ -953,6 +970,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         settlements,
         diaphragms,
         rigid_links,
+        edge_moments,
         concrete_design: input.concrete_design.map(|Object(d)| d),
         steel_design: input.steel_design.map(|Object(d)| d),
         foundations: input.foundations.map(|Object(f)| f),

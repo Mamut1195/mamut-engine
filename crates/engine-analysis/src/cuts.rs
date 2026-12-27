@@ -4,6 +4,7 @@
 //! of cut chooses its elements and presents their forces is in [`crate::stories`] and
 //! [`crate::strips`]; here is only the mechanics that they share.
 
+use crate::edge_moments::EdgeMoments;
 use crate::ground::{Bed, BedResult};
 use crate::stories::{Stories, StoryResult};
 use crate::strips::{StripResult, Strips};
@@ -23,6 +24,8 @@ pub struct Cuts {
     /// Rigid links, each slave with its master, in the order of the constraints: the id that
     /// they have as parts of the stories, which no element has.
     pub links: Vec<(MemberId, [NodeId; 2])>,
+    /// Walls and slabs whose moments at the corners are corrected.
+    pub edges: EdgeMoments,
 }
 
 /// What the cuts read in one case.

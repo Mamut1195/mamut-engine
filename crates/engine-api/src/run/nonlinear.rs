@@ -502,6 +502,7 @@ pub(super) fn snapshot(
         });
     }
     surfaces.sort_by_key(|s| s.id);
+    cuts.edges.correct(&mut surfaces)?;
     let mut left: Vec<_> = internal.iter().zip(&force).map(|(i, f)| i - f).collect();
     // The nodes of a rigid floor bring their forces to its master, which may have supports.
     let floors = if linear.constraints().links().is_empty() {

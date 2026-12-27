@@ -72,6 +72,13 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         .collect::<Result<Vec<_>, _>>()?;
     let steel: Vec<_> = tendons.iter().map(|t| t.tendon.clone()).collect();
     let (list, combinations) = (o.stages(execution)?, o.combinations(execution)?);
+    if !execution.edge_moments.is_empty() {
+        return Err(EngineError::new(
+            "ENG-E-0013",
+            "stagedConstruction does not take `edge_moments`: use a finer mesh next to the supports.",
+        )
+        .into());
+    }
     if !execution.rigid_links.is_empty() {
         return Err(EngineError::new(
             "ENG-E-0013",

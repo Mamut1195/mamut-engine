@@ -1278,6 +1278,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "concrete-stations.json",
         "profile-properties.json",
         "rigid-links.json",
+        "edge-moments.json",
         "modal-single-dof.json",
         "response-spectrum.json",
         "sfc010-soil.json",
@@ -1367,6 +1368,10 @@ fn published_analysis_fixtures_keep_their_branch() {
         }
         assert_eq!(
             back["model"]["rigid_links"], source["model"]["rigid_links"],
+            "{name}"
+        );
+        assert_eq!(
+            back["model"]["edge_moments"], source["model"]["edge_moments"],
             "{name}"
         );
         assert_eq!(back["foundations"], source["foundations"], "{name}");

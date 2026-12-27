@@ -28,6 +28,7 @@ pub mod buckling;
 pub mod combination;
 pub mod cuts;
 pub mod dynamics;
+pub mod edge_moments;
 pub mod envelope;
 pub mod ground;
 pub mod modal;

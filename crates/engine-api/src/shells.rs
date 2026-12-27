@@ -2,6 +2,7 @@
 use crate::shell_loads::ByShell;
 use crate::shell_sections::{self, Body};
 use crate::{analysis_input::Analysis, extensions, input::Execution};
+use engine_analysis::edge_moments::{EdgeMoments, PanelPart};
 use engine_analysis::pdelta::geometric_producer;
 use engine_analysis::results::{SurfaceRecovery, SurfaceResult};
 use engine_assembly::{DofMap, ElementContribution, ElementLoad, GeometricProducer};
@@ -551,6 +552,39 @@ pub(crate) fn scaled_loads(
             Ok(out)
         })
         .collect()
+}
+
+/// Panels of `model.edge_moments`.
+pub(crate) fn edge_moments(e: &Execution, shells: &[Built]) -> EResult<EdgeMoments> {
+    let known: BTreeMap<u32, &Built> = shells.iter().map(|s| (s.id.0, s)).collect();
+    let mut panels = Vec::with_capacity(e.edge_moments.len());
+    for ids in &e.edge_moments {
+        if ids.is_empty() {
+            return Err(EngineError::new(
+                "ENG-E-0010",
+                "Edge moments: each entry needs `shells`.",
+            ));
+        }
+        let mut parts = Vec::with_capacity(ids.len());
+        for id in ids {
+            let shell = known.get(id).ok_or_else(|| {
+                let text = format!("Edge moments: shell {id} does not exist.");
+                with_id(EngineError::new("ENG-E-0003", text), *id)
+            })?;
+            parts.push(PanelPart {
+                id: shell.id,
+                nodes: shell
+                    .nodes
+                    .iter()
+                    .copied()
+                    .zip(shell.coords.iter().copied())
+                    .collect(),
+                axes: shell.with_ctx(|ctx| shell.element.axes(ctx))?,
+            });
+        }
+        panels.push(parts);
+    }
+    EdgeMoments::new(&panels)
 }
 
 pub(crate) fn identities(inputs: &[Input], shells: &[Built]) -> EResult<Value> {

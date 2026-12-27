@@ -4146,6 +4146,10 @@ pub(super) const RIGID_LINK: &[Field] = &[
     may("dofs", Texts),
 ];
 
+pub(super) const EDGE_PANEL: &[Field] = &[
+    need("shells", Integers),
+];
+
 const PUSHOVER_PATTERN: &[Field] = &[
     need("kind", Text),
     need("direction", Numbers),

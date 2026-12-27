@@ -141,6 +141,7 @@ class Structure:
         self._prescribed: list[dict[str, Any]] = []
         self._diaphragms: list[dict[str, Any]] = []
         self._rigid_links: list[dict[str, Any]] = []
+        self._edge_moments: list[dict[str, Any]] = []
         self._springs: list[dict[str, Any]] = []
         self._shells: list[dict[str, Any]] = []
         self._stories: list[dict[str, Any]] = []
@@ -679,6 +680,11 @@ class Structure:
             link["dofs"] = list(dofs)
         self._rigid_links.append(link)
 
+    def edge_moments(self, shells: Sequence[int]) -> None:
+        """Lleva los momentos de unas láminas a sus bordes por equilibrio, también para
+        concrete_design. shells: las de un mismo muro o losa, unidas entre sí."""
+        self._edge_moments.append({"shells": [index(s) for s in shells]})
+
     def story(self, id: str, bottom: Value, top: Value) -> None:
         """Declara el piso entre dos alturas: Z en 3D e Y en 2D.
 
@@ -963,6 +969,7 @@ class Structure:
             "supports": supports, "masses": self._masses}
         for key, items in (("prescribed", self._prescribed), ("diaphragms", self._diaphragms),
                            ("rigid_links", self._rigid_links),
+                           ("edge_moments", self._edge_moments),
                            ("springs", self._springs),
                            ("isolators", self._isolators), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),

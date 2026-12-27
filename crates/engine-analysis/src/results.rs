@@ -656,12 +656,14 @@ impl Recovered<'_> {
             )
             .collect();
         balance.verify(map, self.case, &elements)?;
+        let mut surfaces: Vec<_> = recovered_surfaces.into_values().collect();
+        self.cuts.edges.correct(&mut surfaces)?;
         Ok(CaseResults {
             case: self.case.clone(),
             factor: self.factor,
             nodes: nodes.into_values().collect(),
             members: recovered.into_values().collect(),
-            surfaces: recovered_surfaces.into_values().collect(),
+            surfaces,
             stories: cuts.1.stories,
             strips: cuts.1.strips,
             beds: cuts.1.beds,
