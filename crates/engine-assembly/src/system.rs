@@ -458,7 +458,10 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             return Err(error(
                 "ENG-E-0010",
                 "Buckling: reference Kg is zero, so K + λ Kg has no finite load factor.",
-            ));
+            )
+            .with("limit", "buckling_factors")
+            .with("requested_modes", count)
+            .with("positive_factors", 0_usize));
         }
         // With K positive definite nothing is asked of −Kg: a direction it does not
         // load, or a member in tension, has no positive factor of its own.
@@ -1001,6 +1004,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         }
         let mut entities = Vec::new();
         let mut translated = false;
+        let mut free_dof = None;
         for entity in &e.entities {
             if let EntityRef::Dof(d) = entity {
                 let Some(&global) = self.constraints.free_dofs().get(d.0 as usize) else {
@@ -1040,6 +1044,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                     node.0, global.0
                 ));
                 entities.extend([EntityRef::Node(node), EntityRef::Dof(global)]);
+                free_dof = Some(dof);
                 translated = true;
             } else {
                 entities.push(entity.clone());
@@ -1049,7 +1054,10 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             return error("ENG-E-0012", "Solver omitted the mechanism index.");
         }
         e.entities = entities;
-        e
+        match free_dof {
+            Some(dof) => e.with("limit", "free_movement").with("dof", dof.label()),
+            None => e,
+        }
     }
 }
 

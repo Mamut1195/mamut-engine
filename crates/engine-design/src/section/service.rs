@@ -143,7 +143,9 @@ impl Section {
         Err(EngineError::new(
             "ENG-E-0007",
             "No strains of the section balance these forces.",
-        ))
+        )
+        .with("limit", "section_equilibrium")
+        .with("force", force))
     }
 
     pub(super) fn forces_at(&self, x: [Real; 3]) -> [Real; 3] {

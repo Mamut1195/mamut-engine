@@ -214,6 +214,7 @@ impl EngineCli {
                             },
                             severity: "error",
                             entities: Vec::new(),
+                            data: serde_json::Map::new(),
                             cause: failure.cause.to_owned(),
                             hint: failure.hint.or(failure.pointer),
                         }],
@@ -411,6 +412,7 @@ impl EngineCli {
                     code,
                     severity: "error",
                     entities: Vec::new(),
+                    data: serde_json::Map::new(),
                     cause: error.to_string(),
                     hint: None,
                 }]
@@ -888,6 +890,7 @@ mod tests {
             code: "API-W-TEST",
             severity: "warning",
             entities: Vec::new(),
+            data: serde_json::Map::new(),
             cause: "Aviso sintético: validate_with no genera avisos actualmente".into(),
             hint: None,
         }];
@@ -1002,6 +1005,7 @@ mod tests {
             code: "ENG-E-0014",
             severity: "error",
             entities: Vec::new(),
+            data: serde_json::Map::new(),
             cause: "Rigidez sin masa no positiva".into(),
             hint: None,
         }];
@@ -1018,6 +1022,7 @@ mod tests {
             code: "ENG-E-0013",
             severity: "error",
             entities: Vec::new(),
+            data: serde_json::Map::new(),
             cause: "Capacidad no soportada".into(),
             hint: None,
         }];

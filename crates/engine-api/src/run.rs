@@ -141,6 +141,16 @@ pub(crate) struct MethodContext<'a> {
 }
 
 pub(crate) struct Failure(pub(crate) Status, pub(crate) Vec<Diagnostic>);
+impl Failure {
+    /// Adds a datum to its diagnostics, unless they have it already.
+    fn with(mut self, name: &str, value: &Value) -> Self {
+        for diagnostic in &mut self.1 {
+            let data = &mut diagnostic.data;
+            data.entry(name).or_insert_with(|| value.clone());
+        }
+        self
+    }
+}
 impl From<engine_core::Diagnostic> for Failure {
     fn from(d: engine_core::Diagnostic) -> Self {
         Self(Status::Invalid, vec![d.into()])
@@ -186,6 +196,7 @@ fn diagnostic(code: &'static str, severity: &'static str, cause: String) -> Diag
         entities: vec![],
         cause,
         hint: None,
+        data: serde_json::Map::new(),
     }
 }
 

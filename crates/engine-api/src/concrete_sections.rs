@@ -1097,6 +1097,7 @@ impl Options {
     /// The same with tendons of the structure.
     pub fn build_with(&self, input: &Input, choice: &Choice, strands: &[Strand]) -> EResult<Built> {
         self.build_parts(input, choice, strands)
+            .map_err(|e| e.with("section_id", input.id.as_str()))
             .map_err(within(format!("Section {}", input.id)))
     }
 

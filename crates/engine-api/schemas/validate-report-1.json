@@ -32,7 +32,7 @@
             }
           },
           "cause": {"type": "string"},
-          "hint": {"type": ["string", "null"]}
+          "hint": {"type": ["string", "null"]}, "data": {"type": "object", "additionalProperties": false, "required": [], "properties": {"limit": {"enum": ["mode_count", "buckling_factors", "spectrum_period", "section_equilibrium", "member_buckling", "free_movement"]}, "requested_modes": {"type": "integer", "minimum": 0}, "available_modes": {"type": "integer", "minimum": 0}, "positive_factors": {"type": "integer", "minimum": 0}, "period": {"type": "number"}, "period_range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, "compression": {"type": "number"}, "buckling_load": {"type": "number"}, "force": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "dof": {"enum": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]}, "section_id": {"type": "string"}, "slab_id": {"type": "string"}, "member_id": {"type": "integer", "minimum": 0}, "strip_id": {"type": "string"}, "case": {"type": "string"}, "position": {"type": "number"}}, "description": "Only when a limit was passed or the place is known, in SI whatever the units of the document. limit says which one, so that no program has to read cause: mode_count, more modes than movements with mass; buckling_factors, fewer positive load factors than modes; spectrum_period, a period outside period_range of its table; section_equilibrium, no strains balance force, N, My, and Mz, in service; member_buckling, a compression that reaches buckling_load; free_movement, nothing holds dof of the node in entities. The others say where: case is the case or combination and position x/L."}
         }
       }
     }

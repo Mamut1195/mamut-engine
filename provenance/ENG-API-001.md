@@ -274,3 +274,21 @@ Verification in this implementation session, offline locked Cargo, Windows:
 `prefixItems`, sin repetir un esquema, así que las definiciones recursivas terminan. No contiene fórmulas ni
 código ajeno. Los bloques que pide decidir son los métodos, los elementos, las leyes y los dos primeros niveles de
 `engine-input/1`: más hondo, cada campo opcional sería una decisión y nadie mantendría la lista.
+
+## Datos numéricos en los diagnósticos (MAM-1055, fase E)
+
+- Autor: Amp, subagente · 2026-12-27. Revisor de sala limpia: PENDING.
+- Fuentes: ninguna externa.
+
+Las aplicaciones leían números y nombres de `cause` con expresiones regulares, y un cambio de redacción las
+rompía. `diagnostics[].data` los da aparte: `limit` dice qué límite se pasó, y el resto son sus números en SI y el
+lugar. No cambian los códigos ENG-E de esos fallos, porque deciden el estado y el código de salida, y otras
+aplicaciones los leen ya; `limit` es el código propio de cada límite.
+
+En el núcleo cada dato es un `EntityRef::Datum` del propio `EngineError`, de modo que se escribe donde nace el
+fallo (`engine-linalg`, `engine-assembly`, `engine-analysis`, `engine-design`) y atraviesa las capas sin que ninguna
+lo sepa. `EngineError::with` no pisa un dato que ya está: el primero que lo pone es el que mejor lo conoce.
+`Diagnostic` los separa de las entidades, que conservan su forma. Sin datos el campo no se escribe.
+
+Comprobado en `crates/engine-api/tests/diagnostic_data.rs`, con cada límite provocado y sus números a mano:
+`12EI/L³` para el periodo que falta en la tabla y `π²EI/L²` para la carga de pandeo.

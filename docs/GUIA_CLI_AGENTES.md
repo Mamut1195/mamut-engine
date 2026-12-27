@@ -175,7 +175,21 @@ mamut-engine validate --input crates/engine-api/fixtures/input/invalid/missing-r
 ```
 
 Each diagnostic has `code`, `severity` (`info`, `warning`, `error`), `entities`
-(what it points to), `cause` and `hint`.
+(what it points to), `cause` and `hint`. When a limit of the model or of the data was passed,
+`data` says which one in `limit`, with its numbers in SI: do not read them from `cause`, whose
+text can change.
+
+| `data.limit` | Other fields | What to do |
+|---|---|---|
+| `mode_count` | `requested_modes`, `available_modes` | Ask for `available_modes` or fewer |
+| `buckling_factors` | `requested_modes`, `positive_factors` | Ask for fewer; with 0, nothing is compressed |
+| `spectrum_period` | `period`, `period_range` | Extend the table to that period |
+| `section_equilibrium` | `force`, `section_id`, `case`, `position` | Add bars on the face in tension |
+| `member_buckling` | `compression`, `buckling_load`, `case` | Stiffen or brace the member |
+| `free_movement` | `dof`, and the node in `entities` | Hold that movement |
+
+Errors of `concrete_design` also carry `member_id`, `strip_id`, or `slab_id`, and `section_id`,
+when they arise in one, even without `limit`.
 
 **Step 2: run.** Redirect stdout to a file and keep the exit code. The default
 `run` needs no catalog or workflow: it uses the embedded ones.

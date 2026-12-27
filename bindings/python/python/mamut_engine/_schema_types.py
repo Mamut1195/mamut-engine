@@ -7560,12 +7560,47 @@ class ResultEntity(TypedDict):
     kind: Literal['node', 'member', 'dof', 'case', 'law']
     id: int | str
 
-class ResultDiagnostic(TypedDict):
+class ResultDiagnostic_data(TypedDict, total=False):
+    """Only when a limit was passed or the place is known, in SI whatever the units of the document.
+    limit says which one, so that no program has to read cause: mode_count, more modes than
+    movements with mass; buckling_factors, fewer positive load factors than modes;
+    spectrum_period, a period outside period_range of its table; section_equilibrium, no strains
+    balance force, N, My, and Mz, in service; member_buckling, a compression that reaches
+    buckling_load; free_movement, nothing holds dof of the node in entities. The others say where:
+    case is the case or combination and position x/L."""
+    limit: Literal['mode_count', 'buckling_factors', 'spectrum_period', 'section_equilibrium', 'member_buckling', 'free_movement']
+    requested_modes: int
+    available_modes: int
+    positive_factors: int
+    period: float
+    period_range: list[float]
+    compression: float
+    buckling_load: float
+    force: list[float]
+    dof: Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
+    section_id: str
+    slab_id: str
+    member_id: int
+    strip_id: str
+    case: str
+    position: float
+
+class ResultDiagnosticRequired(TypedDict):
     code: str
     severity: Literal['info', 'warning', 'error']
     entities: list[ResultEntity]
     cause: str
     hint: str | None
+
+class ResultDiagnostic(ResultDiagnosticRequired, total=False):
+    # Only when a limit was passed or the place is known, in SI whatever the units of the document.
+    # limit says which one, so that no program has to read cause: mode_count, more modes than
+    # movements with mass; buckling_factors, fewer positive load factors than modes;
+    # spectrum_period, a period outside period_range of its table; section_equilibrium, no strains
+    # balance force, N, My, and Mz, in service; member_buckling, a compression that reaches
+    # buckling_load; free_movement, nothing holds dof of the node in entities. The others say where:
+    # case is the case or combination and position x/L.
+    data: ResultDiagnostic_data
 
 class ResultParticipation(TypedDict):
     direction: list[float]

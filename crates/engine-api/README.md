@@ -604,7 +604,8 @@ Los errores del dominio conservan código y entidades; ENG-E-0006 → unstable,
 son entrada inválida. Códigos locales de la fachada (también en `explain`):
 `API-E-INPUT` para errores de parseo/estructura y `API-I-CANCELLED` para
 cancelación, además de los avisos anteriores. Todos los diagnósticos tienen
-code, severity, entities, cause y hint. Los fallos internos se comunican como
+code, severity, entities, cause y hint; `data`, si está, dice qué límite se pasó (`limit`) y sus
+números en SI, sin leer la causa. Los fallos internos se comunican como
 resultados con código 70; la biblioteca no usa panic/unwrap/expect. El callback
 del anfitrión debe retornar normalmente; sus propios pánicos no son errores del
 motor. No se establecen timeouts en este incremento.

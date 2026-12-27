@@ -185,6 +185,14 @@ impl std::fmt::Display for Bar<'_> {
 }
 
 impl Bar<'_> {
+    /// The same failure, with the bar where it happened.
+    pub fn blame(&self, failure: Failure) -> Failure {
+        match self {
+            Self::Member(id, _) => failure.with("member_id", &json!(id)),
+            Self::Strip(id) => failure.with("strip_id", &json!(id)),
+        }
+    }
+
     pub fn result<'d>(&self, case: &'d Value) -> Option<&'d Value> {
         match self {
             Self::Member(id, index) => row(&case["members"], *index, *id),

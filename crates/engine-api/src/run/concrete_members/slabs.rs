@@ -52,7 +52,8 @@ pub(super) fn execute(
             cancel,
             webs: None,
         };
-        let mut record = run.compare(options, unchecked)?;
+        let record = run.compare(options, unchecked);
+        let mut record = record.map_err(|f| f.with("slab_id", &json!(slab.id)))?;
         if slab.columns.iter().any(|c| c.0.punching.is_some()) {
             record["punching"] = json!(punching::execute(e, slab, document, &mut watched)?);
         }
@@ -561,8 +562,11 @@ fn service(
             continue;
         };
         for (force, face, pair) in states(width(parts), &fronts[i]) {
-            let at = within(format!("section {}, shell {}", input.id, pair.point.shell));
-            let state = section.service_state(force).map_err(&at)?;
+            let at = |error: EngineError| {
+                let error = error.with("section_id", input.id.as_str());
+                within(format!("section {}, shell {}", input.id, pair.point.shell))(error)
+            };
+            let state = section.service_state(force).map_err(at)?;
             let entry = |key: &str, value: f64| {
                 let mut entry = pair.point.record();
                 entry["face"] = json!(FACES[face]);
@@ -581,7 +585,7 @@ fn service(
             concrete.add(most, || entry("stress", most));
             let most = state.bars.iter().fold(0.0, |m: f64, b| m.max(b[1]));
             steel.add(most, || entry("stress", most));
-            if let Some(width) = widest_crack(limits, section, &state).map_err(&at)? {
+            if let Some(width) = widest_crack(limits, section, &state).map_err(at)? {
                 cracks.add(width, || entry("width", width));
             }
         }

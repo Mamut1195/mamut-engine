@@ -175,9 +175,12 @@ pub(crate) fn lowest_modes_with_check<B: LinAlgBackend + ?Sized>(
     let n = k.order();
     size(n, m.order())?;
     if count > n {
-        return Err(invalid(&format!(
-            "Modes: count={count} exceeds order n={n}."
-        )));
+        return Err(
+            invalid(&format!("Modes: count={count} exceeds order n={n}."))
+                .with("limit", "mode_count")
+                .with("requested_modes", count)
+                .with("available_modes", n),
+        );
     }
     if count == 0 {
         return Ok(LowestModes {
@@ -278,7 +281,10 @@ pub(crate) fn lowest_load_factors<B: LinAlgBackend + ?Sized>(
     if positive < count {
         return Err(invalid(&format!(
             "Load factors: {count} requested, but only {positive} are positive."
-        )));
+        ))
+        .with("limit", "buckling_factors")
+        .with("requested_modes", count)
+        .with("positive_factors", positive));
     }
     // The factors equal to the last one, and one more when it exists, place the Sturm cut
     // away from the group.

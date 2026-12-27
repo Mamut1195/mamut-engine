@@ -83,7 +83,8 @@ pub(super) fn execute(
         let mut all = Vec::new();
         if asked.section.has_options() {
             for &bar in &bars {
-                all.push(demands(e, options, check, bar, document, &staged)?);
+                let read = demands(e, options, check, bar, document, &staged);
+                all.push(read.map_err(|f| bar.blame(f))?);
             }
         }
         let chosen = reinforce(options, &asked, &all, cancel)?;
@@ -92,7 +93,8 @@ pub(super) fn execute(
             if check.strength.is_empty() && check.service.is_empty() {
                 continue; // It only gives its curvature to a deflection.
             }
-            let demands = demands(e, options, check, bar, document, &staged)?;
+            let demands = demands(e, options, check, bar, document, &staged);
+            let demands = demands.map_err(|f| bar.blame(f))?;
             let (mut record, list) = match bar {
                 Bar::Member(id, _) => (json!({"member": id}), &mut found),
                 Bar::Strip(id) => (json!({"strip": id}), &mut strips),
@@ -103,7 +105,8 @@ pub(super) fn execute(
             }
             let place = bar.to_string();
             let with = |f: &Forces<'_>| tendons::section(options, asked.section, f);
-            compare_with(&place, &mut record, &asked, &chosen, &demands, with)?;
+            compare_with(&place, &mut record, &asked, &chosen, &demands, with)
+                .map_err(|f| bar.blame(f))?;
             unchecked.extend(left_out(place, &asked, &record, &demands));
             list.push(record);
         }
@@ -276,8 +279,9 @@ fn demands<'a>(
             let mut found = forces(document, name, bar)?;
             staged.count(e, options, check, bar, document, &mut found)?;
             if let (Some(Object(input)), true) = (&check.slenderness, slender) {
-                slenderness::bend(input, length(e, bar)?, &mut found)
-                    .map_err(within(format!("In {bar}, {name}")))?;
+                slenderness::bend(input, length(e, bar)?, &mut found).map_err(|e| {
+                    within(format!("In {bar}, {name}"))(e.with("case", name.as_str()))
+                })?;
             }
             if let Some([from, to]) = check.range {
                 found.retain(|f| from <= f.position && f.position <= to);
@@ -335,7 +339,14 @@ fn compare_with(
     own: impl Fn(&Forces<'_>) -> Result<Option<Built>, EngineError>,
 ) -> Result<(), Failure> {
     let mut worst: Option<Built> = None;
-    let at = |f: &Forces<'_>| within(format!("In {part}, {}, x/L {}", f.from, f.position));
+    let at = |f: &Forces<'_>| {
+        let (from, position) = (f.from.to_owned(), f.position);
+        let place = within(format!("In {part}, {from}, x/L {position}"));
+        move |error: EngineError| {
+            let error = error.with("section_id", asked.section.id.as_str());
+            place(error.with("case", from.as_str()).with("position", position))
+        }
+    };
     let (mut bending, mut stirrups, mut struts, mut plain) =
         <(Worst, Worst, Worst, Worst)>::default();
     let mut unresisted = [0.0; 3];

@@ -1,0 +1,153 @@
+//! `diagnostics[].data`: which limit was passed, and its numbers, without reading the message.
+use engine_api::{run, CancelToken, Structure};
+use engine_core::math;
+use engine_core::Dof;
+use serde_json::{json, Value};
+
+#[path = "support/mod.rs"]
+mod support;
+
+const E: f64 = 200e9;
+const I: f64 = 8e-5;
+
+/// The first diagnostic of a document that fails, which must follow the schema.
+#[track_caller]
+fn failure(document: &Value) -> Value {
+    let output = run(&document.to_string(), &CancelToken::new(), &mut |_| {});
+    let mut found: Value = serde_json::from_str(&output.document).unwrap();
+    support::assert_results(&found);
+    found["diagnostics"][0].take()
+}
+
+/// Column of 4 m, clamped below, with mass and load at its top.
+fn column() -> Structure {
+    let mut s = Structure::plane();
+    s.node(1, [0.0; 3]).node(2, [0.0, 4.0, 0.0]);
+    s.material("steel", &[("E", E), ("rho", 7850.0)]);
+    s.section("column", &[("A", 0.01), ("I", I)]);
+    s.member(1, [1, 2], "column", "steel");
+    s.fixed(1);
+    s.allow_experimental();
+    s
+}
+
+fn push(s: &mut Structure, force: [f64; 2]) -> Value {
+    s.node_load("load", 2, [force[0], force[1], 0.0, 0.0, 0.0, 0.0]);
+    let options = json!({"mode_count": 1, "reference": {"case": "load", "factor": 1}});
+    s.document(json!({"method": "buckling.linear", "options": options}))
+}
+
+#[test]
+fn too_many_modes_say_how_many_there_are() {
+    let mut document = push(&mut column(), [0.0, -1.0]);
+    // The free top has three movements.
+    document["analyses"][0]["options"]["mode_count"] = json!(9);
+    let data = &failure(&document)["data"];
+    let expected = json!({"limit": "mode_count", "requested_modes": 9, "available_modes": 3});
+    assert_eq!(*data, expected);
+}
+
+#[test]
+fn a_reference_that_does_not_compress_has_no_factors() {
+    for force in [[0.0, 1.0], [1.0, 0.0]] {
+        let data = &failure(&push(&mut column(), force))["data"];
+        let expected =
+            json!({"limit": "buckling_factors", "requested_modes": 1, "positive_factors": 0});
+        assert_eq!(*data, expected, "{force:?}");
+    }
+}
+
+#[test]
+fn a_mechanism_names_the_movement_that_nothing_holds() {
+    let mut s = column();
+    s.node(3, [3.0, 0.0, 0.0]).node(4, [6.0, 0.0, 0.0]);
+    s.member(2, [3, 4], "column", "steel");
+    s.support(3, &[Dof::Ux]).support(4, &[Dof::Uy]);
+    s.node_load("load", 2, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let found = failure(&s.document(json!({"method": "linearStatic"})));
+    assert_eq!(found["code"], "ENG-E-0006");
+    assert_eq!(found["data"]["limit"], "free_movement");
+    let (dof, cause) = (&found["data"]["dof"], found["cause"].as_str().unwrap());
+    assert!(cause.contains(&format!("DOF {}", dof.as_str().unwrap())));
+}
+
+#[test]
+fn a_spectrum_gives_its_periods_and_the_one_that_it_lacks() {
+    let mut s = Structure::plane();
+    s.node(1, [0.0; 3]).node(2, [0.0, 4.0, 0.0]);
+    s.material("steel", &[("E", E)]);
+    s.section("column", &[("A", 0.01), ("I", I)]);
+    s.member(1, [1, 2], "column", "steel");
+    s.support(1, &[Dof::Ux, Dof::Uy, Dof::Rz]);
+    s.support(2, &[Dof::Uy, Dof::Rz]);
+    s.mass(2, 5000.0);
+    let table = json!({"damping": 0.05, "periods": [1.0, 2.0], "accelerations": [3.0, 1.0],
+        "interpolation": "linear", "extrapolation": "error"});
+    let options = json!({"mode_count": 1, "modal_combination": "cqc",
+        "directional_combination": "srss",
+        "directions": [{"direction": [1.0, 0.0, 0.0], "spectrum": table}]});
+    let found = failure(&s.document(json!({"method": "responseSpectrum", "options": options})));
+    let data = &found["data"];
+    assert_eq!(data["limit"], "spectrum_period", "{found}");
+    assert_eq!(data["period_range"], json!([1.0, 2.0]));
+    // Both ends clamped: k = 12 E I / L³.
+    let stiffness = 12.0 * E * I / 64.0;
+    let period = 2.0 * std::f64::consts::PI * math::sqrt(5000.0 / stiffness);
+    let given = data["period"].as_f64().unwrap();
+    assert!((given - period).abs() < 1e-9 * period, "{given} {period}");
+}
+
+fn concrete(change: impl FnOnce(&mut Value)) -> Value {
+    let mut s = Structure::plane();
+    s.node(1, [0.0; 3]).node(2, [6.0, 0.0, 0.0]);
+    s.material("c", &[("E", 26e9)]);
+    s.section("b", &[("A", 0.18), ("I", 5.4e-3)]);
+    s.member(1, [1, 2], "b", "c");
+    s.support(1, &[Dof::Ux, Dof::Uy]).support(2, &[Dof::Uy]);
+    s.uniform_load("dead", 1, [0.0, -20e3, 0.0]);
+    s.node_load("dead", 2, [-3e5, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let mut design = json!({
+        "concretes": [{"id": "c", "curve": {"kind": "block", "stress": 21e6, "depth_ratio": 0.85},
+            "service_modulus": 26e9}],
+        "steels": [{"id": "s", "curve": {"kind": "elastic_plastic", "modulus": 200e9,
+            "yield_stress": 420e6}, "service_modulus": 200e9}],
+        "sections": [{"id": "beam", "concrete": "c",
+            "shape": {"kind": "rectangle", "width": 0.3, "height": 0.6},
+            "bars": [{"steel": "s", "area": 5e-4, "layout": {"kind": "points", "points":
+                [[-0.24, -0.09], [-0.24, 0.09]]}}],
+            "strength": {"crushing": 0.003}, "service": {}}],
+        "members": [{"members": [1], "section": "beam", "strength": ["dead"],
+            "service": ["dead"]}]});
+    change(&mut design);
+    s.concrete_design(design);
+    failure(&s.document(json!({"method": "linearStatic"})))["data"].take()
+}
+
+#[test]
+fn a_slender_member_gives_its_force_and_its_buckling_load() {
+    let data = concrete(|design| {
+        design["members"][0]["slenderness"] = json!({"stiffness": [1e6, 1e6]});
+    });
+    let load = std::f64::consts::PI * std::f64::consts::PI * 1e6 / 36.0;
+    assert_eq!(data["limit"], "member_buckling");
+    assert_eq!(
+        (&data["member_id"], &data["case"]),
+        (&json!(1), &json!("dead"))
+    );
+    for (key, expected) in [("compression", 3e5), ("buckling_load", load)] {
+        let given = data[key].as_f64().unwrap();
+        assert!((given - expected).abs() < 1e-9 * expected, "{key}: {given}");
+    }
+}
+
+#[test]
+fn a_section_without_equilibrium_says_which_and_where() {
+    // The bars are on the compressed face, and at midspan the compression falls on the edge.
+    let data = concrete(|design| {
+        design["sections"][0]["bars"][0]["layout"]["points"] = json!([[0.24, 0.0]]);
+    });
+    assert_eq!(data["limit"], "section_equilibrium", "{data}");
+    assert_eq!(data["section_id"], "beam");
+    assert_eq!(data["member_id"], 1);
+    assert_eq!(data["force"].as_array().map(Vec::len), Some(3));
+}

@@ -224,6 +224,62 @@ pub enum EntityRef {
         /// Law name.
         String,
     ),
+    /// Datum of the failure, so that no program has to read the message.
+    Datum {
+        /// Stable snake_case name.
+        name: &'static str,
+        /// Its value, in SI.
+        value: Datum,
+    },
+}
+
+/// Value of an [`EntityRef::Datum`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Datum {
+    /// How many.
+    Count(
+        /// The count.
+        usize,
+    ),
+    /// A quantity in SI.
+    Number(
+        /// Its value.
+        Real,
+    ),
+    /// Several quantities in SI, such as the ends of a range.
+    Numbers(
+        /// Their values.
+        Vec<Real>,
+    ),
+    /// An identifier or a stable word.
+    Text(
+        /// The text.
+        String,
+    ),
+}
+
+impl From<usize> for Datum {
+    fn from(value: usize) -> Self {
+        Self::Count(value)
+    }
+}
+
+impl From<Real> for Datum {
+    fn from(value: Real) -> Self {
+        Self::Number(value)
+    }
+}
+
+impl<const N: usize> From<[Real; N]> for Datum {
+    fn from(values: [Real; N]) -> Self {
+        Self::Numbers(values.to_vec())
+    }
+}
+
+impl From<&str> for Datum {
+    fn from(value: &str) -> Self {
+        Self::Text(value.into())
+    }
 }
 
 /// Diagnostic severity level.
@@ -315,6 +371,33 @@ impl EngineError {
     /// ```
     pub fn from_code(code: &str) -> Option<Self> {
         catalog::lookup(code).map(|info| Self::new(info.code, info.message))
+    }
+
+    /// Adds a datum to its entities. One that already has that name stays: the place where the
+    /// failure arose knows it better than those that pass it on.
+    ///
+    /// ```
+    /// use engine_core::{Datum, EngineError};
+    /// let error = EngineError::new("ENG-E-0010", "Too many modes.")
+    ///     .with("available_modes", 3_usize)
+    ///     .with("available_modes", 5_usize);
+    /// assert_eq!(error.datum("available_modes"), Some(&Datum::Count(3)));
+    /// ```
+    #[must_use]
+    pub fn with(mut self, name: &'static str, value: impl Into<Datum>) -> Self {
+        if self.datum(name).is_none() {
+            let value = value.into();
+            self.entities.push(EntityRef::Datum { name, value });
+        }
+        self
+    }
+
+    /// The datum with that name, if the failure has it.
+    pub fn datum(&self, name: &str) -> Option<&Datum> {
+        self.entities.iter().find_map(|entity| match entity {
+            EntityRef::Datum { name: own, value } if *own == name => Some(value),
+            _ => None,
+        })
     }
 }
 

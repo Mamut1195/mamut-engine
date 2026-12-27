@@ -135,7 +135,10 @@ impl TabulatedSpectrum {
         let last = self.points[self.points.len() - 1];
         if period < first.0 || period > last.0 {
             return match self.extrapolation {
-                Extrapolation::Error => Err(invalid("Period is outside the tabulated spectrum.")),
+                Extrapolation::Error => Err(invalid("Period is outside the tabulated spectrum.")
+                    .with("limit", "spectrum_period")
+                    .with("period", period)
+                    .with("period_range", [first.0, last.0])),
                 Extrapolation::Plateau => Ok(if period < first.0 { first.1 } else { last.1 }),
             };
         }

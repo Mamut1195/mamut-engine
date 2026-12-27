@@ -498,7 +498,8 @@ pub(crate) fn validate(e: &Execution, options: &Options, known: Option<&[&str]>)
     unique("slab", options.slabs.iter().map(|s| &s.0.id))?;
     for (i, Object(slab)) in options.slabs.iter().enumerate() {
         let place = within(format!("concrete_design.slabs[{i}]"));
-        slab.check(e, options, known).map_err(place)?;
+        slab.check(e, options, known)
+            .map_err(|e| place(e.with("slab_id", slab.id.as_str())))?;
     }
     Ok(())
 }

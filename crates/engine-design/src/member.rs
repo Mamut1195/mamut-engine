@@ -160,7 +160,10 @@ impl Slender {
                 format!(
                     "The compression, {load:.4e} N, reaches the buckling load, {buckling:.4e} N."
                 ),
-            ));
+            )
+            .with("limit", "member_buckling")
+            .with("compression", load)
+            .with("buckling_load", buckling));
         }
         Ok((math::sqrt(load / self.stiffness), load / buckling))
     }

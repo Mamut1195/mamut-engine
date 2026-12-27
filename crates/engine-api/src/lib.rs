@@ -177,7 +177,7 @@ pub use structure::{
     StepRule, StiffnessSection, Strip, Structure, TimeForce, TimeHistoryOptions, Train, Walk,
 };
 
-use engine_core::{EntityRef, Severity};
+use engine_core::{Datum, EntityRef, Severity};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fmt;
@@ -272,21 +272,35 @@ pub struct Diagnostic {
     pub cause: String,
     /// Original context or hint.
     pub hint: Option<String>,
+    /// Which limit was passed and its numbers in SI, by name; empty and unwritten if the
+    /// message says it all.
+    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+    pub data: serde_json::Map<String, Value>,
 }
 
 impl From<engine_core::Diagnostic> for Diagnostic {
     fn from(d: engine_core::Diagnostic) -> Self {
-        let entities = d
-            .entities
-            .into_iter()
-            .map(|e| match e {
+        let mut data = serde_json::Map::new();
+        let mut entities = Vec::with_capacity(d.entities.len());
+        for entity in d.entities {
+            entities.push(match entity {
                 EntityRef::Node(id) => json!({"kind": "node", "id": id.0}),
                 EntityRef::Member(id) => json!({"kind": "member", "id": id.0}),
                 EntityRef::Dof(id) => json!({"kind": "dof", "id": id.0}),
                 EntityRef::Case(id) => json!({"kind": "case", "id": id}),
                 EntityRef::Law(id) => json!({"kind": "law", "id": id}),
-            })
-            .collect();
+                EntityRef::Datum { name, value } => {
+                    let value = match value {
+                        Datum::Count(count) => json!(count),
+                        Datum::Number(number) => json!(number),
+                        Datum::Numbers(numbers) => json!(numbers),
+                        Datum::Text(text) => json!(text),
+                    };
+                    data.insert(name.into(), value);
+                    continue;
+                }
+            });
+        }
         Self {
             code: d.code,
             severity: match d.severity {
@@ -297,6 +311,7 @@ impl From<engine_core::Diagnostic> for Diagnostic {
             entities,
             cause: d.message,
             hint: d.hint,
+            data,
         }
     }
 }
