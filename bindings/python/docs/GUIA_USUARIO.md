@@ -651,6 +651,7 @@ Explica cada método con su fórmula, un ejemplo y una comprobación, y dibuja l
 | [05](../notebooks/manual_05_no_lineal.ipynb) | Fibras, rótulas, muros que se fisuran, pushover, aisladores y FNA |
 | [06](../notebooks/manual_06_acero_mixtas_y_mamposteria.ipynb) | Acero, uniones, vigas mixtas y mampostería |
 | [07](../notebooks/manual_07_suelo.ipynb) | Cimentaciones, muros de contención, pilotes, taludes y licuefacción |
+| [07b](../notebooks/manual_07b_ensayos_y_mejora.ipynb) | Ensayos, drenes y precarga, columnas de grava, desembalse rápido y estructura sobre suelo blando |
 | [08](../notebooks/manual_08_obras_especiales.ipynb) | Depósitos, silos, presas, cables, sólidos, etapas y vibraciones |
 | [09](../notebooks/manual_09_uso.ipynb) | Python, JSON, TOML, línea de comandos y Rust |
 | [10](../notebooks/manual_10_comparacion.ipynb) | Resultados y tiempos frente a otros programas |
