@@ -1,7 +1,7 @@
 //! Whole connections: forces in balance, published examples, and springs.
 use engine_connections::bracing::Gusset;
 use engine_connections::components::*;
-use engine_connections::panel::{Corner, Panel};
+use engine_connections::panel::{Corner, Doubled, Doubler, Panel};
 use engine_connections::shares::*;
 use engine_connections::shear::{double_angle, plate_stress, Hinged};
 use engine_connections::splice::{plates, splice};
@@ -412,4 +412,52 @@ fn different_flanges_and_interactions() {
     close(combined(&[0.6, 0.8], 2.0).unwrap(), 1.0, 1e-15);
     close(combined(&[0.6, 0.8], 1.0).unwrap(), 1.4, 1e-15);
     assert!(combined(&[0.6], 0.5).is_err());
+}
+
+/// A strain gives the shear of each part, and from the sum `shares` finds them again.
+#[test]
+fn doubler_plates_take_shear_with_the_strain_of_the_web() {
+    let panel = Panel {
+        width: 0.35,
+        height: 0.5,
+        thickness: 0.012,
+        shear_modulus: 80e9,
+        yield_stress: 200e6,
+        corners: Some(Corner {
+            stiffness: 5e6,
+            moment: 60e3,
+        }),
+    };
+    let plate = |thickness, yield_stress| Doubler {
+        width: 0.3,
+        thickness,
+        shear_modulus: 80e9,
+        yield_stress,
+    };
+    let doubled = Doubled {
+        panel,
+        doublers: vec![plate(0.01, 140e6), plate(0.006, 260e6)],
+    };
+    let mut seen = 0;
+    for i in 1..200 {
+        let strain = 1e-4 * f64::from(i);
+        let of = |d: &Doubler| (80e9 * strain).min(d.yield_stress) * 0.3 * d.thickness;
+        let own: Vec<f64> = doubled.doublers.iter().map(of).collect();
+        let whole = panel.at(strain).unwrap().shear + own[0] + own[1];
+        if whole >= doubled.strength().unwrap() * (1.0 - 1e-12) {
+            continue;
+        }
+        seen += 1;
+        for (found, own) in doubled.shares(-whole).unwrap().iter().zip(own) {
+            close(*found, -own, 1e-3);
+        }
+    }
+    assert!(seen > 100);
+    // Everything yields: 200·0.35·12 + 140·0.3·10 + 260·0.3·6 kN, and the frame.
+    let all = 840e3 + 420e3 + 468e3 + 4.0 * 60e3 / 0.5;
+    close(doubled.strength().unwrap(), all, 1e-6);
+    let past = doubled.shares(2.0 * all).unwrap();
+    close(past[0], 420e3, 1e-6);
+    close(past[1], 468e3, 1e-6);
+    close(doubled.doublers[0].flow(past[0]), 140e6 * 0.01, 1e-6);
 }

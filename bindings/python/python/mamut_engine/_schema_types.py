@@ -4336,6 +4336,35 @@ class InputConnection_beam_moments(InputConnection_beam_momentsRequired, total=F
     shear of the column, N, against that of the flanges."""
     column_shear: float  # N
 
+class InputConnection_doubler_side_weld(TypedDict):
+    """Along each column flange."""
+    throat: float  # m
+    strength: float  # Pa
+
+class InputConnection_doubler_end_weld(TypedDict):
+    """Across the column, at the top and at the bottom of the plate."""
+    throat: float  # m
+    strength: float  # Pa
+
+class InputConnection_doublerRequired(TypedDict):
+    thickness: float  # m
+    yield_stress: float  # Pa
+
+class InputConnection_doubler(InputConnection_doublerRequired, total=False):
+    """Doubler plate of a panel, welded along its four edges: thickness, m, and shear stress at
+    yield, Pa. Its width between welds, m, and its shear modulus, Pa, are those of the panel
+    unless given. It has the strain of the web, so each one takes shear by its shear modulus and
+    area until it yields. Along the four edges goes the same force per length, its shear over its
+    width, which one line of weld resists with its throat, m, and strength on it, Pa. With
+    develop, the welds resist the yield of the plate instead."""
+    width: float  # m
+    shear_modulus: float  # Pa
+    # Along each column flange.
+    side_weld: InputConnection_doubler_side_weld
+    # Across the column, at the top and at the bottom of the plate.
+    end_weld: InputConnection_doubler_end_weld
+    develop: bool
+
 class InputConnection_panel_corner(TypedDict):
     """One of the four corners of the frame around the panel: N·m/rad and N·m."""
     stiffness: float  # N·m/rad
@@ -4351,14 +4380,16 @@ class InputConnection_panelRequired(TypedDict):
 
 class InputConnection_panel(InputConnection_panelRequired, total=False):
     """Web of a column between the flanges of its beams: width along the beams, height between the
-    centers of their flanges, and thickness with its doubler plates, m; shear modulus and shear
-    stress at yield, Pa."""
+    centers of their flanges, and thickness, m; shear modulus and shear stress at yield, Pa.
+    thickness has the doubler plates in it, unless doublers gives them: then it is that of the web
+    alone, and each plate takes its part of the shear."""
     actions: list[InputConnection_beam_moments]
     # One of the four corners of the frame around the panel: N·m/rad and N·m.
     corner: InputConnection_panel_corner
     # beam_hinges at both sides, the first one with gravity and the second one against it. Their
     # moments at the face, under the action with the same id, add to moments.
     beams: list[str]
+    doublers: list[InputConnection_doubler]
 
 class InputConnection_spring(TypedDict, total=False):
     """Force against deformation: stiffness, N/m, up to strength, N; or points [deformation, force]
@@ -10852,7 +10883,7 @@ class ResultPropped_wall(ResultPropped_wallRequired, total=False):
 
 class ResultConnection_limitRequired(TypedDict):
     action: str
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'face_moment', 'beam_shear', 'column_beam', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout', 'seam', 'ring', 'chord_fit']
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'face_moment', 'beam_shear', 'column_beam', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout', 'seam', 'ring', 'chord_fit', 'doubler_side_weld', 'doubler_end_weld']
     utilization: float
 
 class ResultConnection_limit(ResultConnection_limitRequired, total=False):
@@ -11424,14 +11455,21 @@ class ResultConnection_double_angleRequired(TypedDict):
 class ResultConnection_double_angle(ResultConnection_double_angleRequired, total=False):
     governing: ResultConnection_limit
 
+class ResultConnection_doubler_state(TypedDict):
+    """Shear of a doubler plate, N, and its force per length along its four edges, N/m, with the sign
+    of the shear."""
+    shear: float
+    flow: float
+
 class ResultConnection_panel_stateRequired(TypedDict):
     action: str
     shear: float
 
 class ResultConnection_panel_state(ResultConnection_panel_stateRequired, total=False):
-    """Shear of the panel, N."""
+    """Shear of the panel, N, and what each doubler plate takes of it."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    doublers: list[ResultConnection_doubler_state]
 
 class ResultConnection_panelRequired(TypedDict):
     id: str

@@ -796,12 +796,24 @@ pub struct PanelState {
     pub action: String,
     /// Shear.
     pub shear: f64,
+    /// What each doubler plate takes, if the input gives them.
+    #[serde(default)]
+    pub doublers: Vec<DoublerState>,
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
     /// Every limit, with `all_limits`.
     #[serde(default)]
     pub limits: Vec<LimitState>,
+}
+
+/// Doubler plate of a [`Panel`] under an action.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct DoublerState {
+    /// Its part of the shear.
+    pub shear: f64,
+    /// Force per length along its four edges.
+    pub flow: f64,
 }
 
 /// Joint by components.
@@ -1459,7 +1471,13 @@ impl Scale {
             force(&mut panel.strength);
             force(&mut panel.stiffness);
             moment(&mut panel.rotational_stiffness);
-            panel.actions.iter_mut().for_each(|s| force(&mut s.shear));
+            for s in &mut panel.actions {
+                force(&mut s.shear);
+                for plate in &mut s.doublers {
+                    force(&mut plate.shear);
+                    plate.flow = self.per_length.from_si(plate.flow);
+                }
+            }
         }
         for joint in &mut found.joints {
             self.joint(joint);

@@ -741,12 +741,22 @@ class DoubleAngle(_Piece[ResultConnection_double_angle]):
 
 
 @dataclass(frozen=True)
+class DoublerState:
+    """Placa de refuerzo del alma: su parte del cortante, y flow, su fuerza por longitud en los
+    cuatro bordes."""
+
+    shear: float
+    flow: float
+
+
+@dataclass(frozen=True)
 class PanelState:
-    """Cortante de la zona de panel."""
+    """Cortante de la zona de panel. doublers: lo que toma cada placa de refuerzo."""
 
     action: str
     shear: float
     governing: ConnectionLimit | None
+    doublers: tuple[DoublerState, ...] = ()
 
 
 class PanelZone(_Piece[ResultConnection_panel]):
@@ -768,8 +778,11 @@ class PanelZone(_Piece[ResultConnection_panel]):
 
     @property
     def actions(self) -> list[PanelState]:
-        return [PanelState(a["action"], self._value(a["shear"], "force"),
-                           _limit(a.get("governing"))) for a in self.data["actions"]]
+        return [PanelState(
+            a["action"], self._value(a["shear"], "force"), _limit(a.get("governing")),
+            tuple(DoublerState(self._value(d["shear"], "force"),
+                               self._value(d["flow"], "force_per_length"))
+                  for d in a.get("doublers", []))) for a in self.data["actions"]]
 
 
 class JointState(_Action[ResultConnection_joint_state]):

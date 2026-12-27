@@ -1,0 +1,19 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {"axes": "Z-up", "nodes": [], "members": [], "sections": [], "laws": [], "supports": [], "masses": []},
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "connections",
+      "options": {
+        "all_limits": true,
+        "panels": [
+          {"id": "panel", "width": 0.35, "height": 0.51, "thickness": 0.0133, "shear_modulus": 77000000000, "yield_stress": 186000000, "doublers": [{"thickness": 0.0127, "yield_stress": 186000000, "width": 0.32, "side_weld": {"throat": 0.009, "strength": 217000000}, "end_weld": {"throat": 0.0067, "strength": 217000000}}], "actions": [{"id": "sway", "moments": [430000, 0], "column_shear": 95000}]}
+        ]
+      }
+    }
+  ],
+  "options": {"allow_experimental": true}
+}

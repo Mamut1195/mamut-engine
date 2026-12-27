@@ -36,6 +36,7 @@ from .connection_views import (
     ShearPlate as ShearPlate,
     DoubleAngleState as DoubleAngleState,
     DoubleAngle as DoubleAngle,
+    DoublerState as DoublerState,
     PanelState as PanelState,
     PanelZone as PanelZone,
     JointState as JointState,
@@ -71,4 +72,5 @@ __all__ = ["run", "ConnectionLimit", "ConnectionStrength", "ConnectionForce", "C
            "WebForce", "PlateBuckling", "SectionSize", "MemberSectionState", "MemberSection",
            "Tie", "TubeFaceState", "TubeJointState", "TubeJoint", "RoundJointState",
            "RoundJoint", "HingeForces",
-           "BeamHingeState", "BeamHinge", "ColumnBeamState", "ColumnBeam", "Connections"]
+           "BeamHingeState", "BeamHinge", "ColumnBeamState", "ColumnBeam", "Connections",
+           "DoublerState"]

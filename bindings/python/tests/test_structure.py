@@ -1643,6 +1643,19 @@ class ConcreteDesign(unittest.TestCase):
         self.assertIn("ring", [x.limit for x in found.round_joints[0].limits])
         self.assertIn("chord_fit", [x.limit for x in found.round_joints[1].limits])
 
+    def test_steel_connection_details(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        document = json.loads((path / "steel-connection-details.json").read_text())
+        s = engine.Structure(units="N-mm")
+        s.allow_experimental()
+        found = s.run(document["analyses"][0]).connections
+        si = engine.run(document).connections
+        panel, plain = found.panels[0].actions[0], si.panels[0].actions[0]
+        plate, bare = panel.doublers[0], plain.doublers[0]
+        self.assertAlmostEqual(plate.shear / bare.shear, 1.0)
+        self.assertAlmostEqual(plate.flow * 1e3 / bare.flow, 1.0)
+        self.assertAlmostEqual(bare.flow * 0.32 / bare.shear, 1.0)
+
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "cable-network.json").read_text())

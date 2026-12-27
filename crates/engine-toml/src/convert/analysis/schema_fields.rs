@@ -2003,6 +2003,16 @@ const CONNECTION_PANEL_CORNER: &[Field] = &[
     need("moment", Number),
 ];
 
+const CONNECTION_DOUBLER: &[Field] = &[
+    need("thickness", Number),
+    need("yield_stress", Number),
+    may("width", Number),
+    may("shear_modulus", Number),
+    may("side_weld", Table(CONNECTION_STIFFENERS_FLANGE_WELD)),
+    may("end_weld", Table(CONNECTION_STIFFENERS_FLANGE_WELD)),
+    may("develop", Flag),
+];
+
 const CONNECTION_PANEL: &[Field] = &[
     need("id", Text),
     need("width", Number),
@@ -2013,6 +2023,7 @@ const CONNECTION_PANEL: &[Field] = &[
     may("actions", Tables(CONNECTION_BEAM_MOMENTS)),
     may("corner", Table(CONNECTION_PANEL_CORNER)),
     may("beams", Texts),
+    may("doublers", Tables(CONNECTION_DOUBLER)),
 ];
 
 const CONNECTION_PART: &[Field] = &[

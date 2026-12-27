@@ -301,13 +301,39 @@ fn panel(own: &Panel, options: &Options) -> Result<Value, EngineError> {
     let strength = panel.strength()?;
     let mut rows = Rows::new(options.all_limits);
     for Object(action) in &own.actions {
-        let shear = panel.demand(own.moments(options, action)?, action.column_shear)?;
+        let shear = panel
+            .panel
+            .demand(own.moments(options, action)?, action.column_shear)?;
         let mut worst = Worst::default();
         worst.compare(&action.id, "panel", None, (shear.abs(), strength, "N"));
-        rows.add(json!({"action": action.id, "shear": shear}), worst);
+        let mut row = json!({"action": action.id, "shear": shear});
+        if !own.doublers.is_empty() {
+            let shares = panel.shares(shear)?;
+            let mut plates = Vec::with_capacity(shares.len());
+            for (i, (plate, taken)) in panel.doublers.iter().zip(shares).enumerate() {
+                let Object(input) = &own.doublers[i];
+                let flow = plate.flow(taken);
+                let asked = if input.develop {
+                    plate.flow(plate.strength())
+                } else {
+                    flow.abs()
+                };
+                for (name, weld) in [
+                    ("doubler_side_weld", &input.side_weld),
+                    ("doubler_end_weld", &input.end_weld),
+                ] {
+                    if let Some(Object(weld)) = weld {
+                        worst.compare(&action.id, name, Some(i), (asked, weld.flow()?, "N/m"));
+                    }
+                }
+                plates.push(json!({"shear": taken, "flow": flow}));
+            }
+            row["doublers"] = json!(plates);
+        }
+        rows.add(row, worst);
     }
     let mut piece = json!({"id": own.id, "strength": strength, "stiffness": panel.stiffness()?,
-        "rotational_stiffness": panel.rotational_stiffness()?});
+        "rotational_stiffness": panel.stiffness()? * panel.panel.height});
     rows.write(&mut piece);
     Ok(piece)
 }

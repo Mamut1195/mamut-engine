@@ -2,7 +2,8 @@
 //!
 //! The moments of the beams enter as flange forces and shear the panel. It yields in shear;
 //! after that, the frame of column flanges and stiffeners around it still bends at its four
-//! corners.
+//! corners. [`Doubled`] adds plates beside the web, which take their part of the shear and bring it
+//! through their edges.
 use crate::{finite, not_negative, positive};
 use engine_core::{EResult, Real};
 
@@ -13,7 +14,7 @@ pub struct Panel {
     pub width: Real,
     /// Height between the centers of the beam flanges, m.
     pub height: Real,
-    /// Thickness with any doubler plates, m.
+    /// Thickness of the web, m, with any doubler plates that are not in a [`Doubled`].
     pub thickness: Real,
     /// Shear modulus, Pa.
     pub shear_modulus: Real,
@@ -127,5 +128,125 @@ impl Panel {
             positive(corner.moment, "plastic moment of a corner (N·m)")?;
         }
         Ok(())
+    }
+}
+
+/// Doubler plate beside the web of a [`Panel`], welded to it along its four edges.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Doubler {
+    /// Along the beams, between the lines of weld, m.
+    pub width: Real,
+    /// Thickness, m.
+    pub thickness: Real,
+    /// Shear modulus, Pa.
+    pub shear_modulus: Real,
+    /// Shear stress at yield, Pa.
+    pub yield_stress: Real,
+}
+
+impl Doubler {
+    /// Shear that yields it, N.
+    pub fn strength(&self) -> Real {
+        self.yield_stress * self.width * self.thickness
+    }
+
+    /// Force per length along its four edges under its shear, N/m. A plate in pure shear has the
+    /// same one along the column flanges and across them.
+    pub fn flow(&self, shear: Real) -> Real {
+        shear / self.width
+    }
+
+    fn check(&self) -> EResult<()> {
+        for (value, name) in [
+            (self.width, "doubler width (m)"),
+            (self.thickness, "doubler thickness (m)"),
+            (self.shear_modulus, "shear modulus of the doubler (Pa)"),
+            (
+                self.yield_stress,
+                "shear stress at yield of the doubler (Pa)",
+            ),
+        ] {
+            positive(value, name)?;
+        }
+        Ok(())
+    }
+}
+
+/// A [`Panel`], whose thickness is that of the web alone, with its doubler plates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Doubled {
+    /// Web and frame.
+    pub panel: Panel,
+    /// Plates beside it, at one side or at both.
+    pub doublers: Vec<Doubler>,
+}
+
+impl Doubled {
+    /// Elastic stiffness of web, plates, and frame, as shear over strain, N.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
+    pub fn stiffness(&self) -> EResult<Real> {
+        let web = self.panel.stiffness()?;
+        self.doublers.iter().try_fold(web, |sum, d| {
+            d.check()?;
+            Ok(sum + d.shear_modulus * d.width * d.thickness)
+        })
+    }
+
+    /// Shear with everything yielded, N.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
+    pub fn strength(&self) -> EResult<Real> {
+        let web = self.panel.strength()?;
+        self.doublers.iter().try_fold(web, |sum, d| {
+            d.check()?;
+            Ok(sum + d.strength())
+        })
+    }
+
+    /// Shear of each doubler plate, N, under one of the panel, which has any sign.
+    ///
+    /// Web, plates, and frame have the same strain. Each one is elastic up to its yield, and past
+    /// it the others take what is left. A shear above [`Self::strength`] leaves all of them there.
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
+    pub fn shares(&self, shear: Real) -> EResult<Vec<Real>> {
+        let whole = self.strength()?;
+        let shear = finite(shear, "shear of the panel (N)")?;
+        let own = |d: &Doubler| (d.shear_modulus * d.width * d.thickness, d.strength());
+        if shear.abs() >= whole {
+            let sign = shear.signum();
+            return Ok(self.doublers.iter().map(|d| sign * d.strength()).collect());
+        }
+        let web = &self.panel;
+        let mut parts = vec![(
+            web.shear_modulus * web.width * web.thickness,
+            web.yield_stress * web.width * web.thickness,
+        )];
+        if let Some(c) = web.corners {
+            parts.push((4.0 * c.stiffness / web.height, 4.0 * c.moment / web.height));
+        }
+        parts.extend(self.doublers.iter().map(own));
+        // From the first one that yields to the last one.
+        parts.sort_by(|a, b| (a.1 / a.0).total_cmp(&(b.1 / b.0)));
+        let mut rest = shear.abs();
+        let mut stiffness: Real = parts.iter().map(|p| p.0).sum();
+        let mut strain = 0.0;
+        for (own, strength) in parts {
+            strain = rest / stiffness;
+            if strain <= strength / own {
+                break;
+            }
+            rest -= strength;
+            stiffness -= own;
+        }
+        let taken = |d: &Doubler| {
+            let (stiffness, strength) = own(d);
+            shear.signum() * (stiffness * strain).min(strength)
+        };
+        Ok(self.doublers.iter().map(taken).collect())
     }
 }

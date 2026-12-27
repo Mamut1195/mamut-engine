@@ -213,6 +213,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/steel-connection-paths.json"),
     ),
     (
+        "steel-connection-details",
+        include_str!("../../fixtures/input/valid/steel-connection-details.json"),
+    ),
+    (
         "cable-network",
         include_str!("../../fixtures/input/valid/cable-network.json"),
     ),

@@ -228,8 +228,8 @@ def connections(
     double_angles: Shear connection with two angles and its hinge at the support.
 
     panels: Web of a column between the flanges of its beams: width along the beams, height
-    between the centers of their flanges, and thickness with its doubler plates, m; shear
-    modulus and shear stress at yield, Pa.
+    between the centers of their flanges, and thickness, m; shear modulus and shear stress at
+    yield, Pa.
 
     joints: Joint of a member by components: rows of springs between two rigid faces.
 

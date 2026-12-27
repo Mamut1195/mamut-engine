@@ -1992,6 +1992,31 @@ its own, and `connections.governing` is the worst of all. Without a strength the
 `governing`. Look at `unstable` first: it names the actions that nothing balances, which `governing`
 does not count.
 
+**Doubler plates.** The `thickness` of a panel can have its doubler plates in it. To know what each plate
+takes and check its welds, give them apart; `thickness` is then that of the web alone:
+
+```toml
+[[analysis.panels]]
+id = "panel"
+width = 0.35
+height = 0.51
+thickness = 0.0133
+shear_modulus = 77e9
+yield_stress = 186e6
+actions = [{ id = "sway", moments = [430e3, 0], column_shear = 95e3 }]
+[[analysis.panels.doublers]]
+thickness = 0.0127
+yield_stress = 186e6
+side_weld = { throat = 0.009, strength = 217e6 }
+end_weld = { throat = 0.0067, strength = 217e6 }
+```
+
+The plate has the strain of the web, so the shear divides by stiffness until one of them yields, and the
+others take the rest. The row has the `shear` of each plate and its `flow`, the force per length, which is
+the same along the column flanges (`side_weld`) and across them (`end_weld`). The limits are
+`doubler_side_weld` and `doubler_end_weld`, with the plate in `index`. With `develop = true`, the welds
+resist the yield of the plate and not its part of the action, as some codes ask.
+
 **Forces across a flange.** Each limit of `web_forces` is there only if its data are. In a joint with a
 moment, give one piece for each flange of the beam, with `end` when the column stops near it:
 
@@ -2139,6 +2164,9 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
   the action. It takes no tension: use `elastic`.
 - A base plate stays flat. A thin plate adds prying: give the `prying` of its anchors. Without `friction`,
   `lugs`, or the `shear` of its anchors, it takes no shear.
+- A plate of `doublers` is welded along its four edges, inside the panel. One that goes on above and below
+  it without the `end_weld` turns, and its side welds take more. The bending of web and plate because the
+  plate is at one side, and the thickness against buckling, are not compared.
 - `end_plates` compares only the plate. Its bolts, with prying, go in `tees` or `joints`.
 - Yield lines give the least load of their patterns, and another pattern can be weaker. In `tube_faces`
   the parts of the force and of both moments add up; `punching`, `branch`, and `side_walls` go apart.
@@ -2153,11 +2181,12 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 - `ring` leaves out the axial force in the wall of the chord. It refuses two branches that meet the same
   part of the turn of the chord, as in a K joint: their forces would hide each other. Use `fit`.
 
-Three examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), those for
+Examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), those for
 the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json), and pieces
-that [take the forces of others, and more tubes](../crates/engine-api/fixtures/input/valid/steel-connection-paths.json). Derivation and
-limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md), and
-[ENG-CNX-004](../provenance/ENG-CNX-004.md).
+that [take the forces of others, and more tubes](../crates/engine-api/fixtures/input/valid/steel-connection-paths.json). One more
+has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates. Derivation and
+limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md),
+[ENG-CNX-004](../provenance/ENG-CNX-004.md), and [ENG-CNX-005](../provenance/ENG-CNX-005.md).
 
 **Anchors in concrete and shear of a base plate.** These fields of `base_plates` are optional. With
 `all_limits`, `limits` has the worst case of each of their limits.

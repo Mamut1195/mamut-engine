@@ -1,5 +1,5 @@
 //! Connections of members: what reaches each of their pieces, and the groups that take it.
-use super::forces::{single, Web};
+use super::forces::{single, LineWeld, Web};
 use super::hinges::hinge_forces;
 use super::members::{Checked, Distribution, Net, PanelInput, Resisted, Sized};
 use super::sends::Send;
@@ -9,7 +9,7 @@ use crate::extensions::{nonempty, optional};
 use engine_connections::bracing;
 use engine_connections::components::{self, bar_stiffness, Law, Row, RowGroup, Side};
 use engine_connections::net::{flanged, Slab};
-use engine_connections::panel::{self, Corner};
+use engine_connections::panel::{self, Corner, Doubled, Doubler};
 use engine_connections::shares::{combined, AcrossWeb, EndForces, Flanged, Sharing};
 use engine_connections::splice;
 use engine_connections::tee::{ElasticTee, Tee};
@@ -361,11 +361,34 @@ pub(crate) struct Panel {
     yield_stress: f64,
     #[serde(default, deserialize_with = "optional")]
     corner: Option<Object<PanelCorner>>,
+    /// Plates beside the web, whose thickness is then only its own.
+    #[serde(default)]
+    pub doublers: Vec<Object<DoublerPlate>>,
     /// `beam_hinges` at both sides, whose moments at the face add to `moments`.
     #[serde(default)]
     beams: Vec<String>,
     #[serde(default)]
     pub actions: Vec<Object<BeamMoments>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DoublerPlate {
+    thickness: f64,
+    yield_stress: f64,
+    /// Those of the web without them.
+    #[serde(default, deserialize_with = "optional")]
+    width: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    shear_modulus: Option<f64>,
+    /// One line of weld along each column flange, and one across them at the top and the bottom.
+    #[serde(default, deserialize_with = "optional")]
+    pub side_weld: Option<Object<LineWeld>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub end_weld: Option<Object<LineWeld>>,
+    /// Whether the welds resist the yield of the plate, and not only the shear of each action.
+    #[serde(default)]
+    pub develop: bool,
 }
 
 #[derive(Deserialize)]
@@ -833,8 +856,8 @@ piece!(DoubleAngle, |_| 16, |own, options| {
 });
 
 impl Panel {
-    pub fn panel(&self) -> panel::Panel {
-        panel::Panel {
+    pub fn panel(&self) -> Doubled {
+        let panel = panel::Panel {
             width: self.width,
             height: self.height,
             thickness: self.thickness,
@@ -844,6 +867,16 @@ impl Panel {
                 stiffness: c.stiffness,
                 moment: c.moment,
             }),
+        };
+        let doublers = self.doublers.iter().map(|Object(d)| Doubler {
+            width: d.width.unwrap_or(self.width),
+            thickness: d.thickness,
+            shear_modulus: d.shear_modulus.unwrap_or(self.shear_modulus),
+            yield_stress: d.yield_stress,
+        });
+        Doubled {
+            panel,
+            doublers: doublers.collect(),
         }
     }
 }
@@ -859,12 +892,17 @@ impl Panel {
     }
 }
 
-piece!(Panel, |_| 0, |own, options| {
+piece!(Panel, |p| 8 * p.doublers.len(), |own, options| {
     if own.beams.len() > 2 {
         return Err(invalid("a panel has up to two `beams`."));
     }
     for Object(action) in &own.actions {
         own.moments(options, action)?;
+    }
+    for (i, Object(doubler)) in own.doublers.iter().enumerate() {
+        for Object(weld) in doubler.side_weld.iter().chain(&doubler.end_weld) {
+            weld.flow().map_err(within(format!("doublers {i}")))?;
+        }
     }
     own.panel().strength().map(|_| ())
 });

@@ -137,10 +137,22 @@ pub(crate) struct Stiffeners {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LineWeld {
+pub(crate) struct LineWeld {
     throat: f64,
     /// On the throat, Pa.
     strength: f64,
+}
+
+impl LineWeld {
+    /// Force per length that it resists, N/m.
+    pub fn flow(&self) -> EResult<f64> {
+        if !(self.throat > 0.0 && self.strength > 0.0) {
+            return Err(invalid(
+                "the `throat` and `strength` of a weld must be strictly positive.",
+            ));
+        }
+        Ok(self.throat * self.strength)
+    }
 }
 
 #[derive(Deserialize)]
