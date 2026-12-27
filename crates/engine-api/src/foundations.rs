@@ -100,6 +100,9 @@ pub(crate) struct Footing {
     /// Cases and combinations compared with the ground.
     #[serde(default)]
     pub strength: Vec<String>,
+    /// Slice of the footing of a long wall, across it: nothing happens at its ends.
+    #[serde(default)]
+    pub strip: bool,
     /// Asks for each case apart, not only for the worst.
     #[serde(default)]
     pub results_by_case: bool,
@@ -669,6 +672,16 @@ impl Footing {
                 }
             }
         }
+        if self.strip && !self.more_nodes.is_empty() {
+            return Err(invalid(
+                "a `strip` has one node, with the forces of the wall on its slice.",
+            ));
+        }
+        if self.strip && self.offset[1] != 0.0 {
+            return Err(invalid(
+                "a `strip` is a slice of a longer footing: its second `offset` must be 0.",
+            ));
+        }
         named(known, &self.strength).map_err(missing)?;
         let Some(soil) = self.soil(options)? else {
             return Ok(());
@@ -766,6 +779,16 @@ impl Options {
                 .map_err(within("piles".into()))?;
         }
         self.check_ground(e, known.as_deref())?;
+        for Object(footing) in self.footings.iter().filter(|f| f.0.strip) {
+            let springs = self.base_springs.iter().map(|s| &s.0.footing);
+            let mut asked = springs.chain(self.pullouts.iter().map(|p| &p.0.footing));
+            if asked.any(|id| *id == footing.id) {
+                return Err(invalid(format!(
+                    "footing {} is a `strip`, and its `base_springs` and `pullouts` depend on its whole length: give the whole footing for them.",
+                    footing.id
+                )));
+            }
+        }
         unique("strap", self.straps.iter().map(|s| &s.0.id))?;
         for Object(strap) in &self.straps {
             let place = within(format!("strap {}", strap.id));
@@ -802,6 +825,9 @@ impl Options {
                 return Err(invalid(format!(
                     "footing {id} has several columns, and a strap joins footings with one."
                 )));
+            }
+            if footing.strip {
+                return Err(invalid(format!("footing {id} is a `strip`.")));
             }
         }
         // Its geometry, whatever the loads.
@@ -852,6 +878,11 @@ impl Options {
             let place = within(format!("footing {}", footing.id));
             if footing.overburden.is_none() {
                 return Err(place(invalid("it needs `overburden`.")));
+            }
+            if footing.strip {
+                return Err(place(invalid(
+                    "a `strip` has no length, and its settlement depends on it: give the whole footing, without `strip`.",
+                )));
             }
             if footing.sides().map_err(&place)?.is_none() {
                 let text = "its sides must be parallel to X and Y.";

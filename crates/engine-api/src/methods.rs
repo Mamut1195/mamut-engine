@@ -67,7 +67,7 @@ fn dimensions() -> MethodDimensions {
 
 fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
     let mut registry = MethodRegistry::new();
-    let factories: [MethodFactory<EngineMethod>; 35] = [
+    let factories: [MethodFactory<EngineMethod>; 36] = [
         linear_static,
         combinations,
         pdelta,
@@ -103,6 +103,7 @@ fn registry() -> Result<MethodRegistry<EngineMethod>, ApiError> {
         raft,
         staged_construction,
         composite_beams,
+        footings,
     ];
     for factory in factories {
         let method = factory(&NumericParameters::new()).map_err(ApiError::InvalidInput)?;
@@ -657,6 +658,18 @@ fn piles(_: &NumericParameters) -> Result<EngineMethod, String> {
         "crates/engine-api/fixtures/input/valid/piles.json",
         "provenance/ENG-GEO-017.md · Capacidad, transferencia de carga, flexión, grupo y encepado",
         "provenance/ENG-GEO-017.md",
+    )
+}
+fn footings(_: &NumericParameters) -> Result<EngineMethod, String> {
+    builtin(
+        "footings",
+        MethodStatus::Experimental,
+        "engine-input/1",
+        Runner::Standalone(run::footings::execute),
+        run::footings::budget,
+        "crates/engine-api/fixtures/input/valid/footings.json",
+        "provenance/ENG-GEO-020.md · Zapatas con fuerzas dadas",
+        "provenance/ENG-GEO-020.md",
     )
 }
 fn solids(_: &NumericParameters) -> Result<EngineMethod, String> {

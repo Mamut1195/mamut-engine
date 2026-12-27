@@ -55,7 +55,7 @@ for (const required of [
   'masonry',
   'steel-members', 'steel-design', 'load-envelopes', 'connection-design', 'semi-rigid', 'masonry-design',
   'slopes', 'liquefaction', 'sheet-walls', 'site-response',
-  'piles', 'member-beds', 'pile-foundations', 'tower-foundations',
+  'piles', 'footings', 'member-beds', 'pile-foundations', 'tower-foundations',
   'solids',
   'time-forces', 'harmonic', 'random-vibration', 'moving-loads', 'footfall',
   'shell-triangles', 'shell-raft', 'shell-sections', 'raft', 'slab-uplift', 'staged-construction', 'staged-second-order',

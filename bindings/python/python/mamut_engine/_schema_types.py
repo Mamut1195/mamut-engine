@@ -753,6 +753,10 @@ class SolidsAnalysis(TypedDict):
     method: Literal['solids']
     options: InputSolids
 
+class FootingsAnalysis(TypedDict):
+    method: Literal['footings']
+    options: InputFootings_options
+
 class InputModelRequired(TypedDict):
     axes: Literal['Z-up']
     nodes: list[InputNode]
@@ -1691,8 +1695,8 @@ class InputSlab_column(InputSlab_columnRequired, total=False):
 class InputFoundation_footingRequired(TypedDict):
     id: str
     node: InputId
-    size: list[float]
-    thickness: float
+    size: list[float]  # m
+    thickness: float  # m
 
 class InputFoundation_footing(InputFoundation_footingRequired, total=False):
     """Rigid rectangular footing under a node with a support in Uz, which is at its top face; SI.
@@ -1705,17 +1709,21 @@ class InputFoundation_footing(InputFoundation_footingRequired, total=False):
     combined footing, at the level of node, which stays rigid. strength names the cases and
     combinations compared with the ground, and soil what it resists. results_by_case adds cases to
     its result, one for each case of strength and of settlement.service: what it adds up to there,
-    the contact with the ground, and what tips the footing about each edge."""
+    the contact with the ground, and what tips the footing about each edge. strip says that it is
+    a slice, across, of the long footing of a wall: size has the width along along and the length
+    of the slice, and the node gives the forces of the wall on it. Its ends are no edges, and the
+    ground works as under an endless footing."""
     more_nodes: list[InputId]
     along: list[float]
-    offset: list[float]
-    weight: float
-    water_pressure: float
-    passive: float
-    depth: float
-    overburden: float
+    offset: list[float]  # m
+    weight: float  # N
+    water_pressure: float  # Pa
+    passive: float  # N
+    depth: float  # m
+    overburden: float  # Pa
     soil: str
     strength: list[str]
+    strip: bool
     results_by_case: bool
 
 class InputFoundation_slidingRequired(TypedDict):
@@ -1810,18 +1818,18 @@ class InputFoundation_indicesRequired(TypedDict):
     void_ratio: float
 
 class InputFoundation_indices(InputFoundation_indicesRequired, total=False):
-    preconsolidation: float
+    preconsolidation: float  # Pa
     overconsolidation_ratio: float
 
 class InputFoundation_consolidation(TypedDict, total=False):
-    volume_compressibility: float
+    volume_compressibility: float  # m²/N
     indices: InputFoundation_indices
 
 class InputFoundation_layerRequired(TypedDict):
-    thickness: float
-    modulus: float
+    thickness: float  # m
+    modulus: float  # Pa
     poisson: float
-    unit_weight: float
+    unit_weight: float  # N/m³
 
 class InputFoundation_layer(InputFoundation_layerRequired, total=False):
     """Layer under the bases, SI, with the effective unit_weight, N/m³. consolidation has
@@ -1831,7 +1839,7 @@ class InputFoundation_layer(InputFoundation_layerRequired, total=False):
 
 class InputFoundation_base_springsRequired(TypedDict):
     footing: str
-    shear_modulus: float
+    shear_modulus: float  # Pa
     poisson: float
 
 class InputFoundation_base_springs(InputFoundation_base_springsRequired, total=False):
@@ -1839,20 +1847,20 @@ class InputFoundation_base_springs(InputFoundation_base_springsRequired, total=F
     shear_modulus, Pa, is that of the ground at the strain that it will have, and depth, m, that
     of the base with firm ground against its sides, 0 unless given. The engine does not put them
     in the model."""
-    depth: float
+    depth: float  # m
 
 class InputFoundation_pullout_coverRequired(TypedDict):
-    thickness: float
-    unit_weight: float
+    thickness: float  # m
+    unit_weight: float  # N/m³
 
 class InputFoundation_pullout_cover(InputFoundation_pullout_coverRequired, total=False):
-    friction: list[float]
+    friction: list[float]  # Pa
 
 class InputFoundation_pullout_bearing_aboveRequired(TypedDict):
-    resistance: float
+    resistance: float  # Pa
 
 class InputFoundation_pullout_bearing_above(InputFoundation_pullout_bearing_aboveRequired, total=False):
-    shaft_area: float
+    shaft_area: float  # m²
 
 class InputFoundation_pulloutRequired(TypedDict):
     footing: str
@@ -1869,8 +1877,8 @@ class InputFoundation_pullout(InputFoundation_pulloutRequired, total=False):
     resistance, Pa, of the ground on the base around the shaft_area, m². The least one governs.
     resistance_factor multiplies all of it, 1 unless given, and weight_factors do not count. The
     neighbours of the footing do not count: where two cones meet, lower the angle."""
-    foundation: float
-    cone_angle: float
+    foundation: float  # N
+    cone_angle: float  # rad
     vertical_shear: bool
     bearing_above: InputFoundation_pullout_bearing_above
     resistance_factor: float
@@ -1922,9 +1930,60 @@ class InputFoundations(TypedDict, total=False):
     base_springs: list[InputFoundation_base_springs]
     pullouts: list[InputFoundation_pullout]
 
+class InputLoaded_column(TypedDict):
+    """Column over a footing: its node, and its place in global X and Y, m."""
+    node: InputId
+    at: list[float]  # m
+
+class InputFooting_forcesRequired(TypedDict):
+    node: InputId
+    force: list[float]  # N
+
+class InputFooting_forces(InputFooting_forcesRequired, total=False):
+    """What a column gives to the top of its footing, in global axes with Z up: force is [Fx, Fy,
+    Fz], N, with a negative Fz when it presses, and moment [Mx, My], N·m. force_swing and
+    moment_swing are how far each component goes to both sides of its value, as with the extremes
+    of a spectrum, which do not happen at once: the checks look for the worst combination. Without
+    them the components act together."""
+    moment: list[float]  # N·m
+    force_swing: list[float]  # N
+    moment_swing: list[float]  # N·m
+
+class InputFooting_load_case(TypedDict):
+    """Case with the forces of every column."""
+    id: str
+    forces: list[InputFooting_forces]
+
+class InputFootings_design(TypedDict, total=False):
+    concretes: list[InputDesign_concrete]
+    steels: list[InputDesign_steel]
+    sections: list[InputDesign_section]
+    footings: list[InputFooting_design]
+    straps: list[InputStrap_design]
+
+class InputFootings_optionsRequired(TypedDict):
+    columns: list[InputLoaded_column]
+    cases: list[InputFooting_load_case]
+    footings: list[InputFoundation_footing]
+
+class InputFootings_options(InputFootings_optionsRequired, total=False):
+    """Experimental. Footings with the forces of their columns given, compared with their ground and
+    their concrete as foundations and concrete_design do beside an analysis: the fields are the
+    same, and so are footings, concrete_footings, and concrete_straps of the results. columns
+    places the nodes that the footings name, and strength, service, weight_factors, and the rest
+    name cases. The structural model, cases, and combinations must be empty."""
+    straps: list[InputFoundation_strap]
+    soils: list[InputFoundation_soil]
+    weight_factors: list[InputFoundation_weight_factor]
+    resistance_factors: InputFoundation_resistance_factors
+    settlement: InputFoundation_settlement
+    base_springs: list[InputFoundation_base_springs]
+    pullouts: list[InputFoundation_pullout]
+    concrete_design: InputFootings_design
+
 class InputStrap_column(TypedDict, total=False):
-    size: list[float]
-    diameter: float
+    size: list[float]  # m
+    diameter: float  # m
 
 class InputStrap_designRequired(TypedDict):
     strap: str
@@ -1940,20 +1999,20 @@ class InputStrap_design(InputStrap_designRequired, total=False):
     the shear is compared, the tension of its struts."""
     strength: list[str]
     service: list[str]
-    shear_distance: float
+    shear_distance: float  # m
     shear_tension: bool
 
 class InputFooting_columnRequired(TypedDict):
     node: InputId
 
 class InputFooting_column(InputFooting_columnRequired, total=False):
-    size: list[float]
-    diameter: float
+    size: list[float]  # m
+    diameter: float  # m
     punching: InputSlab_punching
 
 class InputFooting_design_cuts(TypedDict):
     direction: Literal['along', 'across']
-    at: float
+    at: float  # m
 
 class InputFooting_designRequired(TypedDict):
     footing: str
@@ -1976,13 +2035,13 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     cuts asks for the moment and the shear in any section across the bars of a direction, at m
     from the node of the footing along that side, and stations, for as many even sections along
     both sides, with their ends, in every case of strength and service."""
-    size: list[float]
-    diameter: float
+    size: list[float]  # m
+    diameter: float  # m
     service: list[str]
     sections: list[str]
-    shear_distances: list[float]
+    shear_distances: list[float]  # m
     shear_tension: bool
-    bands: list[float]
+    bands: list[float]  # m
     punching: InputSlab_punching
     more_columns: list[InputFooting_column]
     cuts: list[InputFooting_design_cuts]
@@ -7331,9 +7390,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -12013,7 +12072,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None

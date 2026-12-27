@@ -1,0 +1,192 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "footings",
+      "options": {
+        "columns": [{"node": 1, "at": [0, 0]}, {"node": 2, "at": [6, 0]}, {"node": 3, "at": [3, 5]}],
+        "cases": [
+          {
+            "id": "dead",
+            "forces": [
+              {"node": 1, "force": [5000, 0, -520000], "moment": [0, 12000]},
+              {"node": 2, "force": [-5000, 0, -430000]},
+              {"node": 3, "force": [0, 0, -180000]}
+            ]
+          },
+          {
+            "id": "lateral",
+            "forces": [
+              {"node": 1, "force": [38000, 6000, -640000], "moment": [-9000, 70000]},
+              {"node": 2, "force": [30000, 0, -500000], "moment": [0, 55000]},
+              {"node": 3, "force": [12000, 0, -215000], "moment": [0, 9000]}
+            ]
+          },
+          {
+            "id": "quake",
+            "forces": [
+              {
+                "node": 1,
+                "force": [4000, 0, -540000],
+                "moment": [0, 10000],
+                "force_swing": [45000, 30000, 60000],
+                "moment_swing": [40000, 80000]
+              },
+              {
+                "node": 2,
+                "force": [-4000, 0, -450000],
+                "force_swing": [42000, 33000, 55000],
+                "moment_swing": [44000, 76000]
+              },
+              {"node": 3, "force": [0, 0, -185000]}
+            ]
+          }
+        ],
+        "footings": [
+          {
+            "id": "A",
+            "node": 1,
+            "size": [2.4, 2],
+            "thickness": 0.5,
+            "weight": 90000,
+            "depth": 1.2,
+            "overburden": 20000,
+            "soil": "clay",
+            "strength": ["dead", "lateral", "quake"],
+            "results_by_case": true
+          },
+          {
+            "id": "B",
+            "node": 2,
+            "size": [2, 2.4],
+            "along": [0, 1, 0],
+            "offset": [0, -0.1],
+            "thickness": 0.5,
+            "weight": 90000,
+            "water_pressure": 4000,
+            "strength": ["lateral", "quake"]
+          },
+          {
+            "id": "W",
+            "node": 3,
+            "size": [1.4, 1],
+            "thickness": 0.5,
+            "weight": 17500,
+            "strip": true,
+            "depth": 1,
+            "overburden": 18000,
+            "soil": "clay",
+            "strength": ["dead", "lateral"],
+            "results_by_case": true
+          }
+        ],
+        "soils": [
+          {
+            "id": "clay",
+            "pressure": 300000,
+            "sliding": {"friction": 0.45, "adhesion": 2000},
+            "bearing": {
+              "methods": ["meyerhof", "vesic"],
+              "cohesion": 15000,
+              "friction_angle": 0.45,
+              "unit_weight": 18000
+            }
+          }
+        ],
+        "weight_factors": [{"from": "lateral", "factor": 1.2}],
+        "resistance_factors": {"sliding": 0.8, "bearing": 0.5},
+        "concrete_design": {
+          "concretes": [
+            {
+              "id": "c",
+              "service_modulus": 25000000000,
+              "curve": {"kind": "block", "stress": 20400000, "depth_ratio": 0.85}
+            }
+          ],
+          "steels": [
+            {
+              "id": "s",
+              "service_modulus": 200000000000,
+              "curve": {"kind": "elastic_plastic", "modulus": 200000000000, "yield_stress": 420000000}
+            }
+          ],
+          "sections": [
+            {
+              "id": "strip",
+              "concrete": "c",
+              "shape": {"kind": "rectangle", "width": 0.5, "height": 1},
+              "bars": [
+                {
+                  "steel": "s",
+                  "options": [
+                    {
+                      "area": 0.0002,
+                      "layout": {
+                        "kind": "points",
+                        "points": [[-0.375, -0.18], [-0.125, -0.18], [0.125, -0.18], [0.375, -0.18]]
+                      }
+                    },
+                    {
+                      "area": 0.0003,
+                      "layout": {
+                        "kind": "points",
+                        "points": [[-0.375, -0.18], [-0.125, -0.18], [0.125, -0.18], [0.375, -0.18]]
+                      }
+                    },
+                    {
+                      "area": 0.0004,
+                      "layout": {
+                        "kind": "points",
+                        "points": [[-0.375, -0.18], [-0.125, -0.18], [0.125, -0.18], [0.375, -0.18]]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "strength": {"crushing": 0.003, "uniform": 0.002, "factors": [[0.002, 0.65], [0.005, 0.9]]},
+              "service": {"cracks": {"spacing": 0.25, "stiffening": 0.0003}},
+              "shear": {"plain": {"z": 280000}}
+            }
+          ],
+          "footings": [
+            {
+              "footing": "A",
+              "size": [0.4, 0.5],
+              "strength": ["lateral", "quake"],
+              "service": ["dead"],
+              "sections": ["strip", "strip"],
+              "shear_distances": [0.43, 0.43],
+              "punching": {
+                "corners": "square",
+                "moment_shares": [0.4, 0.4],
+                "perimeters": [{"distance": 0.215, "depth": 0.43, "strength": 1200000}]
+              },
+              "cuts": [{"direction": "along", "at": 0.6}, {"direction": "across", "at": -0.4}],
+              "stations": 9
+            },
+            {
+              "footing": "W",
+              "size": [0.25, 1],
+              "strength": ["lateral"],
+              "sections": ["strip", "strip"],
+              "shear_distances": [0.33, 0.33]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "options": {"allow_experimental": true}
+}

@@ -1317,6 +1317,13 @@ worst case of each check:
   `settlement.service` has its `settlement` and `distortion` there. Places are from the node, along the
   sides of the footing. With a spectrum, each check has its worst state, and the load and the contact
   are those with the largest pressure.
+- `strip = true` in a footing says that it is a slice, across, of the long footing of a wall. `size` has
+  its width, along `along`, and the length of the slice, and the node, the forces of the wall on it. Its
+  ends are not edges to tip about, and the capacity of the ground is that of an endless footing. It
+  cannot take a moment along the wall, punching, a settlement, springs, or a pull-out, which depend on
+  the whole length; the lever of a push along the wall down to the base goes to its ends, and is not
+  counted. In
+  `concrete_design` its `size` is the thickness of the wall and the length of the slice.
 - Footings do not change the stiffness of the supports. For that, use springs.
 - `more_nodes = [2]` puts more columns on the same footing. `[[foundations.straps]]`, with an `id` and
   two `footings`, joins them with a rigid beam that centers the ground under each one, as for a column at
@@ -1385,8 +1392,53 @@ With several columns, each of the others goes in `more_columns`, and the beam of
 Examples: [single footings](../crates/engine-api/fixtures/input/valid/foundations.json) and
 [a combined footing and a strap](../crates/engine-api/fixtures/input/valid/combined-foundations.json).
 Derivation and limits: [ENG-GEO-010](../provenance/ENG-GEO-010.md),
-[ENG-GEO-019](../provenance/ENG-GEO-019.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
+[ENG-GEO-019](../provenance/ENG-GEO-019.md), [ENG-GEO-020](../provenance/ENG-GEO-020.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
 [ENG-GEO-008](../provenance/ENG-GEO-008.md), and [ENG-GEO-009](../provenance/ENG-GEO-009.md).
+
+### Footings with given forces
+
+The method `footings` does the same checks without a structure. The model, `cases`, and `combinations`
+are empty, and `options` has the forces; the rest of its fields are those of `foundations`, except
+`piles`, with `concrete_design` for the concrete:
+
+```toml
+[analysis]
+  method = "footings"
+
+  [[analysis.columns]]
+    node = 1
+    at = [0.0, 0.0]              # global X and Y, m
+
+  [[analysis.cases]]
+    id = "1.2D+E"
+
+    [[analysis.cases.forces]]
+      node = 1
+      force = [4e3, 0.0, -540e3]      # what the column gives, global axes, N: it presses down
+      moment = [0.0, 10e3]            # about global X and Y, N·m
+      force_swing = [45e3, 30e3, 60e3]
+      moment_swing = [40e3, 80e3]
+
+  [[analysis.footings]]
+    id = "A"
+    node = 1
+    size = [2.4, 2.0]
+    thickness = 0.5
+    strength = ["1.2D+E"]
+    results_by_case = true
+```
+
+- Every case gives the forces of every column, at the top of its footing. `strength`, `service`, and
+  `weight_factors` name these cases, which are taken as they are: combine them before.
+- `force_swing` and `moment_swing` are how far each component goes to both sides of its value, as with the
+  extremes of a spectrum. They do not happen at once, so the checks take every combination of signs and
+  look between them, as for a spectrum of a structure. A case with a swing cannot be in
+  `settlement.service`.
+- The results are in `footings`, `concrete_footings`, and `concrete_straps`, the same as beside an
+  analysis, to the last digit.
+
+[Example](../crates/engine-api/fixtures/input/valid/footings.json). Derivation and limits:
+[ENG-GEO-020](../provenance/ENG-GEO-020.md).
 
 ### 7.6.1. Retaining walls
 

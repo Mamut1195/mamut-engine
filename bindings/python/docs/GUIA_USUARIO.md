@@ -119,6 +119,7 @@ La consulta local durante esta tarea informa:
 | `consolidation1d` | **Experimental** |
 | `concreteSections` | **Experimental** |
 | `retainingWalls` | **Experimental** |
+| `footings` | **Experimental** |
 | `connections` | **Experimental** |
 | `cableNetwork` | **Experimental** |
 | `powerLines` | **Experimental** |
@@ -195,6 +196,7 @@ experimental y devuelve `Results`.
 | `concrete` | `concreteSections` | `concrete_sections`, `concrete_trusses` |
 | `masonry` | `masonry` | `masonry` |
 | `retaining_walls` | `retainingWalls` | `retaining_walls` |
+| `footings` | `footings` | `footings`, `concrete_footings`, `concrete_straps` |
 | `sheet_walls` | `sheetWalls` | `sheet_walls`, `excavation_bottoms`, `excavation_piping`, `anchor_lengths` |
 | `slopes` | `slopes` | `slopes`, `infinite_slopes` |
 | `liquefaction` | `liquefaction` | `liquefaction` |

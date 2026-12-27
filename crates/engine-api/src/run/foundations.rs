@@ -13,14 +13,16 @@ use crate::input::Object;
 use engine_core::math;
 use engine_geo::bearing::{self, Case};
 use engine_geo::footing::{
-    largest_in_box, largest_in_wide_box, sliding, Contact, Friction, Load, Plan, Point, Pressure,
-    Sliding, SlidingInput, Strap, StrapFooting, Uplift,
+    largest_in_box, largest_in_wide_box, sliding, Contact, EdgeMoments, Friction, Load, Plan,
+    Point, Pressure, Sliding, SlidingInput, Strap, StrapFooting, Uplift,
 };
 use engine_geo::settlement::{self, Ground};
 use std::collections::btree_map::{BTreeMap, Entry};
 
 /// Horizontal forces under this part of the vertical one are what rounding leaves.
 const ROUNDING: f64 = 1e-9;
+/// Length of a strip for the capacity of the ground, which needs a finite one, m.
+const LONG: f64 = 1e9;
 
 /// What the columns give to their footing, and what the ground gives back.
 #[derive(Clone)]
@@ -323,6 +325,22 @@ impl<'e> Site<'e> {
         let forces_own = &forces[first..first + FORCES * seat.spots.len()];
         let own_weight = own[self.index];
         let (mut columns, horizontal) = seat.columns(own_weight, forces_own);
+        if seat.footing.strip {
+            let (column, [width, length]) = (&mut columns[0], seat.footing.size);
+            // What the push along the wall adds down to the base goes to the ends of the wall.
+            let lever = seat.footing.thickness * horizontal[1];
+            let given = std::mem::take(&mut column.mx) + lever;
+            let carried = column.n.abs() * width.max(length) + column.my.abs() + lever.abs();
+            if given.abs() > ROUNDING * carried {
+                return Err(EngineError::new(
+                    "ENG-E-0010",
+                    format!(
+                        "In footing {}: a `strip` cannot take the moment along its wall that {from} leaves at its base, {:.4e} N·m. Give the whole footing, without `strip`.",
+                        seat.footing.id, given
+                    ),
+                ));
+            }
+        }
         let mut normal: f64 = forces_own.iter().step_by(FORCES).sum();
         let mut pair = None;
         let mut hangs = false;
@@ -496,7 +514,10 @@ fn stability(
     let (footing, plan) = (site.footing(), site.plan());
     let soil = footing.soil(options)?;
     let methods = match soil.and_then(|s| s.bearing.as_ref()) {
-        Some(Object(bearing)) => bearing.methods(footing.size[0].max(footing.size[1]))?,
+        Some(Object(bearing)) => {
+            let length = footing.size[0].max(footing.size[1]);
+            bearing.methods(if footing.strip { LONG } else { length })?
+        }
         None => vec![],
     };
     let base = soil.and_then(|s| s.sliding.as_ref()).map(|s| &s.0);
@@ -612,7 +633,7 @@ impl Compared<'_, '_> {
                     || json!({"from": from, "fraction": p.contact_fraction}),
                 );
             }
-            for edge in plan.overturning(&actions(state, site))? {
+            for edge in tips(site, state)? {
                 let resisted = factors.overturning * edge.resisting;
                 stands &= compare(&mut tipped, from, edge.overturning, resisted);
             }
@@ -691,8 +712,7 @@ impl Compared<'_, '_> {
         }
         let mut edges: Vec<Worst> = plan.hull().iter().map(|_| Worst::default()).collect();
         for state in states {
-            let all = plan.overturning(&actions(state, self.site))?;
-            for (edge, worst) in all.into_iter().zip(&mut edges) {
+            for (edge, worst) in tips(self.site, state)?.into_iter().zip(&mut edges) {
                 let resisted = self.factors.overturning * edge.resisting;
                 let used = share(edge.overturning, resisted);
                 worst.add(used, || {
@@ -725,6 +745,15 @@ fn actions(state: &State<'_>, site: &Site<'_>) -> Vec<Load> {
         actions.push(load(0.0, column.mx, column.my, [0.0; 2]));
     }
     actions
+}
+
+/// Moments about each edge. The ends of a strip are not edges.
+fn tips(site: &Site<'_>, state: &State<'_>) -> Result<Vec<EdgeMoments>, EngineError> {
+    let mut edges = site.plan().overturning(&actions(state, site))?;
+    if site.footing().strip {
+        edges.retain(|e| (e.to[0] - e.from[0]).abs() < (e.to[1] - e.from[1]).abs());
+    }
+    Ok(edges)
 }
 
 fn uplift(state: &State<'_>, footing: &Footing, plan: &Plan) -> Result<Uplift, EngineError> {
@@ -779,8 +808,14 @@ fn capacity(
         return Ok(None);
     }
     let turned = area.b > area.l;
+    let turned = turned && !footing.strip;
     let order = |[a, b]: [f64; 2]| if turned { [b, a] } else { [a, b] };
-    let [width, length] = order([area.b, area.l]);
+    let [width, mut length] = order([area.b, area.l]);
+    // The whole length of a strip has the load of as many slices.
+    let mut slices = 1.0;
+    if footing.strip {
+        (slices, length) = (LONG / length, LONG);
+    }
     let [full_width, _] = order(footing.size);
     let [along_width, along_length] = order(horizontal);
     let case = Case {
@@ -794,9 +829,9 @@ fn capacity(
         },
         soil: ground,
         load: bearing::Load {
-            vertical: normal,
-            along_width,
-            along_length,
+            vertical: normal * slices,
+            along_width: along_width * slices,
+            along_length: along_length * slices,
         },
     };
     Ok(Some((data.ultimate(method, &case, state.from)?, area.area)))

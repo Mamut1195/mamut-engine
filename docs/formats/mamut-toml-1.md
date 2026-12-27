@@ -204,6 +204,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | consolidation_options | [analysis], consolidation1d | R | Se aplana options; layers, drainage, history, output_times_s, theta, max_step_s obligatorios. water_unit_weight_kn_m3 mantiene geo_parameter. |
 | concrete_sections_options | [analysis], concreteSections | R | Se aplana options; sections, trusses o ambas; con solo trusses no hacen falta concretes. Lo demás conserva los nombres y el anidamiento de JSON: las listas de tablas llevan encabezado, como [[analysis.sections.strength.demands]], y las tablas sin listas van en línea. |
 | retaining_walls | [analysis], retainingWalls | R | Se aplana options; walls y cases obligatorios. Los campos de retaining_walls, con los nombres y el anidamiento de JSON: [[analysis.walls]], [[analysis.cases]] y, opcionales, [[analysis.soils]], [analysis.resistance_factors] y [analysis.concrete_design]. |
+| footings_options | [analysis], footings | R | Se aplana options; columns, cases y footings obligatorios, con los nombres y el anidamiento de JSON: [[analysis.columns]], [[analysis.cases]] con [[analysis.cases.forces]], [[analysis.footings]] y, opcionales, los demás bloques de foundations y [analysis.concrete_design]. |
 | connections | [analysis], connections | R | Se aplana options, con una lista por tipo de pieza y al menos una pieza: [[analysis.groups]], [[analysis.base_plates]], [[analysis.tees]], [[analysis.held_bolts]], [[analysis.end_plates]], [[analysis.tube_faces]], [[analysis.yield_lines]], [[analysis.block_shears]], [[analysis.whitmore_sections]], [[analysis.gussets]], [[analysis.splices]], [[analysis.shear_plates]], [[analysis.double_angles]], [[analysis.panels]], [[analysis.joints]], [[analysis.web_forces]], [[analysis.column_flanges]], [[analysis.sections]], [[analysis.ties]], [[analysis.tube_joints]], [[analysis.beam_hinges]] y [[analysis.column_beams]]. all_limits, opcional, va en [analysis]. Los campos de connections, con los nombres y el anidamiento de JSON. |
 | cable_network | [analysis], cableNetwork | R | Se aplana options; networks obligatorio. Los nombres y el anidamiento de JSON: [[analysis.networks]] con [[analysis.networks.nodes]], [[analysis.networks.members]], [[analysis.networks.loads]], form y [[analysis.networks.cases]]. |
 | power_lines | [analysis], powerLines | R | Se aplana options; conductors, weathers y lines obligatorios. Los nombres y el anidamiento de JSON: [[analysis.conductors]], [[analysis.weathers]] y [[analysis.lines]] con [[analysis.lines.towers]], stringing y [[analysis.lines.states]]. |
@@ -347,11 +348,12 @@ No se permite ninguna clave de otra rama, aunque tenga un valor inocuo.
 | sheetWalls | method, walls, bottoms, piping, anchors | una de las cuatro listas. |
 | siteResponse | method, curves, columns, records, tolerance, max_iterations, frequencies, histories | columns*, records*. |
 | piles | method, soils, piles, groups, group_loads, concrete_design | piles o groups. |
+| footings | method, columns, cases, footings, straps, soils, weight_factors, resistance_factors, settlement, base_springs, pullouts, concrete_design | columns*, cases*, footings*. |
 | solids | method, mesh, seepage, heat, stress | mesh*, y uno de los otros tres. |
 | buckling.linear | method, mode_count, reference, member_parts | mode_count*, reference*. |
 
 linearStatic, pDelta, modal y responseSpectrum son métodos estables.
-pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y buckling.linear requieren
+pDeltaCombinations, nonlinearStatic, pushover, timeHistory, harmonic, randomVibration, movingLoads, footfall, raft, stagedConstruction, soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, footings, solids y buckling.linear requieren
 [options] allow_experimental = true; se conserva el control de engine-api.
 buckling.linear sigue Experimental mientras la página de Timoshenko–Gere
 siga desconocida y ENG-ANL-006 no tenga firma de J4.
@@ -413,10 +415,10 @@ mv_per_kpa y k_m_s, con procedencia: el tercero sale de cv = k/(mv·γw) y se
 devuelve en derived; con los tres, tienen que cumplir esa relación. history es creciente y empieza en cero; los tiempos
 de salida son crecientes, sin extrapolación. Se conservan todos los
 presupuestos de elementos, memoria, trabajo y coste del esquema.
-En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
+En concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, footings, solids y los métodos de vibración, el conversor comprueba nombres, tipos y campos obligatorios de cada
 tabla. Los campos propios de cada kind, las referencias entre materiales y secciones y los
 rangos los comprueba el motor.
-Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles y solids, modelo estructural, casos y
+Para soilProfile, consolidation1d, concreteSections, retainingWalls, connections, cableNetwork, powerLines, tanks, compositeBeams, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, piles, footings y solids, modelo estructural, casos y
 combinaciones deben estar vacíos.
 
 ## 5. Controles anteriores a engine-api

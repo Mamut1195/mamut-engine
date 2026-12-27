@@ -101,6 +101,9 @@ sin modelo, y escribe `retaining_walls`; véase [ENG-GEO-016](../../provenance/E
 `connections` es `Experimental`: comprueba piezas de conexiones de acero y placas base, sin modelo,
 y escribe `connections`; véase [ENG-CNX-001](../../provenance/ENG-CNX-001.md). En Rust, sus tipos
 están en `connection_results`.
+`footings` es `Experimental`: las comprobaciones de `foundations` y de las zapatas de
+`concrete_design` con las fuerzas de las columnas dadas, sin modelo. Escribe `footings`,
+`concrete_footings` y `concrete_straps`; véase [ENG-GEO-020](../../provenance/ENG-GEO-020.md).
 `cableNetwork` y `powerLines` son `Experimental`: redes de cables y barras con grandes
 desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, sin modelo; véase
 [ENG-ELM-013](../../provenance/ENG-ELM-013.md).

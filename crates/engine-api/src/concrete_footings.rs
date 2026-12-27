@@ -344,6 +344,18 @@ impl Footing {
                 )));
             }
         }
+        if base.strip {
+            if spots.iter().any(|s| s.punching.is_some()) {
+                return Err(invalid("the wall over a `strip` does not punch it."));
+            }
+            let covered = 2.0 * spots[0].half[1];
+            if covered < base.size[1] * (1.0 - 1e-9) {
+                return Err(invalid(format!(
+                    "over a `strip`, `size` has the thickness of the wall and the length of the slice, {} m.",
+                    base.size[1]
+                )));
+            }
+        }
         let distances = self.shear_distances.iter();
         if distances.into_iter().any(|d| !d.is_finite() || *d < 0.0) {
             return Err(invalid("`shear_distances` cannot be negative."));

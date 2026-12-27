@@ -9,6 +9,7 @@ mod concrete_trusses;
 mod connection_design;
 pub(crate) mod connections;
 mod divide;
+pub(crate) mod footings;
 mod foundations;
 pub(crate) mod geo;
 pub(crate) mod gravity_dams;
@@ -1306,6 +1307,10 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         }
     }
     if let Err(error) = crate::piles::validate(e) {
+        append_extension_error(&mut diagnostics, error);
+        return diagnostics;
+    }
+    if let Err(error) = crate::footings::validate(e) {
         append_extension_error(&mut diagnostics, error);
         return diagnostics;
     }

@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, lo que las aplicaciones calculaban por su cuenta en cimentaciones y muros. Sin PR.
 - Autor: Amp, subagente · 2026-12-27.
 - Rol: implementador.
-- Contrato implementado: `consolidation1d` con dos de sus tres propiedades, `breakdown` en `retainingWalls`, `results_by_case` en `foundations`, `cuts` y `stations` en las zapatas de `concrete_design`, y `member_beds`.
+- Contrato implementado: `consolidation1d` con dos de sus tres propiedades, `breakdown` en `retainingWalls`, `results_by_case` en `foundations`, `cuts` y `stations` en las zapatas de `concrete_design`, `member_beds`, el método `footings` y `strip`.
 - Fuentes permitidas usadas: ninguna nueva. Todo es equilibrio y las relaciones de [ENG-GEO-002](ENG-GEO-002.md), [ENG-GEO-006](ENG-GEO-006.md), [ENG-GEO-010](ENG-GEO-010.md) y [ENG-GEO-014](ENG-GEO-014.md).
 - Derivaciones propias: las de cada sección.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -65,3 +65,15 @@ Comprobado con una viga oblicua de dos barras, brazos rígidos y suelo en los do
 - Simpson sobre las cinco estaciones, exacto para un cúbico, da la misma fuerza.
 - Espectro vertical: la fuerza del suelo es la de la base, a 1e-6. Los extremos con gravedad son `N ± 0,5·E`.
 - P-Delta con barras divididas y una barra que llega en la segunda etapa: la suma del suelo es la carga.
+
+## 6. Zapatas con fuerzas dadas
+
+El método `footings` no tiene cálculo propio. Pone en cada columna un nudo sujeto y da las fuerzas a `foundations` y a `concrete_design` como si fueran reacciones, con el signo contrario. Un caso con semirrango entra como los dos extremos de una combinación sísmica, y por eso pasa por la misma búsqueda de ENG-GEO-015 y ENG-GEO-019, con su mismo error.
+
+`strip` cambia tres cosas de una zapata de longitud `s`: no hay vuelco en sus extremos; la capacidad usa una longitud de 1e9 m con la carga de `1e9/s` franjas, y así los factores de forma tienden a 1; y se rechaza el momento a lo largo del muro. El par `t·H` de un empuje a lo largo lo toman los extremos del muro, y no se cuenta en la franja. El asiento, el punzonamiento, los resortes y el arrancamiento no se dan, porque dependen de la longitud real.
+
+Comprobado:
+
+- El mismo documento con una estructura de nudos sujetos da `footings` y `concrete_footings` idénticos, bit a bit.
+- Un caso con semirrango contra sus 32 combinaciones de signos, cada una como un caso: presión, vuelco, deslizamiento, momento y cortante iguales a 1e-12; la capacidad es igual o peor, porque se busca también entre ellas.
+- Franja: presión `N/B + 6M/B²` y momento en la cara, a 1e-9; área eficaz `B − 2e`, a 1e-9; capacidad contra una zapata de 2000 m, a 2e-3.

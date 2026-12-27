@@ -36,14 +36,23 @@ from .types import (
     InputElevated_tank,
     InputExcavation_bottom,
     InputExcavation_piping,
+    InputFooting_load_case,
+    InputFootings_design,
+    InputFoundation_base_springs,
+    InputFoundation_footing,
+    InputFoundation_pullout,
     InputFoundation_resistance_factors,
+    InputFoundation_settlement,
     InputFoundation_soil,
+    InputFoundation_strap,
+    InputFoundation_weight_factor,
     InputGravity_dam,
     InputInfinite_slope,
     InputLine_conductor,
     InputLine_weather,
     InputLiquefaction_options_earthquakes,
     InputLiquefaction_profile,
+    InputLoaded_column,
     InputMasonry_arch,
     InputMasonry_building,
     InputMasonry_facade,
@@ -104,6 +113,7 @@ MODULES = {
     "piles": "piles",
     "concreteSections": "concrete",
     "solids": "solids",
+    "footings": "footings",
 }
 
 
@@ -618,3 +628,48 @@ def solids(
     return run_alone("solids",
         {"mesh": mesh, "seepage": seepage, "heat": heat, "stress": stress}, units,
          cancel)
+
+
+def footings(
+        *, columns: list[InputLoaded_column],
+        cases: list[InputFooting_load_case],
+        footings: list[InputFoundation_footing],
+        straps: list[InputFoundation_strap] | None = None,
+        soils: list[InputFoundation_soil] | None = None,
+        weight_factors: list[InputFoundation_weight_factor] | None = None,
+        resistance_factors: InputFoundation_resistance_factors | None = None,
+        settlement: InputFoundation_settlement | None = None,
+        base_springs: list[InputFoundation_base_springs] | None = None,
+        pullouts: list[InputFoundation_pullout] | None = None,
+        concrete_design: InputFootings_design | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Footings with the forces of their columns given, compared with their ground
+    and their concrete as foundations and concrete_design do beside an analysis: the fields
+    are the same, and so are footings, concrete_footings, and concrete_straps of the results.
+    columns places the nodes that the footings name, and strength, service, weight_factors,
+    and the rest name cases.
+
+    columns: Column over a footing: its node, and its place in global X and Y, m.
+
+    cases: Case with the forces of every column.
+
+    footings: Rigid rectangular footing under a node with a support in Uz, which is at its top
+    face; SI.
+
+    soils: What the ground resists, SI.
+
+    base_springs: Asks for the six static springs of a footing on an elastic half space, by
+    Pais and Kausel.
+
+    pullouts: Pull of the column of a footing, as that of a tower, against each method asked
+    for, SI.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("footings",
+        {"columns": columns, "cases": cases, "footings": footings, "straps": straps,
+         "soils": soils, "weight_factors": weight_factors, "resistance_factors":
+         resistance_factors, "settlement": settlement, "base_springs": base_springs,
+         "pullouts": pullouts, "concrete_design": concrete_design}, units, cancel)

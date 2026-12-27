@@ -15,7 +15,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BaseSprings {
-    footing: String,
+    pub footing: String,
     /// Of the ground at the strain that it will have, Pa.
     shear_modulus: f64,
     poisson: f64,

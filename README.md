@@ -247,6 +247,10 @@ compares its piles and its cap with their sections
 bearing of a footing on two layers, its pull-out, and the springs and flexibility of its ground
 ([example](crates/engine-api/fixtures/input/valid/tower-foundations.json)).
 
+**Footings without a structure.** The method `footings` takes the forces of the columns, each with how
+far an earthquake swings it if it does, and does the checks of `foundations` and of the footings of
+`concrete_design` ([example](crates/engine-api/fixtures/input/valid/footings.json)).
+
 **Dams, massive concrete, and ground.** The method `solids` divides a body into finite elements, in the
 plane, of revolution, or in space, and solves seepage, heat of hydration, and stresses on the same
 mesh. Stages of loads take the pore pressures and temperatures by name, and a strength reduction

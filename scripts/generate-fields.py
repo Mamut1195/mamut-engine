@@ -68,6 +68,7 @@ NAMES = {
         "analysis/raft": "RaftAnalysis",
         "analysis/stagedConstruction": "StagedConstructionAnalysis",
         "analysis/solids": "SolidsAnalysis",
+        "analysis/footings": "FootingsAnalysis",
         "pushover_options/control": "InputPushoverControl",
         "slab_punching/perimeters": "InputSlab_perimeter",
         "slab_punching/perimeters/reinforcement": "InputSlab_reinforcement",
@@ -83,6 +84,11 @@ NAMES = {
         "foundations/weight_factors": "InputFoundation_weight_factor",
         "foundations/resistance_factors": "InputFoundation_resistance_factors",
         "foundations/settlement": "InputFoundation_settlement",
+        "footings_options/straps": "InputFoundation_strap",
+        "footings_options/weight_factors": "InputFoundation_weight_factor",
+        "footings_options/resistance_factors": "InputFoundation_resistance_factors",
+        "footings_options/settlement": "InputFoundation_settlement",
+        "footings_options/concrete_design": "InputFootings_design",
         "retaining_walls/resistance_factors": "InputFoundation_resistance_factors",
         "retaining_walls/concrete_design": "InputRetaining_design",
         "retaining_wall/stem": "InputRetaining_stem",
@@ -110,7 +116,7 @@ BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "site_response_options", "piles", "time_history_options", "harmonic_options",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "member_bed", "shell_material", "shell_section",
           "shell_temperature", "varying_load", "edge_load", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "steel_shape", "hinge", "isolator", "pushover_options",
-          "staged_options")
+          "staged_options", "footings_options")
 
 # Methods without a structure, with the Python module whose run calls each one. A new one needs its
 # line here, the units of its numbers in the schema, and that module.
@@ -132,6 +138,7 @@ AREAS = {
     "piles": "piles",
     "concreteSections": "concrete",
     "solids": "solids",
+    "footings": "footings",
 }
 
 SCALARS = {"number": "float", "string": "str", "boolean": "bool", "integer": "int",

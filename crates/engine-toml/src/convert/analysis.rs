@@ -25,10 +25,10 @@ use toml::Value as Toml;
 use self::fields::{check_options, read_options, write_options};
 use self::schema_fields::{
     CABLE_NETWORK, COMPOSITE_BEAMS, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS,
-    GRAVITY_DAMS, HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS,
-    PILES, POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS,
-    SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOLIDS, STAGED_OPTIONS,
-    STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
+    FOOTINGS_OPTIONS, GRAVITY_DAMS, HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS,
+    MOVING_LOADS_OPTIONS, PILES, POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS,
+    RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS,
+    SLOPES_OPTIONS, SOLIDS, STAGED_OPTIONS, STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -201,6 +201,7 @@ pub(super) fn from_toml(
         "sheetWalls" => read_options(table, method, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
         "piles" => read_options(table, method, PILES)?,
+        "footings" => read_options(table, method, FOOTINGS_OPTIONS)?,
         "raft" => read_options(table, method, RAFT_OPTIONS)?,
         "stagedConstruction" => read_options(table, method, STAGED_OPTIONS)?,
         "solids" => read_options(table, method, SOLIDS)?,
@@ -273,6 +274,7 @@ pub(super) fn from_json(
         "sheetWalls" => check_options(analysis, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
         "piles" => check_options(analysis, PILES)?,
+        "footings" => check_options(analysis, FOOTINGS_OPTIONS)?,
         "raft" => check_options(analysis, RAFT_OPTIONS)?,
         "stagedConstruction" => check_options(analysis, STAGED_OPTIONS)?,
         "solids" => check_options(analysis, SOLIDS)?,
@@ -326,6 +328,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "sheetWalls" => write_options(out, analysis, SHEET_WALLS_OPTIONS),
         "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
         "piles" => write_options(out, analysis, PILES),
+        "footings" => write_options(out, analysis, FOOTINGS_OPTIONS),
         "raft" => write_options(out, analysis, RAFT_OPTIONS),
         "stagedConstruction" => write_options(out, analysis, STAGED_OPTIONS),
         "solids" => write_options(out, analysis, SOLIDS),
@@ -364,6 +367,7 @@ fn finish(
             | "sheetWalls"
             | "siteResponse"
             | "piles"
+            | "footings"
             | "solids"
             | "buckling.linear"
             | "timeHistory"
@@ -450,6 +454,12 @@ fn finish(
         return Err(invalid(
             pointer,
             "An analysis of steel members requires an empty structural model.",
+        ));
+    }
+    if method == "footings" && !side.structural_empty {
+        return Err(invalid(
+            pointer,
+            "An analysis of footings requires an empty structural model.",
         ));
     }
     if method == "piles" && !side.structural_empty {

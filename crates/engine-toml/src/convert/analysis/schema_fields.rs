@@ -561,6 +561,7 @@ const FOUNDATION_FOOTING: &[Field] = &[
     may("overburden", Number),
     may("soil", Text),
     may("strength", Texts),
+    may("strip", Flag),
     may("results_by_case", Flag),
 ];
 
@@ -4340,4 +4341,44 @@ pub(super) const STAGED_OPTIONS: &[Field] = &[
     may("changes", Flag),
     may("second_order", Flag),
     may("shortening", Table(STAGED_SHORTENING)),
+];
+
+const LOADED_COLUMN: &[Field] = &[
+    need("node", Integer),
+    need("at", Numbers),
+];
+
+const FOOTING_FORCES: &[Field] = &[
+    need("node", Integer),
+    need("force", Numbers),
+    may("moment", Numbers),
+    may("force_swing", Numbers),
+    may("moment_swing", Numbers),
+];
+
+const FOOTING_LOAD_CASE: &[Field] = &[
+    need("id", Text),
+    need("forces", Tables(FOOTING_FORCES)),
+];
+
+const FOOTINGS_OPTIONS_CONCRETE_DESIGN: &[Field] = &[
+    may("concretes", Tables(DESIGN_CONCRETE)),
+    may("steels", Tables(DESIGN_STEEL)),
+    may("sections", Tables(DESIGN_SECTION)),
+    may("footings", Tables(FOOTING_DESIGN)),
+    may("straps", Tables(STRAP_DESIGN)),
+];
+
+pub(super) const FOOTINGS_OPTIONS: &[Field] = &[
+    need("columns", Tables(LOADED_COLUMN)),
+    need("cases", Tables(FOOTING_LOAD_CASE)),
+    need("footings", Tables(FOUNDATION_FOOTING)),
+    may("straps", Tables(FOUNDATIONS_STRAPS)),
+    may("soils", Tables(FOUNDATION_SOIL)),
+    may("weight_factors", Tables(FOUNDATIONS_WEIGHT_FACTORS)),
+    may("resistance_factors", Table(FOUNDATIONS_RESISTANCE_FACTORS)),
+    may("settlement", Table(FOUNDATIONS_SETTLEMENT)),
+    may("base_springs", Tables(FOUNDATION_BASE_SPRINGS)),
+    may("pullouts", Tables(FOUNDATION_PULLOUT)),
+    may("concrete_design", Table(FOOTINGS_OPTIONS_CONCRETE_DESIGN)),
 ];
