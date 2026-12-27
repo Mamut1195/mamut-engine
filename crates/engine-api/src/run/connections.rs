@@ -7,6 +7,7 @@ mod hinges;
 mod joints;
 mod members;
 mod plates;
+mod sends;
 mod tubes;
 
 use super::*;
@@ -41,6 +42,7 @@ pub(crate) fn execute(
 
 /// Every piece under its actions, and the worst of all.
 pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Failure> {
+    options.sent.check()?;
     let mut found = Map::new();
     let mut groups = Groups::new(options, true)?;
     let joints = joints::execute(options, &mut groups, cancel)?;
@@ -50,6 +52,7 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
     forces::execute(options, &mut found, cancel)?;
     members::execute(options, &mut found, cancel)?;
     hinges::execute(options, &mut found, cancel)?;
+    sends::settle(options, &mut found);
     found.retain(|_, list| list.as_array().is_some_and(|list| !list.is_empty()));
     let mut worst: Option<(f64, Value)> = None;
     let mut unstable = Vec::new();

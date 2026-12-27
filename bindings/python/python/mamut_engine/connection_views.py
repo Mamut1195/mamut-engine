@@ -16,7 +16,8 @@ from .types import (
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
     ResultConnection_limit, ResultConnection_member_section, ResultConnection_motion, ResultConnection_panel,
     ResultConnection_point_force, ResultConnection_prying, ResultConnection_shear_plate,
-    ResultConnection_section_size, ResultConnection_splice, ResultConnection_tee, ResultConnection_tie, ResultConnection_tube_face,
+    ResultConnection_section_forces, ResultConnection_section_size,
+    ResultConnection_splice, ResultConnection_tee, ResultConnection_tie, ResultConnection_tube_face,
     ResultConnection_tube_face_state, ResultConnection_tube_joint,
     ResultConnection_web_force, ResultConnection_whitmore_section, ResultConnection_yield_plate,
     ResultConnections,
@@ -179,6 +180,18 @@ class _Own(_View[_D]):
         return ConnectionMotion(self._vector(found["translation"], "length"), (rx, ry, rz))
 
 
+@dataclass(frozen=True)
+class ReceivedForce:
+    """Acción que da otra pieza con sends. part: cuál de sus fuerzas es. left_out: axil, cortante y
+    momento que esta pieza no toma; None si los toma todos."""
+
+    action: str
+    piece: str
+    part: str | None
+    left_out: Vector | None
+    governing: ConnectionLimit | None
+
+
 class _Piece(_Own[_D]):
     __slots__ = ()
 
@@ -186,6 +199,22 @@ class _Piece(_Own[_D]):
     def id(self) -> str:
         found: str = self.data["id"]
         return found
+
+    @property
+    def received(self) -> list[ReceivedForce]:
+        """Acciones que le dan otras piezas, detrás de las suyas."""
+        found = []
+        for row in self.data["actions"]:
+            if "piece" in row:
+                left = row.get("left_out")
+                found.append(ReceivedForce(
+                    row["action"], row["piece"], row.get("part"),
+                    None if left is None else self._section(left), _limit(row.get("governing"))))
+        return found
+
+    def _section(self, forces: ResultConnection_section_forces) -> Vector:
+        return (self._value(forces["axial"], "force"), self._value(forces["shear"], "force"),
+                self._value(forces["moment"], "moment"))
 
     @property
     def limits(self) -> list[ConnectionStrength]:
@@ -437,8 +466,14 @@ class _Simple(_Piece[_D]):
 
     @property
     def actions(self) -> dict[str, ConnectionLimit | None]:
-        """Lo que usa cada acción, por su id."""
-        return {a["action"]: _limit(a.get("governing")) for a in self.data["actions"]}
+        """Lo que usa cada acción, por su id. Con el mismo id en una acción propia y otras
+        recibidas, la peor; received las tiene todas."""
+        found: dict[str, ConnectionLimit | None] = {}
+        for a in self.data["actions"]:
+            limit, old = _limit(a.get("governing")), found.get(a["action"])
+            if old is None or limit is not None and limit.utilization > old.utilization:
+                found[a["action"]] = limit
+        return found
 
 
 class YieldPlate(_Simple[ResultConnection_yield_plate]):

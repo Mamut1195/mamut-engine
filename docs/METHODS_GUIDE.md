@@ -1719,6 +1719,35 @@ right-hand rule.
 send them their forces, in the axes of the connection, whose origin the schema gives for each type. The
 group has one more row for each of them, with `piece`, and the connection says when the group governs.
 
+**Forces that go to any piece.** `splices` and `beam_hinges` also have `sends`, which gives one of their
+forces to other pieces in the same way, so that nobody copies results into a second document:
+
+```toml
+[[analysis.beam_hinges.sends]]
+part = "with_gravity"
+to = ["flanges"]
+[[analysis.splices.sends]]
+part = "top"
+to = ["flange tie", "column web"]
+[[analysis.splices.sends]]
+part = "bottom"
+to = ["flange tie"]
+factor = -1
+```
+
+| Sender | `part` |
+| --- | --- |
+| `splices` | `top`, `bottom`, and `web`: what the plates take across the joint |
+| `beam_hinges` | `with_gravity` and `against_gravity`: shear and moment at the face of the column |
+
+Each force becomes an action of the piece that takes it, behind its own ones, with the `id` of the action
+that made it. Its row has the `piece` and the `part` that it comes from, and `left_out` with what this type
+of piece does not take. What governs there also counts for the sender. All the lists take them except
+`base_plates`, `gussets`, `panels`, `tube_joints`, and `column_beams`; a splice takes those of a hinge, so a
+splice with `sharing = "flanges"` turns the moment of a hinge into the forces of its flanges. `factor`
+multiplies the force, as 0.5 for one plate of two, and −1 turns it round for a piece that only takes
+pulls. A panel zone needs both beams at once: name their hinges in `beams`, as in `column_beams`.
+
 **What governs.** `governing` has the action, the `limit`, the `index` of the bolt, weld, or side, and
 the `utilization`: the part of the strength in use when the whole action grows, up to 1. Each piece has
 its own, and `connections.governing` is the worst of all. Without a strength there are forces and no
@@ -1778,8 +1807,9 @@ in `steelMembers`.
 **Hinges away from the column.** The moment of a hinge is `factor`, with all that raises it over the
 nominal one, times `stress` and the plastic modulus, less what `cut` takes from both flanges. `actions`
 have only the gravity between hinges: the sway comes from the hinges. `with_gravity` and
-`against_gravity` are both ends of the beam. The engine does not send these forces to other pieces:
-give `face_moment` and `face_shear` as actions of the plates, welds, and panel of the joint.
+`against_gravity` are both ends of the beam. With `sends`, their shear and moment at the face go to the
+plates, welds, and webs of the joint. Against gravity the sway lifts the beam and pulls its bottom flange:
+there both are negative for the pieces that take them.
 `column_beams` takes the moments at the axis from the `beams` that it names, by the `id` of the action.
 
 **Components by their geometry.** In `joints`, `part` takes the place of `stiffness` and `strength`: a
@@ -1820,7 +1850,8 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 
 Two examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), and those for
 the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json). Derivation and
-limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md) and [ENG-CNX-003](../provenance/ENG-CNX-003.md).
+limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md), and
+[ENG-CNX-004](../provenance/ENG-CNX-004.md).
 
 **Anchors in concrete and shear of a base plate.** These fields of `base_plates` are optional. With
 `all_limits`, `limits` has the worst case of each of their limits.
@@ -1909,6 +1940,8 @@ detail of those states is in `results.connections`.
 - With `timeHistory`, name `peak1`, `peak2`…. With second order, the forces are those of the bent
   structure.
 - A gusset or a plate takes only the force along its member.
+- With `sends` in a splice, the check also covers the pieces that take its forces: `piece` says which one
+  governs.
 - A base plate takes the shear with `friction`, `lugs`, or the `shear` of its anchors, and the torsion only
   with the last one. What it does not take is in `left_out`.
 

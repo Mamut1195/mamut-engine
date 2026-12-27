@@ -11,17 +11,11 @@ use super::concrete_members::forces::{forces, number, results, Bar};
 use super::semi_rigid::Settled;
 use super::*;
 use crate::connection_design::{frame, starts, Check, Options, View};
+use crate::connections::{action, Pair};
 use crate::input::Object;
 use serde_json::Map;
 
 type Vector = [f64; 3];
-
-/// Force and moment that act at the same time.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) struct Pair {
-    force: Vector,
-    moment: Vector,
-}
 
 /// What loads a piece in one case: an action, and the forces that make it.
 pub(super) struct State {
@@ -139,56 +133,53 @@ fn search(
     cancel: &CancelToken,
 ) -> Result<Search, Failure> {
     let (list, piece) = options.find(&check.piece)?;
-    // The piece and the groups that it names.
     let mut piece = piece.clone();
-    let mut names: Vec<String> = Vec::new();
-    for key in [
-        "beam_group",
-        "column_group",
-        "end_group",
-        "web_group",
-        "support_group",
-    ] {
-        names.extend(piece[key].as_str().map(str::to_owned));
-    }
-    let groups = piece["groups"].as_array().into_iter().flatten();
-    names.extend(groups.filter_map(Value::as_str).map(str::to_owned));
-    let lugs = piece["lugs"].as_array().into_iter().flatten();
-    names.extend(lugs.filter_map(|l| l["group"].as_str()).map(str::to_owned));
-    let anchors = piece["anchors"].as_array().into_iter().flatten();
-    let washers = anchors.filter_map(|a| a["shear"]["washer_group"].as_str());
-    names.extend(washers.map(str::to_owned));
     let actions = states.iter().enumerate().map(|(i, state)| {
         let mut action = state.action.clone();
         action["id"] = json!(i.to_string());
         action
     });
     piece["actions"] = json!(actions.collect::<Vec<_>>());
+    // With the pieces that take its forces, and those that take theirs.
     let mut pieces = Map::new();
-    let groups = options.pieces.get("groups").and_then(Value::as_array);
-    let groups = groups.into_iter().flatten();
-    let groups: Vec<_> = groups
-        .filter(|g| names.iter().any(|n| g["id"] == *n))
-        .cloned()
-        .collect();
-    pieces.insert("groups".into(), json!(groups));
+    let mut names = named(&piece);
     pieces.insert(list.to_owned(), json!([piece]));
+    let mut next = 0;
+    while next < names.len() {
+        let (list, piece) = options.find(&names[next])?;
+        for name in named(piece) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        // In the order of the input.
+        let all = options.pieces[list].as_array().into_iter().flatten();
+        let own = all.filter(|p| names[..=next].iter().any(|n| p["id"] == *n));
+        pieces.insert(list.to_owned(), own.cloned().collect());
+        next += 1;
+    }
     let every = options.pieces.get("all_limits") == Some(&json!(true));
     pieces.insert("all_limits".into(), json!(every));
     let solved = connections::solve(&Options::read(pieces)?, cancel)?;
     let own = &solved[list][0];
     let place = |action: &Value| action.as_str().and_then(|a| a.parse::<usize>().ok());
-    let unstable = own["unstable"]
-        .as_array()
-        .and_then(|all| place(all.first()?));
+    let parts = solved.as_object().into_iter().flatten();
+    let parts = parts.filter_map(|(_, list)| list.as_array()).flatten();
+    // The piece and those that take its forces.
+    let broken = parts.filter_map(|part| part["unstable"].as_array()?.iter().find_map(place));
+    let unstable = broken.min();
     let governing = own.get("governing").and_then(|limit| {
         let index = place(&limit["action"])?;
         Some((index, limit.clone()))
     });
     let mut limits = Vec::new();
     if every {
-        let sent = solved["groups"].as_array().into_iter().flatten();
-        let sent = sent.filter(|g| g["id"] != own["id"]);
+        // The groups go first, as always.
+        let lists = solved.as_object().into_iter().flatten();
+        let (groups, others): (Vec<_>, Vec<_>) = lists.partition(|(list, _)| *list == "groups");
+        let sent = groups.into_iter().chain(others);
+        let sent = sent.filter_map(|(_, list)| list.as_array()).flatten();
+        let sent = sent.filter(|p| p.is_object() && p["id"] != own["id"]);
         for part in std::iter::once(own).chain(sent) {
             for (from, name) in check.strength.iter().enumerate() {
                 worst_limits(&mut limits, own, part, name, |action| {
@@ -198,6 +189,31 @@ fn search(
         }
     }
     Ok((governing, unstable, limits))
+}
+
+/// Pieces that take forces of another one.
+fn named(piece: &Value) -> Vec<String> {
+    let mut names: Vec<&Value> = Vec::new();
+    for key in [
+        "beam_group",
+        "column_group",
+        "end_group",
+        "web_group",
+        "support_group",
+    ] {
+        names.push(&piece[key]);
+    }
+    fn list(value: &Value) -> &[Value] {
+        value.as_array().map_or(&[], Vec::as_slice)
+    }
+    names.extend(list(&piece["groups"]));
+    names.extend(list(&piece["through"]["groups"]));
+    names.extend(list(&piece["lugs"]).iter().map(|l| &l["group"]));
+    let anchors = list(&piece["anchors"]).iter();
+    names.extend(anchors.map(|a| &a["shear"]["washer_group"]));
+    names.extend(list(&piece["sends"]).iter().flat_map(|s| list(&s["to"])));
+    let names = names.into_iter().filter_map(Value::as_str);
+    names.map(str::to_owned).collect()
 }
 
 /// Adds the worst of each limit of a piece, or of a group that it loads, among the states of a
@@ -274,72 +290,6 @@ pub(super) fn states(
         }
     }
     Ok((found, left_out))
-}
-
-/// Direction in its plane in which a plate is pulled.
-fn direction(piece: &Value) -> [f64; 2] {
-    let [x, y] = [0, 1].map(|i| number(&piece["direction"][i]));
-    let size = engine_core::math::hypot(x, y);
-    [x / size, y / size]
-}
-
-/// The action of a list for some forces of the member on the piece, and which of `[force,
-/// moment]` it takes.
-fn action(list: &str, piece: &Value, pair: &Pair) -> (Value, [[bool; 3]; 2]) {
-    let ([fx, fy, fz], [mx, my, mz]) = (pair.force, pair.moment);
-    let (yes, no) = (true, false);
-    let none = [no; 3];
-    match list {
-        "groups" => (
-            json!({"force": pair.force, "moment": pair.moment}),
-            [[yes; 3]; 2],
-        ),
-        "base_plates" => {
-            // As in `connections`: only what the plate has takes shear and torsion.
-            let sets = piece["anchors"].as_array().into_iter().flatten();
-            let turns = sets.into_iter().any(|set| !set["shear"].is_null());
-            let lugs = piece["lugs"].as_array().is_some_and(|l| !l.is_empty());
-            let slides = turns || lugs || !piece["friction"].is_null();
-            let own = |taken: bool, value: f64| if taken { value } else { 0.0 };
-            (
-                json!({"force": [own(slides, fx), own(slides, fy), fz],
-                    "moment": [mx, my, own(turns, mz)]}),
-                [[slides, slides, yes], [yes, yes, turns]],
-            )
-        }
-        // The height of the member goes along y, and the flange under the force across it.
-        "web_forces" => (json!({"force": fz}), [[no, no, yes], none]),
-        "tube_faces" => (
-            json!({"force": fz, "moments": [mx, my]}),
-            [[no, no, yes], [yes, yes, no]],
-        ),
-        // Tension of the member, shear down, and a moment that pulls the top.
-        "splices" | "sections" => (
-            json!({"axial": fx, "shear": -fy, "moment": -mz}),
-            [[yes, yes, no], [no, no, yes]],
-        ),
-        "joints" => (
-            json!({"axial": fx, "moment": -mz}),
-            [[yes, no, no], [no, no, yes]],
-        ),
-        "end_plates" | "column_flanges" => {
-            (json!({"moment": (-mz).max(0.0)}), [none, [no, no, yes]])
-        }
-        "shear_plates" | "double_angles" => (json!({"force": [fx, fy]}), [[yes, yes, no], none]),
-        "gussets" | "ties" => (json!({"force": fx}), [[yes, no, no], none]),
-        "block_shears" | "whitmore_sections" => {
-            let pull = direction(piece);
-            let along = fx * pull[0] + fy * pull[1];
-            // A force across the pull stays out.
-            let taken = [pull[1] == 0.0, pull[0] == 0.0, no];
-            // Only a section with its buckling takes a push.
-            let pushed = list == "whitmore_sections" && !piece["buckling"].is_null();
-            let force = if pushed { along } else { along.max(0.0) };
-            (json!({"force": force}), [taken, none])
-        }
-        // Tees, held bolts, and yield lines: what separates the parts.
-        _ => (json!({"force": fz.max(0.0)}), [[no, no, yes], none]),
-    }
 }
 
 /// Axes of a piece in the local ones of the member, or in the global ones for a reaction.

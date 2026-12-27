@@ -4,7 +4,7 @@ use crate::connections::{Gusset, Joint, Panel};
 use engine_connections::bracing::GussetForces;
 use engine_connections::shares::{combined, EndForces};
 use engine_connections::shear::{double_angle, plate_stress, through_plate, Hinged};
-use engine_connections::splice::{plates, splice};
+use engine_connections::splice::plates;
 use engine_connections::Action;
 
 pub(super) fn execute(
@@ -16,7 +16,7 @@ pub(super) fn execute(
     let mut list = Vec::new();
     for Object(own) in &options.panels {
         cancel.check()?;
-        list.push(panel(own, options.all_limits).map_err(within(format!("panel {}", own.id)))?);
+        list.push(panel(own, options).map_err(within(format!("panel {}", own.id)))?);
     }
     found.insert("panels".into(), json!(list));
     let mut list = Vec::new();
@@ -149,22 +149,20 @@ fn splices(options: &Options, groups: &mut Groups<'_>) -> Found {
         let mut rows = Rows::new(options.all_limits);
         for Object(action) in &own.actions {
             let place = |error| place(within(format!("action {}", action.id))(error));
-            // The group has its own place, so the action stays at the joint.
-            let mut found = splice(&section, &action.forces(), own.rule(), 0.0).map_err(place)?;
+            let [whole, found] = own.forces(action).map_err(place)?;
             let mut worst = Worst::default();
             if let Some(Object(contact)) = &own.contact {
-                let web = &found.web;
+                let web = &whole.web;
                 let bend = 6.0 * web.moment.abs() / (section.web * section.web_height);
                 let pressures = [
-                    -found.top / section.flanges[0],
-                    -found.bottom / section.flanges[1],
+                    -whole.top / section.flanges[0],
+                    -whole.bottom / section.flanges[1],
                     bend - web.axial / section.web,
                 ];
                 for (i, pressure) in pressures.into_iter().enumerate() {
                     let compared = (pressure.max(0.0), contact.stress, "Pa");
                     worst.compare(&action.id, "contact", Some(i), compared);
                 }
-                found = found.in_contact(contact.share).map_err(place)?;
             }
             if let Some([top, bottom]) = own.flange_strengths {
                 for (name, force, strength) in [
@@ -287,12 +285,12 @@ fn double_angles(options: &Options, groups: &mut Groups<'_>) -> Found {
     Ok(list)
 }
 
-fn panel(own: &Panel, every: bool) -> Result<Value, EngineError> {
+fn panel(own: &Panel, options: &Options) -> Result<Value, EngineError> {
     let panel = own.panel();
     let strength = panel.strength()?;
-    let mut rows = Rows::new(every);
+    let mut rows = Rows::new(options.all_limits);
     for Object(action) in &own.actions {
-        let shear = panel.demand(action.moments, action.column_shear)?;
+        let shear = panel.demand(own.moments(options, action)?, action.column_shear)?;
         let mut worst = Worst::default();
         worst.compare(&action.id, "panel", None, (shear.abs(), strength, "N"));
         rows.add(json!({"action": action.id, "shear": shear}), worst);

@@ -1,11 +1,13 @@
 //! Beams that yield away from their columns, and columns stronger than beams.
 use super::joints::Profile;
+use super::sends::Send;
 use super::{invalid, missing, named, Object, Options, Piece};
 use crate::extensions::{nonempty, optional};
 use engine_connections::net::Section;
 use engine_connections::plastic_hinge::{ColumnEnd, HingeForces, HingedBeam};
+use engine_connections::shares::EndForces;
 use engine_core::EResult;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,8 +27,35 @@ pub(crate) struct BeamHinge {
     pub face_strength: Option<f64>,
     #[serde(default, deserialize_with = "optional")]
     pub shear_strength: Option<f64>,
+    /// Forces at the face for other pieces.
+    #[serde(default)]
+    pub sends: Vec<Object<Send<BeamSide>>>,
     #[serde(default)]
     pub actions: Vec<Object<BeamLoad>>,
+}
+
+/// End of a beam where the gravity goes with the shear of the sway, or against it.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BeamSide {
+    WithGravity,
+    AgainstGravity,
+}
+
+impl BeamSide {
+    /// Forces at the face of the column. Against the gravity the sway lifts the beam and pulls
+    /// its bottom flange.
+    pub fn of(self, [with, against]: &[HingeForces; 2]) -> EndForces {
+        let (at, sign) = match self {
+            Self::WithGravity => (with, 1.0),
+            Self::AgainstGravity => (against, -1.0),
+        };
+        EndForces {
+            axial: 0.0,
+            shear: sign * at.face_shear,
+            moment: sign * at.face_moment,
+        }
+    }
 }
 
 /// Moment of a hinge: `factor · stress · Z`.
@@ -147,6 +176,25 @@ pub(crate) struct JointAxials {
     pub moments: Vec<f64>,
 }
 
+/// Forces of a hinge of `beam_hinges` under its action with an `id`. The sway goes with gravity
+/// at side 0 of a joint and against it at side 1.
+pub(super) fn hinge_forces(
+    options: &Options,
+    beam: &str,
+    side: usize,
+    id: &str,
+) -> EResult<HingeForces> {
+    let found = options.beam_hinges.iter().find(|b| b.0.id == beam);
+    let Object(found) = found.ok_or_else(|| missing(format!("beam hinge {beam} is missing.")))?;
+    let load = found.actions.iter().find(|a| a.0.id == id);
+    let Object(load) = load.ok_or_else(|| {
+        missing(format!(
+            "beam hinge {beam} has no action {id}: give it one with that `id`."
+        ))
+    })?;
+    Ok(found.forces(load)?[side])
+}
+
 impl ColumnBeam {
     /// Moment of the columns under an action, N·m.
     pub fn strength(&self, action: &JointAxials) -> EResult<f64> {
@@ -163,22 +211,11 @@ impl ColumnBeam {
         moments.sum()
     }
 
-    /// Moment of the beams under an action, N·m. The sway goes with gravity at one side and
-    /// against it at the other.
+    /// Moment of the beams under an action, N·m.
     pub fn demand(&self, options: &Options, action: &JointAxials) -> EResult<f64> {
         let mut sum: f64 = action.moments.iter().map(|m| m.abs()).sum();
         for (side, id) in self.beams.iter().enumerate() {
-            let beam = options.beam_hinges.iter().find(|b| b.0.id == *id);
-            let Object(beam) =
-                beam.ok_or_else(|| missing(format!("beam hinge {id} is missing.")))?;
-            let load = beam.actions.iter().find(|a| a.0.id == action.id);
-            let Object(load) = load.ok_or_else(|| {
-                missing(format!(
-                    "beam hinge {id} has no action {}: give it one with that `id`.",
-                    action.id
-                ))
-            })?;
-            sum += beam.forces(load)?[side].axis_moment;
+            sum += hinge_forces(options, id, side, &action.id)?.axis_moment;
         }
         Ok(sum)
     }
@@ -196,7 +233,10 @@ impl Piece for BeamHinge {
     fn width(&self) -> usize {
         8
     }
-    fn check(&self, _: &Options) -> EResult<()> {
+    fn check(&self, options: &Options) -> EResult<()> {
+        for Object(send) in &self.sends {
+            send.check(options, true)?;
+        }
         let given = self.face_strength.iter().chain(&self.shear_strength);
         if given.into_iter().any(|s| *s <= 0.0) {
             return Err(invalid(

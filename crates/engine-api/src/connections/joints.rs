@@ -1,6 +1,8 @@
 //! Connections of members: what reaches each of their pieces, and the groups that take it.
 use super::forces::{single, Web};
+use super::hinges::hinge_forces;
 use super::members::{Checked, Distribution, Net, PanelInput, Resisted, Sized};
+use super::sends::Send;
 use super::{invalid, missing, named, one, Object, Options, Piece};
 use crate::concrete_sections::within;
 use crate::extensions::{nonempty, optional};
@@ -9,10 +11,11 @@ use engine_connections::components::{self, bar_stiffness, Law, Row, RowGroup, Si
 use engine_connections::net::{flanged, Slab};
 use engine_connections::panel::{self, Corner};
 use engine_connections::shares::{combined, EndForces, Flanged, Sharing};
+use engine_connections::splice;
 use engine_connections::tee::{ElasticTee, Tee};
 use engine_connections::yield_line::plastic_moment;
 use engine_core::EResult;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Gusset plate of a brace, between a beam and a column.
 #[derive(Deserialize)]
@@ -128,8 +131,36 @@ pub(crate) struct Splice {
     /// Ends of the member that touch.
     #[serde(default, deserialize_with = "optional")]
     pub contact: Option<Object<EndContact>>,
+    /// Forces at the joint for other pieces.
+    #[serde(default)]
+    pub sends: Vec<Object<Send<SplicePart>>>,
     #[serde(default)]
     pub actions: Vec<Object<MemberEnd>>,
+}
+
+/// Plates of a splice.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SplicePart {
+    Top,
+    Bottom,
+    Web,
+}
+
+impl SplicePart {
+    /// What crosses the joint by these plates.
+    pub fn of(self, found: &splice::Splice) -> EndForces {
+        let flange = |axial| EndForces {
+            axial,
+            shear: 0.0,
+            moment: 0.0,
+        };
+        match self {
+            Self::Top => flange(found.top),
+            Self::Bottom => flange(found.bottom),
+            Self::Web => found.web,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -292,6 +323,9 @@ pub(crate) struct Panel {
     yield_stress: f64,
     #[serde(default, deserialize_with = "optional")]
     corner: Option<Object<PanelCorner>>,
+    /// `beam_hinges` at both sides, whose moments at the face add to `moments`.
+    #[serde(default)]
+    beams: Vec<String>,
     #[serde(default)]
     pub actions: Vec<Object<BeamMoments>>,
 }
@@ -614,11 +648,20 @@ impl Splice {
         let Object(p) = &self.section;
         Flanged::plates(p.depth, p.widths, p.flanges, p.web)
     }
-    pub fn rule(&self) -> Sharing {
-        match self.sharing {
+    /// Forces of an action that cross the joint, and those of the plates, which are less if the
+    /// ends touch.
+    pub fn forces(&self, action: &MemberEnd) -> EResult<[splice::Splice; 2]> {
+        let rule = match self.sharing {
             ShareRule::Elastic => Sharing::Elastic,
             ShareRule::Flanges => Sharing::Flanges,
-        }
+        };
+        // The group has its own place, so the action stays at the joint.
+        let whole = splice::splice(&self.section()?, &action.forces(), rule, 0.0)?;
+        let plates = match &self.contact {
+            Some(Object(contact)) => whole.in_contact(contact.share)?,
+            None => whole,
+        };
+        Ok([whole, plates])
     }
 }
 
@@ -639,6 +682,9 @@ piece!(Splice, |_| 8, |own, options| {
     }
     if let Some(id) = &own.web_group {
         options.group(id)?;
+    }
+    for Object(send) in &own.sends {
+        send.check(options, false)?;
     }
     if own
         .top_plates
@@ -726,7 +772,24 @@ impl Panel {
     }
 }
 
-piece!(Panel, |_| 0, |own, _options| {
+impl Panel {
+    /// Moments of an action with those of `beams`, N·m.
+    pub fn moments(&self, options: &Options, action: &BeamMoments) -> EResult<[f64; 2]> {
+        let mut moments = action.moments;
+        for (side, id) in self.beams.iter().enumerate() {
+            moments[side] += hinge_forces(options, id, side, &action.id)?.face_moment;
+        }
+        Ok(moments)
+    }
+}
+
+piece!(Panel, |_| 0, |own, options| {
+    if own.beams.len() > 2 {
+        return Err(invalid("a panel has up to two `beams`."));
+    }
+    for Object(action) in &own.actions {
+        own.moments(options, action)?;
+    }
     own.panel().strength().map(|_| ())
 });
 

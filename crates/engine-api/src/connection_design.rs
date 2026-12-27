@@ -93,7 +93,7 @@ pub(crate) struct Axes {
 }
 
 /// Lists whose plane is across the member.
-const ACROSS: [&str; 6] = [
+pub(crate) const ACROSS: [&str; 6] = [
     "base_plates",
     "tees",
     "held_bolts",
@@ -275,6 +275,12 @@ impl Check {
             return Err(invalid("give `view` or `axes`, and not both."));
         }
         if list == "panels" {
+            if piece["beams"].as_array().is_some_and(|b| !b.is_empty()) {
+                return Err(invalid(format!(
+                    "piece {} takes the moments of its `beams` from `beam_hinges`: check it with the method `connections`.",
+                    self.piece
+                )));
+            }
             if self.member.is_some() || self.view.is_some() || self.axes.is_some() {
                 return Err(invalid(
                     "a panel takes `beams` and `columns`, and no `member`, `view`, or `axes`.",

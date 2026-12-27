@@ -240,6 +240,18 @@ pub struct PointForce {
     pub at: [f64; 2],
 }
 
+/// Where an action comes from, when another piece gives it with `sends`.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Origin {
+    /// Piece that gives it; none for an action of the input.
+    pub piece: Option<String>,
+    /// Which one of its forces, as `top` or `with_gravity`.
+    pub part: Option<String>,
+    /// What this piece does not take of it: something else has to.
+    pub left_out: Option<SectionForces>,
+}
+
 /// Group of bolts and welds.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Group {
@@ -263,6 +275,9 @@ pub struct GroupState {
     /// Piece that sends it.
     #[serde(default)]
     pub piece: Option<String>,
+    /// Which force of that piece it is, if it comes from its `sends`.
+    #[serde(default)]
+    pub part: Option<String>,
     /// Force on each bolt. By the instantaneous center, those when the group reaches its
     /// strength, which are not proportional to the action.
     #[serde(default)]
@@ -439,6 +454,9 @@ pub struct Tee {
 pub struct TeeState {
     /// Action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// With the least prying that keeps the stem within its moment; `None` past the strength.
     #[serde(default)]
     pub plastic: Option<Prying>,
@@ -474,6 +492,9 @@ pub struct Prying {
 pub struct ActionUse {
     /// Action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
@@ -630,6 +651,9 @@ pub struct Splice {
 pub struct SpliceState {
     /// Action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// In the plates of the top flange; tension positive.
     pub top: f64,
     /// In those of the bottom flange.
@@ -678,6 +702,9 @@ pub struct ShearPlate {
 pub struct ShearPlateState {
     /// Action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// Sections of the plate, in the order given.
     pub sections: Vec<PlateSection>,
     /// Of a through plate: forces on the near face and on the far one.
@@ -723,6 +750,9 @@ pub struct DoubleAngle {
 pub struct DoubleAngleState {
     /// Action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// On the group in the web, for both angles.
     pub web_leg: PointForce,
     /// On the group of one leg at the support.
@@ -791,6 +821,9 @@ pub struct Joint {
 pub struct JointState {
     /// Action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// Moment that it reaches with that axial force, with the sign of the action.
     #[serde(default)]
     pub strength: Option<f64>,
@@ -852,6 +885,9 @@ pub struct WebForce {
 pub struct WebForceState {
     /// ID of the action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// Force that counts, with the moment; positive when it pulls.
     pub force: f64,
     /// Part of it that the stiffeners take, if there are any.
@@ -913,6 +949,9 @@ pub struct MemberSection {
 pub struct MemberSectionState {
     /// ID of the action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// Tension positive.
     pub axial: f64,
     /// Shear.
@@ -953,6 +992,9 @@ pub struct Tie {
 pub struct TubeFaceState {
     /// ID of the action.
     pub action: String,
+    /// Where it comes from.
+    #[serde(flatten)]
+    pub origin: Origin,
     /// What the stress of the chord leaves of the strength of its face, if the input has it.
     #[serde(default)]
     pub chord_factor: Option<f64>,
@@ -1205,6 +1247,26 @@ impl Scale {
         }
     }
 
+    /// Forces that the pieces leave out of what others send.
+    fn origins(&self, found: &mut Connections) {
+        macro_rules! each {
+            ($($list:ident)+) => {$(
+                let actions = found.$list.iter_mut().flat_map(|p| &mut p.actions);
+                for left in actions.filter_map(|a| a.origin.left_out.as_mut()) {
+                    self.section_forces(left);
+                }
+            )+};
+        }
+        each!(tees held_bolts end_plates tube_faces yield_lines block_shears whitmore_sections);
+        each!(splices shear_plates double_angles joints web_forces column_flanges sections ties);
+    }
+
+    fn section_forces(&self, forces: &mut SectionForces) {
+        forces.axial = self.force.from_si(forces.axial);
+        forces.shear = self.force.from_si(forces.shear);
+        forces.moment = self.moment.from_si(forces.moment);
+    }
+
     fn all_limits(&self, found: &mut Connections) {
         macro_rules! each {
             ($($list:ident)+) => {$(
@@ -1223,6 +1285,7 @@ impl Scale {
 
     pub(super) fn connections(&self, found: &mut Connections) {
         self.all_limits(found);
+        self.origins(found);
         let force = |value: &mut f64| *value = self.force.from_si(*value);
         let moment = |value: &mut f64| *value = self.moment.from_si(*value);
         for group in &mut found.groups {

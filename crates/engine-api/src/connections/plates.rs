@@ -731,6 +731,11 @@ piece!(BlockShear, |own| {
 });
 
 impl Whitmore {
+    /// Whether it takes a push.
+    pub fn buckles(&self) -> bool {
+        self.buckling.is_some()
+    }
+
     pub fn strength(&self) -> EResult<WhitmoreStrength> {
         let plate = self.plate.0.plate()?;
         let section = whitmore(&plate, &self.points, self.direction, self.angle)?;

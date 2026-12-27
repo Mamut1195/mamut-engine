@@ -11,6 +11,7 @@ mod hinges;
 mod joints;
 mod members;
 mod plates;
+mod sends;
 mod tubes;
 
 use crate::analysis_input::Analysis;
@@ -32,13 +33,14 @@ pub(crate) use plates::{
 };
 
 pub(crate) use hinges::{BeamHinge, ColumnBeam};
+pub(crate) use sends::{action, Pair, Sent};
 pub(crate) use tubes::TubeJoint;
 
 /// Pieces of each weld for the instantaneous center.
 const WELD_PIECES: usize = 20;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, default)]
+#[serde(remote = "Self", deny_unknown_fields, default)]
 #[derive(Default)]
 pub(crate) struct Options {
     /// Whether every action lists all the limits, and not only the one that governs.
@@ -65,6 +67,18 @@ pub(crate) struct Options {
     pub tube_joints: Vec<Object<TubeJoint>>,
     pub beam_hinges: Vec<Object<BeamHinge>>,
     pub column_beams: Vec<Object<ColumnBeam>>,
+    /// What the pieces give to others, which is already among the actions of these.
+    #[serde(skip)]
+    pub sent: Sent,
+}
+
+impl<'de> Deserialize<'de> for Options {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // The derived one, which only reads.
+        let mut options = Self::deserialize(d)?;
+        options.deliver();
+        Ok(options)
+    }
 }
 
 /// What every item of the lists has.
@@ -661,10 +675,12 @@ impl Options {
         unique("piece", pieces.iter().map(|(_, p)| p.id()))?;
         for (name, piece) in pieces {
             let place = within(format!("{name} {}", piece.id()));
-            unique("action", piece.actions().into_iter()).map_err(&place)?;
+            // Those that others send come last, and keep their IDs.
+            let own = piece.actions().len() - self.sent.count(piece.id());
+            unique("action", piece.actions().into_iter().take(own)).map_err(&place)?;
             piece.check(self).map_err(&place)?;
         }
-        Ok(())
+        self.sent.check()
     }
 }
 

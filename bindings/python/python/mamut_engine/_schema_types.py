@@ -2906,6 +2906,21 @@ class InputConnection_beam_load(InputConnection_beam_loadRequired, total=False):
     load: float  # N/m
     shear: float  # N
 
+class InputConnection_beam_hinge_sendsRequired(TypedDict):
+    part: Literal['with_gravity', 'against_gravity']
+    to: list[str]
+
+class InputConnection_beam_hinge_sends(InputConnection_beam_hinge_sendsRequired, total=False):
+    """Force that the piece gives to others, by their id, instead of writing it again in their
+    actions. It joins them after their own actions, with the id of this one, and piece and part
+    say in the results where it came from. Its axial force pulls along x, or across the piece in
+    tees, held_bolts, yield_lines, web_forces, and tube_faces; its shear and its moment go as in
+    splices. What a piece does not take is its left_out. Both are at the face of the column;
+    against_gravity pulls the bottom flange, so its shear and its moment are negative when the
+    sway lifts the beam."""
+    # That multiplies the force; −1 turns it round. 1 unless given.
+    factor: float
+
 class InputConnection_beam_hingeRequired(TypedDict):
     id: str
     hinge: InputConnection_hinge_moment
@@ -2923,6 +2938,7 @@ class InputConnection_beam_hinge(InputConnection_beam_hingeRequired, total=False
     other: InputConnection_hinge_moment
     face_strength: float  # N·m
     shear_strength: float  # N
+    sends: list[InputConnection_beam_hinge_sends]
 
 class InputConnection_joint_axialsRequired(TypedDict):
     id: str
@@ -3701,6 +3717,19 @@ class InputConnection_splice_contact(TypedDict):
     stress: float  # Pa
     share: float
 
+class InputConnection_splice_sendsRequired(TypedDict):
+    part: Literal['top', 'bottom', 'web']
+    to: list[str]
+
+class InputConnection_splice_sends(InputConnection_splice_sendsRequired, total=False):
+    """Force that the piece gives to others, by their id, instead of writing it again in their
+    actions. It joins them after their own actions, with the id of this one, and piece and part
+    say in the results where it came from. Its axial force pulls along x, or across the piece in
+    tees, held_bolts, yield_lines, web_forces, and tube_faces; its shear and its moment go as in
+    splices. What a piece does not take is its left_out."""
+    # That multiplies the force; −1 turns it round. 1 unless given.
+    factor: float
+
 class InputConnection_spliceRequired(TypedDict):
     id: str
     # Total depth, widths and thicknesses of the top and the bottom flange, and thickness of the
@@ -3723,6 +3752,7 @@ class InputConnection_splice(InputConnection_spliceRequired, total=False):
     # the bottom one, and the web, index 0 to 2. The plates only take the part share of each
     # compression, and all the rest as without contact.
     contact: InputConnection_splice_contact
+    sends: list[InputConnection_splice_sends]
 
 class InputConnection_plate_sectionRequired(TypedDict):
     at: list[float]  # m
@@ -3812,6 +3842,9 @@ class InputConnection_panel(InputConnection_panelRequired, total=False):
     actions: list[InputConnection_beam_moments]
     # One of the four corners of the frame around the panel: N·m/rad and N·m.
     corner: InputConnection_panel_corner
+    # beam_hinges at both sides, the first one with gravity and the second one against it. Their
+    # moments at the face, under the action with the same id, add to moments.
+    beams: list[str]
 
 class InputConnection_spring(TypedDict, total=False):
     """Force against deformation: stiffness, N/m, up to strength, N; or points [deformation, force]
@@ -9798,10 +9831,14 @@ class ResultConnection_web_force_stateRequired(TypedDict):
 
 class ResultConnection_web_force_state(ResultConnection_web_force_stateRequired, total=False):
     """force is the one that counts with the moment, N, positive when it pulls, and stiffener_force
-    what the stiffeners take of it."""
+    what the stiffeners take of it. piece and part say which piece sent the action and which of
+    its forces it is, and left_out what this one does not take of it."""
     stiffener_force: float
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_web_forceRequired(TypedDict):
     id: str
@@ -9837,9 +9874,13 @@ class ResultConnection_member_section_stateRequired(TypedDict):
     moment: float
 
 class ResultConnection_member_section_state(ResultConnection_member_section_stateRequired, total=False):
-    """Forces at the section: N, N, and N·m."""
+    """Forces at the section: N, N, and N·m. piece and part say which piece sent the action and which
+    of its forces it is, and left_out what this one does not take of it."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_member_sectionRequired(TypedDict):
     id: str
@@ -9866,10 +9907,15 @@ class ResultConnection_tube_face_stateRequired(TypedDict):
     action: str
 
 class ResultConnection_tube_face_state(ResultConnection_tube_face_stateRequired, total=False):
-    """chord_factor is what the stress of the chord leaves of the strength of its face."""
+    """chord_factor is what the stress of the chord leaves of the strength of its face. piece and
+    part say which piece sent the action and which of its forces it is, and left_out what this one
+    does not take of it."""
     chord_factor: float
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_tube_joint_stateRequired(TypedDict):
     action: str
@@ -9969,6 +10015,7 @@ class ResultConnection_group_state(ResultConnection_group_stateRequired, total=F
     center: list[float]
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
 
 class ResultConnection_groupRequired(TypedDict):
     id: str
@@ -10042,12 +10089,16 @@ class ResultConnection_tee_stateRequired(TypedDict):
 
 class ResultConnection_tee_state(ResultConnection_tee_stateRequired, total=False):
     """plastic has the least prying with the stem within its moment, and is absent past the strength.
-    opening is the elastic one at the stem, m."""
+    opening is the elastic one at the stem, m. piece and part say which piece sent the action and
+    which of its forces it is, and left_out what this one does not take of it."""
     plastic: ResultConnection_prying
     elastic: ResultConnection_prying
     opening: float
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_teeRequired(TypedDict):
     id: str
@@ -10067,8 +10118,13 @@ class ResultConnection_useRequired(TypedDict):
     action: str
 
 class ResultConnection_use(ResultConnection_useRequired, total=False):
+    """piece and part say which piece sent the action and which of its forces it is, and left_out
+    what this one does not take of it."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_yield_plateRequired(TypedDict):
     id: str
@@ -10162,11 +10218,15 @@ class ResultConnection_splice_stateRequired(TypedDict):
 
 class ResultConnection_splice_state(ResultConnection_splice_stateRequired, total=False):
     """Forces in the plates of both flanges, N, tension positive, and in those of the web at the
-    joint. top_plates and bottom_plates are those of each plate."""
+    joint. top_plates and bottom_plates are those of each plate. piece and part say which piece
+    sent the action and which of its forces it is, and left_out what this one does not take of it."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
     top_plates: list[float]
     bottom_plates: list[float]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_spliceRequired(TypedDict):
     id: str
@@ -10189,10 +10249,15 @@ class ResultConnection_shear_plate_stateRequired(TypedDict):
     sections: list[ResultConnection_plate_section]
 
 class ResultConnection_shear_plate_state(ResultConnection_shear_plate_stateRequired, total=False):
-    """faces are the forces of a through plate on the near face and on the far one, N."""
+    """faces are the forces of a through plate on the near face and on the far one, N. piece and part
+    say which piece sent the action and which of its forces it is, and left_out what this one does
+    not take of it."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
     faces: list[list[float]]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_shear_plateRequired(TypedDict):
     id: str
@@ -10207,9 +10272,14 @@ class ResultConnection_double_angle_stateRequired(TypedDict):
     support_leg: ResultConnection_point_force
 
 class ResultConnection_double_angle_state(ResultConnection_double_angle_stateRequired, total=False):
-    """Actions on the group in the web, for both angles, and on that of one leg at the support."""
+    """Actions on the group in the web, for both angles, and on that of one leg at the support. piece
+    and part say which piece sent the action and which of its forces it is, and left_out what this
+    one does not take of it."""
     governing: ResultConnection_limit
     limits: list[ResultConnection_limit_state]
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_double_angleRequired(TypedDict):
     id: str
@@ -10248,7 +10318,8 @@ class ResultConnection_joint_state(ResultConnection_joint_stateRequired, total=F
     rotation_capacity is that at which a row breaks. curve has [rotation, moment] up to there. An
     unstable action has only its name. secant_stiffness is the moment over the rotation, N·m/rad,
     or initial_stiffness without moment; it is not there when an axial force turns the joint
-    against its moment."""
+    against its moment. piece and part say which piece sent the action and which of its forces it
+    is, and left_out what this one does not take of it."""
     strength: float
     initial_stiffness: float
     rotation_capacity: float
@@ -10260,6 +10331,9 @@ class ResultConnection_joint_state(ResultConnection_joint_stateRequired, total=F
     limits: list[ResultConnection_limit_state]
     unstable: Literal[True]
     secant_stiffness: float
+    piece: str
+    part: Literal['top', 'bottom', 'web', 'with_gravity', 'against_gravity']
+    left_out: ResultConnection_section_forces
 
 class ResultConnection_jointRequired(TypedDict):
     id: str

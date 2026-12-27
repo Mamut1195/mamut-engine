@@ -1755,6 +1755,12 @@ const CONNECTION_SPLICE_CONTACT: &[Field] = &[
     need("share", Number),
 ];
 
+const CONNECTION_SPLICE_SENDS: &[Field] = &[
+    need("part", Text),
+    need("to", Texts),
+    may("factor", Number),
+];
+
 const CONNECTION_SPLICE: &[Field] = &[
     need("id", Text),
     need("section", Table(CONNECTION_SPLICE_SECTION)),
@@ -1765,6 +1771,7 @@ const CONNECTION_SPLICE: &[Field] = &[
     may("top_plates", Numbers),
     may("bottom_plates", Numbers),
     may("contact", Table(CONNECTION_SPLICE_CONTACT)),
+    may("sends", Tables(CONNECTION_SPLICE_SENDS)),
 ];
 
 const CONNECTION_NET_SECTION: &[Field] = &[
@@ -1841,6 +1848,7 @@ const CONNECTION_PANEL: &[Field] = &[
     need("yield_stress", Number),
     may("actions", Tables(CONNECTION_BEAM_MOMENTS)),
     may("corner", Table(CONNECTION_PANEL_CORNER)),
+    may("beams", Texts),
 ];
 
 const CONNECTION_PART: &[Field] = &[
@@ -2056,6 +2064,7 @@ const CONNECTION_BEAM_HINGE: &[Field] = &[
     may("other", Table(CONNECTION_HINGE_MOMENT)),
     may("face_strength", Number),
     may("shear_strength", Number),
+    may("sends", Tables(CONNECTION_SPLICE_SENDS)),
 ];
 
 const CONNECTION_COLUMN_BEAM_COLUMNS: &[Field] = &[
