@@ -266,6 +266,7 @@ fn a_spectrum_is_enclosed_by_the_stations_at_both_sides_of_a_cut() {
                 s.mass(i as u32 + 1, [2e4, 0.0, 0.0, 0.0, 0.0, 0.0]);
             }
         }
+        s.node_load("none", 2, [0.0; 6]);
         let table = json!({"pairs": [[0.0, 5.0], [5.0, 5.0]], "damping": 0.05,
             "units": "periodSecondsAccelerationMetersPerSecondSquared",
             "interpolation": "linear", "extrapolation": "error"});
@@ -280,7 +281,8 @@ fn a_spectrum_is_enclosed_by_the_stations_at_both_sides_of_a_cut() {
             "modal_combination": "cqc", "directional_combination": "srss",
             "directional_factors": [1.0],
             "directions": [{"direction": [1.0, 0.0, 0.0], "spectra": [table]}],
-            "combinations": [{"id": "quake", "spectrum_factor": 1.0, "static_loads": []}]});
+            "combinations": [{"id": "quake", "spectrum_factor": 1.0,
+                "static_loads": [{"case": "none", "factor": 1.0}]}]});
         let document = s.document(json!({"method": "responseSpectrum", "options": options}));
         let output = run(&document.to_string(), &CancelToken::new(), |_| {});
         let found: Value = serde_json::from_str(&output.document).unwrap();

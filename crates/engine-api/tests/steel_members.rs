@@ -324,9 +324,9 @@ fn profiles_give_their_shear_areas_when_asked() {
     let found = outcome(&input, Status::Ok)["steel_profiles"].take();
     let beam = &found[1];
     // Bending about z uses the height, and about y, the width.
-    near(&beam["iz"], 0.3 * 0.6_f64.powi(3) / 12.0, 1e-12);
-    near(&beam["iy"], 0.6 * 0.3_f64.powi(3) / 12.0, 1e-12);
-    near(&beam["torsion"], 0.22868 * 0.6 * 0.3_f64.powi(3), 1e-4);
+    near(&beam["iz"], 0.3 * math::powi(0.6, 3) / 12.0, 1e-12);
+    near(&beam["iy"], 0.6 * math::powi(0.3, 3) / 12.0, 1e-12);
+    near(&beam["torsion"], 0.22868 * 0.6 * math::powi(0.3, 3), 1e-4);
     for k in 0..2 {
         near(&beam["elastic_shear_areas"]["along"][k], 0.15, 1e-9);
     }

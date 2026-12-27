@@ -40,10 +40,12 @@ fn push(s: &mut Structure, force: [f64; 2]) -> Value {
 #[test]
 fn too_many_modes_say_how_many_there_are() {
     // The free top has three movements.
-    let options = json!({"mode_count": 9, "mass_kind": "consistent",
+    let options = json!({"mode_count": 9, "mass_kind": "lumped",
         "directions": [[1.0, 0.0, 0.0]]});
     let modal = json!({"method": "modal", "options": options});
-    let data = &failure(&column().document(modal))["data"];
+    let mut s = column();
+    s.mass(2, [500.0, 500.0, 0.0, 0.0, 0.0, 10.0]);
+    let data = &failure(&s.document(modal))["data"];
     let expected = json!({"limit": "mode_count", "requested_modes": 9, "available_modes": 3});
     assert_eq!(*data, expected);
 }
@@ -107,7 +109,7 @@ fn concrete(change: impl FnOnce(&mut Value)) -> Value {
     s.section("b", &[("A", 0.18), ("I", 5.4e-3)]);
     s.member(1, [1, 2], "b", "c");
     s.support(1, &[Dof::Ux, Dof::Uy]).support(2, &[Dof::Uy]);
-    s.uniform_load("dead", 1, [0.0, -20e3, 0.0]);
+    s.uniform_load("dead", 1, [0.0, -25e3, 0.0]);
     s.node_load("dead", 2, [-3e5, 0.0, 0.0, 0.0, 0.0, 0.0]);
     let mut design = json!({
         "concretes": [{"id": "c", "curve": {"kind": "block", "stress": 21e6, "depth_ratio": 0.85},
@@ -123,7 +125,9 @@ fn concrete(change: impl FnOnce(&mut Value)) -> Value {
             "service": ["dead"]}]});
     change(&mut design);
     s.concrete_design(design).allow_experimental();
-    failure(&s.document(json!({"method": "linearStatic"})))["data"].take()
+    let mut found = failure(&s.document(json!({"method": "linearStatic"})));
+    assert!(found["data"]["limit"].is_string(), "{found}");
+    found["data"].take()
 }
 
 #[test]
@@ -145,9 +149,10 @@ fn a_slender_member_gives_its_force_and_its_buckling_load() {
 
 #[test]
 fn a_section_without_equilibrium_says_which_and_where() {
-    // The bars are on the compressed face, and at midspan the compression falls on the edge.
+    // The bar is on the compressed edge, so the 300 kN cannot act 0.375 m from the center.
     let data = concrete(|design| {
-        design["sections"][0]["bars"][0]["layout"]["points"] = json!([[0.24, 0.0]]);
+        design["sections"][0]["bars"][0]["layout"]["points"] = json!([[0.2999, 0.0]]);
+        design["members"][0] = json!({"members": [1], "section": "beam", "service": ["dead"]});
     });
     assert_eq!(data["limit"], "section_equilibrium", "{data}");
     assert_eq!(data["section_id"], "beam");

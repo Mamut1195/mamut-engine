@@ -317,10 +317,11 @@ fn shear_areas_are_those_of_the_energy_of_the_flow() {
         .unwrap()
         .shear_areas();
     let h = 0.4 - tf;
-    let inertia = tw * h.powi(3) / 12.0 + b * tf * h * h / 2.0;
-    let tips = 4.0 * tf * (h / 2.0 / inertia).powi(2) * (b / 2.0).powi(3) / 3.0;
+    let inertia = tw * math::powi(h, 3) / 12.0 + b * tf * h * h / 2.0;
+    let tips = 4.0 * tf * math::powi(h / 2.0 / inertia, 2) * math::powi(b / 2.0, 3) / 3.0;
     let (most, bend) = (b * tf * h / 2.0 + tw * h * h / 8.0, tw / 2.0);
-    let web = most * most * h - most * bend * h.powi(3) / 6.0 + bend * bend * h.powi(5) / 80.0;
+    let web = most * most * h - most * bend * math::powi(h, 3) / 6.0
+        + bend * bend * math::powi(h, 5) / 80.0;
     near(
         i.along[0],
         1.0 / (tips + web / (tw * inertia * inertia)),
@@ -354,7 +355,7 @@ fn shear_areas_are_those_of_the_energy_of_the_flow() {
         ([-y, z], [-y, -z], t[0]),
         ([-y, -z], [y, -z], t[1]),
     ];
-    let inertia = (t[1] + t[2]) * (2.0 * y).powi(3) / 12.0 + 2.0 * t[0] * 2.0 * z * y * y;
+    let inertia = (t[1] + t[2]) * math::powi(2.0 * y, 3) / 12.0 + 2.0 * t[0] * 2.0 * z * y * y;
     near(
         cell.along[0],
         1.0 / path_energy(&around, [1.0 / inertia, 0.0], true),
@@ -380,8 +381,8 @@ fn an_angle_shears_with_both_bendings_coupled() {
     let profile = Profile::plates(&plates).unwrap();
     let given = profile.shear_areas();
     let (area, center) = ((h + b) * t, [h * h / 2.0 / (h + b), b * b / 2.0 / (h + b)]);
-    let yy = t * h.powi(3) / 3.0 - area * center[0] * center[0];
-    let zz = t * b.powi(3) / 3.0 - area * center[1] * center[1];
+    let yy = t * math::powi(h, 3) / 3.0 - area * center[0] * center[0];
+    let zz = t * math::powi(b, 3) / 3.0 - area * center[1] * center[1];
     let yz = -area * center[0] * center[1];
     let det = yy * zz - yz * yz;
     let place = |p: [f64; 2]| [p[0] - center[0], p[1] - center[1]];
@@ -422,9 +423,9 @@ fn a_solid_rectangle_has_the_torsion_of_saint_venant() {
         for (height, width) in [(long, short), (short, long)] {
             let profile = Profile::rectangle(height, width).unwrap();
             let p = profile.properties();
-            near(p.torsion, torsion * long * short.powi(3), 4e-4);
-            near(p.gross.iy, height * width.powi(3) / 12.0, 1e-12);
-            near(p.gross.iz, width * height.powi(3) / 12.0, 1e-12);
+            near(p.torsion, torsion * long * math::powi(short, 3), 4e-4);
+            near(p.gross.iy, height * math::powi(width, 3) / 12.0, 1e-12);
+            near(p.gross.iz, width * math::powi(height, 3) / 12.0, 1e-12);
             for area in profile.shear_areas().along {
                 near(area, 5.0 / 6.0 * height * width, 1e-9);
             }

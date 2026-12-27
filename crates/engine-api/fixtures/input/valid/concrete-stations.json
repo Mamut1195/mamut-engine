@@ -8,9 +8,9 @@
         "id": 1,
         "dim": "D3",
         "coordinates": [
-          0.0,
-          0.0,
-          0.0
+          0,
+          0,
+          0
         ],
         "dofs": [
           "Ux",
@@ -25,9 +25,9 @@
         "id": 2,
         "dim": "D3",
         "coordinates": [
-          6.0,
-          0.0,
-          0.0
+          6,
+          0,
+          0
         ],
         "dofs": [
           "Ux",
@@ -42,8 +42,8 @@
         "id": 3,
         "dim": "D3",
         "coordinates": [
-          0.0,
-          0.0,
+          0,
+          0,
           3.5
         ],
         "dofs": [
@@ -59,8 +59,8 @@
         "id": 4,
         "dim": "D3",
         "coordinates": [
-          6.0,
-          0.0,
+          6,
+          0,
           3.5
         ],
         "dofs": [
@@ -83,9 +83,9 @@
         "section": "column",
         "law": "concrete",
         "orientation": [
-          1.0,
-          0.0,
-          0.0
+          1,
+          0,
+          0
         ]
       },
       {
@@ -97,9 +97,9 @@
         "section": "column",
         "law": "concrete",
         "orientation": [
-          1.0,
-          0.0,
-          0.0
+          1,
+          0,
+          0
         ]
       },
       {
@@ -111,9 +111,9 @@
         "section": "beam",
         "law": "concrete",
         "orientation": [
-          0.0,
-          0.0,
-          1.0
+          0,
+          0,
+          1
         ]
       }
     ],
@@ -167,15 +167,15 @@
         "parameters": [
           {
             "name": "E",
-            "value": 26000000000.0
+            "value": 26000000000
           },
           {
             "name": "G",
-            "value": 10800000000.0
+            "value": 10800000000
           },
           {
             "name": "rho",
-            "value": 2500.0
+            "value": 2500
           }
         ]
       }
@@ -216,14 +216,14 @@
         {
           "member": 3,
           "force_per_length": [
-            0.0,
-            0.0,
-            -25000.0
+            0,
+            0,
+            -25000
           ],
           "moment_per_length": [
-            0.0,
-            0.0,
-            0.0
+            0,
+            0,
+            0
           ]
         }
       ]
@@ -236,11 +236,11 @@
           "values": [
             {
               "dof": "Ux",
-              "value": 30000.0
+              "value": 30000
             },
             {
               "dof": "Uy",
-              "value": 12000.0
+              "value": 12000
             }
           ]
         }
@@ -273,10 +273,10 @@
         "id": "c30",
         "curve": {
           "kind": "block",
-          "stress": 25500000.0,
+          "stress": 25500000,
           "depth_ratio": 0.85
         },
-        "service_modulus": 26000000000.0
+        "service_modulus": 26000000000
       }
     ],
     "steels": [
@@ -284,14 +284,14 @@
         "id": "mild",
         "curve": {
           "kind": "elastic_plastic",
-          "modulus": 200000000000.0,
-          "yield_stress": 420000000.0
+          "modulus": 200000000000,
+          "yield_stress": 420000000
         },
-        "service_modulus": 200000000000.0,
+        "service_modulus": 200000000000,
         "hinge_curve": {
           "kind": "elastic_plastic",
-          "modulus": 200000000000.0,
-          "yield_stress": 525000000.0
+          "modulus": 200000000000,
+          "yield_stress": 525000000
         }
       }
     ],
@@ -337,51 +337,51 @@
             "id": "y",
             "width": 0.4,
             "lever_arm": 0.4,
-            "concrete": 50000.0,
-            "strut_stress": 12000000.0,
+            "concrete": 50000,
+            "strut_stress": 12000000,
             "strut_cot_range": [
-              1.0,
+              1,
               2.5
             ],
             "stirrups": {
               "area": 0.000157,
               "legs": 2,
               "spacing": 0.1,
-              "strength": 420000000.0
+              "strength": 420000000
             },
             "torsion": {
               "thickness": 0.09,
               "longitudinal_area": 0.004,
-              "longitudinal_strength": 420000000.0
+              "longitudinal_strength": 420000000
             }
           },
           {
             "id": "z",
             "width": 0.5,
             "lever_arm": 0.32,
-            "concrete": 50000.0,
-            "strut_stress": 12000000.0,
+            "concrete": 50000,
+            "strut_stress": 12000000,
             "strut_cot_range": [
-              1.0,
+              1,
               2.5
             ],
             "stirrups": {
               "area": 0.000157,
               "legs": 2,
               "spacing": 0.1,
-              "strength": 420000000.0
+              "strength": 420000000
             },
             "torsion": {
               "thickness": 0.09,
               "longitudinal_area": 0.004,
-              "longitudinal_strength": 420000000.0
+              "longitudinal_strength": 420000000
             }
           }
         ],
         "shear": {
           "y": "y",
           "z": "z",
-          "exponent": 2.0
+          "exponent": 2
         }
       },
       {
@@ -465,58 +465,58 @@
             "id": "y",
             "width": 0.5,
             "lever_arm": 0.24,
-            "concrete": 50000.0,
-            "strut_stress": 12000000.0,
+            "concrete": 50000,
+            "strut_stress": 12000000,
             "strut_cot_range": [
-              1.0,
+              1,
               2.5
             ],
             "stirrups": {
               "area": 0.000157,
               "legs": 2,
               "spacing": 0.1,
-              "strength": 420000000.0
+              "strength": 420000000
             },
             "torsion": {
               "thickness": 0.09,
               "longitudinal_area": 0.004,
-              "longitudinal_strength": 420000000.0
+              "longitudinal_strength": 420000000
             }
           },
           {
             "id": "z",
             "width": 0.3,
             "lever_arm": 0.4,
-            "concrete": 50000.0,
-            "strut_stress": 12000000.0,
+            "concrete": 50000,
+            "strut_stress": 12000000,
             "strut_cot_range": [
-              1.0,
+              1,
               2.5
             ],
             "stirrups": {
               "area": 0.000157,
               "legs": 2,
               "spacing": 0.1,
-              "strength": 420000000.0
+              "strength": 420000000
             },
             "torsion": {
               "thickness": 0.09,
               "longitudinal_area": 0.004,
-              "longitudinal_strength": 420000000.0
+              "longitudinal_strength": 420000000
             }
           }
         ],
         "shear": {
           "y": "y",
           "z": "z",
-          "exponent": 2.0
+          "exponent": 2
         },
         "service": {
           "bond": {
             "depth": 0.12,
-            "cover_factor": 2.0,
+            "cover_factor": 2,
             "bond_factor": 0.25,
-            "tensile_strength": 2600000.0,
+            "tensile_strength": 2600000,
             "modular_ratio": 7.7,
             "mean_tension": 0.5,
             "least_strain": 0.4
@@ -545,11 +545,11 @@
           {
             "group": 2,
             "range": [
-              0.0,
+              0,
               0.3
             ],
             "anchorage": [
-              0.0,
+              0,
               0.6
             ]
           },
@@ -557,11 +557,11 @@
             "group": 2,
             "range": [
               0.7,
-              1.0
+              1
             ],
             "anchorage": [
               0.6,
-              0.0
+              0
             ]
           }
         ]

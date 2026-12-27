@@ -8,6 +8,7 @@ use super::cuts::{Cuts, Sections};
 use super::*;
 use crate::concrete_members::Stations;
 use crate::concrete_sections::{Choice, Input};
+use engine_core::math;
 use engine_design::section::SectionStrength;
 
 /// Smallest part of the area of a group that still counts as a bar.
