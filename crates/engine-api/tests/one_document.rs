@@ -95,10 +95,14 @@ fn one_envelope_joins_loads_spectrum_and_supports_that_move() {
     }
     assert!(spectrum.combinations.is_empty());
     let mut governed = std::collections::BTreeSet::new();
+    let mut lengths = std::collections::BTreeSet::new();
     let [own, still, spectrum] = [&one, &still, &spectrum].map(|r| &r.load_envelopes[0]);
     for (m, member) in own.members.iter().enumerate() {
-        assert_eq!(member.stations.len(), places);
+        // A load at a point adds its two sides to its member.
+        let places = member.stations.len();
+        lengths.insert(places);
         let parts = [&still.members[m], &spectrum.members[m]];
+        assert!(parts.iter().all(|p| p.stations.len() == places));
         let rows = |k: usize, line: &LinePeaks, side: usize| -> Peaks {
             let (maximum, minimum) = match line.stations.get(k) {
                 Some(station) => (&station.maximum, &station.minimum),
@@ -132,6 +136,7 @@ fn one_envelope_joins_loads_spectrum_and_supports_that_move() {
         }
     }
     assert_eq!(governed.len(), 2);
+    assert_eq!(Vec::from_iter(lengths), [places, places + 2]);
 }
 
 #[test]
