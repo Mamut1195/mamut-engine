@@ -19,6 +19,9 @@
           {"id": "tab", "group": "tab bolts", "least_spacing": 0.0535, "column_spacing": {"most": 0.15}, "edges": [{"ends": [[-0.06, 0.15], [0.04, 0.15]], "least": 0.026, "most": 0.12}, {"ends": [[0.04, -0.15], [0.04, 0.15]], "least": 0.04, "most": 0.12}]},
           {"id": "tab welds", "welds": [{"path": [[-0.06, -0.15], [-0.06, 0.15]]}, {"path": [[-0.05, -0.15], [-0.05, 0.15]]}], "weld_length": {"least": 0.024, "most": 0.6}}
         ],
+        "base_plates": [
+          {"id": "pedestal", "method": "elastic", "plate": {"size": [0.4, 0.4], "thickness": 0.03}, "modulus": 50000000000, "anchors": [{"grid": {"count": [2, 2], "spacing": [0.28, 0.28]}, "stiffness": 150000000, "strength": 170000, "shear": {"strength": 88000}}], "concrete": {"size": [0.6, 0.6], "thickness": 0.9, "strength": 28000000, "strength_exponent": 0.5}, "anchorage": {"depth": 0.45, "pullout": {"strength": 160000}, "tension_breakout": {"coefficient": 316, "depth_exponent": 1.5, "spread": 1.5, "edge_factor": 0.7, "cracking_factor": 1, "factor": 0.7, "narrow": true}, "pryout": {"coefficient": 2, "factor": 0.7}, "reinforcement": {"tension": {"strength": 135000, "grid": {"count": [2, 2], "spacing": [0.28, 0.48]}, "reach": 0.11}, "shear": [{"direction": [1, 0], "strength": 40000, "count": 4, "offset": 0.05, "arm": 0.4}, {"direction": [-1, 0], "strength": 40000, "count": 4, "offset": 0.05, "arm": 0.4}]}, "interaction": {"exponent": 1.6667, "limit": 1, "ignored": 0.2, "steel": true}}, "actions": [{"id": "wind", "force": [60000, 0, -150000], "moment": [0, 90000, 0]}]}
+        ],
         "balances": [
           {"id": "truss node", "force": 500, "moment": 500, "actions": [{"id": "wind", "forces": [{"force": [212132, 212132, 0]}, {"force": [212132, -212132, 0], "at": [0.05, 0, 0], "moment": [0, 0, 10606.6]}, {"force": [-424264, 0, 0]}]}]}
         ]

@@ -6,7 +6,7 @@ use engine_connections::anchorage::lug::{Lug as LugPlate, LugStrength};
 use engine_connections::anchorage::steel::{Rod, RodBending};
 use engine_connections::anchorage::transfer::{Friction as Rub, Transfer};
 use engine_connections::anchorage::{
-    self as core, Anchorage as Anchored, EdgeBreakout, EdgeLaw as Law, Rows,
+    self as core, Anchorage as Anchored, EdgeBreakout, EdgeLaw as Law, Rows, ShearBars, TensionBars,
 };
 use engine_connections::tee::Tee as Flange;
 use engine_connections::yield_line::{plastic_moment, HeldBolt};
@@ -117,6 +117,78 @@ pub(super) struct Anchorage {
     pryout: Option<Object<Pryout>>,
     #[serde(default, deserialize_with = "optional")]
     interaction: Option<Object<Interaction>>,
+    #[serde(default, deserialize_with = "optional")]
+    reinforcement: Option<Object<Reinforcement>>,
+}
+
+/// Bars that take the tension or the shear in place of the concrete.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reinforcement {
+    #[serde(default, deserialize_with = "optional")]
+    tension: Option<Object<BarsInTension>>,
+    #[serde(default)]
+    shear: Vec<Object<BarsInShear>>,
+}
+
+/// Those of each anchor, or bars at some places.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BarsInTension {
+    strength: f64,
+    #[serde(default, deserialize_with = "optional")]
+    grid: Option<Object<super::Grid>>,
+    #[serde(default)]
+    points: Vec<[f64; 2]>,
+    #[serde(default, deserialize_with = "optional")]
+    reach: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BarsInShear {
+    direction: [f64; 2],
+    strength: f64,
+    #[serde(default, deserialize_with = "optional")]
+    count: Option<usize>,
+    offset: f64,
+    #[serde(default, deserialize_with = "optional")]
+    arm: Option<f64>,
+}
+
+impl Reinforcement {
+    fn build(&self) -> EResult<core::Reinforcement> {
+        if self.tension.is_none() && self.shear.is_empty() {
+            return Err(missing(
+                "`reinforcement` needs `tension`, `shear`, or both.",
+            ));
+        }
+        let tension = self.tension.as_ref().map(|Object(own)| {
+            let placed = own.grid.is_some() || !own.points.is_empty();
+            match (placed, own.reach) {
+                (false, None) => Ok(TensionBars::Own(own.strength)),
+                (true, Some(reach)) => Ok(TensionBars::Shared {
+                    at: super::places(own.grid.as_ref(), &own.points)?,
+                    reach,
+                    strength: own.strength,
+                }),
+                _ => Err(missing(
+                    "`tension` of `reinforcement` needs the places of its bars, `grid` or `points`, and their `reach`; without both, `strength` is that of the bars of each anchor.",
+                )),
+            }
+        });
+        let shear = self.shear.iter().map(|Object(own)| ShearBars {
+            direction: own.direction,
+            strength: own.strength,
+            count: own.count,
+            offset: own.offset,
+            arm: own.arm,
+        });
+        Ok(core::Reinforcement {
+            tension: tension.transpose()?,
+            shear: shear.collect(),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -355,11 +427,17 @@ impl Anchorage {
             coefficient: own.coefficient,
             factor: own.factor,
         });
+        let bars = self.reinforcement.as_ref().map(|own| own.0.build());
+        found.reinforcement = bars.transpose()?;
         Ok(found)
     }
 
     fn has_shear(&self) -> bool {
-        self.shear_breakout.is_some() || self.pryout.is_some() || self.interaction.is_some()
+        let bars = self.reinforcement.as_ref();
+        self.shear_breakout.is_some()
+            || self.pryout.is_some()
+            || self.interaction.is_some()
+            || bars.is_some_and(|own| !own.0.shear.is_empty())
     }
 
     /// The rule for tension and shear at once, and whether it counts the steel.
@@ -594,7 +672,7 @@ impl BasePlate {
             }
             if own.has_shear() && !self.takes_torsion() {
                 return Err(missing(
-                    "`shear_breakout`, `pryout`, and `interaction` need the `shear` of some `anchors`.",
+                    "`shear_breakout`, `pryout`, `interaction`, and the `shear` of `reinforcement` need the `shear` of some `anchors`.",
                 ));
             }
         }

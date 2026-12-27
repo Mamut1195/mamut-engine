@@ -1667,6 +1667,12 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(node.actions[0].force[1], 0.0)
         self.assertAlmostEqual(node.actions[0].moment[2] / 1e3,
                                si.balances[0].actions[0].moment[2])
+        bars = found.base_plates[0].actions[0].reinforcement
+        meters_bars = si.base_plates[0].actions[0].reinforcement
+        assert bars and meters_bars and meters_bars.offset is not None
+        self.assertEqual(len(bars.bars), 4)
+        self.assertAlmostEqual(bars.offset or 0, meters_bars.offset * 1e3)
+        self.assertAlmostEqual(bars.shear[0] / (60e3 / 4 * 1.125), 1.0)
 
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

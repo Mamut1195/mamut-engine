@@ -2241,7 +2241,7 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 Examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), those for
 the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json), and pieces
 that [take the forces of others, and more tubes](../crates/engine-api/fixtures/input/valid/steel-connection-paths.json). One more
-has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates, layouts, and balances. Derivation and
+has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates, layouts, balances, and reinforcement around anchors. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md),
 [ENG-CNX-004](../provenance/ENG-CNX-004.md), and [ENG-CNX-005](../provenance/ENG-CNX-005.md).
 
@@ -2258,6 +2258,7 @@ limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance
 | `anchorage.tension_breakout` | Cone in tension | `anchor_concrete_breakout_tension` |
 | `anchorage.pullout`, `side_blowout`, `bond` | Head or slip, burst side, and glue | `anchor_pullout`, `anchor_side_blowout`, `anchor_bond` |
 | `anchorage.shear_breakout`, `pryout` | Edge in front of the anchors, and cone behind them | `anchor_concrete_breakout_shear`, `anchor_pryout` |
+| `anchorage.reinforcement` | Bars that take the load in place of the cone or of the edge: see below | `anchor_reinforcement_tension`, `anchor_reinforcement_shear` |
 | `anchorage.interaction` | Largest share in tension and in shear at once | `anchor_interaction` |
 
 `pressure`, `plate`, and `anchor` are in the list too. `base_shear` has the shear of friction and of each
@@ -2281,7 +2282,29 @@ lug, and `anchor_forces` the tension, prying, and shear of each anchor.
 - With the method `plastic`, pressure and tensions stay at their strengths: `limits` leaves out `pressure`,
   and `anchor` unless it has `prying`, and `governing` has `plastic`.
 
-Not covered: reinforcement for the anchors, minimum distances, compression in anchors over a gap without
+**Reinforcement in place of concrete.** Bars that cross the crack can take the whole load of the anchors:
+
+```toml
+[analysis.base_plates.anchorage.reinforcement]
+tension = { strength = 135e3, grid = { count = [2, 2], spacing = [0.28, 0.48] }, reach = 0.11 }
+shear = [{ direction = [1, 0], strength = 40e3, count = 4, offset = 0.05, arm = 0.4 }]
+```
+
+- `tension` takes the place of `tension_breakout`, which then only serves `pryout`: give it if you compare
+  that one. With the places of the bars, each anchor divides its tension in equal parts among those within
+  `reach`, and `strength` is that of one bar. With `strength` alone, each anchor has its own bars.
+- Each entry of `shear` takes the part of the shear in its `direction`, for all the anchors with `count`
+  bars, or for each anchor with its own ones. The bars at an `offset` below the shear pull more,
+  `1 + offset / arm`. Shear in another direction stays in the concrete: `shear_breakout` compares it.
+- You give `strength`: the lesser of the yield of a bar and of what its length at each side of the crack
+  holds, with every factor; and you choose the `reach` that your code admits.
+- The row has `reinforcement`: the force of the `bars` and of each `shear`, the `offset` from the resultant
+  of the anchors to that of the bars, and `shear_left`. Put the bars around each anchor: an `offset` makes a
+  couple that the engine does not compare. Look at `shear_left` when there is no `shear_breakout`.
+- `interaction` counts both in place of the concrete. The struts from the anchors to the bars, and the
+  splice of the bars with those of the footing, are not compared.
+
+Not covered: the strength of the bars of `reinforcement` from their size and length, compression in anchors over a gap without
 grout, a limit on sustained loads, and groups of several depths. Corners that are not square use the real
 area and the distance along the side, which no code defines. The squares of the cones follow the axes of
 the plate.

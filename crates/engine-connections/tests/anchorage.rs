@@ -635,3 +635,124 @@ fn worst_keeps_one_of_each_and_bad_data_say_what_to_change() {
     own.depth = 1.0;
     assert!(own.check(&at).unwrap_err().message.contains("deeper"));
 }
+
+/// Bars of a published example, STATIX for EN 1992-4: 60 kN of tension against 61.15 kN, and 30 kN of
+/// shear against 98.35 kN. Then the force of a tie below the shear, and bars that anchors share.
+#[test]
+fn bars_take_the_place_of_the_cone_and_of_the_edge() {
+    use engine_connections::anchorage::{
+        Anchorage, Breakout, Concrete, EdgeBreakout, EdgeLaw, Limit, Reinforcement, Rows,
+        ShearBars, TensionBars,
+    };
+    use engine_connections::Plate;
+    let block = Plate::rectangle([1.0, 1.0], 0.8).unwrap();
+    let concrete = Concrete {
+        block,
+        strength: 30e6,
+        strength_exponent: 0.5,
+    };
+    let breakout = Breakout {
+        coefficient: 316.0,
+        depth_exponent: 1.5,
+        spread: 1.5,
+        edge_factor: 0.7,
+        cracking_factor: 1.0,
+        factor: 0.7,
+        splitting_distance: None,
+        narrow: false,
+    };
+    let edge = EdgeBreakout {
+        laws: vec![EdgeLaw {
+            coefficient: 300.0,
+            distance_exponent: 1.5,
+            length_exponent: 0.0,
+            diameter_exponent: 0.0,
+        }],
+        length: None,
+        diameter: None,
+        spread: 1.5,
+        edge_factor: 0.7,
+        thickness_exponent: 0.5,
+        parallel_factor: 2.0,
+        cracking_factor: 1.0,
+        factor: 0.7,
+        narrow: false,
+    };
+    let toward = ShearBars {
+        direction: [2.0, 0.0],
+        strength: 98.35e3,
+        count: None,
+        offset: 0.0,
+        arm: None,
+    };
+    let bare = Anchorage {
+        breakout: Some(breakout),
+        edge: Some((edge, Rows::Each)),
+        ..Anchorage::new(concrete, 0.2)
+    };
+    let with = |tension, shear| Anchorage {
+        reinforcement: Some(Reinforcement { tension, shear }),
+        ..bare.clone()
+    };
+    let own = with(Some(TensionBars::Own(61.15e3)), vec![toward]);
+    let found = own.checks(&[[0.35, 0.0]], &[60e3], &[[30e3, 0.0]]).unwrap();
+    let limits: Vec<_> = found.iter().map(|c| c.limit).collect();
+    // Neither the cone nor the edge is left.
+    assert_eq!(
+        limits,
+        [Limit::ReinforcementTension, Limit::ReinforcementShear]
+    );
+    assert!((found[0].utilization() - 0.98).abs() < 0.005);
+    assert!((found[1].utilization() - 0.31).abs() < 0.006);
+
+    // Half the lever arm below: 1.5 times the shear, and four bars share that of two anchors.
+    let low = ShearBars {
+        count: Some(4),
+        offset: 0.1,
+        arm: Some(0.2),
+        ..toward
+    };
+    let bars = TensionBars::Shared {
+        at: vec![[-0.1, 0.0], [0.1, 0.0], [0.25, 0.0]],
+        reach: 0.151,
+        strength: 50e3,
+    };
+    let shared = with(Some(bars), vec![low]);
+    let (at, shears) = ([[0.0, 0.0], [0.2, 0.0]], [[20e3, 8e3], [30e3, 0.0]]);
+    let reinforcement = shared.reinforcement.as_ref().unwrap();
+    let taken = reinforcement.take(&at, &[40e3, 60e3], &shears).unwrap();
+    // 40/2 to the first two; 60/2 to the last two.
+    for (found, own) in taken.bars.iter().zip([20e3, 50e3, 30e3]) {
+        assert!((found - own).abs() < 1e-6, "{found}");
+    }
+    // 100 kN at 0.105 m, against 100 kN at 0.12 m.
+    assert!((taken.offset - 0.015).abs() < 1e-12);
+    assert!((taken.shear[0] - 1.5 * 50e3 / 4.0).abs() < 1e-6);
+    assert_eq!(taken.left, [[0.0, 8e3], [0.0, 0.0]]);
+    // The edge has what the bars leave, and nothing more.
+    let edges = |anchorage: &Anchorage, shears: &[[f64; 2]]| {
+        let mut found = anchorage.checks(&at, &[0.0; 2], shears).unwrap();
+        found.retain(|c| c.limit == Limit::BreakoutShear);
+        found
+    };
+    let rest = edges(&shared, &shears);
+    assert!(!rest.is_empty());
+    assert_eq!(rest, edges(&bare, &[[0.0, 8e3], [0.0, 0.0]]));
+
+    let fails = |anchorage: Anchorage, says: &str| {
+        let error = anchorage.check(&at).unwrap_err();
+        assert!(error.message.contains(says), "{}", error.message);
+    };
+    let turned = ShearBars {
+        direction: [1.0, 1.0],
+        ..toward
+    };
+    fails(with(None, vec![toward, turned]), "square or opposite");
+    fails(with(None, vec![ShearBars { arm: None, ..low }]), "the arm");
+    let far = TensionBars::Shared {
+        at: vec![[0.0, 0.0]],
+        reach: 0.1,
+        strength: 1.0,
+    };
+    fails(with(Some(far), vec![]), "Anchor 1 has no bar");
+}

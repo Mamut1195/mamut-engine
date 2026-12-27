@@ -17,6 +17,7 @@ from .connection_views import (
     BasePlateState as BasePlateState,
     BaseShear as BaseShear,
     AnchorForce as AnchorForce,
+    AnchorBars as AnchorBars,
     ConcreteBody as ConcreteBody,
     BasePlateAction as BasePlateAction,
     BasePlate as BasePlate,
@@ -78,4 +79,4 @@ __all__ = ["run", "ConnectionLimit", "ConnectionStrength", "ConnectionForce", "C
            "RoundJoint", "HingeForces",
            "BeamHingeState", "BeamHinge", "ColumnBeamState", "ColumnBeam", "Connections",
            "DoublerState", "LayoutSize", "ConnectionLayout", "BalanceState",
-           "ConnectionBalance"]
+           "ConnectionBalance", "AnchorBars"]

@@ -1591,6 +1591,26 @@ const CONNECTION_ANCHORAGE_INTERACTION: &[Field] = &[
     may("ignored", Number),
 ];
 
+const CONNECTION_ANCHORAGE_REINFORCEMENT_TENSION: &[Field] = &[
+    need("strength", Number),
+    may("grid", Table(CONNECTION_GRID)),
+    may("points", Pairs),
+    may("reach", Number),
+];
+
+const CONNECTION_ANCHORAGE_REINFORCEMENT_SHEAR: &[Field] = &[
+    need("direction", Numbers),
+    need("strength", Number),
+    may("count", Integer),
+    need("offset", Number),
+    may("arm", Number),
+];
+
+const CONNECTION_ANCHORAGE_REINFORCEMENT: &[Field] = &[
+    may("tension", Table(CONNECTION_ANCHORAGE_REINFORCEMENT_TENSION)),
+    may("shear", Tables(CONNECTION_ANCHORAGE_REINFORCEMENT_SHEAR)),
+];
+
 const CONNECTION_ANCHORAGE: &[Field] = &[
     need("depth", Number),
     may("tension_breakout", Table(CONNECTION_ANCHORAGE_TENSION_BREAKOUT)),
@@ -1600,6 +1620,7 @@ const CONNECTION_ANCHORAGE: &[Field] = &[
     may("shear_breakout", Table(CONNECTION_SHEAR_BREAKOUT)),
     may("pryout", Table(CONNECTION_ANCHORAGE_PRYOUT)),
     may("interaction", Table(CONNECTION_ANCHORAGE_INTERACTION)),
+    may("reinforcement", Table(CONNECTION_ANCHORAGE_REINFORCEMENT)),
 ];
 
 const CONNECTION_BASE_PLATE: &[Field] = &[

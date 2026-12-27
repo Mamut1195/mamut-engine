@@ -28,6 +28,8 @@ fn name(limit: Limit) -> &'static str {
         Limit::BreakoutShear => "anchor_concrete_breakout_shear",
         Limit::Pryout => "anchor_pryout",
         Limit::Interaction => "anchor_interaction",
+        Limit::ReinforcementTension => "anchor_reinforcement_tension",
+        Limit::ReinforcementShear => "anchor_reinforcement_shear",
         Limit::Friction => "friction",
         Limit::LugBearing => "lug_bearing",
         Limit::LugBending => "lug_bending",
@@ -85,6 +87,22 @@ impl Case<'_> {
         }
         row["anchor_forces"] = json!(forces);
 
+        let bars = holding.anchorage.as_ref();
+        if let Some(bars) = bars.and_then(|own| own.reinforcement.as_ref()) {
+            let at: Vec<_> = holding.anchors.iter().map(|a| a.at).collect();
+            let taken = bars.take(&at, &tensions, &held.anchors)?;
+            let mut own = json!({});
+            if !taken.bars.is_empty() {
+                own["bars"] = json!(taken.bars);
+                own["offset"] = json!(taken.offset);
+            }
+            if !bars.shear.is_empty() {
+                let left = taken.left.iter().map(|v| math::hypot(v[0], v[1]));
+                own["shear"] = json!(taken.shear);
+                own["shear_left"] = json!(left.sum::<f64>());
+            }
+            row["reinforcement"] = own;
+        }
         for check in self.limits(&tensions)? {
             let index = check.index.map(|i| match check.limit {
                 Limit::BreakoutShear | Limit::SideBlowout | Limit::LugBreakout => {
@@ -170,8 +188,13 @@ impl Case<'_> {
                 Limit::Pullout,
                 Limit::SideBlowout,
                 Limit::Bond,
+                Limit::ReinforcementTension,
             ];
-            let mut sheared = vec![Limit::BreakoutShear, Limit::Pryout];
+            let mut sheared = vec![
+                Limit::BreakoutShear,
+                Limit::Pryout,
+                Limit::ReinforcementShear,
+            ];
             if *steel {
                 pulled.push(Limit::AnchorTension);
                 sheared.push(Limit::AnchorShear);

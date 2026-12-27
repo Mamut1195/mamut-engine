@@ -237,3 +237,78 @@ fn a_balance_finds_the_force_that_nobody_takes() {
         number(&joint["actions"][0]["out_of_balance"]),
     );
 }
+
+#[test]
+fn bars_around_the_anchors_of_a_base_plate() {
+    let cone = json!({"coefficient": 316, "depth_exponent": 1.5, "spread": 1.5, "edge_factor": 0.7,
+        "cracking_factor": 1, "factor": 0.7, "narrow": false});
+    let plate = |id: &str, bars: Option<Value>| {
+        let mut own = json!({"id": id, "method": "elastic", "modulus": 1e11,
+            "plate": {"size": [0.4, 0.4], "thickness": 0.03},
+            "anchors": [{"grid": {"count": [2, 2], "spacing": [0.3, 0.3]}, "stiffness": 1e8,
+                "strength": 150e3, "shear": {"strength": 80e3}}],
+            "concrete": {"size": [0.8, 0.8], "thickness": 0.6, "strength": 25e6,
+                "strength_exponent": 0.5},
+            "anchorage": {"depth": 0.3, "tension_breakout": cone,
+                "pryout": {"coefficient": 2, "factor": 0.7},
+                "interaction": {"exponent": 1, "limit": 1.2, "steel": false}},
+            "actions": [{"id": "lift", "force": [40e3, 0, 200e3]}]});
+        if let Some(bars) = bars {
+            own["anchorage"]["reinforcement"] = bars;
+        }
+        own
+    };
+    let shear = json!([{"direction": [1, 0], "strength": 25e3, "offset": 0.03, "arm": 0.3}]);
+    let found = solved(json!({"base_plates": [
+        plate("bare", None),
+        plate("own", Some(json!({"tension": {"strength": 80e3}, "shear": shear}))),
+        plate("shared", Some(json!({"tension": {"strength": 30e3, "reach": 0.11,
+            "grid": {"count": [4, 2], "spacing": [0.1, 0.5]}}})))]}));
+    let row = |i: usize| &found["base_plates"][i]["actions"][0];
+    let use_of = |row: &Value, name: &str| {
+        let mut all = row["limits"].as_array().unwrap().iter();
+        all.find(|l| l["limit"] == name)
+            .map(|l| number(&l["utilization"]))
+    };
+    // 200/4 and 40/4 kN on each anchor.
+    let own = row(1);
+    has(own, "anchor_reinforcement_tension", [50e3, 80e3], "N");
+    has(own, "anchor_reinforcement_shear", [11e3, 25e3], "N");
+    near(number(&own["reinforcement"]["shear"][0]), 11e3);
+    near(number(&own["reinforcement"]["shear_left"]) + 1.0, 1.0);
+    let cone_limit = "anchor_concrete_breakout_tension";
+    assert!(use_of(row(0), cone_limit).is_some());
+    assert!(use_of(own, cone_limit).is_none());
+    // The pryout keeps its cone, and the interaction has the bars.
+    let pryout = use_of(row(0), "anchor_pryout").unwrap();
+    near(use_of(own, "anchor_pryout").unwrap(), pryout);
+    let sheared = pryout.max(11.0 / 25.0);
+    near(
+        use_of(own, "anchor_interaction").unwrap(),
+        (50.0 / 80.0 + sheared) / 1.2,
+    );
+    // Two bars at (±0.05, ±0.25) and (±0.15, ±0.25) near each anchor at (±0.15, ±0.15): only the
+    // second one is within 0.11 m.
+    let shared = &row(2)["reinforcement"];
+    let bars: Vec<f64> = shared["bars"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(number)
+        .collect();
+    for (i, bar) in bars.iter().enumerate() {
+        let own = if [0, 3, 4, 7].contains(&i) { 50e3 } else { 0.0 };
+        near(*bar + 1.0, own + 1.0);
+    }
+    near(number(&shared["offset"]) + 1.0, 1.0);
+    has(row(2), "anchor_reinforcement_tension", [50e3, 30e3], "N");
+    let governing = &found["base_plates"][2]["governing"];
+    assert_eq!(governing["limit"], "anchor_reinforcement_tension");
+    near(number(&governing["utilization"]), 5.0 / 3.0);
+
+    let text = refused(json!({"base_plates": [plate("x", Some(json!({})))]}));
+    assert!(text.contains("needs `tension`, `shear`, or both"), "{text}");
+    let bars = json!({"tension": {"strength": 1, "points": [[0, 0]]}});
+    let text = refused(json!({"base_plates": [plate("x", Some(bars))]}));
+    assert!(text.contains("and their `reach`"), "{text}");
+}

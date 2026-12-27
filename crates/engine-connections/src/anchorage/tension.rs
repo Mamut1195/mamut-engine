@@ -304,7 +304,13 @@ type Cone = (Real, Vec<usize>, Real, Body);
 impl Anchorage {
     pub(super) fn in_tension(&self, at: &[Point], tensions: &[Real]) -> Vec<Check> {
         let mut found = Vec::new();
-        for (i, cones) in [self.breakouts(at, tensions), self.bonds(at, tensions)]
+        let bars = self.reinforcement.as_ref();
+        let breakouts = if bars.is_some_and(|own| own.tension.is_some()) {
+            vec![]
+        } else {
+            self.breakouts(at, tensions)
+        };
+        for (i, cones) in [breakouts, self.bonds(at, tensions)]
             .into_iter()
             .enumerate()
         {

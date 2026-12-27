@@ -31,12 +31,14 @@
 //! # Ok::<(), engine_core::EngineError>(())
 //! ```
 mod area;
+mod bars;
 pub mod lug;
 mod shear;
 pub mod steel;
 mod tension;
 pub mod transfer;
 
+pub use bars::{Reinforcement, ShearBars, Taken, TensionBars};
 pub use shear::{Edge, EdgeBreakout, EdgeLaw, Rows};
 pub use tension::{Blowout, Bond, Breakout, Pullout};
 
@@ -69,6 +71,11 @@ pub enum Limit {
     BreakoutShear,
     /// Cone that a group in shear pries out behind it.
     Pryout,
+    /// Bars that take the tension in place of the cone. The index is that of the anchor, or that of
+    /// the bar when the anchors share them.
+    ReinforcementTension,
+    /// Bars that take the shear in place of the edge. The index is that of their direction.
+    ReinforcementShear,
     /// Tension and shear of the anchors at once.
     Interaction,
     /// Friction under the plate, when nothing else takes shear.
@@ -294,6 +301,9 @@ pub struct Anchorage {
     pub edge: Option<(EdgeBreakout, Rows)>,
     /// Cone in shear. It needs `breakout`, `bond`, or both.
     pub pryout: Option<Pryout>,
+    /// Bars in place of concrete. With those in tension, `breakout` only serves `pryout`; those in
+    /// shear leave to `edge` the shear that is not in their directions.
+    pub reinforcement: Option<Reinforcement>,
 }
 
 impl Anchorage {
@@ -308,6 +318,7 @@ impl Anchorage {
             bond: None,
             edge: None,
             pryout: None,
+            reinforcement: None,
         }
     }
 
@@ -344,6 +355,9 @@ impl Anchorage {
         if let Some((own, _)) = &self.edge {
             own.check()?;
         }
+        if let Some(own) = &self.reinforcement {
+            own.check(at)?;
+        }
         if let Some(own) = &self.pryout {
             positive(own.coefficient, "coefficient of the pryout")?;
             positive(own.factor, "factor of the pryout")?;
@@ -376,8 +390,15 @@ impl Anchorage {
             sizes.push(finite(size, "anchor shear (N)")?);
         }
         let mut found = self.in_tension(at, tensions);
+        let taken = self.reinforcement.as_ref();
+        let taken = taken.map(|own| Ok((own, own.take(at, tensions, shears)?)));
+        let taken = taken.transpose()?;
+        let left = taken.as_ref().map_or(shears, |(_, taken)| &taken.left);
         if let Some((edge, rows)) = &self.edge {
-            found.extend(edge.of_anchors(&self.concrete, at, shears, *rows));
+            found.extend(edge.of_anchors(&self.concrete, at, left, *rows));
+        }
+        if let Some((own, taken)) = &taken {
+            found.extend(own.checks(tensions, taken));
         }
         if let Some(pryout) = &self.pryout {
             let scale = |factor: Real| pryout.coefficient * pryout.factor / factor;

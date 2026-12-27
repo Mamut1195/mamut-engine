@@ -341,6 +341,9 @@ pub struct BasePlateAction {
     /// or prying of the anchors.
     #[serde(default)]
     pub anchor_forces: Vec<AnchorForce>,
+    /// What the bars around the anchors take, if the input has them.
+    #[serde(default)]
+    pub reinforcement: Option<AnchorBars>,
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
@@ -358,6 +361,20 @@ pub struct BaseShear {
     pub friction_strength: f64,
     /// Along x and y, on each lug.
     pub lugs: Vec<[f64; 2]>,
+}
+
+/// What the bars around the anchors of a [`BasePlate`] take in place of the concrete.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AnchorBars {
+    /// Force of each bar in tension, if they have places.
+    pub bars: Vec<f64>,
+    /// From the resultant of the anchors to that of the bars.
+    pub offset: Option<f64>,
+    /// Force that each direction of shear compares with its strength.
+    pub shear: Vec<f64>,
+    /// Sum of the shears of the anchors that no bar takes.
+    pub shear_left: Option<f64>,
 }
 
 /// Forces of an anchor of a [`BasePlate`].
@@ -1337,6 +1354,13 @@ impl Scale {
                 side.anchors = self.moment.from_si(side.anchors);
                 side.shear = self.force.from_si(side.shear);
                 side.moment_per_width = self.force.from_si(side.moment_per_width);
+            }
+            if let Some(bars) = &mut action.reinforcement {
+                let forces = bars.bars.iter_mut().chain(&mut bars.shear);
+                for force in forces.chain(&mut bars.shear_left) {
+                    *force = self.force.from_si(*force);
+                }
+                bars.offset = bars.offset.map(|v| self.length.from_si(v));
             }
             let shear = action.base_shear.iter_mut().flat_map(|s| {
                 let lugs = s.lugs.iter_mut().flatten();

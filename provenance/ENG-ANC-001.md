@@ -85,7 +85,7 @@ La placa junto a un anclaje es media T con su tracción como carga. `Tee::under`
 
 ## 7. Límites
 
-- Sin armadura de anclaje, distancias mínimas, carga sostenida ni resistencia sísmica: son tablas o factores de quien llama. Una armadura que tome toda la carga se expresa dejando fuera el cono o el borde que sustituye.
+- Sin carga sostenida ni resistencia sísmica: son tablas o factores de quien llama. La armadura de anclaje está en ENG-CNX-005, sección 4, y las distancias mínimas, en su sección 2.
 - Los factores que en una norma dependen del axil, como el de la presión en la llave, los da quien llama en `bearing_stress`.
 - Todos los anclajes tienen una profundidad. Los cuadrados siguen los ejes de la placa: con un grupo girado, los ejes de la placa se eligen a lo largo de sus filas.
 - Los anclajes no toman compresión. En una placa sobre tuercas sin mortero hay que comprobarla aparte.

@@ -336,6 +336,18 @@ class AnchorForce:
     prying: float | None
 
 
+@dataclass(frozen=True)
+class AnchorBars:
+    """Armadura de anclaje. bars: fuerza de cada barra con lugar; offset: de la resultante de los
+    anclajes a la de las barras; shear: la fuerza que cada dirección compara con su resistencia;
+    shear_left: suma de los cortantes de los anclajes que ninguna barra toma."""
+
+    bars: tuple[float, ...]
+    offset: float | None
+    shear: tuple[float, ...]
+    shear_left: float | None
+
+
 class BasePlateAction(_Action[ResultConnection_base_plate_action]):
     """Placa base bajo una acción."""
 
@@ -388,6 +400,17 @@ class BasePlateAction(_Action[ResultConnection_base_plate_action]):
 
     def _pair(self, value: Sequence[float]) -> Point:
         return self._value(value[0], "force"), self._value(value[1], "force")
+
+    @property
+    def reinforcement(self) -> AnchorBars | None:
+        """Lo que toma la armadura de los anclajes, si la entrada la tiene."""
+        found = self.data.get("reinforcement")
+        if found is None:
+            return None
+        return AnchorBars(tuple(self._value(v, "force") for v in found.get("bars", [])),
+                          self._maybe(found.get("offset"), "length"),
+                          tuple(self._value(v, "force") for v in found.get("shear", [])),
+                          self._maybe(found.get("shear_left"), "force"))
 
 
 class BasePlate(_Piece[ResultConnection_base_plate]):

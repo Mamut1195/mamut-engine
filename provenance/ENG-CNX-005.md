@@ -51,3 +51,28 @@ Pruebas en `crates/engine-connections/tests/layout.rs` y `crates/engine-api/test
 | Nudo en K: sus ramas y el cordón | `along` y `out_of_balance` de `tube_joints` | 10⁻⁹ |
 
 Pruebas en `crates/engine-api/tests/connection_details.rs`.
+
+## 4. Armadura de anclaje
+
+La grieta separa el cuerpo de hormigón, y las barras que la cruzan son el único tirante: toman toda la carga, sin sumar el hormigón. En tracción, cada anclaje reparte la suya a partes iguales entre las barras a su alcance. Es un reparto que equilibra las fuerzas, no la elección de una rigidez: si las barras no rodean al anclaje queda un par, y por eso el resultado da la distancia entre las dos resultantes. Sin lugares, cada anclaje tiene las suyas.
+
+En cortante, el tirante va en su dirección y toma esa componente. Lo que no va en la dirección de ninguna barra sigue en el hormigón y se compara con `shear_breakout`. Un tirante a una distancia `e` bajo el cortante, con brazo `z` hasta la compresión, toma `V(1 + e/z)`: es el momento en el punto de la compresión. `offset` es obligatorio para que nadie lo olvide.
+
+`tension_breakout` deja de compararse y sigue sirviendo a `pryout`. Hasta ahora había que quitarlo, y con él se perdía el cabeceo. En `interaction`, cada armadura ocupa el sitio del hormigón que sustituye.
+
+La resistencia de una barra (fluencia y longitud a cada lado de la grieta), el alcance y el brazo `z` son datos de quien llama.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Un anclaje con 60 kN y 30 kN, con las barras y resistencias del ejemplo | STATIX, EN 1992-4: 98 % y 31 % | Redondeo del ejemplo |
+| Fuerza del tirante con `e/z` | EN 1992-4, fórmula (6.6) | 10⁻⁹ |
+| Reparto entre barras comunes y resultante descentrada | A mano | 10⁻⁹ |
+| Cortante inclinado con barras en una sola dirección | El borde con solo la otra componente | Ninguna |
+| Placa base entera, con interacción y cabeceo | A mano, y la misma placa sin armadura | 10⁻⁹ |
+
+Pruebas en `crates/engine-connections/tests/anchorage.rs` y `crates/engine-api/tests/connection_details.rs`.
+
+Fuentes, leídas en extractos de búsqueda y no enteras:
+
+- STATIX, *Anchor reinforcement to EN 1992-4: worked example*: https://statix.engineering/learn/anchor-reinforcement-en-1992-4
+- EN 1992-4:2018, 6.4 y fórmula (6.6): https://pdfcoffee.com/bs-en-19924-2018-pdf-free.html

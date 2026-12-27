@@ -3908,6 +3908,43 @@ class InputConnection_anchorage_interaction(InputConnection_anchorage_interactio
     counts with the concrete. It is not compared when one share is up to ignored, 0 unless given."""
     ignored: float
 
+class InputConnection_anchorage_reinforcement_tensionRequired(TypedDict):
+    strength: float  # N
+
+class InputConnection_anchorage_reinforcement_tension(InputConnection_anchorage_reinforcement_tensionRequired, total=False):
+    """In place of the cone. Without places, strength is that of the bars of each anchor, N. With
+    grid or points, it is that of one bar, and each anchor divides its tension in equal parts
+    among the bars within reach of it, m."""
+    grid: InputConnection_grid
+    points: list[list[float]]  # m
+    reach: float  # m
+
+class InputConnection_anchorage_reinforcement_shearRequired(TypedDict):
+    direction: list[float]
+    strength: float  # N
+    offset: float  # m
+
+class InputConnection_anchorage_reinforcement_shear(InputConnection_anchorage_reinforcement_shearRequired, total=False):
+    """Bars that take the shear in one direction in place of the edge. With count, strength is that
+    of one bar, N, and all the anchors share them; without it, that of the bars of each anchor.
+    offset is the distance from the shear down to the bars, m, 0 if they touch the anchors at the
+    surface; it multiplies their force by 1 + offset/arm, where arm goes from the bars to the
+    compression that balances it, m."""
+    count: int
+    arm: float  # m
+
+class InputConnection_anchorage_reinforcement(TypedDict, total=False):
+    """Bars that take the load of the anchors in place of the concrete that would tear. Their
+    strength is the lesser of their yield and of what the concrete at both sides of the crack
+    holds, with every factor. With tension, tension_breakout is not compared: it only serves
+    pryout. shear takes the part of the shear in its directions, square or opposite to one
+    another, and leaves the rest to shear_breakout."""
+    # In place of the cone. Without places, strength is that of the bars of each anchor, N. With
+    # grid or points, it is that of one bar, and each anchor divides its tension in equal parts
+    # among the bars within reach of it, m.
+    tension: InputConnection_anchorage_reinforcement_tension
+    shear: list[InputConnection_anchorage_reinforcement_shear]
+
 class InputConnection_anchorageRequired(TypedDict):
     depth: float  # m
 
@@ -3952,6 +3989,12 @@ class InputConnection_anchorage(InputConnection_anchorageRequired, total=False):
     # shear^exponent) / limit, to the power 1/exponent. steel says whether the steel of the anchors
     # counts with the concrete. It is not compared when one share is up to ignored, 0 unless given.
     interaction: InputConnection_anchorage_interaction
+    # Bars that take the load of the anchors in place of the concrete that would tear. Their
+    # strength is the lesser of their yield and of what the concrete at both sides of the crack
+    # holds, with every factor. With tension, tension_breakout is not compared: it only serves
+    # pryout. shear takes the part of the shear in its directions, square or opposite to one
+    # another, and leaves the rest to shear_breakout.
+    reinforcement: InputConnection_anchorage_reinforcement
 
 class InputConnection_anchors_shear_bending(TypedDict):
     """Bending of the rod by a gap or a welded washer: shear × arm / restraint, where arm is the
@@ -10957,7 +11000,7 @@ class ResultPropped_wall(ResultPropped_wallRequired, total=False):
 
 class ResultConnection_limitRequired(TypedDict):
     action: str
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'face_moment', 'beam_shear', 'column_beam', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout', 'seam', 'ring', 'chord_fit', 'doubler_side_weld', 'doubler_end_weld']
+    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'web_yielding', 'web_crippling', 'web_buckling', 'flange_bending', 'stiffener_flange', 'stiffener_web', 'stiffener_flange_weld', 'stiffener_web_weld', 'stiffener_buckling', 'gross_section', 'net_section', 'buckling', 'slip', 'base_metal', 'contact', 'beam_face', 'column_face', 'punching', 'branch', 'gap_shear', 'face_moment', 'beam_shear', 'column_beam', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout', 'seam', 'ring', 'chord_fit', 'doubler_side_weld', 'doubler_end_weld', 'anchor_reinforcement_tension', 'anchor_reinforcement_shear']
     utilization: float
 
 class ResultConnection_limit(ResultConnection_limitRequired, total=False):
@@ -11325,13 +11368,24 @@ class ResultConnection_plate_side(TypedDict):
     shear: float
     moment_per_width: float
 
+class ResultConnection_anchor_bars(TypedDict, total=False):
+    """What the reinforcement takes. bars has the force of each bar with a place, N, and offset is
+    the distance from the resultant of the anchors to that of the bars, m, whose couple something
+    else has to take. shear is the force that each direction compares with its strength, N, and
+    shear_left the sum of the shears of the anchors that no bar takes, N, which shear_breakout
+    compares."""
+    bars: list[float]
+    offset: float
+    shear: list[float]
+    shear_left: float
+
 class ResultConnection_base_plate_actionRequired(TypedDict):
     action: str
 
 class ResultConnection_base_plate_action(ResultConnection_base_plate_actionRequired, total=False):
     """Without state, nothing balances the action or it passes the plastic limit. base_shear comes
     when something takes shear, and anchor_forces with friction, lugs, anchorage, or the shear or
-    prying of the anchors."""
+    prying of the anchors. reinforcement comes with that of the anchorage."""
     state: ResultConnection_base_plate_state
     bending: list[ResultConnection_plate_side]
     governing: ResultConnection_limit
@@ -11339,6 +11393,7 @@ class ResultConnection_base_plate_action(ResultConnection_base_plate_actionRequi
     unstable: Literal[True]
     base_shear: ResultConnection_base_shear
     anchor_forces: list[ResultConnection_anchor_force]
+    reinforcement: ResultConnection_anchor_bars
 
 class ResultConnection_base_plateRequired(TypedDict):
     id: str
