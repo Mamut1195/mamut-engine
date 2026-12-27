@@ -1486,12 +1486,191 @@ pub struct RetainingWall {
     /// Vertical force per length against each method asked for; `area` is the effective width.
     #[serde(default)]
     pub bearing: Vec<FootingBearing>,
+    /// Each action apart, if the wall asks for its `breakdown`.
+    #[serde(default)]
+    pub breakdown: Option<RetainingBreakdown>,
     /// Sections of its concrete, in the order stem, toe, heel, key.
     #[serde(default)]
     pub concrete: Vec<RetainingPart>,
     /// Cases that something in the ground cannot balance: they have no utilization there.
     #[serde(default)]
     pub unstable: Vec<String>,
+}
+
+/// Actions on a [`RetainingWall`] without their factors, and their sums in each case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingBreakdown {
+    /// On the base.
+    pub base: Vec<RetainingBaseAction>,
+    /// At the foot of the stem.
+    pub stem: Vec<RetainingStemAction>,
+    /// On the toe, at the face of the stem; empty without a toe.
+    #[serde(default)]
+    pub toe: Vec<RetainingSlabAction>,
+    /// On the heel, at the face of the stem; empty without a heel.
+    #[serde(default)]
+    pub heel: Vec<RetainingSlabAction>,
+    /// Along both faces.
+    pub pressures: RetainingPressures,
+    /// Every case that the wall names, with its factors.
+    pub cases: Vec<RetainingSums>,
+}
+
+/// One action on the base of a wall, per length. Moments are about the tip of the toe.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingBaseAction {
+    /// Name of its factor, or `concrete_inertia` or `soil_inertia`.
+    pub action: String,
+    /// Force, positive downward.
+    pub vertical: f64,
+    /// Moment of the vertical force, positive when it holds the wall down.
+    pub restoring: f64,
+    /// Force, positive toward the toe.
+    pub horizontal: f64,
+    /// Moment of the horizontal force, positive when it tips the wall over its toe.
+    pub overturning: f64,
+}
+
+/// One action at the foot of the stem of a wall, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingStemAction {
+    /// As in [`RetainingBaseAction`].
+    pub action: String,
+    /// Axial force.
+    pub compression: f64,
+    /// Positive toward the toe.
+    pub shear: f64,
+    /// Positive when it stretches the face on the side of the heel.
+    pub moment: f64,
+}
+
+/// One action on the toe or the heel of a wall, per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingSlabAction {
+    /// As in [`RetainingBaseAction`].
+    pub action: String,
+    /// Positive upward.
+    pub force: f64,
+    /// Positive when it stretches the bottom.
+    pub moment: f64,
+}
+
+/// Pressures on a wall.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingPressures {
+    /// On the vertical plane through the tip of the heel.
+    pub plane: RetainingFace,
+    /// On the back of the stem.
+    pub stem: RetainingFace,
+}
+
+/// Pressures on a face of a wall. Depths are from the surface at that face.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingFace {
+    /// Of the crack that cohesion opens.
+    pub crack_depth: f64,
+    /// One per action, without its factor.
+    pub actions: Vec<RetainingFacePressure>,
+}
+
+/// Pressure of one action on a face of a wall.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingFacePressure {
+    /// `earth`, `surcharge`, `water`, or `seismic`.
+    pub action: String,
+    /// Of the force from the horizontal, rad, positive downward.
+    pub inclination: f64,
+    /// From the surface down.
+    pub segments: Vec<RetainingSegment>,
+}
+
+/// Linear piece of a pressure.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingSegment {
+    /// Upper depth.
+    pub top: f64,
+    /// Lower depth.
+    pub bottom: f64,
+    /// Pressure at `top`.
+    pub at_top: f64,
+    /// Pressure at `bottom`.
+    pub at_bottom: f64,
+}
+
+/// Sums of the actions on a wall in one case, with its factors and per length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RetainingSums {
+    /// Case.
+    pub case: String,
+    /// On the base, positive downward.
+    pub vertical: f64,
+    /// About the tip of the toe, positive when it holds the wall down.
+    pub moment: f64,
+    /// Positive toward the toe.
+    pub horizontal: f64,
+    /// At the foot of the stem.
+    pub stem: RetainingStemSum,
+    /// About both tips of the base.
+    pub overturning: RetainingTips,
+    /// `[a, b]`: the contact pressure at `x` from the tip of the toe is `max(0, a + b·x)`.
+    /// `None` without equilibrium, as the slabs.
+    #[serde(default)]
+    pub plane: Option<[f64; 2]>,
+    /// The toe, at the face of the stem.
+    #[serde(default)]
+    pub toe: Option<RetainingSlabSum>,
+    /// The heel, at the face of the stem.
+    #[serde(default)]
+    pub heel: Option<RetainingSlabSum>,
+}
+
+/// As [`RetainingStemAction`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct RetainingStemSum {
+    /// Axial force.
+    pub compression: f64,
+    /// Positive toward the toe.
+    pub shear: f64,
+    /// Positive when it stretches the face on the side of the heel.
+    pub moment: f64,
+}
+
+/// Moments about both tips of the base of a wall.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct RetainingTips {
+    /// About that of the toe.
+    pub toe: RetainingTip,
+    /// About that of the heel.
+    pub heel: RetainingTip,
+}
+
+/// Moments about a tip of the base of a wall, without resistance factors.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct RetainingTip {
+    /// That tip the wall.
+    pub demand: f64,
+    /// That hold it.
+    pub resisting: f64,
+}
+
+/// Toe or heel of a wall at the face of the stem in one case.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct RetainingSlabSum {
+    /// What the ground pushes.
+    pub contact: RetainingCut,
+    /// What the key brings.
+    pub key_moment: f64,
+    /// With every action.
+    pub total: RetainingCut,
+}
+
+/// As [`RetainingSlabAction`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct RetainingCut {
+    /// Positive upward.
+    pub force: f64,
+    /// Positive when it stretches the bottom.
+    pub moment: f64,
 }
 
 /// Coefficients of a [`RetainingWall`], one per layer.
@@ -4269,6 +4448,9 @@ impl Scale {
             b.demand = self.per_length.from_si(b.demand);
             b.resisted = self.per_length.from_si(b.resisted);
         }
+        if let Some(b) = &mut wall.breakdown {
+            self.breakdown(b);
+        }
         for part in &mut wall.concrete {
             part.height = part.height.map(|v| self.length.from_si(v));
             self.per_metre(
@@ -4279,6 +4461,68 @@ impl Scale {
             );
             self.chosen(&mut part.chosen);
         }
+    }
+
+    fn breakdown(&self, found: &mut RetainingBreakdown) {
+        let (load, moment) = (self.per_length, self.force);
+        for a in &mut found.base {
+            Self::each(load, [&mut a.vertical, &mut a.horizontal]);
+            Self::each(moment, [&mut a.restoring, &mut a.overturning]);
+        }
+        for a in &mut found.stem {
+            Self::each(load, [&mut a.compression, &mut a.shear]);
+            Self::each(moment, [&mut a.moment]);
+        }
+        for a in found.toe.iter_mut().chain(&mut found.heel) {
+            Self::each(load, [&mut a.force]);
+            Self::each(moment, [&mut a.moment]);
+        }
+        for face in [&mut found.pressures.plane, &mut found.pressures.stem] {
+            Self::each(self.length, [&mut face.crack_depth]);
+            for s in face.actions.iter_mut().flat_map(|a| &mut a.segments) {
+                Self::each(self.length, [&mut s.top, &mut s.bottom]);
+                Self::each(self.stress, [&mut s.at_top, &mut s.at_bottom]);
+            }
+        }
+        for case in &mut found.cases {
+            let stem = &mut case.stem;
+            Self::each(
+                load,
+                [
+                    &mut case.vertical,
+                    &mut case.horizontal,
+                    &mut stem.compression,
+                    &mut stem.shear,
+                ],
+            );
+            Self::each(moment, [&mut case.moment, &mut stem.moment]);
+            for tip in [&mut case.overturning.toe, &mut case.overturning.heel] {
+                Self::each(moment, [&mut tip.demand, &mut tip.resisting]);
+            }
+            case.plane = case
+                .plane
+                .map(|[a, b]| [self.stress.from_si(a), self.gradient(b)]);
+            for slab in [&mut case.toe, &mut case.heel].into_iter().flatten() {
+                Self::each(load, [&mut slab.contact.force, &mut slab.total.force]);
+                let moments = [
+                    &mut slab.contact.moment,
+                    &mut slab.key_moment,
+                    &mut slab.total.moment,
+                ];
+                Self::each(moment, moments);
+            }
+        }
+    }
+
+    fn each<const K: usize>(unit: UnitExpression, values: [&mut f64; K]) {
+        for value in values {
+            *value = unit.from_si(*value);
+        }
+    }
+
+    /// Stress per length.
+    fn gradient(&self, value: f64) -> f64 {
+        self.stress.from_si(value) / self.length.from_si(1.0)
     }
 
     /// Section of a wall or a cap. A moment per length is a force.

@@ -1133,6 +1133,7 @@ const RETAINING_WALL: &[Field] = &[
     may("overburden", Number),
     may("strength", Texts),
     may("concrete", Table(RETAINING_WALL_CONCRETE)),
+    may("breakdown", Flag),
 ];
 
 const RETAINING_CASE_FACTORS: &[Field] = &[

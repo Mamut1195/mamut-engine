@@ -13,7 +13,17 @@ from .views import (
     RetainingShear as RetainingShear,
     RetainingState as RetainingState,
     RetainingWall as RetainingWall,
+    RetainingBaseAction as RetainingBaseAction,
+    RetainingBreakdown as RetainingBreakdown,
+    RetainingFace as RetainingFace,
+    RetainingFacePressure as RetainingFacePressure,
+    RetainingSlabForces as RetainingSlabForces,
+    RetainingSlabSum as RetainingSlabSum,
+    RetainingStemForces as RetainingStemForces,
+    RetainingSums as RetainingSums,
 )
 
 __all__ = ["run", "RetainingBending", "RetainingPart", "RetainingPressure", "RetainingService",
-           "RetainingShear", "RetainingState", "RetainingWall"]
+           "RetainingShear", "RetainingState", "RetainingWall", "RetainingBaseAction",
+           "RetainingBreakdown", "RetainingFace", "RetainingFacePressure", "RetainingSlabForces",
+           "RetainingSlabSum", "RetainingStemForces", "RetainingSums"]

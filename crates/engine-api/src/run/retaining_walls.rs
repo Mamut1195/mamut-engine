@@ -1,5 +1,6 @@
 //! Runs `retainingWalls`: finds the state of each wall in each case, and compares it with the
 //! ground. [`concrete`] compares the sections.
+mod breakdown;
 pub(super) mod concrete;
 
 use super::concrete_members::Worst;
@@ -61,6 +62,9 @@ pub(crate) fn execute(
         if !wall.strength.is_empty() {
             let states = states(options, &model, &wall.strength).map_err(&place)?;
             unstable = stability(&mut record, options, wall, &model, &states).map_err(&place)?;
+        }
+        if wall.breakdown {
+            record["breakdown"] = breakdown::execute(options, wall, &model).map_err(&place)?;
         }
         if let Some(Object(asked)) = &wall.concrete {
             let (parts, fallen) = concrete::execute(options, asked, &model, &place, cancel)?;

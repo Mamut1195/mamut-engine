@@ -1,5 +1,5 @@
 //! Soil and water of a wall, turned into the pressures of `engine-geo`.
-use super::{check, check_not_negative, check_positive, invalid, missing, Wall};
+use super::{action_name, check, check_not_negative, check_positive, invalid, missing, Wall};
 use crate::concrete_sections::within;
 use crate::extensions::optional;
 use crate::input::Object;
@@ -10,7 +10,7 @@ use engine_geo::earth_pressure::{
     rankine_active, rankine_passive, Crack, Distribution, Ground, Lateral, Segment, Thrust, Water,
 };
 use engine_geo::footing::CutLoad;
-use engine_geo::retaining::{self, Cause, Cover, Fill, Loading, Passive, Push};
+use engine_geo::retaining::{self, Action, Cause, Cover, Fill, Loading, Passive, Push};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -180,6 +180,9 @@ pub(crate) struct Model {
     inertia: f64,
     /// Coefficients of each layer, by face.
     pub coefficients: Value,
+    /// Height of the plane, and depths of the cracks on it and on the stem, m.
+    plane_height: f64,
+    cracks: [f64; 2],
 }
 
 impl Layer {
@@ -417,7 +420,7 @@ impl Soils<'_> {
         crack: Crack,
         height: f64,
         seismic: Option<&Seismic>,
-    ) -> EResult<Vec<Acting>> {
+    ) -> EResult<(Vec<Acting>, f64)> {
         let pressure = self.ground(&laterals.still).pressure(crack)?;
         let inclination = laterals.inclination;
         let mut all = vec![Acting {
@@ -458,7 +461,7 @@ impl Soils<'_> {
                 inclination,
             });
         }
-        Ok(all)
+        Ok((all, pressure.crack_depth))
     }
 }
 
@@ -585,6 +588,31 @@ impl Model {
         let key = self.wall.key.as_ref();
         let passive = self.passive.as_ref();
         passive.map_or(Ok(0.0), |p| p.against_sliding(key, shaken))
+    }
+
+    /// Pressures on the virtual plane, down to the underside of the base, and on the back of
+    /// the stem, down to its foot. Depths are from the surface at each face.
+    pub fn pressures(&self) -> Value {
+        let face = |all: &[Acting], height: f64, crack: f64| {
+            let acting = |a: &Acting| {
+                let pieces = a.pressure.segments().iter().filter(|s| s.top < height);
+                let piece = |s: &Segment| {
+                    let bottom = s.bottom.min(height);
+                    let share = (bottom - s.top) / (s.bottom - s.top);
+                    json!({"top": s.top, "bottom": bottom, "at_top": s.at_top,
+                        "at_bottom": s.at_top + share * (s.at_bottom - s.at_top)})
+                };
+                json!({"action": action_name(Action::Push(a.cause)),
+                    "inclination": a.inclination,
+                    "segments": pieces.map(piece).collect::<Vec<_>>()})
+            };
+            json!({"crack_depth": crack.min(height),
+                "actions": all.iter().map(acting).collect::<Vec<_>>()})
+        };
+        json!({
+            "plane": face(&self.plane, self.plane_height, self.cracks[0]),
+            "stem": face(&self.stem, self.height, self.cracks[1]),
+        })
     }
 
     /// Calls `use_it` with everything that acts on the wall, unfactored.
@@ -724,10 +752,10 @@ impl Wall {
             pushes.map_err(&at_backfill)
         };
         let theory = &self.plane_pressure.0;
-        let mut on_plane = push("plane", &plane, theory, 0.0, plane_height)?;
+        let (mut on_plane, plane_crack) = push("plane", &plane, theory, 0.0, plane_height)?;
         let on_stem = self.stem_pressure.as_ref().map_or(theory, |t| &t.0);
         let batter = math::atan2(wall.stem.back_batter, wall.stem.height);
-        let mut on_stem = push("stem", &stem, on_stem, batter, backfill.height)?;
+        let (mut on_stem, stem_crack) = push("stem", &stem, on_stem, batter, backfill.height)?;
 
         let mut level = plane.water.map_or(0.0, |w| plane_height - w.depth);
         let (mut cover, mut passive) = (None, None);
@@ -770,6 +798,8 @@ impl Wall {
             uplift: self.uplift,
             inertia: seismic.map_or(0.0, |s| s.inertia.unwrap_or(s.horizontal)),
             coefficients,
+            plane_height,
+            cracks: [plane_crack, stem_crack],
             wall,
         })
     }

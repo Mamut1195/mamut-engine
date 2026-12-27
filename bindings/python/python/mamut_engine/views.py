@@ -13,7 +13,7 @@ from .types import (
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_crack, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
@@ -2852,6 +2852,160 @@ class RetainingPart(_PerMetre[ResultRetaining_part]):
         return None if found is None else self._value(found, "length")
 
 
+@dataclass(frozen=True)
+class RetainingBaseAction:
+    """Una acción en la base, por metro y sin su factor. Momentos respecto a la punta de la
+    puntera: restoring sujeta el muro y overturning lo vuelca. vertical: positiva hacia abajo;
+    horizontal, hacia la puntera."""
+
+    action: str
+    vertical: float
+    restoring: float
+    horizontal: float
+    overturning: float
+
+
+@dataclass(frozen=True)
+class RetainingStemForces:
+    """Esfuerzos por metro al pie del alzado. moment: positivo si estira la cara del talón.
+    action: None en la suma de un caso."""
+
+    compression: float
+    shear: float
+    moment: float
+    action: str | None = None
+
+
+@dataclass(frozen=True)
+class RetainingSlabForces:
+    """Esfuerzos por metro de la puntera o el talón en la cara del alzado. force: positiva hacia
+    arriba. moment: positivo si estira la cara de abajo. action: None en una suma."""
+
+    force: float
+    moment: float
+    action: str | None = None
+
+
+@dataclass(frozen=True)
+class RetainingFacePressure:
+    """Presión de una acción, sin su factor. segments: (top, bottom, at_top, at_bottom), con la
+    profundidad desde la superficie en esa cara. inclination: rad, positiva hacia abajo."""
+
+    action: str
+    inclination: float
+    segments: tuple[tuple[float, float, float, float], ...]
+
+
+@dataclass(frozen=True)
+class RetainingFace:
+    """Presiones en el plano vertical del talón o en el trasdós, y profundidad de la grieta."""
+
+    crack_depth: float
+    actions: tuple[RetainingFacePressure, ...]
+
+
+@dataclass(frozen=True)
+class RetainingSlabSum:
+    """Puntera o talón en un caso: lo que empuja el suelo, lo que trae la llave y el total."""
+
+    contact: RetainingSlabForces
+    key_moment: float
+    total: RetainingSlabForces
+
+
+@dataclass(frozen=True)
+class RetainingSums:
+    """Un caso con sus factores, por metro. moment: respecto a la punta de la puntera, positivo si
+    sujeta. overturning: (vuelca, sujeta) en toe y heel. plane: (a, b) de la presión de contacto
+    max(0, a + b·x); None sin equilibrio, como toe y heel."""
+
+    case: str
+    vertical: float
+    moment: float
+    horizontal: float
+    stem: RetainingStemForces
+    overturning: dict[str, tuple[float, float]]
+    plane: tuple[float, float] | None = None
+    toe: RetainingSlabSum | None = None
+    heel: RetainingSlabSum | None = None
+
+
+class RetainingBreakdown(_View[ResultRetaining_breakdown]):
+    """Cada acción de un muro por separado y sin su factor, y sus sumas en cada caso."""
+
+    __slots__ = ()
+
+    @property
+    def base(self) -> list[RetainingBaseAction]:
+        return [RetainingBaseAction(a["action"], self._value(a["vertical"], "force_per_length"),
+                                    self._value(a["restoring"], "force"),
+                                    self._value(a["horizontal"], "force_per_length"),
+                                    self._value(a["overturning"], "force"))
+                for a in self.data["base"]]
+
+    @property
+    def stem(self) -> list[RetainingStemForces]:
+        return [RetainingStemForces(self._value(a["compression"], "force_per_length"),
+                                    self._value(a["shear"], "force_per_length"),
+                                    self._value(a["moment"], "force"), a["action"])
+                for a in self.data["stem"]]
+
+    def _slab(self, found: list[ResultRetaining_slab_action]) -> list[RetainingSlabForces]:
+        return [RetainingSlabForces(self._value(a["force"], "force_per_length"),
+                                    self._value(a["moment"], "force"), a["action"])
+                for a in found]
+
+    @property
+    def toe(self) -> list[RetainingSlabForces]:
+        return self._slab(self.data.get("toe", []))
+
+    @property
+    def heel(self) -> list[RetainingSlabForces]:
+        return self._slab(self.data.get("heel", []))
+
+    def _face(self, found: ResultRetaining_face_pressure) -> RetainingFace:
+        return RetainingFace(self._value(found["crack_depth"], "length"), tuple(
+            RetainingFacePressure(a["action"], a["inclination"], tuple(
+                (self._value(s["top"], "length"), self._value(s["bottom"], "length"),
+                 self._value(s["at_top"], "stress"), self._value(s["at_bottom"], "stress"))
+                for s in a["segments"])) for a in found["actions"]))
+
+    @property
+    def pressures(self) -> dict[str, RetainingFace]:
+        """En plane, el plano vertical de la punta del talón, y en stem, el trasdós."""
+        found = self.data["pressures"]
+        return {"plane": self._face(found["plane"]), "stem": self._face(found["stem"])}
+
+    def _sum(self, found: ResultRetaining_slab_total | None) -> RetainingSlabSum | None:
+        if found is None:
+            return None
+        contact, total = (RetainingSlabForces(self._value(c["force"], "force_per_length"),
+                                              self._value(c["moment"], "force"))
+                          for c in (found["contact"], found["total"]))
+        return RetainingSlabSum(contact, self._value(found["key_moment"], "force"), total)
+
+    @property
+    def cases(self) -> list[RetainingSums]:
+        found = []
+        for c in self.data["cases"]:
+            stem, tips, plane = c["stem"], c["overturning"], c.get("plane")
+            found.append(RetainingSums(
+                c["case"], self._value(c["vertical"], "force_per_length"),
+                self._value(c["moment"], "force"),
+                self._value(c["horizontal"], "force_per_length"),
+                RetainingStemForces(self._value(stem["compression"], "force_per_length"),
+                                    self._value(stem["shear"], "force_per_length"),
+                                    self._value(stem["moment"], "force")),
+                {name: (self._value(tip["demand"], "force"),
+                        self._value(tip["resisting"], "force"))
+                 for name, tip in (("toe", tips["toe"]), ("heel", tips["heel"]))},
+                None if plane is None else (
+                    self._value(plane[0], "stress"),
+                    self._value(plane[1], "stress") / self._value(1.0, "length")),
+                self._sum(c.get("toe")), self._sum(c.get("heel"))))
+        return found
+
+
 class RetainingWall(_View[ResultRetaining_wall]):
     """Muro de contención de retainingWalls, por metro: cada valor, en el caso donde es peor.
 
@@ -2928,6 +3082,12 @@ class RetainingWall(_View[ResultRetaining_wall]):
     def concrete(self) -> list[RetainingPart]:
         """Secciones del alzado, la puntera, el talón y la llave, en ese orden."""
         return [RetainingPart(p, self._scale) for p in self.data.get("concrete", [])]
+
+    @property
+    def breakdown(self) -> RetainingBreakdown | None:
+        """Cada acción por separado; None si el muro no pide breakdown."""
+        found = self.data.get("breakdown")
+        return None if found is None else RetainingBreakdown(found, self._scale)
 
     @property
     def unstable(self) -> list[str]:

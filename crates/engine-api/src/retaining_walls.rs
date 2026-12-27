@@ -120,6 +120,9 @@ pub(crate) struct Wall {
     pub strength: Vec<String>,
     #[serde(default, deserialize_with = "optional")]
     pub concrete: Option<Object<Concrete>>,
+    /// Asks for each action apart, with its pressures.
+    #[serde(default)]
+    pub breakdown: bool,
 }
 
 #[derive(Deserialize)]
@@ -251,6 +254,15 @@ pub(crate) fn check_positive(fields: &[(&str, f64)]) -> EResult<()> {
 
 pub(crate) fn check_not_negative(fields: &[(&str, f64)]) -> EResult<()> {
     check(fields, not_negative, "cannot be negative")
+}
+
+/// As its factor, except that the inertias of the concrete and of the soil share theirs.
+pub(crate) fn action_name(action: Action) -> &'static str {
+    match action {
+        Action::ConcreteInertia => "concrete_inertia",
+        Action::SoilInertia => "soil_inertia",
+        _ => Factors::default().find(action).0,
+    }
 }
 
 impl Factors {
@@ -424,6 +436,19 @@ impl Wall {
         Ok(wall)
     }
 
+    /// Every case that it names, once.
+    pub fn cases(&self) -> Vec<String> {
+        let concrete = self.concrete.iter();
+        let more = concrete.flat_map(|Object(c)| c.strength.iter().chain(&c.service));
+        let mut all: Vec<String> = Vec::new();
+        for name in self.strength.iter().chain(more) {
+            if !all.contains(name) {
+                all.push(name.clone());
+            }
+        }
+        all
+    }
+
     pub fn soil<'o>(&self, options: &'o Options) -> EResult<Option<&'o Soil>> {
         let Some(id) = &self.soil else {
             return Ok(None);
@@ -549,7 +574,10 @@ impl Options {
 
     /// Rows that the results will have, for the limit on their memory.
     pub fn rows(&self) -> usize {
-        let cases = self.walls.iter().map(|w| w.0.strength.len());
+        let cases = self.walls.iter().map(|Object(w)| {
+            let asked = if w.breakdown { w.cases().len() } else { 0 };
+            w.strength.len() + asked
+        });
         cases.fold(0, usize::saturating_add)
     }
 

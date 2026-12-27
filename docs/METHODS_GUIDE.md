@@ -1404,6 +1404,14 @@ base. A section with `options` takes the least bars that resist. At the foot of 
 base, `shear_distance` is where the shear is compared. In `utilization` the moment, the axial force,
 and the tension of `shear_tension` grow together.
 
+**Breakdown.** `breakdown = true` in a wall adds `breakdown` to its result, with every action apart
+and without its factor: `base`, with the moments about the tip of the toe; `stem`, at its foot;
+`toe` and `heel`, at the faces of the stem; and `pressures`, along the vertical plane and the back
+of the stem, with `crack_depth`. `cases` adds them up with the factors of each case that the wall
+names: the forces on the base, the moments about both tips, the `plane` `[a, b]` of the contact
+pressure `max(0, a + b·x)`, the foot of the stem, and the toe and the heel with the ground under
+them.
+
 `API-W-UNCHECKED-WALL` lists what the input leaves without a check. `API-W-PASSIVE-FRICTION` says
 that a passive Coulomb pressure has a wall friction above a third of the friction angle: it resists
 more than the ground does. `unstable` names the cases that something in the ground cannot balance.

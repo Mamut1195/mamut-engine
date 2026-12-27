@@ -17,3 +17,14 @@
 `cv = k/(mv·γw)` liga los tres datos de una capa. Con dos, el tercero es `cv = k/(γw·mv)`, `mv = k/(γw·cv)` o `k = cv·mv·γw`, y sale en `derived` con el índice de su capa. Con los tres sigue la comprobación de 1e-10, y con menos de dos, `ENG-E-0003`. La procedencia declarada no cambia: `assumed_parameters` solo nombra lo que dio quien llama.
 
 Comprobado con `cv = 2,25`, `mv = 0,001`, `γw = 10`, `k = 0,0225`, quitando cada uno: el valor vuelve con menos de 1e-14 relativo, y el asiento, con menos de 1e-12. Los documentos con los tres datos dan la misma salida.
+
+## 2. Desglose de un muro
+
+`breakdown` publica lo que `retaining` ya calculaba: acciones sin factor en la base, al pie del alzado y en las caras de puntera y talón, y las presiones de cada acción por tramos. Las profundidades van desde la superficie en cada cara, y los tramos se cortan en el pie de esa cara. La grieta es la de la presión con la sobrecarga.
+
+Las sumas de cada caso usan los factores de ese caso. El momento de la base incluye el de la llave, como la comprobación de estabilidad.
+
+Comprobado a mano:
+
+- Diez acciones a la vez (hormigón, suelos, sobrecarga, agua, sismo, inercia y subpresión) contra sus fuerzas y brazos: 1e-9.
+- Relleno con cohesión y sobrecarga: grieta `(2c/√Ka − q)/γ` y empuje `½·Ka·γ·(h − z₀)²` en las dos caras: 1e-9. Puntera y talón contra la integral numérica de `max(0, a + b·x)`: 1e-6.

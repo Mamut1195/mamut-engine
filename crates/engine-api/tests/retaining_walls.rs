@@ -186,6 +186,79 @@ fn whole_contact_and_the_signs_of_the_toe_and_the_heel() {
 }
 
 #[test]
+fn breakdown_of_a_cohesive_backfill_with_a_surcharge() {
+    let mut options = plain();
+    // Ka = 1/3 and c = 6 kPa: the soil pulls −2c√Ka down to z0 = (2c/√Ka − q)/γ.
+    options["walls"][0]["backfill"] = json!({"height": 4, "surcharge": 3e3, "layers": [
+        {"thickness": 6, "unit_weight": 18e3, "friction_angle": PHI, "cohesion": 6e3}]});
+    options["cases"][0]["factors"] =
+        factors([0.9, 0.9, 0.0, 1.5, 1.5, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert!(wall(&options).get("breakdown").is_none());
+    options["walls"][0]["breakdown"] = json!(true);
+    let w = wall(&options);
+    let found = &w["breakdown"];
+    let root = math::sqrt(3.0);
+    let (with, without) = ((12e3 * root - 3e3) / 18e3, 12e3 * root / 18e3);
+    for (face, height) in [("plane", 4.5), ("stem", 4.0)] {
+        let face = &found["pressures"][face];
+        close(&face["crack_depth"], with);
+        let force = |i: usize| {
+            let all = face["actions"][i]["segments"].as_array().unwrap();
+            let value = |s: &Value, key: &str| s[key].as_f64().unwrap();
+            close(&all[all.len() - 1]["bottom"], height);
+            let area = |s: &Value| {
+                (value(s, "bottom") - value(s, "top"))
+                    * (value(s, "at_top") + value(s, "at_bottom"))
+                    / 2.0
+            };
+            all.iter().map(area).sum::<f64>()
+        };
+        let soil = 3e3 * math::powi(height - without, 2);
+        near(&json!(force(0)), soil, 1e-9);
+        near(
+            &json!(force(0) + force(1)),
+            3e3 * math::powi(height - with, 2),
+            1e-9,
+        );
+    }
+    // Foot of the stem: the triangle of both, and the weight without arm.
+    let case = &found["cases"][0];
+    let (deep, shear) = (4.0 - with, 1.5 * 3e3 * math::powi(4.0 - with, 2));
+    near(&case["stem"]["shear"], shear, 1e-9);
+    near(&case["stem"]["moment"], shear * deep / 3.0, 1e-9);
+    near(&case["stem"]["compression"], 0.9 * WEIGHTS[1][0], 1e-9);
+    // The toe takes the ground less the base; the total agrees with the plane.
+    let [a, b] = [0, 1].map(|i| case["plane"][i].as_f64().unwrap());
+    let ground = |x: f64| (a + b * x).max(0.0);
+    near(
+        &json!(integrate(0.0, 3.4, ground)),
+        case["vertical"].as_f64().unwrap(),
+        1e-6,
+    );
+    near(
+        &json!(integrate(0.0, 3.4, |x| x * ground(x))),
+        case["moment"].as_f64().unwrap(),
+        1e-6,
+    );
+    near(
+        &case["toe"]["contact"]["force"],
+        integrate(0.0, 0.9, ground),
+        1e-6,
+    );
+    let toe = integrate(0.0, 0.9, |x| (0.9 - x) * (ground(x) - 0.9 * 12e3));
+    near(&case["toe"]["total"]["moment"], toe, 1e-6);
+    let down = 0.9 * (12e3 + 72e3) + 1.5 * 3e3;
+    let heel = integrate(1.3, 3.4, |x| (x - 1.3) * (ground(x) - down));
+    near(&case["heel"]["total"]["moment"], heel, 1e-6);
+    let tip = &case["overturning"]["toe"];
+    close(&w["overturning"]["demand"], tip["demand"].as_f64().unwrap());
+    close(
+        &w["overturning"]["resisted"],
+        tip["resisting"].as_f64().unwrap(),
+    );
+}
+
+#[test]
 fn partial_contact() {
     let mut options = with_concrete(
         plain(),
@@ -277,7 +350,36 @@ fn each_action_has_its_factor() {
     let names: Vec<_> = cases.iter().map(|c| c["id"].clone()).collect();
     options["cases"] = json!(cases);
     options["walls"][0]["strength"] = json!(names);
+    options["walls"][0]["breakdown"] = json!(true);
     let w = wall(&options);
+    // The breakdown gives the same actions without their factors.
+    let order = [
+        "concrete",
+        "heel_soil",
+        "toe_soil",
+        "surcharge_weight",
+        "earth",
+        "surcharge",
+        "water",
+        "seismic",
+        "inertia",
+        "uplift",
+    ];
+    for (name, action) in order.iter().zip(&expected) {
+        let mut sum = [0.0; 3];
+        for a in w["breakdown"]["base"].as_array().unwrap() {
+            let own = a["action"].as_str().unwrap();
+            if own == *name || (*name == "inertia" && own.ends_with("_inertia")) {
+                let value = |key: &str| a[key].as_f64().unwrap();
+                sum[0] += value("vertical");
+                sum[1] += value("horizontal");
+                sum[2] += value("restoring") - value("overturning");
+            }
+        }
+        for k in 0..3 {
+            near(&json!(sum[k]), action[k], 1e-9);
+        }
+    }
     let state = |i: usize| {
         let case = &w["cases"][i];
         let [n, h, x] = ["vertical", "horizontal", "from_toe"].map(|k| case[k].as_f64().unwrap());

@@ -2217,7 +2217,10 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     through the tip of the heel, for the stability and the base, and stem_pressure on the back of
     the stem; without it, both take the same method. soil, one of soils, resists under the base in
     the cases of strength. depth is that of the base below the ground in front, m, and overburden
-    the effective vertical stress there, Pa, both for bearing."""
+    the effective vertical stress there, Pa, both for bearing. breakdown asks for each action
+    apart, without its factor, on the base, at the foot of the stem, and at the faces of the toe
+    and the heel, with its pressures along both faces, and for what they add up to in every case
+    that the wall names."""
     key: InputRetaining_key
     front: InputRetaining_front
     water_unit_weight: float  # N/m³
@@ -2231,6 +2234,7 @@ class InputRetaining_wall(InputRetaining_wallRequired, total=False):
     # Where the concrete is compared. strength and service name cases. shear_tension adds to the
     # bars the tension that the struts of shear give them, there where the shear is compared.
     concrete: InputRetaining_concrete
+    breakdown: bool
 
 class InputRetaining_factors(TypedDict, total=False):
     """Factor of each action. One that a wall has and the case lacks is an error; 0 leaves it out.
@@ -9001,6 +9005,122 @@ class ResultRetaining_state(ResultRetaining_stateRequired, total=False):
     pressures: list[float]
     fraction: float
 
+class ResultRetaining_base_action(TypedDict):
+    """One action on the base, per metre and without its factor: vertical, N/m, positive downward,
+    and horizontal, positive toward the toe, with their moments about the tip of the toe at the
+    underside of the base, N·m/m. restoring holds the wall down, and overturning tips it over its
+    toe. Two actions with the same name add up, as the water of both sides."""
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    vertical: float
+    restoring: float
+    horizontal: float
+    overturning: float
+
+class ResultRetaining_stem_action(TypedDict):
+    """One action at the foot of the stem, per metre and without its factor: compression, N/m, shear,
+    positive toward the toe, and moment about the middle of the thickness, N·m/m, positive when it
+    stretches the face on the side of the heel."""
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    compression: float
+    shear: float
+    moment: float
+
+class ResultRetaining_slab_action(TypedDict):
+    """One action on the toe or the heel at the face of the stem, per metre and without its factor:
+    force on what is beyond, N/m, positive upward, and moment, N·m/m, positive when it stretches
+    the bottom."""
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    force: float
+    moment: float
+
+class ResultRetaining_slab_total_contact(TypedDict):
+    force: float
+    moment: float
+
+class ResultRetaining_slab_total_total(TypedDict):
+    force: float
+    moment: float
+
+class ResultRetaining_slab_total(TypedDict):
+    """Toe or heel at the face of the stem in one case, with its factors: contact is what the ground
+    pushes, key_moment what the key brings, and total everything, with the signs of
+    retaining_slab_action."""
+    contact: ResultRetaining_slab_total_contact
+    key_moment: float
+    total: ResultRetaining_slab_total_total
+
+class ResultRetaining_face_pressure_actions_segments(TypedDict):
+    top: float
+    bottom: float
+    at_top: float
+    at_bottom: float
+
+class ResultRetaining_face_pressure_actions(TypedDict):
+    action: Literal['concrete', 'heel_soil', 'toe_soil', 'surcharge_weight', 'uplift', 'earth', 'surcharge', 'water', 'seismic', 'concrete_inertia', 'soil_inertia']
+    inclination: float
+    segments: list[ResultRetaining_face_pressure_actions_segments]
+
+class ResultRetaining_face_pressure(TypedDict):
+    """Pressures on a face, one per action and without its factor. Depths are from the surface of the
+    backfill at that face, m. Each segment is linear, Pa, positive toward the toe; that of the
+    water in front is negative. inclination is the angle of the force from the horizontal, rad,
+    positive downward. crack_depth is that of the crack that cohesion opens, with the surcharge."""
+    crack_depth: float
+    actions: list[ResultRetaining_face_pressure_actions]
+
+class ResultRetaining_breakdown_case_stem(TypedDict):
+    compression: float
+    shear: float
+    moment: float
+
+class ResultRetaining_breakdown_case_overturning_toe(TypedDict):
+    demand: float
+    resisting: float
+
+class ResultRetaining_breakdown_case_overturning_heel(TypedDict):
+    demand: float
+    resisting: float
+
+class ResultRetaining_breakdown_case_overturning(TypedDict):
+    toe: ResultRetaining_breakdown_case_overturning_toe
+    heel: ResultRetaining_breakdown_case_overturning_heel
+
+class ResultRetaining_breakdown_caseRequired(TypedDict):
+    case: str
+    vertical: float
+    moment: float
+    horizontal: float
+    stem: ResultRetaining_breakdown_case_stem
+    overturning: ResultRetaining_breakdown_case_overturning
+
+class ResultRetaining_breakdown_case(ResultRetaining_breakdown_caseRequired, total=False):
+    """Sums of a case with its factors, per metre: vertical and horizontal force on the base, N/m,
+    moment about the tip of the toe, N·m/m, positive when it holds the wall down, and the foot of
+    the stem. overturning gives about each tip what tips the wall and what holds it, without
+    resistance factors. plane is [a, b] of the contact pressure, max(0, a + b·x) at x from the tip
+    of the toe, Pa and Pa/m. Without equilibrium with the ground, plane, toe, and heel are left
+    out."""
+    plane: list[float]
+    toe: ResultRetaining_slab_total
+    heel: ResultRetaining_slab_total
+
+class ResultRetaining_breakdown_pressures(TypedDict):
+    plane: ResultRetaining_face_pressure
+    stem: ResultRetaining_face_pressure
+
+class ResultRetaining_breakdownRequired(TypedDict):
+    base: list[ResultRetaining_base_action]
+    stem: list[ResultRetaining_stem_action]
+    pressures: ResultRetaining_breakdown_pressures
+    cases: list[ResultRetaining_breakdown_case]
+
+class ResultRetaining_breakdown(ResultRetaining_breakdownRequired, total=False):
+    """What breakdown asks for. pressures are on the vertical plane through the tip of the heel, down
+    to the underside of the base, and on the back of the stem, down to its foot. toe and heel are
+    left out if the wall has none."""
+    toe: list[ResultRetaining_slab_action]
+    heel: list[ResultRetaining_slab_action]
+
 ResultRetaining_pressureRequired = TypedDict("ResultRetaining_pressureRequired", {
     "from": "str",
     "pressure": "float",
@@ -9104,6 +9224,7 @@ class ResultRetaining_wall(ResultRetaining_wallRequired, total=False):
     sliding: ResultFooting_check
     uplift: ResultFooting_check
     bearing: list[ResultFooting_bearing]
+    breakdown: ResultRetaining_breakdown
     concrete: list[ResultRetaining_part]
     unstable: list[str]
 
