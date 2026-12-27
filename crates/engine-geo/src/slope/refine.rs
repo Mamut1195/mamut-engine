@@ -100,11 +100,12 @@ impl Slope {
             Some(points)
         };
         let solve = |points: Vec<Point>| {
-            let body = self.body(&SlipSurface::polyline(points)?, options.slices)?;
+            let surface = SlipSurface::polyline(points)?;
+            let body = self.body(&surface, options.slices)?;
             if body.depth() < options.minimum_depth {
                 return Err(invalid("the start is shallower than the least depth."));
             }
-            body.solve(method)
+            self.solve_cut(&body, &surface, options.slices, method)
         };
         let at: Vec<Real> = points.iter().flatten().copied().collect();
         let first = solve(polyline(&at).ok_or_else(|| {

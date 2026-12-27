@@ -1324,6 +1324,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "masonry-design.json",
         "slopes.json",
         "reinforced-slopes.json",
+        "earth-dam.json",
         "liquefaction.json",
         "sheet-walls.json",
         "site-response.json",

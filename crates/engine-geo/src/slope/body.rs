@@ -48,6 +48,8 @@ pub(super) struct Edge {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Slice {
+    /// Region of the ground at the middle of its base.
+    pub region: usize,
     /// Uphill and downhill sides.
     pub edges: [Edge; 2],
     /// Middle of the base, with the horizontal distance uphill.
@@ -125,7 +127,7 @@ impl Slope {
                 return Err(invalid("the vertical seismic coefficient must be below 1."));
             }
         }
-        Ok(())
+        self.check_consolidated()
     }
 
     /// Mass above a slip surface, cut into at least `slices` slices.
@@ -360,10 +362,10 @@ impl Cut<'_> {
                 self.surface
                     .crossings(through, c.slope(s.bottom), left, right, &mut xs);
             }
-            let Some(water) = &self.slope.water else {
-                continue;
-            };
-            for w in water.line.windows(2) {
+            let before = self.slope.consolidated.as_ref();
+            let before = before.and_then(|c| c.water.as_ref());
+            let waters = self.slope.water.iter().chain(before);
+            for w in waters.flat_map(|water| water.line.windows(2)) {
                 let (from, to) = (w[0][0].max(left), w[1][0].min(right));
                 if to <= from {
                     continue;
@@ -507,6 +509,7 @@ impl Cut<'_> {
             top: c.at(c.surface(), x),
         };
         Ok(Slice {
+            region: c.strata[base].region,
             edges: [edge(up), edge(down)],
             middle: [uphill * middle[0], middle[1]],
             cosine: tangent[0],
@@ -526,13 +529,20 @@ impl Cut<'_> {
     /// Weight above a point of the base per unit of width, and its first moment about `y = 0`.
     fn weight(&self, c: &Column, n: &Node, water: Option<Real>) -> (Real, Real) {
         let (mut weight, mut moment) = (0.0, 0.0);
+        // What does not drain keeps the water that it had.
+        let kept = self.slope.consolidated.as_ref();
+        let before = kept.and_then(|c| Some((c, c.water.as_ref()?.at(n.x).0)));
         for s in c.strata.iter().rev() {
             let (low, high) = (c.at(s.bottom, n.x).max(n.y), c.at(s.top, n.x));
             if high <= low {
                 continue;
             }
             let soil = &self.slope.ground.regions()[s.region].soil;
-            let split = water.map_or(low, |w| w.clamp(low, high));
+            let mut level = water;
+            if let Some((_, old)) = before.filter(|(c, _)| c.undrained[s.region].is_some()) {
+                level = Some(level.map_or(old, |w| w.max(old)));
+            }
+            let split = level.map_or(low, |w| w.clamp(low, high));
             for (from, to, unit) in [
                 (low, split, soil.saturated_unit_weight),
                 (split, high, soil.unit_weight),

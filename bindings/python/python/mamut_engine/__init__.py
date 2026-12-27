@@ -260,6 +260,8 @@ from .views import (
     SlopeDoubt as SlopeDoubt,
     SlopeLowest as SlopeLowest,
     SlopePull as SlopePull,
+    SlopeStages as SlopeStages,
+    SlopeState as SlopeState,
     SlopeSlice as SlopeSlice,
     SlopeSolution as SlopeSolution,
     Slope as Slope,

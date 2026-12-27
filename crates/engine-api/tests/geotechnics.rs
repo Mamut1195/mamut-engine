@@ -662,3 +662,85 @@ fn units_of_walls_and_site_response() {
     same(a.accelerations[70], 1e-3, b.accelerations[70]);
     same(a.layers[0].stress, 1e6, b.layers[0].stress);
 }
+
+/// The pool of appendix G of EM 1110-2-1902 falls from 103 to 24 ft: 2.20, 1.52, and 1.44. The
+/// input does not care about its units, here ft and lb.
+#[test]
+fn a_dam_in_its_states() {
+    let pool = |level: f64| {
+        json!({"line": [[-200, level], [500, level]],
+        "unit_weight": 62.4})
+    };
+    let soil = json!({"id": "fill", "unit_weight": 135, "saturated_unit_weight": 135,
+        "friction_angle": PHI,
+        "consolidated_undrained": {"cohesion": 1200, "friction_angle": 16.0_f64.to_radians()}});
+    let clay = json!({"id": "new", "unit_weight": 135, "saturated_unit_weight": 135,
+        "undrained_strength": 3000});
+    let options = json!({"soils": [soil, clay], "slopes": [{"id": "dam", "methods": ["bishop"],
+        "regions": [{"soil": "fill", "outline": [[-200, -20], [500, -20], [500, 110], [312, 110],
+            [222, 74], [0, 0], [-200, 0]]}],
+        "states": [
+            {"id": "built", "replacements": [{"soil": "fill", "by": "new"}]},
+            {"id": "steady", "water": pool(103.0), "required_factor": 1.5},
+            {"id": "fallen", "water": pool(24.0), "consolidated_in": "steady",
+                "required_factor": 1.3}],
+        "surfaces": [{"id": "circle", "center": [169.5, 210], "radius": 210}],
+        "slices": 60, "forces": true}]});
+    // Only the clay without water is pulled at its upper end.
+    let found = solve("slopes", &options, Status::Warning);
+    let slope = &found["slopes"][0];
+    let [built, steady, fallen] = [0, 1, 2].map(|i| &slope["solutions"][i]);
+    assert_eq!([steady.get("doubts"), fallen.get("doubts")], [None, None]);
+    near(&steady["factor"], 2.20, 5e-3);
+    near(&fallen["stages"]["before"], 2.20, 5e-3);
+    near(&fallen["stages"]["undrained"], 1.52, 7e-3);
+    near(&fallen["factor"], 1.44, 7e-3);
+    assert_eq!(steady.get("stages"), None);
+    let slices = fallen["slices"].as_array().unwrap();
+    assert_eq!(slices[0].get("undrained"), None);
+    let middle = &slices[slices.len() / 2];
+    assert_eq!(
+        (&middle["undrained"], &middle["pore"]),
+        (&json!(true), &json!(0.0))
+    );
+
+    let states = slope["states"].as_array().unwrap();
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[1]["state"], "fallen");
+    near(
+        &states[1]["utilization"],
+        1.3 / fallen["factor"].as_f64().unwrap(),
+        1e-12,
+    );
+
+    // The soil of a state is the same as another document with that soil.
+    let mut other = with(&options, "/slopes/0/regions/0/soil", json!("new"));
+    other["slopes"][0]["states"] = json!([{"id": "built"}]);
+    let other = solve("slopes", &other, Status::Warning);
+    assert_eq!(
+        other["slopes"][0]["solutions"][0]["factor"],
+        built["factor"]
+    );
+
+    let state = |i: usize, key: &str| format!("/slopes/0/states/{i}/{key}");
+    for id in ["none", "fallen"] {
+        let wrong = with(&options, &state(2, "consolidated_in"), json!(id));
+        rejected("slopes", &wrong, "ENG-E-0003", "is not another state");
+    }
+    let wrong = without(&options, "/soils/0", "consolidated_undrained");
+    rejected(
+        "slopes",
+        &wrong,
+        "ENG-E-0003",
+        "needs `consolidated_undrained`",
+    );
+    let wrong = with(&options, &state(0, "replacements/0/soil"), json!("sand"));
+    rejected(
+        "slopes",
+        &wrong,
+        "ENG-E-0010",
+        "no region has the soil sand",
+    );
+    let wrong = with(&options, &state(0, "replacements/0/by"), json!("sand"));
+    rejected("slopes", &wrong, "ENG-E-0003", "soil sand is missing");
+}

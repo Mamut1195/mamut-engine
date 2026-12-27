@@ -5271,7 +5271,8 @@ class SlopeSlice:
     """Fuerzas de una rebanada por metro de talud, desde el extremo de arriba hasta el pie.
 
     ends: x de su base. inclination: rad, positiva hacia abajo hacia el pie. side_normal,
-    side_shear y thrust: a su lado de abajo, en los métodos que los hallan."""
+    side_shear y thrust: a su lado de abajo, en los métodos que los hallan. undrained: tiene la
+    resistencia de un suelo que no drena, y pore es 0."""
 
     ends: tuple[float, float]
     inclination: float
@@ -5282,6 +5283,25 @@ class SlopeSlice:
     side_normal: float | None = None
     side_shear: float | None = None
     thrust: float | None = None
+    undrained: bool = False
+
+
+@dataclass(frozen=True)
+class SlopeState(SlopeLowest):
+    """Menor factor de un método en un estado con required_factor. utilization: el exigido entre
+    el menor."""
+
+    required_factor: float = 0.0
+    utilization: float = 0.0
+
+
+@dataclass(frozen=True)
+class SlopeStages:
+    """Dos primeras etapas de un desembalse rápido: el factor del terreno cuando se consolidó y el
+    de las resistencias sin drenaje. El de la tercera es factor."""
+
+    before: float
+    undrained: float
 
 
 @dataclass(frozen=True)
@@ -5321,6 +5341,12 @@ class SlopeSolution(_View[ResultSlope_solution]):
     def factor(self) -> float | None:
         """Sin la corrección de Janbu; None si no hay solución, y reason dice por qué."""
         return self.data.get("factor")
+
+    @property
+    def stages(self) -> SlopeStages | None:
+        """Solo en un estado con consolidated_in."""
+        found = self.data.get("stages")
+        return None if found is None else SlopeStages(found["before"], found["undrained"])
 
     @property
     def reason(self) -> str | None:
@@ -5408,7 +5434,8 @@ class SlopeSolution(_View[ResultSlope_solution]):
                 self._value(s["pore"], "force_per_length"),
                 self._value(s["shear"], "force_per_length"),
                 line(s.get("side_normal")), line(s.get("side_shear")),
-                None if level is None else self._value(level, "length")))
+                None if level is None else self._value(level, "length"),
+                s.get("undrained", False)))
         return found
 
 
@@ -5427,6 +5454,13 @@ class Slope(_View[ResultSlope]):
     @property
     def slope(self) -> str:
         return self.data["slope"]
+
+    @property
+    def states(self) -> list[SlopeState]:
+        """El menor factor de cada método en los estados con required_factor."""
+        return [SlopeState(x["method"], x["state"], x["kind"], x["factor"], x.get("surface"),
+                           x["required_factor"], x["utilization"])
+                for x in self.data.get("states", [])]
 
     @property
     def solutions(self) -> list[SlopeSolution]:

@@ -37,10 +37,12 @@ pub(crate) fn execute(
                 format!("Slope {}: {text}", slope.id),
             );
         }
-        found.push(
-            json!({"slope": slope.id, "lowest": lowest(slope, &solutions),
-            "solutions": solutions}),
-        );
+        let mut record = json!({"slope": slope.id, "lowest": lowest(slope, &solutions)});
+        if slope.states.iter().any(|s| s.0.required_factor.is_some()) {
+            record["states"] = json!(states(slope, &solutions));
+        }
+        record["solutions"] = json!(solutions);
+        found.push(record);
     }
     let mut infinite = Vec::with_capacity(options.infinite_slopes.len());
     for Object(slope) in &options.infinite_slopes {
@@ -176,7 +178,7 @@ fn solution(
     found: &Found,
     record: &mut Value,
 ) -> Result<(), EngineError> {
-    let body = model.body(&found.surface, slope.slices())?;
+    let mut body = model.body(&found.surface, slope.slices())?;
     let points = body.surface();
     record["ends"] = json!([points[0], points[points.len() - 1]]);
     record["depth"] = json!(body.depth());
@@ -191,7 +193,18 @@ fn solution(
     if let (Some(record), Some(more)) = (record.as_object_mut(), found.more.as_object()) {
         record.extend(more.clone());
     }
-    let solved = match body.solve(method) {
+    let mut kept = Vec::new();
+    let solved = if model.consolidated.is_some() {
+        let stages = model.stages(&found.surface, slope.slices(), method);
+        stages.map(|s| {
+            record["stages"] = json!({"before": s.before, "undrained": s.undrained});
+            (body, kept) = (s.body, s.kept);
+            s.last
+        })
+    } else {
+        body.solve(method)
+    };
+    let solved = match solved {
         Ok(solved) => solved,
         Err(error) => {
             record["reason"] = json!(error.message);
@@ -209,7 +222,7 @@ fn solution(
         record["doubts"] = json!(solved.warnings.iter().map(doubt).collect::<Vec<_>>());
     }
     if slope.forces {
-        record["slices"] = json!(forces(&solved));
+        record["slices"] = json!(forces(&solved, &kept));
     }
     if slope.anchor_forces {
         let pull = |p: &slope::Pull| {
@@ -266,11 +279,15 @@ fn doubt(warning: &Warning) -> Value {
     }
 }
 
-fn forces(solved: &Solution) -> Vec<Value> {
+/// `kept` says which slices have their undrained strength; it is empty if the ground drains.
+fn forces(solved: &Solution, kept: &[bool]) -> Vec<Value> {
     let slice = |(i, base): (usize, &slope::BaseForce)| {
         let mut slice = json!({"ends": base.ends, "inclination": base.inclination,
             "length": base.length, "normal": base.normal, "pore": base.pore,
             "shear": base.shear});
+        if kept.get(i) == Some(&true) {
+            slice["undrained"] = json!(true);
+        }
         if let Some(side) = solved.sides.get(i) {
             slice["side_normal"] = json!(side.normal);
             slice["side_shear"] = json!(side.shear);
@@ -283,26 +300,49 @@ fn forces(solved: &Solution) -> Vec<Value> {
     solved.bases.iter().enumerate().map(slice).collect()
 }
 
-/// Lowest factor of each method that has one, in their order.
-fn lowest(slope: &Slope, solutions: &[Value]) -> Vec<Value> {
-    let of = |method: &str| {
-        let mut least: Option<(f64, &Value)> = None;
-        for found in solutions.iter().filter(|s| s["method"] == method) {
-            if let Some(factor) = found["factor"].as_f64() {
-                if least.is_none_or(|(f, _)| factor < f) {
-                    least = Some((factor, found));
-                }
+/// Lowest factor of a method among some solutions.
+fn least<'a>(solutions: impl Iterator<Item = &'a Value>, method: &str) -> Option<Value> {
+    let mut least: Option<(f64, &Value)> = None;
+    for found in solutions.filter(|s| s["method"] == method) {
+        if let Some(factor) = found["factor"].as_f64() {
+            if least.is_none_or(|(f, _)| factor < f) {
+                least = Some((factor, found));
             }
         }
-        let (factor, at) = least?;
-        let mut record = json!({"method": method, "state": at["state"], "kind": at["kind"],
-            "factor": factor});
-        if let Some(id) = at.get("surface") {
-            record["surface"] = id.clone();
-        }
-        Some(record)
-    };
+    }
+    let (factor, at) = least?;
+    let mut record = json!({"method": method, "state": at["state"], "kind": at["kind"],
+        "factor": factor});
+    if let Some(id) = at.get("surface") {
+        record["surface"] = id.clone();
+    }
+    Some(record)
+}
+
+/// Lowest factor of each method that has one, in their order.
+fn lowest(slope: &Slope, solutions: &[Value]) -> Vec<Value> {
+    let of = |method: &str| least(solutions.iter(), method);
     slope.method_names().filter_map(of).collect()
+}
+
+/// Lowest factor of each method in the states that require one.
+fn states(slope: &Slope, solutions: &[Value]) -> Vec<Value> {
+    let mut found = Vec::new();
+    for Object(state) in &slope.states {
+        let Some(required) = state.required_factor else {
+            continue;
+        };
+        for method in slope.method_names() {
+            let own = solutions.iter().filter(|s| s["state"] == state.id);
+            if let Some(mut record) = least(own, method) {
+                let factor = record["factor"].as_f64().unwrap_or(0.0);
+                record["required_factor"] = json!(required);
+                record["utilization"] = json!(required / factor);
+                found.push(record);
+            }
+        }
+    }
+    found
 }
 
 fn doubts(solutions: &[Value]) -> Option<String> {

@@ -3275,6 +3275,11 @@ pub(super) const STEEL_DESIGN: &[Field] = &[
     need("members", Tables(STEEL_GROUP)),
 ];
 
+const SLOPE_SOIL_CONSOLIDATED_UNDRAINED: &[Field] = &[
+    need("cohesion", Number),
+    need("friction_angle", Number),
+];
+
 const SLOPE_SOIL: &[Field] = &[
     need("id", Text),
     need("unit_weight", Number),
@@ -3287,6 +3292,7 @@ const SLOPE_SOIL: &[Field] = &[
     may("strength_level", Number),
     may("pore_pressure_ratio", Number),
     may("dry", Flag),
+    may("consolidated_undrained", Table(SLOPE_SOIL_CONSOLIDATED_UNDRAINED)),
 ];
 
 const SLOPE_REGIONS: &[Field] = &[
@@ -3317,12 +3323,20 @@ const SLOPE_STATE_SEISMIC: &[Field] = &[
     may("vertical", Number),
 ];
 
+const SLOPE_STATE_REPLACEMENTS: &[Field] = &[
+    need("soil", Text),
+    need("by", Text),
+];
+
 const SLOPE_STATE: &[Field] = &[
     need("id", Text),
     may("water", Table(SLOPE_STATE_WATER)),
     may("surcharges", Tables(SLOPE_STATE_SURCHARGES)),
     may("crack", Table(SLOPE_STATE_CRACK)),
     may("seismic", Table(SLOPE_STATE_SEISMIC)),
+    may("replacements", Tables(SLOPE_STATE_REPLACEMENTS)),
+    may("consolidated_in", Text),
+    may("required_factor", Number),
 ];
 
 const SLOPE_ANCHOR_BOND: &[Field] = &[

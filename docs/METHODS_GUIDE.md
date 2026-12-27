@@ -2840,6 +2840,55 @@ is not corrected; `correction` is apart. `critical_acceleration` gives the seism
 brings the factor to 1 on that same surface, and with `records` the displacement of Newmark in the
 worse of both senses. `infinite_slopes` slide on a plane parallel to the face.
 
+**Earth dams in `slopes`.** One slope takes all the states of a dam. Each state has its water, and may
+change the soils and require a factor:
+
+```toml
+[[analysis.soils]]
+id = "core"
+unit_weight = 19e3
+saturated_unit_weight = 20e3
+cohesion = 5e3
+friction_angle = 0.47
+consolidated_undrained = { cohesion = 10e3, friction_angle = 0.21 }
+
+[[analysis.slopes.states]]
+id = "end_of_construction"
+replacements = [{ soil = "core", by = "wet_core" }]    # wet_core has undrained_strength
+required_factor = 1.3
+[[analysis.slopes.states]]
+id = "steady"
+water = { line = [[-40, 26], [89.4, 26], [107.8, 3], [213, 0]], unit_weight = 9810 }
+required_factor = 1.5
+[[analysis.slopes.states]]
+id = "drawdown"
+water = { line = [[-40, 8], [98, 8], [107.8, 3], [213, 0]], unit_weight = 9810 }
+consolidated_in = "steady"
+required_factor = 1.2
+```
+
+| State | Input |
+| --- | --- |
+| End of construction | `replacements` with undrained strengths, or with `pore_pressure_ratio` |
+| Steady seepage | Its water line, with effective strengths |
+| Rapid drawdown | The new water line, and `consolidated_in` with the state before |
+| Earthquake, soils that drain | `seismic`, or `critical_acceleration` with `records` for the displacement of Newmark |
+| Earthquake, soils that do not drain | The same with `consolidated_in` |
+
+With `consolidated_in` the state goes by the three stages of Duncan, Wright, and Wong (1990). The first
+finds the stresses under which the soil consolidated, with the water of the state named and without
+earthquake. The second gives undrained strengths to the soils with `consolidated_undrained`. The third
+takes the drained strength where it is lower, and its factor is `factor`; `stages` has the other two.
+`consolidated_undrained` is the line that touches the circles of **total** stresses at failure of tests
+consolidated the same all around, called the R envelope. It is not the line of shear strength
+against the consolidation stress: the engine makes that one. Soils without it drain at once. Those
+that have it keep the weight of the water that they had.
+
+`states` has the lowest factor of each method in the states with `required_factor`, and
+`utilization`, the one required over it. The dam has two faces: give one slope for each, or
+`surfaces` on both. Undrained strengths do not fall here with the cycles of an earthquake:
+reduce them in a `replacements` soil. The displacement of Newmark is not for soils that liquefy.
+
 **Nails and layers in `slopes`.** Each of `anchors` gives, at the slip surface, the least of three
 forces: its `force`, that of the bar; its `bond` beyond the surface, which would pull out; and its
 `head_strength` with the bond before the surface, from which the ground would slip off. Without
@@ -2887,12 +2936,14 @@ whether the record is on rock at the surface, `outcrop`, or under the soil, `wit
 near 1 %, or in soils that liquefy, do not trust it. Records have up to 16 384 points.
 
 Examples: [slopes](../crates/engine-api/fixtures/input/valid/slopes.json),
+[an earth dam](../crates/engine-api/fixtures/input/valid/earth-dam.json),
 [nails and geogrids](../crates/engine-api/fixtures/input/valid/reinforced-slopes.json),
 [liquefaction](../crates/engine-api/fixtures/input/valid/liquefaction.json),
 [sheet walls](../crates/engine-api/fixtures/input/valid/sheet-walls.json), and
 [site response](../crates/engine-api/fixtures/input/valid/site-response.json). Derivation, checks,
-and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md), and
-[ENG-GEO-023](../provenance/ENG-GEO-023.md) for the nails.
+and limits: [ENG-GEO-018](../provenance/ENG-GEO-018.md),
+[ENG-GEO-023](../provenance/ENG-GEO-023.md) for the nails, and
+[ENG-GEO-024](../provenance/ENG-GEO-024.md) for the earth dams.
 
 ### 7.6.11. Piles and pile caps
 

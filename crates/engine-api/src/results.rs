@@ -2883,6 +2883,30 @@ pub struct Slope {
     pub solutions: Vec<SlopeSolution>,
     /// One for each method that has a factor.
     pub lowest: Vec<SlopeLowest>,
+    /// One for each method in the states with `required_factor`.
+    #[serde(default)]
+    pub states: Vec<SlopeState>,
+}
+
+/// Lowest factor of a method in a state of a [`Slope`], next to the one required.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlopeState {
+    /// Where it is.
+    #[serde(flatten)]
+    pub lowest: SlopeLowest,
+    /// That of the state.
+    pub required_factor: f64,
+    /// The one required over the lowest.
+    pub utilization: f64,
+}
+
+/// First two stages of a rapid drawdown; the last one is the factor of its [`SlopeSolution`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct SlopeStages {
+    /// Factor of safety of the ground when it consolidated.
+    pub before: f64,
+    /// With undrained strengths, without looking at the drained ones.
+    pub undrained: f64,
 }
 
 /// Factor of safety of a slip surface by a method.
@@ -2900,6 +2924,9 @@ pub struct SlopeSolution {
     /// Factor of safety, without the correction of Janbu.
     #[serde(default)]
     pub factor: Option<f64>,
+    /// In a state with `consolidated_in`.
+    #[serde(default)]
+    pub stages: Option<SlopeStages>,
     /// Why there is no factor, or no critical coefficient.
     #[serde(default)]
     pub reason: Option<String>,
@@ -3012,6 +3039,9 @@ pub struct SlopeSlice {
     /// Level where `side_normal` acts.
     #[serde(default)]
     pub thrust: Option<f64>,
+    /// It has its undrained strength, and `pore` is 0.
+    #[serde(default)]
+    pub undrained: bool,
 }
 
 /// Sliding block of Newmark under a record.

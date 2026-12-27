@@ -5834,6 +5834,10 @@ class InputMotion_record(TypedDict):
     step: float  # s
     accelerations: list[float]  # m/s²
 
+class InputSlope_soil_consolidated_undrained(TypedDict):
+    cohesion: float  # Pa
+    friction_angle: float  # rad
+
 class InputSlope_soilRequired(TypedDict):
     id: str
     unit_weight: float  # N/m³
@@ -5844,7 +5848,10 @@ class InputSlope_soil(InputSlope_soilRequired, total=False):
     increases with the depth below the surface, the top of the region, or the level
     strength_level. saturated_unit_weight, with the water, is needed when a state has water. The
     pore pressure is that of the water of each state, unless pore_pressure_ratio gives it as a
-    part of the weight above, or dry leaves it out."""
+    part of the weight above, or dry leaves it out. consolidated_undrained marks a soil that does
+    not drain in the states with consolidated_in: the line c + σ tan φ that touches the circles of
+    total stress of undrained triaxial tests on samples consolidated the same all around. It goes
+    with the effective friction_angle."""
     saturated_unit_weight: float  # N/m³
     cohesion: float  # Pa
     friction_angle: float  # rad
@@ -5854,6 +5861,7 @@ class InputSlope_soil(InputSlope_soilRequired, total=False):
     strength_level: float  # m
     pore_pressure_ratio: float
     dry: bool
+    consolidated_undrained: InputSlope_soil_consolidated_undrained
 
 class InputSlope_anchor_bond(TypedDict):
     length: float  # m
@@ -5902,6 +5910,10 @@ class InputSlope_state_seismicRequired(TypedDict):
 class InputSlope_state_seismic(InputSlope_state_seismicRequired, total=False):
     vertical: float
 
+class InputSlope_state_replacements(TypedDict):
+    soil: str
+    by: str
+
 class InputSlope_stateRequired(TypedDict):
     id: str
 
@@ -5910,11 +5922,19 @@ class InputSlope_state(InputSlope_stateRequired, total=False):
     above it where water stands; piezometric, unless given, takes the vertical depth below it.
     surcharges are vertical, Pa, between two x. The crack ends the slip surface uphill, where the
     ground is as deep as it. seismic has the coefficients of the weight; vertical is positive when
-    it lightens the soil."""
+    it lightens the soil. replacements puts, in this state, the soil by in the regions of soil:
+    undrained strengths at the end of construction, for example. consolidated_in names another
+    state, whose water the ground had when it consolidated: this one is then a rapid drawdown, in
+    the three stages of Duncan, Wright, and Wong, or, with the same water and seismic, an
+    earthquake with undrained strengths. The surcharges of this state act in all the stages, and
+    seismic only after the first. required_factor adds states to the result."""
     water: InputSlope_state_water
     surcharges: list[InputSlope_state_surcharges]
     crack: InputSlope_state_crack
     seismic: InputSlope_state_seismic
+    replacements: list[InputSlope_state_replacements]
+    consolidated_in: str
+    required_factor: float
 
 class InputSlope_surfaceRequired(TypedDict):
     id: str
@@ -11976,10 +11996,12 @@ class ResultSlope_slice(ResultSlope_sliceRequired, total=False):
     """Slice from the upper end to the toe: x of its base, m, its inclination, rad, positive down
     toward the toe, and its total normal force, that of the pore water, and the mobilized shear,
     N/m. side_normal, side_shear, N/m, and the level of thrust, m, are those at its downhill side,
-    in the methods that find them."""
+    in the methods that find them. undrained says that it has the strength of a soil that does not
+    drain, and pore is then 0."""
     side_normal: float
     side_shear: float
     thrust: float
+    undrained: bool
 
 class ResultSlope_pull(TypedDict):
     """Anchor that crosses the slip surface: the force that it can give there, N/m, not divided by
@@ -12005,6 +12027,7 @@ class ResultSlope_solution(ResultSlope_solutionRequired, total=False):
     is the horizontal seismic one that brings the factor to 1."""
     surface: str
     factor: float
+    stages: ResultSlope_stages
     reason: str
     side_ratio: float
     correction: float
@@ -12031,11 +12054,35 @@ class ResultSlope_lowest(ResultSlope_lowestRequired, total=False):
     """Lowest factor of a method, and where. It may have doubts."""
     surface: str
 
-class ResultSlope(TypedDict):
-    """Slope of slopes, by states, then surfaces, then methods."""
+class ResultSlope_stateRequired(TypedDict):
+    method: Literal['fellenius', 'bishop', 'janbu', 'spencer', 'morgenstern_price']
+    state: str
+    kind: Literal['given', 'critical', 'refined']
+    factor: float
+    required_factor: float
+    utilization: float
+
+class ResultSlope_state(ResultSlope_stateRequired, total=False):
+    """Lowest factor of a method in a state with required_factor, and where. utilization is the one
+    required over it. It may have doubts."""
+    surface: str
+
+class ResultSlope_stages(TypedDict):
+    """First two stages of a rapid drawdown: factor of safety of the ground when it consolidated, and
+    that with undrained strengths. The factor of the solution is the third, with the drained
+    strength where it is lower."""
+    before: float
+    undrained: float
+
+class ResultSlopeRequired(TypedDict):
     slope: str
     solutions: list[ResultSlope_solution]
     lowest: list[ResultSlope_lowest]
+
+class ResultSlope(ResultSlopeRequired, total=False):
+    """Slope of slopes, by states, then surfaces, then methods. states has the lowest factor of each
+    method in the states with required_factor."""
+    states: list[ResultSlope_state]
 
 class ResultInfinite_slopeRequired(TypedDict):
     slope: str

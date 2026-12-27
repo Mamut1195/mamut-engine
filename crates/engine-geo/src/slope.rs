@@ -17,6 +17,8 @@
 //!   [`Body::fellenius`], [`Body::bishop`], [`Body::janbu`], [`Body::spencer`] and
 //!   [`Body::morgenstern_price`].
 //! - [`Slope::critical_circle`] searches circles and [`Slope::refine`] improves a polyline.
+//! - [`Slope::stages`] is the rapid drawdown of Duncan, Wright and Wong, for a slope with what it
+//!   [`Consolidated`] under. [`Slope::solve`], the searches and the critical acceleration use it.
 //! - [`InfiniteSlope`] is closed. [`Slope::critical_acceleration`] and [`newmark_displacement`]
 //!   turn an earthquake into a displacement.
 //!
@@ -41,6 +43,7 @@ use engine_core::{EResult, EngineError, Real};
 
 mod body;
 mod complete;
+mod drawdown;
 mod ground;
 mod infinite;
 mod loads;
@@ -54,6 +57,7 @@ mod surface;
 
 pub use body::Body;
 pub use complete::SideForce;
+pub use drawdown::{Consolidated, Stages, Undrained};
 pub use ground::{DepthFrom, Ground, PorePressure, Region, Soil, Strength};
 pub use infinite::{seepage_pressure, InfiniteSlope};
 pub use loads::{
@@ -86,6 +90,9 @@ pub struct Slope {
     /// Pseudostatic coefficients. They multiply the weight of the soil, water in it included, and
     /// neither the surcharges nor the water standing on the ground. `kh` pushes the mass downhill.
     pub seismic: Option<Seismic>,
+    /// What the ground consolidated under, if part of it had no time to drain since. Then
+    /// [`Slope::solve`] goes by the three stages of [`Slope::stages`].
+    pub consolidated: Option<Consolidated>,
 }
 
 impl Slope {
@@ -98,6 +105,7 @@ impl Slope {
             anchors: Vec::new(),
             crack: None,
             seismic: None,
+            consolidated: None,
         }
     }
 
@@ -123,7 +131,7 @@ impl Slope {
                 horizontal,
                 vertical,
             });
-            slope.body(surface, slices)?.factor(method)
+            Ok(slope.solve(surface, slices, method)?.factor)
         };
         if factor(0.0)? <= 1.0 {
             return Err(invalid(

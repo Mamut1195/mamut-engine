@@ -202,13 +202,15 @@ impl Trial<'_> {
     /// Factor of safety, infinite without one.
     fn factor(&mut self, at: [Real; 3]) -> Real {
         let result = self.circle(at).map(|circle| {
-            let body = self.slope.body(&circle?, self.search.slices)?;
+            let (circle, slices) = (circle?, self.search.slices);
+            let body = self.slope.body(&circle, slices)?;
             if body.depth() < self.search.minimum_depth {
                 return Err(invalid(
                     "all the circles are shallower than the least depth of the search.",
                 ));
             }
-            body.factor(self.method)
+            let solved = self.slope.solve_cut(&body, &circle, slices, self.method)?;
+            Ok(solved.factor)
         });
         match result {
             Some(Ok(factor)) => {

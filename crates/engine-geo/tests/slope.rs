@@ -729,3 +729,123 @@ fn a_nail_and_what_limits_it() -> EResult<()> {
     }
     Ok(())
 }
+
+/// Undrained strength of a soil consolidated all around, to failure, and halfway, by hand; with
+/// c' = 0 and φ' = 30° the ratio at failure is 3.
+#[test]
+fn undrained_strength_by_its_consolidation() {
+    let own = Undrained {
+        cohesion: 1200.0,
+        friction_angle: 16.0_f64.to_radians(),
+    };
+    let phi = 30.0_f64.to_radians();
+    let tan = math::tan(phi);
+    let at = |shear| own.strength(2000.0, shear, 0.0, phi);
+    // Appendix G of EM 1110-2-1902: d = 1379 psf and ψ = 18.2°.
+    let even = 1379.0 + 2000.0 * math::tan(18.2_f64.to_radians());
+    close(at(0.0), even, 1e-3);
+    close(at(2000.0 * tan), 2000.0 * tan, 1e-12);
+    close(at(9000.0), 2000.0 * tan, 1e-12);
+    // A shear for a ratio of 2: (σ + √3 τ)/(σ − τ/√3) = 2.
+    let shear = 2000.0 / (math::sqrt(3.0) + 2.0 / math::sqrt(3.0));
+    close(at(shear), (at(0.0) + 2000.0 * tan) / 2.0, 1e-12);
+    // A cohesion that would put the minor stress in tension: the lower of both.
+    let found = own.strength(100.0, 0.0, 500.0, phi);
+    close(found, 500.0 + 100.0 * tan, 1e-12);
+}
+
+/// Embankment of appendix G of EM 1110-2-1902, in feet and pounds, whose pool falls from 103 to
+/// 24 ft: 2.20 before, 1.52 with undrained strengths, and 1.44 at the end.
+fn pool_that_falls() -> EResult<(Slope, SlipSurface)> {
+    let outline = [
+        [-200.0, -20.0],
+        [500.0, -20.0],
+        [500.0, 110.0],
+        [312.0, 110.0],
+        [222.0, 74.0],
+        [0.0, 0.0],
+        [-200.0, 0.0],
+    ];
+    let water = |level: f64| Water {
+        line: vec![[-200.0, level], [500.0, level]],
+        unit_weight: 62.4,
+        pressure: WaterPressure::Piezometric,
+    };
+    let mut slope = Slope::new(ground(&[(&outline, soil(135.0, 0.0, 30.0))])?);
+    slope.water = Some(water(24.0));
+    slope.consolidated = Some(Consolidated {
+        water: Some(water(103.0)),
+        undrained: vec![Some(Undrained {
+            cohesion: 1200.0,
+            friction_angle: 16.0_f64.to_radians(),
+        })],
+    });
+    Ok((slope, SlipSurface::circle([169.5, 210.0], 210.0)?))
+}
+
+#[test]
+fn rapid_drawdown_of_the_usace() -> EResult<()> {
+    let (mut slope, circle) = pool_that_falls()?;
+    let found = slope.stages(&circle, 60, &Method::Bishop)?;
+    close(found.before, 2.20, 1e-2);
+    close(found.undrained, 1.52, 1e-2);
+    close(found.last.factor, 1.44, 1e-2);
+    let spencer = slope.solve(&circle, 60, &Method::Spencer)?;
+    close(spencer.factor, 1.44, 1e-2);
+    // Drained where the normal stress is low: at both ends, and not in the middle.
+    let kept = &found.kept;
+    assert!(!kept[0] && !kept[kept.len() - 1] && kept[kept.len() / 2]);
+
+    // Undrained strengths that never govern leave the drained slope with the water after.
+    let after = Slope {
+        consolidated: None,
+        ..slope.clone()
+    };
+    let drained = after.solve(&circle, 60, &Method::Spencer)?.factor;
+    let own = slope.consolidated.as_mut().unwrap();
+    own.undrained[0].as_mut().unwrap().cohesion = 1e6;
+    close(
+        slope.solve(&circle, 60, &Method::Spencer)?.factor,
+        drained,
+        1e-5,
+    );
+    Ok(())
+}
+
+/// A clay that keeps its water weighs as before: the same as giving it one weight.
+#[test]
+fn what_does_not_drain_keeps_its_weight() -> EResult<()> {
+    let (mut slope, circle) = pool_that_falls()?;
+    let region = &slope.ground.regions()[0];
+    let mut wet = region.soil;
+    wet.unit_weight = 115.0;
+    // The ground over the old level is at the crest, 7 ft: give it as another layer.
+    let low = [
+        [-200.0, -20.0],
+        [500.0, -20.0],
+        [500.0, 103.0],
+        [294.5, 103.0],
+        [222.0, 74.0],
+        [0.0, 0.0],
+        [-200.0, 0.0],
+    ];
+    let high = [
+        [294.5, 103.0],
+        [500.0, 103.0],
+        [500.0, 110.0],
+        [312.0, 110.0],
+    ];
+    let dry = soil(115.0, 0.0, 30.0);
+    let own = slope.consolidated.as_mut().unwrap();
+    own.undrained.push(own.undrained[0]);
+    let regions = |lower: Soil| ground(&[(&low, lower), (&high, dry)]);
+    slope.ground = regions(wet)?;
+    let kept = slope.solve(&circle, 40, &Method::Bishop)?.factor;
+    slope.ground = regions(soil(135.0, 0.0, 30.0))?;
+    close(
+        slope.solve(&circle, 40, &Method::Bishop)?.factor,
+        kept,
+        1e-9,
+    );
+    Ok(())
+}

@@ -1881,6 +1881,18 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(hill.displacements[0].displacement / 1e3,
                                bare.displacements[0].displacement)
 
+    def test_earth_dam(self):
+        found, si = self.geotechnical("earth-dam")
+        dam, same = found.slopes[0], si.slopes[0]
+        self.assertEqual([(x.state, x.required_factor) for x in dam.states],
+                         [("end_of_construction", 1.3), ("steady", 1.5), ("drawdown", 1.2)])
+        self.assertEqual(dam.states, same.states)
+        self.assertAlmostEqual(dam.states[2].utilization * dam.states[2].factor, 1.2)
+        fallen = dam.solutions[-1]
+        assert fallen.stages and fallen.factor
+        self.assertGreater(fallen.stages.before, fallen.factor)
+        self.assertIsNone(dam.solutions[0].stages)
+
     def test_reinforced_slopes(self):
         found, si = self.geotechnical("reinforced-slopes")
         wall, same = found.slopes[0].solutions[0], si.slopes[0].solutions[0]

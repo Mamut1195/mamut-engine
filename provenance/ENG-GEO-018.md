@@ -91,7 +91,7 @@ Además, 5561 círculos al azar en tres suelos con agua, sismo y grieta (no se g
 - Bishop y Fellenius en una poligonal piden un eje a quien llama, porque el resultado depende de él.
 - No está el método riguroso de Janbu: supone la línea de empuje y a menudo no converge; Morgenstern-Price da el equilibrio completo.
 - La cortante entre rebanadas no se compara con la resistencia del suelo.
-- No hay red de filtración: el agua es una línea, con altura vertical o con flujo paralelo a ella. Tampoco desembalse rápido en etapas ni resistencia anisótropa.
+- No hay red de filtración: el agua es una línea, con altura vertical o con flujo paralelo a ella. El desembalse rápido está en [ENG-GEO-024](ENG-GEO-024.md). Tampoco hay resistencia anisótropa.
 - Las búsquedas son locales desde muchos puntos: ninguna garantiza el mínimo global.
 
 ## 2. Licuefacción (`liquefaction`)

@@ -261,6 +261,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/masonry-design.json"),
     ),
     (
+        "earth-dam",
+        include_str!("../../fixtures/input/valid/earth-dam.json"),
+    ),
+    (
         "reinforced-slopes",
         include_str!("../../fixtures/input/valid/reinforced-slopes.json"),
     ),

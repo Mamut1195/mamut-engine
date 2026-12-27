@@ -54,7 +54,7 @@ for (const required of [
   'tanks', 'silos', 'gravity-dams',
   'masonry',
   'steel-members', 'steel-design', 'load-envelopes', 'connection-design', 'semi-rigid', 'masonry-design',
-  'reinforced-slopes', 'slopes', 'liquefaction', 'sheet-walls', 'site-response',
+  'earth-dam', 'reinforced-slopes', 'slopes', 'liquefaction', 'sheet-walls', 'site-response',
   'piles', 'footings', 'member-beds', 'pile-foundations', 'tower-foundations',
   'solids',
   'time-forces', 'harmonic', 'random-vibration', 'moving-loads', 'footfall',

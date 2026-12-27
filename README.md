@@ -234,7 +234,8 @@ its cause, and what acts with it ([example](crates/engine-api/fixtures/input/val
 **Ground without a structure.** Each of these methods compares several procedures in one run:
 `slopes`, the stability of slopes by limit equilibrium, with the search of the critical circle
 ([example](crates/engine-api/fixtures/input/valid/slopes.json)), also with
-[nails and geogrids](crates/engine-api/fixtures/input/valid/reinforced-slopes.json); `liquefaction`, from SPT, CPT, or
+[nails and geogrids](crates/engine-api/fixtures/input/valid/reinforced-slopes.json), and the states of an
+[earth dam](crates/engine-api/fixtures/input/valid/earth-dam.json), with rapid drawdown; `liquefaction`, from SPT, CPT, or
 shear wave velocity ([example](crates/engine-api/fixtures/input/valid/liquefaction.json));
 `sheetWalls`, embedded walls by limit equilibrium and on springs by stages
 ([example](crates/engine-api/fixtures/input/valid/sheet-walls.json)); and `siteResponse`, layers of

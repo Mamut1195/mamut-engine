@@ -9,8 +9,8 @@ use crate::retaining_walls::{check_not_negative, check_positive, invalid, missin
 use engine_core::EResult;
 use engine_geo::earth_pressure;
 use engine_geo::slope::{
-    self, seepage_pressure, Action, Bond, CircleSearch, DepthFrom, Ground, Method, Point,
-    PorePressure, Region, SideForce, SlipSurface, Strength, WaterPressure,
+    self, seepage_pressure, Action, Bond, CircleSearch, Consolidated, DepthFrom, Ground, Method,
+    Point, PorePressure, Region, SideForce, SlipSurface, Strength, Undrained, WaterPressure,
 };
 use serde::Deserialize;
 
@@ -67,6 +67,17 @@ struct Soil {
     pore_pressure_ratio: Option<f64>,
     #[serde(default)]
     dry: bool,
+    /// Of a soil that does not drain in the states with `consolidated_in`.
+    #[serde(default, deserialize_with = "optional")]
+    consolidated_undrained: Option<Object<Envelope>>,
+}
+
+/// Line of the total stresses of undrained tests on consolidated samples.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    cohesion: f64,
+    friction_angle: f64,
 }
 
 #[derive(Deserialize)]
@@ -141,6 +152,21 @@ pub(crate) struct State {
     crack: Option<Object<Crack>>,
     #[serde(default, deserialize_with = "optional")]
     seismic: Option<Object<Seismic>>,
+    /// Soils that are others in this state.
+    #[serde(default)]
+    replacements: Vec<Object<Replacement>>,
+    /// State whose water the ground had when it consolidated.
+    #[serde(default, deserialize_with = "optional")]
+    consolidated_in: Option<String>,
+    #[serde(default, deserialize_with = "optional")]
+    pub required_factor: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Replacement {
+    soil: String,
+    by: String,
 }
 
 #[derive(Deserialize)]
@@ -374,25 +400,40 @@ impl Search {
     }
 }
 
+impl Water {
+    fn build(&self) -> EResult<slope::Water> {
+        let pressure = match self.pressure.as_deref() {
+            None | Some("piezometric") => WaterPressure::Piezometric,
+            Some("parallel_flow") => WaterPressure::ParallelFlow,
+            Some(other) => {
+                return Err(invalid(format!(
+                    "`water.pressure` {other} is not piezometric or parallel_flow."
+                )))
+            }
+        };
+        Ok(slope::Water {
+            line: self.line.clone(),
+            unit_weight: self.unit_weight,
+            pressure,
+        })
+    }
+}
+
 impl State {
+    /// ID of the soil that takes the place of another one in this state.
+    fn soil<'a>(&'a self, id: &'a str) -> &'a str {
+        let own = self.replacements.iter().find(|r| r.0.soil == id);
+        own.map_or(id, |r| &r.0.by)
+    }
+
     /// The slope with what acts on it in this state.
-    fn load(&self, ground: &Ground, anchors: &[slope::Anchor]) -> EResult<slope::Slope> {
-        let water = self.water.as_ref().map(|Object(water)| {
-            let pressure = match water.pressure.as_deref() {
-                None | Some("piezometric") => WaterPressure::Piezometric,
-                Some("parallel_flow") => WaterPressure::ParallelFlow,
-                Some(other) => {
-                    return Err(invalid(format!(
-                        "`water.pressure` {other} is not piezometric or parallel_flow."
-                    )))
-                }
-            };
-            Ok(slope::Water {
-                line: water.line.clone(),
-                unit_weight: water.unit_weight,
-                pressure,
-            })
-        });
+    fn load(
+        &self,
+        ground: Ground,
+        consolidated: Option<Consolidated>,
+        anchors: &[slope::Anchor],
+    ) -> EResult<slope::Slope> {
+        let water = self.water.as_ref().map(|w| w.0.build());
         let crack = self.crack.as_ref().map(|Object(crack)| {
             if crack.water_height > 0.0 && crack.water_unit_weight.is_none() {
                 return Err(missing("`crack.water_height` needs `water_unit_weight`."));
@@ -412,12 +453,13 @@ impl State {
             pressure: s.pressure,
         };
         Ok(slope::Slope {
-            ground: ground.clone(),
+            ground,
             water: water.transpose()?,
             surcharges: self.surcharges.iter().map(surcharge).collect(),
             anchors: anchors.to_vec(),
             crack: crack.transpose()?,
             seismic: self.seismic.as_ref().map(|s| s.0.build()),
+            consolidated,
         })
     }
 }
@@ -464,19 +506,30 @@ impl Slope {
     pub fn build(&self, options: &Options) -> EResult<Vec<slope::Slope>> {
         let wet = self.states.iter().find(|s| s.0.water.is_some());
         let wet = wet.map(|s| s.0.id.as_str());
-        let region = |(i, Object(area)): (usize, &Object<Area>)| {
-            let soil = options.soils.iter().find(|s| s.0.id == area.soil);
-            let Object(soil) =
-                soil.ok_or_else(|| missing(format!("region {i}: soil {} is missing.", area.soil)))?;
-            Ok(Region {
-                outline: area.outline.clone(),
-                soil: soil
-                    .build(wet)
-                    .map_err(within(format!("soil {}", soil.id)))?,
-            })
+        // The soils of the regions in a state, or as they are without one.
+        let soils = |state: Option<&State>| {
+            let soil = |(i, Object(area)): (usize, &Object<Area>)| {
+                let id = state.map_or(area.soil.as_str(), |s| s.soil(&area.soil));
+                let soil = options.soils.iter().find(|s| s.0.id == id);
+                soil.map(|s| &s.0)
+                    .ok_or_else(|| missing(format!("region {i}: soil {id} is missing.")))
+            };
+            let all = self.regions.iter().enumerate().map(soil);
+            all.collect::<EResult<Vec<&Soil>>>()
         };
-        let regions = self.regions.iter().enumerate().map(region);
-        let ground = Ground::new(regions.collect::<EResult<_>>()?)?;
+        let fill = |soils: &[&Soil]| {
+            let region = |(Object(area), soil): (&Object<Area>, &&Soil)| {
+                Ok(Region {
+                    outline: area.outline.clone(),
+                    soil: soil
+                        .build(wet)
+                        .map_err(within(format!("soil {}", soil.id)))?,
+                })
+            };
+            let regions = self.regions.iter().zip(soils).map(region);
+            Ground::new(regions.collect::<EResult<_>>()?)
+        };
+        let ground = fill(&soils(None)?)?;
         let anchors = self.anchors.iter().map(|Object(anchor)| {
             let action = match anchor.action.as_str() {
                 "active" => Action::Active,
@@ -503,9 +556,44 @@ impl Slope {
         let anchors = anchors.collect::<EResult<Vec<_>>>()?;
         let states = self.states.iter().map(|Object(state)| {
             let place = within(format!("state {}", state.id));
-            state.load(&ground, &anchors).map_err(place)
+            let load = || {
+                let own = soils(Some(state))?;
+                let ground = if state.replacements.is_empty() {
+                    ground.clone()
+                } else {
+                    fill(&own)?
+                };
+                state.load(ground, self.consolidated(state, &own)?, &anchors)
+            };
+            load().map_err(place)
         });
         states.collect()
+    }
+
+    /// What the ground consolidated under before a state, whose soils are those of the regions.
+    fn consolidated(&self, state: &State, soils: &[&Soil]) -> EResult<Option<Consolidated>> {
+        let Some(id) = &state.consolidated_in else {
+            return Ok(None);
+        };
+        let before = self.states.iter().find(|s| s.0.id == *id);
+        let Object(before) = before
+            .filter(|s| s.0.id != state.id)
+            .ok_or_else(|| missing(format!("`consolidated_in`: {id} is not another state.")))?;
+        let undrained = soils.iter().map(|soil| {
+            let own = soil.consolidated_undrained.as_ref();
+            own.map(|Object(own)| Undrained {
+                cohesion: own.cohesion,
+                friction_angle: own.friction_angle,
+            })
+        });
+        let undrained: Vec<_> = undrained.collect();
+        if undrained.iter().all(Option::is_none) {
+            return Err(missing(
+                "`consolidated_in` needs `consolidated_undrained` in a soil that does not drain.",
+            ));
+        }
+        let water = before.water.as_ref().map(|w| w.0.build()).transpose()?;
+        Ok(Some(Consolidated { water, undrained }))
     }
 
     /// Solutions that the results will have.
@@ -528,6 +616,24 @@ impl Slope {
             return Err(invalid("it needs `surfaces`, `search`, or both."));
         }
         unique("state", self.states.iter().map(|s| &s.0.id))?;
+        for Object(state) in &self.states {
+            let check = || {
+                check_positive(&[("required_factor", state.required_factor.unwrap_or(1.0))])?;
+                unique(
+                    "replaced soil",
+                    state.replacements.iter().map(|r| &r.0.soil),
+                )?;
+                for Object(Replacement { soil, .. }) in &state.replacements {
+                    if !self.regions.iter().any(|a| a.0.soil == *soil) {
+                        return Err(invalid(format!(
+                            "`replacements`: no region has the soil {soil}."
+                        )));
+                    }
+                }
+                Ok(())
+            };
+            check().map_err(within(format!("state {}", state.id)))?;
+        }
         unique("anchor", self.anchors.iter().map(|a| &a.0.id))?;
         if self.anchor_forces && self.anchors.is_empty() {
             return Err(invalid("`anchor_forces` needs `anchors`."));
