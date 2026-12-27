@@ -100,6 +100,9 @@ pub(crate) struct Footing {
     /// Cases and combinations compared with the ground.
     #[serde(default)]
     pub strength: Vec<String>,
+    /// Asks for each case apart, not only for the worst.
+    #[serde(default)]
+    pub results_by_case: bool,
 }
 
 pub(crate) fn first() -> [f64; 3] {
@@ -726,6 +729,13 @@ impl Options {
     pub fn factors(&self) -> ResistanceFactors {
         let given = self.resistance_factors.as_ref();
         given.map_or_else(ResistanceFactors::default, |f| f.0)
+    }
+
+    /// Rows of the cases that the footings give apart.
+    pub fn rows(&self) -> usize {
+        let service = self.settlement.as_ref().map_or(0, |s| s.0.service.len());
+        let asked = self.footings.iter().filter(|f| f.0.results_by_case);
+        asked.fold(0, |sum, f| sum.saturating_add(f.0.strength.len() + service))
     }
 
     fn check(&self, e: &Execution) -> EResult<()> {

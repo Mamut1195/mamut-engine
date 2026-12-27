@@ -1685,7 +1685,9 @@ class InputFoundation_footing(InputFoundation_footingRequired, total=False):
     ground in front. depth is that of the base below the ground surface, and overburden, Pa, the
     effective stress of the ground there before building. more_nodes has the other supports of a
     combined footing, at the level of node, which stays rigid. strength names the cases and
-    combinations compared with the ground, and soil what it resists."""
+    combinations compared with the ground, and soil what it resists. results_by_case adds cases to
+    its result, one for each case of strength and of settlement.service: what it adds up to there,
+    the contact with the ground, and what tips the footing about each edge."""
     more_nodes: list[InputId]
     along: list[float]
     offset: list[float]
@@ -1696,6 +1698,7 @@ class InputFoundation_footing(InputFoundation_footingRequired, total=False):
     overburden: float
     soil: str
     strength: list[str]
+    results_by_case: bool
 
 class InputFoundation_slidingRequired(TypedDict):
     friction: float
@@ -8749,6 +8752,56 @@ ResultFooting_check = TypedDict("ResultFooting_check", {
     "utilization": "float",
 })
 
+class ResultFooting_edgeRequired(TypedDict):
+    axis: Literal['along', 'across']
+    edge: list[list[float]]
+    demand: float
+    resisted: float
+
+class ResultFooting_edge(ResultFooting_edgeRequired, total=False):
+    """What tips a footing about an edge of its base in one case, against what holds it, with its
+    resistance factor, N·m. edge has its ends from the node, along the sides of the footing, m,
+    and axis says which side it follows, so along and across are the two axes about which it can
+    tip. Without utilization nothing holds it."""
+    utilization: float
+
+class ResultFooting_corner(TypedDict):
+    """Contact pressure at a corner of the base, Pa, zero where the ground does not touch it. point
+    is from the node, along the sides of the footing, m."""
+    point: list[float]
+    pressure: float
+
+ResultFooting_caseRequired = TypedDict("ResultFooting_caseRequired", {
+    "from": "str",
+})
+
+class ResultFooting_case(ResultFooting_caseRequired, total=False):
+    """A footing in one case, with results_by_case. stable says that the ground balances it in every
+    check. vertical, N, positive downward, and horizontal, N along the sides of the footing, are
+    the whole load on the ground, weight and water included, and resultant, where it crosses the
+    base. The contact pressure at x and y is max(0, plane · [1, x, y]), Pa and Pa/m: corners has
+    it at those of the base, and contact_polygon, the corners of the part that touches the ground.
+    Places are from the node, along the sides of the footing, m. When the forces of a case do not
+    act together, each check has the worst combination of their extremes, and the load and the
+    contact are those with the largest pressure. A case of settlement.service has settlement and
+    the steepest distortion."""
+    stable: bool
+    vertical: float
+    horizontal: list[float]
+    resultant: list[float]
+    plane: list[float]
+    corners: list[ResultFooting_corner]
+    contact_polygon: list[list[float]]
+    edges: list[ResultFooting_edge]
+    pressure: ResultFooting_pressure
+    contact: ResultFooting_contact
+    overturning: ResultFooting_check
+    sliding: ResultFooting_check
+    uplift: ResultFooting_check
+    bearing: list[ResultFooting_bearing]
+    settlement: ResultFooting_settlement
+    distortion: ResultFooting_distortion
+
 ResultFooting_bearing = TypedDict("ResultFooting_bearing", {
     "method": "Literal['terzaghi', 'meyerhof', 'hansen', 'vesic']",
     "from": "str",
@@ -8819,6 +8872,7 @@ class ResultFooting(ResultFootingRequired, total=False):
     pullout: list[ResultFooting_pullout]
     springs: ResultFooting_springs
     flexibility: list[ResultFooting_flexibility]
+    cases: list[ResultFooting_case]
     unstable: list[str]
 
 ResultFooting_bendingRequired = TypedDict("ResultFooting_bendingRequired", {

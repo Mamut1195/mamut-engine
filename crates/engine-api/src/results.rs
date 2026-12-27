@@ -1169,9 +1169,95 @@ pub struct Footing {
     /// One for each case of the settlement.
     #[serde(default)]
     pub flexibility: Vec<FootingFlexibility>,
+    /// Each case apart, if the footing asks for `results_by_case`.
+    #[serde(default)]
+    pub cases: Vec<FootingCase>,
     /// Cases that something in the ground cannot balance: they have no utilization there.
     #[serde(default)]
     pub unstable: Vec<String>,
+}
+
+/// A [`Footing`] in one case. Places are from its node, along its sides.
+///
+/// When the forces of the case do not act together, each check has the worst combination of
+/// their extremes, and the load and the contact are those with the largest pressure.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingCase {
+    /// Case or combination.
+    pub from: String,
+    /// Whether the ground balances it in every check; `None` in a case of settlement only.
+    #[serde(default)]
+    pub stable: Option<bool>,
+    /// Whole vertical load on the ground, positive downward.
+    #[serde(default)]
+    pub vertical: Option<f64>,
+    /// Horizontal load along the sides of the footing.
+    #[serde(default)]
+    pub horizontal: Option<[f64; 2]>,
+    /// Where the load crosses the base.
+    #[serde(default)]
+    pub resultant: Option<[f64; 2]>,
+    /// `[a, b, c]`: the pressure at `x`, `y` is `max(0, a + b·x + c·y)`.
+    #[serde(default)]
+    pub plane: Option<[f64; 3]>,
+    /// Pressure at the corners of the base.
+    #[serde(default)]
+    pub corners: Vec<FootingCorner>,
+    /// Corners of the part of the base that touches the ground.
+    #[serde(default)]
+    pub contact_polygon: Vec<[f64; 2]>,
+    /// Overturning about each edge.
+    #[serde(default)]
+    pub edges: Vec<FootingEdge>,
+    /// As in [`Footing`].
+    #[serde(default)]
+    pub pressure: Option<FootingPressure>,
+    /// As in [`Footing`].
+    #[serde(default)]
+    pub contact: Option<FootingContact>,
+    /// As in [`Footing`].
+    #[serde(default)]
+    pub overturning: Option<FootingCheck>,
+    /// As in [`Footing`].
+    #[serde(default)]
+    pub sliding: Option<FootingCheck>,
+    /// As in [`Footing`].
+    #[serde(default)]
+    pub uplift: Option<FootingCheck>,
+    /// As in [`Footing`].
+    #[serde(default)]
+    pub bearing: Vec<FootingBearing>,
+    /// In a case of settlement.
+    #[serde(default)]
+    pub settlement: Option<FootingSettlement>,
+    /// The steepest one in a case of settlement.
+    #[serde(default)]
+    pub distortion: Option<FootingDistortion>,
+}
+
+/// Contact pressure at a corner of a [`Footing`].
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct FootingCorner {
+    /// Corner.
+    pub point: [f64; 2],
+    /// Pressure.
+    pub pressure: f64,
+}
+
+/// Overturning of a [`Footing`] about one edge.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FootingEdge {
+    /// Side of the footing that the edge follows: `along` or `across`.
+    pub axis: String,
+    /// Its ends.
+    pub edge: [[f64; 2]; 2],
+    /// Moment that tips it.
+    pub demand: f64,
+    /// Moment that holds it, with its resistance factor.
+    pub resisted: f64,
+    /// Up to 1 it resists; `None` if nothing holds it.
+    #[serde(default)]
+    pub utilization: Option<f64>,
 }
 
 /// The column of a [`Footing`] pulls against the ground over it.
@@ -4325,37 +4411,87 @@ impl Scale {
         }
     }
 
-    fn footing(&self, footing: &mut Footing) {
-        if let Some(p) = &mut footing.pressure {
+    /// What a [`Footing`] and each of its cases have.
+    fn footing_checks(
+        &self,
+        pressure: &mut Option<FootingPressure>,
+        overturning: &mut Option<FootingCheck>,
+        forces: [&mut Option<FootingCheck>; 2],
+        bearing: &mut [FootingBearing],
+        settlement: &mut Option<FootingSettlement>,
+        distortion: &mut Option<FootingDistortion>,
+    ) {
+        if let Some(p) = pressure {
             p.pressure = self.stress.from_si(p.pressure);
             p.point = p.point.map(|v| self.length.from_si(v));
         }
-        if let Some(c) = &mut footing.overturning {
+        if let Some(c) = overturning {
             c.demand = self.moment.from_si(c.demand);
             c.resisted = self.moment.from_si(c.resisted);
         }
-        for c in [&mut footing.sliding, &mut footing.uplift]
-            .into_iter()
-            .flatten()
-        {
+        for c in forces.into_iter().flatten() {
             c.demand = self.force.from_si(c.demand);
             c.resisted = self.force.from_si(c.resisted);
         }
-        for b in &mut footing.bearing {
+        for b in bearing {
             b.pressure = self.stress.from_si(b.pressure);
             b.area = self.length.from_si(self.length.from_si(b.area));
             b.demand = self.force.from_si(b.demand);
             b.resisted = self.force.from_si(b.resisted);
         }
-        if let Some(s) = &mut footing.settlement {
+        if let Some(s) = settlement {
             s.pressure = self.stress.from_si(s.pressure);
             for value in [&mut s.immediate, &mut s.consolidation, &mut s.total] {
                 *value = self.length.from_si(*value);
             }
         }
-        if let Some(d) = &mut footing.distortion {
+        if let Some(d) = distortion {
             d.settlement = self.length.from_si(d.settlement);
             d.distance = self.length.from_si(d.distance);
+        }
+    }
+
+    fn footing_case(&self, case: &mut FootingCase) {
+        self.footing_checks(
+            &mut case.pressure,
+            &mut case.overturning,
+            [&mut case.sliding, &mut case.uplift],
+            &mut case.bearing,
+            &mut case.settlement,
+            &mut case.distortion,
+        );
+        let place = |p: [f64; 2]| p.map(|v| self.length.from_si(v));
+        case.vertical = case.vertical.map(|v| self.force.from_si(v));
+        case.horizontal = case.horizontal.map(|h| h.map(|v| self.force.from_si(v)));
+        case.resultant = case.resultant.map(place);
+        case.plane = case
+            .plane
+            .map(|[a, b, c]| [self.stress.from_si(a), self.gradient(b), self.gradient(c)]);
+        for corner in &mut case.corners {
+            corner.point = place(corner.point);
+            corner.pressure = self.stress.from_si(corner.pressure);
+        }
+        for point in &mut case.contact_polygon {
+            *point = place(*point);
+        }
+        for e in &mut case.edges {
+            e.edge = e.edge.map(place);
+            e.demand = self.moment.from_si(e.demand);
+            e.resisted = self.moment.from_si(e.resisted);
+        }
+    }
+
+    fn footing(&self, footing: &mut Footing) {
+        self.footing_checks(
+            &mut footing.pressure,
+            &mut footing.overturning,
+            [&mut footing.sliding, &mut footing.uplift],
+            &mut footing.bearing,
+            &mut footing.settlement,
+            &mut footing.distortion,
+        );
+        for case in &mut footing.cases {
+            self.footing_case(case);
         }
         for p in &mut footing.pullout {
             p.demand = self.force.from_si(p.demand);

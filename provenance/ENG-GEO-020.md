@@ -28,3 +28,11 @@ Comprobado a mano:
 
 - Diez acciones a la vez (hormigón, suelos, sobrecarga, agua, sismo, inercia y subpresión) contra sus fuerzas y brazos: 1e-9.
 - Relleno con cohesión y sobrecarga: grieta `(2c/√Ka − q)/γ` y empuje `½·Ka·γ·(h − z₀)²` en las dos caras: 1e-9. Puntera y talón contra la integral numérica de `max(0, a + b·x)`: 1e-6.
+
+## 3. Zapatas caso a caso
+
+`results_by_case` separa los estados que ya se comprobaban por el caso del que vienen. Cada caso pasa por la misma función que da el peor, así que no hay una segunda cuenta. Del estado con más presión salen la carga, su resultante, el plano `p = max(0, a + b·x + c·y)`, las esquinas y el polígono de contacto, que es el recorte de la planta por `p > 0`. El vuelco sale en los cuatro bordes, y `axis` dice a qué lado es paralelo cada uno.
+
+Con un espectro, cada comprobación tiene su peor estado, que no tiene por qué ser el de la carga y el contacto que se dan.
+
+Comprobado a mano, con una zapata de 2,5 × 2,0 m: contacto completo, `N/A ± M/W`; contacto parcial, triángulo de longitud `3·(B/2 − e)` y máximo `2N/(3·L·(B/2 − e))`; vuelco en un solo borde, `M` contra `0,9·N·B/2`. Todo a 1e-9. Cada caso es idéntico, bit a bit, a una zapata con ese único caso.

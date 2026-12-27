@@ -13,7 +13,7 @@ from .types import (
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
@@ -29,6 +29,7 @@ from .units import Quantity, Units
 _D = TypeVar("_D")
 _B = TypeVar("_B", ResultMember, ResultStrip)
 _P = TypeVar("_P", ResultPile, ResultPile_group)
+_F = TypeVar("_F", ResultFooting, ResultFooting_case)
 _S = TypeVar("_S", ResultRetaining_part, ResultCap_cut)
 _C = TypeVar("_C", ResultPile_concrete, ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strip,
              ResultConcrete_wall)
@@ -2520,16 +2521,22 @@ class FootingSprings:
     rotation: tuple[tuple[float, ...], ...] | None = None
 
 
-class Footing(_View[ResultFooting]):
-    """Zapata frente a su suelo: cada valor, en el caso donde es peor.
+@dataclass(frozen=True)
+class FootingEdge:
+    """Vuelco de una zapata respecto a un borde de su base. axis: el lado que sigue el borde.
+    edge: sus extremos. utilization: None si nada la sujeta."""
 
-    Lo que no se pidió o no actúa es None."""
+    axis: Literal["along", "across"]
+    edge: tuple[tuple[float, float], tuple[float, float]]
+    demand: float
+    resisted: float
+    utilization: float | None = None
+
+
+class _FootingChecks(_View[_F]):
+    """Lo que comparten una zapata y cada uno de sus casos."""
 
     __slots__ = ()
-
-    @property
-    def footing(self) -> str:
-        return self.data["footing"]
 
     @property
     def pressure(self) -> FootingPressure | None:
@@ -2593,6 +2600,91 @@ class Footing(_View[ResultFooting]):
         return FootingDistortion(found["other"], self._value(found["settlement"], "length"),
                                  self._value(found["distance"], "length"), found["slope"],
                                  found["from"])
+
+
+class FootingCase(_FootingChecks[ResultFooting_case]):
+    """Zapata en un caso, con results_by_case. Los lugares van desde el nudo, según sus lados.
+
+    Si las fuerzas del caso no actúan a la vez, cada comprobación lleva su peor combinación de
+    extremos, y la carga y el contacto son los de la mayor presión."""
+
+    __slots__ = ()
+
+    @property
+    def source(self) -> str:
+        return self.data["from"]
+
+    @property
+    def stable(self) -> bool | None:
+        """Si el suelo lo equilibra en todo; None en un caso que solo es de asiento."""
+        return self.data.get("stable")
+
+    def _point(self, point: Sequence[float]) -> tuple[float, float]:
+        return self._value(point[0], "length"), self._value(point[1], "length")
+
+    @property
+    def vertical(self) -> float | None:
+        """Toda la carga sobre el suelo, positiva hacia abajo."""
+        found = self.data.get("vertical")
+        return None if found is None else self._value(found, "force")
+
+    @property
+    def horizontal(self) -> tuple[float, float] | None:
+        found = self.data.get("horizontal")
+        return None if found is None else (self._value(found[0], "force"),
+                                           self._value(found[1], "force"))
+
+    @property
+    def resultant(self) -> tuple[float, float] | None:
+        """Dónde corta la carga a la base."""
+        found = self.data.get("resultant")
+        return None if found is None else self._point(found)
+
+    @property
+    def plane(self) -> tuple[float, float, float] | None:
+        """(a, b, c): la presión en (x, y) es max(0, a + b·x + c·y)."""
+        found = self.data.get("plane")
+        if found is None:
+            return None
+        a, b, c = (self._value(v, "stress") for v in found)
+        metre = self._value(1.0, "length")
+        return a, b / metre, c / metre
+
+    @property
+    def corners(self) -> list[tuple[tuple[float, float], float]]:
+        """Esquinas de la base y su presión."""
+        return [(self._point(c["point"]), self._value(c["pressure"], "stress"))
+                for c in self.data.get("corners", [])]
+
+    @property
+    def contact_polygon(self) -> list[tuple[float, float]]:
+        """Esquinas de la parte de la base que toca el suelo."""
+        return [self._point(p) for p in self.data.get("contact_polygon", [])]
+
+    @property
+    def edges(self) -> list[FootingEdge]:
+        """Vuelco respecto a cada borde."""
+        return [FootingEdge(e["axis"], (self._point(e["edge"][0]), self._point(e["edge"][1])),
+                            self._value(e["demand"], "moment"),
+                            self._value(e["resisted"], "moment"), e.get("utilization"))
+                for e in self.data.get("edges", [])]
+
+
+class Footing(_FootingChecks[ResultFooting]):
+    """Zapata frente a su suelo: cada valor, en el caso donde es peor.
+
+    Lo que no se pidió o no actúa es None."""
+
+    __slots__ = ()
+
+    @property
+    def footing(self) -> str:
+        return self.data["footing"]
+
+    @property
+    def cases(self) -> list[FootingCase]:
+        """Cada caso por separado; vacía si la zapata no pide results_by_case."""
+        return [FootingCase(c, self._scale) for c in self.data.get("cases", [])]
 
     @property
     def pullout(self) -> list[FootingPullout]:

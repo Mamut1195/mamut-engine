@@ -554,6 +554,7 @@ const FOUNDATION_FOOTING: &[Field] = &[
     may("overburden", Number),
     may("soil", Text),
     may("strength", Texts),
+    may("results_by_case", Flag),
 ];
 
 const FOUNDATIONS_STRAPS: &[Field] = &[

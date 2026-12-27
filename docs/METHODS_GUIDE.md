@@ -1288,6 +1288,13 @@ worst case of each check:
 - With a spectrum, every combination of the extremes of the reactions counts, as if they acted together.
   When a check may be worse between them, such as the bearing capacity or the shear of a lifted base, the
   engine searches there too. The search is not a bound; ENG-GEO-010 gives its measured error.
+- `results_by_case = true` in a footing adds `cases`, one for each case of `strength` with every check
+  above, and also the load on the ground, the `plane` `[a, b, c]` of the pressure
+  `max(0, a + b·x + c·y)`, the pressure at the `corners`, the `contact_polygon`, and the overturning
+  about each of the four `edges`; `axis` says which side the edge follows. A case of
+  `settlement.service` has its `settlement` and `distortion` there. Places are from the node, along the
+  sides of the footing. With a spectrum, each check has its worst state, and the load and the contact
+  are those with the largest pressure.
 - Footings do not change the stiffness of the supports. For that, use springs.
 - `more_nodes = [2]` puts more columns on the same footing. `[[foundations.straps]]`, with an `id` and
   two `footings`, joins them with a rigid beam that centers the ground under each one, as for a column at

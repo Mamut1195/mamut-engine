@@ -154,6 +154,8 @@ from .views import (
     FootingPunching as FootingPunching,
     FootingService as FootingService,
     Footing as Footing,
+    FootingCase as FootingCase,
+    FootingEdge as FootingEdge,
     RetainingBending as RetainingBending,
     RetainingPart as RetainingPart,
     RetainingPressure as RetainingPressure,

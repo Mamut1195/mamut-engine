@@ -778,3 +778,100 @@ fn the_ground_gives_springs_and_flexibility() {
     near(node[2], -600.0 / vertical);
     near(node[4], 30.0 / turned);
 }
+
+/// Two pushes along x: one keeps the whole base pressed, and the other lifts a part.
+#[test]
+fn each_case_has_its_contact_its_edges_and_its_checks() {
+    let asked = |change: Value| {
+        let mut one = footing(json!({"soil": "g", "depth": 1.2, "overburden": 20e3}));
+        for (key, value) in change.as_object().unwrap() {
+            one[key] = value.clone();
+        }
+        json!({"footings": [one], "resistance_factors": {"overturning": 0.9},
+            "soils": [{"id": "g", "pressure": 250e3, "sliding": {"friction": 0.4},
+                "bearing": {"methods": ["meyerhof"], "cohesion": 10e3, "friction_angle": 0.5,
+                    "unit_weight": 18e3}}],
+            "settlement": {"service": ["P"], "layers": [
+                {"thickness": 3.0, "modulus": 20e6, "poisson": 0.3, "unit_weight": 18e3}]}})
+    };
+    let build = |units| {
+        let kilo = if units == UnitSystem::Si { 1.0 } else { 1e-3 };
+        let mut s = columns(units, &[([3.0, 7.0], [PUSH, 0.0, -DOWN])]);
+        let more = [100e3 * kilo, 0.0, -DOWN * kilo, 0.0, 0.0, 0.0];
+        s.node_load("Q", 101, more);
+        s
+    };
+    let both = json!({"strength": ["P", "Q"], "results_by_case": true});
+    let found = solve(&mut build(UnitSystem::Si), asked(both.clone()), None);
+    let cases = &found.footings[0].cases;
+    assert_eq!([&cases[0].from, &cases[1].from], ["P", "Q"]);
+    let n = DOWN + WEIGHT;
+    let arm = HEIGHT + THICK;
+    let gross = |x: f64, y: f64, plane: [f64; 3]| plane[0] + plane[1] * x + plane[2] * y;
+
+    // Whole contact: N/A ± M/W.
+    let (p, moment) = (&cases[0], PUSH * arm);
+    near(p.vertical.unwrap(), n);
+    near(p.horizontal.unwrap()[0], PUSH);
+    near(p.resultant.unwrap()[0], moment / n);
+    let plane = p.plane.unwrap();
+    near(
+        gross(1.25, 0.0, plane),
+        n / 5.0 + moment * 6.0 / (2.0 * 2.5 * 2.5),
+    );
+    near(
+        gross(-1.25, 0.0, plane),
+        n / 5.0 - moment * 6.0 / (2.0 * 2.5 * 2.5),
+    );
+    assert_eq!(p.contact_polygon.len(), 4);
+    // Partial contact: a triangle over three times the distance from the load to the edge.
+    let (q, moment) = (&cases[1], 100e3 * arm);
+    let length = 3.0 * (1.25 - moment / n);
+    let most = 2.0 * n / (2.0 * length);
+    near(q.pressure.as_ref().unwrap().pressure, most);
+    for corner in &q.corners {
+        if corner.point[0] > 0.0 {
+            near(corner.pressure, most);
+        } else {
+            assert_eq!(corner.pressure, 0.0);
+        }
+    }
+    let least = q.contact_polygon.iter().fold(f64::MAX, |m, p| m.min(p[0]));
+    near(least, 1.25 - length);
+    // It can only tip about the edge at +x. Along the other axis nothing tips it.
+    let tipped: Vec<_> = q.edges.iter().filter(|e| e.demand > 1.0).collect();
+    assert_eq!((q.edges.len(), tipped.len()), (4, 1));
+    assert_eq!((&*tipped[0].axis, tipped[0].edge[0][0]), ("across", 1.25));
+    near(tipped[0].demand, moment);
+    near(tipped[0].resisted, 0.9 * n * 1.25);
+    let along = q.edges.iter().find(|e| e.axis == "along").unwrap();
+    near(along.resisted, 0.9 * n);
+
+    // Each case is what a footing with that case alone gives, and the worst is one of them.
+    let alone = |name: &str| {
+        let one = asked(json!({"strength": [name]}));
+        solve(&mut build(UnitSystem::Si), one, None)
+            .footings
+            .remove(0)
+    };
+    for case in cases {
+        let one = alone(&case.from);
+        assert!(one.cases.is_empty());
+        assert_eq!(case.pressure, one.pressure);
+        assert_eq!(case.contact, one.contact);
+        assert_eq!(case.overturning, one.overturning);
+        assert_eq!(case.sliding, one.sliding);
+        assert_eq!(case.uplift, one.uplift);
+        assert_eq!(case.bearing, one.bearing);
+        assert_eq!(case.stable, Some(one.unstable.is_empty()));
+    }
+    // The case of service joins that of strength with its name.
+    assert_eq!(cases.len(), 2);
+    assert_eq!(p.settlement, found.footings[0].settlement);
+    assert!(p.settlement.is_some() && q.settlement.is_none());
+
+    let same = solve(&mut build(UnitSystem::KilonewtonMeter), asked(both), None);
+    let other = &same.footings[0].cases[1];
+    near(other.plane.unwrap()[1] * 1e3, q.plane.unwrap()[1]);
+    near(other.edges[1].demand * 1e3, q.edges[1].demand);
+}

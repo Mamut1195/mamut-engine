@@ -589,6 +589,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     }
     let below = e.foundations.as_ref().and_then(|f| f.piles.as_ref());
     let below = below.map_or(0, |piles| piles.0.rows());
+    let below = below.saturating_add(e.foundations.as_ref().map_or(0, |f| f.rows()));
     if result_rows(e).saturating_add(below) > crate::MAX_RESULT_ROWS {
         return Err(invalid(&format!(
             "Limit MAX_RESULT_ROWS exceeded (maximum {}): request fewer cases, combinations, modes, or histories per run.",

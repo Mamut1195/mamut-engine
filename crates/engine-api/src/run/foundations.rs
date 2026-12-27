@@ -6,7 +6,9 @@ use super::concrete_members::forces::{number, results};
 use super::concrete_members::Worst;
 use super::*;
 use crate::concrete_sections::within;
-use crate::foundations::{place, Footing, Options, Settlement, Sliding as Base, Soil};
+use crate::foundations::{
+    place, Footing, Options, ResistanceFactors, Settlement, Sliding as Base, Soil,
+};
 use crate::input::Object;
 use engine_core::math;
 use engine_geo::bearing::{self, Case};
@@ -492,10 +494,7 @@ fn stability(
     document: &Value,
 ) -> Result<(), Failure> {
     let (footing, plan) = (site.footing(), site.plan());
-    let factors = options.factors();
     let soil = footing.soil(options)?;
-    let (mut pressed, mut lifted, mut tipped, mut slid, mut raised) =
-        <(Worst, Worst, Worst, Worst, Worst)>::default();
     let methods = match soil.and_then(|s| s.bearing.as_ref()) {
         Some(Object(bearing)) => bearing.methods(footing.size[0].max(footing.size[1]))?,
         None => vec![],
@@ -551,79 +550,167 @@ fn stability(
         }
     }
     let states = site.states(document, &footing.strength, &checks)?;
-    let mut capacities: Vec<Worst> = methods.iter().map(|_| Worst::default()).collect();
-    let mut unstable: Vec<&str> = Vec::new();
-    for state in &states {
-        let from = state.from;
-        let mut stands = state.contact.is_some();
-        if let Some(p) = &state.contact {
-            pressed.add(p.max, || {
-                let mut at = json!({"from": from, "pressure": p.max, "point": p.max_point});
-                if let Some(most) = soil.and_then(|s| s.pressure) {
-                    at["utilization"] = json!(p.max / most);
-                }
-                at
-            });
-            lifted.add(
-                -p.contact_fraction,
-                || json!({"from": from, "fraction": p.contact_fraction}),
-            );
-        }
-        for edge in plan.overturning(&actions(state, site))? {
-            let resisted = factors.overturning * edge.resisting;
-            stands &= compare(&mut tipped, from, edge.overturning, resisted);
-        }
-        let uplift = uplift(state, footing, plan)?;
-        stands &= compare(
-            &mut raised,
-            from,
-            uplift.demand,
-            factors.uplift * uplift.resistance,
-        );
-        let normal = state.normal().max(0.0);
-        if let Some(base) = base {
-            let result = slide(footing, base, state)?;
-            stands &= compare(
-                &mut slid,
-                from,
-                result.demand,
-                factors.sliding * result.resistance,
-            );
-        }
-        if let (Some(soil), Some(_)) = (soil, &state.contact) {
-            for ((name, method), worst) in methods.iter().zip(&mut capacities) {
-                let place = within(format!("In footing {}, {from}, {name}", footing.id));
-                match capacity(footing, soil, plan, state, method.as_ref()).map_err(place)? {
-                    Some((pressure, area)) => {
-                        let resisted = factors.bearing * pressure * area;
-                        worst.add(normal / resisted, || {
-                            json!({"method": name, "from": from, "pressure": pressure,
-                                "area": area, "demand": normal, "resisted": resisted,
-                                "utilization": normal / resisted})
-                        });
-                    }
-                    None => stands = false,
-                }
-            }
-        }
-        if !stands && !unstable.contains(&from) {
-            unstable.push(from);
-        }
-    }
-    pressed.write(record, "pressure");
-    lifted.write(record, "contact");
-    tipped.write(record, "overturning");
-    slid.write(record, "sliding");
-    raised.write(record, "uplift");
-    let capacities = capacities.into_iter().filter_map(|w| Some(w.0?.1));
-    let capacities: Vec<_> = capacities.collect();
-    if !capacities.is_empty() {
-        record["bearing"] = json!(capacities);
-    }
+    let ground = Compared {
+        site,
+        factors: options.factors(),
+        soil,
+        base,
+        methods: &methods,
+    };
+    let unstable = ground.compare(record, &states)?;
     if !unstable.is_empty() {
         record["unstable"] = json!(unstable);
     }
+    if footing.results_by_case {
+        let mut cases = Vec::with_capacity(footing.strength.len());
+        for own in states.chunk_by(|a, b| a.from == b.from) {
+            let mut case = json!({"from": own[0].from});
+            case["stable"] = json!(ground.compare(&mut case, own)?.is_empty());
+            ground.shape(&mut case, own)?;
+            cases.push(case);
+        }
+        record["cases"] = json!(cases);
+    }
     Ok(())
+}
+
+/// What the states of a footing are compared with.
+struct Compared<'c, 'e> {
+    site: &'c Site<'e>,
+    factors: ResistanceFactors,
+    soil: Option<&'c Soil>,
+    base: Option<&'c Base>,
+    methods: &'c [(&'c str, Box<dyn bearing::Method>)],
+}
+
+impl Compared<'_, '_> {
+    /// Writes the worst of some states, and returns the cases that the ground cannot hold.
+    fn compare<'a>(
+        &self,
+        record: &mut Value,
+        states: &[State<'a>],
+    ) -> Result<Vec<&'a str>, Failure> {
+        let (site, factors, soil) = (self.site, self.factors, self.soil);
+        let (footing, plan) = (site.footing(), site.plan());
+        let (mut pressed, mut lifted, mut tipped, mut slid, mut raised) =
+            <(Worst, Worst, Worst, Worst, Worst)>::default();
+        let mut capacities: Vec<Worst> = self.methods.iter().map(|_| Worst::default()).collect();
+        let mut unstable: Vec<&str> = Vec::new();
+        for state in states {
+            let from = state.from;
+            let mut stands = state.contact.is_some();
+            if let Some(p) = &state.contact {
+                pressed.add(p.max, || {
+                    let mut at = json!({"from": from, "pressure": p.max, "point": p.max_point});
+                    if let Some(most) = soil.and_then(|s| s.pressure) {
+                        at["utilization"] = json!(p.max / most);
+                    }
+                    at
+                });
+                lifted.add(
+                    -p.contact_fraction,
+                    || json!({"from": from, "fraction": p.contact_fraction}),
+                );
+            }
+            for edge in plan.overturning(&actions(state, site))? {
+                let resisted = factors.overturning * edge.resisting;
+                stands &= compare(&mut tipped, from, edge.overturning, resisted);
+            }
+            let uplift = uplift(state, footing, plan)?;
+            stands &= compare(
+                &mut raised,
+                from,
+                uplift.demand,
+                factors.uplift * uplift.resistance,
+            );
+            let normal = state.normal().max(0.0);
+            if let Some(base) = self.base {
+                let result = slide(footing, base, state)?;
+                stands &= compare(
+                    &mut slid,
+                    from,
+                    result.demand,
+                    factors.sliding * result.resistance,
+                );
+            }
+            if let (Some(soil), Some(_)) = (soil, &state.contact) {
+                for ((name, method), worst) in self.methods.iter().zip(&mut capacities) {
+                    let place = within(format!("In footing {}, {from}, {name}", footing.id));
+                    match capacity(footing, soil, plan, state, method.as_ref()).map_err(place)? {
+                        Some((pressure, area)) => {
+                            let resisted = factors.bearing * pressure * area;
+                            worst.add(normal / resisted, || {
+                                json!({"method": name, "from": from, "pressure": pressure,
+                                    "area": area, "demand": normal, "resisted": resisted,
+                                    "utilization": normal / resisted})
+                            });
+                        }
+                        None => stands = false,
+                    }
+                }
+            }
+            if !stands && !unstable.contains(&from) {
+                unstable.push(from);
+            }
+        }
+        pressed.write(record, "pressure");
+        lifted.write(record, "contact");
+        tipped.write(record, "overturning");
+        slid.write(record, "sliding");
+        raised.write(record, "uplift");
+        let capacities = capacities.into_iter().filter_map(|w| Some(w.0?.1));
+        let capacities: Vec<_> = capacities.collect();
+        if !capacities.is_empty() {
+            record["bearing"] = json!(capacities);
+        }
+        Ok(unstable)
+    }
+
+    /// Writes the load on the base and the contact where the pressure of a case is largest, and
+    /// what tips the footing about each edge.
+    fn shape(&self, case: &mut Value, states: &[State<'_>]) -> Result<(), Failure> {
+        let plan = self.site.plan();
+        let mut most: Option<(f64, &State<'_>)> = None;
+        for state in states {
+            let pressure = state.contact.map_or(f64::INFINITY, |p| p.max);
+            if most.is_none_or(|(value, _)| pressure > value) {
+                most = Some((pressure, state));
+            }
+        }
+        if let Some((_, state)) = most {
+            case["vertical"] = json!(state.normal());
+            case["horizontal"] = json!(state.horizontal);
+            if let Some(p) = &state.contact {
+                let corners = plan.vertices().iter();
+                let corners = corners.map(|v| json!({"point": v, "pressure": p.at(*v)}));
+                case["resultant"] = json!(p.resultant);
+                case["plane"] = json!([p.plane.a, p.plane.b, p.plane.c]);
+                case["corners"] = json!(corners.collect::<Vec<_>>());
+                case["contact_polygon"] = json!(plan.pressed(p.plane));
+            }
+        }
+        let mut edges: Vec<Worst> = plan.hull().iter().map(|_| Worst::default()).collect();
+        for state in states {
+            let all = plan.overturning(&actions(state, self.site))?;
+            for (edge, worst) in all.into_iter().zip(&mut edges) {
+                let resisted = self.factors.overturning * edge.resisting;
+                let used = share(edge.overturning, resisted);
+                worst.add(used, || {
+                    let [x, y] = [0, 1].map(|k| (edge.to[k] - edge.from[k]).abs());
+                    let axis = if x > y { "along" } else { "across" };
+                    let mut found = json!({"axis": axis, "edge": [edge.from, edge.to],
+                        "demand": edge.overturning, "resisted": resisted});
+                    if used.is_finite() {
+                        found["utilization"] = json!(used);
+                    }
+                    found
+                });
+            }
+        }
+        let edges = edges.into_iter().filter_map(|w| Some(w.0?.1));
+        case["edges"] = json!(edges.collect::<Vec<_>>());
+        Ok(())
+    }
 }
 
 /// What acts on the footing. What a code factors apart goes apart.
@@ -715,6 +802,21 @@ fn capacity(
     Ok(Some((data.ultimate(method, &case, state.from)?, area.area)))
 }
 
+/// Record of a case of a footing, a new one if it has none yet.
+fn case_of<'v>(record: &'v mut Value, from: &str) -> &'v mut Value {
+    if !record["cases"].is_array() {
+        record["cases"] = json!([]);
+    }
+    let count = record["cases"].as_array().map_or(0, Vec::len);
+    let place = (0..count).find(|i| record["cases"][*i]["from"] == from);
+    if place.is_none() {
+        if let Some(cases) = record["cases"].as_array_mut() {
+            cases.push(json!({"from": from}));
+        }
+    }
+    &mut record["cases"][place.unwrap_or(count)]
+}
+
 /// Settlement at the center of each footing under all of them, and the largest slope toward
 /// another one in the same case.
 fn settle(
@@ -788,17 +890,29 @@ fn settle(
             }
         }
         for (i, own) in settled.iter().enumerate() {
-            largest[i].add(own.total, || {
+            let settles = || {
                 json!({"from": from, "pressure": loaded[i].pressure, "immediate": own.immediate,
                     "consolidation": own.consolidation, "total": own.total})
-            });
+            };
+            largest[i].add(own.total, settles);
+            let mut steep = Worst::default();
             for (j, other) in settled.iter().enumerate().filter(|(j, _)| *j != i) {
                 let slope = own.differential(other)?;
-                steepest[i].add(slope.angular_distortion, || {
+                steep.add(slope.angular_distortion, || {
                     json!({"from": from, "other": options.footings[j].0.id,
                         "settlement": slope.settlement, "distance": slope.distance,
                         "slope": slope.angular_distortion})
                 });
+            }
+            if options.footings[i].0.results_by_case {
+                let case = case_of(&mut found[i], from);
+                case["settlement"] = settles();
+                if let Some((_, slope)) = &steep.0 {
+                    case["distortion"] = slope.clone();
+                }
+            }
+            if let Some((value, slope)) = steep.0 {
+                steepest[i].add(value, || slope);
             }
         }
     }

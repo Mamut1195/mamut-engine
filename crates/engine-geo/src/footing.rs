@@ -419,6 +419,25 @@ impl Plan {
         }))
     }
 
+    /// Part of a convex plan where a pressure `plane` is positive, in the order of its vertices;
+    /// empty if it is not anywhere. A plan that is not convex may give two parts joined by a
+    /// line along its border.
+    ///
+    /// ```
+    /// use engine_geo::footing::*;
+    /// let plan = Plan::rectangle(2.0, 1.0, [0.0, 0.0], 0.0)?;
+    /// // Zero at x = 0.5 and growing toward the left.
+    /// let half = plan.pressed(Plane { a: 1e3, b: -2e3, c: 0.0 });
+    /// let most = half.iter().fold(f64::MIN, |m, p| m.max(p[0]));
+    /// assert_eq!((half.len(), most), (4, 0.5));
+    /// # Ok::<(), engine_core::EngineError>(())
+    /// ```
+    pub fn pressed(&self, plane: Plane) -> Vec<Point> {
+        let mut out = Vec::with_capacity(self.vertices.len() + 2);
+        clip_into(&self.vertices, [plane.a, plane.b, plane.c], &mut out);
+        out
+    }
+
     /// Force and moment of the ground pressure `plane` on the part of the plan to the left of
     /// `line`. The parts on both sides add up to the whole load.
     ///
