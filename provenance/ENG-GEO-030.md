@@ -1,4 +1,4 @@
-# Bitácora de sala limpia · ENG-GEO-021
+# Bitácora de sala limpia · ENG-GEO-030
 
 - Ticket / PR: MAM-1055, límites de las zapatas con fuerzas dadas. Sin PR.
 - Autor: Amp, subagente · 2026-12-27.

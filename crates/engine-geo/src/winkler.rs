@@ -105,7 +105,7 @@ pub fn integrals(k: Real, l: Real, d: [Real; 4], position: Real) -> EResult<[Rea
 /// the ground: `v ≥ 0`, with d as in [`integrals`]. All of it at rest; none if it lifts whole.
 /// Together with [`partial_matrix`] and [`partial_integrals`], ground that only pushes: the
 /// pressure is zero where a part ends, so the force is that matrix times d, and the matrix is
-/// also its derivative. Derivation in provenance/ENG-GEO-021.md.
+/// also its derivative. Derivation in provenance/ENG-GEO-030.md.
 pub fn pressed(l: Real, d: [Real; 4]) -> EResult<Vec<[Real; 2]>> {
     length(l)?;
     let a = cubic(l, d)?;

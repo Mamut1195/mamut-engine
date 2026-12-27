@@ -307,7 +307,7 @@ the length that presses the ground. Divide the beam at least at the loads: insid
 ends where its cubic comes off, not at a node, but one member cannot follow a beam that bends much. If
 the whole beam lifts, there is no equilibrium.
 [Example](../crates/engine-api/fixtures/input/valid/member-beds.json). Derivation:
-[ENG-GEO-020](../provenance/ENG-GEO-020.md) and [ENG-GEO-021](../provenance/ENG-GEO-021.md).
+[ENG-GEO-020](../provenance/ENG-GEO-020.md) and [ENG-GEO-030](../provenance/ENG-GEO-030.md).
 
 Complete examples:
 [Winkler 2D](../crates/engine-api/fixtures/input/valid/sfc010-winkler2d.json),
@@ -1688,7 +1688,7 @@ are empty, and `options` has the forces; the rest of its fields are those of `fo
   same as beside an analysis, to the last digit.
 
 [Example](../crates/engine-api/fixtures/input/valid/footings.json). Derivation and limits:
-[ENG-GEO-020](../provenance/ENG-GEO-020.md) and [ENG-GEO-021](../provenance/ENG-GEO-021.md).
+[ENG-GEO-020](../provenance/ENG-GEO-020.md) and [ENG-GEO-030](../provenance/ENG-GEO-030.md).
 
 ### 7.6.1. Retaining walls
 
