@@ -199,7 +199,7 @@ propia: 20 D y 21 R. Queda fuera `vector3`, un tipo auxiliar. Los hijos siguen s
 | footfall_options | [analysis], footfall | R | Se aplana options, con los nombres y el anidamiento de JSON: weight, [[analysis.harmonics]] y, opcionales, walk e impulse. |
 | raft_options | [analysis], raft | R | Se aplana options, con los nombres y el anidamiento de JSON: shells, [[analysis.layers]] y, opcionales, overburden y friction. |
 | staged_options | [analysis], stagedConstruction | R | Se aplana options, con los nombres y el anidamiento de JSON: [[analysis.stages]] y, opcionales, [[analysis.materials]], [[analysis.tendons]], [[analysis.combinations]], steps, member_parts, changes, second_order y shortening. |
-| geo_parameter | Tabla en línea {value, provenance} | D | Ambos obligatorios; provenance solo measured o assumed. No se sustituye por número desnudo. |
+| geo_parameter | Tabla en línea {value, provenance} | D | Ambos obligatorios; provenance solo measured, assumed, correlated o range. No se sustituye por número desnudo. |
 | soil_layer | [[analysis.layers]], soilProfile | D | thickness_m obligatorio; gamma_kn_m3 y gamma_sat_kn_m3 son geo_parameter, con requisitos físicos adicionales del motor. |
 | soil_options | [analysis], soilProfile | R | Se aplana options; layers y depths_m obligatorios. Sin valores geotécnicos implícitos; requisitos adicionales en sección 4. |
 | consolidation_layer | [[analysis.layers]], consolidation1d | D | thickness_m y elements obligatorios en el esquema; cv_m2_s, mv_per_kpa, k_m_s, kh_m_s y secondary_ratio conservan geo_parameter y exigencias del motor. |
@@ -385,7 +385,7 @@ siga desconocida y ENG-ANL-006 no tenga firma de J4.
 | [[analysis.layers]], soilProfile | thickness_m, gamma_kn_m3, gamma_sat_kn_m3 | thickness_m > 0 obligatorio en esquema. Los otros dos son geo_parameter. |
 | [[analysis.layers]], consolidation1d | thickness_m, cv_m2_s, mv_per_kpa, k_m_s, kh_m_s, secondary_ratio, elements | thickness_m y elements obligatorios en esquema; thickness_m y coeficientes son geo_parameter. elements entero 1..2048. |
 | [[analysis.history]], consolidation1d | time_s, delta_stress_kpa | time_s ≥ 0 obligatorio en esquema; delta_stress_kpa es geo_parameter. |
-| Cada geo_parameter, también en línea | value, provenance | Ambas. value numérico finito; provenance: measured o assumed. |
+| Cada geo_parameter, también en línea | value, provenance | Ambas. value numérico finito; provenance: measured, assumed, correlated o range. |
 
 No hay tabla interna para directions de modal: es un array no vacío
 de vectores de tres números. En modal y responseSpectrum, mode_count es

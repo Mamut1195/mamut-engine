@@ -54,7 +54,8 @@
 //! All supplied unit weights must be positive and finite, without imposing
 //! `γsat >= γ` or `γsat >= γw`; effective stress may be negative and is not
 //! clipped. Results report all parameters declared
-//! [`Provenance::Assumed`], even if unused at the queried depth.
+//! [`Provenance::Assumed`], even if unused at the queried depth, and apart those declared
+//! [`Provenance::Correlated`] and [`Provenance::Range`]. The origin changes no other result.
 //!
 //! The catalog has no specific geotechnical codes. Reuses
 //! `ENG-E-0003` for missing data, `ENG-E-0010` for invalid ranges/geometry,
@@ -130,6 +131,37 @@ pub enum Provenance {
     Measured,
     /// Assumed datum, explicitly reported in the result.
     Assumed,
+    /// Obtained from another measurement by a correlation, and reported apart.
+    Correlated,
+    /// Taken from the usual range of the soil, and reported apart.
+    Range,
+}
+
+/// Parameters that were not measured, by their [`Provenance`], in the order of the data.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Unmeasured<T> {
+    pub assumed: Vec<T>,
+    pub correlated: Vec<T>,
+    pub range: Vec<T>,
+}
+
+impl<T> Unmeasured<T> {
+    pub const fn new() -> Self {
+        Self {
+            assumed: Vec::new(),
+            correlated: Vec::new(),
+            range: Vec::new(),
+        }
+    }
+
+    pub fn note(&mut self, provenance: Provenance, parameter: T) {
+        match provenance {
+            Provenance::Measured => {}
+            Provenance::Assumed => self.assumed.push(parameter),
+            Provenance::Correlated => self.correlated.push(parameter),
+            Provenance::Range => self.range.push(parameter),
+        }
+    }
 }
 
 /// Inseparable value and provenance; the unit depends on the receiving field.
@@ -208,6 +240,10 @@ pub struct StressResult {
     ///
     /// Order: γ, γsat for each layer from the top, then zw and γw.
     pub assumed_parameters: Vec<ParameterId>,
+    /// The same for those supplied as Correlated.
+    pub correlated_parameters: Vec<ParameterId>,
+    /// The same for those supplied as Range.
+    pub range_parameters: Vec<ParameterId>,
 }
 
 /// Interchangeable, pure, thread-safe profile, internal contract `stress-profile/1`.

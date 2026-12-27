@@ -22,21 +22,11 @@ pub(crate) fn execute(
             for &depth in &o.depths_m {
                 cancel.check()?;
                 let s = profile.stresses_at(depth)?;
-                let assumed: Vec<_> = s
-                    .assumed_parameters
-                    .iter()
-                    .map(|p| match p {
-                        ParameterId::LayerGamma { layer_index } => {
-                            format!("layers[{layer_index}].gamma_kn_m3")
-                        }
-                        ParameterId::LayerGammaSat { layer_index } => {
-                            format!("layers[{layer_index}].gamma_sat_kn_m3")
-                        }
-                        ParameterId::GroundwaterDepth => "groundwater_depth_m".into(),
-                        ParameterId::WaterUnitWeight => "water_unit_weight_kn_m3".into(),
-                    })
-                    .collect();
-                states.push(json!({"depth_m": s.depth_m, "total_vertical_kpa": s.total_vertical_kpa, "pore_pressure_kpa": s.pore_pressure_kpa, "effective_vertical_kpa": s.effective_vertical_kpa, "assumed_parameters": assumed}));
+                let paths = |all: &[ParameterId]| all.iter().map(path).collect::<Vec<_>>();
+                let mut state = json!({"depth_m": s.depth_m, "total_vertical_kpa": s.total_vertical_kpa, "pore_pressure_kpa": s.pore_pressure_kpa, "effective_vertical_kpa": s.effective_vertical_kpa, "assumed_parameters": paths(&s.assumed_parameters)});
+                let others = [&s.correlated_parameters, &s.range_parameters];
+                origins(&mut state, others.map(|all| paths(all)));
+                states.push(state);
             }
             json!({"method": "soilProfile", "states": states})
         }
@@ -62,6 +52,10 @@ pub(crate) fn execute(
                     }
                     state
                 }).collect::<Vec<_>>()});
+            origins(
+                &mut found,
+                [result.correlated_parameters, result.range_parameters],
+            );
             if !result.goals.is_empty() {
                 found["goals"] = json!(result.goals);
             }
@@ -90,4 +84,28 @@ pub(crate) fn execute(
     step(cancel, progress, "geotechnical", total - 1, total)?;
     document["geotechnical"] = result;
     Ok(())
+}
+
+/// Field of the input that gave a parameter of a profile.
+fn path(parameter: &ParameterId) -> String {
+    match parameter {
+        ParameterId::LayerGamma { layer_index } => format!("layers[{layer_index}].gamma_kn_m3"),
+        ParameterId::LayerGammaSat { layer_index } => {
+            format!("layers[{layer_index}].gamma_sat_kn_m3")
+        }
+        ParameterId::GroundwaterDepth => "groundwater_depth_m".into(),
+        ParameterId::WaterUnitWeight => "water_unit_weight_kn_m3".into(),
+    }
+}
+
+/// Adds the lists of the correlated parameters and of those of a range, if there are any.
+fn origins(record: &mut Value, [correlated, range]: [Vec<String>; 2]) {
+    for (key, list) in [
+        ("correlated_parameters", correlated),
+        ("range_parameters", range),
+    ] {
+        if !list.is_empty() {
+            record[key] = json!(list);
+        }
+    }
 }

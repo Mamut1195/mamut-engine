@@ -31,6 +31,8 @@ pub const MAX_CONSOLIDATION_SUBSTEPS: u128 = 100_000;
 enum Origin {
     Measured,
     Assumed,
+    Correlated,
+    Range,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -45,6 +47,8 @@ impl Datum {
             match self.provenance {
                 Origin::Measured => Provenance::Measured,
                 Origin::Assumed => Provenance::Assumed,
+                Origin::Correlated => Provenance::Correlated,
+                Origin::Range => Provenance::Range,
             },
         )
     }
@@ -536,7 +540,9 @@ impl TryFrom<String> for Origin {
         match value.as_str() {
             "measured" => Ok(Self::Measured),
             "assumed" => Ok(Self::Assumed),
-            _ => Err("Provenance: measured or assumed is required."),
+            "correlated" => Ok(Self::Correlated),
+            "range" => Ok(Self::Range),
+            _ => Err("Provenance: measured, assumed, correlated, or range is required."),
         }
     }
 }

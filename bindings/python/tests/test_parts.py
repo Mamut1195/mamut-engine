@@ -353,6 +353,12 @@ class PartsTest(unittest.TestCase):
         point = soils.vertical_stress(layers, [0, 5], water_depth=1)[1]
         self.close(point.effective, 18 + 20 * 4 - 9.81 * 4)
         self.close(soils.vertical_stress(layers, [5])[0].effective, 90)
+        told = soils.Layer(5, soils.Datum(18, "correlated"), soils.Datum(20, "range"))
+        named = soils.vertical_stress([told], [5], water_depth=soils.Datum(1, "measured"))[0]
+        self.close(named.effective, point.effective)
+        self.assertEqual((named.assumed, named.correlated, named.range), (
+            ("water_unit_weight_kn_m3",), ("layers[0].gamma_kn_m3",),
+            ("layers[0].gamma_sat_kn_m3",)))
         height, mv, k = 4.0, 5e-4, 1e-9
         time = 0.2 * (height / 2)**2 / (k / (mv * 9.81))
         middle, last = soils.consolidation([soils.ClayLayer(height, mv=mv, k=k, elements=40)],
@@ -366,6 +372,9 @@ class PartsTest(unittest.TestCase):
         again, _ = soils.consolidation([soils.ClayLayer(height, mv=mv, cv=cv, elements=40)],
                                        100, [time, 40 * time])
         self.close(again.settlement, middle.settlement, 1e-9)
+        named = soils.consolidation([soils.ClayLayer(height, soils.Datum(mv, "correlated"), k)],
+                                    soils.Datum(100, "measured"), [time])
+        self.assertEqual((named.correlated, named.range), (("layers[0].mv_per_kpa",), ()))
         # FHWA/RD-86/168, apéndice C: 689 días para el 89 %, con drenes de 0.16 ft y 9.5 ft.
         ft, day = 0.3048, 86400.0
         cv = 0.1 * ft**2 / day

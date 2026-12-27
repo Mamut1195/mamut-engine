@@ -73,7 +73,7 @@ const SPECTRUM_UNITS: [&str; 2] = [
 const INTERPOLATION: [&str; 2] = ["linear", "logLog"];
 const EXTRAPOLATION: [&str; 2] = ["error", "plateau"];
 const DRAINAGE: [&str; 3] = ["top", "bottom", "double"];
-const PROVENANCE: [&str; 2] = ["measured", "assumed"];
+const PROVENANCE: [&str; 4] = ["measured", "assumed", "correlated", "range"];
 const P_DELTA: [&str; 7] = [
     "gravity",
     "lateral",

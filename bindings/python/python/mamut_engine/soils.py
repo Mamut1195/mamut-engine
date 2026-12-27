@@ -14,7 +14,21 @@ from typing import Any, Literal, Sequence, cast
 
 from ._standalone import run_alone
 from .types import (InputConsolidation_drains, InputConsolidation_goal, InputConsolidation_lift,
-                    InputConsolidation_secondary, ResultConsolidation_result, ResultSoil_result)
+                    InputConsolidation_secondary, InputGeo_parameter, ResultConsolidation_result, ResultSoil_result)
+
+
+Origin = Literal["measured", "assumed", "correlated", "range"]
+"""Medido, supuesto, de una correlación, o tomado de un intervalo típico."""
+
+
+@dataclass(frozen=True)
+class Datum:
+    """Un número del suelo con su origen. Un número suelto entra como supuesto.
+
+    El origen no cambia el cálculo: el resultado dice qué datos no se midieron."""
+
+    value: float
+    origin: Origin
 
 
 @dataclass(frozen=True)
@@ -22,18 +36,23 @@ class Layer:
     """Estrato: espesor (m) y peso unitario (kN/m³) sobre y bajo el agua."""
 
     thickness: float
-    gamma: float
-    gamma_sat: float | None = None
+    gamma: float | Datum
+    gamma_sat: float | Datum | None = None
 
 
 @dataclass(frozen=True)
 class Stress:
-    """Tensiones verticales a una profundidad, en kPa; compresión positiva."""
+    """Tensiones verticales a una profundidad, en kPa; compresión positiva.
+
+    assumed, correlated y range son los campos de todo el perfil con ese origen."""
 
     depth: float
     total: float
     pore_pressure: float
     effective: float
+    assumed: tuple[str, ...] = ()
+    correlated: tuple[str, ...] = ()
+    range: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -45,13 +64,13 @@ class ClayLayer:
     horizontal (m/s), para los drenes, y secondary_ratio es Cα/(1 + e0), la deformación por
     compresión secundaria cada vez que el tiempo se multiplica por diez."""
 
-    thickness: float
-    mv: float | None = None
-    k: float | None = None
+    thickness: float | Datum
+    mv: float | Datum | None = None
+    k: float | Datum | None = None
     elements: int = 20
-    cv: float | None = None
-    kh: float | None = None
-    secondary_ratio: float | None = None
+    cv: float | Datum | None = None
+    kh: float | Datum | None = None
+    secondary_ratio: float | Datum | None = None
 
 
 @dataclass(frozen=True)
@@ -81,7 +100,7 @@ class Lift:
     embankment es medio ancho de la coronación, ancho de cada talud en planta y distancia del
     eje a la vertical que se estudia, en m: su tensión baja con la profundidad. Sin él no baja."""
 
-    pressure: float
+    pressure: float | Datum
     placed: tuple[float, float]
     removed: tuple[float, float] | None = None
     embankment: tuple[float, float, float] | None = None
@@ -104,14 +123,20 @@ class Consolidation:
 
 class ConsolidationStates(list[Consolidation]):
     """Un estado por tiempo pedido. goals tiene el tiempo (s) en que se cumple cada meta, None si
-    no se cumple antes del último, y primary_end cuándo se da por acabada la primaria."""
+    no se cumple antes del último, y primary_end cuándo se da por acabada la primaria. assumed,
+    correlated y range son los campos con ese origen."""
 
     goals: list[float | None]
     primary_end: float | None
+    assumed: tuple[str, ...]
+    correlated: tuple[str, ...]
+    range: tuple[str, ...]
 
 
-def _datum(value: float) -> dict[str, Any]:
-    # El contrato distingue medido de supuesto; aquí nadie lo ha declarado medido.
+def _datum(value: float | Datum) -> InputGeo_parameter:
+    # Lo que nadie ha declarado medido es supuesto.
+    if isinstance(value, Datum):
+        return {"value": float(value.value), "provenance": value.origin}
     return {"value": float(value), "provenance": "assumed"}
 
 
@@ -120,8 +145,8 @@ def _run(method: str, options: dict[str, Any]) -> dict[str, Any]:
 
 
 def vertical_stress(layers: Sequence[Layer], depths: Sequence[float], *,
-                    water_depth: float | None = None,
-                    water_unit_weight: float = 9.81) -> list[Stress]:
+                    water_depth: float | Datum | None = None,
+                    water_unit_weight: float | Datum = 9.81) -> list[Stress]:
     """Tensión total, presión de agua y tensión efectiva a cada profundidad.
 
     Sin water_depth, el perfil está seco."""
@@ -136,12 +161,14 @@ def vertical_stress(layers: Sequence[Layer], depths: Sequence[float], *,
         "depths_m": [float(z) for z in depths]}
     result = cast(ResultSoil_result, _run("soilProfile", options))
     return [Stress(s["depth_m"], s["total_vertical_kpa"], s["pore_pressure_kpa"],
-                   s["effective_vertical_kpa"]) for s in result["states"]]
+                   s["effective_vertical_kpa"], tuple(s["assumed_parameters"]),
+                   tuple(s.get("correlated_parameters", ())), tuple(s.get("range_parameters", ())))
+            for s in result["states"]]
 
 
-def consolidation(layers: Sequence[ClayLayer], load: float, times: Sequence[float], *,
+def consolidation(layers: Sequence[ClayLayer], load: float | Datum, times: Sequence[float], *,
                   drainage: Literal["top", "bottom", "double"] = "double", max_step: float | None = None,
-                  water_unit_weight: float = 9.81, drains: Drains | None = None,
+                  water_unit_weight: float | Datum = 9.81, drains: Drains | None = None,
                   lifts: Sequence[Lift] = (), goals: Sequence[InputConsolidation_goal] = (),
                   secondary: tuple[float, float] | None = None) -> ConsolidationStates:
     """Consolidación en una dimensión tras aplicar load (kPa) de una vez en el tiempo 0.
@@ -184,6 +211,9 @@ def consolidation(layers: Sequence[ClayLayer], load: float, times: Sequence[floa
                       s.get("lift_stress_kpa")) for s in result["states"])
     states.goals = result.get("goals", [])
     states.primary_end = result.get("primary_end_s")
+    states.assumed = tuple(result["assumed_parameters"])
+    states.correlated = tuple(result.get("correlated_parameters", ()))
+    states.range = tuple(result.get("range_parameters", ()))
     return states
 
 
@@ -207,7 +237,7 @@ def _drains(drains: Drains) -> InputConsolidation_drains:
 
 def _lift(lift: Lift) -> InputConsolidation_lift:
     out: InputConsolidation_lift = {
-        "pressure_kpa": {"value": float(lift.pressure), "provenance": "assumed"},
+        "pressure_kpa": _datum(lift.pressure),
         "placed_s": [float(t) for t in lift.placed]}
     if lift.removed is not None:
         out["removed_s"] = [float(t) for t in lift.removed]

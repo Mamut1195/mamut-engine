@@ -4266,8 +4266,11 @@ artificial nodes or DOFs. Output adds only `geotechnical` to
 `results/1`; historical structural outputs do not receive that property.
 
 A geotechnical datum always includes value and provenance:
-`{"value": 10, "provenance": "assumed"}` or `"measured"`. The engine retains
-the paths of all assumed parameters in `assumed_parameters`.
+`{"value": 10, "provenance": "assumed"}`. The other origins are `measured`; `correlated`, from another
+measurement by a correlation, as what `soilTests` estimates; and `range`, a value taken from the usual
+range of the soil. The origin changes no other result. The engine retains the paths of all assumed
+parameters in `assumed_parameters`, and those of the last two, if there are any, in
+`correlated_parameters` and `range_parameters`.
 A missing physical datum required by the domain returns `ENG-E-0003`, without
 substitutions. Incompatible ranges use `ENG-E-0010`; nonfinite data/results
 use `ENG-E-0008`. Nonfinite JSON numbers and NaN/±Infinity tokens are rejected

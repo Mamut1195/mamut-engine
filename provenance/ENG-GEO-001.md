@@ -264,3 +264,12 @@ All successful. In addition, `~/.cargo/bin/cargo test` passed with Rust 1.85.1
 `#![deny(missing_docs)]` is active in engine-geo and rustdoc finishes without warnings.
 The final diff review limits files to Cargo.toml, Cargo.lock,
 the new crate and this log; there are no modifications to protected paths.
+
+## Ampliación MAM-1055: datos correlacionados y de un intervalo
+
+`Provenance` gana `Correlated`, un dato que sale de otro ensayo por una correlación, y `Range`, un
+valor tomado del intervalo típico del suelo. No hay fórmula ni fuente: es la etiqueta que pone quien
+da el dato, y el cálculo no la lee. `StressResult` y `ConsolidationResult` dan esas rutas aparte, en
+`correlated_parameters` y `range_parameters`; `assumed_parameters` sigue llevando solo las de
+`Assumed`. Comprobación: `tests/sfc010.rs` de `engine-api` cambia los orígenes de un perfil y de una
+consolidación y exige los mismos números.

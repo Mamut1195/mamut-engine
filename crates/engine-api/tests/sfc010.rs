@@ -162,6 +162,49 @@ fn soil_profile_preserves_hydrostatic_stress_and_parameter_provenance() {
     close(&d["geotechnical"]["states"][1]["pore_pressure_kpa"], 0.0);
 }
 #[test]
+fn correlated_data_and_those_of_a_range_are_listed_and_change_no_number() {
+    let lists = ["correlated_parameters", "range_parameters"];
+    for name in ["soil", "consolidation"] {
+        let mut v = input(name);
+        let mut plain = result(&v)["geotechnical"].clone();
+        assert!(!plain.to_string().contains(lists[0]) && !plain.to_string().contains(lists[1]));
+        let layer = &mut v["analyses"][0]["options"]["layers"][1];
+        let (field, other) = match name {
+            "soil" => ("gamma_kn_m3", "gamma_sat_kn_m3"),
+            _ => ("mv_per_kpa", "thickness_m"),
+        };
+        layer[field]["provenance"] = json!("correlated");
+        layer[other]["provenance"] = json!("range");
+        let mut told = result(&v)["geotechnical"].clone();
+        let records = |g: &mut Value| match name {
+            "soil" => g["states"].as_array_mut().unwrap().clone(),
+            _ => vec![g.clone()],
+        };
+        for record in records(&mut told) {
+            assert_eq!(record[lists[0]], json!([format!("layers[1].{field}")]));
+            assert_eq!(record[lists[1]], json!([format!("layers[1].{other}")]));
+            let assumed = record["assumed_parameters"].as_array().unwrap();
+            assert!(!assumed
+                .iter()
+                .any(|p| p == &json!(format!("layers[1].{field}"))));
+        }
+        for g in [&mut plain, &mut told] {
+            let all = g.as_object_mut().unwrap();
+            for key in lists.iter().chain(&["assumed_parameters"]) {
+                all.remove(*key);
+            }
+            for state in all["states"].as_array_mut().unwrap() {
+                for key in lists.iter().chain(&["assumed_parameters"]) {
+                    state.as_object_mut().unwrap().remove(*key);
+                }
+            }
+        }
+        assert_eq!(plain, told);
+        v["analyses"][0]["options"]["layers"][1][field]["provenance"] = json!("guessed");
+        assert!(!matches!(validate(&v.to_string()), Ok(found) if found.is_empty()));
+    }
+}
+#[test]
 fn terzaghi_mean_degree_and_multilayer_drained_settlement_match_analytic_limits() {
     let v = input("consolidation");
     let d = result(&v);

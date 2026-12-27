@@ -25,7 +25,8 @@
 //! `U=s/[Δσ∫mv dz]` is the compressibility-weighted average degree. For Δσ=0,
 //! returns None (even if residual pressure exists). With unloading, U may
 //! leave `[0,1]`. s=∫mv(Δσ−u)dz is integrated exactly for the linear field.
-//! The result retains all Assumed parameters, including load and γw.
+//! The result retains all Assumed parameters, including load and γw, and apart the Correlated
+//! and Range ones.
 //!
 //! Optional pieces, each in its module: vertical drains ([`VerticalDrains`]) take water from
 //! every depth with the sink of Barron and Hansbo; [`Lift`]s go on and off in time with a
@@ -39,7 +40,7 @@
 //! 8000000 output nodal values, and 1000000 substeps per interval.
 //! ENG-E-0010 for range, mesh, stability, or
 //! incompatible cv; 0003 for missing data; 0008 for nonfinite data/results.
-use crate::{Diagnostic, GeoResult, Parameter, Provenance, Real};
+use crate::{Diagnostic, GeoResult, Parameter, Real, Unmeasured};
 use engine_core::math;
 use engine_core::{EngineError, Severity};
 use engine_linalg::{
@@ -179,6 +180,10 @@ pub struct ConsolidationResult {
     pub states: Vec<ConsolidationState>,
     /// Paths of all parameters declared Assumed, without duplicates.
     pub assumed_parameters: Vec<String>,
+    /// The same for those declared Correlated.
+    pub correlated_parameters: Vec<String>,
+    /// The same for those declared Range.
+    pub range_parameters: Vec<String>,
     /// Properties derived from the other two of their layer; empty when all were given.
     pub derived: Vec<DerivedParameter>,
     /// Time of each goal, s, in the order asked; `None` if not met by the last output.
@@ -228,7 +233,7 @@ pub struct ConsolidationProfile {
     depths: Vec<Real>,
     elements: Vec<Element>,
     drainage: Drainage,
-    assumed: Vec<String>,
+    unmeasured: Unmeasured<String>,
     derived: Vec<DerivedParameter>,
     water: Real,
     lifts: Vec<Lift>,
@@ -278,7 +283,11 @@ fn positive(v: Real, field: &str) -> GeoResult<Real> {
         )))
     }
 }
-fn parameter(p: Option<Parameter>, field: &str, assumed: &mut Vec<String>) -> GeoResult<Real> {
+fn parameter(
+    p: Option<Parameter>,
+    field: &str,
+    unmeasured: &mut Unmeasured<String>,
+) -> GeoResult<Real> {
     let p = p.ok_or_else(|| {
         diagnostic(
             "ENG-E-0003",
@@ -288,9 +297,7 @@ fn parameter(p: Option<Parameter>, field: &str, assumed: &mut Vec<String>) -> Ge
         )
     })?;
     finite(p.value, field)?;
-    if p.provenance == Provenance::Assumed {
-        assumed.push(field.into());
-    }
+    unmeasured.note(p.provenance, field.into());
     Ok(p.value)
 }
 impl ConsolidationProfile {
@@ -301,12 +308,12 @@ impl ConsolidationProfile {
         water_unit_weight_kn_m3: Option<Parameter>,
         drainage: Drainage,
     ) -> GeoResult<Self> {
-        let mut assumed = Vec::new();
+        let mut unmeasured = Unmeasured::new();
         let water = positive(
             parameter(
                 water_unit_weight_kn_m3,
                 "water_unit_weight_kn_m3",
-                &mut assumed,
+                &mut unmeasured,
             )?,
             "γw",
         )?;
@@ -335,7 +342,7 @@ impl ConsolidationProfile {
                 parameter(
                     Some(layer.thickness_m),
                     &format!("{prefix}.thickness_m"),
-                    &mut assumed,
+                    &mut unmeasured,
                 )?,
                 "espesor",
             )?;
@@ -350,7 +357,7 @@ impl ConsolidationProfile {
             }
             let mut read = |given: Option<Parameter>, name: &str, symbol: &str| match given {
                 Some(_) => positive(
-                    parameter(given, &format!("{prefix}.{name}"), &mut assumed)?,
+                    parameter(given, &format!("{prefix}.{name}"), &mut unmeasured)?,
                     symbol,
                 )
                 .map(Some),
@@ -426,7 +433,7 @@ impl ConsolidationProfile {
             depths,
             elements,
             drainage,
-            assumed,
+            unmeasured,
             derived,
             water,
             lifts: Vec::new(),
@@ -467,7 +474,7 @@ impl ConsolidationProfile {
         }
         for (i, k) in horizontal_k.iter().enumerate() {
             let name = format!("layers[{i}].kh_m_s");
-            positive(parameter(Some(*k), &name, &mut self.assumed)?, &name)?;
+            positive(parameter(Some(*k), &name, &mut self.unmeasured)?, &name)?;
         }
         let tip = drains.depth_m;
         if !self.depths.iter().any(|z| (z - tip).abs() <= 1e-9 * bottom) {
@@ -499,7 +506,7 @@ impl ConsolidationProfile {
         for (i, lift) in lifts.iter().enumerate() {
             lift.check()?;
             let name = format!("lifts[{i}].pressure_kpa");
-            parameter(Some(lift.pressure_kpa), &name, &mut self.assumed)?;
+            parameter(Some(lift.pressure_kpa), &name, &mut self.unmeasured)?;
         }
         self.lifts = lifts;
         Ok(self)
@@ -533,7 +540,7 @@ impl ConsolidationProfile {
         }
         for (i, ratio) in secondary.ratios.iter().enumerate() {
             let name = format!("layers[{i}].secondary_ratio");
-            if parameter(Some(*ratio), &name, &mut self.assumed)? < 0.0 {
+            if parameter(Some(*ratio), &name, &mut self.unmeasured)? < 0.0 {
                 return Err(invalid(&format!("{name} cannot be negative.")));
             }
         }
@@ -740,7 +747,7 @@ impl ConsolidationProfile {
         {
             return Err(invalid("Output exceeds the limit of 8000000 nodal values."));
         }
-        let mut assumed = self.assumed.clone();
+        let mut unmeasured = self.unmeasured.clone();
         let mut loads = Vec::with_capacity(history.len());
         for (i, point) in history.iter().enumerate() {
             check_cancelled(cancelled).map_err(algebra)?;
@@ -753,7 +760,7 @@ impl ConsolidationProfile {
             loads.push(parameter(
                 point.delta_stress_kpa,
                 &format!("history[{i}].delta_stress_kpa"),
-                &mut assumed,
+                &mut unmeasured,
             )?);
         }
         for (i, &t) in output_times_s.iter().enumerate() {
@@ -1004,7 +1011,9 @@ impl ConsolidationProfile {
         Ok(ConsolidationResult {
             depths_m: self.depths.clone(),
             states,
-            assumed_parameters: assumed,
+            assumed_parameters: unmeasured.assumed,
+            correlated_parameters: unmeasured.correlated,
+            range_parameters: unmeasured.range,
             derived: self.derived.clone(),
             goals: found,
             primary_end_s,

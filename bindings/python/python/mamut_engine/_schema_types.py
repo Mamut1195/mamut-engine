@@ -973,8 +973,12 @@ class InputNewton_options(InputNewton_optionsRequired, total=False):
     second_order: bool
 
 class InputGeo_parameter(TypedDict):
+    """A value in the units of its field, and where it comes from: measured, assumed, correlated,
+    from another measurement by a correlation such as those of soilTests, or range, taken from the
+    usual range of the soil. It changes no result: the results list the fields of each origin, but
+    for the measured ones."""
     value: float
-    provenance: Literal['measured', 'assumed']
+    provenance: Literal['measured', 'assumed', 'correlated', 'range']
 
 class InputSoil_layerRequired(TypedDict):
     thickness_m: float
@@ -8680,12 +8684,18 @@ class ResultNewton_convergence(ResultNewton_convergenceRequired, total=False):
     # Factor whose attempted step produced a singular tangent; no trial displacements.
     failed_factor: float
 
-class ResultSoil_state(TypedDict):
+class ResultSoil_stateRequired(TypedDict):
     depth_m: float
     total_vertical_kpa: float
     pore_pressure_kpa: float
     effective_vertical_kpa: float
     assumed_parameters: list[str]
+
+class ResultSoil_state(ResultSoil_stateRequired, total=False):
+    # Fields whose provenance is correlated; only if there are any.
+    correlated_parameters: list[str]
+    # Fields whose provenance is range; only if there are any.
+    range_parameters: list[str]
 
 class ResultSoil_result(TypedDict):
     method: Literal['soilProfile']
@@ -8723,6 +8733,10 @@ class ResultConsolidation_resultRequired(TypedDict):
 
 class ResultConsolidation_result(ResultConsolidation_resultRequired, total=False):
     derived: list[ResultConsolidation_derived]
+    # Fields whose provenance is correlated; only if there are any.
+    correlated_parameters: list[str]
+    # Fields whose provenance is range; only if there are any.
+    range_parameters: list[str]
     # Time of each goal, s, in the order given; null if it is not met by the last output.
     goals: list[float | None]
     # Time at which the primary compression got to primary_degree, s, from which the secondary one

@@ -1,6 +1,6 @@
 use crate::{
-    Diagnostic, GeoResult, Layer, Parameter, ParameterId, Provenance, Real, StressProfile,
-    StressResult,
+    Diagnostic, GeoResult, Layer, Parameter, ParameterId, Real, StressProfile, StressResult,
+    Unmeasured,
 };
 
 #[derive(Clone, Debug)]
@@ -22,7 +22,7 @@ pub struct StratifiedProfile {
     total_depth_m: Real,
     groundwater_depth_m: Real,
     water_unit_weight_kn_m3: Real,
-    assumed_parameters: Vec<ParameterId>,
+    unmeasured: Unmeasured<ParameterId>,
 }
 
 fn diagnostic(code: &'static str, hint: String) -> Diagnostic {
@@ -55,12 +55,6 @@ fn positive(value: Real, field: &str) -> GeoResult<()> {
         )));
     }
     Ok(())
-}
-
-fn report_assumed(parameters: &mut Vec<ParameterId>, parameter: Parameter, id: ParameterId) {
-    if parameter.provenance == Provenance::Assumed {
-        parameters.push(id);
-    }
 }
 
 impl StratifiedProfile {
@@ -123,7 +117,7 @@ impl StratifiedProfile {
         }
 
         let mut validated = Vec::with_capacity(layers.len());
-        let mut assumed = Vec::new();
+        let mut unmeasured = Unmeasured::new();
         let mut top = 0.0;
         for (layer_index, layer) in layers.into_iter().enumerate() {
             let prefix = format!("layers[{layer_index}]");
@@ -143,15 +137,14 @@ impl StratifiedProfile {
             } else {
                 layer.gamma_sat_kn_m3
             };
-            report_assumed(&mut assumed, gamma, ParameterId::LayerGamma { layer_index });
+            unmeasured.note(gamma.provenance, ParameterId::LayerGamma { layer_index });
             if let Some(saturated) = gamma_sat {
                 positive(
                     saturated.value,
                     &format!("{prefix}.gamma_sat_kn_m3 (kN/m³)"),
                 )?;
-                report_assumed(
-                    &mut assumed,
-                    saturated,
+                unmeasured.note(
+                    saturated.provenance,
                     ParameterId::LayerGammaSat { layer_index },
                 );
             }
@@ -163,14 +156,14 @@ impl StratifiedProfile {
             });
             top = bottom;
         }
-        report_assumed(&mut assumed, groundwater, ParameterId::GroundwaterDepth);
-        report_assumed(&mut assumed, water, ParameterId::WaterUnitWeight);
+        unmeasured.note(groundwater.provenance, ParameterId::GroundwaterDepth);
+        unmeasured.note(water.provenance, ParameterId::WaterUnitWeight);
         Ok(Self {
             layers: validated,
             total_depth_m: top,
             groundwater_depth_m: groundwater.value,
             water_unit_weight_kn_m3: water.value,
-            assumed_parameters: assumed,
+            unmeasured,
         })
     }
 }
@@ -234,7 +227,9 @@ impl StressProfile for StratifiedProfile {
             total_vertical_kpa: total,
             pore_pressure_kpa: pore,
             effective_vertical_kpa: effective,
-            assumed_parameters: self.assumed_parameters.clone(),
+            assumed_parameters: self.unmeasured.assumed.clone(),
+            correlated_parameters: self.unmeasured.correlated.clone(),
+            range_parameters: self.unmeasured.range.clone(),
         })
     }
 }

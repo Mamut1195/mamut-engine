@@ -315,6 +315,8 @@ impl StressProfile for Profile<'_> {
             pore_pressure_kpa: 0.0,
             effective_vertical_kpa: stress / 1e3,
             assumed_parameters: vec![],
+            correlated_parameters: vec![],
+            range_parameters: vec![],
         })
     }
 }
